@@ -39,6 +39,27 @@ bool extended_profile(std::int64_t profile) {
   }
 }
 
+void validate_admitted_sequence(const AvcSequenceValues& values) {
+  if (values[sps_chroma_format_idc] != 1 ||
+      values[sps_separate_colour_plane] != 0 ||
+      values[sps_bit_depth_luma] != 8 ||
+      values[sps_bit_depth_chroma] != 8 ||
+      values[sps_transform_bypass] != 0 ||
+      values[sps_frame_macroblocks_only] != 1 ||
+      values[sps_pic_order_count_type] != 0) {
+    throw std::runtime_error(
+        "direct AVC compiler admits progressive 8-bit 4:2:0 with POC type 0");
+  }
+}
+
+void validate_admitted_picture(const AvcPictureValues& values) {
+  if (values[pps_entropy_coding_mode] != 1 ||
+      values[pps_num_slice_groups] != 1) {
+    throw std::runtime_error(
+        "direct AVC compiler admits CABAC with one slice group");
+  }
+}
+
 AvcSequenceValues parse_sequence(const std::uint8_t* nal, std::size_t size) {
   if (size < 2 || (nal[0] & 0x1f) != 7) {
     throw std::runtime_error("AVC configuration contains an invalid SPS NAL");
@@ -67,7 +88,8 @@ AvcSequenceValues parse_sequence(const std::uint8_t* nal, std::size_t size) {
       const unsigned count = values[sps_chroma_format_idc] == 3 ? 12 : 8;
       for (unsigned index = 0; index < count; ++index) {
         if (bits.read_flag()) {
-          skip_avc_scaling_list(&bits, index < 6 ? 16 : 64);
+          throw std::runtime_error(
+              "direct AVC compiler does not admit custom SPS scaling lists");
         }
       }
     }
@@ -141,6 +163,7 @@ AvcSequenceValues parse_sequence(const std::uint8_t* nal, std::size_t size) {
       (values[sps_crop_left] + values[sps_crop_right]);
   values[sps_display_height] = values[sps_coded_height] - crop_unit_y *
       (values[sps_crop_top] + values[sps_crop_bottom]);
+  validate_admitted_sequence(values);
   return values;
 }
 
@@ -210,12 +233,14 @@ AvcPictureValues parse_picture(
           (values[pps_transform_8x8_mode] ? (chroma != 3 ? 2 : 6) : 0);
       for (unsigned index = 0; index < count; ++index) {
         if (bits.read_flag()) {
-          skip_avc_scaling_list(&bits, index < 6 ? 16 : 64);
+          throw std::runtime_error(
+              "direct AVC compiler does not admit custom PPS scaling lists");
         }
       }
     }
     values[pps_second_chroma_qp_offset] = bits.read_se();
   }
+  validate_admitted_picture(values);
   return values;
 }
 

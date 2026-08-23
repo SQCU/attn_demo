@@ -36,7 +36,7 @@ def allocate_avc_macroblock_sample_relation(
         states=torch.empty(capacity, dtype=torch.uint8, device=device),
         status=queries.relation.status,
         transitions=allocate_device_transition_workspace(
-            torch.empty(2 * capacity, dtype=torch.int64, device=device)
+            torch.empty(3 * capacity, dtype=torch.int64, device=device)
         ),
         live_task_count=torch.empty((), dtype=torch.int64, device=device),
         completed_task_count=torch.empty((), dtype=torch.int64, device=device),

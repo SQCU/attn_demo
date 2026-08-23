@@ -11,6 +11,11 @@ constexpr int kAvcChromaSampleCount = 64;
 constexpr int kAvcMacroblockSampleCount = 384;
 constexpr int kAvcPredeblockSamples = 1;
 constexpr int kAvcDeblockedSamples = 2;
+constexpr int kAvcFilterSamples = 4;
+constexpr int kAvcSampleTaskPhases = 3;
+constexpr int kAvcReconstructPhase = 0;
+constexpr int kAvcFilterPhase = 1;
+constexpr int kAvcFinalizePhase = 2;
 
 struct AvcSparseSampleStorage {
   const std::int64_t* hash_keys;
@@ -131,4 +136,3 @@ __device__ inline bool avc_intra_sample_available(
 }
 
 }  // namespace attn_demo::video
-

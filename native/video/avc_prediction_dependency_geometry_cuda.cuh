@@ -11,7 +11,7 @@ __device__ inline int avc_floor_divide4(int value) {
 }
 
 template <typename Consumer>
-__device__ inline void emit_avc_deblocking_dependencies(
+__device__ inline void emit_avc_filter_dependencies(
     const AvcMacroblockTopologyRow& macroblock,
     int macroblock_y,
     int macroblock_x,
@@ -23,15 +23,14 @@ __device__ inline void emit_avc_deblocking_dependencies(
     std::int64_t topology_macroblock_capacity,
     std::int64_t topology_macroblocks_per_packet,
     Consumer* consumer) {
-  // Deblocking is defined over the reconstructed current macroblock and its
-  // spatial neighbors.  Keep that self predecessor in the same dependency
-  // functional as the neighbors so closure compilation and readiness cannot
-  // disagree about whether a deblock-only demand also needs reconstruction.
+  // One filter task owns the current macroblock's internal edges and its
+  // external left/top edges.  The left/top filter predecessors impose AVC's
+  // raster deblocking order; each of them transitively owns reconstruction.
   consumer->emit(
       packet,macroblock_y,macroblock_x,kAvcPredeblockSamples);
   if (disable_deblocking_filter_idc == 1) return;
-  constexpr int offsets[4][2] = {{0,-1},{0,1},{-1,0},{1,0}};
-  for (int neighbor = 0; neighbor < 4; ++neighbor) {
+  constexpr int offsets[2][2] = {{0,-1},{-1,0}};
+  for (int neighbor = 0; neighbor < 2; ++neighbor) {
     const int row = macroblock_y + offsets[neighbor][0];
     const int column = macroblock_x + offsets[neighbor][1];
     if (row < 0 || row >= macroblock_height ||
@@ -53,7 +52,52 @@ __device__ inline void emit_avc_deblocking_dependencies(
          adjacent.nal != macroblock.nal)) {
       continue;
     }
-    consumer->emit(packet,row,column,kAvcPredeblockSamples);
+    consumer->emit(packet,row,column,kAvcFilterSamples);
+  }
+}
+
+template <typename Consumer>
+__device__ inline void emit_avc_finalization_dependencies(
+    const AvcMacroblockTopologyRow& macroblock,
+    int macroblock_y,
+    int macroblock_x,
+    int macroblock_height,
+    int macroblock_width,
+    int disable_deblocking_filter_idc,
+    std::int64_t packet,
+    const AvcMacroblockTopologyRow* topology_macroblocks,
+    std::int64_t topology_macroblock_capacity,
+    std::int64_t topology_macroblocks_per_packet,
+    Consumer* consumer) {
+  // The current filter task owns left/top edges.  Right and bottom edges are
+  // subsequently mutated by their neighboring owners, so a reference sample
+  // becomes final only after those tasks retire as well.
+  consumer->emit(packet,macroblock_y,macroblock_x,kAvcFilterSamples);
+  if (disable_deblocking_filter_idc == 1) return;
+  constexpr int offsets[2][2] = {{0,1},{1,0}};
+  for (int neighbor = 0; neighbor < 2; ++neighbor) {
+    const int row = macroblock_y + offsets[neighbor][0];
+    const int column = macroblock_x + offsets[neighbor][1];
+    if (row < 0 || row >= macroblock_height ||
+        column < 0 || column >= macroblock_width) {
+      continue;
+    }
+    const std::int64_t address =
+        static_cast<std::int64_t>(row) * macroblock_width + column;
+    const std::int64_t topology_row =
+        packet * topology_macroblocks_per_packet + address;
+    if (topology_row < 0 ||
+        topology_row >= topology_macroblock_capacity) {
+      continue;
+    }
+    const AvcMacroblockTopologyRow adjacent =
+        topology_macroblocks[topology_row];
+    if (adjacent.valid == 0 ||
+        (disable_deblocking_filter_idc == 2 &&
+         adjacent.nal != macroblock.nal)) {
+      continue;
+    }
+    consumer->emit(packet,row,column,kAvcFilterSamples);
   }
 }
 
@@ -142,7 +186,7 @@ __device__ inline void emit_avc_inter_dependencies(
     for (int column = left >> 4; column <= (right >> 4); ++column) {
       consumer->emit(
           reference_packet,row,column,
-          kAvcPredeblockSamples | kAvcDeblockedSamples);
+          kAvcDeblockedSamples);
     }
   }
 }

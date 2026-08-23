@@ -97,6 +97,7 @@ def avc_query_child_moments_out(
         image_sizes,
         samples.values,
         samples.states,
+        samples.status,
         work_group_ids,
         active_scale_count,
         color_transform,
@@ -116,6 +117,7 @@ def avc_query_child_moments_out(
         normalization_spans=output.normalization_spans,
         document_square_sums=output.document_square_sums,
         document_rms=output.document_rms,
+        source_status=output.status,
         cells_per_brick=output.cells_per_brick,
         channels=output.channels,
     )

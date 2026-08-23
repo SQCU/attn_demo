@@ -65,13 +65,17 @@ struct AvcSparseReconstructionProgram {
     __shared__ std::int64_t packet;
     __shared__ int address;
     if (threadIdx.x == 0) {
-      unique = task >> 1;
+      unique = task / kAvcSampleTaskPhases;
       if (unique < 0 || unique >= storage.unique_capacity) {
         atomicMax(storage.status,4);
       } else {
-        const int phase = static_cast<int>(task & 1);
-        const int requirement = phase == 0
-            ? kAvcPredeblockSamples : kAvcDeblockedSamples;
+        const int phase = static_cast<int>(
+            task - unique * kAvcSampleTaskPhases);
+        const int requirement = phase == kAvcReconstructPhase
+            ? kAvcPredeblockSamples
+            : (phase == kAvcFilterPhase
+                   ? kAvcFilterSamples
+                   : kAvcDeblockedSamples);
         if ((storage.requirements[unique] & requirement) == 0) {
           atomicMax(storage.status,41);
         } else {
@@ -89,7 +93,9 @@ struct AvcSparseReconstructionProgram {
       }
     }
     __syncthreads();
-    if ((task & 1) == 0) {
+    const int phase = static_cast<int>(
+        task - unique * kAvcSampleTaskPhases);
+    if (phase == kAvcReconstructPhase) {
       const std::int64_t topology_row =
           packet * storage.macroblocks_per_packet + address;
       const AvcMacroblockTopologyRow macroblock =
@@ -103,10 +109,13 @@ struct AvcSparseReconstructionProgram {
           packet,address,unique,&shared.macroblock,&shared.reference,
           &shared.inter,shared.inter_windows,
           threadIdx.x >> 5,kAvcReconstructionWarps);
-    } else if (threadIdx.x < 32) {
+    } else if (phase == kAvcFilterPhase && threadIdx.x < 32) {
       avc_deblock_macroblock_samples_at(
           storage,metadata,predictions,prediction_capacity,
           transforms,transform_capacity,packet,address,unique);
+    } else if (phase == kAvcFinalizePhase && threadIdx.x == 0) {
+      __threadfence();
+      storage.states[unique] = 2;
     }
     __syncthreads();
     if (threadIdx.x == 0) {
@@ -146,13 +155,16 @@ __global__ void enqueue_avc_sample_roots_kernel(
   }
   for (std::int64_t unique = thread; unique < terminal; unique += stride) {
     const int requirements = program.storage.requirements[unique];
-    for (int phase = 0; phase < 2; ++phase) {
-      const int bit = phase == 0
-          ? kAvcPredeblockSamples : kAvcDeblockedSamples;
+    for (int phase = 0; phase < kAvcSampleTaskPhases; ++phase) {
+      const int bit = phase == kAvcReconstructPhase
+          ? kAvcPredeblockSamples
+          : (phase == kAvcFilterPhase
+                 ? kAvcFilterSamples
+                 : kAvcDeblockedSamples);
       if ((requirements & bit) == 0) continue;
       atomicAdd(
           reinterpret_cast<unsigned long long*>(live_task_count),1ull);
-      const std::int64_t task = unique * 2 + phase;
+      const std::int64_t task = unique * kAvcSampleTaskPhases + phase;
       if (program.task_indegrees[task] != 0) continue;
       const unsigned long long position = atomicAdd(queue.tail,1ull);
       if (position >= static_cast<unsigned long long>(queue.capacity)) {
@@ -239,13 +251,15 @@ void reconstruct_avc_sparse_samples_cuda_out(
       macroblocks_per_packet > 0 && resident_worker_blocks > 0 &&
           successor_offsets.is_cuda() &&
           successor_offsets.scalar_type() == at::kLong &&
-          successor_offsets.numel() == 2 * unique_keys.numel() + 1 &&
+          successor_offsets.numel() ==
+              kAvcSampleTaskPhases * unique_keys.numel() + 1 &&
           successors.is_cuda() && successors.scalar_type() == at::kInt &&
           edge_count.is_cuda() && edge_count.scalar_type() == at::kLong &&
           edge_count.numel() == 1 &&
           task_indegrees.is_cuda() &&
           task_indegrees.scalar_type() == at::kInt &&
-          task_indegrees.numel() == 2 * unique_keys.numel(),
+          task_indegrees.numel() ==
+              kAvcSampleTaskPhases * unique_keys.numel(),
       "AVC sparse reconstruction schedule is invalid");
   TORCH_CHECK(
       topology.is_cuda() && topology.scalar_type() == at::kByte &&
@@ -272,7 +286,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
       status.is_cuda() && status.scalar_type() == at::kInt &&
           status.numel() == 1 && transition_rows.is_cuda() &&
           transition_rows.scalar_type() == at::kLong &&
-          transition_rows.numel() == 2 * unique_keys.numel() &&
+          transition_rows.numel() ==
+              kAvcSampleTaskPhases * unique_keys.numel() &&
           transition_sequence.is_cuda() &&
           transition_sequence.scalar_type() == at::kLong &&
           transition_sequence.numel() == transition_rows.numel() &&

@@ -41,6 +41,7 @@ class RasterChildMomentWorkspace(NamedTuple):
     pixel_square_sums: torch.Tensor
     document_square_sums: torch.Tensor
     document_rms: torch.Tensor
+    status: torch.Tensor
 
 
 def allocate_raster_child_moment_workspace(
@@ -89,6 +90,7 @@ def allocate_raster_child_moment_workspace(
         document_rms=torch.empty(
             document_capacity, dtype=torch.float32, device=device
         ),
+        status=torch.zeros((), dtype=torch.int32, device=device),
     )
 
 

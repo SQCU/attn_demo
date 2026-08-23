@@ -28,7 +28,7 @@ def allocate_avc_sample_dependency_graph(
 ) -> AvcSampleDependencyGraph:
     reference = queries.relation.unique_macroblock_keys
     unique_capacity = reference.shape[0]
-    task_capacity = 2 * unique_capacity
+    task_capacity = 3 * unique_capacity
     predecessor_counts = torch.empty(
         task_capacity + 1, dtype=torch.int64, device=reference.device
     )

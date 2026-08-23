@@ -63,15 +63,22 @@ struct AvcSampleDependencyGraphEmitter {
       return;
     }
     const int predecessor_phase =
-        (requirement & kAvcDeblockedSamples) != 0 ? 1 : 0;
-    const int required_bit = predecessor_phase == 0
-        ? kAvcPredeblockSamples : kAvcDeblockedSamples;
+        (requirement & kAvcDeblockedSamples) != 0
+            ? kAvcFinalizePhase
+            : ((requirement & kAvcFilterSamples) != 0
+                   ? kAvcFilterPhase
+                   : kAvcReconstructPhase);
+    const int required_bit = predecessor_phase == kAvcFinalizePhase
+        ? kAvcDeblockedSamples
+        : (predecessor_phase == kAvcFilterPhase
+               ? kAvcFilterSamples
+               : kAvcPredeblockSamples);
     if ((graph.samples.requirements[predecessor_unique] & required_bit) == 0) {
       atomicMax(graph.samples.status,32);
       return;
     }
     const std::int64_t predecessor_task =
-        predecessor_unique * 2 + predecessor_phase;
+        predecessor_unique * kAvcSampleTaskPhases + predecessor_phase;
     if (!graph.write) {
       atomicAdd(
           reinterpret_cast<unsigned long long*>(
@@ -125,7 +132,7 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
     atomicMax(graph.samples.status,36);
     return;
   }
-  if (phase == 1) {
+  if (phase == kAvcFilterPhase || phase == kAvcFinalizePhase) {
     if (macroblock.nal >= graph.metadata.slice_capacity) {
       atomicMax(graph.samples.status,37);
       return;
@@ -133,23 +140,18 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
     const int disable = static_cast<int>(graph.metadata.slices[
         macroblock.nal * kAvcSliceHeaderWidth +
         slice_disable_deblocking_filter_idc]);
-    emit_avc_deblocking_dependencies(
-        macroblock,macroblock_y,macroblock_x,
-        macroblock_height,macroblock_width,disable,packet,
-        graph.samples.topology,graph.samples.topology_capacity,
-        graph.samples.macroblocks_per_packet,emitter);
-    constexpr int ordered_neighbors[2][2] = {{0,-1},{-1,0}};
-    for (int neighbor = 0; neighbor < 2; ++neighbor) {
-      const int row = macroblock_y + ordered_neighbors[neighbor][0];
-      const int column = macroblock_x + ordered_neighbors[neighbor][1];
-      if (row < 0 || column < 0) continue;
-      const std::int64_t adjacent = avc_sample_storage_row(
-          graph.samples,packet,row * macroblock_width + column);
-      if (adjacent >= 0 && adjacent < graph.samples.unique_capacity &&
-          (graph.samples.requirements[adjacent] &
-           kAvcDeblockedSamples) != 0) {
-        emitter->emit(packet,row,column,kAvcDeblockedSamples);
-      }
+    if (phase == kAvcFilterPhase) {
+      emit_avc_filter_dependencies(
+          macroblock,macroblock_y,macroblock_x,
+          macroblock_height,macroblock_width,disable,packet,
+          graph.samples.topology,graph.samples.topology_capacity,
+          graph.samples.macroblocks_per_packet,emitter);
+    } else {
+      emit_avc_finalization_dependencies(
+          macroblock,macroblock_y,macroblock_x,
+          macroblock_height,macroblock_width,disable,packet,
+          graph.samples.topology,graph.samples.topology_capacity,
+          graph.samples.macroblocks_per_packet,emitter);
     }
     return;
   }
@@ -224,11 +226,15 @@ __global__ void compile_avc_sample_dependency_graph_kernel(
       static_cast<std::int64_t>(gridDim.x) * blockDim.x;
   for (std::int64_t unique = thread; unique < terminal; unique += stride) {
     const int requirements = graph.samples.requirements[unique];
-    for (int phase = 0; phase < 2; ++phase) {
-      const int bit = phase == 0
-          ? kAvcPredeblockSamples : kAvcDeblockedSamples;
+    for (int phase = 0; phase < kAvcSampleTaskPhases; ++phase) {
+      const int bit = phase == kAvcReconstructPhase
+          ? kAvcPredeblockSamples
+          : (phase == kAvcFilterPhase
+                 ? kAvcFilterSamples
+                 : kAvcDeblockedSamples);
       if ((requirements & bit) == 0) continue;
-      AvcSampleDependencyGraphEmitter emitter{graph,unique * 2 + phase};
+      AvcSampleDependencyGraphEmitter emitter{
+          graph,unique * kAvcSampleTaskPhases + phase};
       enumerate_avc_sample_task_dependencies(unique,phase,graph,&emitter);
     }
   }
@@ -272,7 +278,8 @@ void compile_avc_sample_dependency_graph_cuda_out(
     const at::Tensor& scan_workspace,
     const at::Tensor& status) {
   const std::int64_t unique_capacity = unique_keys.numel();
-  const std::int64_t task_capacity = 2 * unique_capacity;
+  const std::int64_t task_capacity =
+      kAvcSampleTaskPhases * unique_capacity;
   TORCH_CHECK(
       unique_count.is_cuda() && unique_count.scalar_type() == at::kLong &&
           unique_count.numel() == 1 && unique_keys.is_cuda() &&

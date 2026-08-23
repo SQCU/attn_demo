@@ -250,6 +250,7 @@ void avc_query_child_moments_cuda_out(
     const at::Tensor& image_sizes,
     const at::Tensor& sample_values,
     const at::Tensor& sample_states,
+    const at::Tensor& sample_status,
     const at::Tensor& work_group_ids,
     const at::Tensor& active_scale_count,
     const at::Tensor& color_transform,
@@ -303,6 +304,9 @@ void avc_query_child_moments_cuda_out(
           sample_values.size(1) == kAvcMacroblockSampleCount &&
           sample_states.is_cuda() && sample_states.scalar_type() == at::kByte &&
           sample_states.numel() == sample_values.size(0) &&
+          sample_status.is_cuda() &&
+          sample_status.scalar_type() == at::kInt &&
+          sample_status.numel() == 1 &&
           color_transform.is_cuda() &&
           color_transform.scalar_type() == at::kFloat &&
           color_transform.dim() == 3 && color_transform.size(0) ==
@@ -355,7 +359,9 @@ void avc_query_child_moments_cuda_out(
       document_square_sums.data_ptr(),0,document_square_sums.nbytes(),stream));
   C10_CUDA_CHECK(cudaMemsetAsync(
       document_pixel_counts.data_ptr(),0,document_pixel_counts.nbytes(),stream));
-  C10_CUDA_CHECK(cudaMemsetAsync(status.data_ptr(),0,status.nbytes(),stream));
+  C10_CUDA_CHECK(cudaMemcpyAsync(
+      status.data_ptr(),sample_status.data_ptr(),sizeof(std::int32_t),
+      cudaMemcpyDeviceToDevice,stream));
   accumulate_avc_query_child_moments_kernel<<<
       static_cast<unsigned>(worker_blocks),
       kAvcMomentThreads,0,stream>>>(
@@ -419,7 +425,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor contribution_unique_rows, Tensor contribution_count, "
       "Tensor query_unique_keys, Tensor sample_hash_keys, "
       "Tensor sample_hash_rows, Tensor image_sizes, "
-      "Tensor sample_values, Tensor sample_states, "
+      "Tensor sample_values, Tensor sample_states, Tensor sample_status, "
       "Tensor work_group_ids, Tensor active_scale_count, "
       "Tensor color_transform, int document_capacity, "
       "Tensor(a!) child_sums, Tensor(b!) normalization_spans, "

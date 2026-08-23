@@ -201,11 +201,12 @@ __device__ inline void avc_filter_sparse_edge(
   }
 }
 
-__device__ inline bool avc_sample_requires_deblocked(
+__device__ inline bool avc_sample_requires_filter(
     const AvcSparseSampleStorage& storage,
     std::int64_t row) {
   return row >= 0 && row < storage.unique_capacity &&
-      (storage.requirements[row] & kAvcDeblockedSamples) != 0;
+      (storage.requirements[row] &
+       (kAvcFilterSamples | kAvcDeblockedSamples)) != 0;
 }
 
 __device__ inline void avc_deblock_macroblock_samples_at(
@@ -233,16 +234,10 @@ __device__ inline void avc_deblock_macroblock_samples_at(
       metadata.slices + current.nal * kAvcSliceHeaderWidth;
   const int disable =
       static_cast<int>(slice[slice_disable_deblocking_filter_idc]);
-  if (disable == 1) {
-    if (lane == 0 && avc_sample_requires_deblocked(storage,unique)) {
-      __threadfence();
-      storage.states[unique] = 2;
-    }
-    return;
-  }
+  if (disable == 1) return;
   std::uint8_t* q_values =
       storage.values + unique * kAvcMacroblockSampleCount;
-  const bool current_required = avc_sample_requires_deblocked(storage,unique);
+  const bool current_required = avc_sample_requires_filter(storage,unique);
   std::uint32_t current_coefficient_mask = lane == 0
       ? avc_luma_coefficient_mask(current,transforms,transform_capacity) : 0;
   current_coefficient_mask = __shfl_sync(
@@ -279,7 +274,7 @@ __device__ inline void avc_deblock_macroblock_samples_at(
         adjacent = storage.topology[neighbor_topology];
         if (disable == 2 && adjacent.nal != current.nal) continue;
         p_values = storage.values + p_unique * kAvcMacroblockSampleCount;
-        adjacent_required = avc_sample_requires_deblocked(storage,p_unique);
+        adjacent_required = avc_sample_requires_filter(storage,p_unique);
         if (!current_required && !adjacent_required) continue;
         adjacent_coefficient_mask = lane == 0
             ? avc_luma_coefficient_mask(
@@ -372,10 +367,6 @@ __device__ inline void avc_deblock_macroblock_samples_at(
       }
       __syncwarp();
     }
-  }
-  if (lane == 0 && current_required) {
-    __threadfence();
-    storage.states[unique] = 2;
   }
 }
 

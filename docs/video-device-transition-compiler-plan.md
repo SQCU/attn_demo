@@ -16,9 +16,9 @@ future sample identities
 -> coalesced container extents and access-unit order
 -> pinned bytes -> resident encoded-byte arena
 -> slice headers and typed AVC syntax program
--> query roots -> prediction/deblock dependency closure
--> compact keyed reconstructed macroblocks
--> batch-local child moments
+-> bounded Haar child-region queries
+-> prediction/residual/filter transition compiler
+-> batch-local child moments plus exact nonlinear correction rows
 -> shared Haar -> ground-truth ZTC -> compiled rejection
 -> counted coefficient documents in presentation order
 ```
@@ -60,7 +60,8 @@ parallel width.  CABAC's serial dependency is therefore preserved locally
 without turning slice or macroblock progress into host control flow.
 
 The current device syntax program covers progressive, 8-bit, 4:2:0 AVC with
-CABAC and one slice group, including:
+CABAC, one slice group, POC type 0, and the standard scaling matrices,
+including:
 
 - I/P/B and skip/direct macroblock syntax;
 - 4x4 and 8x8 transforms, intra4/intra8/intra16, and PCM;
@@ -72,50 +73,72 @@ CABAC and one slice group, including:
 Streams outside that admitted codec profile fail the single public lowering
 operation.  They do not select an alternate decoder.
 
+This boundary is enforced while the decoder configuration is parsed.  A
+custom scaling matrix or another POC derivation is not silently skipped and
+then interpreted with default inverse-quantization or reference order.  Adding
+one of those profiles requires extending the parameter relation consumed by
+the same syntax, reference, residual, and publication functionals.
+
 The syntax output is relation-shaped: macroblock topology, prediction rows,
 transform rows, coefficient positions/values, slice metadata, reference
 metadata, and device logical counts.  Syntax lowering never emits pixels.
 
-## Reference and dependency programs
+## Reference and moment-transition programs
 
 `resolve_avc_reference_program_out` evaluates decoded-picture-buffer state and
 reference-list modification as another device transition program.  It emits
 resolved slice reference IDs, frame POC/long-term metadata, and reference
 lifetimes.  It does not allocate reconstructed pictures.
 
-`compile_avc_sample_demand_out` maps the complete future coefficient-query
-relation to unique `(packet, macroblock)` roots.  Morton coordinates are
+The coefficient query remains a counted relation of
+`(document, scale, Morton ordinal, child rectangle)`.  Morton coordinates are
 computed independently and in parallel.  Scale is an operand column, not a
-loop or program variant.
+loop or program variant.  A rectangle is never eagerly expanded to one row per
+intersecting macroblock merely because downstream code happens to be written
+around macroblock objects.
 
-`close_avc_prediction_dependencies_out` expands those roots through exactly
-the samples required by:
+The transition compiler joins each child rectangle to the already-lowered
+syntax relation and emits typed contributions for:
 
-- intra left/top/top-left/top-right prediction;
-- inter motion/interpolation footprints and resolved reference pictures; and
-- deblocking neighbors.
+- inverse-transform residual moments;
+- intra boundary-sample and constant/planar prediction moments;
+- inter motion/interpolation rectangles against resolved references;
+- weighted-prediction, rounding, clipping, and deblocking correction terms;
+- document square-energy terms; and
+- successor transition addresses plus last-use ownership.
 
-The closure is a compact keyed relation.  A late requirement atomically
-requeues an existing row; no dependency is lost at the processing/retirement
-boundary.  Completion is `outstanding == 0` on device.  No host frontier loop
-or device scalar read participates.
+Transform, motion, and rectangular moment terms remain algebraic rows.  Only
+the support on which codec rounding, clipping, or edge-filter predicates must
+be evaluated becomes sample-valued tile work.  Those correction tiles are
+counted by their actual support and retired at their compiled last consumer;
+they are not a dense frame, one 384-byte row per rectangle-intersecting
+macroblock, or a CSR edge for every predecessor/successor pair.
 
-## Compact sample reconstruction
+The relation uses three explicit sample states wherever exact filter samples
+are required:
 
-The closure is bucketed into packet/spatial waves by one count, scan, and
-scatter composition.  `reconstruct_avc_sparse_samples_out` reconstructs only
-those keyed macroblocks.  For each live row it:
+1. `reconstructed`: prediction plus residual before in-loop filtering;
+2. `filter-applied`: the row has applied the internal and owned left/top
+   edges in AVC order; and
+3. `final`: right/bottom edge owners have also retired, so the row is safe as
+   an inter-picture reference.
 
-1. gathers the syntax, reference, and already-ready sample operands;
-2. forms inverse-transform residuals in CTA-local shared storage;
-3. applies intra/inter prediction and weighted interpolation;
-4. performs the required deblocking transition; and
-5. publishes 256 luma plus 64+64 chroma samples to the compact key row.
+The distinction is program semantics, not a scheduler hint.  Publishing state
+`final` directly from the left/top filter task races the right/bottom owners
+and is forbidden.  Completion remains `outstanding == 0` on device; a late
+requirement atomically requeues its address without a host frontier.
 
-There is no HBM residual tensor and no `causal_frames * frame_macroblocks`
-logical relation.  One compact sample program is constructed once per
-2,048-document superwindow and reused by all sixteen publications.  The
-publication path never reconstructs the same causal span again.
+One compiled transition program is constructed once per 2,048-document
+superwindow and reused by all sixteen publications.  There is no HBM residual
+tensor, per-output-frame surface, `causal_frames * frame_macroblocks` logical
+relation, explicit predecessor/successor CSR graph, or publication-time
+reconstruction of the same causal span.
+
+The public 2,048-document receipt that produced 13,742,180 unique macroblocks,
+226,496,628 graph edges, and 27,203,462 reconstruction tasks is a rejection
+receipt for the former rectangle-to-macroblock expansion.  Successful CABAC
+completion in that receipt validates syntax lowering; it does not validate
+that work decomposition.
 
 ## Moment and coefficient publication
 
@@ -174,8 +197,8 @@ plan future identities
 -> submit encoded extents
 -> lower CABAC/syntax
 -> resolve references
--> compile roots and close dependencies
--> reconstruct one compact superwindow sample relation
+-> compile child-region moment transitions
+-> evaluate algebraic contributions and counted nonlinear corrections
 -> publish all 128-document coefficient ranges
 -> consume them through the ordinary source ABI
 ```

@@ -16,6 +16,7 @@ class HaarCoefficientMomentRelation(NamedTuple):
     normalization_spans: torch.Tensor
     document_square_sums: torch.Tensor
     document_rms: torch.Tensor
+    source_status: torch.Tensor
     cells_per_brick: int
     channels: int
 
@@ -42,6 +43,7 @@ def haar_coefficient_relation_from_child_moments(
             normalization_spans=normalization_spans,
             document_square_sums=moments.document_square_sums,
             document_rms=moments.document_rms,
+            source_status=moments.status,
             cells_per_brick=moments.cells_per_brick,
             channels=moments.channels,
         ),

@@ -198,9 +198,20 @@ __global__ void close_avc_prediction_dependencies_kernel(
               }
             }
           }
+          if ((pending & kAvcFilterSamples) != 0 &&
+              macroblock.nal < slice_capacity) {
+            emit_avc_filter_dependencies(
+                macroblock,macroblock_y,macroblock_x,
+                macroblock_height,macroblock_width,
+                static_cast<int>(
+                    slices[macroblock.nal * kAvcSliceHeaderWidth +
+                           slice_disable_deblocking_filter_idc]),
+                packet,topology_macroblocks,topology_macroblock_capacity,
+                topology_macroblocks_per_packet,&emitter);
+          }
           if ((pending & kAvcDeblockedSamples) != 0 &&
               macroblock.nal < slice_capacity) {
-            emit_avc_deblocking_dependencies(
+            emit_avc_finalization_dependencies(
                 macroblock,macroblock_y,macroblock_x,
                 macroblock_height,macroblock_width,
                 static_cast<int>(
