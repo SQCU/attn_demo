@@ -24,7 +24,7 @@
     "dtype": "float32",
     "input_scale": 0.00392156862745098,
     "workspace": {
-      "initial_row_capacity": 131072,
+      "initial_row_capacity": 1048576,
       "initial_work_capacity": 4194304,
       "initial_document_capacity": 128,
       "initial_scale_capacity": 8
