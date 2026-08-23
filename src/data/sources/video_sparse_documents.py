@@ -321,7 +321,7 @@ def statistics(source, coefficients, document_row_counts):
     )
     if publications:
         output["video_moment_transition_peak"] = torch.stack(tuple(
-            publication.execution.scratch.transitions.peak_count
+            publication.execution.scratch.transitions.raw_count
             for publication in publications
         )).max()
         output["video_moment_translated_runs"] = torch.stack(tuple(

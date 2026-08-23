@@ -1,4 +1,4 @@
-"""AVC syntax relations to counted rectangle-valued moment transitions."""
+"""AVC syntax relations to counted rectangle-valued moment contributions."""
 
 from __future__ import annotations
 
@@ -6,28 +6,23 @@ from typing import NamedTuple
 
 import torch
 
-from .device_transition_program import (
-    DeviceTransitionWorkspace,
-    allocate_device_transition_workspace,
-)
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
 from .video_serial_ring import AvcScheduledVideoProgram
 
 
 class AvcMomentTransitionWorkspace(NamedTuple):
-    """Caller-owned work relation for prediction adjoints and corrections."""
+    """Caller-owned rows for count, scan, map, and final scatter."""
 
-    query_ids: torch.Tensor
-    packet_ids: torch.Tensor
-    bounds: torch.Tensor
-    free_rows: torch.Tensor
-    free_count: torch.Tensor
-    active_count: torch.Tensor
-    peak_count: torch.Tensor
-    transitions: DeviceTransitionWorkspace
+    raw_query_ids: torch.Tensor
+    raw_packet_ids: torch.Tensor
+    raw_addresses: torch.Tensor
+    raw_bounds: torch.Tensor
+    output_lengths: torch.Tensor
+    output_offsets: torch.Tensor
+    scan_workspace: torch.Tensor
+    raw_count: torch.Tensor
     translated_count: torch.Tensor
-    worker_blocks: int
 
 
 def allocate_avc_moment_transition_workspace(
@@ -35,32 +30,36 @@ def allocate_avc_moment_transition_workspace(
     *,
     transition_capacity: int,
 ) -> AvcMomentTransitionWorkspace:
-    """Allocate a high-water work arena independent of logical liveness."""
+    """Allocate one bounded relation, never a recursive work queue."""
 
     query_capacity = queries.relation.document_ids.numel()
     if transition_capacity < query_capacity:
         raise ValueError("moment transition capacity is below query capacity")
     device = queries.relation.document_ids.device
-    query_ids = torch.empty(
+    raw_query_ids = torch.empty(
         transition_capacity, dtype=torch.int64, device=device
     )
+    output_lengths = torch.empty_like(raw_query_ids)
+    scan_workspace_bytes = int(
+        torch.ops.attn_demo_video_cuda
+        .avc_moment_transition_scan_workspace_bytes(output_lengths)
+    )
     return AvcMomentTransitionWorkspace(
-        query_ids=query_ids,
-        packet_ids=torch.empty_like(query_ids),
-        bounds=torch.empty(
+        raw_query_ids=raw_query_ids,
+        raw_packet_ids=torch.empty_like(raw_query_ids),
+        raw_addresses=torch.empty_like(raw_query_ids),
+        raw_bounds=torch.empty(
             transition_capacity, 4, dtype=torch.int32, device=device
         ),
-        free_rows=torch.empty_like(query_ids),
-        free_count=torch.empty((), dtype=torch.int64, device=device),
-        active_count=torch.empty((), dtype=torch.int64, device=device),
-        peak_count=torch.empty((), dtype=torch.int64, device=device),
-        transitions=allocate_device_transition_workspace(query_ids),
-        translated_count=torch.empty((), dtype=torch.int64, device=device),
-        worker_blocks=int(
-            torch.ops.attn_demo_video_cuda.avc_moment_transition_worker_blocks(
-                queries.relation.document_ids
-            )
+        output_lengths=output_lengths,
+        output_offsets=torch.empty(
+            transition_capacity + 1, dtype=torch.int64, device=device
         ),
+        scan_workspace=torch.empty(
+            scan_workspace_bytes, dtype=torch.uint8, device=device
+        ),
+        raw_count=torch.empty((), dtype=torch.int64, device=device),
+        translated_count=torch.empty((), dtype=torch.int64, device=device),
     )
 
 
@@ -72,15 +71,16 @@ def compile_avc_moment_transitions_out(
     references: AvcReferenceProgramRelation,
     output: AvcMomentTransitionWorkspace,
 ) -> AvcMomentTransitionWorkspace:
-    """Propagate exact translations and publish only nonlinear corrections."""
+    """Count, scan, map prediction adjoints, and scatter exact corrections."""
 
     decoded = program.decoded
     relation = queries.relation
-    transitions = output.transitions
     torch.ops.attn_demo_video_cuda.compile_avc_moment_transitions_out(
         relation.document_ids,
         relation.bounds,
         relation.valid,
+        relation.contribution_begins,
+        relation.contribution_lengths,
         document_packet_ids,
         packet_image_sizes,
         decoded.topology.macroblocks,
@@ -89,13 +89,14 @@ def compile_avc_moment_transitions_out(
         decoded.slices.values,
         decoded.picture_values,
         references.slice_reference_ids,
-        output.query_ids,
-        output.packet_ids,
-        output.bounds,
-        output.free_rows,
-        output.free_count,
-        output.active_count,
-        output.peak_count,
+        output.raw_query_ids,
+        output.raw_packet_ids,
+        output.raw_addresses,
+        output.raw_bounds,
+        output.output_lengths,
+        output.output_offsets,
+        output.scan_workspace,
+        output.raw_count,
         queries.identity_hash_keys,
         queries.identity_hash_rows,
         relation.unique_macroblock_keys,
@@ -107,15 +108,8 @@ def compile_avc_moment_transitions_out(
         relation.contribution_unique_rows,
         relation.contribution_bounds,
         relation.contribution_count,
-        transitions.queue_rows,
-        transitions.queue_sequence,
-        transitions.queue_head,
-        transitions.queue_tail,
-        transitions.outstanding_count,
-        transitions.complete,
         output.translated_count,
         relation.status,
-        output.worker_blocks,
     )
     return output
 
