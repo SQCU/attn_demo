@@ -6,10 +6,6 @@ from typing import NamedTuple
 
 import torch
 
-from .device_transition_program import (
-    DeviceTransitionWorkspace,
-    allocate_device_transition_workspace,
-)
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
 from .video_sample_schedule import AvcSampleScheduleRelation
@@ -20,11 +16,8 @@ class AvcMacroblockSampleRelation(NamedTuple):
     values: torch.Tensor
     states: torch.Tensor
     demand_status: torch.Tensor
-    transitions: DeviceTransitionWorkspace
-    packet_depths: torch.Tensor
-    waves: torch.Tensor
-    phases: torch.Tensor
-    pending_rows: torch.Tensor
+    resident_worker_blocks: int
+    maximum_cluster_blocks: int
 
 
 def allocate_avc_macroblock_sample_relation(
@@ -34,11 +27,6 @@ def allocate_avc_macroblock_sample_relation(
 ) -> AvcMacroblockSampleRelation:
     capacity = queries.relation.unique_macroblock_keys.shape[0]
     device = queries.relation.unique_macroblock_keys.device
-    transition_reference = torch.empty(
-        capacity + demand_capacity,
-        dtype=torch.int64,
-        device=device,
-    )
     return AvcMacroblockSampleRelation(
         values=torch.empty(capacity, 384, dtype=torch.uint8, device=device),
         states=torch.empty(capacity, dtype=torch.uint8, device=device),
@@ -47,25 +35,23 @@ def allocate_avc_macroblock_sample_relation(
             dtype=torch.int32,
             device=device,
         ),
-        transitions=allocate_device_transition_workspace(
-            transition_reference
+        resident_worker_blocks=int(
+            torch.ops.attn_demo_video_cuda
+            .avc_sparse_sample_reconstruction_worker_blocks(
+                queries.relation.unique_macroblock_keys
+            )
         ),
-        packet_depths=torch.empty(
-            demand_capacity, dtype=torch.int64, device=device
-        ),
-        waves=torch.empty(demand_capacity, dtype=torch.int64, device=device),
-        phases=torch.empty(demand_capacity, dtype=torch.uint8, device=device),
-        pending_rows=torch.empty(
-            demand_capacity, dtype=torch.int64, device=device
+        maximum_cluster_blocks=int(
+            torch.ops.attn_demo_video_cuda
+            .avc_sparse_sample_reconstruction_cluster_blocks(
+                queries.relation.unique_macroblock_keys
+            )
         ),
     )
 
 
 def reconstruct_avc_macroblock_samples_out(
     program: AvcScheduledVideoProgram,
-    demand_begins: torch.Tensor,
-    demand_terminals: torch.Tensor,
-    active_demand_count: torch.Tensor,
     queries: AvcMomentQueryWorkspace,
     schedule: AvcSampleScheduleRelation,
     references: AvcReferenceProgramRelation,
@@ -76,11 +62,10 @@ def reconstruct_avc_macroblock_samples_out(
     decoded = program.decoded
     relation = queries.relation
     metadata = decoded.prediction_metadata
-    transitions = output.transitions
+    demand_offsets = program.demand_access_unit_offsets
+    demand_count = demand_offsets.shape[0] - 1
     torch.ops.attn_demo_video_cuda.reconstruct_avc_sparse_samples_out(
-        demand_begins,
-        demand_terminals,
-        active_demand_count,
+        demand_offsets,
         relation.unique_count,
         relation.unique_macroblock_keys,
         relation.unique_sample_requirements,
@@ -107,17 +92,10 @@ def reconstruct_avc_macroblock_samples_out(
         references.frame_long_term,
         output.values,
         output.states,
-        output.demand_status,
-        transitions.queue_rows,
-        transitions.queue_sequence,
-        transitions.queue_head,
-        transitions.queue_tail,
-        transitions.outstanding_count,
-        transitions.complete,
-        output.packet_depths,
-        output.waves,
-        output.phases,
-        output.pending_rows,
+        output.demand_status[:demand_count],
+        output.resident_worker_blocks,
+        output.maximum_cluster_blocks,
+        schedule.maximum_wave_population,
     )
     return output
 

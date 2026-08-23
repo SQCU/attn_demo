@@ -274,12 +274,13 @@ Current implementation review, before the next end-to-end execution:
 | `compile_direct_video_source_plan` | tensor relation; no sample loop | pending |
 | `read_access_unit_demand_out` | coalesced async extent relation | pending |
 | `stage_access_unit_demand` | counted syntax ring | pending |
-| `compile_avc_sample_demand_out` | compact keys/hash; no quadrant carrier | pending |
-| `reconstruct_avc_streaming_moments_out` | four demand lanes, 33 DPB slots/lane, direct target-moment consumption | admitted composition |
+| `compile_avc_sample_demand_out` | compact query-root keys/hash; no quadrant carrier | pending |
+| `close_avc_prediction_dependencies_out` | typed device closure over intra/inter/deblock requirements | pending |
+| `reconstruct_avc_sparse_samples_out` | compact keyed samples; CTA-local residuals; one execution per superwindow | pending |
 | `compile_avc_moment_demand_out` | batch-local moment contributions | pending |
 | `publish_avc_sparse_coefficients` | shared Haar/ZTC/rejection | admitted composition |
 | `prepare_video_sparse_publication` | one logical batch into one of two borrowed arenas | pending |
-| `issue_sample_superwindow` | rejected transitively by sample reconstruction | rejected |
+| `issue_sample_superwindow` | one compact causal sample program reused by sixteen publications | pending |
 | `stage_batch` / `retire_batch` | issues one publication and waits by stream event | pending |
 
 “Pending” means the source code has the required relation but has not passed
@@ -291,10 +292,11 @@ The 2026-08-21 execution at commit `2d3fa579a` passed AOT loading, configured
 dtype construction, bounded publication ownership, and causal-span program
 allocation, then exceeded 90 seconds inside source execution without a
 complete-horizon receipt. It was terminated and supplies no bandwidth number.
-Static inspection identifies the rejected leaf above: reconstruction retains
-capacity-sized residual and sample relations and advances each demand through
-packet depth and every spatial wave serially. No downstream leaf can compensate
-for that program structure.
+That implementation retained capacity-sized residual/sample relations and
+replayed causal reconstruction at publication grain.  The current composition
+replaces it with query roots, a device dependency closure, CTA-local residuals,
+and one compact keyed sample program shared by the superwindow.  It remains
+pending until the same complete public-source execution reports a result.
 
 The implementation may not promote a locally timed leaf to “accepted.”  The
 only promotion event is the complete execution below.  In particular,
@@ -375,19 +377,24 @@ Function: `compile_avc_moment_demand_out`.
 
 ## 5. Dependency and sparse sample reconstruction
 
-Function: `reconstruct_avc_streaming_moments_out`.
+Functions: `close_avc_prediction_dependencies_out`,
+`compile_avc_sample_schedule_out`, and
+`reconstruct_avc_sparse_samples_out`.
 
-- Input: the counted unique macroblock relation and the resident syntax
+- Input: counted coefficient-query roots and the resident syntax/reference
   program.
-- Output: requested child moments; reconstructed samples do not cross the
-  function boundary.
-- Work: DPB-slot reconstruction, spatial-wave prediction, deblocking, and
-  immediate packet-segmented moment consumption.
-- Storage: four lanes times 33 DPB slots times one frame's macroblock extent.
-  Residuals are CTA-local and the extent is independent of causal packet count.
+- Output: one compact keyed sample relation shared by every publication in the
+  superwindow.
+- Work: query-root closure through intra, motion/interpolation, and deblocking
+  dependencies; count/scan/scatter into packet/spatial waves; exact prediction,
+  inverse transform, and deblocking over the selected rows.
+- Storage: O(actual dependency closure).  Values are 384 bytes per selected
+  macroblock, residuals are CTA-local, and a causal packet without a selected
+  dependency owns no sample row.
 - Synchronization: no host terminal read between closure waves or before
   moment evaluation.
-- Budget: no more than 10 ms per superwindow.
+- Budget: no more than 10 ms per superwindow, amortized across its sixteen
+  publications.
 
 ## 6. Haar, ZTC, and rejection publication
 

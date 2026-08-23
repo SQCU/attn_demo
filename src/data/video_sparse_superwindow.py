@@ -32,7 +32,6 @@ class VideoSparseSampleSuperwindow(NamedTuple):
     reference: AvcSparseReferenceWorkspace
     workspace: AvcSparseSampleWorkspace
     samples: AvcSparseSampleProgram
-    active_demand_count: torch.Tensor
 
 
 def stage_video_sparse_sample_superwindow(
@@ -125,22 +124,9 @@ def stage_video_sparse_sample_superwindow(
         if prior is None
         else prior.workspace
     )
-    active_demand_count = (
-        torch.tensor(
-            resident.program.demand_access_unit_offsets.shape[0] - 1,
-            dtype=torch.int64,
-            device=reference.device,
-        )
-        if prior is None
-        else prior.active_demand_count
-    )
-    offsets = resident.program.demand_access_unit_offsets
     samples = reconstruct_avc_sparse_sample_program_out(
         resident.program,
         query.queries,
-        offsets[:-1],
-        offsets[1:],
-        active_demand_count,
         query.packet_image_sizes,
         corpus.device_picture_values[media_id],
         references,
@@ -152,7 +138,6 @@ def stage_video_sparse_sample_superwindow(
         reference=reference_workspace,
         workspace=workspace,
         samples=samples,
-        active_demand_count=active_demand_count,
     )
 
 

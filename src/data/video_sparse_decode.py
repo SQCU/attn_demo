@@ -274,9 +274,6 @@ def allocate_avc_sparse_decode_workspace(
 def reconstruct_avc_sparse_sample_program_out(
     program: AvcScheduledVideoProgram,
     queries: AvcMomentQueryWorkspace,
-    demand_begins: torch.Tensor,
-    demand_terminals: torch.Tensor,
-    active_demand_count: torch.Tensor,
     packet_image_sizes: torch.Tensor,
     picture_parameter_sets: torch.Tensor,
     references: AvcReferenceProgramRelation,
@@ -301,9 +298,6 @@ def reconstruct_avc_sparse_sample_program_out(
     )
     samples = reconstruct_avc_macroblock_samples_out(
         program,
-        demand_begins,
-        demand_terminals,
-        active_demand_count,
         queries,
         workspace.schedule,
         references,
@@ -364,9 +358,6 @@ def publish_avc_sparse_coefficients_from_samples_out(
 def decode_avc_sparse_coefficients_out(
     program: AvcScheduledVideoProgram,
     queries: AvcMomentQueryWorkspace,
-    demand_begins: torch.Tensor,
-    demand_terminals: torch.Tensor,
-    active_demand_count: torch.Tensor,
     packet_image_sizes: torch.Tensor,
     document_packet_ids: torch.Tensor,
     active_document_count: torch.Tensor,
@@ -381,9 +372,6 @@ def decode_avc_sparse_coefficients_out(
     sample_program = reconstruct_avc_sparse_sample_program_out(
         program,
         queries,
-        demand_begins,
-        demand_terminals,
-        active_demand_count,
         packet_image_sizes,
         picture_parameter_sets,
         references,
