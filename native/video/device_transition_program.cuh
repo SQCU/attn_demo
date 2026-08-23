@@ -41,14 +41,14 @@ __device__ inline unsigned long long device_transition_load(
 __device__ inline void device_transition_enqueue(
     DeviceTransitionQueue queue,
     std::int64_t row) {
-  const unsigned long long position = atomicAdd(queue.tail, 1ull);
-  const unsigned long long slot =
-      position % static_cast<unsigned long long>(queue.capacity);
   // The currently executing transition remains outstanding until after this
   // call.  Publish successor ownership before its slot so no consumer can
   // observe a false zero while another producer is between reservation and
   // publication.
   atomicAdd(queue.outstanding, 1ull);
+  const unsigned long long position = atomicAdd(queue.tail, 1ull);
+  const unsigned long long slot =
+      position % static_cast<unsigned long long>(queue.capacity);
   while (device_transition_load(queue.sequence + slot) != position) {
     __nanosleep(64);
   }
