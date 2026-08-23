@@ -103,15 +103,16 @@ bit positions, dependency depth, logical terminals, and pointer values are
 never Python loop bounds or specialization keys.  Physical queue capacity is
 only storage high-water.  Logical liveness is the device terminal.
 
-Reconstruction is not an MPMC retry queue.  Its dependencies are already
+Reconstruction is not an MPMC *retry* queue.  Its dependencies are already
 known after syntax/reference lowering.  The compiler maps every task to
 `(demand, codec_rank)`, radix-orders that numeric relation once, and emits one
-counted segment per independent demand.  One device block owns a demand; all
-blocks are mutually independent, while eight warp cohorts execute every task
-at a common codec rank in parallel and synchronize before advancing the local
-rank.  Thus local CABAC/prediction/filter order is retained without global
-epochs, host launches, busy-waiting warps, or unresolved tasks circulating
-behind the whole work relation.
+counted segment per independent demand.  Only the first rank of each demand is
+seeded.  Resident warp cohorts execute those ready tasks across all demands;
+the last completion in one rank publishes the next rank as successor work.
+Each task enters the queue exactly once.  Thus local prediction/filter order
+is retained while demand and within-rank spatial width are both exposed,
+without global epochs, host launches, busy-waiting warps, or unresolved tasks
+circulating behind the whole work relation.
 
 ## CABAC and syntax lowering
 

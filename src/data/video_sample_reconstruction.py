@@ -18,6 +18,7 @@ class AvcMacroblockSampleRelation(NamedTuple):
     status: torch.Tensor
     live_task_count: torch.Tensor
     completed_task_count: torch.Tensor
+    resident_worker_blocks: int
 
 
 def allocate_avc_macroblock_sample_relation(
@@ -31,6 +32,12 @@ def allocate_avc_macroblock_sample_relation(
         status=queries.relation.status,
         live_task_count=torch.empty((), dtype=torch.int64, device=device),
         completed_task_count=torch.empty((), dtype=torch.int64, device=device),
+        resident_worker_blocks=int(
+            torch.ops.attn_demo_video_cuda
+            .avc_sparse_sample_reconstruction_worker_blocks(
+                queries.relation.unique_macroblock_keys
+            )
+        ),
     )
 
 
@@ -52,6 +59,14 @@ def reconstruct_avc_macroblock_samples_out(
         schedule.ordered_task_rows,
         schedule.demand_task_offsets,
         program.demand_access_unit_offsets.numel() - 1,
+        schedule.task_queue_rows,
+        schedule.task_sequence,
+        schedule.task_head,
+        schedule.task_tail,
+        schedule.task_outstanding,
+        schedule.task_complete,
+        schedule.demand_rank_terminal,
+        schedule.demand_rank_remaining,
         relation.unique_count,
         relation.unique_macroblock_keys,
         relation.unique_sample_requirements,
@@ -78,6 +93,7 @@ def reconstruct_avc_macroblock_samples_out(
         output.status,
         output.live_task_count,
         output.completed_task_count,
+        output.resident_worker_blocks,
     )
     return output
 
