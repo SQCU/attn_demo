@@ -3,6 +3,7 @@
 from argparse import ArgumentParser
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -42,6 +43,10 @@ def main() -> None:
     arguments = parser.parse_args()
     build_directory = arguments.build_directory.expanduser().resolve()
     build_directory.mkdir(parents=True, exist_ok=True)
+    interpreter_bin = str(Path(sys.executable).resolve().parent)
+    os.environ["PATH"] = os.pathsep.join(
+        (interpreter_bin, os.environ.get("PATH", ""))
+    )
     module = load(
         name="attn_demo_video_decode_cuda",
         sources=tuple(str(source) for source in SOURCES),
