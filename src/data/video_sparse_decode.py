@@ -50,6 +50,11 @@ from .video_sample_reconstruction import (
     allocate_avc_macroblock_sample_relation,
     reconstruct_avc_macroblock_samples_out,
 )
+from .video_sample_schedule import (
+    AvcSampleScheduleRelation,
+    allocate_avc_sample_schedule_relation,
+    compile_avc_sample_schedule_out,
+)
 from .video_serial_ring import AvcScheduledVideoProgram
 from .video_sparse_decode_types import AvcSparseSampleProgram
 from .video_sparse_coefficient_publication import (
@@ -63,6 +68,7 @@ class AvcSparseSampleWorkspace(NamedTuple):
     """Caller-owned storage through sparse sample reconstruction."""
 
     dependencies: AvcPredictionDependencyState
+    schedule: AvcSampleScheduleRelation
     samples: AvcMacroblockSampleRelation
 
 
@@ -110,6 +116,7 @@ def allocate_avc_sparse_sample_workspace(
 
     return AvcSparseSampleWorkspace(
         dependencies=allocate_avc_prediction_dependency_state(queries),
+        schedule=allocate_avc_sample_schedule_relation(queries),
         samples=allocate_avc_macroblock_sample_relation(queries),
     )
 
@@ -254,9 +261,19 @@ def decode_avc_sparse_coefficients_out(
         scratch.corrections.dependencies,
     )
     resolve_avc_moment_queries_out(queries)
+    schedule = compile_avc_sample_schedule_out(
+        queries,
+        packet_image_sizes,
+        program.demand_access_unit_offsets,
+        macroblocks_per_packet=(
+            program.decoded.topology.macroblocks_per_packet
+        ),
+        output=scratch.corrections.schedule,
+    )
     samples = reconstruct_avc_macroblock_samples_out(
         program,
         queries,
+        schedule,
         references,
         packet_image_sizes,
         program.decoded.picture_values,
