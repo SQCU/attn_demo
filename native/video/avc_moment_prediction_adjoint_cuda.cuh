@@ -19,11 +19,76 @@ struct AvcExactTranslation {
   bool valid;
 };
 
+__device__ inline std::uint32_t avc_rgb_residual_cell_mask(
+    const AvcMacroblockTopologyRow& macroblock,
+    const AvcTransformProgramRow* transforms,
+    std::int64_t transform_capacity) {
+  const std::int64_t begin = macroblock.transform_begin;
+  const std::int64_t terminal = begin + macroblock.transform_count;
+  if (begin < 0 || terminal > transform_capacity) return 0xffffu;
+  std::uint32_t mask = 0;
+  for (std::int64_t row = begin; row < terminal; ++row) {
+    const AvcTransformProgramRow transform = transforms[row];
+    if (transform.plane == 0) {
+      if (transform.category == 1) return 0xffffu;
+      if (transform.transform_log2 == 3) {
+        const int first_x = (transform.block & 1) << 1;
+        const int first_y = (transform.block >> 1) << 1;
+        for (int y = 0; y < 2; ++y) {
+          for (int x = 0; x < 2; ++x) {
+            mask |= 1u << ((first_y + y) * 4 + first_x + x);
+          }
+        }
+      } else {
+        int x = 0;
+        int y = 0;
+        avc_luma_block_coordinates(transform.block,&x,&y);
+        mask |= 1u << (y * 4 + x);
+      }
+      continue;
+    }
+    if (transform.category == 7 || transform.category == 8) {
+      mask = 0xffffu;
+      continue;
+    }
+    const int first = transform.block - (transform.plane == 1 ? 16 : 20);
+    if (first < 0 || first >= 4) return 0xffffu;
+    const int first_x = (first & 1) << 1;
+    const int first_y = (first >> 1) << 1;
+    for (int y = 0; y < 2; ++y) {
+      for (int x = 0; x < 2; ++x) {
+        mask |= 1u << ((first_y + y) * 4 + first_x + x);
+      }
+    }
+  }
+  return mask;
+}
+
+__device__ inline std::uint32_t avc_rectangle_cell_mask(
+    int y0,
+    int x0,
+    int y1,
+    int x1) {
+  std::uint32_t mask = 0;
+  const int cell_y0 = max(y0,0) >> 2;
+  const int cell_x0 = max(x0,0) >> 2;
+  const int cell_y1 = (min(y1,16) + 3) >> 2;
+  const int cell_x1 = (min(x1,16) + 3) >> 2;
+  for (int y = cell_y0; y < cell_y1; ++y) {
+    for (int x = cell_x0; x < cell_x1; ++x) {
+      mask |= 1u << (y * 4 + x);
+    }
+  }
+  return mask;
+}
+
 __device__ inline AvcExactTranslation avc_unfiltered_exact_translation(
     const AvcSparseSampleStorage& storage,
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
+    const AvcTransformProgramRow* transforms,
+    std::int64_t transform_capacity,
     std::int64_t packet,
     int address,
     const std::int32_t* bounds) {
@@ -38,8 +103,7 @@ __device__ inline AvcExactTranslation avc_unfiltered_exact_translation(
     return output;
   }
   const AvcMacroblockTopologyRow macroblock = storage.topology[topology_row];
-  if (macroblock.valid == 0 || macroblock.transform_count != 0 ||
-      macroblock.prediction_count < 1 ||
+  if (macroblock.valid == 0 || macroblock.prediction_count < 1 ||
       macroblock.nal >= metadata.slice_capacity) {
     return output;
   }
@@ -70,6 +134,11 @@ __device__ inline AvcExactTranslation avc_unfiltered_exact_translation(
   const int local_x0 = bounds[1] - macroblock_x * 16;
   const int local_y1 = bounds[2] - macroblock_y * 16;
   const int local_x1 = bounds[3] - macroblock_x * 16;
+  if ((avc_rgb_residual_cell_mask(
+           macroblock,transforms,transform_capacity) &
+       avc_rectangle_cell_mask(local_y0,local_x0,local_y1,local_x1)) != 0) {
+    return output;
+  }
   int covered_area = 0;
   for (std::int64_t row = prediction_begin; row < prediction_terminal; ++row) {
     const AvcPredictionProgramRow prediction = predictions[row];
@@ -133,24 +202,32 @@ __device__ inline bool avc_external_boundary_is_identity(
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
+    const AvcTransformProgramRow* transforms,
+    std::int64_t transform_capacity,
     const AvcMacroblockTopologyRow& current,
     const AvcMacroblockTopologyRow& adjacent,
     int direction) {
-  // Exact translation already proves that the current macroblock is an
-  // inter-predicted, zero-residual block.  A neighbouring residual can only
-  // be ignored without reading its transform program when it is absent.
-  if (adjacent.transform_count != 0) return false;
   const bool vertical = direction == 0 || direction == 2;
   const bool adjacent_is_p = direction < 2;
   const AvcMacroblockTopologyRow& p = adjacent_is_p ? adjacent : current;
   const AvcMacroblockTopologyRow& q = adjacent_is_p ? current : adjacent;
+  if (static_cast<std::int64_t>(p.transform_begin) + p.transform_count >
+          transform_capacity ||
+      static_cast<std::int64_t>(q.transform_begin) + q.transform_count >
+          transform_capacity) {
+    return false;
+  }
+  const std::uint32_t p_mask = avc_luma_coefficient_mask(
+      p,transforms,transform_capacity);
+  const std::uint32_t q_mask = avc_luma_coefficient_mask(
+      q,transforms,transform_capacity);
   for (int segment = 0; segment < 4; ++segment) {
     const int p_x = vertical ? 3 : segment;
     const int p_y = vertical ? segment : 3;
     const int q_x = vertical ? 0 : segment;
     const int q_y = vertical ? segment : 0;
     if (avc_boundary_strength(
-            p,q,predictions,prediction_capacity,metadata,0,0,
+            p,q,predictions,prediction_capacity,metadata,p_mask,q_mask,
             p_x,p_y,q_x,q_y,true) != 0) {
       return false;
     }
@@ -162,10 +239,28 @@ __device__ inline bool avc_internal_boundaries_are_identity(
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
-    const AvcMacroblockTopologyRow& macroblock) {
+    const AvcTransformProgramRow* transforms,
+    std::int64_t transform_capacity,
+    const AvcMacroblockTopologyRow& macroblock,
+    int local_y0,
+    int local_x0,
+    int local_y1,
+    int local_x1) {
+  if (static_cast<std::int64_t>(macroblock.transform_begin) +
+          macroblock.transform_count > transform_capacity) {
+    return false;
+  }
+  const std::uint32_t coefficient_mask = avc_luma_coefficient_mask(
+      macroblock,transforms,transform_capacity);
   for (int vertical = 0; vertical < 2; ++vertical) {
     for (int edge = 1; edge < 4; ++edge) {
       if (macroblock.transform_8x8 != 0 && (edge & 1) != 0) continue;
+      const int position = edge * 4;
+      if (vertical != 0) {
+        if (local_x1 <= position - 3 || local_x0 >= position + 3) continue;
+      } else if (local_y1 <= position - 3 || local_y0 >= position + 3) {
+        continue;
+      }
       for (int segment = 0; segment < 4; ++segment) {
         const int p_x = vertical != 0 ? edge - 1 : segment;
         const int p_y = vertical != 0 ? segment : edge - 1;
@@ -173,7 +268,8 @@ __device__ inline bool avc_internal_boundaries_are_identity(
         const int q_y = vertical != 0 ? segment : edge;
         if (avc_boundary_strength(
                 macroblock,macroblock,predictions,prediction_capacity,
-                metadata,0,0,p_x,p_y,q_x,q_y,false) != 0) {
+                metadata,coefficient_mask,coefficient_mask,
+                p_x,p_y,q_x,q_y,false) != 0) {
           return false;
         }
       }
@@ -187,11 +283,14 @@ __device__ inline AvcExactTranslation avc_exact_translation_adjoint(
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
+    const AvcTransformProgramRow* transforms,
+    std::int64_t transform_capacity,
     std::int64_t packet,
     int address,
     const std::int32_t* bounds) {
   const AvcExactTranslation current = avc_unfiltered_exact_translation(
-      storage,metadata,predictions,prediction_capacity,packet,address,bounds);
+      storage,metadata,predictions,prediction_capacity,
+      transforms,transform_capacity,packet,address,bounds);
   if (!current.valid) return current;
   const int width =
       (static_cast<int>(storage.image_sizes[packet * 2 + 1]) + 15) >> 4;
@@ -201,8 +300,14 @@ __device__ inline AvcExactTranslation avc_exact_translation_adjoint(
   const int x = address - y * width;
   const AvcMacroblockTopologyRow macroblock =
       storage.topology[packet * storage.macroblocks_per_packet + address];
+  const int local_y0 = bounds[0] - y * 16;
+  const int local_x0 = bounds[1] - x * 16;
+  const int local_y1 = bounds[2] - y * 16;
+  const int local_x1 = bounds[3] - x * 16;
   if (!avc_internal_boundaries_are_identity(
-          metadata,predictions,prediction_capacity,macroblock)) {
+          metadata,predictions,prediction_capacity,
+          transforms,transform_capacity,macroblock,
+          local_y0,local_x0,local_y1,local_x1)) {
     return AvcExactTranslation{-1,0,0,false};
   }
   constexpr int kNeighbors[4][2] = {{0,-1},{-1,0},{0,1},{1,0}};
@@ -232,8 +337,13 @@ __device__ inline AvcExactTranslation avc_exact_translation_adjoint(
         (disable == 2 && adjacent.nal != macroblock.nal)) {
       continue;
     }
+    const bool touches_filter_band = direction == 0 ? local_x0 < 3 :
+        (direction == 1 ? local_y0 < 3 :
+         (direction == 2 ? local_x1 > 13 : local_y1 > 13));
+    if (!touches_filter_band) continue;
     if (!avc_external_boundary_is_identity(
             metadata,predictions,prediction_capacity,
+            transforms,transform_capacity,
             macroblock,adjacent,direction)) {
       return AvcExactTranslation{-1,0,0,false};
     }

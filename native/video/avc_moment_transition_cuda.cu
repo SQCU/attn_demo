@@ -166,6 +166,8 @@ __global__ void map_avc_prediction_adjoint_kernel(
     AvcSamplePredictionMetadata metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
+    const AvcTransformProgramRow* transforms,
+    std::int64_t transform_capacity,
     std::int64_t* translated_count) {
   const std::int64_t terminal = *raw_count < raw_capacity
       ? *raw_count : raw_capacity;
@@ -181,8 +183,8 @@ __global__ void map_avc_prediction_adjoint_kernel(
     int address = static_cast<int>(raw_addresses[row]);
     for (std::int64_t hop = 0; hop < storage.packet_capacity; ++hop) {
       AvcExactTranslation translation = avc_exact_translation_adjoint(
-          storage,metadata,predictions,prediction_capacity,packet,address,
-          raw_bounds + row * 4);
+          storage,metadata,predictions,prediction_capacity,
+          transforms,transform_capacity,packet,address,raw_bounds + row * 4);
       if (!translation.valid) break;
       const int y0 = raw_bounds[row * 4] + translation.delta_y;
       const int x0 = raw_bounds[row * 4 + 1] + translation.delta_x;
@@ -322,6 +324,7 @@ void compile_avc_moment_transitions_cuda_out(
     const at::Tensor& topology,
     std::int64_t macroblocks_per_packet,
     const at::Tensor& predictions,
+    const at::Tensor& transforms,
     const at::Tensor& slices,
     const at::Tensor& pictures,
     const at::Tensor& slice_reference_ids,
@@ -373,6 +376,8 @@ void compile_avc_moment_transitions_cuda_out(
           macroblocks_per_packet > 0 && predictions.is_cuda() &&
           predictions.scalar_type() == at::kByte &&
           predictions.size(1) == sizeof(AvcPredictionProgramRow) &&
+          transforms.is_cuda() && transforms.scalar_type() == at::kByte &&
+          transforms.size(1) == sizeof(AvcTransformProgramRow) &&
           slices.is_cuda() && slices.scalar_type() == at::kLong &&
           slices.size(1) == kAvcSliceHeaderWidth && pictures.is_cuda() &&
           pictures.scalar_type() == at::kLong &&
@@ -508,6 +513,8 @@ void compile_avc_moment_transitions_cuda_out(
       output_lengths.data_ptr<std::int64_t>(),storage,metadata,
       reinterpret_cast<const AvcPredictionProgramRow*>(
           predictions.data_ptr<std::uint8_t>()),predictions.size(0),
+      reinterpret_cast<const AvcTransformProgramRow*>(
+          transforms.data_ptr<std::uint8_t>()),transforms.size(0),
       translated_count.data_ptr<std::int64_t>());
   temporary_bytes = scan_workspace.numel();
   cub::DeviceScan::ExclusiveSum(
@@ -553,7 +560,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor query_bounds, Tensor query_valid, Tensor(a!) query_begins, "
       "Tensor(b!) query_lengths, Tensor document_packet_ids, "
       "Tensor packet_image_sizes, Tensor topology, "
-      "int macroblocks_per_packet, Tensor predictions, Tensor slices, "
+      "int macroblocks_per_packet, Tensor predictions, Tensor transforms, "
+      "Tensor slices, "
       "Tensor pictures, Tensor slice_reference_ids, "
       "Tensor(c!) raw_query_ids, Tensor(d!) raw_packet_ids, "
       "Tensor(e!) raw_addresses, Tensor(f!) raw_bounds, "

@@ -86,6 +86,7 @@ def compile_avc_moment_transitions_out(
         decoded.topology.macroblocks,
         decoded.topology.macroblocks_per_packet,
         decoded.blocks.predictions,
+        decoded.blocks.transforms,
         decoded.slices.values,
         decoded.picture_values,
         references.slice_reference_ids,
