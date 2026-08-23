@@ -12,3 +12,5 @@
 2	15275	1787458855751079828	avc_sample_reconstruction_cuda.cuda.o	6096f194dfa8bab2
 1	17083	1787458855750276358	avc_program_cuda.cuda.o	bba514a6203afb5d
 17083	17199	1787458872830933770	attn_demo_video_decode_cuda.so	96bfabac13423cc9
+7	10057	1787459298316132915	avc_prediction_dependency_cuda.cuda.o	d94097533ee6aa4b
+10057	10185	1787459308366326583	attn_demo_video_decode_cuda.so	96bfabac13423cc9
