@@ -63,8 +63,11 @@ struct AvcSampleTaskReadyEmitter {
         : (phase == kAvcFilterPhase
                ? kAvcFilterSamples
                : kAvcPredeblockSamples);
-    if ((samples.requirements[predecessor] & required_bit) == 0) {
-      atomicMax(samples.status,32);
+    const int predecessor_requirements = samples.requirements[predecessor];
+    if ((predecessor_requirements & required_bit) == 0) {
+      atomicCAS(
+          samples.status,0,
+          3200 + required_bit * 10 + (predecessor_requirements & 7));
       ready = false;
       return;
     }
