@@ -255,10 +255,12 @@ def _sample_representative_route(
         Mapping[str, object], model["coefficient_serialization"]
     )
     sample_keys = tuple(6_000_000 + index for index in range(document_count))
-    staged = data_module.acquire_coefficient_program(document_count)
+    data_module, staged = data_module.acquire_coefficient_program(document_count)
     staged.sample_ids.copy_(torch.tensor(sample_keys, dtype=torch.int64))
-    data_module.stage_coefficient_program(staged, scale_count)
-    coefficients = data_module.retire_coefficient_program(staged)
+    data_module, staged = data_module.stage_coefficient_program(
+        staged, scale_count
+    )
+    data_module, coefficients = data_module.retire_coefficient_program(staged)
     token_workspace = allocate_sparse_coefficient_token_workspace(
         coefficients.values,
         row_capacity=coefficients.values.shape[0],

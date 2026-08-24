@@ -1,5 +1,7 @@
 """Configured coefficient-native source for extreme sparse ZTC images."""
 
+from __future__ import annotations
+
 from collections.abc import Mapping
 
 import torch
@@ -74,7 +76,7 @@ class SparseZTCChainSource:
 
     def acquire_batch(
         self, document_count: int
-    ) -> StagedSparseZTCChainBatch:
+    ) -> tuple[SparseZTCChainSource, StagedSparseZTCChainBatch]:
         index = self.next_slot
         slot = self.slots[index]
         if slot.acquired:
@@ -95,13 +97,13 @@ class SparseZTCChainSource:
         staged.sample_ids = slot.sample_ids[:document_count]
         staged.document_count = document_count
         staged.coefficients = None
-        return staged
+        return self, staged
 
     def stage_batch(
         self,
         staged: StagedSparseZTCChainBatch,
         maximum_scale_count: int,
-    ) -> None:
+    ) -> tuple[SparseZTCChainSource, StagedSparseZTCChainBatch]:
         full_scale_count = self.edge_power - self.coarsest_power + 1
         if maximum_scale_count != full_scale_count:
             raise ValueError(
@@ -146,19 +148,21 @@ class SparseZTCChainSource:
                 rejection_budget_minimum_scale=rejection.budget_minimum_scale,
             )
             slot.completion.record(self.stream)
+        return self, staged
 
     def retire_batch(
         self, staged: StagedSparseZTCChainBatch
     ):
         self.slots[staged.slot_index].completion.synchronize()
-        return staged.coefficients
+        return self, staged.coefficients
 
     def release_batch(
         self,
         staged: StagedSparseZTCChainBatch,
         consumer_stream: torch.cuda.Stream,
-    ) -> None:
+    ) -> SparseZTCChainSource:
         self.slots[staged.slot_index].reuse.record(consumer_stream)
+        return self
 
     def statistics(
         self,

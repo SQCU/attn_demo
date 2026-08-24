@@ -82,10 +82,12 @@ def run(configuration_path: Path) -> dict[str, object]:
         ]
     )
     before_input = torch.cuda.memory_allocated(device)
-    staged = data_module.acquire_coefficient_program(document_count)
+    data_module, staged = data_module.acquire_coefficient_program(document_count)
     torch.arange(document_count, out=staged.sample_ids)
-    data_module.stage_coefficient_program(staged, scale_capacity)
-    coefficients = data_module.retire_coefficient_program(staged)
+    data_module, staged = data_module.stage_coefficient_program(
+        staged, scale_capacity
+    )
+    data_module, coefficients = data_module.retire_coefficient_program(staged)
     _phase("coefficient_document_constructed")
     after_input = torch.cuda.memory_allocated(device)
     row_capacity = coefficients.values.shape[0]

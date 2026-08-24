@@ -427,10 +427,17 @@ def evaluate_checkpoint_envelope(
             )
         else:
             maximum_scale_count = int(configured_maximum)
-        staged = data_module.acquire_coefficient_program(len(sample_keys))
+        data_module, staged = data_module.acquire_coefficient_program(
+            len(sample_keys)
+        )
         staged.sample_ids.copy_(torch.tensor(sample_keys, dtype=torch.int64))
-        data_module.stage_coefficient_program(staged, maximum_scale_count)
-        references = data_module.retire_coefficient_program(staged)
+        data_module, staged = data_module.stage_coefficient_program(
+            staged, maximum_scale_count
+        )
+        data_module, references = data_module.retire_coefficient_program(staged)
+        if _shared_runtime is not None:
+            _shared_runtime["data_module"] = data_module
+            _shared_runtime["staged"] = staged
         document_count = references.document_scale_counts.shape[0]
         row_count = references.values.shape[0]
         scale_count = references.scale_count
@@ -993,7 +1000,7 @@ def evaluate_checkpoint_envelope(
     report_path = output_directory / "eval.json"
     report_path.write_text(json.dumps(report, indent=2) + "\n")
     if _shared_runtime is None:
-        data_module.release_coefficient_program(
+        data_module = data_module.release_coefficient_program(
             staged,
             torch.cuda.current_stream(device),
         )
@@ -1059,12 +1066,13 @@ def evaluate_checkpoint(
     finally:
         if shared_runtime:
             data_module = shared_runtime["data_module"]
-            data_module.release_coefficient_program(
+            data_module = data_module.release_coefficient_program(
                 shared_runtime["staged"],
                 torch.cuda.current_stream(
                     cast(torch.device, shared_runtime["device"])
                 ),
             )
+            shared_runtime["data_module"] = data_module
     manifest = reports[0].parent.parent / (
         f"{path.stem}_{output_suffix or 'evaluation'}_route_matrix.json"
     )

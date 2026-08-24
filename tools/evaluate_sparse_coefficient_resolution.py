@@ -45,10 +45,12 @@ def evaluate(
             "initial_completed_scale_count"
         ]
     )
-    staged = data_module.acquire_coefficient_program(document_count)
+    data_module, staged = data_module.acquire_coefficient_program(document_count)
     torch.arange(document_count, out=staged.sample_ids)
-    data_module.stage_coefficient_program(staged, scale_count)
-    coefficients = data_module.retire_coefficient_program(staged)
+    data_module, staged = data_module.stage_coefficient_program(
+        staged, scale_count
+    )
+    data_module, coefficients = data_module.retire_coefficient_program(staged)
     workspace = allocate_sparse_coefficient_token_workspace(
         coefficients.values,
         row_capacity=coefficients.values.shape[0],
@@ -89,7 +91,7 @@ def evaluate(
             document_count * 1000.0 / milliseconds / 1_000_000.0
         ),
     }
-    data_module.release_coefficient_program(
+    data_module = data_module.release_coefficient_program(
         staged, torch.cuda.current_stream(device)
     )
     return result

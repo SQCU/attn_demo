@@ -282,7 +282,7 @@ def open_source(
 
 def acquire_batch(
     source: SpinnerBoardSource, document_count: int
-) -> StagedSpinnerBatch:
+) -> tuple[SpinnerBoardSource, StagedSpinnerBatch]:
     index = source.next_slot
     slot = source.slots[index]
     if slot.acquired:
@@ -292,7 +292,7 @@ def acquire_batch(
     staged = StagedSpinnerBatch(index)
     staged.sample_ids = slot.sample_ids[:document_count]
     staged.document_count = document_count
-    return staged
+    return source, staged
 
 
 def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
@@ -451,7 +451,7 @@ def stage_batch(
     source: SpinnerBoardSource,
     staged: StagedSpinnerBatch,
     maximum_scale_count: int,
-) -> None:
+) -> tuple[SpinnerBoardSource, StagedSpinnerBatch]:
     staged.maximum_scale_count = maximum_scale_count
     scale_count = source.levels + 1
     if maximum_scale_count != scale_count:
@@ -616,24 +616,31 @@ def stage_batch(
         )
         staged.coefficients = selected
         slot.completion.record(source.stream)
+    return source, staged
 
 
 def retire_batch(source: SpinnerBoardSource, staged: StagedSpinnerBatch):
     torch.cuda.current_stream(source.device).wait_event(
         source.slots[staged.slot_index].completion
     )
-    return staged.coefficients
+    return source, staged.coefficients
 
 
 def release_batch(
     source: SpinnerBoardSource,
     staged: StagedSpinnerBatch,
     consumer_stream: torch.cuda.Stream,
-) -> None:
+) -> SpinnerBoardSource:
     source.slots[staged.slot_index].reuse.record(consumer_stream)
+    return source
 
 
-def statistics(source: SpinnerBoardSource) -> dict[str, torch.Tensor]:
+def statistics(
+    source: SpinnerBoardSource,
+    coefficients,
+    document_row_counts: torch.Tensor,
+) -> dict[str, torch.Tensor]:
+    del coefficients, document_row_counts
     return {}
 
 
@@ -641,8 +648,9 @@ def plan_sample_ids(
     source: SpinnerBoardSource,
     sample_ids: torch.Tensor,
     maximum_scale_count: int,
-) -> None:
-    del source, sample_ids, maximum_scale_count
+) -> SpinnerBoardSource:
+    del sample_ids, maximum_scale_count
+    return source
 
 
 __all__ = [

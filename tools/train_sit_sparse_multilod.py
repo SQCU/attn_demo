@@ -128,7 +128,7 @@ def train(
         device=device,
     )
     physical = int(training["physical_microbatch"])
-    data_module.configure_policy_staging(physical)
+    data_module = data_module.configure_policy_staging(physical)
     curriculum = ScaleSupportCurriculum.from_configuration(
         training["resolution_curriculum"]
     )
@@ -200,7 +200,7 @@ def train(
         initial_distribution = task_distribution.values(
             0.0, a_quality=0.0, b_quality=0.0
         )
-        initial = stage_source(
+        data_module, initial = stage_source(
             data_module,
             configuration,
             images_seen=0,
@@ -222,7 +222,7 @@ def train(
             policy_rng_counter=0,
             policy_seed=policy_seed,
         )
-        coefficients = retire_source(data_module, initial[2])
+        data_module, coefficients = retire_source(data_module, initial[2])
         initial_slot = initial[2].slot_index
         initial_capacity = (
             coefficients.values.shape[0],
@@ -272,7 +272,7 @@ def train(
             if world_size > 1:
                 for codebook in model.encoder.metadata_rvq.codebooks:
                     distributed.broadcast(codebook.data, src=0)
-        data_module.release_coefficient_program(
+        data_module = data_module.release_coefficient_program(
             initial[2], torch.cuda.current_stream(device)
         )
 
@@ -460,7 +460,7 @@ def train(
         a_quality=a_quality,
         b_quality=b_quality,
     )
-    current = stage_source(
+    data_module, current = stage_source(
         data_module,
         configuration,
         images_seen=int(state["images_seen"]),
@@ -486,7 +486,7 @@ def train(
     while True:
         reporter.begin_step()
         curriculum_controller.drain_ready()
-        coefficients = retire_source(data_module, current[2])
+        data_module, coefficients = retire_source(data_module, current[2])
         reporter.end_phase("source_coefficient_production")
 
         next_training_fraction = min(
@@ -505,7 +505,7 @@ def train(
             a_quality=next_a_quality,
             b_quality=next_b_quality,
         )
-        next_source = stage_source(
+        data_module, next_source = stage_source(
             data_module,
             configuration,
             images_seen=int(state["images_seen"]) + image_stride,
@@ -817,7 +817,7 @@ def train(
             del gradient_statistics
             del parameter_statistics
 
-        data_module.release_coefficient_program(
+        data_module = data_module.release_coefficient_program(
             current[2], torch.cuda.current_stream(device)
         )
         current = next_source
@@ -844,8 +844,8 @@ def train(
             evaluation_publisher.enqueue("periodic_evaluation")
             next_checkpoint += checkpoint_interval
 
-    retire_source(data_module, current[2])
-    data_module.release_coefficient_program(
+    data_module, _final_coefficients = retire_source(data_module, current[2])
+    data_module = data_module.release_coefficient_program(
         current[2], torch.cuda.current_stream(device)
     )
     curriculum_controller.finish()

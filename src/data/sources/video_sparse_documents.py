@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import math
-from types import SimpleNamespace
 
 import torch
 
@@ -22,26 +21,12 @@ from src.data.video_sparse_source_execution import (
     plan_sample_ids,
 )
 from src.data.ztc_rejection import RejectionFamilyConfiguration
-
-
-VideoSparseDocumentSource = SimpleNamespace
-
-
-class StagedVideoSparseBatch:
-    """One borrowed source slot from identity fill through consumer release."""
-
-    def __init__(self, slot_index: int, sample_ids: torch.Tensor) -> None:
-        self.slot_index = slot_index
-        self.sample_ids = sample_ids
-        self.presentation_begin = 0
-        self.document_count = 0
-        self.maximum_scale_count = 0
-        self.program = None
-        self.coefficients = None
-        self.execution = None
-        self.ready_event = None
-        self.program_slot = -1
-        self.publication_id = -1
+from src.data.video_sparse_source_types import (
+    AcquiredVideoSparseBatch,
+    StagedVideoSparseBatch,
+    VideoSparseDocumentSource,
+    VideoSparseSourceSlot,
+)
 
 
 def _mapping(values: object) -> Mapping[str, object]:
@@ -60,11 +45,10 @@ def _open_populations(
     )
 
 
-def _empty_slot(source: VideoSparseDocumentSource) -> SimpleNamespace:
-    documents = source.document_capacity
-    return SimpleNamespace(
+def _empty_slot(document_capacity: int) -> VideoSparseSourceSlot:
+    return VideoSparseSourceSlot(
         sample_ids=torch.empty(
-            documents, dtype=torch.int64, pin_memory=True
+            document_capacity, dtype=torch.int64, pin_memory=True
         ),
         reuse_event=torch.cuda.Event(blocking=False),
         acquired=False,
@@ -87,6 +71,7 @@ def open_source(
     scale_depth = _mapping(values["scale_depth"])
     populations = _open_populations(values)
     corpus = open_direct_video_corpus(populations, device)
+    document_capacity = int(workspace["initial_document_capacity"])
     source = VideoSparseDocumentSource(
         device=device,
         coefficient_reference=torch.empty(
@@ -105,11 +90,13 @@ def open_source(
             torch.cuda.Event(blocking=False),
             torch.cuda.Event(blocking=False),
         ),
-        stages=(),
-        slots=(),
+        slots=(
+            _empty_slot(document_capacity),
+            _empty_slot(document_capacity),
+        ),
         next_slot=0,
         next_presentation_row=0,
-        document_capacity=int(workspace["initial_document_capacity"]),
+        document_capacity=document_capacity,
         scale_capacity=int(workspace["initial_scale_capacity"]),
         correction_row_capacity=int(workspace["initial_row_capacity"]),
         correction_work_capacity=int(workspace["initial_work_capacity"]),
@@ -141,11 +128,6 @@ def open_source(
         ),
         maximum_public_metadata_rows_per_document=0,
     )
-    source.slots = (_empty_slot(source), _empty_slot(source))
-    source.stages = tuple(
-        StagedVideoSparseBatch(index, slot.sample_ids)
-        for index, slot in enumerate(source.slots)
-    )
     source.stream.wait_stream(torch.cuda.current_stream(device))
     return source
 
@@ -153,45 +135,52 @@ def open_source(
 def acquire_batch(
     source: VideoSparseDocumentSource,
     document_count: int,
-) -> StagedVideoSparseBatch:
+) -> tuple[VideoSparseDocumentSource, AcquiredVideoSparseBatch]:
     index = source.next_slot
     slot = source.slots[index]
     if slot.acquired:
         source.stream.wait_event(slot.reuse_event)
-    slot.acquired = True
-    source.next_slot = (index + 1) % len(source.slots)
-    staged = source.stages[index]
-    staged.sample_ids = slot.sample_ids[:document_count]
-    staged.presentation_begin = source.next_presentation_row
-    source.next_presentation_row += document_count
-    staged.document_count = document_count
-    staged.program = None
-    staged.coefficients = None
-    staged.execution = None
-    staged.ready_event = None
-    staged.program_slot = -1
-    staged.publication_id = -1
-    return staged
+    slots = (
+        (slot._replace(acquired=True), source.slots[1])
+        if index == 0
+        else (source.slots[0], slot._replace(acquired=True))
+    )
+    return (
+        source._replace(
+            slots=slots,
+            next_slot=(index + 1) % len(source.slots),
+            next_presentation_row=(
+                source.next_presentation_row + document_count
+            ),
+        ),
+        AcquiredVideoSparseBatch(
+            slot_index=index,
+            sample_ids=slot.sample_ids[:document_count],
+            presentation_begin=source.next_presentation_row,
+            document_count=document_count,
+        ),
+    )
 
 
 def stage_batch(
     source: VideoSparseDocumentSource,
-    staged: StagedVideoSparseBatch,
+    acquired: AcquiredVideoSparseBatch,
     maximum_scale_count: int,
-) -> None:
-    staged.maximum_scale_count = maximum_scale_count
+) -> tuple[VideoSparseDocumentSource, StagedVideoSparseBatch]:
     if source.plan is None:
-        plan_sample_ids(source, staged.sample_ids[None], maximum_scale_count)
+        source = plan_sample_ids(
+            source, acquired.sample_ids[None], maximum_scale_count
+        )
     presentation = slice(
-        staged.presentation_begin,
-        staged.presentation_begin + staged.document_count,
+        acquired.presentation_begin,
+        acquired.presentation_begin + acquired.document_count,
     )
     demand_ids = (
         source.plan.decoding.demand.sampled_demand_ids[presentation]
     )
     program_slots = source.plan.decoding.demand_slot_ids[demand_ids]
     program_slot = int(program_slots[0])
-    window = issue_program_superwindow(source, program_slot)
+    source, window = issue_program_superwindow(source, program_slot)
     publication_ids = (
         source.plan.decoding.sample_publication_batch_ids[presentation]
     )
@@ -212,7 +201,7 @@ def stage_batch(
         correction_row_capacity=source.correction_row_capacity,
         correction_work_capacity=source.correction_work_capacity,
     )
-    physical = staged.slot_index
+    physical = acquired.slot_index
     prior = (
         source.publication_slots[physical]
         if source.publication_signatures[physical] == signature
@@ -252,30 +241,47 @@ def stage_batch(
         )
         ready = source.publication_ready_events[physical]
         ready.record(source.stream)
-    source.publication_slots = (
+    publication_slots = (
         (prepared, source.publication_slots[1])
         if physical == 0
         else (source.publication_slots[0], prepared)
     )
-    source.publication_signatures = (
+    publication_signatures = (
         (signature, source.publication_signatures[1])
         if physical == 0
         else (source.publication_signatures[0], signature)
     )
-    staged.program = window.resident.staged_program
-    staged.execution = prepared.execution
-    staged.coefficients = prepared.result.coefficients
-    staged.ready_event = ready
-    staged.program_slot = program_slot
-    staged.publication_id = publication_id
+    return (
+        source._replace(
+            publication_slots=publication_slots,
+            publication_signatures=publication_signatures,
+        ),
+        StagedVideoSparseBatch(
+            slot_index=acquired.slot_index,
+            sample_ids=acquired.sample_ids,
+            presentation_begin=acquired.presentation_begin,
+            document_count=acquired.document_count,
+            maximum_scale_count=maximum_scale_count,
+            program=window.resident.staged_program,
+            execution=prepared.execution,
+            coefficients=prepared.result.coefficients,
+            ready_event=ready,
+            program_slot=program_slot,
+            publication_id=publication_id,
+        ),
+    )
 
 
 def retire_batch(source: VideoSparseDocumentSource, staged):
     torch.cuda.current_stream(source.device).wait_event(staged.ready_event)
-    return staged.coefficients
+    return source, staged.coefficients
 
 
-def release_batch(source, staged, consumer_stream: torch.cuda.Stream) -> None:
+def release_batch(
+    source: VideoSparseDocumentSource,
+    staged: StagedVideoSparseBatch,
+    consumer_stream: torch.cuda.Stream,
+) -> VideoSparseDocumentSource:
     reuse = source.slots[staged.slot_index].reuse_event
     reuse.record(consumer_stream)
     window = source.program_superwindows[staged.program_slot % 2]
@@ -289,7 +295,8 @@ def release_batch(source, staged, consumer_stream: torch.cuda.Stream) -> None:
         and next_program_slot < program_count
     ):
         source.stream.wait_event(reuse)
-        issue_program_superwindow(source, next_program_slot)
+        source, _window = issue_program_superwindow(source, next_program_slot)
+    return source
 
 
 def statistics(source, coefficients, document_row_counts):
@@ -298,61 +305,64 @@ def statistics(source, coefficients, document_row_counts):
         window for window in source.program_superwindows
         if window is not None
     )
-    output = {
+    base = {
         "video_mean_sparse_rows": document_row_counts.to(torch.float32).mean()
     }
     if not windows:
-        return output
-    output.update(
-        video_reference_status=torch.stack(tuple(
+        return base
+    window_statistics = {
+        "video_reference_status": torch.stack(tuple(
             window.program.reference.references.demand_status.max()
             for window in windows
         )).max(),
-        video_direct_prediction_status=torch.stack(tuple(
+        "video_direct_prediction_status": torch.stack(tuple(
             window.program.reference.direct_prediction_status
             for window in windows
         )).max(),
-    )
+    }
     publications = tuple(
         publication for publication in source.publication_slots
         if publication is not None
     )
-    if publications:
-        output["video_brick_contribution_peak"] = torch.stack(tuple(
+    if not publications:
+        return base | window_statistics
+    publication_statistics = {
+        "video_brick_contribution_peak": torch.stack(tuple(
             publication.batch.bricks.program.contributions.logical_count
             for publication in publications
-        )).max()
-        output["video_correction_unique_rows"] = torch.stack(tuple(
+        )).max(),
+        "video_correction_unique_rows": torch.stack(tuple(
             window.program.samples.demand.unique_count
             for window in windows
-        )).sum()
-        output["video_correction_live_tasks"] = torch.stack(tuple(
+        )).sum(),
+        "video_correction_live_tasks": torch.stack(tuple(
             window.program.samples.samples.live_task_count
             for window in windows
-        )).sum()
-        output["video_correction_completed_tasks"] = torch.stack(tuple(
+        )).sum(),
+        "video_correction_completed_tasks": torch.stack(tuple(
             window.program.samples.samples.completed_task_count
             for window in windows
-        )).sum()
-        output["video_correction_status"] = torch.stack(tuple(
+        )).sum(),
+        "video_correction_status": torch.stack(tuple(
             window.program.samples.samples.status
             for window in windows
-        )).max()
-        output["video_moment_status"] = torch.stack(tuple(
+        )).max(),
+        "video_moment_status": torch.stack(tuple(
             publication.execution.scratch.moments.status
             for publication in publications
-        )).max()
-    return output
+        )).max(),
+    }
+    return base | window_statistics | publication_statistics
 
 
 def close_source(source: VideoSparseDocumentSource) -> None:
     if source.resident_horizon is not None:
         release_video_sparse_horizon(source.resident_horizon)
-        source.resident_horizon = None
     close_video_packet_descriptors(source.corpus.descriptors)
 
 
 __all__ = [
+    "AcquiredVideoSparseBatch",
     "StagedVideoSparseBatch",
     "VideoSparseDocumentSource",
     "acquire_batch",

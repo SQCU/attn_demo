@@ -750,7 +750,7 @@ def _reserve_documents(
 def acquire_batch(
     source: AnalyticSparseMultiLODSource,
     document_count: int,
-) -> StagedAnalyticSparseBatch:
+) -> tuple[AnalyticSparseMultiLODSource, StagedAnalyticSparseBatch]:
     """Acquire a free slot and publish its source-owned sample-id arena."""
 
     index = source.next_slot
@@ -775,7 +775,7 @@ def acquire_batch(
     staged.coefficients = None
     staged.pages = None
     staged.reusing_slot = reusing_slot
-    return staged
+    return source, staged
 
 
 def _reserve_integer_values(
@@ -1177,7 +1177,7 @@ def stage_batch(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
     maximum_scale_count: int,
-) -> None:
+) -> tuple[AnalyticSparseMultiLODSource, StagedAnalyticSparseBatch]:
     """Launch exact mixed preparation and sparse production asynchronously.
 
     The source configuration is authoritative for every sampling dimension
@@ -1212,12 +1212,13 @@ def stage_batch(
     while not _stage_operands(source, staged):
         _grow_page_operands(source, staged)
     _launch_production(source, staged)
+    return source, staged
 
 
 def retire_batch(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
-) -> PackedSparseHaarCoefficients:
+) -> tuple[AnalyticSparseMultiLODSource, PackedSparseHaarCoefficients]:
     """Publish success or grow and replay failed capacity without truncation."""
 
     slot = source.slots[staged.slot_index]
@@ -1230,7 +1231,7 @@ def retire_batch(
                 staged.coefficients,
                 row_count,
             )
-            return staged.coefficients
+            return source, staged.coefficients
         if status & 128:
             with torch.cuda.device(source.device), torch.cuda.stream(
                 source.stream
@@ -1323,11 +1324,12 @@ def release_batch(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
     consumer_stream: torch.cuda.Stream,
-) -> None:
+) -> AnalyticSparseMultiLODSource:
     """Transfer slot-reuse authority only after all consumers have completed."""
 
     slot = source.slots[staged.slot_index]
     slot.reuse_event.record(consumer_stream)
+    return source
 
 
 __all__ = [

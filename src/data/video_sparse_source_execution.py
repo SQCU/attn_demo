@@ -16,24 +16,37 @@ from .video_sparse_horizon import (
     release_video_sparse_horizon,
 )
 from .video_sparse_prepared_window import (
-    VideoSparsePreparedSuperwindow,
     prepare_video_sparse_superwindow,
     video_sparse_prepared_superwindow_signature,
 )
+from .video_sparse_prepared_types import VideoSparsePreparedSuperwindow
 from .video_sparse_superwindow import stage_video_sparse_program_superwindow
+from .video_sparse_source_types import VideoSparseDocumentSource
+
+
+def _replace_program_window(
+    values: tuple[
+        VideoSparsePreparedSuperwindow | None,
+        VideoSparsePreparedSuperwindow | None,
+    ],
+    index: int,
+    value: VideoSparsePreparedSuperwindow,
+) -> tuple[
+    VideoSparsePreparedSuperwindow | None,
+    VideoSparsePreparedSuperwindow | None,
+]:
+    return (value, values[1]) if index == 0 else (values[0], value)
 
 
 def plan_sample_ids(
-    source,
+    source: VideoSparseDocumentSource,
     sample_ids: torch.Tensor,
     _maximum_scale_count: int,
-) -> None:
+) -> VideoSparseDocumentSource:
     """Compile one future PDF and prime its exact two-slot high-water plan."""
 
     if source.resident_horizon is not None:
         release_video_sparse_horizon(source.resident_horizon)
-        source.resident_horizon = None
-        source.program_superwindows = (None, None)
     coefficient_budget = int(source.rejection_family.budget_bounds[1])
     reference = torch.empty((), dtype=torch.uint8, device=source.device)
     plan = compile_direct_video_source_plan(
@@ -52,8 +65,6 @@ def plan_sample_ids(
         nal_rows_per_packet=source.nal_rows_per_packet,
         entropy_lanes_per_packet=source.entropy_lanes_per_packet,
     )
-    source.plan = plan
-    source.next_presentation_row = 0
     ring = allocate_avc_serial_program_ring(
         reference,
         slot_properties=compile_avc_double_buffer_storage(
@@ -65,7 +76,7 @@ def plan_sample_ids(
             * source.corpus.maximum_macroblock_height
         ),
     )
-    source.resident_horizon = prime_video_sparse_horizon(
+    horizon = prime_video_sparse_horizon(
         VideoSparseHorizon(
             plan=plan,
             ring=ring,
@@ -76,27 +87,36 @@ def plan_sample_ids(
             publication=allocate_complete_avc_publication_operand(reference),
         )
     )
+    source = source._replace(
+        plan=plan,
+        resident_horizon=horizon,
+        program_superwindows=(None, None),
+        publication_slots=(None, None),
+        publication_signatures=(None, None),
+        next_presentation_row=0,
+    )
     program_count = plan.decoding.slot_demand_offsets.numel() - 1
     if program_count > 0:
-        issue_program_superwindow(source, 0)
+        source, _first = issue_program_superwindow(source, 0)
     if program_count > 1:
-        issue_program_superwindow(source, 1)
+        source, _second = issue_program_superwindow(source, 1)
+    return source
 
 
 def issue_program_superwindow(
-    source,
+    source: VideoSparseDocumentSource,
     program_slot: int,
-) -> VideoSparsePreparedSuperwindow:
+) -> tuple[VideoSparseDocumentSource, VideoSparsePreparedSuperwindow]:
     """Fill one borrowed slot with its resident syntax/reference program."""
 
     physical = program_slot % 2
     existing = source.program_superwindows[physical]
     if existing is not None and existing.program_slot == program_slot:
-        return existing
-    resident, source.resident_horizon = claim_video_sparse_horizon_group(
+        return source, existing
+    resident, horizon = claim_video_sparse_horizon_group(
         source.resident_horizon, program_slot
     )
-    packet_capacity = source.resident_horizon.ring.slots[
+    packet_capacity = horizon.ring.slots[
         physical
     ].properties.packet_capacity
     media_id = resident.plan.media_id
@@ -110,7 +130,7 @@ def issue_program_superwindow(
     )
     # Reference resolution is the direct continuation of syntax lowering and
     # remains on the physical program slot's producer stream.
-    producer_stream = source.resident_horizon.ring.slots[
+    producer_stream = horizon.ring.slots[
         physical
     ].producer_stream
     with torch.cuda.device(source.device), torch.cuda.stream(producer_stream):
@@ -154,12 +174,15 @@ def issue_program_superwindow(
             prior=reusable,
             physical_signature=signature,
         )
-    source.program_superwindows = (
-        (window, source.program_superwindows[1])
-        if physical == 0
-        else (source.program_superwindows[0], window)
+    return (
+        source._replace(
+            resident_horizon=horizon,
+            program_superwindows=_replace_program_window(
+                source.program_superwindows, physical, window
+            ),
+        ),
+        window,
     )
-    return window
 
 
 __all__ = ["issue_program_superwindow", "plan_sample_ids"]

@@ -30,6 +30,7 @@ import json
 from pathlib import Path
 import sys
 import time
+from typing import NamedTuple
 
 import torch
 import torch.utils._pytree as pytree
@@ -47,6 +48,17 @@ from src.data import (  # noqa: E402
     allocate_sparse_policy_operand_arena,
     open_sparse_multilod_autoencoding_data_module,
     stage_sparse_policy_operand_arena,
+)
+from src.data.analytic_sparse_haar import (  # noqa: E402
+    PackedSparseHaarCoefficients,
+)
+from src.data.sparse_multilod import (  # noqa: E402
+    SparseCoefficientTokenWorkspace,
+)
+from src.data.sparse_multilod_autoencoding import (  # noqa: E402
+    SparseCoefficientAutoencodingBatch,
+    SparseCoefficientSourceStage,
+    SparseMultiLODDataModule,
 )
 
 
@@ -299,42 +311,101 @@ class DealiasedForward(torch.nn.Module):
         return [leaf.clone() for leaf in tensor_leaves(result)]
 
 
-class BatchSource:
+class BatchSource(NamedTuple):
     """Stage coefficient programs like the trainer, one slot at a time."""
 
-    def __init__(self, data_module, *, document_count: int, scale_capacity: int, descriptor_width: int) -> None:
-        self.data_module = data_module
-        self.document_count = document_count
-        self.scale_capacity = scale_capacity
-        self.descriptor_width = descriptor_width
-        self.token_workspace = None
-        self.token_capacity = (0, 0, 0)
-        self.offset = 0
+    data_module: SparseMultiLODDataModule
+    document_count: int
+    scale_capacity: int
+    descriptor_width: int
+    token_workspace: SparseCoefficientTokenWorkspace | None
+    token_capacity: tuple[int, int, int]
+    offset: int
 
-    def next(self):
-        staged = self.data_module.acquire_coefficient_program(self.document_count)
-        torch.arange(self.offset, self.offset + self.document_count, out=staged.sample_ids)
-        self.offset += self.document_count
-        self.data_module.stage_coefficient_program(staged, self.scale_capacity)
-        coefficients = self.data_module.retire_coefficient_program(staged)
-        rows = int(coefficients.values.shape[0])
-        documents = int(coefficients.field_geometry.shape[0])
-        scales = max(int(coefficients.ground_truth_scale_squared_sums.shape[1]), self.scale_capacity)
-        required = (rows, documents, scales)
-        if self.token_workspace is None or any(r > c for r, c in zip(required, self.token_capacity)):
-            self.token_capacity = tuple(max(r, c) for r, c in zip(required, self.token_capacity))
-            self.token_workspace = allocate_sparse_coefficient_token_workspace(
-                coefficients.values,
-                row_capacity=self.token_capacity[0],
-                document_capacity=self.token_capacity[1],
-                scale_capacity=self.token_capacity[2],
-                metadata_descriptor_width=self.descriptor_width,
-            )
-        prepared = self.data_module.prepare_ground_truth_batch(coefficients, self.token_workspace)
-        return staged, coefficients, prepared
 
-    def release(self, staged) -> None:
-        self.data_module.release_coefficient_program(staged, torch.cuda.current_stream())
+def open_batch_source(
+    data_module: SparseMultiLODDataModule,
+    *,
+    document_count: int,
+    scale_capacity: int,
+    descriptor_width: int,
+) -> BatchSource:
+    return BatchSource(
+        data_module=data_module,
+        document_count=document_count,
+        scale_capacity=scale_capacity,
+        descriptor_width=descriptor_width,
+        token_workspace=None,
+        token_capacity=(0, 0, 0),
+        offset=0,
+    )
+
+
+def next_batch_source(
+    source: BatchSource,
+) -> tuple[
+    BatchSource,
+    SparseCoefficientSourceStage,
+    PackedSparseHaarCoefficients,
+    SparseCoefficientAutoencodingBatch,
+]:
+    module, acquired = source.data_module.acquire_coefficient_program(
+        source.document_count
+    )
+    torch.arange(
+        source.offset,
+        source.offset + source.document_count,
+        out=acquired.sample_ids,
+    )
+    module, staged = module.stage_coefficient_program(
+        acquired, source.scale_capacity
+    )
+    module, coefficients = module.retire_coefficient_program(staged)
+    rows = int(coefficients.values.shape[0])
+    documents = int(coefficients.field_geometry.shape[0])
+    scales = max(
+        int(coefficients.ground_truth_scale_squared_sums.shape[1]),
+        source.scale_capacity,
+    )
+    required = (rows, documents, scales)
+    capacity = tuple(
+        max(required_extent, present_extent)
+        for required_extent, present_extent in zip(
+            required, source.token_capacity
+        )
+    )
+    workspace = source.token_workspace
+    if workspace is None or capacity != source.token_capacity:
+        workspace = allocate_sparse_coefficient_token_workspace(
+            coefficients.values,
+            row_capacity=capacity[0],
+            document_capacity=capacity[1],
+            scale_capacity=capacity[2],
+            metadata_descriptor_width=source.descriptor_width,
+        )
+    prepared = module.prepare_ground_truth_batch(coefficients, workspace)
+    return (
+        source._replace(
+            data_module=module,
+            token_workspace=workspace,
+            token_capacity=capacity,
+            offset=source.offset + source.document_count,
+        ),
+        staged,
+        coefficients,
+        prepared,
+    )
+
+
+def release_batch_source(
+    source: BatchSource,
+    staged: SparseCoefficientSourceStage,
+) -> BatchSource:
+    return source._replace(
+        data_module=source.data_module.release_coefficient_program(
+            staged, torch.cuda.current_stream()
+        )
+    )
 
 
 def stage_operands(arena, *, model, prepared, document_count: int, scale_capacity: int, probability: float, rng_counter: int) -> None:
@@ -463,9 +534,14 @@ def main() -> None:
     document_count = int(training["physical_microbatch"])
     scale_capacity = int(training["resolution_curriculum"]["initial_completed_scale_count"])
     descriptor_width = int(model_values["metadata_rvq"]["descriptor_width"])
-    source = BatchSource(data_module, document_count=document_count, scale_capacity=scale_capacity, descriptor_width=descriptor_width)
+    source = open_batch_source(
+        data_module,
+        document_count=document_count,
+        scale_capacity=scale_capacity,
+        descriptor_width=descriptor_width,
+    )
 
-    staged, coefficients, prepared = source.next()
+    source, staged, coefficients, prepared = next_batch_source(source)
     row_capacity = int(coefficients.values.shape[0] * arguments.row_headroom)
     document_capacity = int(coefficients.field_geometry.shape[0])
     scales = max(int(coefficients.ground_truth_scale_squared_sums.shape[1]), scale_capacity)
@@ -566,8 +642,10 @@ def main() -> None:
         replays = []
         for index in range(arguments.replay_batches):
             if index > 0:
-                source.release(staged)
-                staged, coefficients, prepared = source.next()
+                source = release_batch_source(source, staged)
+                source, staged, coefficients, prepared = next_batch_source(
+                    source
+                )
             rows = int(coefficients.values.shape[0])
             # Same operand rng state for both replays: the sampler mutates it, so re-stage before each.
             stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)

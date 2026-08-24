@@ -140,10 +140,16 @@ def main() -> None:
     with torch.no_grad():
         for begin in range(0, arguments.frames, arguments.batch):
             keys = list(range(begin, min(begin + arguments.batch, arguments.frames)))
-            staged = data_module.acquire_coefficient_program(len(keys))
+            data_module, staged = data_module.acquire_coefficient_program(
+                len(keys)
+            )
             staged.sample_ids.copy_(torch.tensor(keys, dtype=torch.int64))
-            data_module.stage_coefficient_program(staged, scale_count)
-            references = data_module.retire_coefficient_program(staged)
+            data_module, staged = data_module.stage_coefficient_program(
+                staged, scale_count
+            )
+            data_module, references = data_module.retire_coefficient_program(
+                staged
+            )
             document_count = references.document_scale_counts.shape[0]
             row_count = references.values.shape[0]
             metadata_width = int(model_values["metadata_rvq"]["descriptor_width"])
@@ -285,7 +291,7 @@ def main() -> None:
                 sink_decode.write_frame(
                     decode_frames[document].permute(1, 2, 0).float().cpu()
                 )
-            data_module.release_coefficient_program(
+            data_module = data_module.release_coefficient_program(
                 staged, torch.cuda.current_stream(device)
             )
             print(

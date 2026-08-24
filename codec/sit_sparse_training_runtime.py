@@ -128,7 +128,7 @@ def plan_source_horizon(
     rank: int,
     island_id: int,
     island_count: int,
-) -> None:
+):
     horizon_batches = data_module.sample_schedule_horizon_batches
     begin = data_module.sample_schedule_begin
     end = data_module.sample_schedule_end
@@ -137,7 +137,7 @@ def plan_source_horizon(
         and begin <= images_seen < end
         and data_module.sample_schedule_scale_count == scale_count
     ):
-        return
+        return data_module
     relation = sample_id_horizon(
         configuration,
         images_seen=images_seen,
@@ -147,10 +147,12 @@ def plan_source_horizon(
         island_id=island_id,
         island_count=island_count,
     )
-    data_module.plan_coefficient_programs(relation, scale_count)
-    data_module.sample_schedule_begin = images_seen
-    data_module.sample_schedule_end = images_seen + horizon_batches * image_stride
-    data_module.sample_schedule_scale_count = scale_count
+    data_module = data_module.plan_coefficient_programs(relation, scale_count)
+    return data_module._replace(
+        sample_schedule_begin=images_seen,
+        sample_schedule_end=images_seen + horizon_batches * image_stride,
+        sample_schedule_scale_count=scale_count,
+    )
 
 
 def stage_source(
@@ -173,7 +175,7 @@ def stage_source(
     policy_seed: int,
 ):
     physical = int(configuration["training"]["physical_microbatch"])
-    plan_source_horizon(
+    data_module = plan_source_horizon(
         data_module,
         configuration,
         images_seen=images_seen,
@@ -183,7 +185,7 @@ def stage_source(
         island_id=island_id,
         island_count=island_count,
     )
-    staged = data_module.acquire_coefficient_program(physical)
+    data_module, staged = data_module.acquire_coefficient_program(physical)
     sample_ids(
         configuration,
         images_seen=images_seen,
@@ -192,8 +194,10 @@ def stage_source(
         island_count=island_count,
         output=staged.sample_ids,
     )
-    data_module.stage_coefficient_program(staged, scale_count)
-    data_module.stage_policy_operands(
+    data_module, staged = data_module.stage_coefficient_program(
+        staged, scale_count
+    )
+    data_module = data_module.stage_policy_operands(
         staged,
         a_estimator_probability=a_estimator_probability,
         b_estimator_probability=b_estimator_probability,
@@ -205,7 +209,7 @@ def stage_source(
         rng_counter=policy_rng_counter,
         seed=policy_seed,
     )
-    return images_seen, scale_count, staged
+    return data_module, (images_seen, scale_count, staged)
 
 
 def retire_source(data_module, staged):

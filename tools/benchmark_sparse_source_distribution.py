@@ -53,16 +53,16 @@ def _measure_span(
     final_coefficients = None
     torch.cuda.synchronize(device)
     begin = perf_counter()
-    module.plan_coefficient_programs(planned_sample_ids, scale_count)
+    module = module.plan_coefficient_programs(planned_sample_ids, scale_count)
     for batch_index in range(batch_count):
-        staged = module.acquire_coefficient_program(batch_size)
+        module, staged = module.acquire_coefficient_program(batch_size)
         staged.sample_ids.copy_(planned_sample_ids[batch_index])
-        module.stage_coefficient_program(staged, scale_count)
-        coefficients = module.retire_coefficient_program(staged)
+        module, staged = module.stage_coefficient_program(staged, scale_count)
+        module, coefficients = module.retire_coefficient_program(staged)
         final_coefficients = coefficients
         published_rows.add_(coefficients.logical_row_count)
         published_status.bitwise_or_(coefficients.status)
-        module.release_coefficient_program(staged, consumer_stream)
+        module = module.release_coefficient_program(staged, consumer_stream)
     consumer_stream.synchronize()
     elapsed = perf_counter() - begin
     rows = int(terminal_host_scalar(published_rows))

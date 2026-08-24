@@ -82,9 +82,12 @@ def issue_video_sparse_horizon_group(
         ring_slot=physical,
         publication=horizon.publication,
     )
-    groups = list(horizon.groups)
-    groups[physical] = resident
-    return resident, horizon._replace(ring=ring, groups=tuple(groups))
+    groups = (
+        (resident, horizon.groups[1])
+        if physical == 0
+        else (horizon.groups[0], resident)
+    )
+    return resident, horizon._replace(ring=ring, groups=groups)
 
 
 def claim_video_sparse_horizon_group(
