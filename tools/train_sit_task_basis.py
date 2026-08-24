@@ -6,8 +6,13 @@ import argparse
 import json
 import time
 from pathlib import Path
+import sys
 
 import torch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 from codec.task_basis_experiment import (
     DTYPES,
@@ -29,10 +34,6 @@ from src.data.audio_chirplet import (
 from src.data.audio_chirplet_autoencoding import (
     open_audio_chirplet_autoencoding_data_module,
 )
-
-
-ROOT = Path(__file__).resolve().parents[1]
-
 
 def _basis_model_state(model, execution: str) -> tuple[str, dict[str, object]]:
     if execution == "autoembedding":
