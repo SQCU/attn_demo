@@ -100,6 +100,10 @@ def issue_program_superwindow(
     packet_capacity = source.resident_horizon.ring.slots[
         physical
     ].properties.packet_capacity
+    media_id = resident.plan.media_id
+    image_height = int(source.corpus.image_sizes[media_id, 0])
+    image_width = int(source.corpus.image_sizes[media_id, 1])
+    coefficient_budget = int(source.rejection_family.budget_bounds[1])
     # Reference resolution is the direct continuation of syntax lowering and
     # remains on the physical program slot's producer stream.
     producer_stream = source.resident_horizon.ring.slots[
@@ -110,6 +114,14 @@ def issue_program_superwindow(
             resident,
             packet_capacity=packet_capacity,
             sample_capacity=source.correction_row_capacity,
+            document_capacity=source.program_window_documents,
+            image_height=image_height,
+            image_width=image_width,
+            coefficient_budget=coefficient_budget,
+            scale_count=source.scale_capacity,
+            target_coarsest_dimension=source.target_coarsest_dimension,
+            minimum_levels=source.minimum_levels,
+            cells_per_brick=source.serialization.cells_per_brick,
         )
         reusable = (
             existing
@@ -119,8 +131,16 @@ def issue_program_superwindow(
         )
         program = stage_video_sparse_program_superwindow(
             resident,
-            source.corpus,
             sample_capacity=source.correction_row_capacity,
+            document_capacity=source.program_window_documents,
+            packet_capacity=packet_capacity,
+            image_height=image_height,
+            image_width=image_width,
+            coefficient_budget=coefficient_budget,
+            scale_count=source.scale_capacity,
+            target_coarsest_dimension=source.target_coarsest_dimension,
+            minimum_levels=source.minimum_levels,
+            cells_per_brick=source.serialization.cells_per_brick,
             prior=None if reusable is None else reusable.program,
         )
         window = prepare_video_sparse_superwindow(
@@ -128,8 +148,7 @@ def issue_program_superwindow(
             program,
             source.plan.decoding,
             prior=reusable,
-            packet_capacity=packet_capacity,
-            sample_capacity=source.correction_row_capacity,
+            physical_signature=signature,
         )
     source.program_superwindows = (
         (window, source.program_superwindows[1])

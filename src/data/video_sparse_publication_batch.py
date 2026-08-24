@@ -95,7 +95,6 @@ def publish_video_sparse_batch_out(
     return decode_avc_sparse_coefficients_out(
         resident.program,
         bricks,
-        program.reference.references,
         bricks.packet_image_sizes,
         bricks.document_packet_ids,
         bricks.active_document_count,

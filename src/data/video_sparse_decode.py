@@ -220,10 +220,48 @@ def bind_avc_sparse_publication_workspace(
     return AvcSparsePublicationWorkspace(scratch=scratch, output=output)
 
 
+def resolve_avc_sparse_samples_out(
+    program: AvcScheduledVideoProgram,
+    demand: AvcSparseDemandRelation,
+    references: AvcReferenceProgramRelation,
+    packet_image_sizes: torch.Tensor,
+    resident_samples: AvcSparseSampleWorkspace,
+) -> AvcMacroblockSampleRelation:
+    """Resolve only sample phases absent from one resident demand relation."""
+
+    expand_avc_prediction_dependencies_out(
+        program.decoded.topology,
+        program.decoded.blocks,
+        program.decoded.slices.values,
+        demand,
+        references,
+        packet_image_sizes,
+        resident_samples.dependencies,
+    )
+    schedule = compile_avc_sample_schedule_out(
+        demand,
+        packet_image_sizes,
+        program.demand_access_unit_offsets,
+        macroblocks_per_packet=(
+            program.decoded.topology.macroblocks_per_packet
+        ),
+        sample_states=resident_samples.samples.states,
+        output=resident_samples.schedule,
+    )
+    return reconstruct_avc_macroblock_samples_out(
+        program,
+        demand,
+        schedule,
+        references,
+        packet_image_sizes,
+        program.decoded.picture_values,
+        resident_samples.samples,
+    )
+
+
 def decode_avc_sparse_coefficients_out(
     program: AvcScheduledVideoProgram,
     bricks: VideoSparseBrickWorkspace,
-    references: AvcReferenceProgramRelation,
     packet_image_sizes: torch.Tensor,
     document_packet_ids: torch.Tensor,
     active_document_count: torch.Tensor,
@@ -244,34 +282,7 @@ def decode_avc_sparse_coefficients_out(
         packet_image_sizes=packet_image_sizes,
         topology=program.decoded.topology,
     )
-    expand_avc_prediction_dependencies_out(
-        program.decoded.topology,
-        program.decoded.blocks,
-        program.decoded.slices.values,
-        brick_program.demand,
-        references,
-        packet_image_sizes,
-        resident_samples.dependencies,
-    )
-    schedule = compile_avc_sample_schedule_out(
-        brick_program.demand,
-        packet_image_sizes,
-        program.demand_access_unit_offsets,
-        macroblocks_per_packet=(
-            program.decoded.topology.macroblocks_per_packet
-        ),
-        sample_states=resident_samples.samples.states,
-        output=resident_samples.schedule,
-    )
-    sample_values = reconstruct_avc_macroblock_samples_out(
-        program,
-        brick_program.demand,
-        schedule,
-        references,
-        packet_image_sizes,
-        program.decoded.picture_values,
-        resident_samples.samples,
-    )
+    sample_values = resident_samples.samples
     color_transform = compile_avc_document_color_transforms_out(
         program.decoded,
         document_packet_ids,
@@ -315,4 +326,5 @@ __all__ = [
     "bind_avc_sparse_publication_workspace",
     "decode_avc_sparse_coefficients_out",
     "prepare_avc_sparse_reference_program_out",
+    "resolve_avc_sparse_samples_out",
 ]

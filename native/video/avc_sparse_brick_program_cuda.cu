@@ -1,4 +1,5 @@
 #include "avc_sparse_brick_geometry_cuda.cuh"
+#include "avc_sparse_brick_sample_cuda.cuh"
 #include "avc_sparse_demand_cuda.cuh"
 #include "avc_sparse_sample_storage_cuda.cuh"
 
@@ -172,10 +173,6 @@ __global__ void emit_avc_sparse_brick_contributions_kernel(
     std::int64_t* hash_keys,
     std::int64_t* hash_rows,
     std::int64_t hash_capacity,
-    std::int64_t* unique_keys,
-    std::int64_t* unique_program_rows,
-    std::int32_t* unique_requirements,
-    std::int64_t* unique_count,
     std::int64_t unique_capacity,
     std::int32_t* contribution_local_children,
     std::int64_t* contribution_unique_rows,
@@ -225,18 +222,6 @@ __global__ void emit_avc_sparse_brick_contributions_kernel(
       const std::int64_t count =
           avc_sparse_brick_child_macroblock_count(child);
       if (count == 0) continue;
-      const std::int64_t packet = document_packet_ids[child.document];
-      if (packet < 0 || packet >= packet_capacity) {
-        if (lane == 0) atomicCAS(status,0,3602);
-        continue;
-      }
-      const int image_width =
-          static_cast<int>(packet_image_sizes[packet * 2 + 1]);
-      const int macroblock_width = (image_width + 15) >> 4;
-      const int row_begin = child.bounds[0] >> 4;
-      const int column_begin = child.bounds[1] >> 4;
-      const int column_count =
-          ((child.bounds[3] + 15) >> 4) - column_begin;
       const int child_in_tile = child_id - child_tile;
       const std::int64_t child_begin = brick_offsets[work] +
           current_tile_base +
@@ -244,38 +229,27 @@ __global__ void emit_avc_sparse_brick_contributions_kernel(
       for (std::int64_t local = lane; local < count; local += 32) {
         const std::int64_t target = child_begin + local;
         if (target >= contribution_capacity) continue;
-        const int row = row_begin + static_cast<int>(local / column_count);
-        const int column =
-            column_begin + static_cast<int>(local % column_count);
-        const int address = row * macroblock_width + column;
-        if (address < 0 || address >= macroblocks_per_packet) {
+        const AvcSparseBrickSample sample = avc_sparse_brick_sample(
+            child,local,document_packet_ids,packet_image_sizes,
+            packet_capacity,macroblocks_per_packet);
+        if (!sample.valid) {
           atomicCAS(status,0,3603);
           continue;
         }
-        bool inserted = false;
-        const std::int64_t unique = avc_sparse_demand_insert(
-            (packet << 32) |
-                (static_cast<std::int64_t>(address) & 0xffffffffll),
-            hash_keys,hash_rows,hash_capacity,
-            unique_keys,unique_program_rows,unique_count,unique_capacity,
-            nullptr,status,&inserted);
-        if (unique < 0) continue;
-        if (inserted) {
-          unique_program_rows[unique] =
-              packet * macroblocks_per_packet + address;
+        const std::int64_t unique = avc_sparse_demand_find(
+            (sample.packet << 32) |
+                (static_cast<std::int64_t>(sample.address) & 0xffffffffll),
+            hash_keys,hash_rows,hash_capacity);
+        if (unique < 0 || unique >= unique_capacity) {
+          atomicCAS(status,0,3604);
+          continue;
         }
-        atomicOr(
-            unique_requirements + unique,
-            kAvcPredeblockSamples | kAvcDeblockedSamples);
         contribution_local_children[target] = child_id;
         contribution_unique_rows[target] = unique;
-        contribution_bounds[target * 4] = max(child.bounds[0],row * 16);
-        contribution_bounds[target * 4 + 1] =
-            max(child.bounds[1],column * 16);
-        contribution_bounds[target * 4 + 2] =
-            min(child.bounds[2],row * 16 + 16);
-        contribution_bounds[target * 4 + 3] =
-            min(child.bounds[3],column * 16 + 16);
+        contribution_bounds[target * 4] = sample.bounds[0];
+        contribution_bounds[target * 4 + 1] = sample.bounds[1];
+        contribution_bounds[target * 4 + 2] = sample.bounds[2];
+        contribution_bounds[target * 4 + 3] = sample.bounds[3];
       }
     }
     __syncthreads();
@@ -283,6 +257,69 @@ __global__ void emit_avc_sparse_brick_contributions_kernel(
       tile_base += child_prefix[kAvcSparseBrickThreads - 1];
     }
     __syncthreads();
+  }
+}
+
+__global__ void append_avc_sparse_brick_demands_kernel(
+    const std::int64_t* image_sizes,
+    const std::int64_t* levels,
+    const std::int64_t* active_document_count,
+    const std::int64_t* active_scale_count,
+    const std::int64_t* work_group_ids,
+    const std::int64_t* work_local_units,
+    std::int64_t work_capacity,
+    std::int64_t document_capacity,
+    int cells_per_brick,
+    const std::int64_t* document_packet_ids,
+    const std::int64_t* packet_image_sizes,
+    std::int64_t packet_capacity,
+    std::int64_t macroblocks_per_packet,
+    std::int64_t* hash_keys,
+    std::int64_t* hash_rows,
+    std::int64_t hash_capacity,
+    std::int64_t* unique_keys,
+    std::int64_t* unique_program_rows,
+    std::int32_t* unique_requirements,
+    std::int64_t* unique_count,
+    std::int64_t unique_capacity,
+    std::int32_t* status) {
+  const std::int64_t work = blockIdx.x;
+  if (work >= work_capacity) return;
+  const int warp = threadIdx.x >> 5;
+  const int lane = threadIdx.x & 31;
+  const int children_per_brick = cells_per_brick * 4;
+  for (int child_id = warp; child_id < children_per_brick;
+       child_id += kAvcSparseBrickWarps) {
+    const AvcSparseBrickChild child = avc_sparse_brick_child(
+        image_sizes,levels,active_document_count,active_scale_count,
+        work_group_ids,work_local_units,work_capacity,document_capacity,
+        cells_per_brick,work,child_id);
+    const std::int64_t count =
+        avc_sparse_brick_child_macroblock_count(child);
+    for (std::int64_t local = lane; local < count; local += 32) {
+      const AvcSparseBrickSample sample = avc_sparse_brick_sample(
+          child,local,document_packet_ids,packet_image_sizes,
+          packet_capacity,macroblocks_per_packet);
+      if (!sample.valid) {
+        atomicCAS(status,0,3611);
+        continue;
+      }
+      bool inserted = false;
+      const std::int64_t unique = avc_sparse_demand_insert(
+          (sample.packet << 32) |
+              (static_cast<std::int64_t>(sample.address) & 0xffffffffll),
+          hash_keys,hash_rows,hash_capacity,
+          unique_keys,unique_program_rows,unique_count,unique_capacity,
+          nullptr,status,&inserted);
+      if (unique < 0) continue;
+      if (inserted) {
+        unique_program_rows[unique] =
+            sample.packet * macroblocks_per_packet + sample.address;
+      }
+      atomicOr(
+          unique_requirements + unique,
+          kAvcPredeblockSamples | kAvcDeblockedSamples);
+    }
   }
 }
 
@@ -296,6 +333,90 @@ std::size_t avc_sparse_brick_scan_workspace_bytes(
       static_cast<std::int64_t*>(nullptr),
       static_cast<int>(capacity),stream);
   return bytes;
+}
+
+void append_avc_sparse_brick_demands_cuda_out(
+    const at::Tensor& image_sizes,
+    const at::Tensor& levels,
+    const at::Tensor& active_document_count,
+    const at::Tensor& active_scale_count,
+    const at::Tensor& work_group_ids,
+    const at::Tensor& work_local_units,
+    std::int64_t document_capacity,
+    std::int64_t cells_per_brick,
+    const at::Tensor& document_packet_ids,
+    const at::Tensor& packet_image_sizes,
+    std::int64_t macroblocks_per_packet,
+    const at::Tensor& hash_keys,
+    const at::Tensor& hash_rows,
+    const at::Tensor& unique_keys,
+    const at::Tensor& unique_program_rows,
+    const at::Tensor& unique_requirements,
+    const at::Tensor& unique_count,
+    const at::Tensor& status) {
+  const std::int64_t work_capacity = work_group_ids.numel();
+  const std::int64_t hash_capacity = hash_keys.numel();
+  const std::int64_t unique_capacity = unique_keys.numel();
+  TORCH_CHECK(
+      image_sizes.is_cuda() && image_sizes.scalar_type() == at::kLong &&
+          image_sizes.dim() == 2 && image_sizes.size(1) == 2 &&
+          levels.is_cuda() && levels.scalar_type() == at::kLong &&
+          levels.numel() == document_capacity &&
+          active_document_count.is_cuda() &&
+          active_document_count.scalar_type() == at::kLong &&
+          active_document_count.numel() == 1 &&
+          active_scale_count.is_cuda() &&
+          active_scale_count.scalar_type() == at::kLong &&
+          active_scale_count.numel() == 1 &&
+          work_group_ids.is_cuda() &&
+          work_group_ids.scalar_type() == at::kLong &&
+          work_local_units.is_cuda() &&
+          work_local_units.scalar_type() == at::kLong &&
+          work_local_units.numel() == work_capacity &&
+          document_packet_ids.is_cuda() &&
+          document_packet_ids.scalar_type() == at::kLong &&
+          document_packet_ids.numel() == document_capacity &&
+          packet_image_sizes.is_cuda() &&
+          packet_image_sizes.scalar_type() == at::kLong &&
+          packet_image_sizes.dim() == 2 && packet_image_sizes.size(1) == 2 &&
+          macroblocks_per_packet > 0 && cells_per_brick > 0,
+      "AVC resident sparse brick geometry is invalid");
+  TORCH_CHECK(
+      hash_keys.is_cuda() && hash_keys.scalar_type() == at::kLong &&
+          hash_rows.is_cuda() && hash_rows.scalar_type() == at::kLong &&
+          hash_rows.numel() == hash_capacity && hash_capacity > 0 &&
+          (hash_capacity & (hash_capacity - 1)) == 0 &&
+          unique_keys.is_cuda() && unique_keys.scalar_type() == at::kLong &&
+          unique_program_rows.is_cuda() &&
+          unique_program_rows.scalar_type() == at::kLong &&
+          unique_program_rows.numel() == unique_capacity &&
+          unique_requirements.is_cuda() &&
+          unique_requirements.scalar_type() == at::kInt &&
+          unique_requirements.numel() == unique_capacity &&
+          unique_count.is_cuda() && unique_count.scalar_type() == at::kLong &&
+          unique_count.numel() == 1 && status.is_cuda() &&
+          status.scalar_type() == at::kInt && status.numel() == 1,
+      "AVC resident sparse demand relation is invalid");
+  const auto guard = c10::cuda::CUDAGuard(image_sizes.device());
+  const auto stream = c10::cuda::getCurrentCUDAStream();
+  append_avc_sparse_brick_demands_kernel<<<
+      static_cast<unsigned>(work_capacity),kAvcSparseBrickThreads,0,stream>>>(
+      image_sizes.data_ptr<std::int64_t>(),levels.data_ptr<std::int64_t>(),
+      active_document_count.data_ptr<std::int64_t>(),
+      active_scale_count.data_ptr<std::int64_t>(),
+      work_group_ids.data_ptr<std::int64_t>(),
+      work_local_units.data_ptr<std::int64_t>(),work_capacity,
+      document_capacity,static_cast<int>(cells_per_brick),
+      document_packet_ids.data_ptr<std::int64_t>(),
+      packet_image_sizes.data_ptr<std::int64_t>(),packet_image_sizes.size(0),
+      macroblocks_per_packet,hash_keys.data_ptr<std::int64_t>(),
+      hash_rows.data_ptr<std::int64_t>(),hash_capacity,
+      unique_keys.data_ptr<std::int64_t>(),
+      unique_program_rows.data_ptr<std::int64_t>(),
+      unique_requirements.data_ptr<std::int32_t>(),
+      unique_count.data_ptr<std::int64_t>(),unique_capacity,
+      status.data_ptr<std::int32_t>());
+  C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
 std::int64_t avc_sparse_brick_program_workspace_bytes_cuda(
@@ -322,11 +443,7 @@ void compile_avc_sparse_brick_program_cuda_out(
     const at::Tensor& scan_workspace,
     const at::Tensor& hash_keys,
     const at::Tensor& hash_rows,
-    const at::Tensor& unique_keys,
-    const at::Tensor& unique_program_rows,
-    const at::Tensor& unique_requirements,
-    const at::Tensor& processed_requirements,
-    const at::Tensor& unique_count,
+    std::int64_t unique_capacity,
     const at::Tensor& contribution_local_children,
     const at::Tensor& contribution_unique_rows,
     const at::Tensor& contribution_bounds,
@@ -334,7 +451,6 @@ void compile_avc_sparse_brick_program_cuda_out(
     const at::Tensor& status) {
   const std::int64_t work_capacity = work_group_ids.numel();
   const std::int64_t hash_capacity = hash_keys.numel();
-  const std::int64_t unique_capacity = unique_keys.numel();
   const std::int64_t contribution_capacity =
       contribution_local_children.numel();
   TORCH_CHECK(
@@ -375,18 +491,7 @@ void compile_avc_sparse_brick_program_cuda_out(
           hash_rows.is_cuda() && hash_rows.scalar_type() == at::kLong &&
           hash_rows.numel() == hash_capacity && hash_capacity > 0 &&
           (hash_capacity & (hash_capacity - 1)) == 0 &&
-          unique_keys.is_cuda() && unique_keys.scalar_type() == at::kLong &&
-          unique_program_rows.is_cuda() &&
-          unique_program_rows.scalar_type() == at::kLong &&
-          unique_program_rows.numel() == unique_capacity &&
-          unique_requirements.is_cuda() &&
-          unique_requirements.scalar_type() == at::kInt &&
-          unique_requirements.numel() == unique_capacity &&
-          processed_requirements.is_cuda() &&
-          processed_requirements.scalar_type() == at::kInt &&
-          processed_requirements.numel() == unique_capacity &&
-          unique_count.is_cuda() && unique_count.scalar_type() == at::kLong &&
-          unique_count.numel() == 1,
+          unique_capacity > 0,
       "AVC sparse brick demand storage is invalid");
   TORCH_CHECK(
       contribution_local_children.is_cuda() &&
@@ -439,10 +544,7 @@ void compile_avc_sparse_brick_program_cuda_out(
       packet_image_sizes.data_ptr<std::int64_t>(),packet_image_sizes.size(0),
       macroblocks_per_packet,brick_offsets.data_ptr<std::int64_t>(),
       hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
-      hash_capacity,unique_keys.data_ptr<std::int64_t>(),
-      unique_program_rows.data_ptr<std::int64_t>(),
-      unique_requirements.data_ptr<std::int32_t>(),
-      unique_count.data_ptr<std::int64_t>(),unique_capacity,
+      hash_capacity,unique_capacity,
       contribution_local_children.data_ptr<std::int32_t>(),
       contribution_unique_rows.data_ptr<std::int64_t>(),
       contribution_bounds.data_ptr<std::int32_t>(),contribution_capacity,
@@ -461,6 +563,16 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(f!) processed_requirements, Tensor(g!) unique_count, "
       "Tensor(h!) sample_states, Tensor(i!) status) -> ()");
   library.def(
+      "append_avc_sparse_brick_demands_out(Tensor image_sizes, "
+      "Tensor levels, Tensor active_document_count, "
+      "Tensor active_scale_count, Tensor work_group_ids, "
+      "Tensor work_local_units, int document_capacity, "
+      "int cells_per_brick, Tensor document_packet_ids, "
+      "Tensor packet_image_sizes, int macroblocks_per_packet, "
+      "Tensor(a!) hash_keys, Tensor(b!) hash_rows, Tensor(c!) unique_keys, "
+      "Tensor(d!) unique_program_rows, Tensor(e!) unique_requirements, "
+      "Tensor(f!) unique_count, Tensor(g!) status) -> ()");
+  library.def(
       "avc_sparse_brick_program_workspace_bytes(Tensor brick_lengths) -> int");
   library.def(
       "compile_avc_sparse_brick_program_out(Tensor image_sizes, Tensor levels, "
@@ -470,17 +582,18 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor packet_image_sizes, int macroblocks_per_packet, "
       "Tensor(a!) brick_lengths, Tensor(b!) brick_offsets, "
       "Tensor scan_workspace, Tensor(c!) hash_keys, Tensor(d!) hash_rows, "
-      "Tensor(e!) unique_keys, Tensor(f!) unique_program_rows, "
-      "Tensor(g!) unique_requirements, Tensor(h!) processed_requirements, "
-      "Tensor(i!) unique_count, Tensor(j!) contribution_local_children, "
-      "Tensor(k!) contribution_unique_rows, Tensor(l!) contribution_bounds, "
-      "Tensor(m!) contribution_count, Tensor(n!) status) -> ()");
+      "int unique_capacity, Tensor(e!) contribution_local_children, "
+      "Tensor(f!) contribution_unique_rows, Tensor(g!) contribution_bounds, "
+      "Tensor(h!) contribution_count, Tensor(i!) status) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
   library.impl(
       "initialize_avc_sparse_demand_out",
       &attn_demo::video::initialize_avc_sparse_demand_cuda_out);
+  library.impl(
+      "append_avc_sparse_brick_demands_out",
+      &attn_demo::video::append_avc_sparse_brick_demands_cuda_out);
   library.impl(
       "avc_sparse_brick_program_workspace_bytes",
       &attn_demo::video::avc_sparse_brick_program_workspace_bytes_cuda);
