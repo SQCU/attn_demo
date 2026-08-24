@@ -9,6 +9,14 @@ Raster amplitudes are coefficients of a declared picture representation, not
 canonical reality; primary error belongs to the representation the task is
 trained to emit.
 
+Before adding a basis, modality, source program, embedding, unembedding, or
+evaluation path, read
+[`docs/chirplet-basis-integration-rewrite.md`](docs/chirplet-basis-integration-rewrite.md)
+and its executable specification
+[`docs/chirplet-basis-integration-program.sml`](docs/chirplet-basis-integration-program.sml).
+The shared SiT autoencoder and invariant task-relation evaluator are the only
+admitted path; source-local substitute models and evaluators are rejected.
+
 ## Current codec boundary
 
 The codec stack does not accept RGB tensors or sampled image grids. A

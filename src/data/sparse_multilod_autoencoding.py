@@ -30,17 +30,6 @@ from .sources.analytic_sparse_multilod import (
     stage_batch as stage_analytic_sparse_batch,
     statistics as analytic_sparse_statistics,
 )
-from .sources.spinner_sparse_documents import (
-    SpinnerBoardSource,
-    StagedSpinnerBatch,
-    acquire_batch as acquire_spinner_batch,
-    open_source as open_spinner_source,
-    plan_sample_ids as plan_spinner_sample_ids,
-    release_batch as release_spinner_batch,
-    retire_batch as retire_spinner_batch,
-    stage_batch as stage_spinner_batch,
-    statistics as spinner_statistics,
-)
 from .sources.sparse_ztc_chain import (
     SparseZTCChainSource,
     StagedSparseZTCChainBatch,
@@ -71,10 +60,10 @@ from .sparse_policy_operands import (
 
 SPARSE_SCALE_NORMALIZATION_ROW_TAG = 4097
 SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES = 4
-# metadata_img header rows (docs/dual-metadata-header-design.md delta 3):
-# geometry+ordering-law and knockout-recipe rows framing every document,
-# emitted with exact residual so the public decoder recovers them
-# losslessly; selected sources may append opaque public program rows.
+# Geometry, ordering-law, and rejection-recipe rows frame every document.
+# They are emitted with exact residual so public decoding recovers the literal
+# operands; a selected source may append opaque program rows without adding a
+# source kind or dispatch branch to the model.
 SPARSE_GEOMETRY_LAW_ROW_TAG = 4098
 SPARSE_RECIPE_ROW_TAG = 4099
 SPARSE_ORDERING_LAW_SCALE_MAJOR_MORTON_MINOR = 1
@@ -470,7 +459,6 @@ class SparseMultiLODDataModule:
         source: (
             AnalyticSparseMultiLODSource
             | SparseZTCChainSource
-            | SpinnerBoardSource
             | VideoSparseDocumentSource
         ),
         source_functionals: SparseCoefficientSourceFunctionals,
@@ -747,14 +735,6 @@ def open_sparse_multilod_data_module(
         statistics=SparseZTCChainSource.statistics,
         plan=plan_random_access_sample_ids,
     )
-    spinner = SparseCoefficientSourceFunctionals(
-        acquire=acquire_spinner_batch,
-        stage=stage_spinner_batch,
-        retire=retire_spinner_batch,
-        release=release_spinner_batch,
-        statistics=spinner_statistics,
-        plan=plan_spinner_sample_ids,
-    )
     video = SparseCoefficientSourceFunctionals(
         acquire=acquire_video_sparse_batch,
         stage=stage_video_sparse_batch,
@@ -770,7 +750,6 @@ def open_sparse_multilod_data_module(
         "tinystories_glyph_fields": (open_analytic_sparse_source, analytic),
         "mixture": (open_analytic_sparse_source, analytic),
         "video_sparse_documents": (open_video_sparse_source, video),
-        "spinner_boards": (open_spinner_source, spinner),
     }
     open_source, source_functionals = source_modules[
         str(values["modality"])

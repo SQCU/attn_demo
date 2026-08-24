@@ -45,6 +45,28 @@ support/value/rate relation. Rendered images, videos, and audio are selected
 interpretive artifacts; they do not establish canonicity and may not redefine
 the training task.
 
+## Mandatory basis integration program
+
+Read `docs/chirplet-basis-integration-rewrite.md` and the executable
+specification `docs/chirplet-basis-integration-program.sml` before changing a
+basis, source program, embedding, unembedding, policy, trainer, metric, or
+artifact path.  The SML reductions and literal ordering are authoritative;
+Python classes and signatures do not license different behavior.
+
+The sequence is literally
+`[header A][program A][basis-A embeddings][header B][program B][basis-B embeddings]...`.
+The source/configuration selects the exact operations before model execution.
+No model or shared data function may infer a projection, unprojection, route,
+or evaluator from a modality integer, header value, tensor width, orientation
+count, or coefficient statistics.
+
+There is one shared SiT encoder and decoder.  Autoembedding uses their actual
+production embedding/unembedding modules and weights; a probe-local linear
+layer, projection bank, identity, or truncated substitute is not an
+autoembedding experiment.  Every loss-bearing and evaluated policy output
+passes through the same task-basis metric functional.  Metric application is
+as mandatory as loss application and may not be left to a source or script.
+
 ## Architecture admission gate
 
 Dataclasses are not admitted. They duplicate operand/configuration authority
@@ -70,19 +92,19 @@ The reference architecture admits inductive bias only at these boundaries:
 >
 > — User, 2026-08-22
 
-Coefficient channels are runtime document geometry, never a model dimension or
-serialization option.  The only coefficient scalar order is cell-major with
-component-minor scalars; there is no component-major compatibility mode.  One
-physical Morton brick remains one attention content token regardless of its
-channel count.  Encoder and decoder projections act through shared learned
-per-channel lanes and a learned recurrent channel embedding/unembedding
-ablation, so parameter shapes and attention context do not contain a fixed
-channel count.  The recurrence has no ordinal feature, max-C table, or
-C-shaped parameter and remains `[ / ]` rather than baseline admission.
-Channel count may be recovered from the exact learned metadata program to
-delimit these local lanes, but it may not be injected as a numeric feature or
-expanded into content tokens.  Component-major archives must be refused and
-rebuilt rather than reinterpreted.
+Coefficient channels are runtime document geometry, never an attention-context
+multiplier, a fixed model dimension, a channel table, or a serialization
+option.  The learned recurrent channel embedding/unembedding and "channel
+binder" are rejected; do not preserve or restore them as compatibility paths.
+Every neural coefficient row is H-rank at the shared model boundary and uses
+the ordinary shared coefficient embedding/unembedding.  Basis orientation is
+an explicit address/row coordinate; orientations may not be concatenated into
+one wider brick vector.  Morton coding orders explicit rows and does not
+authorize semantic packing.  The exact runtime-C-to-H accelerator lowering
+must first demonstrate the shared production autoembedding relation; it may
+not add a new architectural inductive bias, fixed-C parameter shape, or C-fold
+attention sequence.  Component-major archives must be refused and rebuilt
+rather than reinterpreted.
 
 Every other architectural feature is a named ablation, never an implicit
 baseline change. It must be compared with an explicitly user-approved
@@ -146,19 +168,15 @@ are not separate training tasks or deployment types. Neither path may
 separately open the source, select a serialization, or patchify coefficients.
 
 Sparse multi-LOD logical geometry uses int64 tensor operands and O(D*S)
-document/scale offsets. Row storage is only `(document, scale, scale-local
-physical Morton-brick ordinal, coefficient brick, valid scalar count,
-significant-row flag, successor mask)` for visited ancestor-closed rows. The
-physical brick storage width is a runtime high-water capacity; each row's valid
-scalar count and document geometry delimit complete cell-major channel vectors.
-The cells-per-brick width comes from the model-owned serialization and is
-constant across scales, preserving the four-child law without fixing a channel
-count in the architecture.
-One retained physical brick row is one content token. The data module may not
-coalesce unrelated occupied bricks into wider embedding rows: that makes token
-count depend on accidental packing and destroys the direct correspondence
-between ground-truth tree sparsity and sequence sparsity. Approximation rows
-share one projection and all detail-scale rows share a second projection.
+document/scale offsets. Row storage is only explicit visited basis coordinates,
+their H-rank coefficient rows, valid value geometry, significance, and
+successor relations.  A high-water brick arena may remain a source-storage
+lowering, but cells, orientations, channels, and basis types in that arena do
+not thereby become one model token.  The literal sequence relation is authored
+by the configured basis program, and unrelated coordinates may not be
+coalesced into wider embeddings.  Approximation rows may share one projection
+and detail rows another only where that is the declared Morton embedding
+ablation; orientation-in-brick packing is not admitted.
 Negative successor supervision enumerates absent child slots of visited
 parents and is therefore bounded by four times logical stored rows. Never
 enumerate the unvisited address space or the unused tail of a Kcap arena to

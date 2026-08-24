@@ -81,7 +81,7 @@ name the functional, its sampling and normalization, and the target relation
 to which it was applied.  For example:
 
 ```text
-RGB MSE after canonical_pose_chromatic_chirp_program_family_v1 synthesis
+RGB raster-amplitude MSE after <named source synthesis functional>
 ```
 
 is meaningful as a source-specific display diagnostic.  Calling it simply
