@@ -9,6 +9,7 @@ import torch
 from .sparse_haar_moment_relation import HaarCoefficientMomentRelation
 from .video_sample_reconstruction import AvcMacroblockSampleRelation
 from .video_sparse_brick_program import AvcSparseBrickProgram
+from .video_sparse_sample_moments import AvcSparseSampleMomentRelation
 
 
 class AvcSparseBrickMomentWorkspace(NamedTuple):
@@ -57,6 +58,7 @@ def allocate_avc_sparse_brick_moment_workspace(
 def avc_sparse_brick_moments_out(
     program: AvcSparseBrickProgram,
     samples: AvcMacroblockSampleRelation,
+    sample_moments: AvcSparseSampleMomentRelation,
     *,
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
@@ -86,6 +88,7 @@ def avc_sparse_brick_moments_out(
         demand.unique_keys,
         samples.values,
         samples.states,
+        sample_moments.values,
         color_transform,
         output.child_sums,
         output.normalization_spans,

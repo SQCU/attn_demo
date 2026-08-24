@@ -53,6 +53,10 @@ from .video_sparse_demand import (
     allocate_avc_sparse_demand_relation,
     initialize_avc_sparse_demand_relation_out,
 )
+from .video_sparse_sample_moments import (
+    AvcSparseSampleMomentRelation,
+    allocate_avc_sparse_sample_moment_relation,
+)
 from .video_sparse_coefficient_publication import (
     AvcSparseCoefficientPublicationContinuation,
     AvcSparseCoefficientPublicationOperands,
@@ -67,6 +71,7 @@ class AvcSparseSampleWorkspace(NamedTuple):
     dependencies: AvcPredictionDependencyState
     schedule: AvcSampleScheduleRelation
     samples: AvcMacroblockSampleRelation
+    moments: AvcSparseSampleMomentRelation
 
 
 class AvcSparseReferenceWorkspace(NamedTuple):
@@ -122,6 +127,7 @@ def allocate_avc_sparse_sample_workspace(
             demand, demand_capacity=demand_capacity
         ),
         samples=allocate_avc_macroblock_sample_relation(demand),
+        moments=allocate_avc_sparse_sample_moment_relation(demand),
     )
     initialize_avc_sparse_demand_relation_out(demand, output.samples.states)
     return output
@@ -292,6 +298,7 @@ def decode_avc_sparse_coefficients_out(
     moments = avc_sparse_brick_moments_out(
         brick_program,
         sample_values,
+        resident_samples.moments,
         image_sizes=output.publication.geometry.image_sizes,
         levels=output.publication.geometry.levels,
         active_document_count=active_document_count,

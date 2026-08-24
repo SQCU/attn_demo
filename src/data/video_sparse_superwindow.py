@@ -19,6 +19,9 @@ from .video_sparse_brick_demand_workspace import (
     stage_video_sparse_brick_demand_operands_out,
 )
 from .video_sparse_demand import initialize_avc_sparse_demand_relation_out
+from .video_sparse_sample_moments import (
+    compile_avc_sparse_sample_moments_out,
+)
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 
 
@@ -108,6 +111,12 @@ def stage_video_sparse_program_superwindow(
         reference_workspace.references,
         prefetch.packet_image_sizes,
         samples,
+    )
+    compile_avc_sparse_sample_moments_out(
+        samples.demand,
+        samples.samples,
+        prefetch.packet_image_sizes,
+        samples.moments,
     )
     return VideoSparseProgramSuperwindow(
         program_slot=resident.plan.program_slot,

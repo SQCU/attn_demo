@@ -1,4 +1,5 @@
 #include "avc_sparse_brick_geometry_cuda.cuh"
+#include "avc_sparse_sample_moments_cuda.cuh"
 #include "avc_sparse_sample_storage_cuda.cuh"
 
 #include <ATen/ATen.h>
@@ -39,6 +40,7 @@ __global__ void accumulate_avc_sparse_brick_moments_kernel(
     std::int64_t unique_capacity,
     const std::uint8_t* sample_values,
     const std::uint8_t* sample_states,
+    const std::int32_t* sample_moments,
     const float* color_transform,
     float* child_sums,
     float* normalization_spans,
@@ -115,27 +117,42 @@ __global__ void accumulate_avc_sparse_brick_moments_kernel(
     float square_sum = 0.0f;
     const std::uint8_t* values =
         sample_values + unique * kAvcMacroblockSampleCount;
-    for (int pixel = lane; pixel < area; pixel += 32) {
-      const int y = row_begin + pixel / width;
-      const int x = column_begin + pixel % width;
-      const int local_y = y - macroblock_y * 16;
-      const int local_x = x - macroblock_x * 16;
-      const float luma = static_cast<float>(values[local_y * 16 + local_x]);
-      const int chroma_y = local_y >> 1;
-      const int chroma_x = local_x >> 1;
-      const float cb = static_cast<float>(
-          values[avc_sample_plane_offset(1) + chroma_y * 8 + chroma_x]);
-      const float cr = static_cast<float>(
-          values[avc_sample_plane_offset(2) + chroma_y * 8 + chroma_x]);
+    const int image_height = static_cast<int>(image_sizes[document * 2]);
+    const int macroblock_row = macroblock_y * 16;
+    const int macroblock_column = macroblock_x * 16;
+    const bool complete_macroblock =
+        row_begin == macroblock_row && column_begin == macroblock_column &&
+        row_terminal == min(macroblock_row + 16,image_height) &&
+        column_terminal == min(macroblock_column + 16,image_width);
+    if (complete_macroblock) {
+      if (lane == 0) {
+        avc_transform_sparse_sample_moments(
+            sample_moments + unique * kAvcSparseSampleMomentWidth,
+            color_transform + document * 12,channel_sum,&square_sum);
+      }
+    } else {
+      for (int pixel = lane; pixel < area; pixel += 32) {
+        const int y = row_begin + pixel / width;
+        const int x = column_begin + pixel % width;
+        const int local_y = y - macroblock_y * 16;
+        const int local_x = x - macroblock_x * 16;
+        const float luma = static_cast<float>(values[local_y * 16 + local_x]);
+        const int chroma_y = local_y >> 1;
+        const int chroma_x = local_x >> 1;
+        const float cb = static_cast<float>(
+            values[avc_sample_plane_offset(1) + chroma_y * 8 + chroma_x]);
+        const float cr = static_cast<float>(
+            values[avc_sample_plane_offset(2) + chroma_y * 8 + chroma_x]);
 #pragma unroll
-      for (int channel = 0; channel < kAvcSparseMomentChannels; ++channel) {
-        const float* transform =
-            color_transform +
-            (document * kAvcSparseMomentChannels + channel) * 4;
-        const float value = transform[0] * luma + transform[1] * cb +
-            transform[2] * cr + transform[3];
-        channel_sum[channel] += value;
-        square_sum += value * value;
+        for (int channel = 0; channel < kAvcSparseMomentChannels; ++channel) {
+          const float* transform =
+              color_transform +
+              (document * kAvcSparseMomentChannels + channel) * 4;
+          const float value = transform[0] * luma + transform[1] * cb +
+              transform[2] * cr + transform[3];
+          channel_sum[channel] += value;
+          square_sum += value * value;
+        }
       }
     }
     for (int stride = 16; stride > 0; stride >>= 1) {
@@ -218,6 +235,7 @@ void avc_sparse_brick_moments_cuda_out(
     const at::Tensor& unique_keys,
     const at::Tensor& sample_values,
     const at::Tensor& sample_states,
+    const at::Tensor& sample_moments,
     const at::Tensor& color_transform,
     const at::Tensor& child_sums,
     const at::Tensor& normalization_spans,
@@ -271,6 +289,11 @@ void avc_sparse_brick_moments_cuda_out(
           sample_values.size(1) == kAvcMacroblockSampleCount &&
           sample_states.is_cuda() && sample_states.scalar_type() == at::kByte &&
           sample_states.numel() == unique_capacity &&
+          sample_moments.is_cuda() &&
+          sample_moments.scalar_type() == at::kInt &&
+          sample_moments.dim() == 2 &&
+          sample_moments.size(0) == unique_capacity &&
+          sample_moments.size(1) == kAvcSparseSampleMomentWidth &&
           color_transform.is_cuda() &&
           color_transform.scalar_type() == at::kFloat &&
           color_transform.dim() == 3 &&
@@ -328,7 +351,8 @@ void avc_sparse_brick_moments_cuda_out(
       contribution_count.data_ptr<std::int64_t>(),contribution_capacity,
       unique_keys.data_ptr<std::int64_t>(),unique_capacity,
       sample_values.data_ptr<std::uint8_t>(),
-      sample_states.data_ptr<std::uint8_t>(),color_transform.data_ptr<float>(),
+      sample_states.data_ptr<std::uint8_t>(),
+      sample_moments.data_ptr<std::int32_t>(),color_transform.data_ptr<float>(),
       child_sums.data_ptr<float>(),normalization_spans.data_ptr<float>(),
       document_square_sums.data_ptr<float>(),
       document_pixel_counts.data_ptr<std::int64_t>(),
@@ -353,7 +377,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor contribution_local_children, Tensor contribution_unique_rows, "
       "Tensor contribution_bounds, Tensor contribution_count, "
       "Tensor unique_keys, Tensor sample_values, Tensor sample_states, "
-      "Tensor color_transform, Tensor(a!) child_sums, "
+      "Tensor sample_moments, Tensor color_transform, Tensor(a!) child_sums, "
       "Tensor(b!) normalization_spans, Tensor(c!) document_square_sums, "
       "Tensor(d!) document_pixel_counts, Tensor(e!) document_rms, "
       "Tensor(f!) status) -> ()");
