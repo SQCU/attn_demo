@@ -65,16 +65,9 @@ def compile_avc_program_storage_relation(
     *,
     nal_rows_per_packet: int,
     entropy_lanes_per_packet: int,
-    program_rows_per_encoded_byte: tuple[int, int, int, int],
+    machine: VideoDecodeMachineProperties,
 ) -> torch.Tensor:
-    """Compile every program arena by segmented reduction over exact demand.
-
-    The four ratios compile physical high-water widths for macroblock,
-    prediction, transform, and coefficient relations. Exact packet bytes and
-    topology width come from the selected access-unit relation, so the future
-    horizon is never an arena dimension and serial lowering never pauses for a
-    host capacity receipt.
-    """
+    """Compile grammar-bounded program arenas over the exact packet demand."""
 
     demand = decoding.demand
     packet_rows = _selected_packet_rows(corpus, demand)
@@ -101,13 +94,30 @@ def compile_avc_program_storage_relation(
     entropy_lanes = torch.maximum(
         packet_counts * entropy_lanes_per_packet, nal_rows
     )
-    ratios = torch.tensor(
-        program_rows_per_encoded_byte, dtype=torch.int64
+    page_slack = entropy_lanes * (machine.program_page_rows - 1)
+    encoded_bits = byte_counts * 8
+    macroblock_rows = topology_rows
+    prediction_rows = (
+        topology_rows * machine.maximum_predictions_per_macroblock
     )
-    row_widths = torch.maximum(
-        packet_counts[:, None],
-        torch.minimum(topology_rows[:, None], byte_counts[:, None] * ratios),
+    transform_rows = torch.minimum(
+        topology_rows * machine.maximum_transforms_per_macroblock,
+        encoded_bits,
     )
+    coefficient_rows = torch.minimum(
+        topology_rows * machine.maximum_coefficients_per_macroblock,
+        encoded_bits,
+    )
+    row_widths = torch.stack(
+        (
+            macroblock_rows,
+            prediction_rows,
+            transform_rows,
+            coefficient_rows,
+        ),
+        dim=1,
+    ) + page_slack[:, None]
+    row_widths = torch.maximum(row_widths, one[:, None])
     return torch.stack(
         (
             torch.maximum(byte_counts, one),
@@ -172,7 +182,6 @@ def compile_direct_video_source_plan(
     coefficient_row_bytes: int,
     nal_rows_per_packet: int,
     entropy_lanes_per_packet: int,
-    program_rows_per_encoded_byte: tuple[int, int, int, int],
 ) -> DirectVideoSourcePlan:
     """Compile identities, execution width, and the growable ring envelope."""
 
@@ -197,7 +206,7 @@ def compile_direct_video_source_plan(
         decoding,
         nal_rows_per_packet=nal_rows_per_packet,
         entropy_lanes_per_packet=entropy_lanes_per_packet,
-        program_rows_per_encoded_byte=program_rows_per_encoded_byte,
+        machine=machine,
     )
     return DirectVideoSourcePlan(
         sampling=sampling,

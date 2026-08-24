@@ -51,7 +51,6 @@ def plan_sample_ids(
         ),
         nal_rows_per_packet=source.nal_rows_per_packet,
         entropy_lanes_per_packet=source.entropy_lanes_per_packet,
-        program_rows_per_encoded_byte=source.program_rows_per_encoded_byte,
     )
     source.plan = plan
     source.next_presentation_row = 0

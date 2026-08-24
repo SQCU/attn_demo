@@ -14,7 +14,6 @@
       "publication_window_documents": 128,
       "nal_rows_per_packet": 4,
       "entropy_lanes_per_packet": 2,
-      "program_rows_per_encoded_byte": [1, 1, 1, 1],
       "unspecified_matrix_coefficients": 1,
       "unspecified_full_range": false
     },

@@ -442,9 +442,11 @@ __device__ bool decode_avc_program_lane(
         ? nal_packet_ids[nal] * output.topology_macroblocks_per_packet + address
         : -1;
     const std::int64_t prediction_begin =
-        avc_program_begin_contiguous(&writer,1,16);
+        avc_program_begin_contiguous(
+            &writer,1,kAvcMaximumPredictionsPerMacroblock);
     const std::int64_t transform_begin =
-        avc_program_begin_contiguous(&writer,2,32);
+        avc_program_begin_contiguous(
+            &writer,2,kAvcMaximumTransformsPerMacroblock);
     const std::int64_t prediction_count_begin = writer.count[1];
     const std::int64_t transform_count_begin = writer.count[2];
     const std::uint32_t macroblock_entropy_bit_begin =
@@ -1004,7 +1006,9 @@ std::int64_t avc_program_scratch_bytes() {
   return sizeof(AvcProgramKernelScratch);
 }
 
-std::tuple<std::int64_t,std::int64_t>
+std::tuple<
+    std::int64_t,std::int64_t,std::int64_t,
+    std::int64_t,std::int64_t,std::int64_t>
 avc_program_entropy_compiled_properties_cuda(const at::Tensor& reference) {
   const auto guard = c10::cuda::CUDAGuard(reference.device());
   const int worker_blocks = device_transition_compiled_worker_blocks<
@@ -1012,7 +1016,11 @@ avc_program_entropy_compiled_properties_cuda(const at::Tensor& reference) {
   return {
       worker_blocks,
       static_cast<std::int64_t>(worker_blocks) *
-          AvcEntropyTransitionProgram::kThreads};
+          AvcEntropyTransitionProgram::kThreads,
+      kAvcProgramPageRows,
+      kAvcMaximumPredictionsPerMacroblock,
+      kAvcMaximumTransformsPerMacroblock,
+      kAvcMaximumCoefficientsPerMacroblock};
 }
 
 }  // namespace
@@ -1024,7 +1032,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def("avc_program_scratch_bytes() -> int");
   library.def(
       "avc_program_entropy_compiled_properties(Tensor reference) "
-      "-> (int, int)");
+      "-> (int, int, int, int, int, int)");
   library.def(
       "decode_avc_program_out(Tensor rbsp, Tensor nal_offsets, "
       "Tensor rbsp_sizes, Tensor nal_packet_ids, Tensor slices, "

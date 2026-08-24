@@ -5,6 +5,9 @@
 namespace attn_demo::video {
 
 constexpr int kAvcProgramPageRows = 64;
+constexpr int kAvcMaximumPredictionsPerMacroblock = 16;
+constexpr int kAvcMaximumTransformsPerMacroblock = 32;
+constexpr int kAvcMaximumCoefficientsPerMacroblock = 384;
 
 enum AvcDeviceMacroblockKind : std::uint8_t {
   avc_mb_intra4 = 0,

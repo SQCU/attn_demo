@@ -126,9 +126,6 @@ def open_source(
         ),
         nal_rows_per_packet=int(direct["nal_rows_per_packet"]),
         entropy_lanes_per_packet=int(direct["entropy_lanes_per_packet"]),
-        program_rows_per_encoded_byte=tuple(
-            int(value) for value in direct["program_rows_per_encoded_byte"]
-        ),
         unspecified_matrix_coefficients=int(
             direct["unspecified_matrix_coefficients"]
         ),

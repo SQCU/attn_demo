@@ -15,9 +15,13 @@ from .video_serial_schedule import (
 
 
 class VideoDecodeMachineProperties(NamedTuple):
-    """Kernel-derived resident widths for one accelerator."""
+    """Backend-owned execution and AVC grammar widths."""
 
     resident_entropy_lanes: int
+    program_page_rows: int
+    maximum_predictions_per_macroblock: int
+    maximum_transforms_per_macroblock: int
+    maximum_coefficients_per_macroblock: int
 
 
 class VideoProgramSlotProperties(NamedTuple):
@@ -55,13 +59,18 @@ class CompiledVideoDecodeSchedule(NamedTuple):
 def query_video_decode_machine_properties(
     reference: torch.Tensor,
 ) -> VideoDecodeMachineProperties:
-    """Read resource bounds from the actual registered kernels and device."""
+    """Read resource and grammar bounds from the registered backend."""
 
+    properties = (
+        torch.ops.attn_demo_video_cuda
+        .avc_program_entropy_compiled_properties(reference)
+    )
     return VideoDecodeMachineProperties(
-        resident_entropy_lanes=int(
-            torch.ops.attn_demo_video_cuda
-            .avc_program_entropy_compiled_properties(reference)[1]
-        ),
+        resident_entropy_lanes=int(properties[1]),
+        program_page_rows=int(properties[2]),
+        maximum_predictions_per_macroblock=int(properties[3]),
+        maximum_transforms_per_macroblock=int(properties[4]),
+        maximum_coefficients_per_macroblock=int(properties[5]),
     )
 
 
