@@ -71,6 +71,8 @@ def stage_video_sparse_program_superwindow(
             demand_capacity=(
                 resident.program.demand_access_unit_offsets.shape[0] - 1
             ),
+            image_height=image_height,
+            image_width=image_width,
         )
         if prior is None
         else prior.samples

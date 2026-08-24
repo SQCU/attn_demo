@@ -19,10 +19,15 @@ class AvcMacroblockSampleRelation(NamedTuple):
     live_task_count: torch.Tensor
     completed_task_count: torch.Tensor
     resident_worker_blocks: int
+    maximum_cluster_blocks: int
+    maximum_rank_population: int
 
 
 def allocate_avc_macroblock_sample_relation(
     demand: AvcSparseDemandRelation,
+    *,
+    image_height: int,
+    image_width: int,
 ) -> AvcMacroblockSampleRelation:
     capacity = demand.unique_keys.shape[0]
     device = demand.unique_keys.device
@@ -35,6 +40,15 @@ def allocate_avc_macroblock_sample_relation(
         resident_worker_blocks=int(
             torch.ops.attn_demo_video_cuda
             .avc_sparse_sample_reconstruction_worker_blocks(demand.unique_keys)
+        ),
+        maximum_cluster_blocks=int(
+            torch.ops.attn_demo_video_cuda
+            .avc_sparse_sample_reconstruction_cluster_blocks(
+                demand.unique_keys
+            )
+        ),
+        maximum_rank_population=(
+            ((image_height + 15) // 16) * ((image_width + 15) // 16)
         ),
     )
 
@@ -56,14 +70,6 @@ def reconstruct_avc_macroblock_samples_out(
         schedule.ordered_task_rows,
         schedule.demand_task_offsets,
         program.demand_access_unit_offsets.numel() - 1,
-        schedule.task_queue_rows,
-        schedule.task_sequence,
-        schedule.task_head,
-        schedule.task_tail,
-        schedule.task_outstanding,
-        schedule.task_complete,
-        schedule.demand_rank_terminal,
-        schedule.demand_rank_remaining,
         demand.unique_count,
         demand.unique_keys,
         demand.unique_sample_requirements,
@@ -91,6 +97,8 @@ def reconstruct_avc_macroblock_samples_out(
         output.live_task_count,
         output.completed_task_count,
         output.resident_worker_blocks,
+        output.maximum_cluster_blocks,
+        output.maximum_rank_population,
     )
     return output
 

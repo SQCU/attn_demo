@@ -114,6 +114,8 @@ def allocate_avc_sparse_sample_workspace(
     *,
     unique_capacity: int,
     demand_capacity: int,
+    image_height: int,
+    image_width: int,
 ) -> AvcSparseSampleWorkspace:
     """Allocate the causal sample-program half of the public composition."""
 
@@ -126,7 +128,11 @@ def allocate_avc_sparse_sample_workspace(
         schedule=allocate_avc_sample_schedule_relation(
             demand, demand_capacity=demand_capacity
         ),
-        samples=allocate_avc_macroblock_sample_relation(demand),
+        samples=allocate_avc_macroblock_sample_relation(
+            demand,
+            image_height=image_height,
+            image_width=image_width,
+        ),
         moments=allocate_avc_sparse_sample_moment_relation(demand),
     )
     initialize_avc_sparse_demand_relation_out(demand, output.samples.states)
