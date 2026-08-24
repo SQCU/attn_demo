@@ -87,7 +87,15 @@ def issue_video_sparse_horizon_group(
         if physical == 0
         else (horizon.groups[0], resident)
     )
-    return resident, horizon._replace(ring=ring, groups=groups)
+    return resident, VideoSparseHorizon(
+        plan=horizon.plan,
+        ring=ring,
+        groups=groups,
+        corpus=horizon.corpus,
+        descriptors=horizon.descriptors,
+        stream=horizon.stream,
+        publication=horizon.publication,
+    )
 
 
 def claim_video_sparse_horizon_group(

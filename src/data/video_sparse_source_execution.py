@@ -21,7 +21,10 @@ from .video_sparse_prepared_window import (
 )
 from .video_sparse_prepared_types import VideoSparsePreparedSuperwindow
 from .video_sparse_superwindow import stage_video_sparse_program_superwindow
-from .video_sparse_source_types import VideoSparseDocumentSource
+from .video_sparse_source_types import (
+    VideoSparseDocumentSource,
+    video_sparse_source_state,
+)
 
 
 def _replace_program_window(
@@ -47,33 +50,36 @@ def plan_sample_ids(
 
     if source.resident_horizon is not None:
         release_video_sparse_horizon(source.resident_horizon)
-    coefficient_budget = int(source.rejection_family.budget_bounds[1])
+    parameters = source.parameters
+    coefficient_budget = int(parameters.rejection_family.budget_bounds[1])
     reference = torch.empty((), dtype=torch.uint8, device=source.device)
     plan = compile_direct_video_source_plan(
         sample_ids,
-        source.corpus,
+        parameters.corpus,
         torch.full_like(sample_ids, coefficient_budget),
         query_video_decode_machine_properties(reference),
-        population_stride=source.population_stride,
-        decode_span=source.decode_span,
-        sampling_seed=source.sampling_seed,
-        program_window_documents=source.program_window_documents,
-        publication_window_documents=source.publication_window_documents,
-        coefficient_row_bytes=(
-            4 * 3 * 3 * source.serialization.cells_per_brick
+        population_stride=parameters.population_stride,
+        decode_span=parameters.decode_span,
+        sampling_seed=parameters.sampling_seed,
+        program_window_documents=parameters.program_window_documents,
+        publication_window_documents=(
+            parameters.publication_window_documents
         ),
-        nal_rows_per_packet=source.nal_rows_per_packet,
-        entropy_lanes_per_packet=source.entropy_lanes_per_packet,
+        coefficient_row_bytes=(
+            4 * 3 * 3 * parameters.serialization.cells_per_brick
+        ),
+        nal_rows_per_packet=parameters.nal_rows_per_packet,
+        entropy_lanes_per_packet=parameters.entropy_lanes_per_packet,
     )
     ring = allocate_avc_serial_program_ring(
         reference,
         slot_properties=compile_avc_double_buffer_storage(
             plan.program_storage
         ),
-        maximum_macroblock_width=source.corpus.maximum_macroblock_width,
+        maximum_macroblock_width=parameters.corpus.maximum_macroblock_width,
         topology_macroblocks_per_packet=(
-            source.corpus.maximum_macroblock_width
-            * source.corpus.maximum_macroblock_height
+            parameters.corpus.maximum_macroblock_width
+            * parameters.corpus.maximum_macroblock_height
         ),
     )
     horizon = prime_video_sparse_horizon(
@@ -81,18 +87,21 @@ def plan_sample_ids(
             plan=plan,
             ring=ring,
             groups=(None, None),
-            corpus=source.corpus,
-            descriptors=source.corpus.descriptors,
+            corpus=parameters.corpus,
+            descriptors=parameters.corpus.descriptors,
             stream=source.stream,
             publication=allocate_complete_avc_publication_operand(reference),
         )
     )
-    source = source._replace(
+    source = video_sparse_source_state(
+        source,
         plan=plan,
         resident_horizon=horizon,
         program_superwindows=(None, None),
         publication_slots=(None, None),
         publication_signatures=(None, None),
+        slots=source.slots,
+        next_slot=source.next_slot,
         next_presentation_row=0,
     )
     program_count = plan.decoding.slot_demand_offsets.numel() - 1
@@ -119,12 +128,13 @@ def issue_program_superwindow(
     packet_capacity = horizon.ring.slots[
         physical
     ].properties.packet_capacity
+    parameters = source.parameters
     media_id = resident.plan.media_id
-    image_height = int(source.corpus.image_sizes[media_id, 0])
-    image_width = int(source.corpus.image_sizes[media_id, 1])
-    coefficient_budget = int(source.rejection_family.budget_bounds[1])
+    image_height = int(parameters.corpus.image_sizes[media_id, 0])
+    image_width = int(parameters.corpus.image_sizes[media_id, 1])
+    coefficient_budget = int(parameters.rejection_family.budget_bounds[1])
     resident_sample_capacity = max(
-        source.correction_row_capacity,
+        parameters.correction_row_capacity,
         resident.plan.demand.access_unit_packet_ids.numel()
         * resident.program.decoded.topology.macroblocks_per_packet,
     )
@@ -138,14 +148,14 @@ def issue_program_superwindow(
             resident,
             packet_capacity=packet_capacity,
             sample_capacity=resident_sample_capacity,
-            document_capacity=source.program_window_documents,
+            document_capacity=parameters.program_window_documents,
             image_height=image_height,
             image_width=image_width,
             coefficient_budget=coefficient_budget,
-            scale_count=source.scale_capacity,
-            target_coarsest_dimension=source.target_coarsest_dimension,
-            minimum_levels=source.minimum_levels,
-            cells_per_brick=source.serialization.cells_per_brick,
+            scale_count=parameters.scale_capacity,
+            target_coarsest_dimension=parameters.target_coarsest_dimension,
+            minimum_levels=parameters.minimum_levels,
+            cells_per_brick=parameters.serialization.cells_per_brick,
         )
         reusable = (
             existing
@@ -156,15 +166,15 @@ def issue_program_superwindow(
         program = stage_video_sparse_program_superwindow(
             resident,
             sample_capacity=resident_sample_capacity,
-            document_capacity=source.program_window_documents,
+            document_capacity=parameters.program_window_documents,
             packet_capacity=packet_capacity,
             image_height=image_height,
             image_width=image_width,
             coefficient_budget=coefficient_budget,
-            scale_count=source.scale_capacity,
-            target_coarsest_dimension=source.target_coarsest_dimension,
-            minimum_levels=source.minimum_levels,
-            cells_per_brick=source.serialization.cells_per_brick,
+            scale_count=parameters.scale_capacity,
+            target_coarsest_dimension=parameters.target_coarsest_dimension,
+            minimum_levels=parameters.minimum_levels,
+            cells_per_brick=parameters.serialization.cells_per_brick,
             prior=None if reusable is None else reusable.program,
         )
         window = prepare_video_sparse_superwindow(
@@ -175,11 +185,18 @@ def issue_program_superwindow(
             physical_signature=signature,
         )
     return (
-        source._replace(
+        video_sparse_source_state(
+            source,
+            plan=source.plan,
             resident_horizon=horizon,
             program_superwindows=_replace_program_window(
                 source.program_superwindows, physical, window
             ),
+            publication_slots=source.publication_slots,
+            publication_signatures=source.publication_signatures,
+            slots=source.slots,
+            next_slot=source.next_slot,
+            next_presentation_row=source.next_presentation_row,
         ),
         window,
     )

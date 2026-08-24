@@ -25,7 +25,9 @@ from src.data.video_sparse_source_types import (
     AcquiredVideoSparseBatch,
     StagedVideoSparseBatch,
     VideoSparseDocumentSource,
+    VideoSparseSourceParameters,
     VideoSparseSourceSlot,
+    video_sparse_source_state,
 )
 
 
@@ -74,13 +76,49 @@ def open_source(
     document_capacity = int(workspace["initial_document_capacity"])
     source = VideoSparseDocumentSource(
         device=device,
-        coefficient_reference=torch.empty(
-            (), dtype=getattr(torch, str(values["dtype"])), device=device
-        ),
         stream=torch.cuda.Stream(device=device),
-        corpus=corpus,
-        rejection_family=rejection_configuration,
-        serialization=serialization,
+        parameters=VideoSparseSourceParameters(
+            coefficient_reference=torch.empty(
+                (), dtype=getattr(torch, str(values["dtype"])), device=device
+            ),
+            corpus=corpus,
+            rejection_family=rejection_configuration,
+            serialization=serialization,
+            document_capacity=document_capacity,
+            scale_capacity=int(workspace["initial_scale_capacity"]),
+            correction_row_capacity=int(workspace["initial_row_capacity"]),
+            correction_work_capacity=int(workspace["initial_work_capacity"]),
+            target_coarsest_dimension=int(
+                scale_depth["target_coarsest_dimension"]
+            ),
+            minimum_levels=int(scale_depth["minimum_levels"]),
+            population_stride=int(values["population_stride"]),
+            decode_span=int(values["decode_span"]),
+            sampling_seed=int(values["video_sampling_seed"]),
+            program_window_documents=int(
+                direct["program_window_documents"]
+            ),
+            publication_window_documents=int(
+                direct["publication_window_documents"]
+            ),
+            nal_rows_per_packet=int(direct["nal_rows_per_packet"]),
+            entropy_lanes_per_packet=int(
+                direct["entropy_lanes_per_packet"]
+            ),
+            unspecified_matrix_coefficients=int(
+                direct["unspecified_matrix_coefficients"]
+            ),
+            unspecified_full_range=bool(direct["unspecified_full_range"]),
+            epsilon_sampling_seed=int(epsilon["sampling_seed"]),
+            epsilon_anchor_probability=float(epsilon["anchor_probability"]),
+            epsilon_minimum_log2=math.log2(float(epsilon["minimum"])),
+            epsilon_maximum_log2=math.log2(float(epsilon["maximum"])),
+            epsilon_anchors=torch.tensor(
+                tuple(float(value) for value in epsilon["anchors"]),
+                dtype=torch.float32,
+                device=device,
+            ),
+        ),
         plan=None,
         resident_horizon=None,
         program_superwindows=(None, None),
@@ -96,36 +134,6 @@ def open_source(
         ),
         next_slot=0,
         next_presentation_row=0,
-        document_capacity=document_capacity,
-        scale_capacity=int(workspace["initial_scale_capacity"]),
-        correction_row_capacity=int(workspace["initial_row_capacity"]),
-        correction_work_capacity=int(workspace["initial_work_capacity"]),
-        target_coarsest_dimension=int(
-            scale_depth["target_coarsest_dimension"]
-        ),
-        minimum_levels=int(scale_depth["minimum_levels"]),
-        population_stride=int(values["population_stride"]),
-        decode_span=int(values["decode_span"]),
-        sampling_seed=int(values["video_sampling_seed"]),
-        program_window_documents=int(direct["program_window_documents"]),
-        publication_window_documents=int(
-            direct["publication_window_documents"]
-        ),
-        nal_rows_per_packet=int(direct["nal_rows_per_packet"]),
-        entropy_lanes_per_packet=int(direct["entropy_lanes_per_packet"]),
-        unspecified_matrix_coefficients=int(
-            direct["unspecified_matrix_coefficients"]
-        ),
-        unspecified_full_range=bool(direct["unspecified_full_range"]),
-        epsilon_sampling_seed=int(epsilon["sampling_seed"]),
-        epsilon_anchor_probability=float(epsilon["anchor_probability"]),
-        epsilon_minimum_log2=math.log2(float(epsilon["minimum"])),
-        epsilon_maximum_log2=math.log2(float(epsilon["maximum"])),
-        epsilon_anchors=torch.tensor(
-            tuple(float(value) for value in epsilon["anchors"]),
-            dtype=torch.float32,
-            device=device,
-        ),
         maximum_public_metadata_rows_per_document=0,
     )
     source.stream.wait_stream(torch.cuda.current_stream(device))
@@ -140,13 +148,24 @@ def acquire_batch(
     slot = source.slots[index]
     if slot.acquired:
         source.stream.wait_event(slot.reuse_event)
+    acquired_slot = VideoSparseSourceSlot(
+        sample_ids=slot.sample_ids,
+        reuse_event=slot.reuse_event,
+        acquired=True,
+    )
     slots = (
-        (slot._replace(acquired=True), source.slots[1])
+        (acquired_slot, source.slots[1])
         if index == 0
-        else (source.slots[0], slot._replace(acquired=True))
+        else (source.slots[0], acquired_slot)
     )
     return (
-        source._replace(
+        video_sparse_source_state(
+            source,
+            plan=source.plan,
+            resident_horizon=source.resident_horizon,
+            program_superwindows=source.program_superwindows,
+            publication_slots=source.publication_slots,
+            publication_signatures=source.publication_signatures,
             slots=slots,
             next_slot=(index + 1) % len(source.slots),
             next_presentation_row=(
@@ -188,18 +207,21 @@ def stage_batch(
     packet_capacity = source.resident_horizon.ring.slots[
         program_slot % 2
     ].properties.packet_capacity
+    parameters = source.parameters
     signature = video_sparse_publication_signature(
         window,
-        source.corpus,
-        coefficient_budget=int(source.rejection_family.budget_bounds[1]),
+        parameters.corpus,
+        coefficient_budget=int(parameters.rejection_family.budget_bounds[1]),
         scale_count=maximum_scale_count,
-        target_coarsest_dimension=source.target_coarsest_dimension,
-        minimum_levels=source.minimum_levels,
-        cells_per_brick=source.serialization.cells_per_brick,
+        target_coarsest_dimension=parameters.target_coarsest_dimension,
+        minimum_levels=parameters.minimum_levels,
+        cells_per_brick=parameters.serialization.cells_per_brick,
         packet_capacity=packet_capacity,
-        publication_document_capacity=source.publication_window_documents,
-        correction_row_capacity=source.correction_row_capacity,
-        correction_work_capacity=source.correction_work_capacity,
+        publication_document_capacity=(
+            parameters.publication_window_documents
+        ),
+        correction_row_capacity=parameters.correction_row_capacity,
+        correction_work_capacity=parameters.correction_work_capacity,
     )
     physical = acquired.slot_index
     prior = (
@@ -213,31 +235,33 @@ def stage_batch(
             window,
             source.plan.decoding,
             source.plan.sampling.sample_ids,
-            source.corpus,
+            parameters.corpus,
             publication_id,
-            coefficient_reference=source.coefficient_reference,
-            coefficient_budget=int(source.rejection_family.budget_bounds[1]),
-            scale_count=maximum_scale_count,
-            target_coarsest_dimension=source.target_coarsest_dimension,
-            minimum_levels=source.minimum_levels,
-            cells_per_brick=source.serialization.cells_per_brick,
-            unspecified_matrix_coefficients=(
-                source.unspecified_matrix_coefficients
+            coefficient_reference=parameters.coefficient_reference,
+            coefficient_budget=int(
+                parameters.rejection_family.budget_bounds[1]
             ),
-            unspecified_full_range=source.unspecified_full_range,
-            epsilon_anchors=source.epsilon_anchors,
-            epsilon_sampling_seed=source.epsilon_sampling_seed,
-            epsilon_anchor_probability=source.epsilon_anchor_probability,
-            epsilon_minimum_log2=source.epsilon_minimum_log2,
-            epsilon_maximum_log2=source.epsilon_maximum_log2,
-            rejection=source.rejection_family,
+            scale_count=maximum_scale_count,
+            target_coarsest_dimension=parameters.target_coarsest_dimension,
+            minimum_levels=parameters.minimum_levels,
+            cells_per_brick=parameters.serialization.cells_per_brick,
+            unspecified_matrix_coefficients=(
+                parameters.unspecified_matrix_coefficients
+            ),
+            unspecified_full_range=parameters.unspecified_full_range,
+            epsilon_anchors=parameters.epsilon_anchors,
+            epsilon_sampling_seed=parameters.epsilon_sampling_seed,
+            epsilon_anchor_probability=parameters.epsilon_anchor_probability,
+            epsilon_minimum_log2=parameters.epsilon_minimum_log2,
+            epsilon_maximum_log2=parameters.epsilon_maximum_log2,
+            rejection=parameters.rejection_family,
             prior=prior,
             packet_capacity=packet_capacity,
             publication_document_capacity=(
-                source.publication_window_documents
+                parameters.publication_window_documents
             ),
-            correction_row_capacity=source.correction_row_capacity,
-            correction_work_capacity=source.correction_work_capacity,
+            correction_row_capacity=parameters.correction_row_capacity,
+            correction_work_capacity=parameters.correction_work_capacity,
         )
         ready = source.publication_ready_events[physical]
         ready.record(source.stream)
@@ -252,9 +276,16 @@ def stage_batch(
         else (source.publication_signatures[0], signature)
     )
     return (
-        source._replace(
+        video_sparse_source_state(
+            source,
+            plan=source.plan,
+            resident_horizon=source.resident_horizon,
+            program_superwindows=source.program_superwindows,
             publication_slots=publication_slots,
             publication_signatures=publication_signatures,
+            slots=source.slots,
+            next_slot=source.next_slot,
+            next_presentation_row=source.next_presentation_row,
         ),
         StagedVideoSparseBatch(
             slot_index=acquired.slot_index,
@@ -358,7 +389,7 @@ def statistics(source, coefficients, document_row_counts):
 def close_source(source: VideoSparseDocumentSource) -> None:
     if source.resident_horizon is not None:
         release_video_sparse_horizon(source.resident_horizon)
-    close_video_packet_descriptors(source.corpus.descriptors)
+    close_video_packet_descriptors(source.parameters.corpus.descriptors)
 
 
 __all__ = [
