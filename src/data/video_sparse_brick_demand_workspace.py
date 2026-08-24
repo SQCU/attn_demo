@@ -7,9 +7,8 @@ from typing import NamedTuple
 import torch
 
 from .multilod_image_level import coefficient_level_for_image
-from .sparse_raster_work_relation import RasterWorkRelation
 from .video_budgeted_coefficient_bricks import (
-    compile_budgeted_video_coefficient_bricks,
+    compile_budgeted_video_coefficient_brick_offsets,
 )
 from .video_serial_cuda import AvcPredictionTopologyRelation
 from .video_sparse_demand import AvcSparseDemandRelation
@@ -22,7 +21,7 @@ class VideoSparseBrickDemandWorkspace(NamedTuple):
     packet_image_sizes: torch.Tensor
     active_document_count: torch.Tensor
     active_scale_count: torch.Tensor
-    work: RasterWorkRelation
+    group_offsets: torch.Tensor
     document_capacity: int
     cells_per_brick: int
 
@@ -54,7 +53,7 @@ def allocate_video_sparse_brick_demand_workspace(
     host_levels = torch.full(
         (document_capacity,), level, dtype=torch.int64
     )
-    work = compile_budgeted_video_coefficient_bricks(
+    group_offsets = compile_budgeted_video_coefficient_brick_offsets(
         host_sizes,
         host_levels,
         torch.full(
@@ -63,7 +62,7 @@ def allocate_video_sparse_brick_demand_workspace(
         maximum_scale_count=scale_count,
         cells_per_brick=cells_per_brick,
         device=reference.device,
-    ).work
+    )
     device = reference.device
     return VideoSparseBrickDemandWorkspace(
         image_sizes=host_sizes.to(device=device, non_blocking=True).clone(),
@@ -78,7 +77,7 @@ def allocate_video_sparse_brick_demand_workspace(
             (), dtype=torch.int64, device=device
         ),
         active_scale_count=torch.empty((), dtype=torch.int64, device=device),
-        work=work,
+        group_offsets=group_offsets,
         document_capacity=document_capacity,
         cells_per_brick=cells_per_brick,
     )
@@ -112,14 +111,12 @@ def append_video_sparse_brick_demands_out(
 ) -> AvcSparseDemandRelation:
     """Append the future-width brick union to one counted demand relation."""
 
-    work = workspace.work
     torch.ops.attn_demo_video_cuda.append_avc_sparse_brick_demands_out(
         workspace.image_sizes,
         workspace.levels,
         workspace.active_document_count,
         workspace.active_scale_count,
-        work.group_ids,
-        work.local_units,
+        workspace.group_offsets,
         workspace.document_capacity,
         workspace.cells_per_brick,
         workspace.document_packet_ids,

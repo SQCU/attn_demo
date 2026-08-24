@@ -19,18 +19,14 @@ class BudgetedVideoCoefficientBrickPlan(NamedTuple):
     work: RasterWorkRelation
 
 
-def compile_budgeted_video_coefficient_bricks(
+def _budgeted_video_coefficient_brick_counts(
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
     coefficient_budgets: torch.Tensor,
     *,
     maximum_scale_count: int,
     cells_per_brick: int,
-    device: torch.device,
-) -> BudgetedVideoCoefficientBrickPlan:
-    """Return coarse-first brick work selected by the caller's row budget."""
-
-    documents = image_sizes.shape[0]
+) -> torch.Tensor:
     scales = torch.arange(maximum_scale_count, dtype=torch.int64)[:, None]
     level_rows = levels.to(torch.int64)[None, :]
     exponents = torch.where(
@@ -57,7 +53,58 @@ def compile_budgeted_video_coefficient_bricks(
         available,
         (coefficient_budgets.to(torch.int64)[None, :] - preceding).clamp_min(0),
     )
-    group_counts = selected.reshape(-1)
+    return selected.reshape(-1)
+
+
+def compile_budgeted_video_coefficient_brick_offsets(
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    coefficient_budgets: torch.Tensor,
+    *,
+    maximum_scale_count: int,
+    cells_per_brick: int,
+    device: torch.device,
+) -> torch.Tensor:
+    """Return only the counted coarse-first group relation on ``device``."""
+
+    group_counts = _budgeted_video_coefficient_brick_counts(
+        image_sizes,
+        levels,
+        coefficient_budgets,
+        maximum_scale_count=maximum_scale_count,
+        cells_per_brick=cells_per_brick,
+    )
+    offsets = torch.empty(
+        group_counts.shape[0] + 1, dtype=torch.int64, device=device
+    )
+    offsets[0].zero_()
+    torch.cumsum(
+        group_counts.to(device=device, non_blocking=True),
+        dim=0,
+        out=offsets[1:],
+    )
+    return offsets
+
+
+def compile_budgeted_video_coefficient_bricks(
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    coefficient_budgets: torch.Tensor,
+    *,
+    maximum_scale_count: int,
+    cells_per_brick: int,
+    device: torch.device,
+) -> BudgetedVideoCoefficientBrickPlan:
+    """Return coarse-first brick work selected by the caller's row budget."""
+
+    documents = image_sizes.shape[0]
+    group_counts = _budgeted_video_coefficient_brick_counts(
+        image_sizes,
+        levels,
+        coefficient_budgets,
+        maximum_scale_count=maximum_scale_count,
+        cells_per_brick=cells_per_brick,
+    )
     total = int(group_counts.sum())
     device_counts = group_counts.to(device=device, non_blocking=True)
     group_offsets = torch.empty(
@@ -83,5 +130,6 @@ def compile_budgeted_video_coefficient_bricks(
 
 __all__ = [
     "BudgetedVideoCoefficientBrickPlan",
+    "compile_budgeted_video_coefficient_brick_offsets",
     "compile_budgeted_video_coefficient_bricks",
 ]
