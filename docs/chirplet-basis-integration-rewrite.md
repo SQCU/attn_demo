@@ -45,16 +45,17 @@ literal contiguous spans:
 ```
 
 The source/configuration selects the exact basis program before execution.
-That program supplies the embedding, unembedding, primary task relation, rate
-relation, and optional named synthesis functional.  The model receives an
-ordered H-rank sequence; it does not inspect a modality integer, a tensor
-width, an orientation count, or coefficient statistics to infer which
-operation to run.
+That program supplies analysis, synthesis, explicit coefficient addresses,
+H-rank row lowering, the primary task relation, and the rate relation.  The
+one shared SiT supplies the learned H-to-H embedding and unembedding.  The
+model receives an ordered H-rank sequence; it does not inspect a modality
+integer, a tensor width, an orientation count, or coefficient statistics to
+infer which operation to run.
 
-Autoembedding uses the same selected production embedding and unembedding
-modules and weights as the full autoencoder.  No tool-local linear layer,
-projection bank, identity transform, or substitute encoder/decoder is an
-autoembedding measurement.
+Autoembedding uses the same shared production embedding and unembedding
+modules and weights as the full autoencoder.  No source-selected projection,
+tool-local linear layer, projection bank, identity transform, or substitute
+encoder/decoder is an autoembedding measurement.
 
 ### Coefficient row law
 
@@ -150,10 +151,12 @@ metric space by accident.
 
 The training trajectory retains checkpoints or scheduled evaluation arrivals
 sufficient to compute `d(performance)/d(training time)` without emitting every
-training example.  At least representative low, median, high, and failure-tail
-programs are rendered at multiple non-scale-degenerate rates.  Each figure or
-video names the task relation, policy operands, rate operands, checkpoint, and
-synthesis functional.
+training example.  The same explicitly configured held-out programs are
+rendered at initial, middle, and final checkpoints and at multiple
+non-scale-degenerate rates, so a training-time change cannot be manufactured
+by changing the input.  Full population columns retain the distribution and
+tails.  Each figure, video, or audio artifact names the task relation, policy
+operands, rate operands, checkpoint, and synthesis functional.
 
 ## 5. Rewrite order and execution gate
 
@@ -186,3 +189,8 @@ Only after semantic acceptance may equivalent accelerator lowerings compete
 on bandwidth, latency, FLOP efficiency, capture behavior, and memory.  The
 fastest admitted lowering becomes the implementation; Python class structure
 has no authority to preserve a slower or semantically different path.
+
+Haar is not obsolete relative to chirplets.  Correct Haar and chirplet source
+programs remain independent first-class bases under this grammar.  The deleted
+material is deleted because its lowering and model boundary were wrong, not
+because another basis superseded Haar.

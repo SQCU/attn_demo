@@ -90,19 +90,6 @@ _MODULE_EXPORTS = {
         "LearnedSparseExpertFFN",
         "SparseFFNAux",
     ),
-    "sparse_multilod_model": (
-        "ContinuousSpectralImageTokenizer",
-    ),
-    "sparse_multilod_types": (
-        "CountedRouteSupervision",
-        "SparseMultiLODDecode",
-        "SparseMultiLODDecoding",
-        "SparseMultiLODEncoderExecutionLayout",
-        "SparseMultiLODEncoding",
-        "SparseMultiLODForward",
-        "SparseMultiLODOnPolicyTargets",
-        "SparseMultiLODSITConfig",
-    ),
     "sparse_update": (
         "RoutedSparseSequenceUpdate",
     ),
@@ -111,23 +98,25 @@ _MODULE_EXPORTS = {
         "CodexIIITokenizer",
         "CodexIIIVocabulary",
     ),
-    "spectral_image_tokenizer": (
-        "ContinuousSITOutput",
-        "ReferenceContinuousSpectralImageTokenizer",
+    "task_basis_decoder": (
+        "PreparedTaskBasisDecoding",
+        "TaskBasisDecoder",
+        "TaskBasisDecoding",
     ),
-    "spectral_image_tokenizer_config": (
-        "ContinuousSITConfig",
-        "ContinuousSITTransformerConfig",
+    "task_basis_encoder": (
+        "PreparedTaskBasisEncoding",
+        "TaskBasisEncoder",
+        "TaskBasisEncoderOutput",
+        "TaskBasisEncoding",
     ),
-    "spectral_image_tokenizer_decoder": (
-        "ContinuousSITDecoder",
-        "ContinuousSITDecoding",
+    "task_basis_tokenizer": (
+        "TaskBasisAutoembedding",
+        "TaskBasisExecutionWorkspace",
+        "TaskBasisSpectralTokenizer",
     ),
-    "spectral_image_tokenizer_encoder": (
-        "ContinuousSITEncoder",
-        "ContinuousSITEncoderAuxiliaryStates",
-        "ContinuousSITEncoderForward",
-        "ContinuousSITEncoding",
+    "task_basis_tokenizer_config": (
+        "TaskBasisSITConfig",
+        "TaskBasisTransformerConfig",
     ),
     "spectral_image_tokenizer_transformer": (
         "PackedCausalTransformer",

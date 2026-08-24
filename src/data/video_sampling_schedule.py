@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 import torch
 
+from .source_sampling import mix_uint64, unsigned_remainder
 from .video_manifest import VideoMediaRecord
 
 
@@ -41,43 +42,6 @@ class ScheduledVideoBatch(NamedTuple):
     span_starts: torch.Tensor
     span_offsets: torch.Tensor
     presentation_indices: torch.Tensor
-
-
-def _signed64(value: int) -> int:
-    return value if value < (1 << 63) else value - (1 << 64)
-
-
-def _logical_right_shift(values: torch.Tensor, bits: int) -> torch.Tensor:
-    return torch.bitwise_and(values >> bits, (1 << (64 - bits)) - 1)
-
-
-def _mix64(values: torch.Tensor) -> torch.Tensor:
-    values = values + _signed64(0x9E3779B97F4A7C15)
-    values = (values ^ _logical_right_shift(values, 30)) * _signed64(
-        0xBF58476D1CE4E5B9
-    )
-    values = (values ^ _logical_right_shift(values, 27)) * _signed64(
-        0x94D049BB133111EB
-    )
-    return values ^ _logical_right_shift(values, 31)
-
-
-def _unsigned_remainder(
-    values: torch.Tensor, moduli: torch.Tensor
-) -> torch.Tensor:
-    """Return the uint64 bit-pattern remainder using signed int64 tensors."""
-
-    signed = torch.remainder(values, moduli)
-    two_to_63 = torch.remainder(
-        torch.remainder((1 << 63) - 1, moduli) + 1,
-        moduli,
-    )
-    two_to_64 = torch.remainder(two_to_63 * 2, moduli)
-    return torch.where(
-        values >= 0,
-        signed,
-        torch.remainder(signed + two_to_64, moduli),
-    )
 
 
 def compile_video_media_catalog(
@@ -133,13 +97,15 @@ def compile_video_sampling_schedule(
     span_keys = torch.div(local, decode_span, rounding_mode="floor")
     source_offsets = torch.remainder(local, decode_span)
     population_sizes = catalog.population_counts[population_indices]
-    media_local = _unsigned_remainder(
-        _mix64(span_keys ^ sampling_seed), population_sizes
+    media_local = unsigned_remainder(
+        mix_uint64(span_keys ^ sampling_seed), population_sizes
     )
     media_indices = catalog.population_offsets[population_indices] + media_local
     frame_counts = catalog.frame_counts[media_indices]
     available = torch.clamp(frame_counts - decode_span, min=1)
-    first = _unsigned_remainder(_mix64(span_keys + sampling_seed), available)
+    first = unsigned_remainder(
+        mix_uint64(span_keys + sampling_seed), available
+    )
     frame_indices = first + torch.minimum(
         source_offsets, frame_counts - first - 1
     )

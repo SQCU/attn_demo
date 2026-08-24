@@ -1,0 +1,146 @@
+"""One task-basis metric reduction for training and checkpoint evaluation."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import NamedTuple
+
+import torch
+
+from src.data.task_metric_relation import (
+    TaskBasisMetricProgram,
+    TaskMetricRelation,
+)
+
+
+class TaskPolicyOutput(NamedTuple):
+    policy_name: str
+    rate: int
+    reconstruction: object
+
+
+class TaskPolicyMeasurement(NamedTuple):
+    policy_name: str
+    rate: int
+    relation: TaskMetricRelation
+
+
+class TaskCheckpointMeasurement(NamedTuple):
+    training_step: int
+    outputs: tuple[TaskPolicyMeasurement, ...]
+
+
+def measure_task_policy_outputs(
+    program: TaskBasisMetricProgram,
+    target: object,
+    outputs: Sequence[TaskPolicyOutput],
+) -> tuple[TaskPolicyMeasurement, ...]:
+    """Apply the task metric to every loss-bearing or evaluated output."""
+
+    return tuple(
+        TaskPolicyMeasurement(
+            policy_name=output.policy_name,
+            rate=output.rate,
+            relation=program.measure(target, output.reconstruction),
+        )
+        for output in outputs
+    )
+
+
+def task_metric_loss(
+    relation: TaskMetricRelation,
+    *,
+    table: str,
+    metric: str,
+) -> torch.Tensor:
+    """Reduce a named retained task column into its training objective."""
+
+    selected = next(item for item in relation.tables if item.name == table)
+    position = selected.metric_names.index(metric)
+    return selected.metric_columns[:, position].mean()
+
+
+def _metric_distribution(values: torch.Tensor) -> dict[str, object]:
+    finite = values[torch.isfinite(values)]
+    count = int(finite.shape[0])
+    if not count:
+        return {
+            "count": 0,
+            "undefined_count": int(values.shape[0]),
+            "values": [],
+        }
+    return {
+        "count": count,
+        "undefined_count": int(values.shape[0] - count),
+        "mean": float(finite.mean()),
+        "variance": float(finite.var(unbiased=False)),
+        "minimum": float(finite.min()),
+        "maximum": float(finite.max()),
+        "values": finite.tolist(),
+    }
+
+
+def serialize_task_metric_relation(
+    relation: TaskMetricRelation,
+) -> dict[str, object]:
+    """Retain population rows and mean/variance for every task measure."""
+
+    output = []
+    for table in relation.tables:
+        coordinates = table.axis_coordinates.detach().to("cpu")
+        columns = table.metric_columns.detach().to(torch.float64).to("cpu")
+        output.append(
+            {
+                "name": table.name,
+                "axes": list(table.axis_names),
+                "coordinates": coordinates.tolist(),
+                "columns": {
+                    name: columns[:, index].tolist()
+                    for index, name in enumerate(table.metric_names)
+                },
+                "distributions": {
+                    name: _metric_distribution(columns[:, index])
+                    for index, name in enumerate(table.metric_names)
+                },
+            }
+        )
+    return {"basis": relation.basis_name, "tables": output}
+
+
+def serialize_task_training_trajectory(
+    checkpoints: Sequence[TaskCheckpointMeasurement],
+) -> dict[str, object]:
+    """Serialize the same task relation across retained training steps."""
+
+    return {
+        "training_steps": [item.training_step for item in checkpoints],
+        "checkpoints": [
+            {
+                "training_step": checkpoint.training_step,
+                "policy_outputs": [
+                    {
+                        "policy": output.policy_name,
+                        "rate": output.rate,
+                        "relation": serialize_task_metric_relation(
+                            output.relation
+                        ),
+                    }
+                    for output in checkpoint.outputs
+                ],
+            }
+            for checkpoint in checkpoints
+        ],
+    }
+
+
+__all__ = [
+    "TaskBasisMetricProgram",
+    "TaskCheckpointMeasurement",
+    "TaskMetricRelation",
+    "TaskPolicyMeasurement",
+    "TaskPolicyOutput",
+    "measure_task_policy_outputs",
+    "serialize_task_metric_relation",
+    "serialize_task_training_trajectory",
+    "task_metric_loss",
+]

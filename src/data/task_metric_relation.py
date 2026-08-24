@@ -1,0 +1,37 @@
+"""Tensor tables shared by task losses and terminal evaluation."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import NamedTuple
+
+import torch
+
+
+class TaskMetricTable(NamedTuple):
+    """A retained device relation with explicit row coordinates."""
+
+    name: str
+    axis_names: tuple[str, ...]
+    axis_coordinates: torch.Tensor
+    metric_names: tuple[str, ...]
+    metric_columns: torch.Tensor
+
+
+class TaskMetricRelation(NamedTuple):
+    basis_name: str
+    tables: tuple[TaskMetricTable, ...]
+
+
+class TaskBasisMetricProgram(NamedTuple):
+    """Source-selected primary metric applied to every task output."""
+
+    name: str
+    measure: Callable[[object, object], TaskMetricRelation]
+
+
+__all__ = [
+    "TaskBasisMetricProgram",
+    "TaskMetricRelation",
+    "TaskMetricTable",
+]

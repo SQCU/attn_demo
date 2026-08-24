@@ -11,7 +11,7 @@ type address = int vector
 
 type coefficient =
   { address : address
-  , value : real vector
+  , row : hidden
   }
 
 type relation = (string * real vector) list
@@ -21,8 +21,6 @@ type relation = (string * real vector) list
  * numbers, tensor widths, or coefficient statistics. *)
 type basis_program =
   { name : string
-  , embed : coefficient -> hidden
-  , unembed : address * hidden -> coefficient
   , task_relation : coefficient list * coefficient list -> relation
   , rate_relation : coefficient list -> relation
   }
@@ -37,7 +35,6 @@ type coefficient_block =
 type lowered_block =
   { prefix_count : int
   , addresses : address list
-  , unembed : address * hidden -> coefficient
   , tokens : hidden list
   }
 
@@ -48,42 +45,46 @@ type lowered_block =
  *
  * Basis identity changes which already-selected function lowers a contiguous
  * span.  It never creates a model-side branch or an inferred table class. *)
-fun lower_block ({header_tokens, field_program_tokens, basis, coefficients}
+type shared_autoencoder =
+  { embed : hidden -> hidden
+  , unembed : hidden -> hidden
+  , encode : hidden list -> hidden list
+  , decode : hidden list -> hidden list
+  }
+
+fun lower_block (model : shared_autoencoder)
+                ({header_tokens, field_program_tokens, coefficients, ...}
                  : coefficient_block) : lowered_block =
   let
     val prefix = header_tokens @ field_program_tokens
-    val embedded = List.map (#embed basis) coefficients
+    val embedded = List.map (fn coefficient => #embed model (#row coefficient))
   in
     { prefix_count = List.length prefix
     , addresses = List.map #address coefficients
-    , unembed = #unembed basis
     , tokens = prefix @ embedded
     }
   end
 
-fun lower_document (blocks : coefficient_block list) : hidden list =
-  List.concat (List.map (fn block => #tokens (lower_block block)) blocks)
+fun lower_document (model : shared_autoencoder)
+                   (blocks : coefficient_block list) : hidden list =
+  List.concat (List.map (fn block => #tokens (lower_block model block)) blocks)
 
 (** These are the only learned autoencoder calls in the document path.  The
  * same shared modules and weights are used by autoembedding diagnostics,
  * training, evaluation, and deployment. *)
-type shared_autoencoder =
-  { encode : hidden list -> hidden list
-  , decode : hidden list -> hidden list
-  }
-
 fun autoencode_document (model : shared_autoencoder)
                         (blocks : coefficient_block list) : hidden list =
-  #decode model (#encode model (lower_document blocks))
+  #decode model (#encode model (lower_document model blocks))
 
 (** Autoembedding is not a local substitute model.  It applies the selected
  * production embedding/unembedding functions to independently sampled task
  * coefficients. *)
-fun autoembed_block ({basis, coefficients, ...} : coefficient_block)
+fun autoembed_block (model : shared_autoencoder)
+                    ({coefficients, ...} : coefficient_block)
                     : coefficient list =
   List.map
-    (fn coefficient =>
-      #unembed basis (#address coefficient, #embed basis coefficient))
+    (fn {address, row} =>
+      {address = address, row = #unembed model (#embed model row)})
     coefficients
 
 (** A policy is an explicit operand.  There is no distinguished "public"

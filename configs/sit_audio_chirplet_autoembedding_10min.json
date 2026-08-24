@@ -1,0 +1,55 @@
+{
+  "model_configuration": "configs/sit_continuous_model_default.json",
+  "name": "sit_audio_chirplet_autoembedding_10min",
+  "model": {},
+  "data": {
+    "configuration": "configs/data/audio_chirplet_ghost_in_shell.json"
+  },
+  "training": {
+    "basis_execution": "autoembedding",
+    "maximum_training_seconds": 600.0,
+    "physical_microbatch": 3,
+    "sample_key_start": 0,
+    "telemetry_every_steps": 4,
+    "basis_optimizer": {
+      "learning_rate": 0.0003,
+      "betas": [0.9, 0.95],
+      "weight_decay": 0.0
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_audio_chirplet_autoembedding_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_audio_chirplet_autoembedding_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_audio_chirplet_autoembedding_10min",
+    "sample_keys": [
+      6000000,
+      6000001,
+      6000002,
+      6000003,
+      6000004,
+      6000005,
+      6000006,
+      6000007,
+      6000008,
+      6000009,
+      6000010,
+      6000011,
+      6000012,
+      6000013,
+      6000014,
+      6000015,
+      6000016,
+      6000017
+    ],
+    "representative_sample_keys": [
+      6000000,
+      6000001,
+      6000002,
+      6000003
+    ]
+  }
+}

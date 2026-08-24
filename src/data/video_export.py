@@ -1,10 +1,6 @@
-"""The one sanctioned video export boundary.
+"""Terminal RGB video export.
 
-Every ffmpeg video encode in this repository goes through this module.
-Spawning ffmpeg anywhere else trips src/data/ffmpeg_guard.py (child cut
-off, program-wide warning) and tools/lint_ffmpeg_usage.py (static).
-
-On first use per (argv-config), the module runs a WARMUP SELF-TEST: a
+On each sink construction the module runs a chroma warmup program: a
 colorful procedural coefficient field (three distinct per-channel
 low-frequency sinusoid fields, synthesized from procedural coefficients)
 is encoded through the SAME encoder and configuration, decoded back,
@@ -200,3 +196,10 @@ def open_video_sink(
     return VideoSink(
         Path(path), size, rate, monochrome_source=monochrome_source
     )
+
+
+__all__ = [
+    "VideoSink",
+    "open_video_sink",
+    "read_video_frames",
+]

@@ -60,10 +60,11 @@ See:
 - `wavelets.py`: CDF 9/7 lifting algebra.
 - `mortcoder.py`: Morton ordering primitives.
 
-Historical RGB codecs, RGB-backed dataset builders, and executable training
-loops have been deleted. No trainer is currently shipped. A future trainer
-must consume the imported `CoefficientBatch` interface; it may not define a
-second data loader or reintroduce RGB-first preprocessing.
+Incorrect RGB-first and inferred-basis codec paths are unsupported.  The
+literal task-basis trainer consumes source-authored coefficient documents and
+the one shared H-rank SiT embedding/unembedding.  Correct Haar remains a
+first-class basis alongside chirplets; neither basis is a compatibility path
+for an incorrect lowering of the other.
 
 ## Evaluation
 
