@@ -48,11 +48,21 @@ __device__ inline std::int64_t avc_sparse_demand_insert(
   std::uint64_t slot =
       avc_sparse_demand_hash(static_cast<std::uint64_t>(key)) & mask;
   for (std::int64_t probe = 0; probe < hash_capacity; ++probe) {
-    const auto prior = atomicCAS(
-        reinterpret_cast<unsigned long long*>(hash_keys + slot),
-        static_cast<unsigned long long>(kAvcSparseDemandEmptyKey),
-        static_cast<unsigned long long>(key));
-    const std::int64_t prior_key = static_cast<std::int64_t>(prior);
+    std::int64_t prior_key =
+        *reinterpret_cast<volatile std::int64_t*>(hash_keys + slot);
+    if (prior_key == kAvcSparseDemandEmptyKey) {
+      const std::int64_t count = static_cast<std::int64_t>(atomicAdd(
+          reinterpret_cast<unsigned long long*>(unique_count),0ull));
+      if (count >= unique_capacity) {
+        atomicExch(status,2);
+        return -1;
+      }
+      const auto prior = atomicCAS(
+          reinterpret_cast<unsigned long long*>(hash_keys + slot),
+          static_cast<unsigned long long>(kAvcSparseDemandEmptyKey),
+          static_cast<unsigned long long>(key));
+      prior_key = static_cast<std::int64_t>(prior);
+    }
     if (prior_key == kAvcSparseDemandEmptyKey) {
       const std::int64_t row = atomicAdd(
           reinterpret_cast<unsigned long long*>(unique_count),1ull);

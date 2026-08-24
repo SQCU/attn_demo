@@ -104,6 +104,11 @@ def issue_program_superwindow(
     image_height = int(source.corpus.image_sizes[media_id, 0])
     image_width = int(source.corpus.image_sizes[media_id, 1])
     coefficient_budget = int(source.rejection_family.budget_bounds[1])
+    direct_sample_capacity = max(
+        source.correction_row_capacity,
+        resident.plan.document_packet_ids.numel()
+        * resident.program.decoded.topology.macroblocks_per_packet,
+    )
     # Reference resolution is the direct continuation of syntax lowering and
     # remains on the physical program slot's producer stream.
     producer_stream = source.resident_horizon.ring.slots[
@@ -113,7 +118,7 @@ def issue_program_superwindow(
         signature = video_sparse_prepared_superwindow_signature(
             resident,
             packet_capacity=packet_capacity,
-            sample_capacity=source.correction_row_capacity,
+            sample_capacity=direct_sample_capacity,
             document_capacity=source.program_window_documents,
             image_height=image_height,
             image_width=image_width,
@@ -131,7 +136,7 @@ def issue_program_superwindow(
         )
         program = stage_video_sparse_program_superwindow(
             resident,
-            sample_capacity=source.correction_row_capacity,
+            sample_capacity=direct_sample_capacity,
             document_capacity=source.program_window_documents,
             packet_capacity=packet_capacity,
             image_height=image_height,
