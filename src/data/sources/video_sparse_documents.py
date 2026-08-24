@@ -321,16 +321,12 @@ def statistics(source, coefficients, document_row_counts):
         if publication is not None
     )
     if publications:
-        output["video_moment_transition_peak"] = torch.stack(tuple(
-            publication.execution.scratch.transitions.raw_count
+        output["video_brick_contribution_peak"] = torch.stack(tuple(
+            publication.batch.bricks.program.contributions.logical_count
             for publication in publications
         )).max()
-        output["video_moment_translated_runs"] = torch.stack(tuple(
-            publication.execution.scratch.transitions.translated_count
-            for publication in publications
-        )).sum()
         output["video_correction_unique_rows"] = torch.stack(tuple(
-            publication.batch.query.queries.relation.unique_count
+            publication.batch.bricks.program.demand.unique_count
             for publication in publications
         )).sum()
         output["video_correction_live_tasks"] = torch.stack(tuple(

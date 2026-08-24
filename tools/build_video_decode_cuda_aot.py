@@ -25,12 +25,11 @@ SOURCES = (
     ROOT / "native" / "video" / "avc_program_cuda.cu",
     ROOT / "native" / "video" / "avc_direct_prediction_cuda.cu",
     ROOT / "native" / "video" / "avc_document_color_cuda.cu",
-    ROOT / "native" / "video" / "avc_query_child_moments_cuda.cu",
     ROOT / "native" / "video" / "avc_prediction_dependency_cuda.cu",
     ROOT / "native" / "video" / "avc_sample_schedule_cuda.cu",
     ROOT / "native" / "video" / "avc_sample_reconstruction_cuda.cu",
-    ROOT / "native" / "video" / "avc_moment_geometry_cuda.cu",
-    ROOT / "native" / "video" / "avc_moment_transition_cuda.cu",
+    ROOT / "native" / "video" / "avc_sparse_brick_program_cuda.cu",
+    ROOT / "native" / "video" / "avc_sparse_brick_moments_cuda.cu",
     ROOT / "native" / "video" / "avc_reference_program_cuda.cu",
 )
 ARTIFACT_DIRECTORY = ROOT / "native" / "artifacts"

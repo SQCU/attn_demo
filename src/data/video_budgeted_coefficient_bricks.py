@@ -1,7 +1,7 @@
 """Compile the bounded coarse-to-fine coefficient prefix decoded before A.
 
-This relation is the initial source operand, not a second sparsity policy.  It
-uses the same per-document coefficient budget consumed by rejection.  Later
+This relation is the initial source operand, not a second sparsity policy. It
+uses the same per-document coefficient budget consumed by rejection. Later
 A-selected appends extend the relation with sampled successor addresses; they
 do not change the meaning of these rows or introduce a scale-sized arena.
 """
@@ -15,11 +15,11 @@ import torch
 from .sparse_raster_work_relation import RasterWorkRelation
 
 
-class BudgetedVideoMomentQueryPlan(NamedTuple):
+class BudgetedVideoCoefficientBrickPlan(NamedTuple):
     work: RasterWorkRelation
 
 
-def compile_budgeted_video_moment_queries(
+def compile_budgeted_video_coefficient_bricks(
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
     coefficient_budgets: torch.Tensor,
@@ -27,8 +27,8 @@ def compile_budgeted_video_moment_queries(
     maximum_scale_count: int,
     cells_per_brick: int,
     device: torch.device,
-) -> BudgetedVideoMomentQueryPlan:
-    """Return coarse-first work selected by the caller's coefficient budget."""
+) -> BudgetedVideoCoefficientBrickPlan:
+    """Return coarse-first brick work selected by the caller's row budget."""
 
     documents = image_sizes.shape[0]
     scales = torch.arange(maximum_scale_count, dtype=torch.int64)[:, None]
@@ -71,7 +71,7 @@ def compile_budgeted_video_moment_queries(
     group_begins = group_offsets[:-1].repeat_interleave(
         device_counts, output_size=total
     )
-    return BudgetedVideoMomentQueryPlan(
+    return BudgetedVideoCoefficientBrickPlan(
         work=RasterWorkRelation(
             group_ids=group_ids,
             local_units=torch.arange(total, dtype=torch.int64, device=device)
@@ -82,6 +82,6 @@ def compile_budgeted_video_moment_queries(
 
 
 __all__ = [
-    "BudgetedVideoMomentQueryPlan",
-    "compile_budgeted_video_moment_queries",
+    "BudgetedVideoCoefficientBrickPlan",
+    "compile_budgeted_video_coefficient_bricks",
 ]

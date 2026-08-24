@@ -16,7 +16,7 @@ from .video_sparse_prepared_types import (
 from .video_sparse_publication_slot import (
     prepare_video_sparse_publication_slot,
 )
-from .video_sparse_query_workspace import allocate_video_sparse_query_workspace
+from .video_sparse_brick_workspace import allocate_video_sparse_brick_workspace
 from .ztc_rejection import RejectionFamilyConfiguration
 
 
@@ -85,8 +85,8 @@ def prepare_video_sparse_publication(
     image_height = int(corpus.image_sizes[media_id, 0])
     image_width = int(corpus.image_sizes[media_id, 1])
     reference = window.resident.program.decoded.topology.macroblocks
-    query = (
-        allocate_video_sparse_query_workspace(
+    bricks = (
+        allocate_video_sparse_brick_workspace(
             reference,
             document_count=publication_document_capacity,
             packet_count=packet_capacity,
@@ -101,11 +101,11 @@ def prepare_video_sparse_publication(
             correction_work_capacity=correction_work_capacity,
         )
         if prior is None
-        else prior.batch.query
+        else prior.batch.bricks
     )
     scratch = (
         allocate_avc_sparse_publication_scratch(
-            query.queries,
+            bricks,
             packet_capacity=packet_capacity,
             unspecified_matrix_coefficients=unspecified_matrix_coefficients,
             unspecified_full_range=unspecified_full_range,
@@ -129,7 +129,7 @@ def prepare_video_sparse_publication(
             scheduled_sample_ids=scheduled_sample_ids,
             corpus=corpus,
             coefficient_reference=coefficient_reference,
-            query=query,
+            bricks=bricks,
             scratch=scratch,
             coefficient_budget=coefficient_budget,
             scale_count=scale_count,

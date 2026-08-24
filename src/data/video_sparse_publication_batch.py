@@ -36,20 +36,20 @@ def stage_video_sparse_publication_operands_out(
 ) -> VideoSparseBatchWorkspace:
     """Fill only scheduled document, epsilon, rejection, and provenance rows."""
 
-    query = batch.query
+    bricks = batch.bricks
     documents = sample_ids.numel()
-    query.active_document_count.fill_(documents)
-    query.sample_ids[:documents].copy_(sample_ids, non_blocking=True)
-    query.document_packet_ids[:documents].copy_(
+    bricks.active_document_count.fill_(documents)
+    bricks.sample_ids[:documents].copy_(sample_ids, non_blocking=True)
+    bricks.document_packet_ids[:documents].copy_(
         document_packet_ids, non_blocking=True
     )
-    query.packet_image_sizes[:, 0].fill_(image_height)
-    query.packet_image_sizes[:, 1].fill_(image_width)
+    bricks.packet_image_sizes[:, 0].fill_(image_height)
+    bricks.packet_image_sizes[:, 1].fill_(image_width)
     batch.analysis_relative_epsilon[:documents].fill_(
         2.0**epsilon_minimum_log2
     )
     fill_source_epsilon_schedule(
-        query.sample_ids[:documents],
+        bricks.sample_ids[:documents],
         epsilon_anchors,
         batch.relative_epsilon[:documents],
         batch.log_relative_epsilon[:documents],
@@ -59,7 +59,7 @@ def stage_video_sparse_publication_operands_out(
         maximum_log2=epsilon_maximum_log2,
     )
     rejection_operands = draw_rejection_operands(
-        query.sample_ids,
+        bricks.sample_ids,
         sampling_seed=rejection.sampling_seed,
         w_own_bounds=rejection.w_own_bounds,
         w_sibling_deviation_bounds=rejection.w_sibling_deviation_bounds,
@@ -76,7 +76,7 @@ def stage_video_sparse_publication_operands_out(
     batch.rejection_budget[:documents].copy_(rejection_operands[3])
     batch.rejection_tiebreak_seed[:documents].copy_(rejection_operands[4])
     provenance = batch.provenance_i64[:documents]
-    provenance[:, 0].copy_(query.sample_ids[:documents])
+    provenance[:, 0].copy_(bricks.sample_ids[:documents])
     provenance[:, 1].fill_(media_id)
     provenance[:, 2].copy_(sampled_packet_ids)
     provenance[:, 3].fill_(artifact_id)
@@ -91,14 +91,14 @@ def publish_video_sparse_batch_out(
 ) -> AvcSparseDecodeResult:
     """Compile batch-local moments and call the shared publication functional."""
 
-    query = batch.query
+    bricks = batch.bricks
     return decode_avc_sparse_coefficients_out(
         resident.program,
-        query.queries,
+        bricks,
         reference.references,
-        query.packet_image_sizes,
-        query.document_packet_ids,
-        query.active_document_count,
+        bricks.packet_image_sizes,
+        bricks.document_packet_ids,
+        bricks.active_document_count,
         workspace,
     )
 

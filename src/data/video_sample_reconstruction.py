@@ -6,10 +6,10 @@ from typing import NamedTuple
 
 import torch
 
-from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
 from .video_sample_schedule import AvcSampleScheduleRelation
 from .video_serial_ring import AvcScheduledVideoProgram
+from .video_sparse_demand import AvcSparseDemandRelation
 
 
 class AvcMacroblockSampleRelation(NamedTuple):
@@ -22,28 +22,26 @@ class AvcMacroblockSampleRelation(NamedTuple):
 
 
 def allocate_avc_macroblock_sample_relation(
-    queries: AvcMomentQueryWorkspace,
+    demand: AvcSparseDemandRelation,
 ) -> AvcMacroblockSampleRelation:
-    capacity = queries.relation.unique_macroblock_keys.shape[0]
-    device = queries.relation.unique_macroblock_keys.device
+    capacity = demand.unique_keys.shape[0]
+    device = demand.unique_keys.device
     return AvcMacroblockSampleRelation(
         values=torch.empty(capacity, 384, dtype=torch.uint8, device=device),
         states=torch.empty(capacity, dtype=torch.uint8, device=device),
-        status=queries.relation.status,
+        status=demand.status,
         live_task_count=torch.empty((), dtype=torch.int64, device=device),
         completed_task_count=torch.empty((), dtype=torch.int64, device=device),
         resident_worker_blocks=int(
             torch.ops.attn_demo_video_cuda
-            .avc_sparse_sample_reconstruction_worker_blocks(
-                queries.relation.unique_macroblock_keys
-            )
+            .avc_sparse_sample_reconstruction_worker_blocks(demand.unique_keys)
         ),
     )
 
 
 def reconstruct_avc_macroblock_samples_out(
     program: AvcScheduledVideoProgram,
-    queries: AvcMomentQueryWorkspace,
+    demand: AvcSparseDemandRelation,
     schedule: AvcSampleScheduleRelation,
     references: AvcReferenceProgramRelation,
     image_sizes: torch.Tensor,
@@ -51,7 +49,6 @@ def reconstruct_avc_macroblock_samples_out(
     output: AvcMacroblockSampleRelation,
 ) -> AvcMacroblockSampleRelation:
     decoded = program.decoded
-    relation = queries.relation
     metadata = decoded.prediction_metadata
     torch.ops.attn_demo_video_cuda.reconstruct_avc_sparse_samples_out(
         schedule.task_count,
@@ -67,11 +64,11 @@ def reconstruct_avc_macroblock_samples_out(
         schedule.task_complete,
         schedule.demand_rank_terminal,
         schedule.demand_rank_remaining,
-        relation.unique_count,
-        relation.unique_macroblock_keys,
-        relation.unique_sample_requirements,
-        queries.identity_hash_keys,
-        queries.identity_hash_rows,
+        demand.unique_count,
+        demand.unique_keys,
+        demand.unique_sample_requirements,
+        demand.hash_keys,
+        demand.hash_rows,
         decoded.topology.macroblocks_per_packet,
         image_sizes,
         decoded.topology.macroblocks,

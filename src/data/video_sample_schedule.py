@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 import torch
 
-from .video_moment_query import AvcMomentQueryWorkspace
+from .video_sparse_demand import AvcSparseDemandRelation
 
 
 class AvcSampleScheduleRelation(NamedTuple):
@@ -29,14 +29,14 @@ class AvcSampleScheduleRelation(NamedTuple):
 
 
 def allocate_avc_sample_schedule_relation(
-    queries: AvcMomentQueryWorkspace,
+    demand: AvcSparseDemandRelation,
     *,
     demand_capacity: int,
 ) -> AvcSampleScheduleRelation:
     """Allocate three typed tasks and one demand-segmented schedule."""
 
-    capacity = 3 * queries.relation.unique_macroblock_keys.shape[0]
-    device = queries.relation.unique_macroblock_keys.device
+    capacity = 3 * demand.unique_keys.shape[0]
+    device = demand.unique_keys.device
     demand_task_lengths = torch.empty(
         demand_capacity + 1, dtype=torch.int64, device=device
     )
@@ -71,7 +71,7 @@ def allocate_avc_sample_schedule_relation(
 
 
 def compile_avc_sample_schedule_out(
-    queries: AvcMomentQueryWorkspace,
+    demand: AvcSparseDemandRelation,
     image_sizes: torch.Tensor,
     demand_offsets: torch.Tensor,
     *,
@@ -80,11 +80,10 @@ def compile_avc_sample_schedule_out(
 ) -> AvcSampleScheduleRelation:
     """Rank sparse rows by demand-local packet, AVC wave, and phase."""
 
-    relation = queries.relation
     torch.ops.attn_demo_video_cuda.compile_avc_sample_schedule_out(
-        relation.unique_count,
-        relation.unique_macroblock_keys,
-        relation.unique_sample_requirements,
+        demand.unique_count,
+        demand.unique_keys,
+        demand.unique_sample_requirements,
         image_sizes,
         demand_offsets,
         macroblocks_per_packet,
@@ -96,7 +95,7 @@ def compile_avc_sample_schedule_out(
         output.demand_task_lengths,
         output.demand_task_offsets,
         output.workspace,
-        relation.status,
+        demand.status,
     )
     return output
 

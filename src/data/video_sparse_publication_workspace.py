@@ -23,7 +23,7 @@ from .video_sparse_coefficient_publication import (
     AvcSparseCoefficientPublicationOperands,
 )
 from .video_sparse_decode import AvcSparsePublicationOutput
-from .video_sparse_query_workspace import VideoSparseQueryWorkspace
+from .video_sparse_brick_workspace import VideoSparseBrickWorkspace
 
 
 VIDEO_SOURCE_KIND = 3
@@ -31,9 +31,9 @@ VIDEO_PROVENANCE_I64_WIDTH = 4
 
 
 class VideoSparseBatchWorkspace(NamedTuple):
-    """One retained output arena over one borrowed query relation."""
+    """One retained output arena over one borrowed coefficient-brick relation."""
 
-    query: VideoSparseQueryWorkspace
+    bricks: VideoSparseBrickWorkspace
     relative_epsilon: torch.Tensor
     analysis_relative_epsilon: torch.Tensor
     log_relative_epsilon: torch.Tensor
@@ -51,7 +51,7 @@ class VideoSparseBatchWorkspace(NamedTuple):
 def allocate_video_sparse_publication_batch_workspace(
     reference: torch.Tensor,
     *,
-    query: VideoSparseQueryWorkspace,
+    bricks: VideoSparseBrickWorkspace,
     coefficient_budget: int,
     scale_count: int,
     maximum_morton_bit_count: int,
@@ -63,7 +63,7 @@ def allocate_video_sparse_publication_batch_workspace(
     """Allocate one retained output without color/moment execution scratch."""
 
     device = reference.device
-    document_count = query.sample_ids.shape[0]
+    document_count = bricks.sample_ids.shape[0]
     row_capacity = max(document_count * coefficient_budget, 1)
     haar = allocate_sparse_haar_workspace(
         reference,
@@ -94,8 +94,8 @@ def allocate_video_sparse_publication_batch_workspace(
         device=device,
     )
     geometry = PackedAnalyticFieldGeometry(
-        image_sizes=query.image_sizes,
-        levels=query.levels,
+        image_sizes=bricks.image_sizes,
+        levels=bricks.levels,
         relative_epsilon=relative_epsilon,
         analysis_relative_epsilon=analysis_relative_epsilon,
         log_relative_epsilon=log_relative_epsilon,
@@ -103,7 +103,7 @@ def allocate_video_sparse_publication_batch_workspace(
             document_count, dtype=torch.int64, device=device
         ),
         support_bounds=torch.cat(
-            (torch.zeros_like(query.image_sizes), query.image_sizes), dim=1
+            (torch.zeros_like(bricks.image_sizes), bricks.image_sizes), dim=1
         ),
         source_kind_ids=torch.full(
             (document_count,),
@@ -143,14 +143,14 @@ def allocate_video_sparse_publication_batch_workspace(
     publication = AvcSparseCoefficientPublicationOperands(
         geometry=geometry,
         output=output,
-        document_count=query.active_document_count,
-        active_scale_count=query.active_scale_count,
-        work_group_ids=query.work.group_ids,
-        work_local_units=query.work.local_units,
-        work_group_offsets=query.work.group_offsets,
+        document_count=bricks.active_document_count,
+        active_scale_count=bricks.active_scale_count,
+        work_group_ids=bricks.program.work.group_ids,
+        work_local_units=bricks.program.work.local_units,
+        work_group_offsets=bricks.program.work.group_offsets,
     )
     return VideoSparseBatchWorkspace(
-        query=query,
+        bricks=bricks,
         relative_epsilon=relative_epsilon,
         analysis_relative_epsilon=analysis_relative_epsilon,
         log_relative_epsilon=log_relative_epsilon,
@@ -174,7 +174,7 @@ def allocate_video_sparse_publication_output(
     """Bind one retained batch to the shared rejection functional storage."""
 
     row_capacity = batch.haar.row_capacity
-    document_count = batch.query.sample_ids.shape[0]
+    document_count = batch.bricks.sample_ids.shape[0]
     scale_count = batch.haar.maximum_scale_count
     return AvcSparsePublicationOutput(
         publication=batch.publication,

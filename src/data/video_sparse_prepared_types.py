@@ -8,8 +8,10 @@ from .video_decode_compiler import CompiledVideoDecodeSchedule
 from .video_sparse_corpus import DirectVideoCorpus
 from .video_sparse_decode import (
     AvcSparseDecodeResult,
+    AvcSparsePublicationScratch,
     AvcSparsePublicationWorkspace,
 )
+from .video_sparse_brick_workspace import VideoSparseBrickWorkspace
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_superwindow import VideoSparseProgramSuperwindow
@@ -46,8 +48,8 @@ class VideoSparsePublicationOperands(NamedTuple):
     scheduled_sample_ids: torch.Tensor
     corpus: DirectVideoCorpus
     coefficient_reference: torch.Tensor
-    query: object
-    scratch: object
+    bricks: VideoSparseBrickWorkspace
+    scratch: AvcSparsePublicationScratch
     coefficient_budget: int
     scale_count: int
     maximum_morton_bit_count: int

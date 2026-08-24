@@ -1,0 +1,112 @@
+"""Reduce counted AVC sample tiles directly into shared Haar child moments."""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import torch
+
+from .sparse_haar_moment_relation import HaarCoefficientMomentRelation
+from .video_sample_reconstruction import AvcMacroblockSampleRelation
+from .video_sparse_brick_program import AvcSparseBrickProgram
+
+
+class AvcSparseBrickMomentWorkspace(NamedTuple):
+    child_sums: torch.Tensor
+    normalization_spans: torch.Tensor
+    document_square_sums: torch.Tensor
+    document_pixel_counts: torch.Tensor
+    document_rms: torch.Tensor
+    status: torch.Tensor
+    cells_per_brick: int
+    channels: int
+
+
+def allocate_avc_sparse_brick_moment_workspace(
+    program: AvcSparseBrickProgram,
+) -> AvcSparseBrickMomentWorkspace:
+    """Allocate one moment row per retained coefficient brick."""
+
+    device = program.work.group_ids.device
+    work_capacity = program.work.group_ids.numel()
+    documents = program.document_capacity
+    cells = program.cells_per_brick
+    return AvcSparseBrickMomentWorkspace(
+        child_sums=torch.empty(
+            work_capacity, cells, 4, 3,
+            dtype=torch.float32, device=device,
+        ),
+        normalization_spans=torch.empty(
+            work_capacity, cells, dtype=torch.float32, device=device
+        ),
+        document_square_sums=torch.empty(
+            documents, dtype=torch.float32, device=device
+        ),
+        document_pixel_counts=torch.empty(
+            documents, dtype=torch.int64, device=device
+        ),
+        document_rms=torch.empty(
+            documents, dtype=torch.float32, device=device
+        ),
+        status=program.demand.status,
+        cells_per_brick=cells,
+        channels=3,
+    )
+
+
+def avc_sparse_brick_moments_out(
+    program: AvcSparseBrickProgram,
+    samples: AvcMacroblockSampleRelation,
+    *,
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    active_document_count: torch.Tensor,
+    active_scale_count: torch.Tensor,
+    color_transform: torch.Tensor,
+    output: AvcSparseBrickMomentWorkspace,
+) -> HaarCoefficientMomentRelation:
+    """Reduce each brick's counted sample joins inside one brick CTA."""
+
+    contributions = program.contributions
+    demand = program.demand
+    torch.ops.attn_demo_video_cuda.avc_sparse_brick_moments_out(
+        image_sizes,
+        levels,
+        active_document_count,
+        active_scale_count,
+        program.work.group_ids,
+        program.document_capacity,
+        program.cells_per_brick,
+        contributions.brick_lengths,
+        contributions.brick_offsets,
+        contributions.local_child_ids,
+        contributions.unique_rows,
+        contributions.bounds,
+        contributions.logical_count,
+        demand.unique_keys,
+        samples.values,
+        samples.states,
+        color_transform,
+        output.child_sums,
+        output.normalization_spans,
+        output.document_square_sums,
+        output.document_pixel_counts,
+        output.document_rms,
+        output.status,
+    )
+    return HaarCoefficientMomentRelation(
+        child_sums=output.child_sums,
+        normalization_spans=output.normalization_spans,
+        document_square_sums=output.document_square_sums,
+        document_rms=output.document_rms,
+        source_status=output.status,
+        cells_per_brick=output.cells_per_brick,
+        channels=output.channels,
+    )
+
+
+__all__ = [
+    "AvcSparseBrickMomentWorkspace",
+    "allocate_avc_sparse_brick_moment_workspace",
+    "avc_sparse_brick_moments_out",
+]

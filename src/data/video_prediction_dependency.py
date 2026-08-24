@@ -11,12 +11,12 @@ from .device_transition_program import (
     allocate_device_transition_workspace,
     bounded_transition_worker_blocks,
 )
-from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
 from .video_serial_cuda import (
     AvcPredictionTopologyRelation,
     AvcProgramDeviceRelation,
 )
+from .video_sparse_demand import AvcSparseDemandRelation
 
 
 class AvcPredictionDependencyState(NamedTuple):
@@ -25,9 +25,9 @@ class AvcPredictionDependencyState(NamedTuple):
 
 
 def allocate_avc_prediction_dependency_state(
-    queries: AvcMomentQueryWorkspace,
+    demand: AvcSparseDemandRelation,
 ) -> AvcPredictionDependencyState:
-    reference = queries.relation.unique_macroblock_keys
+    reference = demand.unique_keys
     phase_rows = torch.empty(
         reference.numel() * 3,
         dtype=torch.int64,
@@ -47,12 +47,11 @@ def expand_avc_prediction_dependencies_out(
     topology: AvcPredictionTopologyRelation,
     program: AvcProgramDeviceRelation,
     slices: torch.Tensor,
-    queries: AvcMomentQueryWorkspace,
+    demand: AvcSparseDemandRelation,
     references: AvcReferenceProgramRelation,
     packet_image_sizes: torch.Tensor,
     state: AvcPredictionDependencyState,
-) -> tuple[AvcMomentQueryWorkspace, AvcPredictionDependencyState]:
-    relation = queries.relation
+) -> tuple[AvcSparseDemandRelation, AvcPredictionDependencyState]:
     transitions = state.transitions
     torch.ops.attn_demo_video_cuda.close_avc_prediction_dependencies_out(
         topology.macroblocks,
@@ -61,23 +60,23 @@ def expand_avc_prediction_dependencies_out(
         topology.macroblocks_per_packet,
         references.slice_reference_ids,
         packet_image_sizes,
-        queries.identity_hash_keys,
-        queries.identity_hash_rows,
-        relation.unique_macroblock_keys,
-        relation.unique_program_rows,
-        relation.unique_sample_requirements,
-        relation.processed_sample_requirements,
-        relation.unique_count,
+        demand.hash_keys,
+        demand.hash_rows,
+        demand.unique_keys,
+        demand.unique_program_rows,
+        demand.unique_sample_requirements,
+        demand.processed_sample_requirements,
+        demand.unique_count,
         transitions.queue_rows,
         transitions.queue_sequence,
         transitions.queue_head,
         transitions.queue_tail,
         transitions.outstanding_count,
         transitions.complete,
-        relation.status,
+        demand.status,
         state.worker_blocks,
     )
-    return queries, state
+    return demand, state
 
 
 __all__ = [

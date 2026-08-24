@@ -29,7 +29,7 @@ def prepare_video_sparse_publication_slot(
     batch = (
         allocate_video_sparse_publication_batch_workspace(
             operands.coefficient_reference,
-            query=operands.query,
+            bricks=operands.bricks,
             coefficient_budget=operands.coefficient_budget,
             scale_count=operands.scale_count,
             maximum_morton_bit_count=operands.maximum_morton_bit_count,
