@@ -4,7 +4,6 @@
 #include "avc_program_cuda.cuh"
 #include "avc_sample_schedule_cuda.cuh"
 #include "avc_sparse_sample_storage_cuda.cuh"
-#include "device_transition_program.cuh"
 
 #include <ATen/ATen.h>
 #include <c10/cuda/CUDAGuard.h>
@@ -12,6 +11,7 @@
 #include <c10/cuda/CUDAStream.h>
 #include <torch/library.h>
 
+#include <cooperative_groups.h>
 #include <cuda_runtime.h>
 
 #include <cstdint>
@@ -137,125 +137,167 @@ __device__ inline void finalize_avc_sparse_sample_task(
   }
 }
 
-__global__ void reconstruct_avc_sparse_samples_kernel(
+struct AvcReconstructionProgram {
     const std::int64_t* task_keys,
-    const std::int64_t* task_rows,
-    const std::int64_t* demand_task_offsets,
-    std::int64_t demand_count,
-    DeviceTransitionQueue queue,
-    std::int64_t* demand_rank_terminal,
-    std::int64_t* demand_rank_remaining,
-    AvcSparseSampleStorage storage,
-    AvcSamplePredictionMetadata metadata,
-    const AvcPredictionProgramRow* predictions,
-    std::int64_t prediction_capacity,
-    const AvcTransformProgramRow* transforms,
-    std::int64_t transform_capacity,
-    const std::uint8_t* coefficient_positions,
-    const std::int32_t* coefficient_values,
-    std::int64_t coefficient_capacity,
-    std::int64_t* live_task_count,
+    *task_rows,
+    *demand_task_offsets;
+  std::int64_t demand_count;
+  std::int64_t* demand_rank_terminal;
+  std::int64_t* demand_rank_remaining;
+  AvcSparseSampleStorage storage;
+  AvcSamplePredictionMetadata metadata;
+  const AvcPredictionProgramRow* predictions;
+  std::int64_t prediction_capacity;
+  const AvcTransformProgramRow* transforms;
+  std::int64_t transform_capacity;
+  const std::uint8_t* coefficient_positions;
+  const std::int32_t* coefficient_values;
+  std::int64_t coefficient_capacity;
+};
+
+__global__ void reconstruct_avc_sparse_sample_frontiers_kernel(
+    AvcReconstructionProgram program,
+    std::int64_t* first_rows,
+    std::int64_t* second_rows,
+    std::int64_t frontier_capacity,
+    std::int64_t* current_count,
+    std::int64_t* next_count,
+    std::int64_t* outstanding,
+    std::uint8_t* complete,
+    const std::int64_t* live_task_count,
     std::int64_t* completed_task_count) {
+  cooperative_groups::grid_group grid = cooperative_groups::this_grid();
   __shared__ AvcReconstructionShared shared[kAvcReconstructionWarps];
   const int warp = threadIdx.x >> 5;
   const int lane = threadIdx.x & 31;
   AvcReconstructionShared* cohort = shared + warp;
-  while (true) {
-    if (lane == 0) {
-      cohort->live = device_transition_dequeue(
-          queue,&cohort->task_item) ? 1 : 0;
-    }
-    __syncwarp();
-    if (cohort->live == 0) return;
-    const std::int64_t item = cohort->task_item;
-    if (item < 0 || item >= queue.capacity) {
-      if (lane == 0) atomicCAS(storage.status,0,3406);
+  bool first_is_current = true;
+  while (*current_count > 0) {
+    std::int64_t* current_rows =
+        first_is_current ? first_rows : second_rows;
+    std::int64_t* next_rows =
+        first_is_current ? second_rows : first_rows;
+    const std::int64_t count = *current_count;
+    const std::int64_t global_warp =
+        (static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x) >> 5;
+    const std::int64_t warp_stride =
+        (static_cast<std::int64_t>(gridDim.x) * blockDim.x) >> 5;
+    for (std::int64_t frontier_item = global_warp;
+         frontier_item < count; frontier_item += warp_stride) {
+      if (lane == 0) cohort->task_item = current_rows[frontier_item];
       __syncwarp();
-      if (lane == 0) device_transition_retire(queue);
-      continue;
-    }
-    const std::int64_t key = task_keys[item];
-    const std::int64_t demand = avc_sample_schedule_demand(key);
-    const std::int64_t task = task_rows[item];
-    const std::int64_t unique = task / kAvcSampleTaskPhases;
-    const int phase = static_cast<int>(
-        task - unique * kAvcSampleTaskPhases);
-    if (phase == kAvcReconstructPhase) {
-      reconstruct_avc_sparse_sample_task(
-          unique,storage,metadata,predictions,prediction_capacity,
-          transforms,transform_capacity,
-          coefficient_positions,coefficient_values,coefficient_capacity,
-          cohort,lane);
-    } else if (phase == kAvcFilterPhase) {
-      filter_avc_sparse_sample_task(
-          unique,storage,metadata,predictions,prediction_capacity,
-          transforms,transform_capacity,cohort,lane);
-    } else if (phase == kAvcFinalizePhase) {
-      finalize_avc_sparse_sample_task(unique,storage,lane);
-    } else if (lane == 0) {
-      atomicCAS(storage.status,0,3403);
-    }
-    __syncwarp();
-    if (lane == 0) {
-      atomicAdd(
-          reinterpret_cast<unsigned long long*>(completed_task_count),
-          1ull);
-      cohort->publishes_successors = 0;
-      if (demand < 0 || demand >= demand_count) {
-        atomicCAS(storage.status,0,3405);
-      } else {
-        const unsigned long long remaining = atomicAdd(
-            reinterpret_cast<unsigned long long*>(
-                demand_rank_remaining + demand),~0ull);
-        if (remaining == 1ull) {
-          const std::int64_t begin = demand_rank_terminal[demand];
-          const std::int64_t terminal = demand_task_offsets[demand + 1];
-          if (begin < terminal) {
-            const std::int64_t next_key = task_keys[begin];
-            std::int64_t next_terminal = begin + 1;
-            std::int64_t search_terminal = terminal;
-            while (next_terminal < search_terminal) {
-              const std::int64_t middle =
-                  next_terminal + ((search_terminal - next_terminal) >> 1);
-              if (task_keys[middle] == next_key) {
-                next_terminal = middle + 1;
-              } else {
-                search_terminal = middle;
+      const std::int64_t item = cohort->task_item;
+      if (item < 0 || item >= frontier_capacity) {
+        if (lane == 0) atomicCAS(program.storage.status,0,3406);
+        __syncwarp();
+        continue;
+      }
+      const std::int64_t key = program.task_keys[item];
+      const std::int64_t demand = avc_sample_schedule_demand(key);
+      const std::int64_t task = program.task_rows[item];
+      const std::int64_t unique = task / kAvcSampleTaskPhases;
+      const int phase = static_cast<int>(
+          task - unique * kAvcSampleTaskPhases);
+      if (phase == kAvcReconstructPhase) {
+        reconstruct_avc_sparse_sample_task(
+            unique,program.storage,program.metadata,program.predictions,
+            program.prediction_capacity,program.transforms,
+            program.transform_capacity,program.coefficient_positions,
+            program.coefficient_values,program.coefficient_capacity,
+            cohort,lane);
+      } else if (phase == kAvcFilterPhase) {
+        filter_avc_sparse_sample_task(
+            unique,program.storage,program.metadata,program.predictions,
+            program.prediction_capacity,program.transforms,
+            program.transform_capacity,cohort,lane);
+      } else if (phase == kAvcFinalizePhase) {
+        finalize_avc_sparse_sample_task(unique,program.storage,lane);
+      } else if (lane == 0) {
+        atomicCAS(program.storage.status,0,3403);
+      }
+      __syncwarp();
+      if (lane == 0) {
+        cohort->publishes_successors = 0;
+        if (demand < 0 || demand >= program.demand_count) {
+          atomicCAS(program.storage.status,0,3405);
+        } else {
+          const unsigned long long remaining = atomicAdd(
+              reinterpret_cast<unsigned long long*>(
+                  program.demand_rank_remaining + demand),~0ull);
+          if (remaining == 1ull) {
+            const std::int64_t begin =
+                program.demand_rank_terminal[demand];
+            const std::int64_t terminal =
+                program.demand_task_offsets[demand + 1];
+            if (begin < terminal) {
+              const std::int64_t next_key = program.task_keys[begin];
+              std::int64_t next_terminal = begin + 1;
+              std::int64_t search_terminal = terminal;
+              while (next_terminal < search_terminal) {
+                const std::int64_t middle = next_terminal +
+                    ((search_terminal - next_terminal) >> 1);
+                if (program.task_keys[middle] == next_key) {
+                  next_terminal = middle + 1;
+                } else {
+                  search_terminal = middle;
+                }
+              }
+              const std::int64_t successor_count = next_terminal - begin;
+              const std::int64_t output_begin = atomicAdd(
+                  reinterpret_cast<unsigned long long*>(next_count),
+                  static_cast<unsigned long long>(successor_count));
+              cohort->task_item = output_begin;
+              cohort->successor_begin = begin;
+              cohort->successor_terminal = next_terminal;
+              program.demand_rank_terminal[demand] = next_terminal;
+              program.demand_rank_remaining[demand] = successor_count;
+              cohort->publishes_successors =
+                  output_begin + successor_count <= frontier_capacity;
+              if (cohort->publishes_successors == 0) {
+                atomicCAS(program.storage.status,0,3408);
               }
             }
-            cohort->successor_begin = begin;
-            cohort->successor_terminal = next_terminal;
-            demand_rank_terminal[demand] = next_terminal;
-            demand_rank_remaining[demand] = next_terminal - begin;
-            __threadfence();
-            cohort->publishes_successors = 1;
+          } else if (remaining == 0ull) {
+            atomicCAS(program.storage.status,0,3407);
           }
-        } else if (remaining == 0ull) {
-          atomicCAS(storage.status,0,3407);
         }
       }
-    }
-    __syncwarp();
-    if (cohort->publishes_successors != 0) {
-      for (std::int64_t successor = cohort->successor_begin + lane;
-           successor < cohort->successor_terminal;
-           successor += 32) {
-        device_transition_enqueue(queue,successor);
+      __syncwarp();
+      if (cohort->publishes_successors != 0) {
+        for (std::int64_t successor = cohort->successor_begin + lane;
+             successor < cohort->successor_terminal; successor += 32) {
+          next_rows[
+              cohort->task_item + successor - cohort->successor_begin] =
+              successor;
+        }
       }
+      __syncwarp();
     }
-    __syncwarp();
-    if (lane == 0) device_transition_retire(queue);
-    __syncwarp();
+    grid.sync();
+    if (grid.thread_rank() == 0) {
+      *current_count = min(*next_count,frontier_capacity);
+      *next_count = 0;
+    }
+    first_is_current = !first_is_current;
+    grid.sync();
+  }
+  if (grid.thread_rank() == 0) {
+    *outstanding = 0;
+    *completed_task_count = *live_task_count;
+    *complete = 1;
   }
 }
 
-struct AvcEmptyQueueInitialization {
-  __device__ inline std::int64_t initial_row(std::int64_t row) const {
-    return row;
-  }
-  __device__ inline void initialize(std::int64_t) const {}
-  __device__ inline void initialize_control() const {}
-};
+__global__ void initialize_avc_sample_frontier_control_kernel(
+    std::int64_t* current_count,
+    std::int64_t* next_count,
+    std::int64_t* outstanding,
+    std::uint8_t* complete) {
+  *current_count = 0;
+  *next_count = 0;
+  *outstanding = 0;
+  *complete = 0;
+}
 
 __global__ void seed_avc_sample_frontiers_kernel(
     const std::int64_t* task_keys,
@@ -263,12 +305,16 @@ __global__ void seed_avc_sample_frontiers_kernel(
     std::int64_t demand_count,
     std::int64_t* demand_rank_terminal,
     std::int64_t* demand_rank_remaining,
-    DeviceTransitionQueue queue) {
+    std::int64_t* frontier_rows,
+    std::int64_t* frontier_count,
+    std::int64_t frontier_capacity,
+    std::int32_t* status) {
   const std::int64_t demand = blockIdx.x;
   if (demand >= demand_count) return;
   const std::int64_t begin = demand_task_offsets[demand];
   const std::int64_t terminal = demand_task_offsets[demand + 1];
   __shared__ std::int64_t rank_terminal;
+  __shared__ std::int64_t output_begin;
   if (threadIdx.x == 0) {
     rank_terminal = begin;
     if (begin < terminal) {
@@ -288,12 +334,20 @@ __global__ void seed_avc_sample_frontiers_kernel(
     }
     demand_rank_terminal[demand] = rank_terminal;
     demand_rank_remaining[demand] = rank_terminal - begin;
+    output_begin = atomicAdd(
+        reinterpret_cast<unsigned long long*>(frontier_count),
+        static_cast<unsigned long long>(rank_terminal - begin));
+    if (output_begin + rank_terminal - begin > frontier_capacity) {
+      atomicCAS(status,0,3408);
+    }
   }
   __syncthreads();
   for (std::int64_t item = begin + threadIdx.x;
        item < rank_terminal;
        item += blockDim.x) {
-    device_transition_enqueue(queue,item);
+    if (output_begin + item - begin < frontier_capacity) {
+      frontier_rows[output_begin + item - begin] = item;
+    }
   }
 }
 
@@ -466,44 +520,46 @@ void reconstruct_avc_sparse_samples_cuda_out(
       transforms.data_ptr<std::uint8_t>());
   std::int64_t transform_capacity = transforms.size(0);
   std::int64_t coefficient_capacity = coefficient_positions.numel();
-  DeviceTransitionQueue queue{
-      task_queue_rows.data_ptr<std::int64_t>(),
-      reinterpret_cast<unsigned long long*>(
-          task_sequence.data_ptr<std::int64_t>()),
-      reinterpret_cast<unsigned long long*>(task_head.data_ptr<std::int64_t>()),
-      reinterpret_cast<unsigned long long*>(task_tail.data_ptr<std::int64_t>()),
-      reinterpret_cast<unsigned long long*>(
-          task_outstanding.data_ptr<std::int64_t>()),
-      task_queue_rows.numel(),task_complete.data_ptr<std::uint8_t>(),
-      status.data_ptr<std::int32_t>()};
-  constexpr int kInitializationThreads = 256;
-  const int initialization_blocks = static_cast<int>(
-      (task_queue_rows.numel() + kInitializationThreads - 1) /
-      kInitializationThreads);
-  initialize_device_transition_queue_kernel<<<
-      initialization_blocks,kInitializationThreads,0,stream>>>(
-          AvcEmptyQueueInitialization{},queue,
-          DeviceTransitionInitialCount{nullptr,0});
+  initialize_avc_sample_frontier_control_kernel<<<1,1,0,stream>>>(
+      task_head.data_ptr<std::int64_t>(),
+      task_tail.data_ptr<std::int64_t>(),
+      task_outstanding.data_ptr<std::int64_t>(),
+      task_complete.data_ptr<std::uint8_t>());
   seed_avc_sample_frontiers_kernel<<<
-      static_cast<unsigned>(demand_count),kInitializationThreads,0,stream>>>(
+      static_cast<unsigned>(demand_count),kAvcReconstructionThreads,0,stream>>>(
           task_keys.data_ptr<std::int64_t>(),
           demand_task_offsets.data_ptr<std::int64_t>(),demand_count,
           demand_rank_terminal.data_ptr<std::int64_t>(),
-          demand_rank_remaining.data_ptr<std::int64_t>(),queue);
-  reconstruct_avc_sparse_samples_kernel<<<
-      static_cast<unsigned>(resident_worker_blocks),
-      kAvcReconstructionThreads,0,stream>>>(
-      task_keys.data_ptr<std::int64_t>(),
-      task_rows.data_ptr<std::int64_t>(),
+          demand_rank_remaining.data_ptr<std::int64_t>(),
+          task_queue_rows.data_ptr<std::int64_t>(),
+          task_head.data_ptr<std::int64_t>(),task_queue_rows.numel(),
+          status.data_ptr<std::int32_t>());
+  AvcReconstructionProgram program{
+      task_keys.data_ptr<std::int64_t>(),task_rows.data_ptr<std::int64_t>(),
       demand_task_offsets.data_ptr<std::int64_t>(),demand_count,
-      queue,demand_rank_terminal.data_ptr<std::int64_t>(),
-      demand_rank_remaining.data_ptr<std::int64_t>(),
-      storage,metadata,
+      demand_rank_terminal.data_ptr<std::int64_t>(),
+      demand_rank_remaining.data_ptr<std::int64_t>(),storage,metadata,
       prediction_rows,prediction_capacity,transform_rows,transform_capacity,
       coefficient_positions.data_ptr<std::uint8_t>(),
-      coefficient_values.data_ptr<std::int32_t>(),coefficient_capacity,
-      live_task_count.data_ptr<std::int64_t>(),
-      completed_task_count.data_ptr<std::int64_t>());
+      coefficient_values.data_ptr<std::int32_t>(),coefficient_capacity};
+  auto* first_rows = task_queue_rows.data_ptr<std::int64_t>();
+  auto* second_rows = task_sequence.data_ptr<std::int64_t>();
+  std::int64_t frontier_capacity = task_queue_rows.numel();
+  auto* current_count = task_head.data_ptr<std::int64_t>();
+  auto* next_count = task_tail.data_ptr<std::int64_t>();
+  auto* outstanding = task_outstanding.data_ptr<std::int64_t>();
+  auto* complete = task_complete.data_ptr<std::uint8_t>();
+  auto* live_count = live_task_count.data_ptr<std::int64_t>();
+  auto* completed_count = completed_task_count.data_ptr<std::int64_t>();
+  void* arguments[] = {
+      &program,&first_rows,&second_rows,&frontier_capacity,
+      &current_count,&next_count,&outstanding,&complete,
+      &live_count,&completed_count};
+  C10_CUDA_CHECK(cudaLaunchCooperativeKernel(
+      reinterpret_cast<void*>(
+          reconstruct_avc_sparse_sample_frontiers_kernel),
+      dim3(static_cast<unsigned>(resident_worker_blocks)),
+      dim3(kAvcReconstructionThreads),arguments,0,stream));
   validate_avc_sample_execution_kernel<<<1,1,0,stream>>>(
       live_task_count.data_ptr<std::int64_t>(),
       completed_task_count.data_ptr<std::int64_t>(),
@@ -518,7 +574,8 @@ std::int64_t avc_sparse_sample_reconstruction_worker_blocks_cuda(
   const auto guard = c10::cuda::CUDAGuard(reference.device());
   int blocks_per_multiprocessor = 0;
   C10_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-      &blocks_per_multiprocessor,reconstruct_avc_sparse_samples_kernel,
+      &blocks_per_multiprocessor,
+      reconstruct_avc_sparse_sample_frontiers_kernel,
       kAvcReconstructionThreads,0));
   cudaDeviceProp properties{};
   C10_CUDA_CHECK(cudaGetDeviceProperties(&properties,reference.get_device()));
