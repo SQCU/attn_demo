@@ -19,6 +19,7 @@ namespace attn_demo::video {
 namespace {
 
 constexpr int kAvcDependencyPhaseCount = 3;
+constexpr int kAvcInitialDependencyPhaseCount = 2;
 constexpr int kAvcQueuedRequirementShift = 8;
 
 __device__ inline int avc_requirement_for_phase(int phase) {
@@ -92,12 +93,17 @@ struct AvcDependencyClosureProgram {
   AvcSampleTaskDependencyView dependency_view;
 
   __device__ inline std::int64_t initial_row(std::int64_t slot) const {
-    return slot;
+    const std::int64_t unique = slot / kAvcInitialDependencyPhaseCount;
+    const int initial_phase = static_cast<int>(
+        slot - unique * kAvcInitialDependencyPhaseCount);
+    return unique * kAvcDependencyPhaseCount +
+        (initial_phase == 0 ? 0 : 2);
   }
 
   __device__ inline void initialize(std::int64_t slot) const {
-    const std::int64_t unique = slot / kAvcDependencyPhaseCount;
-    const int phase = static_cast<int>(slot % kAvcDependencyPhaseCount);
+    const std::int64_t task = initial_row(slot);
+    const std::int64_t unique = task / kAvcDependencyPhaseCount;
+    const int phase = static_cast<int>(task % kAvcDependencyPhaseCount);
     const int requirement = avc_requirement_for_phase(phase);
     if ((closure.unique_sample_requirements[unique] & requirement) != 0) {
       atomicOr(
@@ -271,7 +277,8 @@ void close_avc_prediction_dependencies_cuda_out(
   launch_device_transition_program(
       program,transitions,
       DeviceTransitionInitialCount{
-          unique_count.data_ptr<std::int64_t>(),0,kAvcDependencyPhaseCount},
+          unique_count.data_ptr<std::int64_t>(),0,
+          kAvcInitialDependencyPhaseCount},
       static_cast<int>(worker_blocks),stream);
 }
 
