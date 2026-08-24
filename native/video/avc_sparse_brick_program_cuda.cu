@@ -20,7 +20,7 @@ namespace {
 constexpr int kAvcSparseBrickThreads = 256;
 constexpr int kAvcSparseBrickWarps = kAvcSparseBrickThreads / 32;
 
-__global__ void initialize_avc_sparse_brick_program_kernel(
+__global__ void initialize_avc_sparse_demand_kernel(
     std::int64_t* hash_keys,
     std::int64_t* hash_rows,
     std::int64_t hash_capacity,
@@ -30,13 +30,12 @@ __global__ void initialize_avc_sparse_brick_program_kernel(
     std::int32_t* processed_requirements,
     std::int64_t unique_capacity,
     std::int64_t* unique_count,
-    std::int64_t* contribution_count,
+    std::uint8_t* sample_states,
     std::int32_t* status) {
   const std::int64_t row =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (row == 0) {
     *unique_count = 0;
-    *contribution_count = 0;
     *status = 0;
   }
   if (row < hash_capacity) {
@@ -48,7 +47,57 @@ __global__ void initialize_avc_sparse_brick_program_kernel(
     unique_program_rows[row] = -1;
     unique_requirements[row] = 0;
     processed_requirements[row] = 0;
+    sample_states[row] = kAvcSampleAbsent;
   }
+}
+
+void initialize_avc_sparse_demand_cuda_out(
+    const at::Tensor& hash_keys,
+    const at::Tensor& hash_rows,
+    const at::Tensor& unique_keys,
+    const at::Tensor& unique_program_rows,
+    const at::Tensor& unique_requirements,
+    const at::Tensor& processed_requirements,
+    const at::Tensor& unique_count,
+    const at::Tensor& sample_states,
+    const at::Tensor& status) {
+  const std::int64_t hash_capacity = hash_keys.numel();
+  const std::int64_t unique_capacity = unique_keys.numel();
+  TORCH_CHECK(
+      hash_keys.is_cuda() && hash_keys.scalar_type() == at::kLong &&
+          hash_rows.is_cuda() && hash_rows.scalar_type() == at::kLong &&
+          hash_rows.numel() == hash_capacity && hash_capacity > 0 &&
+          (hash_capacity & (hash_capacity - 1)) == 0 &&
+          unique_keys.is_cuda() && unique_keys.scalar_type() == at::kLong &&
+          unique_program_rows.is_cuda() &&
+          unique_program_rows.scalar_type() == at::kLong &&
+          unique_program_rows.numel() == unique_capacity &&
+          unique_requirements.is_cuda() &&
+          unique_requirements.scalar_type() == at::kInt &&
+          unique_requirements.numel() == unique_capacity &&
+          processed_requirements.is_cuda() &&
+          processed_requirements.scalar_type() == at::kInt &&
+          processed_requirements.numel() == unique_capacity &&
+          sample_states.is_cuda() &&
+          sample_states.scalar_type() == at::kByte &&
+          sample_states.numel() == unique_capacity &&
+          unique_count.is_cuda() && unique_count.scalar_type() == at::kLong &&
+          unique_count.numel() == 1 && status.is_cuda() &&
+          status.scalar_type() == at::kInt && status.numel() == 1,
+      "AVC resident sparse demand storage is invalid");
+  const auto guard = c10::cuda::CUDAGuard(unique_keys.device());
+  const auto stream = c10::cuda::getCurrentCUDAStream();
+  const std::int64_t capacity = std::max(hash_capacity,unique_capacity);
+  initialize_avc_sparse_demand_kernel<<<
+      static_cast<unsigned>((capacity + 255) / 256),256,0,stream>>>(
+      hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
+      hash_capacity,unique_keys.data_ptr<std::int64_t>(),
+      unique_program_rows.data_ptr<std::int64_t>(),
+      unique_requirements.data_ptr<std::int32_t>(),
+      processed_requirements.data_ptr<std::int32_t>(),unique_capacity,
+      unique_count.data_ptr<std::int64_t>(),
+      sample_states.data_ptr<std::uint8_t>(),status.data_ptr<std::int32_t>());
+  C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
 __global__ void count_avc_sparse_brick_contributions_kernel(
@@ -358,18 +407,6 @@ void compile_avc_sparse_brick_program_cuda_out(
 
   const auto guard = c10::cuda::CUDAGuard(image_sizes.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
-  const std::int64_t initialization_capacity = std::max(
-      hash_capacity,unique_capacity);
-  initialize_avc_sparse_brick_program_kernel<<<
-      static_cast<unsigned>((initialization_capacity + 255) / 256),
-      256,0,stream>>>(
-      hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
-      hash_capacity,unique_keys.data_ptr<std::int64_t>(),
-      unique_program_rows.data_ptr<std::int64_t>(),
-      unique_requirements.data_ptr<std::int32_t>(),
-      processed_requirements.data_ptr<std::int32_t>(),unique_capacity,
-      unique_count.data_ptr<std::int64_t>(),
-      contribution_count.data_ptr<std::int64_t>(),status.data_ptr<std::int32_t>());
   count_avc_sparse_brick_contributions_kernel<<<
       static_cast<unsigned>(work_capacity),kAvcSparseBrickThreads,0,stream>>>(
       image_sizes.data_ptr<std::int64_t>(),levels.data_ptr<std::int64_t>(),
@@ -418,6 +455,12 @@ void compile_avc_sparse_brick_program_cuda_out(
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
+      "initialize_avc_sparse_demand_out(Tensor(a!) hash_keys, "
+      "Tensor(b!) hash_rows, Tensor(c!) unique_keys, "
+      "Tensor(d!) unique_program_rows, Tensor(e!) unique_requirements, "
+      "Tensor(f!) processed_requirements, Tensor(g!) unique_count, "
+      "Tensor(h!) sample_states, Tensor(i!) status) -> ()");
+  library.def(
       "avc_sparse_brick_program_workspace_bytes(Tensor brick_lengths) -> int");
   library.def(
       "compile_avc_sparse_brick_program_out(Tensor image_sizes, Tensor levels, "
@@ -435,6 +478,9 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
+  library.impl(
+      "initialize_avc_sparse_demand_out",
+      &attn_demo::video::initialize_avc_sparse_demand_cuda_out);
   library.impl(
       "avc_sparse_brick_program_workspace_bytes",
       &attn_demo::video::avc_sparse_brick_program_workspace_bytes_cuda);

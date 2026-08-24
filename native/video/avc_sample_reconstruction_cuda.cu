@@ -432,8 +432,6 @@ void reconstruct_avc_sparse_samples_cuda_out(
   const auto guard = c10::cuda::CUDAGuard(unique_keys.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
   C10_CUDA_CHECK(cudaMemsetAsync(
-      sample_states.data_ptr(),0,sample_states.numel(),stream));
-  C10_CUDA_CHECK(cudaMemsetAsync(
       live_task_count.data_ptr(),0,sizeof(std::int64_t),stream));
   C10_CUDA_CHECK(cudaMemsetAsync(
       completed_task_count.data_ptr(),0,sizeof(std::int64_t),stream));

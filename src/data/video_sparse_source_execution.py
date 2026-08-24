@@ -109,6 +109,7 @@ def issue_program_superwindow(
         signature = video_sparse_prepared_superwindow_signature(
             resident,
             packet_capacity=packet_capacity,
+            sample_capacity=source.correction_row_capacity,
         )
         reusable = (
             existing
@@ -119,6 +120,7 @@ def issue_program_superwindow(
         program = stage_video_sparse_program_superwindow(
             resident,
             source.corpus,
+            sample_capacity=source.correction_row_capacity,
             prior=None if reusable is None else reusable.program,
         )
         window = prepare_video_sparse_superwindow(
@@ -127,6 +129,7 @@ def issue_program_superwindow(
             source.plan.decoding,
             prior=reusable,
             packet_capacity=packet_capacity,
+            sample_capacity=source.correction_row_capacity,
         )
     source.program_superwindows = (
         (window, source.program_superwindows[1])

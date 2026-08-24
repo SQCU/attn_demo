@@ -9,10 +9,10 @@ from .sparse_coefficient_rejection_kernels import draw_rejection_operands
 from .video_sparse_decode import (
     AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
-    AvcSparseReferenceWorkspace,
     decode_avc_sparse_coefficients_out,
 )
 from .video_sparse_resident_execution import VideoResidentProgramGroup
+from .video_sparse_superwindow import VideoSparseProgramSuperwindow
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
 from .ztc_rejection import RejectionFamilyConfiguration
 
@@ -85,7 +85,7 @@ def stage_video_sparse_publication_operands_out(
 
 def publish_video_sparse_batch_out(
     resident: VideoResidentProgramGroup,
-    reference: AvcSparseReferenceWorkspace,
+    program: VideoSparseProgramSuperwindow,
     batch: VideoSparseBatchWorkspace,
     workspace: AvcSparsePublicationWorkspace,
 ) -> AvcSparseDecodeResult:
@@ -95,10 +95,11 @@ def publish_video_sparse_batch_out(
     return decode_avc_sparse_coefficients_out(
         resident.program,
         bricks,
-        reference.references,
+        program.reference.references,
         bricks.packet_image_sizes,
         bricks.document_packet_ids,
         bricks.active_document_count,
+        program.samples,
         workspace,
     )
 

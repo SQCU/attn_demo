@@ -40,6 +40,7 @@ __global__ void encode_avc_sample_schedule_kernel(
     const std::int64_t* unique_count,
     const std::int64_t* unique_keys,
     const std::int32_t* unique_requirements,
+    const std::uint8_t* sample_states,
     std::int64_t unique_capacity,
     const std::int64_t* image_sizes,
     std::int64_t packet_capacity,
@@ -69,7 +70,8 @@ __global__ void encode_avc_sample_schedule_kernel(
         : (phase == kAvcFilterPhase
                ? kAvcFilterSamples : kAvcDeblockedSamples);
     if (unique >= terminal ||
-        (unique_requirements[unique] & requirement) == 0) {
+        (unique_requirements[unique] & requirement) == 0 ||
+        sample_states[unique] >= avc_sample_required_state(requirement)) {
       task_keys[task] = std::numeric_limits<std::int64_t>::max();
       task_rows[task] = -1;
       continue;
@@ -163,6 +165,7 @@ void compile_avc_sample_schedule_cuda_out(
     const at::Tensor& unique_count,
     const at::Tensor& unique_keys,
     const at::Tensor& unique_requirements,
+    const at::Tensor& sample_states,
     const at::Tensor& image_sizes,
     const at::Tensor& demand_offsets,
     std::int64_t macroblocks_per_packet,
@@ -181,7 +184,9 @@ void compile_avc_sample_schedule_cuda_out(
           unique_keys.scalar_type() == at::kLong &&
           unique_requirements.is_cuda() &&
           unique_requirements.scalar_type() == at::kInt &&
-          unique_requirements.numel() == unique_keys.numel(),
+          unique_requirements.numel() == unique_keys.numel() &&
+          sample_states.is_cuda() && sample_states.scalar_type() == at::kByte &&
+          sample_states.numel() == unique_keys.numel(),
       "AVC sample schedule requires one counted sparse sample relation");
   TORCH_CHECK(
       image_sizes.is_cuda() && image_sizes.scalar_type() == at::kLong &&
@@ -233,7 +238,8 @@ void compile_avc_sample_schedule_cuda_out(
       blocks,kAvcSampleScheduleThreads,0,stream>>>(
       unique_count.data_ptr<std::int64_t>(),
       unique_keys.data_ptr<std::int64_t>(),
-      unique_requirements.data_ptr<std::int32_t>(),unique_capacity,
+      unique_requirements.data_ptr<std::int32_t>(),
+      sample_states.data_ptr<std::uint8_t>(),unique_capacity,
       image_sizes.data_ptr<std::int64_t>(),image_sizes.size(0),
       demand_offsets.data_ptr<std::int64_t>(),demand_offsets.numel() - 1,
       macroblocks_per_packet,capacity,
@@ -270,7 +276,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
       "compile_avc_sample_schedule_out(Tensor unique_count, "
       "Tensor unique_keys, Tensor unique_requirements, "
-      "Tensor image_sizes, Tensor demand_offsets, "
+      "Tensor sample_states, Tensor image_sizes, Tensor demand_offsets, "
       "int macroblocks_per_packet, "
       "Tensor(a!) unsorted_task_keys, Tensor(b!) unsorted_task_rows, "
       "Tensor(c!) sorted_task_keys, Tensor(d!) ordered_task_rows, "

@@ -14,6 +14,7 @@ from .video_sparse_brick_program import (
     AvcSparseBrickProgram,
     allocate_avc_sparse_brick_program,
 )
+from .video_sparse_demand import AvcSparseDemandRelation
 
 
 class VideoSparseBrickWorkspace(NamedTuple):
@@ -29,6 +30,7 @@ class VideoSparseBrickWorkspace(NamedTuple):
 
 def allocate_video_sparse_brick_workspace(
     reference: torch.Tensor,
+    demand: AvcSparseDemandRelation,
     *,
     document_count: int,
     packet_count: int,
@@ -39,7 +41,6 @@ def allocate_video_sparse_brick_workspace(
     target_coarsest_dimension: int,
     minimum_levels: int,
     cells_per_brick: int,
-    correction_row_capacity: int,
     correction_work_capacity: int,
 ) -> VideoSparseBrickWorkspace:
     """Allocate the literal budgeted brick relation and counted corrections."""
@@ -88,12 +89,11 @@ def allocate_video_sparse_brick_workspace(
             scale_count, dtype=torch.int64, device=device
         ),
         program=allocate_avc_sparse_brick_program(
-            reference,
             work,
+            demand,
             document_capacity=document_count,
             cells_per_brick=cells_per_brick,
             contribution_capacity=max(correction_work_capacity, 1),
-            unique_capacity=max(correction_row_capacity, 1),
         ),
     )
 

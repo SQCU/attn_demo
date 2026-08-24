@@ -76,6 +76,7 @@ def compile_avc_sample_schedule_out(
     demand_offsets: torch.Tensor,
     *,
     macroblocks_per_packet: int,
+    sample_states: torch.Tensor,
     output: AvcSampleScheduleRelation,
 ) -> AvcSampleScheduleRelation:
     """Rank sparse rows by demand-local packet, AVC wave, and phase."""
@@ -84,6 +85,7 @@ def compile_avc_sample_schedule_out(
         demand.unique_count,
         demand.unique_keys,
         demand.unique_sample_requirements,
+        sample_states,
         image_sizes,
         demand_offsets,
         macroblocks_per_packet,

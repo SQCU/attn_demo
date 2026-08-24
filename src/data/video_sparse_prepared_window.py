@@ -27,12 +27,14 @@ def video_sparse_prepared_superwindow_signature(
     resident: VideoResidentProgramGroup,
     *,
     packet_capacity: int,
+    sample_capacity: int,
 ) -> tuple[int, ...]:
     """Return the allocation signature of one syntax/reference ring slot."""
 
     return (
         packet_capacity,
         resident.program.demand_access_unit_offsets.shape[0] - 1,
+        sample_capacity,
     )
 
 
@@ -42,6 +44,7 @@ def prepare_video_sparse_superwindow(
     decoding: CompiledVideoDecodeSchedule,
     *,
     packet_capacity: int,
+    sample_capacity: int,
     prior: VideoSparsePreparedSuperwindow | None,
 ) -> VideoSparsePreparedSuperwindow:
     """Publish ownership of one resident program without coefficient outputs."""
@@ -66,6 +69,7 @@ def prepare_video_sparse_superwindow(
         physical_signature=video_sparse_prepared_superwindow_signature(
             resident,
             packet_capacity=packet_capacity,
+            sample_capacity=sample_capacity,
         ),
     )
 

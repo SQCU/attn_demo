@@ -46,11 +46,13 @@ from .video_sparse_brick_moments import (
     allocate_avc_sparse_brick_moment_workspace,
     avc_sparse_brick_moments_out,
 )
-from .video_sparse_brick_program import (
-    AvcSparseBrickProgram,
-    compile_avc_sparse_brick_program_out,
-)
+from .video_sparse_brick_program import compile_avc_sparse_brick_program_out
 from .video_sparse_brick_workspace import VideoSparseBrickWorkspace
+from .video_sparse_demand import (
+    AvcSparseDemandRelation,
+    allocate_avc_sparse_demand_relation,
+    initialize_avc_sparse_demand_relation_out,
+)
 from .video_sparse_coefficient_publication import (
     AvcSparseCoefficientPublicationContinuation,
     AvcSparseCoefficientPublicationOperands,
@@ -61,6 +63,7 @@ from .video_sparse_coefficient_publication import (
 class AvcSparseSampleWorkspace(NamedTuple):
     """Caller-owned storage through sparse sample reconstruction."""
 
+    demand: AvcSparseDemandRelation
     dependencies: AvcPredictionDependencyState
     schedule: AvcSampleScheduleRelation
     samples: AvcMacroblockSampleRelation
@@ -78,7 +81,6 @@ class AvcSparsePublicationScratch(NamedTuple):
 
     color: AvcDocumentColorWorkspace
     moments: AvcSparseBrickMomentWorkspace
-    corrections: AvcSparseSampleWorkspace
 
 
 class AvcSparsePublicationOutput(NamedTuple):
@@ -103,19 +105,26 @@ class AvcSparseDecodeResult(NamedTuple):
 
 
 def allocate_avc_sparse_sample_workspace(
-    bricks: AvcSparseBrickProgram,
+    reference: torch.Tensor,
     *,
+    unique_capacity: int,
     demand_capacity: int,
 ) -> AvcSparseSampleWorkspace:
     """Allocate the causal sample-program half of the public composition."""
 
-    return AvcSparseSampleWorkspace(
-        dependencies=allocate_avc_prediction_dependency_state(bricks.demand),
-        schedule=allocate_avc_sample_schedule_relation(
-            bricks.demand, demand_capacity=demand_capacity
-        ),
-        samples=allocate_avc_macroblock_sample_relation(bricks.demand),
+    demand = allocate_avc_sparse_demand_relation(
+        reference, unique_capacity=unique_capacity
     )
+    output = AvcSparseSampleWorkspace(
+        demand=demand,
+        dependencies=allocate_avc_prediction_dependency_state(demand),
+        schedule=allocate_avc_sample_schedule_relation(
+            demand, demand_capacity=demand_capacity
+        ),
+        samples=allocate_avc_macroblock_sample_relation(demand),
+    )
+    initialize_avc_sparse_demand_relation_out(demand, output.samples.states)
+    return output
 
 
 def allocate_avc_sparse_reference_workspace(
@@ -199,10 +208,6 @@ def allocate_avc_sparse_publication_scratch(
             unspecified_full_range=unspecified_full_range,
         ),
         moments=allocate_avc_sparse_brick_moment_workspace(bricks.program),
-        corrections=allocate_avc_sparse_sample_workspace(
-            bricks.program,
-            demand_capacity=packet_capacity,
-        ),
     )
 
 
@@ -222,6 +227,7 @@ def decode_avc_sparse_coefficients_out(
     packet_image_sizes: torch.Tensor,
     document_packet_ids: torch.Tensor,
     active_document_count: torch.Tensor,
+    resident_samples: AvcSparseSampleWorkspace,
     workspace: AvcSparsePublicationWorkspace,
 ) -> AvcSparseDecodeResult:
     """Compile brick-counted samples and publish their exact Haar moments."""
@@ -245,7 +251,7 @@ def decode_avc_sparse_coefficients_out(
         brick_program.demand,
         references,
         packet_image_sizes,
-        scratch.corrections.dependencies,
+        resident_samples.dependencies,
     )
     schedule = compile_avc_sample_schedule_out(
         brick_program.demand,
@@ -254,16 +260,17 @@ def decode_avc_sparse_coefficients_out(
         macroblocks_per_packet=(
             program.decoded.topology.macroblocks_per_packet
         ),
-        output=scratch.corrections.schedule,
+        sample_states=resident_samples.samples.states,
+        output=resident_samples.schedule,
     )
-    samples = reconstruct_avc_macroblock_samples_out(
+    sample_values = reconstruct_avc_macroblock_samples_out(
         program,
         brick_program.demand,
         schedule,
         references,
         packet_image_sizes,
         program.decoded.picture_values,
-        scratch.corrections.samples,
+        resident_samples.samples,
     )
     color_transform = compile_avc_document_color_transforms_out(
         program.decoded,
@@ -273,7 +280,7 @@ def decode_avc_sparse_coefficients_out(
     )
     moments = avc_sparse_brick_moments_out(
         brick_program,
-        samples,
+        sample_values,
         image_sizes=output.publication.geometry.image_sizes,
         levels=output.publication.geometry.levels,
         active_document_count=active_document_count,

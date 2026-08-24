@@ -8,10 +8,7 @@ import torch
 
 from .sparse_raster_work_relation import RasterWorkRelation
 from .video_serial_cuda import AvcPredictionTopologyRelation
-from .video_sparse_demand import (
-    AvcSparseDemandRelation,
-    allocate_avc_sparse_demand_relation,
-)
+from .video_sparse_demand import AvcSparseDemandRelation
 
 
 class AvcSparseBrickContributionRelation(NamedTuple):
@@ -33,17 +30,16 @@ class AvcSparseBrickProgram(NamedTuple):
 
 
 def allocate_avc_sparse_brick_program(
-    reference: torch.Tensor,
     work: RasterWorkRelation,
+    demand: AvcSparseDemandRelation,
     *,
     document_capacity: int,
     cells_per_brick: int,
     contribution_capacity: int,
-    unique_capacity: int,
 ) -> AvcSparseBrickProgram:
     """Allocate counted sample joins without a per-child carrier."""
 
-    device = reference.device
+    device = demand.unique_keys.device
     work_capacity = work.group_ids.numel()
     brick_lengths = torch.empty(
         work_capacity, dtype=torch.int64, device=device
@@ -72,9 +68,7 @@ def allocate_avc_sparse_brick_program(
                 (), dtype=torch.int64, device=device
             ),
         ),
-        demand=allocate_avc_sparse_demand_relation(
-            reference, unique_capacity=unique_capacity
-        ),
+        demand=demand,
         scan_workspace=torch.empty(
             workspace_bytes, dtype=torch.uint8, device=device
         ),

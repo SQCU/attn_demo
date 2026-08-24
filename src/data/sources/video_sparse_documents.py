@@ -326,20 +326,20 @@ def statistics(source, coefficients, document_row_counts):
             for publication in publications
         )).max()
         output["video_correction_unique_rows"] = torch.stack(tuple(
-            publication.batch.bricks.program.demand.unique_count
-            for publication in publications
+            window.program.samples.demand.unique_count
+            for window in windows
         )).sum()
         output["video_correction_live_tasks"] = torch.stack(tuple(
-            publication.execution.scratch.corrections.samples.live_task_count
-            for publication in publications
+            window.program.samples.samples.live_task_count
+            for window in windows
         )).sum()
         output["video_correction_completed_tasks"] = torch.stack(tuple(
-            publication.execution.scratch.corrections.samples.completed_task_count
-            for publication in publications
+            window.program.samples.samples.completed_task_count
+            for window in windows
         )).sum()
         output["video_correction_status"] = torch.stack(tuple(
-            publication.execution.scratch.corrections.samples.status
-            for publication in publications
+            window.program.samples.samples.status
+            for window in windows
         )).max()
         output["video_moment_status"] = torch.stack(tuple(
             publication.execution.scratch.moments.status

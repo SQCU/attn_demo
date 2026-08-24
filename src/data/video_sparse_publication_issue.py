@@ -38,6 +38,7 @@ def video_sparse_publication_signature(
 
     media_id = window.resident.plan.media_id
     return (
+        window.program_slot,
         packet_capacity,
         int(corpus.image_sizes[media_id, 0]),
         int(corpus.image_sizes[media_id, 1]),
@@ -88,6 +89,7 @@ def prepare_video_sparse_publication(
     bricks = (
         allocate_video_sparse_brick_workspace(
             reference,
+            window.program.samples.demand,
             document_count=publication_document_capacity,
             packet_count=packet_capacity,
             image_height=image_height,
@@ -97,7 +99,6 @@ def prepare_video_sparse_publication(
             target_coarsest_dimension=target_coarsest_dimension,
             minimum_levels=minimum_levels,
             cells_per_brick=cells_per_brick,
-            correction_row_capacity=correction_row_capacity,
             correction_work_capacity=correction_work_capacity,
         )
         if prior is None

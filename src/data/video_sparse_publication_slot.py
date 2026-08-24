@@ -89,7 +89,7 @@ def prepare_video_sparse_publication_slot(
         execution=execution,
         result=publish_video_sparse_batch_out(
             operands.resident,
-            operands.program.reference,
+            operands.program,
             batch,
             execution,
         ),
