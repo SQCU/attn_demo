@@ -13,5 +13,8 @@ Markdown block-quoted citation in `TEST_AUTHORIZATIONS.md` and in the test's
 source documentation. General requests to code, fix, validate, benchmark,
 train, evaluate, or commit are not authorization.
 
-Read and follow `AGENTS.md`, `MEMORY.md`, and `TEST_AUTHORIZATIONS.md` before
-changing the repository or delegating work.
+Read and follow `AGENTS.md`, `MEMORY.md`, `TEST_AUTHORIZATIONS.md`, and
+`docs/representation-ontology-and-metric-authority.md` before changing the
+repository or delegating work. The representation-ontology document defines
+why a raster is not canonical task truth and why primary error must remain in
+the basis the model is trained to emit.

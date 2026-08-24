@@ -3,6 +3,12 @@
 Research modules for causal sequence models and coefficient-native field
 codecs.
 
+Before interpreting a source, loss, metric, or rendered artifact, read
+[`docs/representation-ontology-and-metric-authority.md`](docs/representation-ontology-and-metric-authority.md).
+Raster amplitudes are coefficients of a declared picture representation, not
+canonical reality; primary error belongs to the representation the task is
+trained to emit.
+
 ## Current codec boundary
 
 The codec stack does not accept RGB tensors or sampled image grids. A
@@ -28,6 +34,7 @@ bytes.
 
 See:
 
+- `docs/representation-ontology-and-metric-authority.md`
 - `docs/coefficient-data-boundary.md`
 - `docs/codec-experiment-series.md`
 - `docs/strict-codec-evaluation.md`
@@ -52,10 +59,13 @@ second data loader or reintroduce RGB-first preprocessing.
 
 ## Evaluation
 
-Colour histogram transport and SDF/SVG geometry transport remain the required
-terminal quality spaces for exported reconstructions. Pointwise error may be
-reported only alongside those rendered, distributional, and geometric
-measures.
+Evaluation first measures support, values, and rate in the source-authoritative
+coefficient representation. A bounded renderer may additionally produce
+colour, geometry, waveform, or other presentation relations, but those are
+errors after a named synthesis functional and are not canonical model error.
+For video and audio represented by chirplet documents, chirplet support and
+coefficient error remain primary; raster-frame or waveform metrics are
+secondary explanatory projections.
 
 ## Repository policy
 

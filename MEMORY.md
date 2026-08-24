@@ -15,6 +15,17 @@ documentation. Without that citation, the test must not exist.
 This rule applies equally to primary agents, subagents, generated files,
 restored historical files, fixtures, snapshots, and renamed checks.
 
+## No privileged pixel space
+
+`docs/representation-ontology-and-metric-authority.md` is mandatory project
+doctrine. A pixel is a coefficient of a declared picture representation, not
+an ontologically privileged field element. Primary codec error is measured in
+the representation the task emits. Rendered image, video, waveform, or
+spectrogram errors are secondary errors after named source-owned functionals.
+Video or audio carried as chirplet documents therefore requires chirplet
+support/value/rate evaluation rather than substitution by Haar support,
+amplitude-raster error, pure FM support, or waveform error.
+
 ## Codec data defines training
 
 Every executable trainer was removed while the codec data contract was

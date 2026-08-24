@@ -20,6 +20,31 @@ they are exercised through the repository's existing end-to-end deployment and
 evaluation paths. This authorization does not extend to tests, pytest, asserts,
 guards, or conditional validation inserted into network code.
 
+## Mandatory representation ontology
+
+Read `docs/representation-ontology-and-metric-authority.md` before interpreting
+any source, target, loss, evaluation relation, or rendered artifact. A pixel is
+a picture element: a coefficient of one declared raster representation, not a
+canonical element of the underlying field. Raster amplitudes, Haar
+coefficients, chirplet coefficients, Fourier coefficients, and learned
+coordinates are all sampled representations with their own support,
+resolution, normalization, and boundary laws.
+
+Primary error belongs to the representation the model is trained to emit.
+When the task output is a sparse chirplet document, measure chirplet support,
+chirplet values, and rate; do not substitute Haar support or error after a
+raster synthesis. When the task output is an audio chirplet document, do not
+substitute pure FM support or waveform-amplitude error. Any cross-representation
+measurement must name the exact analysis/synthesis functional and is secondary
+unless the source contract explicitly declares that representation as the
+task.
+
+Do not write unqualified `pixel MSE`, `image MSE`, or `waveform MSE` as model
+quality. Write `error after <named functional>` and retain the task-space
+support/value/rate relation. Rendered images, videos, and audio are selected
+interpretive artifacts; they do not establish canonicity and may not redefine
+the training task.
+
 ## Architecture admission gate
 
 Dataclasses are not admitted. They duplicate operand/configuration authority
