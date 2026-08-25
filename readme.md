@@ -15,6 +15,9 @@ and rollout stack moved to `../dff_sparsify/legacy/pgpt`. Generic tensor and
 signal utilities shared by spectral data preparation remain here; language-
 model owners do not.
 
+The causal mouse-trajectory token-model probe likewise moved to
+`../dff_sparsify/legacy/mouse-gpt`; its Haar coefficient codec remains here.
+
 Before interpreting a source, loss, metric, or rendered artifact, read
 [`docs/representation-ontology-and-metric-authority.md`](docs/representation-ontology-and-metric-authority.md).
 Raster amplitudes are coefficients of a declared picture representation, not
