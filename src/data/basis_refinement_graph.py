@@ -86,95 +86,118 @@ def realized_refinement_graph(
     leaf_log_epsilon: torch.Tensor,
     document_count: int,
 ) -> PackedBasisRefinementGraph:
-    """Materialize only ancestors of retained atomic coefficient leaves."""
+    """Materialize retained ancestors with one bounded level at a time."""
 
-    maximum_depth = int(leaf_depths.max().to("cpu"))
-    levels = torch.arange(
-        maximum_depth + 1,
-        dtype=torch.int64,
-        device=leaf_codes.device,
-    )
-    live = levels[None, :] <= leaf_depths[:, None]
-    occurrence_depths = levels[None, :].expand_as(live)[live]
-    occurrence_documents = document_ids[:, None].expand_as(live)[live]
-    occurrence_leaf_codes = leaf_codes[:, None].expand_as(live)[live]
-    occurrence_leaf_depths = leaf_depths[:, None].expand_as(live)[live]
-    occurrence_codes = torch.bitwise_right_shift(
-        occurrence_leaf_codes,
-        occurrence_leaf_depths - occurrence_depths,
-    )
-    nodes, inverse = torch.unique(
-        torch.stack(
-            (
-                occurrence_documents,
-                occurrence_depths,
-                occurrence_codes,
+    node_documents_by_level = [document_ids]
+    node_depths_by_level = [leaf_depths]
+    node_codes_by_level = [leaf_codes]
+    node_epsilon_by_level = [leaf_log_epsilon]
+    successor_masks_by_level = [torch.zeros_like(leaf_codes)]
+    edge_children = []
+    edge_parents = []
+    current_documents = document_ids
+    current_depths = leaf_depths
+    current_codes = leaf_codes
+    current_epsilon = leaf_log_epsilon
+    current_start = 0
+    node_count = leaf_codes.shape[0]
+    remaining_depth = int(leaf_depths.max().to("cpu"))
+    while remaining_depth > 0:
+        active = current_depths > 0
+        active_positions = torch.nonzero(active).flatten()
+        parent_relation, parent_inverse = torch.unique(
+            torch.stack(
+                (
+                    current_documents[active],
+                    current_depths[active] - 1,
+                    torch.bitwise_right_shift(current_codes[active], 1),
+                ),
+                dim=1,
             ),
-            dim=1,
-        ),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    node_documents = nodes[:, 0]
-    node_depths = nodes[:, 1]
-    node_codes = nodes[:, 2]
-    node_count = nodes.shape[0]
-    occurrence_offsets = exclusive_prefix_offsets(leaf_depths + 1)
-    leaf_occurrences = occurrence_offsets[1:] - 1
-    leaf_positions = inverse[leaf_occurrences]
-    nonroot = occurrence_depths > 0
-    child_positions = inverse[nonroot]
-    parent_occurrences = torch.nonzero(nonroot).flatten() - 1
-    parent_positions = torch.full(
+            dim=0,
+            sorted=True,
+            return_inverse=True,
+        )
+        parent_count = parent_relation.shape[0]
+        parent_epsilon = torch.full(
+            (parent_count,),
+            -torch.inf,
+            dtype=leaf_log_epsilon.dtype,
+            device=leaf_log_epsilon.device,
+        )
+        parent_epsilon.scatter_reduce_(
+            0,
+            parent_inverse,
+            current_epsilon[active],
+            reduce="amax",
+            include_self=True,
+        )
+        child_slots = torch.bitwise_and(current_codes[active], 1)
+        child_zero = torch.bincount(
+            parent_inverse[child_slots == 0],
+            minlength=parent_count,
+        ).gt(0)
+        child_one = torch.bincount(
+            parent_inverse[child_slots == 1],
+            minlength=parent_count,
+        ).gt(0)
+        successor_masks_by_level.append(
+            child_zero.to(torch.int64) + 2 * child_one.to(torch.int64)
+        )
+        edge_children.append(current_start + active_positions)
+        edge_parents.append(node_count + parent_inverse)
+        current_start = node_count
+        node_count += parent_count
+        current_documents = parent_relation[:, 0]
+        current_depths = parent_relation[:, 1]
+        current_codes = parent_relation[:, 2]
+        current_epsilon = parent_epsilon
+        node_documents_by_level.append(current_documents)
+        node_depths_by_level.append(current_depths)
+        node_codes_by_level.append(current_codes)
+        node_epsilon_by_level.append(current_epsilon)
+        remaining_depth -= 1
+    unsorted_documents = torch.cat(node_documents_by_level)
+    unsorted_depths = torch.cat(node_depths_by_level)
+    unsorted_codes = torch.cat(node_codes_by_level)
+    unsorted_epsilon = torch.cat(node_epsilon_by_level)
+    unsorted_successors = torch.cat(successor_masks_by_level)
+    unsorted_parents = torch.full(
         (node_count,),
         -1,
         dtype=torch.int64,
         device=leaf_codes.device,
     )
-    parent_positions.index_copy_(
+    unsorted_parents.index_copy_(
         0,
-        child_positions,
-        inverse[parent_occurrences],
+        torch.cat(edge_children),
+        torch.cat(edge_parents),
     )
-    occurrence_parent_positions = inverse[parent_occurrences]
-    child_slots = torch.bitwise_and(occurrence_codes[nonroot], 1)
-    child_zero = torch.bincount(
-        occurrence_parent_positions[child_slots == 0],
-        minlength=node_count,
-    ).gt(0)
-    child_one = torch.bincount(
-        occurrence_parent_positions[child_slots == 1],
-        minlength=node_count,
-    ).gt(0)
-    successor_masks = child_zero.to(torch.int64) + 2 * child_one.to(torch.int64)
-    occurrence_epsilon = leaf_log_epsilon[:, None].expand_as(live)[live]
-    node_epsilon = torch.full(
-        (node_count,),
-        -torch.inf,
-        dtype=leaf_log_epsilon.dtype,
-        device=leaf_log_epsilon.device,
+    order = torch.argsort(unsorted_codes, stable=True)
+    order = order[torch.argsort(unsorted_depths[order], stable=True)]
+    order = order[torch.argsort(unsorted_documents[order], stable=True)]
+    old_to_new = torch.empty_like(order)
+    old_to_new[order] = torch.arange(node_count, device=leaf_codes.device)
+    ordered_parents = unsorted_parents[order]
+    parent_positions = torch.where(
+        ordered_parents >= 0,
+        old_to_new[ordered_parents.clamp_min(0)],
+        ordered_parents,
     )
-    node_epsilon.scatter_reduce_(
-        0,
-        inverse,
-        occurrence_epsilon,
-        reduce="amax",
-        include_self=True,
-    )
+    node_documents = unsorted_documents[order]
     return PackedBasisRefinementGraph(
-        node_codes=node_codes,
-        node_depths=node_depths,
+        node_codes=unsorted_codes[order],
+        node_depths=unsorted_depths[order],
         node_document_ids=node_documents,
         node_document_offsets=exclusive_prefix_offsets(
             torch.bincount(node_documents, minlength=document_count)
         ),
         parent_positions=parent_positions,
-        successor_masks=successor_masks,
-        leaf_node_positions=leaf_positions,
+        successor_masks=unsorted_successors[order],
+        leaf_node_positions=old_to_new[: leaf_codes.shape[0]],
         leaf_codes=leaf_codes,
         leaf_depths=leaf_depths,
-        critical_log_epsilon=node_epsilon,
+        critical_log_epsilon=unsorted_epsilon[order],
     )
 
 
