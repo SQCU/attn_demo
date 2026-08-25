@@ -81,7 +81,6 @@ def compile_avc_sample_schedule_out(
         output.demand_task_lengths,
         output.demand_task_offsets,
         output.workspace,
-        demand.status,
     )
     return output
 

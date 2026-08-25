@@ -22,7 +22,6 @@ class AvcReferenceProgramRelation(NamedTuple):
     packet_demand_ids: torch.Tensor
     slice_reference_ids: torch.Tensor
     slice_reference_counts: torch.Tensor
-    demand_status: torch.Tensor
     state_arena: torch.Tensor
     transitions: DeviceTransitionWorkspace
     worker_blocks: int
@@ -66,9 +65,6 @@ def allocate_avc_reference_program(
         ),
         slice_reference_counts=torch.empty(
             nal_capacity, 2, dtype=torch.uint8, device=device
-        ),
-        demand_status=torch.empty(
-            demand_capacity, dtype=torch.int32, device=device
         ),
         state_arena=torch.empty(
             demand_capacity,
@@ -118,7 +114,6 @@ def resolve_avc_reference_program_out(
         output.packet_demand_ids,
         output.slice_reference_ids,
         output.slice_reference_counts,
-        output.demand_status[:demand_count],
         output.state_arena[:demand_count],
         transitions.queue_rows,
         transitions.queue_sequence,

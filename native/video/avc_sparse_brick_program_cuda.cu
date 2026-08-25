@@ -31,13 +31,11 @@ __global__ void initialize_avc_sparse_demand_kernel(
     std::int32_t* processed_requirements,
     std::int64_t unique_capacity,
     std::int64_t* unique_count,
-    std::uint8_t* sample_states,
-    std::int32_t* status) {
+    std::uint8_t* sample_states) {
   const std::int64_t row =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (row == 0) {
     *unique_count = 0;
-    *status = 0;
   }
   if (row < hash_capacity) {
     hash_keys[row] = kAvcSparseDemandEmptyKey;
@@ -60,8 +58,7 @@ void initialize_avc_sparse_demand_cuda_out(
     const at::Tensor& unique_requirements,
     const at::Tensor& processed_requirements,
     const at::Tensor& unique_count,
-    const at::Tensor& sample_states,
-    const at::Tensor& status) {
+    const at::Tensor& sample_states) {
   const std::int64_t hash_capacity = hash_keys.numel();
   const std::int64_t unique_capacity = unique_keys.numel();
   TORCH_CHECK(
@@ -83,8 +80,7 @@ void initialize_avc_sparse_demand_cuda_out(
           sample_states.scalar_type() == at::kByte &&
           sample_states.numel() == unique_capacity &&
           unique_count.is_cuda() && unique_count.scalar_type() == at::kLong &&
-          unique_count.numel() == 1 && status.is_cuda() &&
-          status.scalar_type() == at::kInt && status.numel() == 1,
+          unique_count.numel() == 1,
       "AVC resident sparse demand storage is invalid");
   const auto guard = c10::cuda::CUDAGuard(unique_keys.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
@@ -97,7 +93,7 @@ void initialize_avc_sparse_demand_cuda_out(
       unique_requirements.data_ptr<std::int32_t>(),
       processed_requirements.data_ptr<std::int32_t>(),unique_capacity,
       unique_count.data_ptr<std::int64_t>(),
-      sample_states.data_ptr<std::uint8_t>(),status.data_ptr<std::int32_t>());
+      sample_states.data_ptr<std::uint8_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -144,15 +140,14 @@ __global__ void finish_avc_sparse_brick_count_kernel(
     std::int64_t* brick_offsets,
     std::int64_t work_capacity,
     std::int64_t contribution_capacity,
-    std::int64_t* contribution_count,
-    std::int32_t* status) {
+    std::int64_t* contribution_count) {
   if (blockIdx.x != 0 || threadIdx.x != 0) return;
   const std::int64_t total = work_capacity == 0
       ? 0
       : brick_offsets[work_capacity - 1] + brick_lengths[work_capacity - 1];
   brick_offsets[work_capacity] = total;
   *contribution_count = total;
-  if (total > contribution_capacity) atomicCAS(status,0,3601);
+  if (total > contribution_capacity) __trap();
 }
 
 __global__ void emit_avc_sparse_brick_contributions_kernel(
@@ -177,8 +172,7 @@ __global__ void emit_avc_sparse_brick_contributions_kernel(
     std::int32_t* contribution_local_children,
     std::int64_t* contribution_unique_rows,
     std::int32_t* contribution_bounds,
-    std::int64_t contribution_capacity,
-    std::int32_t* status) {
+    std::int64_t contribution_capacity) {
   const std::int64_t work = blockIdx.x;
   if (work >= work_capacity) return;
   const int warp = threadIdx.x >> 5;
@@ -228,21 +222,19 @@ __global__ void emit_avc_sparse_brick_contributions_kernel(
           (child_in_tile == 0 ? 0 : child_prefix[child_in_tile - 1]);
       for (std::int64_t local = lane; local < count; local += 32) {
         const std::int64_t target = child_begin + local;
-        if (target >= contribution_capacity) continue;
+        if (target >= contribution_capacity) __trap();
         const AvcSparseBrickSample sample = avc_sparse_brick_sample(
             child,local,document_packet_ids,packet_image_sizes,
             packet_capacity,macroblocks_per_packet);
         if (!sample.valid) {
-          atomicCAS(status,0,3603);
-          continue;
+          __trap();
         }
         const std::int64_t unique = avc_sparse_demand_find(
             (sample.packet << 32) |
                 (static_cast<std::int64_t>(sample.address) & 0xffffffffll),
             hash_keys,hash_rows,hash_capacity);
         if (unique < 0 || unique >= unique_capacity) {
-          atomicCAS(status,0,3604);
-          continue;
+          __trap();
         }
         contribution_local_children[target] = child_id;
         contribution_unique_rows[target] = unique;
@@ -300,8 +292,7 @@ void compile_avc_sparse_brick_program_cuda_out(
     const at::Tensor& contribution_local_children,
     const at::Tensor& contribution_unique_rows,
     const at::Tensor& contribution_bounds,
-    const at::Tensor& contribution_count,
-    const at::Tensor& status) {
+    const at::Tensor& contribution_count) {
   const std::int64_t work_capacity = work_group_ids.numel();
   const std::int64_t hash_capacity = hash_keys.numel();
   const std::int64_t contribution_capacity =
@@ -359,8 +350,7 @@ void compile_avc_sparse_brick_program_cuda_out(
           contribution_bounds.size(1) == 4 &&
           contribution_count.is_cuda() &&
           contribution_count.scalar_type() == at::kLong &&
-          contribution_count.numel() == 1 && status.is_cuda() &&
-          status.scalar_type() == at::kInt && status.numel() == 1,
+          contribution_count.numel() == 1,
       "AVC sparse brick contribution storage is invalid");
 
   const auto guard = c10::cuda::CUDAGuard(image_sizes.device());
@@ -383,8 +373,7 @@ void compile_avc_sparse_brick_program_cuda_out(
   finish_avc_sparse_brick_count_kernel<<<1,1,0,stream>>>(
       brick_lengths.data_ptr<std::int64_t>(),
       brick_offsets.data_ptr<std::int64_t>(),work_capacity,
-      contribution_capacity,contribution_count.data_ptr<std::int64_t>(),
-      status.data_ptr<std::int32_t>());
+      contribution_capacity,contribution_count.data_ptr<std::int64_t>());
   emit_avc_sparse_brick_contributions_kernel<<<
       static_cast<unsigned>(work_capacity),kAvcSparseBrickThreads,0,stream>>>(
       image_sizes.data_ptr<std::int64_t>(),levels.data_ptr<std::int64_t>(),
@@ -400,8 +389,7 @@ void compile_avc_sparse_brick_program_cuda_out(
       hash_capacity,unique_capacity,
       contribution_local_children.data_ptr<std::int32_t>(),
       contribution_unique_rows.data_ptr<std::int64_t>(),
-      contribution_bounds.data_ptr<std::int32_t>(),contribution_capacity,
-      status.data_ptr<std::int32_t>());
+      contribution_bounds.data_ptr<std::int32_t>(),contribution_capacity);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -414,7 +402,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(b!) hash_rows, Tensor(c!) unique_keys, "
       "Tensor(d!) unique_program_rows, Tensor(e!) unique_requirements, "
       "Tensor(f!) processed_requirements, Tensor(g!) unique_count, "
-      "Tensor(h!) sample_states, Tensor(i!) status) -> ()");
+      "Tensor(h!) sample_states) -> ()");
   library.def(
       "avc_sparse_brick_program_workspace_bytes(Tensor brick_lengths) -> int");
   library.def(
@@ -427,7 +415,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor scan_workspace, Tensor(c!) hash_keys, Tensor(d!) hash_rows, "
       "int unique_capacity, Tensor(e!) contribution_local_children, "
       "Tensor(f!) contribution_unique_rows, Tensor(g!) contribution_bounds, "
-      "Tensor(h!) contribution_count, Tensor(i!) status) -> ()");
+      "Tensor(h!) contribution_count) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

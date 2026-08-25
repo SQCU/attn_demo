@@ -43,7 +43,6 @@ struct AvcSparseSampleStorage {
   std::int64_t macroblocks_per_packet;
   const std::int64_t* image_sizes;
   std::int64_t packet_capacity;
-  std::int32_t* status;
 };
 
 __device__ inline bool avc_sample_dependency_address(
@@ -65,8 +64,7 @@ __device__ inline bool avc_sample_dependency_address(
   *address = row * macroblock_width + column;
   *topology_row = packet * storage.macroblocks_per_packet + *address;
   if (*topology_row < 0 || *topology_row >= storage.topology_capacity) {
-    atomicMax(storage.status,35);
-    return false;
+    __trap();
   }
   return storage.topology[*topology_row].valid != 0;
 }
@@ -137,8 +135,7 @@ __device__ inline int avc_sample_storage_fetch(
   if (row < 0 || row >= storage.unique_capacity ||
       storage.states[row] < (require_deblocked
           ? kAvcSampleFinal : kAvcSampleReconstructed)) {
-    atomicCAS(storage.status,0,2);
-    return 0;
+    __trap();
   }
   const int local_x = x - block_x * avc_sample_plane_width(plane);
   const int local_y = y - block_y * avc_sample_plane_width(plane);

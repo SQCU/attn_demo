@@ -11,8 +11,7 @@ from .video_serial_ring import AvcScheduledVideoProgram
 def resolve_avc_direct_predictions_out(
     program: AvcScheduledVideoProgram,
     references: AvcReferenceProgramRelation,
-    status: torch.Tensor,
-) -> torch.Tensor:
+) -> None:
     """Replace direct syntax rows with explicit reference and motion operands."""
 
     decoded = program.decoded
@@ -27,9 +26,7 @@ def resolve_avc_direct_predictions_out(
         references.slice_reference_counts,
         references.frame_poc,
         references.frame_long_term,
-        status,
     )
-    return status
 
 
 __all__ = ["resolve_avc_direct_predictions_out"]

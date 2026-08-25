@@ -256,7 +256,7 @@ class PublishChildMomentHaarBricks:
             )
 
 
-class FinalizeMomentHaarCountAndSourceStatus:
+class FinalizeMomentHaarCount:
     def __init__(self, row_capacity: int) -> None:
         self.row_capacity = row_capacity
 
@@ -266,12 +266,9 @@ class FinalizeMomentHaarCountAndSourceStatus:
         required_capacity: cute.Tensor,
         logical_count: cute.Tensor,
         status: cute.Tensor,
-        source_status: cute.Tensor,
         stream: cuda.CUstream,
     ):
-        self.kernel(
-            required_capacity, logical_count, status, source_status
-        ).launch(
+        self.kernel(required_capacity, logical_count, status).launch(
             grid=[1, 1, 1], block=[1, 1, 1], stream=stream
         )
 
@@ -281,14 +278,11 @@ class FinalizeMomentHaarCountAndSourceStatus:
         required_capacity: cute.Tensor,
         logical_count: cute.Tensor,
         status: cute.Tensor,
-        source_status: cute.Tensor,
     ):
         required = Int64(required_capacity[0])
         logical_count[0] = cutlass.min(required, Int64(self.row_capacity))
         if required > self.row_capacity:
             status[0] = Int32(1)
-        if Int32(source_status[0]) != 0:
-            status[0] = Int32(status[0]) | Int32(128)
 
 
 class GatherChildMomentHaarBricks:
@@ -460,14 +454,13 @@ def _compile_child_moment_publish(
 
 
 @jit_cache
-def _compile_source_status_finalize(row_capacity: int):
+def _compile_count_finalize(row_capacity: int):
     scalar_i64 = fake_tensor(Int64, (1,))
     scalar_i32 = fake_tensor(Int32, (1,))
     return cute.compile(
-        FinalizeMomentHaarCountAndSourceStatus(row_capacity),
+        FinalizeMomentHaarCount(row_capacity),
         scalar_i64,
         scalar_i64,
-        scalar_i32,
         scalar_i32,
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
         options="--enable-tvm-ffi",
@@ -539,7 +532,6 @@ def _publish_moment_haar_bricks_out(
     work_local_units: Tensor,
     child_sums: Tensor,
     normalization_spans: Tensor,
-    source_status: Tensor,
     output_scale_ids: Tensor,
     output_document_ids: Tensor,
     output_ordinals: Tensor,
@@ -578,11 +570,10 @@ def _publish_moment_haar_bricks_out(
         required_capacity.reshape(1),
         status.reshape(1),
     )
-    _compile_source_status_finalize(output_values.shape[0])(
+    _compile_count_finalize(output_values.shape[0])(
         required_capacity.reshape(1),
         output_count.reshape(1),
         status.reshape(1),
-        source_status.reshape(1),
     )
 
 
@@ -616,7 +607,6 @@ def publish_moment_haar_bricks_out(
         work_local_units,
         coefficient_relation.child_sums,
         coefficient_relation.normalization_spans,
-        coefficient_relation.source_status,
         output_scale_ids,
         output_document_ids,
         output_ordinals,

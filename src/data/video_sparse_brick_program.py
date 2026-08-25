@@ -115,7 +115,6 @@ def compile_avc_sparse_brick_program_out(
         contributions.unique_rows,
         contributions.bounds,
         contributions.logical_count,
-        demand.status,
     )
     return program
 

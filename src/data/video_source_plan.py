@@ -183,7 +183,7 @@ def compile_direct_video_source_plan(
     nal_rows_per_packet: int,
     entropy_lanes_per_packet: int,
 ) -> DirectVideoSourcePlan:
-    """Compile identities, execution width, and the growable ring envelope."""
+    """Compile identities, execution width, and the exact ring envelope."""
 
     sampling = compile_video_sampling_schedule(
         sample_ids,

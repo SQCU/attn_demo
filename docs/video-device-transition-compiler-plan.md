@@ -98,7 +98,7 @@ packet-reader ABI beside that path.
 
 The device transition executors own data-dependent codec progress.  Entropy,
 reference-list resolution, and closure discovery use a counted MPMC work
-relation with device head, tail, outstanding, completion, and status tensors.
+relation with device head, tail, outstanding, and completion tensors.
 A transition is the ordinary typed function
 
 ```
@@ -312,12 +312,11 @@ capacity padding.
 
 ## Allocation and failure boundaries
 
-Every device leaf is an out-variant over caller-owned tensors.  Required
-capacity and status are device relations.  Ordinary execution neither calls
-`item()` nor synchronizes.  A physical slot may grow and replay only at the
-outer superwindow/publication allocation boundary after an actual overflow;
-that exceptional event cannot change codec, sampling, or coefficient
-semantics.
+Every device leaf is an out-variant over caller-owned tensors.  The compiled
+AVC grammar supplies the exact program-slot capacity before execution.
+Ordinary execution neither calls `item()` nor synchronizes.  Invalid syntax or
+a violated compiled program-storage contract terminates the discovering
+operation; it does not publish an error relation, grow, or replay.
 
 No function may allocate by dense raster area merely because that is an easy
 upper bound.  Required storage is proportional to encoded program rows,
@@ -342,5 +341,5 @@ plan future identities
 
 The receipt must report end-to-end documents/s, rows/s, per-publication
 latency distribution, superwindow preparation latency, physical/logical
-high-water, and failure status.  Only that receipt can be compared with the
+high-water, and any terminating schema violation.  Only that receipt can be compared with the
 12 ms / 4.267 ms service contract.

@@ -78,7 +78,6 @@ class AvcSparseReferenceWorkspace(NamedTuple):
     """Resident syntax/reference IR shared by bounded publications."""
 
     references: AvcReferenceProgramRelation
-    direct_prediction_status: torch.Tensor
 
 
 class AvcSparsePublicationScratch(NamedTuple):
@@ -150,11 +149,6 @@ def allocate_avc_sparse_reference_workspace(
         references=allocate_avc_reference_program(
             program, demand_capacity=demand_capacity
         ),
-        direct_prediction_status=torch.empty(
-            (),
-            dtype=torch.int32,
-            device=program.decoded.topology.macroblocks.device,
-        ),
     )
 
 
@@ -167,9 +161,7 @@ def prepare_avc_sparse_reference_program_out(
     references = resolve_avc_reference_program_out(
         program, workspace.references
     )
-    resolve_avc_direct_predictions_out(
-        program, references, workspace.direct_prediction_status
-    )
+    resolve_avc_direct_predictions_out(program, references)
     return references
 
 
@@ -213,7 +205,7 @@ def allocate_avc_sparse_publication_scratch(
 
     return AvcSparsePublicationScratch(
         color=allocate_avc_document_color_workspace(
-            bricks.program.demand.status,
+            bricks.program.demand.unique_keys,
             packet_capacity=packet_capacity,
             document_capacity=bricks.sample_ids.shape[0],
             unspecified_matrix_coefficients=unspecified_matrix_coefficients,

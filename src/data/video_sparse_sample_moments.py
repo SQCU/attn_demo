@@ -12,7 +12,6 @@ from .video_sparse_demand import AvcSparseDemandRelation
 
 class AvcSparseSampleMomentRelation(NamedTuple):
     values: torch.Tensor
-    status: torch.Tensor
 
 
 def allocate_avc_sparse_sample_moment_relation(
@@ -27,7 +26,6 @@ def allocate_avc_sparse_sample_moment_relation(
             dtype=torch.int32,
             device=demand.unique_keys.device,
         ),
-        status=demand.status,
     )
 
 
@@ -46,7 +44,6 @@ def compile_avc_sparse_sample_moments_out(
         samples.states,
         packet_image_sizes,
         output.values,
-        output.status,
     )
     return output
 

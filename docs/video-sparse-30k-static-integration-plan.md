@@ -113,7 +113,8 @@ The future sample schedule is resolved before publication and may reorder
 storage reads and decode work independently of the consumer's final sample
 order. Publication slots are retained double buffers. Device logical counts
 are the authority for demand closure, reconstruction, moment reduction, and
-coefficient publication; physical capacities are only grow-and-replay bounds.
+coefficient publication.  Exact compiled AVC program storage is part of the
+input schema and is not a grow-and-replay boundary.
 
 The configuration owns:
 
@@ -169,7 +170,7 @@ alternate benchmark implementation:
 2. Execute the ordinary public source composition over its real scheduled
    encoded inputs.
 3. Record device logical brick, contribution, unique-demand, dependency-task,
-   coefficient-row, and status columns through the existing asynchronous
+   and coefficient-row columns through the existing asynchronous
    reporting boundary.
 4. Report publication latency distribution, documents/s, rows/s, bytes/s, and
    SM-active/tensor-memory-active intervals.

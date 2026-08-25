@@ -152,7 +152,6 @@ struct AvcProgramDeviceOutput {
   std::int64_t topology_macroblocks_per_packet;
   std::int64_t* logical_counts;
   std::int64_t* page_counts;
-  std::int32_t* overflow_status;
   std::int32_t* macroblock_page_lengths;
   std::int32_t* prediction_page_lengths;
   std::int32_t* transform_page_lengths;
@@ -161,7 +160,6 @@ struct AvcProgramDeviceOutput {
 
 struct AvcProgramDeviceWriter {
   AvcProgramDeviceOutput* output;
-  std::int32_t* status;
   bool enabled;
   bool topology_enabled;
   std::int64_t topology_macroblock_row;
@@ -192,10 +190,8 @@ __device__ inline std::int32_t* avc_program_page_lengths(
 
 __device__ inline void initialize_avc_program_writer(
     AvcProgramDeviceWriter* writer,
-    AvcProgramDeviceOutput* output,
-    std::int32_t* status) {
+    AvcProgramDeviceOutput* output) {
   writer->output = output;
-  writer->status = status;
   writer->enabled = true;
   writer->topology_enabled = false;
   writer->topology_macroblock_row = -1;
@@ -208,13 +204,13 @@ __device__ inline void initialize_avc_program_writer(
   }
 }
 
-__device__ inline bool avc_program_require_page(
+__device__ inline void avc_program_require_page(
     AvcProgramDeviceWriter* writer,
     int kind,
     int count) {
   if (writer->page[kind] != -1 &&
       writer->used[kind] + count <= kAvcProgramPageRows) {
-    return writer->page[kind] >= 0;
+    return;
   }
   if (writer->page[kind] >= 0) {
     avc_program_page_lengths(*writer->output,kind)[writer->page[kind]] =
@@ -227,18 +223,10 @@ __device__ inline bool avc_program_require_page(
   const std::int64_t page_capacity =
       avc_program_capacity(*writer->output,kind) / kAvcProgramPageRows;
   if (page < 0 || page >= page_capacity) {
-    atomicCAS(writer->output->overflow_status,0,-20);
-    // Continue entropy lowering in a virtual page.  Program publication is
-    // suppressed, but the writer still advances one exact page/count receipt
-    // for the outer grow-and-replay boundary.  Capacity is not a CABAC syntax
-    // error and therefore must not terminate the entropy lane.
-    writer->page[kind] = -2;
-    writer->used[kind] = 0;
-    return false;
+    __trap();
   }
   writer->page[kind] = page;
   writer->used[kind] = 0;
-  return true;
 }
 
 __device__ inline std::int64_t avc_program_reserve(
@@ -247,16 +235,13 @@ __device__ inline std::int64_t avc_program_reserve(
   int count) {
   if (!writer->enabled && !(writer->topology_enabled && kind != 0)) return -1;
   if (count > kAvcProgramPageRows) {
-    *writer->status = -21;
-    return -1;
+    __trap();
   }
-  const bool resident = avc_program_require_page(writer,kind,count);
-  const std::int64_t row = resident
-      ? writer->page[kind] * kAvcProgramPageRows + writer->used[kind]
-      : -1;
+  avc_program_require_page(writer,kind,count);
+  const std::int64_t row =
+      writer->page[kind] * kAvcProgramPageRows + writer->used[kind];
   writer->used[kind] += count;
   writer->count[kind] += count;
-  if (!resident) return -1;
   return row;
 }
 
@@ -266,10 +251,9 @@ __device__ inline std::int64_t avc_program_begin_contiguous(
     int maximum_count) {
   if (!writer->enabled && !(writer->topology_enabled && kind != 0)) return -1;
   if (maximum_count > kAvcProgramPageRows) {
-    *writer->status = -21;
-    return -1;
+    __trap();
   }
-  if (!avc_program_require_page(writer,kind,maximum_count)) return -1;
+  avc_program_require_page(writer,kind,maximum_count);
   return writer->page[kind] * kAvcProgramPageRows + writer->used[kind];
 }
 
@@ -316,9 +300,12 @@ __device__ inline void publish_avc_macroblock(
     std::uint16_t first_motion_x_exit_range,
     std::uint16_t first_motion_x_exit_offset,
     std::int64_t run_length = 1) {
-  if (writer->topology_enabled && writer->topology_macroblock_row >= 0 &&
-      writer->topology_macroblock_row <
-          writer->output->topology_macroblock_capacity) {
+  if (writer->topology_enabled) {
+    if (writer->topology_macroblock_row < 0 ||
+        writer->topology_macroblock_row >=
+            writer->output->topology_macroblock_capacity) {
+      __trap();
+    }
     writer->output->topology_macroblocks[writer->topology_macroblock_row] =
         AvcMacroblockTopologyRow{
             static_cast<std::uint32_t>(prediction_begin),
@@ -329,8 +316,6 @@ __device__ inline void publish_avc_macroblock(
             static_cast<std::int16_t>(qp),state.kind,
             state.chroma_prediction_mode,state.transform_8x8,
             state.coded_block_pattern,1,0};
-  }
-  if (writer->topology_enabled) {
     if (writer->publication_unique >= 0 &&
         writer->publication_program_rows != nullptr) {
       writer->publication_program_rows[writer->publication_unique] =

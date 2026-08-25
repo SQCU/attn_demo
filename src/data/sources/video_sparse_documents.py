@@ -186,10 +186,6 @@ def stage_batch(
     acquired: AcquiredVideoSparseBatch,
     maximum_scale_count: int,
 ) -> tuple[VideoSparseDocumentSource, StagedVideoSparseBatch]:
-    if source.plan is None:
-        source = plan_sample_ids(
-            source, acquired.sample_ids[None], maximum_scale_count
-        )
     presentation = slice(
         acquired.presentation_begin,
         acquired.presentation_begin + acquired.document_count,
@@ -341,22 +337,12 @@ def statistics(source, coefficients, document_row_counts):
     }
     if not windows:
         return base
-    window_statistics = {
-        "video_reference_status": torch.stack(tuple(
-            window.program.reference.references.demand_status.max()
-            for window in windows
-        )).max(),
-        "video_direct_prediction_status": torch.stack(tuple(
-            window.program.reference.direct_prediction_status
-            for window in windows
-        )).max(),
-    }
     publications = tuple(
         publication for publication in source.publication_slots
         if publication is not None
     )
     if not publications:
-        return base | window_statistics
+        return base
     publication_statistics = {
         "video_brick_contribution_peak": torch.stack(tuple(
             publication.batch.bricks.program.contributions.logical_count
@@ -374,16 +360,8 @@ def statistics(source, coefficients, document_row_counts):
             window.program.samples.samples.completed_task_count
             for window in windows
         )).sum(),
-        "video_correction_status": torch.stack(tuple(
-            window.program.samples.samples.status
-            for window in windows
-        )).max(),
-        "video_moment_status": torch.stack(tuple(
-            publication.execution.scratch.moments.status
-            for publication in publications
-        )).max(),
     }
-    return base | window_statistics | publication_statistics
+    return base | publication_statistics
 
 
 def close_source(source: VideoSparseDocumentSource) -> None:

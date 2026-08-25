@@ -16,7 +16,6 @@ struct DeviceTransitionQueue {
   unsigned long long* outstanding;
   std::int64_t capacity;
   std::uint8_t* complete;
-  std::int32_t* status;
 };
 
 struct DeviceTransitionInitialCount {

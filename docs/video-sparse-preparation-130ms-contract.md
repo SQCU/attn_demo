@@ -262,7 +262,7 @@ rubric before its implementation is admitted:
    check, isolated microbenchmark, or correct partial relation is not this
    acceptance.
 
-The status of a composition is the minimum status of its leaves.  A faster
+The acceptance of a composition is the minimum acceptance of its leaves.  A faster
 packet reader does not make an unprepared publication path complete; a correct
 sample relation does not make a batch-triggered decoder a superwindow source.
 No partial receipt is promoted to the complete-path bandwidth number.
@@ -356,7 +356,7 @@ Functions: `stage_access_unit_demand` and `lower_avc_serial_program_out`.
 - Storage: two grow-only program slots sized from the two program operands
   being executed, never from the entire horizon.
 - Synchronization: CUDA event dependencies only.  Ordinary claiming cannot
-  call `synchronize`, `item`, or copy a status scalar to the host.
+  call `synchronize`, `item`, or copy a device scalar to the host.
 - Budget: one 2,048-frame superwindow every 12 ms.
 
 ## 4. Moment-query relation
@@ -426,7 +426,8 @@ Functions: `stage_batch`, `retire_batch`, and `release_batch`.
 - Input: a compiled superwindow and its completed coefficient arrival.
 - Output: zero-copy 128-document ranges in the compiler's requested order.
 - Work: tensor views and event ownership only.  The source presentation layer
-  does not search, allocate, decode, reconstruct, compact, or inspect status.
+  does not search, allocate, decode, reconstruct, compact, or inspect device
+  diagnostics.
 - Storage: two superwindow slots plus O(superwindows) compact descriptors.
 - Synchronization: `stage_batch` and `retire_batch` contain no host wait.
   Consumers return ownership by recording one event.

@@ -230,8 +230,7 @@ __global__ void parse_avc_slice_headers_kernel(
     std::int64_t picture_count,
     AvcPredictionMetadataOutput metadata,
     std::int64_t* slices,
-    std::uint8_t* valid,
-    std::int32_t* status) {
+    std::uint8_t* valid) {
   const std::int64_t nal =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (nal >= nal_count) {
@@ -245,14 +244,12 @@ __global__ void parse_avc_slice_headers_kernel(
     values[field] = 0;
   }
   valid[nal] = 0;
-  status[nal] = 0;
   const std::int64_t size = rbsp_sizes[nal];
   if (size == 0) {
     return;
   }
   if (size == 1) {
-    status[nal] = -1;
-    return;
+    __trap();
   }
   const std::uint8_t* bytes = rbsp + nal_offsets[nal];
   const std::int64_t nal_type = bytes[0] & 0x1f;
@@ -274,8 +271,7 @@ __global__ void parse_avc_slice_headers_kernel(
       kAvcPictureParameterWidth,
       values[slice_picture_parameter_id]);
   if (picture == nullptr) {
-    status[nal] = -2;
-    return;
+    __trap();
   }
   const std::int64_t* sequence = find_row(
       sequences,
@@ -283,8 +279,7 @@ __global__ void parse_avc_slice_headers_kernel(
       kAvcSequenceParameterWidth,
       picture[pps_sequence_id]);
   if (sequence == nullptr) {
-    status[nal] = -3;
-    return;
+    __trap();
   }
   if (sequence[sps_separate_colour_plane] != 0) {
     bits.read(2);
@@ -380,8 +375,7 @@ __global__ void parse_avc_slice_headers_kernel(
   }
   values[slice_data_bit_offset] = bits.bit;
   if (bits.error != 0) {
-    status[nal] = bits.error;
-    return;
+    __trap();
   }
   valid[nal] = 1;
 }
@@ -405,10 +399,8 @@ void parse_avc_slice_headers_cuda_out(
     const at::Tensor& prediction_weight_page_next,
     const at::Tensor& reference_marking_page_next,
     const at::Tensor& metadata_nal_page_heads,
-    const at::Tensor& metadata_overflow_status,
     const at::Tensor& slices,
-    const at::Tensor& valid,
-    const at::Tensor& status) {
+    const at::Tensor& valid) {
   TORCH_CHECK(rbsp.is_cuda() && rbsp.scalar_type() == at::kByte,
               "AVC RBSP must be CUDA uint8");
   TORCH_CHECK(nal_offsets.is_cuda() && nal_offsets.scalar_type() == at::kLong,
@@ -449,10 +441,7 @@ void parse_avc_slice_headers_cuda_out(
           metadata_logical_counts.numel() == 3 &&
           metadata_page_counts.is_cuda() &&
           metadata_page_counts.scalar_type() == at::kLong &&
-          metadata_page_counts.numel() == 3 &&
-          metadata_overflow_status.is_cuda() &&
-          metadata_overflow_status.scalar_type() == at::kInt &&
-          metadata_overflow_status.numel() == 1,
+          metadata_page_counts.numel() == 3,
       "AVC prediction metadata count state is invalid");
   TORCH_CHECK(
       reference_modification_page_lengths.is_cuda() &&
@@ -477,13 +466,10 @@ void parse_avc_slice_headers_cuda_out(
               "AVC slice output must be CUDA int64 with its public width");
   TORCH_CHECK(valid.is_cuda() && valid.scalar_type() == at::kByte,
               "AVC slice validity must be CUDA uint8");
-  TORCH_CHECK(status.is_cuda() && status.scalar_type() == at::kInt,
-              "AVC slice status must be CUDA int32");
   const std::int64_t count = rbsp_sizes.numel();
   TORCH_CHECK(nal_offsets.numel() == count &&
                   nal_packet_ids.numel() == count &&
-                  slices.size(0) >= count && valid.numel() >= count &&
-                  status.numel() >= count,
+                  slices.size(0) >= count && valid.numel() >= count,
               "AVC device slice relation capacities disagree");
   const auto guard = c10::cuda::CUDAGuard(rbsp.device());
   if (count == 0) {
@@ -495,9 +481,6 @@ void parse_avc_slice_headers_cuda_out(
   C10_CUDA_CHECK(cudaMemsetAsync(
       metadata_page_counts.data_ptr<std::int64_t>(),0,
       3 * sizeof(std::int64_t),c10::cuda::getCurrentCUDAStream()));
-  C10_CUDA_CHECK(cudaMemsetAsync(
-      metadata_overflow_status.data_ptr<std::int32_t>(),0,
-      sizeof(std::int32_t),c10::cuda::getCurrentCUDAStream()));
   const unsigned blocks = static_cast<unsigned>(
       (count + kHeaderThreads - 1) / kHeaderThreads);
   parse_avc_slice_headers_kernel<<<
@@ -532,11 +515,9 @@ void parse_avc_slice_headers_cuda_out(
           reference_modification_page_next.data_ptr<std::int64_t>(),
           prediction_weight_page_next.data_ptr<std::int64_t>(),
           reference_marking_page_next.data_ptr<std::int64_t>(),
-          metadata_nal_page_heads.data_ptr<std::int64_t>(),
-          metadata_overflow_status.data_ptr<std::int32_t>()},
+          metadata_nal_page_heads.data_ptr<std::int64_t>()},
       slices.data_ptr<std::int64_t>(),
-      valid.data_ptr<std::uint8_t>(),
-      status.data_ptr<std::int32_t>());
+      valid.data_ptr<std::uint8_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -558,8 +539,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(j!) prediction_weight_page_next, "
       "Tensor(k!) reference_marking_page_next, "
       "Tensor(l!) metadata_nal_page_heads, "
-      "Tensor(m!) metadata_overflow_status, Tensor(n!) slices, "
-      "Tensor(o!) valid, Tensor(p!) status) -> ()");
+      "Tensor(m!) slices, Tensor(n!) valid) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

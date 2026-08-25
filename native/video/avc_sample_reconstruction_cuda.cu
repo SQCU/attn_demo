@@ -40,8 +40,7 @@ __device__ inline bool avc_sparse_sample_task_address(
     std::int64_t* packet,
     int* address) {
   if (unique < 0 || unique >= storage.unique_capacity) {
-    atomicCAS(storage.status,0,3401);
-    return false;
+    __trap();
   }
   const std::int64_t key = storage.unique_keys[unique];
   *packet = key >> 32;
@@ -52,8 +51,7 @@ __device__ inline bool avc_sparse_sample_task_address(
       *address < 0 || *address >= storage.macroblocks_per_packet ||
       topology_row < 0 || topology_row >= storage.topology_capacity ||
       storage.topology[topology_row].valid == 0) {
-    atomicCAS(storage.status,0,3402);
-    return false;
+    __trap();
   }
   return true;
 }
@@ -192,7 +190,7 @@ __device__ inline void execute_avc_sample_task(
   } else if (phase == kAvcFinalizePhase) {
     finalize_avc_sparse_sample_task(unique,program.storage,lane);
   } else if (lane == 0) {
-    atomicCAS(program.storage.status,0,3403);
+    __trap();
   }
 }
 
@@ -244,11 +242,8 @@ __global__ void reconstruct_avc_sparse_sample_ranks_kernel(
 
 __global__ void validate_avc_sample_execution_kernel(
     const std::int64_t* live_task_count,
-    const std::int64_t* completed_task_count,
-    std::int32_t* status) {
-  if (*status == 0 && *live_task_count != *completed_task_count) {
-    atomicCAS(status,0,3404);
-  }
+    const std::int64_t* completed_task_count) {
+  if (*live_task_count != *completed_task_count) __trap();
 }
 
 void reconstruct_avc_sparse_samples_cuda_out(
@@ -280,7 +275,6 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& coefficient_values,
     const at::Tensor& sample_values,
     const at::Tensor& sample_states,
-    const at::Tensor& status,
     const at::Tensor& live_task_count,
     const at::Tensor& completed_task_count,
     std::int64_t resident_worker_blocks,
@@ -336,8 +330,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
           coefficient_values.numel() == coefficient_positions.numel(),
       "AVC sparse reconstruction values must share one counted capacity");
   TORCH_CHECK(
-      status.is_cuda() && status.scalar_type() == at::kInt &&
-          status.numel() == 1 && live_task_count.is_cuda() &&
+      live_task_count.is_cuda() &&
           live_task_count.scalar_type() == at::kLong &&
           live_task_count.numel() == 1 && completed_task_count.is_cuda() &&
           completed_task_count.scalar_type() == at::kLong &&
@@ -369,7 +362,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
       reinterpret_cast<const AvcMacroblockTopologyRow*>(
           topology.data_ptr<std::uint8_t>()),topology.size(0),
       macroblocks_per_packet,image_sizes.data_ptr<std::int64_t>(),
-      image_sizes.size(0),status.data_ptr<std::int32_t>()};
+      image_sizes.size(0)};
   AvcSamplePredictionMetadata metadata{
       slices.data_ptr<std::int64_t>(),slices.size(0),
       pictures.data_ptr<std::int64_t>(),pictures.size(0),
@@ -436,8 +429,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
   }
   validate_avc_sample_execution_kernel<<<1,1,0,stream>>>(
       live_task_count.data_ptr<std::int64_t>(),
-      completed_task_count.data_ptr<std::int64_t>(),
-      status.data_ptr<std::int32_t>());
+      completed_task_count.data_ptr<std::int64_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -505,8 +497,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor slice_reference_ids, Tensor frame_poc, Tensor frame_long_term, "
       "Tensor coefficient_positions, Tensor coefficient_values, "
       "Tensor(a!) sample_values, Tensor(b!) sample_states, "
-      "Tensor(c!) status, Tensor(d!) live_task_count, "
-      "Tensor(e!) completed_task_count, int resident_worker_blocks, "
+      "Tensor(c!) live_task_count, Tensor(d!) completed_task_count, "
+      "int resident_worker_blocks, "
       "int maximum_cluster_blocks, int maximum_rank_population) -> ()");
 }
 

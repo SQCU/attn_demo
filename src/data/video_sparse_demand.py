@@ -15,7 +15,6 @@ class AvcSparseDemandRelation(NamedTuple):
     unique_sample_requirements: torch.Tensor
     processed_sample_requirements: torch.Tensor
     unique_count: torch.Tensor
-    status: torch.Tensor
 
 
 def allocate_avc_sparse_demand_relation(
@@ -47,7 +46,6 @@ def allocate_avc_sparse_demand_relation(
             unique_capacity, dtype=torch.int32, device=device
         ),
         unique_count=torch.empty((), dtype=torch.int64, device=device),
-        status=torch.empty((), dtype=torch.int32, device=device),
     )
 
 
@@ -66,7 +64,6 @@ def initialize_avc_sparse_demand_relation_out(
         demand.processed_sample_requirements,
         demand.unique_count,
         sample_states,
-        demand.status,
     )
     return demand
 

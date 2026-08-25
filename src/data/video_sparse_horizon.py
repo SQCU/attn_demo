@@ -6,16 +6,10 @@ from typing import NamedTuple
 
 import torch
 
-from .video_serial_ring import (
-    AvcSerialProgramRing,
-    avc_serial_slot_properties_contain,
-    replace_avc_serial_program_ring_slot,
-    union_avc_serial_slot_properties,
-)
+from .video_serial_ring import AvcSerialProgramRing
 from .video_serial_cuda import AvcMacroblockPublicationOperand
 from .video_source_plan import (
     DirectVideoSourcePlan,
-    select_avc_program_storage,
     select_direct_video_resident_group,
 )
 from .video_sparse_corpus import DirectVideoCorpus
@@ -52,31 +46,12 @@ def issue_video_sparse_horizon_group(
         release_video_resident_program_group(
             resident, horizon.ring, horizon.stream
         )
-    corpus = horizon.corpus
     ring = horizon.ring
-    required = select_avc_program_storage(
-        horizon.plan.program_storage, program_slot
-    )
-    available = ring.slots[physical].properties
-    if not avc_serial_slot_properties_contain(available, required):
-        ring = replace_avc_serial_program_ring_slot(
-            ring,
-            horizon.publication.publish_all,
-            physical,
-            properties=union_avc_serial_slot_properties(
-                available, required
-            ),
-            maximum_macroblock_width=corpus.maximum_macroblock_width,
-            topology_macroblocks_per_packet=(
-                corpus.maximum_macroblock_width
-                * corpus.maximum_macroblock_height
-            ),
-        )
     group = select_direct_video_resident_group(horizon.plan, program_slot)
     resident, ring = stage_video_resident_program_group(
         group,
         ring=ring,
-        corpus=corpus,
+        corpus=horizon.corpus,
         descriptors=horizon.descriptors,
         stream=horizon.stream,
         ring_slot=physical,

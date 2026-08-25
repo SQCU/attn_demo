@@ -55,28 +55,11 @@ __device__ const std::int64_t* avc_find_parameter_row(
 __global__ void initialize_avc_program_kernel(
     std::int64_t* slice_count,
     std::int64_t* logical_counts,
-    std::int64_t* page_counts,
-    std::int32_t* overflow_status,
-    std::int32_t* lane_status,
-    std::int64_t* lane_error_addresses,
-    std::int64_t* lane_error_bits,
-    std::int32_t* lane_error_phases,
-    std::int64_t lane_capacity) {
-  const std::int64_t row =
-      static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-  if (row == 0) {
-    *slice_count = 0;
-    for (int index = 0; index < 4; ++index) {
-      logical_counts[index] = 0;
-      page_counts[index] = 0;
-    }
-    *overflow_status = 0;
-  }
-  if (row < lane_capacity) {
-    lane_status[row] = 0;
-    lane_error_addresses[row] = -1;
-    lane_error_bits[row] = -1;
-    lane_error_phases[row] = -1;
+    std::int64_t* page_counts) {
+  *slice_count = 0;
+  for (int index = 0; index < 4; ++index) {
+    logical_counts[index] = 0;
+    page_counts[index] = 0;
   }
 }
 
@@ -85,8 +68,7 @@ __global__ void compact_avc_slice_lanes_kernel(
     std::int64_t nal_capacity,
     std::int64_t* slice_ids,
     std::int64_t lane_capacity,
-    std::int64_t* slice_count,
-    std::int32_t* overflow_status) {
+    std::int64_t* slice_count) {
   const std::int64_t nal =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (nal >= nal_capacity || slice_valid[nal] == 0) {
@@ -97,7 +79,7 @@ __global__ void compact_avc_slice_lanes_kernel(
   if (lane < lane_capacity) {
     slice_ids[lane] = nal;
   } else {
-    atomicExch(overflow_status, -10);
+    __trap();
   }
 }
 
@@ -322,12 +304,7 @@ __device__ bool decode_avc_program_lane(
     std::uint8_t* scratch_arena,
     std::int64_t maximum_macroblock_width,
     AvcProgramDeviceOutput output,
-    std::int32_t* lane_status,
-    std::int64_t* lane_error_addresses,
-    std::int64_t* lane_error_bits,
-    std::int32_t* lane_error_phases,
-    std::int64_t lane,
-    DeviceTransitionQueue queue) {
+    std::int64_t lane) {
   if (lane >= lane_capacity || lane >= *slice_count) {
     return false;
   }
@@ -337,7 +314,6 @@ __device__ bool decode_avc_program_lane(
   const std::int64_t* slice = slices + nal * kAvcSliceHeaderWidth;
   auto* contexts = reinterpret_cast<AvcCabacDeviceContext*>(
       context_arena + lane * kCabacContextStride);
-  std::int32_t* status = lane_status + lane;
   const auto* picture = avc_find_parameter_row(
       pictures,picture_count,kAvcPictureParameterWidth,
       slice[slice_picture_parameter_id]);
@@ -345,8 +321,7 @@ __device__ bool decode_avc_program_lane(
       sequences,sequence_count,kAvcSequenceParameterWidth,
       picture[pps_sequence_id]);
   if (picture == nullptr || sequence == nullptr) {
-    *status = -11;
-    return false;
+    __trap();
   }
   const std::int64_t width = sequence[sps_width_macroblocks];
   const std::int64_t height = sequence[sps_height_map_units];
@@ -358,11 +333,10 @@ __device__ bool decode_avc_program_lane(
       sequence[sps_bit_depth_chroma] != 8 ||
       picture[pps_num_slice_groups] != 1 ||
       width > maximum_macroblock_width) {
-    *status = -12;
-    return false;
+    __trap();
   }
   if (!scratch->initialized) {
-    initialize_avc_program_writer(&scratch->writer,&output,status);
+    initialize_avc_program_writer(&scratch->writer,&output);
     scratch->writer.publication_program_rows = publication_program_rows;
     scratch->decoder = AvcCabacDeviceDecoder{};
     const std::int64_t size = rbsp_sizes[nal];
@@ -385,14 +359,12 @@ __device__ bool decode_avc_program_lane(
   auto& writer = scratch->writer;
   auto& decoder = scratch->decoder;
   writer.output = &output;
-  writer.status = status;
   auto& current_qp = scratch->current_qp;
   auto& previous_delta_qp = scratch->previous_delta_qp;
   auto& left_valid = scratch->left_valid;
   auto& top_left_valid = scratch->top_left_valid;
   const std::int64_t address = scratch->next_address;
-  if (address < scratch->macroblock_limit &&
-      decoder.error == 0 && *status == 0) {
+  if (address < scratch->macroblock_limit && decoder.error == 0) {
     const std::int64_t x = address % width;
     const std::int64_t y = address / width;
     if (x == 0) {
@@ -655,26 +627,16 @@ __device__ bool decode_avc_program_lane(
     }
     decoder.enter_phase(17);
     const bool reached_end = decoder.decode_terminate() != 0;
-    if (!reached_end && decoder.error == 0 && *status == 0 &&
+    if (!reached_end && decoder.error == 0 &&
         ++scratch->next_address < scratch->macroblock_limit) {
       return true;
     }
-    if (!reached_end && decoder.error == 0 && *status == 0) {
-      *status = -31;
+    if (!reached_end && decoder.error == 0) {
+      __trap();
     }
   }
   if (decoder.error != 0) {
-    *status = decoder.error;
-    lane_error_addresses[lane] = address;
-    lane_error_bits[lane] = decoder.bit;
-    lane_error_phases[lane] = decoder.phase;
-  } else if (*status != 0) {
-    lane_error_addresses[lane] = address;
-    lane_error_bits[lane] = decoder.bit;
-    lane_error_phases[lane] = decoder.phase;
-  }
-  if (*status != 0) {
-    atomicCAS(output.overflow_status,0,*status);
+    __trap();
   }
   finalize_avc_program_writer(&writer);
   return false;
@@ -708,10 +670,6 @@ struct AvcEntropyTransitionProgram {
   std::uint8_t* scratch_arena;
   std::int64_t maximum_macroblock_width;
   AvcProgramDeviceOutput output;
-  std::int32_t* lane_status;
-  std::int64_t* lane_error_addresses;
-  std::int64_t* lane_error_bits;
-  std::int32_t* lane_error_phases;
 
   __device__ inline void initialize_control() const {}
   __device__ inline std::int64_t initial_row(std::int64_t row) const {
@@ -732,8 +690,7 @@ struct AvcEntropyTransitionProgram {
         picture_count,publication_hash_keys,publication_hash_rows,
         publication_hash_capacity,publication_program_rows,publish_all,
         publish_topology,context_arena,state_arena,motion_arena,scratch_arena,
-        maximum_macroblock_width,output,lane_status,lane_error_addresses,
-        lane_error_bits,lane_error_phases,lane,queue);
+        maximum_macroblock_width,output,lane);
   }
 };
 
@@ -777,11 +734,6 @@ void decode_avc_program_cuda_out(
     const at::Tensor& prediction_page_lengths,
     const at::Tensor& transform_page_lengths,
     const at::Tensor& coefficient_page_lengths,
-    const at::Tensor& lane_status,
-    const at::Tensor& lane_error_addresses,
-    const at::Tensor& lane_error_bits,
-    const at::Tensor& lane_error_phases,
-    const at::Tensor& overflow_status,
     std::int64_t worker_blocks) {
   TORCH_CHECK(rbsp.is_cuda() && rbsp.scalar_type() == at::kByte,
               "AVC RBSP must be CUDA uint8");
@@ -883,41 +835,23 @@ void decode_avc_program_cuda_out(
   TORCH_CHECK(slice_ids.is_cuda() && slice_ids.scalar_type() == at::kLong &&
                   slice_count.is_cuda() && slice_count.scalar_type() == at::kLong,
               "AVC entropy lanes must be CUDA int64");
-  TORCH_CHECK(lane_status.is_cuda() && lane_status.scalar_type() == at::kInt &&
-                  lane_error_addresses.is_cuda() &&
-                  lane_error_addresses.scalar_type() == at::kLong &&
-                  lane_error_bits.is_cuda() &&
-                  lane_error_bits.scalar_type() == at::kLong &&
-                  lane_error_phases.is_cuda() &&
-                  lane_error_phases.scalar_type() == at::kInt &&
-                  overflow_status.is_cuda() &&
-                  overflow_status.scalar_type() == at::kInt,
-              "AVC program status must be CUDA int32");
   const auto guard = c10::cuda::CUDAGuard(rbsp.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
   C10_CUDA_CHECK(cudaMemsetAsync(
       topology_macroblocks.data_ptr<std::uint8_t>(),0,
       topology_macroblocks.numel(),stream));
   const std::int64_t lane_capacity = slice_ids.numel();
-  const int initialize_blocks = static_cast<int>(
-      (lane_capacity + 255) / 256);
-  initialize_avc_program_kernel<<<initialize_blocks,256,0,stream>>>(
+  initialize_avc_program_kernel<<<1,1,0,stream>>>(
       slice_count.data_ptr<std::int64_t>(),
       logical_counts.data_ptr<std::int64_t>(),
-      page_counts.data_ptr<std::int64_t>(),
-      overflow_status.data_ptr<std::int32_t>(),
-      lane_status.data_ptr<std::int32_t>(),
-      lane_error_addresses.data_ptr<std::int64_t>(),
-      lane_error_bits.data_ptr<std::int64_t>(),
-      lane_error_phases.data_ptr<std::int32_t>(),lane_capacity);
+      page_counts.data_ptr<std::int64_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   const std::int64_t nal_capacity = slice_valid.numel();
   const int compact_blocks = static_cast<int>((nal_capacity + 255) / 256);
   compact_avc_slice_lanes_kernel<<<compact_blocks,256,0,stream>>>(
       slice_valid.data_ptr<std::uint8_t>(),nal_capacity,
       slice_ids.data_ptr<std::int64_t>(),lane_capacity,
-      slice_count.data_ptr<std::int64_t>(),
-      overflow_status.data_ptr<std::int32_t>());
+      slice_count.data_ptr<std::int64_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   const std::int64_t initialization_items =
       maximum_macroblock_width > static_cast<std::int64_t>(
@@ -951,7 +885,6 @@ void decode_avc_program_cuda_out(
       topology_macroblocks_per_packet,
       logical_counts.data_ptr<std::int64_t>(),
       page_counts.data_ptr<std::int64_t>(),
-      overflow_status.data_ptr<std::int32_t>(),
       macroblock_page_lengths.data_ptr<std::int32_t>(),
       prediction_page_lengths.data_ptr<std::int32_t>(),
       transform_page_lengths.data_ptr<std::int32_t>(),
@@ -966,8 +899,7 @@ void decode_avc_program_cuda_out(
           transition_tail.data_ptr<std::int64_t>()),
       reinterpret_cast<unsigned long long*>(
           transition_outstanding.data_ptr<std::int64_t>()),
-      transition_rows.numel(),transition_complete.data_ptr<std::uint8_t>(),
-      overflow_status.data_ptr<std::int32_t>()};
+      transition_rows.numel(),transition_complete.data_ptr<std::uint8_t>()};
   const AvcEntropyTransitionProgram entropy_program{
       rbsp.data_ptr<std::uint8_t>(),nal_offsets.data_ptr<std::int64_t>(),
       rbsp_sizes.data_ptr<std::int64_t>(),
@@ -983,11 +915,7 @@ void decode_avc_program_cuda_out(
       publish_topology.data_ptr<std::uint8_t>(),
       context_arena.data_ptr<std::uint8_t>(),
       state_arena.data_ptr<std::uint8_t>(),motion_arena.data_ptr<std::int16_t>(),
-      scratch_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width,output,
-      lane_status.data_ptr<std::int32_t>(),
-      lane_error_addresses.data_ptr<std::int64_t>(),
-      lane_error_bits.data_ptr<std::int64_t>(),
-      lane_error_phases.data_ptr<std::int32_t>()};
+      scratch_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width,output};
   launch_device_transition_program(
       entropy_program,transitions,slice_count.data_ptr<std::int64_t>(),
       static_cast<int>(worker_blocks),stream);
@@ -1051,9 +979,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor coefficient_values, Tensor logical_counts, Tensor page_counts, "
       "Tensor macroblock_page_lengths, Tensor prediction_page_lengths, "
       "Tensor transform_page_lengths, Tensor coefficient_page_lengths, "
-      "Tensor lane_status, Tensor lane_error_addresses, "
-      "Tensor lane_error_bits, Tensor lane_error_phases, "
-      "Tensor overflow_status, int worker_blocks) -> ()");
+      "int worker_blocks) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

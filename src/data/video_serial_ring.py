@@ -66,32 +66,6 @@ class StagedAvcSerialProgram(NamedTuple):
     byte_count: int
 
 
-def avc_serial_slot_properties_contain(
-    storage: AvcSerialSlotCompiledProperties,
-    demand: AvcSerialSlotCompiledProperties,
-) -> bool:
-    """Return whether one physical slot can receive a compiled program."""
-
-    return all(
-        int(available) >= int(required)
-        for available, required in zip(storage, demand, strict=True)
-    )
-
-
-def union_avc_serial_slot_properties(
-    left: AvcSerialSlotCompiledProperties,
-    right: AvcSerialSlotCompiledProperties,
-) -> AvcSerialSlotCompiledProperties:
-    """Return the grow-only physical envelope of two program operands."""
-
-    return AvcSerialSlotCompiledProperties(
-        *(
-            max(int(left_value), int(right_value))
-            for left_value, right_value in zip(left, right, strict=True)
-        )
-    )
-
-
 def _allocate_program_slot(
     reference: torch.Tensor,
     *,
@@ -260,28 +234,6 @@ def stage_avc_serial_program(
     )
 
 
-def replace_avc_serial_program_ring_slot(
-    ring: AvcSerialProgramRing,
-    reference: torch.Tensor,
-    slot_ordinal: int,
-    *,
-    properties: AvcSerialSlotCompiledProperties,
-    maximum_macroblock_width: int,
-    topology_macroblocks_per_packet: int,
-) -> AvcSerialProgramRing:
-    """Replace only one exhausted physical slot at the replay boundary."""
-
-    physical = slot_ordinal % len(ring.slots)
-    slots = list(ring.slots)
-    slots[physical] = _allocate_program_slot(
-        reference,
-        properties=properties,
-        maximum_macroblock_width=maximum_macroblock_width,
-        topology_macroblocks_per_packet=topology_macroblocks_per_packet,
-    )
-    return AvcSerialProgramRing(slots=tuple(slots))
-
-
 def await_avc_serial_program(
     ring: AvcSerialProgramRing,
     staged: StagedAvcSerialProgram,
@@ -312,11 +264,8 @@ __all__ = [
     "AvcScheduledVideoProgram",
     "StagedAvcSerialProgram",
     "allocate_avc_serial_program_ring",
-    "avc_serial_slot_properties_contain",
     "await_avc_serial_program",
     "host_packet_slot",
     "release_avc_serial_program",
-    "replace_avc_serial_program_ring_slot",
     "stage_avc_serial_program",
-    "union_avc_serial_slot_properties",
 ]

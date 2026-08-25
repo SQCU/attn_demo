@@ -24,8 +24,7 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
   const std::int64_t packet = key >> 32;
   const int address = static_cast<int>(key & 0xffffffffll);
   if (packet < 0 || packet >= view.samples.packet_capacity) {
-    atomicMax(view.samples.status,34);
-    return;
+    __trap();
   }
   const int image_height = view.samples.image_sizes[packet * 2];
   const int image_width = view.samples.image_sizes[packet * 2 + 1];
@@ -36,19 +35,16 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
   const std::int64_t topology_row =
       packet * view.samples.macroblocks_per_packet + address;
   if (topology_row < 0 || topology_row >= view.samples.topology_capacity) {
-    atomicMax(view.samples.status,35);
-    return;
+    __trap();
   }
   const AvcMacroblockTopologyRow macroblock =
       view.samples.topology[topology_row];
   if (macroblock.valid == 0) {
-    atomicMax(view.samples.status,36);
-    return;
+    __trap();
   }
   if (phase == kAvcFilterPhase || phase == kAvcFinalizePhase) {
     if (macroblock.nal >= view.metadata.slice_capacity) {
-      atomicMax(view.samples.status,37);
-      return;
+      __trap();
     }
     const int disable = static_cast<int>(view.metadata.slices[
         macroblock.nal * kAvcSliceHeaderWidth +
@@ -72,8 +68,7 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
   const std::int64_t prediction_terminal =
       prediction_begin + macroblock.prediction_count;
   if (prediction_terminal > view.prediction_capacity) {
-    atomicMax(view.samples.status,38);
-    return;
+    __trap();
   }
   const auto* predictions = view.predictions + prediction_begin;
   if (macroblock.kind <= avc_mb_intra16 || macroblock.kind == avc_mb_pcm) {
@@ -82,8 +77,7 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
     return;
   }
   if (macroblock.nal >= view.metadata.slice_capacity) {
-    atomicMax(view.samples.status,39);
-    return;
+    __trap();
   }
   for (int item = 0; item < macroblock.prediction_count; ++item) {
     const AvcPredictionProgramRow prediction = predictions[item];
@@ -92,8 +86,7 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
       const int reference = list == 0
           ? prediction.reference0 : prediction.reference1;
       if (reference < 0 || reference >= 32) {
-        atomicMax(view.samples.status,40);
-        continue;
+        __trap();
       }
       const std::int64_t reference_packet =
           view.metadata.slice_reference_ids[

@@ -38,7 +38,6 @@ class AvcNALDeviceRelation(NamedTuple):
     unit_types: torch.Tensor
     valid: torch.Tensor
     logical_count: torch.Tensor
-    packet_status: torch.Tensor
 
 
 class AvcRBSPDeviceRelation(NamedTuple):
@@ -49,7 +48,6 @@ class AvcRBSPDeviceRelation(NamedTuple):
 class AvcSliceDeviceRelation(NamedTuple):
     values: torch.Tensor
     valid: torch.Tensor
-    status: torch.Tensor
 
 
 class AvcPredictionMetadataDeviceRelation(NamedTuple):
@@ -65,7 +63,6 @@ class AvcPredictionMetadataDeviceRelation(NamedTuple):
     prediction_weight_page_next: torch.Tensor
     reference_marking_page_next: torch.Tensor
     nal_page_heads: torch.Tensor
-    overflow_status: torch.Tensor
 
 
 class AvcProgramDeviceRelation(NamedTuple):
@@ -113,11 +110,6 @@ class AvcEntropyDeviceWorkspace(NamedTuple):
     motion_arena: torch.Tensor
     scratch_arena: torch.Tensor
     transitions: DeviceTransitionWorkspace
-    lane_status: torch.Tensor
-    lane_error_addresses: torch.Tensor
-    lane_error_bits: torch.Tensor
-    lane_error_phases: torch.Tensor
-    overflow_status: torch.Tensor
     program: AvcProgramDeviceRelation
     topology: AvcPredictionTopologyRelation
     maximum_macroblock_width: int
@@ -227,9 +219,6 @@ def allocate_avc_serial_decode_workspace(
         unit_types=torch.empty(nal_capacity, dtype=torch.uint8, device=device),
         valid=torch.empty(nal_capacity, dtype=torch.uint8, device=device),
         logical_count=torch.empty((), dtype=torch.int64, device=device),
-        packet_status=torch.empty(
-            packet_capacity, dtype=torch.int32, device=device
-        ),
     )
     return AvcSerialDecodeWorkspace(
         nal=nal,
@@ -244,7 +233,6 @@ def allocate_avc_serial_decode_workspace(
                 nal_capacity, 30, dtype=torch.int64, device=device
             ),
             valid=torch.empty(nal_capacity, dtype=torch.uint8, device=device),
-            status=torch.empty(nal_capacity, dtype=torch.int32, device=device),
         ),
         prediction_metadata=AvcPredictionMetadataDeviceRelation(
             reference_modifications=torch.empty(
@@ -300,7 +288,6 @@ def allocate_avc_serial_decode_workspace(
             nal_page_heads=torch.empty(
                 nal_capacity, 3, dtype=torch.int64, device=device
             ),
-            overflow_status=torch.empty((), dtype=torch.int32, device=device),
         ),
         entropy=AvcEntropyDeviceWorkspace(
             slice_ids=torch.empty(
@@ -340,19 +327,6 @@ def allocate_avc_serial_decode_workspace(
                     entropy_lane_capacity, dtype=torch.int64, device=device
                 )
             ),
-            lane_status=torch.empty(
-                entropy_lane_capacity, dtype=torch.int32, device=device
-            ),
-            lane_error_addresses=torch.empty(
-                entropy_lane_capacity, dtype=torch.int64, device=device
-            ),
-            lane_error_bits=torch.empty(
-                entropy_lane_capacity, dtype=torch.int64, device=device
-            ),
-            lane_error_phases=torch.empty(
-                entropy_lane_capacity, dtype=torch.int32, device=device
-            ),
-            overflow_status=torch.empty((), dtype=torch.int32, device=device),
             program=AvcProgramDeviceRelation(
                 macroblocks=torch.empty(
                     macroblock_capacity, 64, dtype=torch.uint8, device=device
@@ -431,7 +405,6 @@ def lower_avc_serial_program_out(
         workspace.nal.unit_types,
         workspace.nal.valid,
         workspace.nal.logical_count.reshape(1),
-        workspace.nal.packet_status,
     )
     torch.ops.attn_demo_video_cuda.compact_avc_rbsp_out(
         packet_bytes,
@@ -459,10 +432,8 @@ def lower_avc_serial_program_out(
         workspace.prediction_metadata.prediction_weight_page_next,
         workspace.prediction_metadata.reference_marking_page_next,
         workspace.prediction_metadata.nal_page_heads,
-        workspace.prediction_metadata.overflow_status.reshape(1),
         workspace.slices.values,
         workspace.slices.valid,
-        workspace.slices.status,
     )
     entropy = workspace.entropy
     program = entropy.program
@@ -507,11 +478,6 @@ def lower_avc_serial_program_out(
         program.prediction_page_lengths,
         program.transform_page_lengths,
         program.coefficient_page_lengths,
-        entropy.lane_status,
-        entropy.lane_error_addresses,
-        entropy.lane_error_bits,
-        entropy.lane_error_phases,
-        entropy.overflow_status.reshape(1),
         entropy.worker_blocks,
     )
     return AvcDecodedVideoProgram(

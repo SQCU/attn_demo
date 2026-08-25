@@ -128,7 +128,6 @@ def append_video_sparse_brick_demands_out(
         demand.unique_program_rows,
         demand.unique_sample_requirements,
         demand.unique_count,
-        demand.status,
     )
     return demand
 

@@ -20,6 +20,21 @@ they are exercised through the repository's existing end-to-end deployment and
 evaluation paths. This authorization does not extend to tests, pytest, asserts,
 guards, or conditional validation inserted into network code.
 
+## Data-dependent control and input failure
+
+Read `docs/data-dependent-control-authority.md` before adding or changing any
+data-dependent control flow, input validation, capacity handling, parser
+failure behavior, retry, fallback, or repair path. Operands outside a public
+function's schema terminate at the first discovering boundary. They do not
+produce counterfactual outputs for downstream consumption.
+
+Defensive programming and data-dependent orchestration require a special
+dispensation for the exact paths, symbols, and behavior. The dispensation must
+be verbatim natural-language user prose, recorded as a Markdown block quote in
+that authority document before the implementation lands. Agent prose,
+compatibility concerns, resilience, and similarity to an authorized case do
+not grant authority.
+
 ## Mandatory representation ontology
 
 Read `docs/representation-ontology-and-metric-authority.md` before interpreting

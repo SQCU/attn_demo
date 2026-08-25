@@ -18,7 +18,6 @@ class AvcSparseBrickMomentWorkspace(NamedTuple):
     document_square_sums: torch.Tensor
     document_pixel_counts: torch.Tensor
     document_rms: torch.Tensor
-    status: torch.Tensor
     cells_per_brick: int
     channels: int
 
@@ -49,7 +48,6 @@ def allocate_avc_sparse_brick_moment_workspace(
         document_rms=torch.empty(
             documents, dtype=torch.float32, device=device
         ),
-        status=program.demand.status,
         cells_per_brick=cells,
         channels=3,
     )
@@ -95,14 +93,12 @@ def avc_sparse_brick_moments_out(
         output.document_square_sums,
         output.document_pixel_counts,
         output.document_rms,
-        output.status,
     )
     return HaarCoefficientMomentRelation(
         child_sums=output.child_sums,
         normalization_spans=output.normalization_spans,
         document_square_sums=output.document_square_sums,
         document_rms=output.document_rms,
-        source_status=output.status,
         cells_per_brick=output.cells_per_brick,
         channels=output.channels,
     )

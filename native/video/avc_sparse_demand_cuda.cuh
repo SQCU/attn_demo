@@ -41,7 +41,6 @@ __device__ inline std::int64_t avc_sparse_demand_insert(
     std::int64_t* unique_count,
     std::int64_t unique_capacity,
     std::int64_t* inserted_count,
-    std::int32_t* status,
     bool* inserted = nullptr) {
   if (inserted != nullptr) *inserted = false;
   const std::uint64_t mask = static_cast<std::uint64_t>(hash_capacity - 1);
@@ -54,8 +53,7 @@ __device__ inline std::int64_t avc_sparse_demand_insert(
       const std::int64_t count = static_cast<std::int64_t>(atomicAdd(
           reinterpret_cast<unsigned long long*>(unique_count),0ull));
       if (count >= unique_capacity) {
-        atomicExch(status,2);
-        return -1;
+        __trap();
       }
       const auto prior = atomicCAS(
           reinterpret_cast<unsigned long long*>(hash_keys + slot),
@@ -67,9 +65,7 @@ __device__ inline std::int64_t avc_sparse_demand_insert(
       const std::int64_t row = atomicAdd(
           reinterpret_cast<unsigned long long*>(unique_count),1ull);
       if (row >= unique_capacity) {
-        atomicExch(status,2);
-        hash_rows[slot] = -2;
-        return -1;
+        __trap();
       }
       unique_keys[row] = key;
       if (unique_program_rows != nullptr) unique_program_rows[row] = -1;
@@ -87,12 +83,12 @@ __device__ inline std::int64_t avc_sparse_demand_insert(
       do {
         row = *reinterpret_cast<volatile std::int64_t*>(hash_rows + slot);
       } while (row == -1);
-      return row >= 0 ? row : -1;
+      if (row < 0) __trap();
+      return row;
     }
     slot = (slot + 1) & mask;
   }
-  atomicExch(status,3);
-  return -1;
+  __trap();
 }
 
 }  // namespace attn_demo::video

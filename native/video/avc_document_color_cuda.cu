@@ -37,8 +37,7 @@ __global__ void map_packet_sequence_rows_kernel(
     const std::int64_t* pictures,
     std::int64_t picture_count,
     std::int64_t packet_capacity,
-    std::int64_t* packet_sequence_rows,
-    std::int32_t* status) {
+    std::int64_t* packet_sequence_rows) {
   for (std::int64_t slice =
            static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
        slice < slice_capacity;
@@ -47,15 +46,13 @@ __global__ void map_packet_sequence_rows_kernel(
     const std::int64_t* values = slices + slice * kAvcSliceHeaderWidth;
     const std::int64_t packet = values[slice_packet_id];
     if (packet < 0 || packet >= packet_capacity) {
-      atomicCAS(status,0,1);
-      continue;
+      __trap();
     }
     const std::int64_t* picture = find_parameter_row(
         pictures,picture_count,kAvcPictureParameterWidth,
         values[slice_picture_parameter_id]);
     if (picture == nullptr) {
-      atomicCAS(status,0,2);
-      continue;
+      __trap();
     }
     const std::int64_t sequence_id = picture[pps_sequence_id];
     std::int64_t sequence_row = -1;
@@ -66,8 +63,7 @@ __global__ void map_packet_sequence_rows_kernel(
       }
     }
     if (sequence_row < 0) {
-      atomicCAS(status,0,3);
-      continue;
+      __trap();
     }
     const auto previous = atomicCAS(
         reinterpret_cast<unsigned long long*>(packet_sequence_rows + packet),
@@ -75,7 +71,7 @@ __global__ void map_packet_sequence_rows_kernel(
         static_cast<unsigned long long>(sequence_row));
     if (previous != static_cast<unsigned long long>(-1) &&
         previous != static_cast<unsigned long long>(sequence_row)) {
-      atomicCAS(status,0,4);
+      __trap();
     }
   }
 }
@@ -149,8 +145,7 @@ __global__ void compile_document_color_transforms_kernel(
     const std::int64_t* sequences,
     std::int64_t sequence_count,
     const std::int64_t* unspecified_stream_values,
-    float* transforms,
-    std::int32_t* status) {
+    float* transforms) {
   for (std::int64_t document =
            static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
        document < document_capacity;
@@ -162,13 +157,11 @@ __global__ void compile_document_color_transforms_kernel(
     }
     const std::int64_t packet = document_packet_ids[document];
     if (packet < 0 || packet >= packet_capacity) {
-      atomicCAS(status,0,5);
-      continue;
+      __trap();
     }
     const std::int64_t sequence_row = packet_sequence_rows[packet];
     if (sequence_row < 0 || sequence_row >= sequence_count) {
-      atomicCAS(status,0,6);
-      continue;
+      __trap();
     }
     const std::int64_t* sequence =
         sequences + sequence_row * kAvcSequenceParameterWidth;
@@ -177,8 +170,7 @@ __global__ void compile_document_color_transforms_kernel(
     float kr = 0.0f;
     float kb = 0.0f;
     if (!color_primaries(matrix,&kr,&kb)) {
-      atomicCAS(status,0,7);
-      continue;
+      __trap();
     }
     const bool full_range = sequence[sps_vui_present] != 0
         ? sequence[sps_video_full_range] != 0
@@ -196,8 +188,7 @@ void compile_avc_document_color_transforms_out(
     const at::Tensor& active_document_count,
     const at::Tensor& unspecified_stream_values,
     const at::Tensor& packet_sequence_rows,
-    const at::Tensor& transforms,
-    const at::Tensor& status) {
+    const at::Tensor& transforms) {
   TORCH_CHECK(
       slices.is_cuda() && slices.scalar_type() == at::kLong &&
           slices.dim() == 2 && slices.size(1) == kAvcSliceHeaderWidth &&
@@ -228,16 +219,13 @@ void compile_avc_document_color_transforms_out(
           transforms.is_cuda() && transforms.scalar_type() == at::kFloat &&
           transforms.dim() == 3 &&
           transforms.size(0) == document_packet_ids.numel() &&
-          transforms.size(1) == 3 && transforms.size(2) == 4 &&
-          status.is_cuda() && status.scalar_type() == at::kInt &&
-          status.numel() == 1,
+          transforms.size(1) == 3 && transforms.size(2) == 4,
       "AVC document color output is invalid");
 
   const auto guard = c10::cuda::CUDAGuard(slices.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
   C10_CUDA_CHECK(cudaMemsetAsync(
       packet_sequence_rows.data_ptr(),0xff,packet_sequence_rows.nbytes(),stream));
-  C10_CUDA_CHECK(cudaMemsetAsync(status.data_ptr(),0,status.nbytes(),stream));
   const int slice_blocks = static_cast<int>(
       (slices.size(0) + kColorThreads - 1) / kColorThreads);
   map_packet_sequence_rows_kernel<<<slice_blocks,kColorThreads,0,stream>>>(
@@ -245,7 +233,7 @@ void compile_avc_document_color_transforms_out(
       slices.size(0),sequences.data_ptr<std::int64_t>(),sequences.size(0),
       pictures.data_ptr<std::int64_t>(),pictures.size(0),
       packet_sequence_rows.numel(),
-      packet_sequence_rows.data_ptr<std::int64_t>(),status.data_ptr<std::int32_t>());
+      packet_sequence_rows.data_ptr<std::int64_t>());
   const int document_blocks = static_cast<int>(
       (document_packet_ids.numel() + kColorThreads - 1) / kColorThreads);
   compile_document_color_transforms_kernel<<<
@@ -255,7 +243,7 @@ void compile_avc_document_color_transforms_out(
       document_packet_ids.numel(),packet_sequence_rows.data_ptr<std::int64_t>(),
       packet_sequence_rows.numel(),sequences.data_ptr<std::int64_t>(),
       sequences.size(0),unspecified_stream_values.data_ptr<std::int64_t>(),
-      transforms.data_ptr<float>(),status.data_ptr<std::int32_t>());
+      transforms.data_ptr<float>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -268,7 +256,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor slice_valid, Tensor sequences, Tensor pictures, "
       "Tensor document_packet_ids, Tensor active_document_count, "
       "Tensor unspecified_stream_values, Tensor(a!) packet_sequence_rows, "
-      "Tensor(b!) transforms, Tensor(c!) status) -> ()");
+      "Tensor(b!) transforms) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

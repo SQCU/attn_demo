@@ -73,7 +73,6 @@ def expand_avc_prediction_dependencies_out(
         transitions.queue_tail,
         transitions.outstanding_count,
         transitions.complete,
-        demand.status,
         state.worker_blocks,
     )
     return demand, state

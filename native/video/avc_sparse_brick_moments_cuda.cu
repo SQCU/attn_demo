@@ -45,8 +45,7 @@ __global__ void accumulate_avc_sparse_brick_moments_kernel(
     float* child_sums,
     float* normalization_spans,
     float* document_square_sums,
-    std::int64_t* document_pixel_counts,
-    std::int32_t* status) {
+    std::int64_t* document_pixel_counts) {
   const std::int64_t work = blockIdx.x;
   if (work >= work_capacity) return;
   const int warp = threadIdx.x >> 5;
@@ -73,10 +72,11 @@ __global__ void accumulate_avc_sparse_brick_moments_kernel(
   __syncthreads();
 
   const std::int64_t declared_terminal = *contribution_count;
-  const std::int64_t terminal = declared_terminal < contribution_capacity
-      ? declared_terminal : contribution_capacity;
-  const std::int64_t begin = min(brick_offsets[work],terminal);
-  const std::int64_t end = min(begin + brick_lengths[work],terminal);
+  if (declared_terminal > contribution_capacity) __trap();
+  const std::int64_t terminal = declared_terminal;
+  const std::int64_t begin = brick_offsets[work];
+  const std::int64_t end = begin + brick_lengths[work];
+  if (begin < 0 || end > terminal) __trap();
   const std::int64_t group = work_group_ids[work];
   const std::int64_t scale = group / document_capacity;
   const std::int64_t document = group - scale * document_capacity;
@@ -92,15 +92,13 @@ __global__ void accumulate_avc_sparse_brick_moments_kernel(
         quadrant >= 4 || unique < 0 || unique >= unique_capacity ||
         document < 0 || document >= *active_document_count ||
         sample_states[unique] < kAvcSampleFinal) {
-      if (lane == 0) atomicCAS(status,0,3701);
-      continue;
+      __trap();
     }
     const std::int64_t key = unique_keys[unique];
     const std::int64_t packet = key >> 32;
     const int address = static_cast<int>(key & 0xffffffffll);
     if (packet < 0) {
-      if (lane == 0) atomicCAS(status,0,3702);
-      continue;
+      __trap();
     }
     const int image_width = static_cast<int>(image_sizes[document * 2 + 1]);
     const int macroblock_width = (image_width + 15) >> 4;
@@ -241,8 +239,7 @@ void avc_sparse_brick_moments_cuda_out(
     const at::Tensor& normalization_spans,
     const at::Tensor& document_square_sums,
     const at::Tensor& document_pixel_counts,
-    const at::Tensor& document_rms,
-    const at::Tensor& status) {
+    const at::Tensor& document_rms) {
   const std::int64_t work_capacity = work_group_ids.numel();
   const std::int64_t contribution_capacity =
       contribution_local_children.numel();
@@ -317,8 +314,7 @@ void avc_sparse_brick_moments_cuda_out(
           document_pixel_counts.scalar_type() == at::kLong &&
           document_pixel_counts.numel() == document_capacity &&
           document_rms.is_cuda() && document_rms.scalar_type() == at::kFloat &&
-          document_rms.numel() == document_capacity && status.is_cuda() &&
-          status.scalar_type() == at::kInt && status.numel() == 1,
+          document_rms.numel() == document_capacity,
       "AVC sparse moment output relation is invalid");
 
   const auto guard = c10::cuda::CUDAGuard(image_sizes.device());
@@ -355,8 +351,7 @@ void avc_sparse_brick_moments_cuda_out(
       sample_moments.data_ptr<std::int32_t>(),color_transform.data_ptr<float>(),
       child_sums.data_ptr<float>(),normalization_spans.data_ptr<float>(),
       document_square_sums.data_ptr<float>(),
-      document_pixel_counts.data_ptr<std::int64_t>(),
-      status.data_ptr<std::int32_t>());
+      document_pixel_counts.data_ptr<std::int64_t>());
   finish_avc_sparse_document_rms_kernel<<<
       static_cast<unsigned>((document_capacity + 255) / 256),256,0,stream>>>(
       document_square_sums.data_ptr<float>(),
@@ -379,8 +374,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor unique_keys, Tensor sample_values, Tensor sample_states, "
       "Tensor sample_moments, Tensor color_transform, Tensor(a!) child_sums, "
       "Tensor(b!) normalization_spans, Tensor(c!) document_square_sums, "
-      "Tensor(d!) document_pixel_counts, Tensor(e!) document_rms, "
-      "Tensor(f!) status) -> ()");
+      "Tensor(d!) document_pixel_counts, Tensor(e!) document_rms) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

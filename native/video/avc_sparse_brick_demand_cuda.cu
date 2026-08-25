@@ -109,8 +109,7 @@ __global__ void append_avc_sparse_brick_demands_kernel(
     std::int64_t* unique_program_rows,
     std::int32_t* unique_requirements,
     std::int64_t* unique_count,
-    std::int64_t unique_capacity,
-    std::int32_t* status) {
+    std::int64_t unique_capacity) {
   const std::int64_t capacity = document_capacity * macroblocks_per_packet;
   for (std::int64_t candidate =
            static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -122,8 +121,7 @@ __global__ void append_avc_sparse_brick_demands_kernel(
     if (document >= *active_document_count) continue;
     const std::int64_t packet = document_packet_ids[document];
     if (packet < 0 || packet >= packet_capacity) {
-      atomicCAS(status,0,3611);
-      continue;
+      __trap();
     }
     const int image_height =
         static_cast<int>(packet_image_sizes[packet * 2]);
@@ -144,8 +142,7 @@ __global__ void append_avc_sparse_brick_demands_kernel(
             (static_cast<std::int64_t>(address) & 0xffffffffll),
         hash_keys,hash_rows,hash_capacity,
         unique_keys,unique_program_rows,unique_count,unique_capacity,
-        nullptr,status,&inserted);
-    if (unique < 0) continue;
+        nullptr,&inserted);
     if (inserted) {
       unique_program_rows[unique] =
           packet * macroblocks_per_packet + address;
@@ -172,8 +169,7 @@ void append_avc_sparse_brick_demands_cuda_out(
     const at::Tensor& unique_keys,
     const at::Tensor& unique_program_rows,
     const at::Tensor& unique_requirements,
-    const at::Tensor& unique_count,
-    const at::Tensor& status) {
+    const at::Tensor& unique_count) {
   const std::int64_t hash_capacity = hash_keys.numel();
   const std::int64_t unique_capacity = unique_keys.numel();
   TORCH_CHECK(
@@ -212,8 +208,7 @@ void append_avc_sparse_brick_demands_cuda_out(
           unique_requirements.scalar_type() == at::kInt &&
           unique_requirements.numel() == unique_capacity &&
           unique_count.is_cuda() && unique_count.scalar_type() == at::kLong &&
-          unique_count.numel() == 1 && status.is_cuda() &&
-          status.scalar_type() == at::kInt && status.numel() == 1,
+          unique_count.numel() == 1,
       "AVC resident sparse demand relation is invalid");
   const auto guard = c10::cuda::CUDAGuard(image_sizes.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
@@ -236,8 +231,7 @@ void append_avc_sparse_brick_demands_cuda_out(
       unique_keys.data_ptr<std::int64_t>(),
       unique_program_rows.data_ptr<std::int64_t>(),
       unique_requirements.data_ptr<std::int32_t>(),
-      unique_count.data_ptr<std::int64_t>(),unique_capacity,
-      status.data_ptr<std::int32_t>());
+      unique_count.data_ptr<std::int64_t>(),unique_capacity);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -254,7 +248,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "int macroblocks_per_packet, Tensor(a!) hash_keys, "
       "Tensor(b!) hash_rows, Tensor(c!) unique_keys, "
       "Tensor(d!) unique_program_rows, Tensor(e!) unique_requirements, "
-      "Tensor(f!) unique_count, Tensor(g!) status) -> ()");
+      "Tensor(f!) unique_count) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

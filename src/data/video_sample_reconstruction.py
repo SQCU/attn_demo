@@ -15,7 +15,6 @@ from .video_sparse_demand import AvcSparseDemandRelation
 class AvcMacroblockSampleRelation(NamedTuple):
     values: torch.Tensor
     states: torch.Tensor
-    status: torch.Tensor
     live_task_count: torch.Tensor
     completed_task_count: torch.Tensor
     resident_worker_blocks: int
@@ -34,7 +33,6 @@ def allocate_avc_macroblock_sample_relation(
     return AvcMacroblockSampleRelation(
         values=torch.empty(capacity, 384, dtype=torch.uint8, device=device),
         states=torch.empty(capacity, dtype=torch.uint8, device=device),
-        status=demand.status,
         live_task_count=torch.empty((), dtype=torch.int64, device=device),
         completed_task_count=torch.empty((), dtype=torch.int64, device=device),
         resident_worker_blocks=int(
@@ -93,7 +91,6 @@ def reconstruct_avc_macroblock_samples_out(
         decoded.blocks.coefficient_values,
         output.values,
         output.states,
-        output.status,
         output.live_task_count,
         output.completed_task_count,
         output.resident_worker_blocks,

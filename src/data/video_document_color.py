@@ -13,7 +13,6 @@ class AvcDocumentColorWorkspace(NamedTuple):
     packet_sequence_rows: torch.Tensor
     transforms: torch.Tensor
     unspecified_stream_values: torch.Tensor
-    status: torch.Tensor
 
 
 def allocate_avc_document_color_workspace(
@@ -39,7 +38,6 @@ def allocate_avc_document_color_workspace(
             dtype=torch.int64,
             device=reference.device,
         ),
-        status=torch.empty((), dtype=torch.int32, device=reference.device),
     )
 
 
@@ -61,7 +59,6 @@ def compile_avc_document_color_transforms_out(
         output.unspecified_stream_values,
         output.packet_sequence_rows,
         output.transforms,
-        output.status,
     )
     return output.transforms
 
