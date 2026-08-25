@@ -9,6 +9,10 @@ campaign construction, and their artifacts belong to
 `/Users/mdot/dff_sparsify`.  Do not add those concerns or compatibility shims
 back to this repository.
 
+The same boundary includes the historical PGPT/T5 multi-token-prediction,
+audio-serving, intervention, and rollout study. Its preserved source is under
+`/Users/mdot/dff_sparsify/legacy/pgpt`; it is not an attn_demo subsystem.
+
 ## Overriding execution and evaluation mandates
 
 > “A: COMMIT EVERYTHING. executed uncommited code is deceptive and unaligned.

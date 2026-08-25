@@ -1,7 +1,7 @@
 # attn_demo
 
-Research modules for causal sequence models and coefficient-native field
-codecs.
+Research modules for spectral embeddings, coefficient-native autoencoders, and
+the data-preparation pipelines that feed them.
 
 The repository boundary is spectral embeddings, coefficient-native
 autoencoders, and their data preparation and evaluation pipelines.  Sparse H3
@@ -9,6 +9,11 @@ models, Gemma/vLLM serving, speculative decoding, online draft training,
 campaign execution, and their artifacts live in
 [`../dff_sparsify`](../dff_sparsify); they are not optional subsystems of this
 project.
+
+The historical PGPT/T5 multi-token-prediction, audio-serving, intervention,
+and rollout stack moved to `../dff_sparsify/legacy/pgpt`. Generic tensor and
+signal utilities shared by spectral data preparation remain here; language-
+model owners do not.
 
 Before interpreting a source, loss, metric, or rendered artifact, read
 [`docs/representation-ontology-and-metric-authority.md`](docs/representation-ontology-and-metric-authority.md).
