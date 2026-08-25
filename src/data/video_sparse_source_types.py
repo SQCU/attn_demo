@@ -36,8 +36,6 @@ class VideoSparseSourceParameters(NamedTuple):
     document_capacity: int
     scale_capacity: int
     maximum_morton_bit_count: int
-    correction_row_capacity: int
-    correction_work_capacity: int
     target_coarsest_dimension: int
     minimum_levels: int
     population_stride: int

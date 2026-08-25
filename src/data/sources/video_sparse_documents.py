@@ -103,8 +103,6 @@ def open_source(
             document_capacity=document_capacity,
             scale_capacity=int(workspace["initial_scale_capacity"]),
             maximum_morton_bit_count=maximum_morton_bit_count,
-            correction_row_capacity=int(workspace["initial_row_capacity"]),
-            correction_work_capacity=int(workspace["initial_work_capacity"]),
             target_coarsest_dimension=target_coarsest_dimension,
             minimum_levels=minimum_levels,
             population_stride=int(values["population_stride"]),

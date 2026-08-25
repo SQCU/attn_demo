@@ -102,11 +102,6 @@ def _allocate_initial_program_windows(
     sample_row_high_water = _parity_high_water(
         plan.bricks.program_unique_macroblock_capacity_bounds
     )
-    if max(sample_row_high_water) > parameters.correction_row_capacity:
-        raise ValueError(
-            "compiled sparse-video sample demand exceeds its declared "
-            "source capacity"
-        )
     windows = []
     for physical, resident in enumerate(horizon.groups):
         ring_slot = horizon.ring.slots[physical]
@@ -191,11 +186,6 @@ def _allocate_initial_publications(
     contribution_high_water = _parity_high_water(
         plan.bricks.publication_contribution_capacity_bounds
     )
-    if max(contribution_high_water) > parameters.correction_work_capacity:
-        raise ValueError(
-            "compiled sparse-video contribution relation exceeds its "
-            "declared source capacity"
-        )
     packet_capacity = max(
         slot.properties.packet_capacity for slot in horizon.ring.slots
     )
