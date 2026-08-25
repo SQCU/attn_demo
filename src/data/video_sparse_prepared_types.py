@@ -4,14 +4,12 @@ from typing import NamedTuple
 
 import torch
 
-from .video_decode_compiler import CompiledVideoDecodeSchedule
 from .video_sparse_corpus import DirectVideoCorpus
-from .video_source_plan import DirectVideoPublicationRelation
+from .video_source_plan import DirectVideoSourcePlan
 from .video_sparse_decode import (
     AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
 )
-from .video_sparse_brick_schedule import CompiledVideoSparseBrickSchedule
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_superwindow import VideoSparseProgramSuperwindow
@@ -53,10 +51,8 @@ class VideoSparsePublicationOperands(NamedTuple):
     publication_id: int
     resident: VideoResidentProgramGroup
     program: VideoSparseProgramSuperwindow
-    decoding: CompiledVideoDecodeSchedule
-    publication: DirectVideoPublicationRelation
+    plan: DirectVideoSourcePlan
     corpus: DirectVideoCorpus
-    brick_schedule: CompiledVideoSparseBrickSchedule
     scale_count: int
     epsilon_anchors: torch.Tensor
     epsilon_sampling_seed: int

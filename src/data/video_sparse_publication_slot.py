@@ -1,6 +1,6 @@
 """One allocation-free sparse-video coefficient publication leaf."""
 
-from .video_sparse_brick_schedule import select_publication_group_offsets
+from .video_sparse_brick_selection import select_video_sparse_brick_operands
 from .video_sparse_brick_workspace import (
     bind_video_sparse_brick_workspace,
     stage_video_sparse_brick_workspace_out,
@@ -31,36 +31,33 @@ def prepare_video_sparse_publication_slot_out(
     """Fill one physical arena from exact planned relations and publish it."""
 
     publication_id = operands.publication_id
-    begin = int(
-        operands.decoding.publication_sample_offsets[publication_id]
+    plan = operands.plan
+    begin = int(plan.decoding.publication_sample_offsets[publication_id])
+    (
+        sample_ids,
+        levels,
+        document_packet_ids,
+        group_offsets,
+        work_count,
+        documents,
+        _program_slot,
+        image_height,
+        image_width,
+    ) = select_video_sparse_brick_operands(
+        plan,
+        operands.corpus,
+        publication_id,
     )
-    terminal = int(
-        operands.decoding.publication_sample_offsets[publication_id + 1]
-    )
-    documents = terminal - begin
-    publication = operands.publication
-    sample_ids = publication.sample_ids.narrow(0, begin, documents)
-    levels = publication.levels.narrow(0, begin, documents)
-    document_packet_ids = publication.document_packet_ids.narrow(
-        0, begin, documents
-    )
+    publication = plan.publication
     sampled_packet_ids = publication.sampled_packet_ids.narrow(
         0, begin, documents
     )
-    work_count = int(
-        operands.brick_schedule.publication_work_counts[publication_id]
-    )
     row_capacity = int(
-        operands.decoding.publication_properties.coefficient_counts[
+        plan.decoding.publication_properties.coefficient_counts[
             publication_id
         ]
     )
-    group_offsets = select_publication_group_offsets(
-        operands.brick_schedule, publication_id
-    )
     media_id = operands.resident.plan.media_id
-    image_height = int(operands.corpus.image_sizes[media_id, 0])
-    image_width = int(operands.corpus.image_sizes[media_id, 1])
     bricks = bind_video_sparse_brick_workspace(
         arena.batch.bricks,
         arena.execution.samples.demand,

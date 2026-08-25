@@ -23,7 +23,6 @@ class CompiledVideoSparseBrickSchedule(NamedTuple):
     publication_group_offsets: torch.Tensor
     publication_group_offset_offsets: torch.Tensor
     publication_work_counts: torch.Tensor
-    publication_sample_capacity_bounds: torch.Tensor
 
 
 def _segment_group_offsets(
@@ -107,13 +106,6 @@ def compile_video_sparse_brick_schedule(
         maximum_scale_count=maximum_scale_count,
         cells_per_brick=cells_per_brick,
     ).reshape(maximum_scale_count, -1)
-    macroblock_rows = torch.div(
-        image_sizes[:, 0] + 15, 16, rounding_mode="floor"
-    )
-    macroblock_columns = torch.div(
-        image_sizes[:, 1] + 15, 16, rounding_mode="floor"
-    )
-    sample_capacity_bounds = macroblock_rows * macroblock_columns
     publication_ids = decoding.sample_publication_batch_ids
     publication_count = decoding.publication_sample_offsets.numel() - 1
     ordered_rows = decoding.publication_sample_rows
@@ -142,17 +134,10 @@ def compile_video_sparse_brick_schedule(
             document_stride=publication_document_stride,
         )
     )
-    publication_sample_bounds = torch.zeros(
-        publication_count, dtype=torch.int64
-    )
-    publication_sample_bounds.scatter_add_(
-        0, publication_ids, sample_capacity_bounds
-    )
     columns = (
         publication_offsets,
         publication_offset_offsets,
         publication_counts,
-        publication_sample_bounds,
     )
     if image_sizes.device.type == "cpu":
         columns = tuple(column.pin_memory() for column in columns)

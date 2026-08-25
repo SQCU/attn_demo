@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import torch
 
-from .video_decode_compiler import CompiledVideoDecodeSchedule
-from .video_sparse_brick_schedule import CompiledVideoSparseBrickSchedule
 from .video_sparse_brick_workspace import allocate_video_sparse_brick_workspace
 from .video_sparse_corpus import DirectVideoCorpus
-from .video_source_plan import DirectVideoPublicationRelation
+from .video_source_plan import DirectVideoSourcePlan
 from .video_sparse_decode import (
     AvcSparsePublicationWorkspace,
     allocate_avc_sparse_sample_workspace,
@@ -108,9 +106,7 @@ def allocate_video_sparse_publication_arena(
 def prepare_video_sparse_publication_out(
     arena: VideoSparsePublicationArena,
     window: VideoSparsePreparedSuperwindow,
-    decoding: CompiledVideoDecodeSchedule,
-    brick_schedule: CompiledVideoSparseBrickSchedule,
-    publication: DirectVideoPublicationRelation,
+    plan: DirectVideoSourcePlan,
     corpus: DirectVideoCorpus,
     publication_id: int,
     *,
@@ -129,10 +125,8 @@ def prepare_video_sparse_publication_out(
             publication_id=publication_id,
             resident=window.resident,
             program=window.program,
-            decoding=decoding,
-            publication=publication,
+            plan=plan,
             corpus=corpus,
-            brick_schedule=brick_schedule,
             scale_count=scale_count,
             epsilon_anchors=epsilon_anchors,
             epsilon_sampling_seed=epsilon_sampling_seed,
