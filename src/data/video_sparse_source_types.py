@@ -34,7 +34,6 @@ class VideoSparseSourceParameters(NamedTuple):
     rejection_family: RejectionFamilyConfiguration
     serialization: ImageCoefficientSerialization
     document_capacity: int
-    scale_capacity: int
     maximum_morton_bit_count: int
     target_coarsest_dimension: int
     minimum_levels: int

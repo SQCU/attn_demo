@@ -72,6 +72,7 @@ class DirectVideoSourcePlan(NamedTuple):
     program_storage: torch.Tensor
     rejection: CompiledRejectionOperands
     bricks: CompiledVideoSparseBrickSchedule
+    scale_count: int
     resident_groups: tuple[DirectVideoResidentGroup, ...]
     publication: DirectVideoPublicationRelation
 
@@ -299,6 +300,7 @@ def compile_direct_video_source_plan(
         program_storage=storage,
         rejection=rejection,
         bricks=bricks,
+        scale_count=maximum_scale_count,
         resident_groups=resident_groups,
         publication=DirectVideoPublicationRelation(*publication_columns),
     )

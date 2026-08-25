@@ -72,7 +72,7 @@ def _stage_program_window_out(
         arena,
         image_height=int(parameters.corpus.image_sizes[media_id, 0]),
         image_width=int(parameters.corpus.image_sizes[media_id, 1]),
-        scale_count=parameters.scale_capacity,
+        scale_count=plan.scale_count,
         levels=resident.plan.levels,
         group_offsets=select_program_group_offsets(
             plan.bricks, program_slot
@@ -113,7 +113,7 @@ def _allocate_initial_program_windows(
             packet_capacity=ring_slot.properties.packet_capacity,
             image_height=parameters.corpus.maximum_macroblock_height * 16,
             image_width=parameters.corpus.maximum_macroblock_width * 16,
-            scale_count=parameters.scale_capacity,
+            scale_count=plan.scale_count,
             cells_per_brick=parameters.serialization.cells_per_brick,
             unspecified_matrix_coefficients=(
                 parameters.unspecified_matrix_coefficients
@@ -156,7 +156,7 @@ def _prepare_publication_out(
         plan.publication,
         parameters.corpus,
         publication_id,
-        scale_count=parameters.scale_capacity,
+        scale_count=plan.scale_count,
         epsilon_anchors=parameters.epsilon_anchors,
         epsilon_sampling_seed=parameters.epsilon_sampling_seed,
         epsilon_anchor_probability=parameters.epsilon_anchor_probability,
@@ -195,7 +195,7 @@ def _allocate_initial_publications(
             windows[0].program.samples.demand,
             document_capacity=document_high_water[physical],
             packet_capacity=packet_capacity,
-            scale_capacity=parameters.scale_capacity,
+            scale_capacity=plan.scale_count,
             work_capacity=work_high_water[physical],
             row_capacity=row_high_water[physical],
             contribution_capacity=contribution_high_water[physical],
@@ -232,7 +232,7 @@ def _allocate_initial_publications(
 def plan_sample_ids(
     source: VideoSparseSourceResources | VideoSparseDocumentSource,
     sample_ids: torch.Tensor,
-    _maximum_scale_count: int,
+    maximum_scale_count: int,
 ) -> VideoSparseDocumentSource:
     """Compile one future PDF and construct every physical execution slot."""
 
@@ -265,7 +265,7 @@ def plan_sample_ids(
         ),
         nal_rows_per_packet=parameters.nal_rows_per_packet,
         entropy_lanes_per_packet=parameters.entropy_lanes_per_packet,
-        maximum_scale_count=parameters.scale_capacity,
+        maximum_scale_count=maximum_scale_count,
         target_coarsest_dimension=parameters.target_coarsest_dimension,
         minimum_levels=parameters.minimum_levels,
         cells_per_brick=parameters.serialization.cells_per_brick,

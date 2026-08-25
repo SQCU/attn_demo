@@ -101,7 +101,6 @@ def open_source(
             rejection_family=rejection_configuration,
             serialization=serialization,
             document_capacity=document_capacity,
-            scale_capacity=int(workspace["initial_scale_capacity"]),
             maximum_morton_bit_count=maximum_morton_bit_count,
             target_coarsest_dimension=target_coarsest_dimension,
             minimum_levels=minimum_levels,
