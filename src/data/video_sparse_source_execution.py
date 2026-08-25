@@ -415,8 +415,6 @@ def schedule_video_sparse_publication(
 
     program_slot = _publication_program_slot(source.plan, publication_id)
     physical_program = program_slot % len(source.program_superwindows)
-    if source.program_superwindows[physical_program].program_slot != program_slot:
-        source, _window = issue_program_superwindow(source, program_slot)
     physical = publication_id % 2
     window = source.program_superwindows[physical_program]
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):

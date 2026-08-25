@@ -14,6 +14,7 @@ from src.data.video_packet_transport import close_video_packet_descriptors
 from src.data.video_sparse_corpus import open_direct_video_corpus
 from src.data.video_sparse_horizon import release_video_sparse_horizon
 from src.data.video_sparse_source_execution import (
+    issue_program_superwindow,
     plan_sample_ids,
     schedule_video_sparse_publication,
 )
@@ -211,6 +212,21 @@ def release_batch(
     consumer_stream: torch.cuda.Stream,
 ) -> VideoSparseDocumentSource:
     source.slots[staged.slot_index].reuse_event.record(consumer_stream)
+    resident = source.plan.resident_groups[staged.program_slot]
+    terminal_publication = (
+        resident.first_publication_batch + resident.publication_count - 1
+    )
+    successor_program = staged.program_slot + len(
+        source.program_superwindows
+    )
+    if (
+        staged.publication_id == terminal_publication
+        and successor_program < len(source.plan.resident_groups)
+    ):
+        source, _window = issue_program_superwindow(
+            source,
+            successor_program,
+        )
     next_publication = staged.publication_id + 2
     publication_count = (
         source.plan.decoding.publication_sample_offsets.numel() - 1
