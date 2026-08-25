@@ -38,12 +38,13 @@ source/configuration boundary; they are not token types and the model never
 infers them.
 
 ```sml
-type hidden = real vector
 type coordinate = int vector
+type scalar_row = real vector
+type hidden = real vector
 
 type coefficient =
   { coordinate : coordinate
-  , value : hidden
+  , value : scalar_row
   }
 
 type metadata_header = hidden list
@@ -63,8 +64,8 @@ type basis_boundary =
   }
 
 type shared_autoencoder =
-  { embed : hidden -> hidden
-  , unembed : hidden -> hidden
+  { embed : scalar_row -> hidden
+  , unembed : int * hidden -> scalar_row
   , encode : hidden list -> hidden list
   , decode : hidden list -> hidden list
   }
@@ -75,6 +76,46 @@ fun lower_span model ({metadata, coefficients} : coefficient_span) =
 fun lower_document model spans =
   List.concat (List.map (lower_span model) spans)
 ```
+
+The replacement ``docs/literal-metadata-coefficient-sequence.sml`` will make
+the affine rule executable rather than leaving ``embed`` and ``unembed`` as
+unconstrained signatures.  Its core reduction is:
+
+```sml
+type affine =
+  { weight : real vector vector
+  , bias : real vector
+  }
+
+fun dot (left, right) =
+  Vector.foldl op+ 0.0
+    (Vector.tabulate
+      (Vector.length left,
+       fn i => Vector.sub (left, i) * Vector.sub (right, i)))
+
+fun dense ({weight, bias} : affine) input =
+  Vector.mapi
+    (fn (row, offset) => offset + dot (Vector.sub (weight, row), input))
+    bias
+
+fun padH hiddenDim input =
+  Vector.tabulate
+    (hiddenDim,
+     fn i => if i < Vector.length input then Vector.sub (input, i) else 0.0)
+
+fun prefix count input =
+  Vector.tabulate (count, fn i => Vector.sub (input, i))
+
+fun embedCoefficient hiddenDim inputProjection coefficient =
+  dense inputProjection (padH hiddenDim coefficient)
+
+fun unembedCoefficient validCount outputProjection hidden =
+  prefix validCount (dense outputProjection hidden)
+```
+
+The production kernels are required to be a device lowering of this
+reduction.  Python types and function signatures are not accepted as a
+substitute for it.
 
 The production lowering may use flat device tensors, counted high-water
 arenas, offsets, scans, and fused kernels.  Those physical types must implement
@@ -157,8 +198,10 @@ tokenized descriptions such as:
 - ``metadata_img``: resolution, aspect ratio, domain geometry, document and
   span extent, basis sampling lattice, normalization and boundary law, and the
   canonical ordering graph;
-- ``metadata_sparsity``: a compact learned description of which coordinates
-  of that declared basis are represented or omitted; and
+- ``metadata_sparsity``: compact learned RVQ tokens for (a) the epsilon-ZTC
+  field or its basis-independent coarse-to-fine equivalent and (b) the
+  realized graph of which coefficient nodes survived the sampled rejection
+  policy; and
 - temporal or cross-span geometry when it is necessary to interpret the
   coefficient coordinates: sample rate, duration, clocks, and alignment.
 
@@ -167,6 +210,21 @@ Each token occupies one honest sequence position at the same H rank as the
 model latents.  Metadata is not a literal list of every coefficient address;
 its retained rate must be measured and must amortize over the domain decisions
 it resolves.
+
+For one span the concrete prefix order is
+
+```text
+[metadata_img RVQ tokens]
+[intrinsic metadata_sparsity field RVQ tokens]
+[realized rejection-graph RVQ tokens]
+[ordinary coefficient embeddings]
+```
+
+The sub-prefix extents are encoded in the first geometry/header extent; they
+do not introduce tags or a third sequence tier.  Evidence reports resolved
+geometry/graph decisions per token, with the intended regime measured in
+thousands of resolved decisions per metadata token rather than one descriptor
+row per address.
 
 The first recovered header extent may delimit the remaining metadata systems
 and coefficient span.  Reading explicit extents is parsing, not type
@@ -207,11 +265,22 @@ analysis atom or dual-frame atom.  Chirp rate is a coordinate like wavelet
 scale or orientation.  It does not establish a ``chirp program``, temporal
 model class, source interpreter, or special decoder.
 
+The first corrected chirplet task is audio.  It has no color pair, board,
+shear, visual pose, or ``active level`` parameter.  Those notions came from a
+copied visual generator and have no place in the definition, configuration,
+metadata, metric, or evidence for an audio chirplet coefficient type.  A
+chirplet transform is allowed to have a declared bank of time extents,
+frequencies, and chirp rates because those are the coordinates of its frame.
+It is not allowed to choose one source-wide chirp period or one enabled level
+and then call that point sample the chirplet basis.
+
 The current audio lowering must therefore change as follows:
 
 1. Replace the coefficient address ``(block, frequency)`` plus a separate
-   per-block chirp-rate row with the literal chirplet coordinate, including the
-   chirp-rate index wherever the analyzed atom requires it.
+   per-block chirp-rate row with the literal chirplet coordinate.  Analysis is
+   performed over the configured time/scale, frequency, and chirp-rate
+   lattice; it does not first pick one winning rate and hide that choice in
+   metadata.
 2. Derive final-block validity from declared sample count and block geometry;
    do not serialize it as a tagged executable block row.
 3. Delete route rows that enumerate retained frequencies as metadata.  They
@@ -227,9 +296,50 @@ The current audio lowering must therefore change as follows:
 6. Keep complex values, channels, and any frame redundancy in the coefficient
    value/support relation.  They are not new token classes or model branches.
 
-The sampled generator for a synthetic chirp or checkerboard remains a data
-source.  Its oscillator, colour, phase, shear, or motion parameters do not
-become reconstruction metadata merely because the source knows them.
+### One correct audio dataset module
+
+The remedy for copied and inlined sources is concrete, not preventative
+metaprogramming.  Delete the current synthetic checkerboard/spinner chirplet
+sources, copied source-local autoencoders, and their configs and artifacts.
+Replace them with one audio dataset module that is the inductive example for
+future source work.
+
+That module uses the existing standardized data/configuration boundary and
+does exactly the following:
+
+1. Load a configured media manifest.  The initial corpus may use audio tracks
+   from the configured local media pool, including the previously identified
+   ``dox/dl`` material, but no path or title is hard-coded in source.
+2. Uniformly sample media identity and legal clip start over the entire pool,
+   then sample a configured duration from 2, 8, and 16 seconds.  Duration,
+   sample rate, channel count, and clip extent are retained as ordinary source
+   and metadata relations.  Sample identity is never decoded into an
+   augmentation choice.
+3. Apply the one model/configuration-owned chirplet analysis over its complete
+   declared coordinate lattice and emit only metadata headers plus ragged
+   coefficient rows.  Source code does not choose a transform family, fixed
+   period, winning chirp rate, or enabled level.
+4. Use the one shared coefficient preparation, embedding, autoencoder,
+   unembedding, task relation, and artifact path.  The dataset module samples
+   data; it does not implement any of those operations again.
+5. Make future source axes local changes to this dataset configuration and
+   sampler.  No shared model, trainer, batching, or evaluator edit is needed
+   to add a new duration distribution, corpus, channel population, or sampling
+   relation.
+
+This module is the positive implementation example.  There is no framework
+that can prevent later duplication.  Later code is reviewed against this
+example, and copied/inlined alternatives are deleted when found.
+
+The configuration authorities are deliberately boring and disjoint:
+
+| Authority | May choose | May not choose |
+|---|---|---|
+| audio dataset config | media manifest, uniform sampling seed, 2/8/16-second duration distribution, resampling/channel preparation | chirplet lattice, winning chirp rate, support policy, model path, metric |
+| default model/basis config | chirplet time/scale, frequency and chirp-rate lattice, boundary law, analysis dual/synthesis dual | corpus identity, clip schedule, fixed source-wide transform point |
+| training task distribution | epsilon and child-tail sampling distributions and their composition | a new row type, transform, decoder, or evaluator |
+| metadata codec config | codebooks, stage/rate distribution, full-H token embedding | literal address escape hatch or source parameters |
+| shared task relation | metric columns, coordinate interpretation, retained populations and artifacts | source-specific metric definitions or optional policy coverage |
 
 ## Authority table for the migration
 
@@ -371,6 +481,12 @@ deleted or corrected even if it does not contain one of the search phrases.
   tags.
 - Make all span boundaries derive from explicit document/header counts and
   offsets.  Delete tag scans and presence calculations.
+- Remove target-owned ``addresses`` and ``valid_counts`` from the decoder
+  packet.  Recovered geometry and sparsity metadata enumerate the decoder's
+  coefficient coordinates and live scalar widths before unembedding.
+- Rename ``tokenize_program`` and ``decode_program`` to the metadata relations
+  they actually encode and decode.  No program-named compatibility method
+  remains.
 
 There is no adapter from the deleted products.  Every caller is changed or
 removed in the same committed tranche.
@@ -386,6 +502,13 @@ removed in the same committed tranche.
 - Remove ``src/data/audio_chirplet_program.py``.  Split any surviving pure
   geometry/header lowering into a metadata module named for the represented
   relation, not for a program.
+- Remove the adaptive one-best-rate-per-block analysis from
+  ``src/data/audio_chirplet_analysis.py``.  The configured chirplet lattice is
+  analyzed literally, and chirp-rate ordinal is part of every coefficient
+  address.
+- Remove the magnitude-row policies in ``src/data/audio_chirplet_policy.py``.
+  They are replaced by the shared epsilon-field and child-logit-tail policy
+  family below; audio does not invent its own rate semantics.
 - Rewrite ``audio_chirplet_documents_from_decoded_metadata`` as ordinary
   coefficient-document construction from recovered metadata and recovered
   coefficient rows.  It must not recover source generator state.
@@ -396,20 +519,71 @@ removed in the same committed tranche.
 
 The present ``_route_rows`` serializes retained frequencies into descriptor
 rows.  It is neither compact nor a learned graph-shape description.  Replace
-it with one ``metadata_sparsity`` tokenization shared by every basis:
+it with one ``metadata_sparsity`` system shared by every basis whose support
+has a declared coarse-to-fine graph.
 
-- input: the basis-coordinate support relation plus the declared ordering
-  graph;
-- encoded representation: a variable-length learned RVQ/FSQ token sequence;
-- output: recovered support in the same basis-coordinate space;
-- training: metadata reconstruction plus token-prefix dropout over the actual
-  metadata sequence;
-- evidence: exact support error, omitted/invented coordinates, token-count and
-  serialized-bit mean and variance, and resolved-domain-decisions-per-token.
+There are two learned graph values, not a new sequence grammar:
 
-This stage is incomplete unless metadata length is materially sublinear in the
-described virtual support.  Packing several literal frequencies into one wide
-descriptor row is not compression and is not an accepted intermediate.
+1. **Intrinsic sparsity field.**  For epsilon-ZTC this is the continuous
+   per-edge critical-epsilon/survival field over the basis refinement graph.
+   For another basis it is the equivalent field over that basis's declared
+   coarse-to-fine ordering.  It says how support changes as a rejection
+   threshold changes.
+2. **Realized rejection graph.**  This is the retained/rejected outcome of the
+   policy actually sampled for this document.  It records the graph that was
+   presented, including the closure relations needed to interpret its
+   coefficient order.  It is as RVQ-embeddable as the epsilon-ZTC field and is
+   not a literal address list.
+
+Let ``G=(V,E)`` be the basis graph recovered from ``metadata_img`` and let
+``g(v)`` be either graph value above in canonical coarse-to-fine order.  The
+learned metadata codec is a document-level residual field quantizer:
+
+```text
+r_0(v) = g(v)
+k_s    = argmin_k sum_{v in V} w(v) ||r_(s-1)(v) - q_s,k(v ; G)||^2
+r_s(v) = r_(s-1)(v) - q_s,k_s(v ; G)
+
+g_hat(v) = g_base(v ; G) + sum_s q_s,k_s(v ; G)
+```
+
+Each learned atom ``q_s,k`` is the same graph-coordinate-conditioned field
+functional for every basis span; ``G`` is an explicit operand recovered from
+the preceding geometry/order metadata, not a tag used to select Python or
+model code.  Concretely, decoded graph extents determine a canonical path
+coordinate for each ``v``.  One shared graph-position map forms
+
+```text
+phi_G(v)     = P_phi(sum_(axis,digit) E_axis,digit[path_digit(v)])
+q_s,k(v ; G) = A_s,k phi_G(v) + b_s,k
+```
+
+where ``phi_G(v)`` is H-rank, ``A_s,k`` maps H to the fixed graph-feature
+width, and no term is added to a coefficient embedding.  This is the learned
+field unembedding used by both graph values.  Greedy residual selection in the
+equations above is the learned encoding algorithm.  Each selected
+``(stage s, code k_s)`` occupies exactly one full-H metadata token
+``T_s[k_s]`` through an ordinary learned token embedding.  An active RVQ prefix
+therefore gives a variable number of honest context positions.  The decoder
+uses the same selected atom IDs and declared graph to reconstruct ``g_hat``;
+thresholded realized-graph logits followed by the declared closure operation
+enumerate coefficient rows.
+
+The intrinsic field and realized graph may use separate codebooks because
+their statistics differ, but both token sequences remain members of the one
+metadata header and both use the algebra above.  The first header extent
+delimits their token prefixes.  There is no per-node token, coefficient
+address token, exact-residual row escape hatch, or modality-specific graph
+decoder in the baseline.
+
+Training jointly measures graph reconstruction and RVQ fit, and applies token
+prefix dropout over the real metadata token sequence.  Evidence retains exact
+support error, omitted and invented coordinates, token-count and serialized-
+bit mean and variance, graph-value error by RVQ prefix, and resolved graph
+decisions per token.  This stage is incomplete unless metadata length is
+materially sublinear in the described virtual support.  Packing several
+literal frequencies into one wide descriptor row is not compression and is
+not an accepted intermediate.
 
 ### 4. Preserve one shared neural boundary
 
@@ -427,18 +601,122 @@ descriptor row is not compression and is not an accepted intermediate.
 
 ### 5. Make policy and metric application orthogonal to representation
 
-- A training/evaluation policy selects a subset/rate from the configured
-  family; it does not create a token type or decoder path.
-- Every selected output is a coefficient document in the same declared basis.
-- The one configured task relation is applied to every loss-bearing and
-  evaluated policy output at every retained checkpoint.
-- Retain sample, metadata instance, policy, rate, and training-step axes before
-  computing means and variances.
-- Presentation through image, video, or audio synthesis is secondary and uses
-  the same reconstructed coefficient document already scored in task space.
-- Delete the distinguished ``public`` all-drop pseudo-evaluation.  Any control
-  outside the trained policy distribution is named as a control and cannot be
-  reported as autoencoder performance.
+#### Required non-scale policy family
+
+The baseline policy family already has two authorized continuous rejection
+coordinates.  Neither is a complete-scale count:
+
+1. **Epsilon-field sweep.**  Sample log-epsilon from the configured broad
+   distribution (the already requested log-normal family, with its range
+   explicit in configuration) and evaluate the estimator's epsilon-ZTC
+   critical values at that epsilon.  As epsilon rises, reject eligible
+   coefficient blocks from fine to coarse while preserving the declared
+   ancestor/closure law.  The distribution, not a source-wide fixed epsilon or
+   inherited low ceiling, is part of training and is reported explicitly.
+2. **Child-logit tail.**  Use the estimator's child-node survival logits to
+   identify the low-mass tail of the current fine frontier.  Sample a tail
+   mass/rate and reject the least-supported child blocks fine to coarse while
+   preserving the same closure law.  Sibling-logit noncommitment is an
+   independent sparsity coordinate, not an alias for epsilon or scale.
+
+The two coordinates may be sampled independently or composed, producing a
+two-dimensional family of retained coefficient graphs at continuously varying
+rates.  Training samples this family per document.  Evaluation reports a grid
+inside the trained distribution plus the trained full-support endpoint.  A
+result is named by its actual epsilon, child-tail parameter, retained rows,
+metadata tokens, and serialized bits; it is never named merely ``A``, ``B``,
+``public``, or ``complete scales``.
+
+The sampled epsilon and child-tail values are compact members of the same
+metadata header as the realized graph.  They are not hidden trainer state and
+they do not replace that graph.  Retained row count and bitrate are measured
+outcomes, not a global target-token hyperparameter used to define the data.
+
+The old distinguished ``public`` all-drop path is deleted.  It was a train/test
+divergence, not a rate point.  ``A`` and ``B`` may remain internal estimator
+locations, but they do not define task outputs or evaluator modes.  An output
+outside the sampled training family is explicitly a control and cannot be
+reported as autoencoder performance.
+
+Every selected output is an ordinary coefficient document in the same
+declared basis.  The realized rejection graph is encoded into
+``metadata_sparsity``; the policy does not create a token type, coefficient
+value, decoder branch, or secret support operand.
+
+#### One invariant metric reduction
+
+Metrics have the same status as losses: the task produces no loss-bearing or
+evaluated output to which the configured metric relation is not applied.  The
+refactor leaves one device functional and one statistical serializer.  The
+current evaluator inventory has these dispositions:
+
+| Current source | Disposition |
+|---|---|
+| ``codec/export_metrics.py`` and ``codec/collapse_metrics.py`` | delete the CPU/NumPy metric implementations |
+| ``src/data/device_image_relation.py``, ``src/data/device_geometry_relation.py``, and ``src/data/covariance_metrics.py`` | move the retained channel-histogram/covariance algebra into the one coefficient-coordinate device relation; delete image-only duplicates |
+| ``src/data/audio_chirplet_relation.py``, ``src/data/audio_chirplet_task_relation.py``, and ``src/data/audio_waveform_relation.py`` | retain only audio coordinate lowering and optional secondary waveform interpretation; delete independent metric math |
+| ``codec/coefficient_evaluation.py`` and ``codec/sparse_coefficient_evaluation.py`` | replace fixed/sparse duplicate reductions with callers of the same task relation |
+| ``codec/task_basis_evaluation.py`` and ``codec/terminal_codec_evaluation.py`` | merge statistical reduction, mean/variance retention, and policy coverage into one owner |
+| ``codec/sit_continuous_checkpoint_evaluation.py``, ``codec/sit_sparse_multilod_checkpoint_evaluation.py``, and ``codec/sit_task_basis_checkpoint_evaluation.py`` | leave only checkpoint loading and calls to the shared terminal evaluator |
+| ``codec/device_metrics.py``, ``codec/device_evaluation_arrival.py``, and the audio artifact publisher/renderer | keep as metric-free device-arrival and selected-artifact terminals |
+
+The surviving semantic owner is the shared task relation in
+``src/data/task_metric_relation.py`` plus the consolidated terminal reduction;
+``TaskBasisMetricProgram`` is renamed to a metric functional because it is not
+represented data.  A repository-wide call-site sweep is part of the same
+commit so an old evaluator cannot continue computing a differently defined
+column behind another entry point.
+
+At minimum, the one reduction publishes for every sample, metadata instance,
+policy point, rate, and training step:
+
+- channel-histogram KL divergence, retaining the per-channel population;
+- covariance of the coefficient error over the declared basis-coordinate
+  axes (spatial covariance for spatial bases and the same coordinate-covariance
+  functional over time/frequency/chirp-rate axes for audio); and
+- a selected false-color, explicitly magnified rendering of
+  ``target - reconstruction`` in the declared coefficient-coordinate layout.
+
+Their meanings are fixed algebraically.  Histogram bins are declared once in
+normalized coefficient units and reused for every output.  For real
+coefficients the histogram relation retains one distribution per signal
+channel; for complex coefficients it retains real and imaginary component
+distributions for every runtime channel.  With common smoothed target and
+reconstruction histograms ``p`` and ``q``, the reported column is
+``sum_i p_i log(p_i/q_i)`` for every retained channel/component before any
+aggregate.
+
+For error values ``e_lambda = c_hat_lambda - c_lambda`` on the union support,
+let ``u_lambda`` be the metadata-normalized basis-coordinate vector and let
+``w_lambda = ||e_lambda||^2 / sum_mu ||e_mu||^2``.  The coordinate covariance
+of error is
+
+```text
+mu_error    = sum_lambda w_lambda u_lambda
+Sigma_error = sum_lambda w_lambda
+              (u_lambda - mu_error) (u_lambda - mu_error)^T
+```
+
+The same reduction applies to spatial axes or audio time/frequency/chirp-rate
+axes.  The false-color artifact renders the signed coefficient difference
+after an explicitly reported gain and clipping range on this same coordinate
+layout.  It never silently substitutes a synthesized raster or waveform for
+the coefficient relation.
+
+These do not replace basis-native support, coefficient-value, or serialized
+rate error; they are mandatory columns/artifacts alongside them.  The
+false-color view is a visualization of the already measured coefficient
+error, not evidence from a privileged raster or waveform ontology.  Audio
+waveform playback, image synthesis, and video synthesis are secondary bounded
+interpretations of the same reconstructed coefficient document.
+
+The reducer retains population rows before calculating mean and variance.
+Checkpoint evaluation applies it at initial, intermediate, and final training
+steps, plots every metric against training time and retained rate, and attaches
+representative autoencoding artifacts selected from materially different
+parts of the metric distribution.  This produces the target needed for
+training-loss/performance hill climbing without dumping every document into
+the figures directory.
 
 ### 6. Remove obsolete implementation families
 
@@ -466,19 +744,25 @@ reports, and artifacts.
 3. **Tensor ABI commit.**  Remove program rows/tags/types and lower only
    metadata headers plus coefficient rows.  Delete all obsolete callers in
    the same commit; do not add compatibility branches.
-4. **Chirplet-coordinate commit.**  Move chirp rate and every other atom
-   parameter into the basis-coordinate relation and make analysis/synthesis
-   operate on that coefficient document.
-5. **Compact metadata commit.**  Implement learned ``metadata_img`` and
-   ``metadata_sparsity`` token sequences with honest context accounting and
-   no literal support enumeration.
-6. **Shared model/evaluator commit.**  Route every basis through the same
-   production embedding/encoder/decoder/unembedding and the same mandatory
-   metric reduction.
-7. **Static audit commit if needed.**  Remove every remaining semantic
+4. **Standard projection commit.**  Implement the plain H-to-H affine
+   embedding/unembedding equations above in the shared production modules,
+   remove binders and alternate projection families, and make autoembedding
+   optimize those exact modules.
+5. **Audio dataset and chirplet-coordinate commit.**  Delete the copied
+   visual/synthetic cases, install the uniformly sampled 2/8/16-second media
+   module, analyze the complete configured chirplet lattice, and make
+   analysis/synthesis operate on ordinary chirplet coefficient documents.
+6. **Compact metadata and policy commit.**  Implement learned
+   ``metadata_img`` plus intrinsic-field and realized-rejection-graph
+   ``metadata_sparsity`` RVQ tokens.  Replace literal support enumeration and
+   scale-only policies with the epsilon-field and child-logit-tail family.
+7. **Shared evaluator commit.**  Route every basis through the same production
+   encoder/decoder and every trained policy output through the one mandatory
+   metric reduction and artifact publisher.
+8. **Static audit commit if needed.**  Remove every remaining semantic
    occurrence discovered by the documentation and source sweep.  Do not add
    guards, tests, or compatibility shims.
-8. Only after the entire non-ignored tree is committed, run the existing
+9. Only after the entire non-ignored tree is committed, run the existing
    end-to-end autoembedding, training, and evaluation entry points on an
    accelerator workstation.
 
@@ -492,9 +776,11 @@ end-to-end evidence must instead include:
 - metadata reconstruction and rate distributions, including mean and
   variance and resolved-domain-decisions-per-token;
 - chirplet support, coefficient-value, and serialized-rate relations for every
-  trained policy/rate at initial, middle, and final checkpoints;
+  trained epsilon/tail policy point at initial, middle, and final checkpoints;
 - the equivalent basis-native relations for Haar or any other basis used in
   the matched comparison;
+- channel-histogram KL, basis-coordinate error covariance, and magnified
+  false-color coefficient-error artifacts for every evaluated policy output;
 - representative task-space failures selected from the retained metric
   distributions, plus bounded audio/video/image synthesis artifacts only as
   secondary interpretations;
