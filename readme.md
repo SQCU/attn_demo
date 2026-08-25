@@ -76,6 +76,10 @@ For video and audio represented by chirplet documents, chirplet support and
 coefficient error remain primary; raster-frame or waveform metrics are
 secondary explanatory projections.
 
+The first literal audio-chirplet autoembedding execution and its complete
+initial/middle/final task distributions are recorded in
+[`reports/audio_chirplet_autoembedding_20260824.md`](reports/audio_chirplet_autoembedding_20260824.md).
+
 ## Repository policy
 
 Pytest is never invoked. No test may be added without an exact later
