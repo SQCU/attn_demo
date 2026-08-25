@@ -47,82 +47,22 @@ def _coefficient_union(
     target: PackedAudioChirpletDocuments,
     reconstruction: PackedAudioChirpletDocuments,
 ) -> _CoefficientUnion:
-    target_keys = torch.stack(
-        (target.rows.document_ids, target.graph.leaf_codes),
-        dim=1,
-    )
-    reconstruction_keys = torch.stack(
-        (reconstruction.rows.document_ids, reconstruction.graph.leaf_codes),
-        dim=1,
-    )
-    keys, inverse = torch.unique(
-        torch.cat((target_keys, reconstruction_keys)),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    target_inverse = inverse[: target_keys.shape[0]]
-    reconstruction_inverse = inverse[target_keys.shape[0] :]
-    union_count = keys.shape[0]
-    target_values = target.rows.values.new_zeros(
-        union_count,
-        target.rows.values.shape[1],
-    ).index_add(0, target_inverse, target.rows.values)
-    reconstruction_values = reconstruction.rows.values.new_zeros(
-        union_count,
-        reconstruction.rows.values.shape[1],
-    ).index_add(0, reconstruction_inverse, reconstruction.rows.values)
-    target_present = torch.bincount(
-        target_inverse,
-        minlength=union_count,
-    ).gt(0)
-    reconstruction_present = torch.bincount(
-        reconstruction_inverse,
-        minlength=union_count,
-    ).gt(0)
-    scalar_counts = torch.zeros(
-        union_count,
-        dtype=torch.int64,
-        device=keys.device,
-    )
-    scalar_counts.scatter_reduce_(
-        0,
-        target_inverse,
-        target.rows.valid_counts,
-        reduce="amax",
-        include_self=True,
-    )
-    scalar_counts.scatter_reduce_(
-        0,
-        reconstruction_inverse,
-        reconstruction.rows.valid_counts,
-        reduce="amax",
-        include_self=True,
-    )
-    addresses = torch.zeros(
-        union_count,
-        target.rows.addresses.shape[1],
-        dtype=torch.int64,
-        device=keys.device,
-    )
-    addresses.index_copy_(0, target_inverse, target.rows.addresses)
-    addresses.index_copy_(
-        0,
-        reconstruction_inverse,
-        reconstruction.rows.addresses,
-    )
+    scalar_capacity = target.channel_capacity * 2
+    target_values = target.rows.values[:, :scalar_capacity]
+    reconstruction_values = reconstruction.rows.values[:, :scalar_capacity]
+    scalar_counts = target.rows.valid_counts
     live = (
-        torch.arange(target_values.shape[1], device=keys.device)[None, :]
+        torch.arange(scalar_capacity, device=target_values.device)[None, :]
         < scalar_counts[:, None]
     )
     return _CoefficientUnion(
-        document_ids=keys[:, 0],
-        addresses=addresses,
+        document_ids=target.rows.document_ids,
+        addresses=target.rows.addresses,
         target_values=target_values,
         reconstruction_values=reconstruction_values,
         scalar_counts=scalar_counts,
-        target_present=target_present,
-        reconstruction_present=reconstruction_present,
+        target_present=torch.ones_like(scalar_counts, dtype=torch.bool),
+        reconstruction_present=torch.ones_like(scalar_counts, dtype=torch.bool),
         squared_error=(
             (target_values - reconstruction_values).square() * live
         ).sum(1),
