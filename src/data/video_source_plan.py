@@ -256,7 +256,6 @@ def compile_direct_video_source_plan(
         decoding,
         maximum_scale_count=maximum_scale_count,
         cells_per_brick=cells_per_brick,
-        program_document_stride=program_window_documents,
         publication_document_stride=publication_window_documents,
     )
     demand = decoding.demand
