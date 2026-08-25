@@ -114,13 +114,18 @@ def concatenate_task_metric_relations(
     )
 
 
-def _metric_distribution(values: torch.Tensor) -> dict[str, object]:
+def _metric_distribution(
+    values: torch.Tensor,
+    *,
+    retain_values: bool,
+) -> dict[str, object]:
     finite = values[torch.isfinite(values)]
     count = int(finite.shape[0])
     if not count:
         return {
             "count": 0,
             "undefined_count": int(values.shape[0]),
+            "values_retained": retain_values,
             "values": [],
         }
     return {
@@ -130,7 +135,8 @@ def _metric_distribution(values: torch.Tensor) -> dict[str, object]:
         "variance": float(finite.var(unbiased=False)),
         "minimum": float(finite.min()),
         "maximum": float(finite.max()),
-        "values": finite.tolist(),
+        "values_retained": retain_values,
+        "values": finite.tolist() if retain_values else [],
     }
 
 
@@ -162,7 +168,10 @@ def serialize_task_metric_relation(
                     else {}
                 ),
                 "distributions": {
-                    name: _metric_distribution(columns[:, index])
+                    name: _metric_distribution(
+                        columns[:, index],
+                        retain_values=retain_population,
+                    )
                     for index, name in enumerate(table.metric_names)
                 },
             }
