@@ -1,4 +1,4 @@
-"""Literal H-rank coefficient rows shared by every selected task basis."""
+"""Literal compact coefficient rows shared by every selected task basis."""
 
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ import torch
 class PackedBasisRows(NamedTuple):
     """One ragged coefficient relation at the neural model boundary.
 
-    Every row is exactly ``hidden_dim`` wide.  ``valid_counts`` names its
-    meaningful scalar prefix; the remaining columns are storage zeros, not a
-    learned type, channel table, orientation pack, or task axis.  Addresses
-    remain explicit and are never inferred by the model from values or width.
+    ``values`` stores only the source coefficient's scalar coordinates.
+    ``valid_counts`` names the meaningful prefix when documents have different
+    channel counts.  Zero-extension to model rank belongs exclusively to the
+    shared coefficient embedding; it is not source storage, a learned type,
+    channel table, orientation pack, or task axis.  Addresses remain explicit
+    and are never inferred by the model from values or width.
     """
 
     values: torch.Tensor

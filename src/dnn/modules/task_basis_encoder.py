@@ -1,4 +1,4 @@
-"""Literal H-rank task-basis encoder for the shared SiT."""
+"""Literal task-basis encoder for the shared H-rank SiT."""
 
 from typing import NamedTuple
 
@@ -50,7 +50,7 @@ class TaskBasisEncoderOutput(NamedTuple):
 
 
 class TaskBasisEncoder(nn.Module):
-    """Map literal geometry metadata and H-rank basis rows into one sequence."""
+    """Map literal metadata and compact basis rows into one H-rank sequence."""
 
     def __init__(
         self,
@@ -97,8 +97,16 @@ class TaskBasisEncoder(nn.Module):
     def embed_rows(self, packet: BasisEncoderTensorPacket) -> torch.Tensor:
         """Apply the sole H-to-H coefficient embedding without type dispatch."""
 
+        return self.embed_row_values(packet.values)
+
+    def embed_row_values(self, values: torch.Tensor) -> torch.Tensor:
+        """Zero-extend compact coefficients exactly at the model boundary."""
+
         return self.basis_row_embedding(
-            packet.values.to(dtype=self.basis_row_embedding.weight.dtype)
+            torch.nn.functional.pad(
+                values.to(dtype=self.basis_row_embedding.weight.dtype),
+                (0, self.config.hidden_dim - values.shape[1]),
+            )
         )
 
     def tokenize_metadata_img(

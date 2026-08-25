@@ -292,8 +292,6 @@ def analyze_audio_chirplets(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
     policy: AudioChirpletPolicy,
-    *,
-    hidden_dim: int,
 ) -> PackedAudioChirpletDocuments:
     """Analyze every configured scale, chirp rate, and DFT frequency."""
 
@@ -321,10 +319,7 @@ def analyze_audio_chirplets(
     leaf_depths = axis_bit_widths.sum(1).index_select(0, document_ids)
     return PackedAudioChirpletDocuments(
         rows=PackedBasisRows(
-            values=torch.nn.functional.pad(
-                scalar_values,
-                (0, hidden_dim - scalar_values.shape[1]),
-            ),
+            values=scalar_values,
             addresses=addresses,
             valid_counts=clips.channel_counts.index_select(0, document_ids) * 2,
             document_ids=document_ids,

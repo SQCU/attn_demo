@@ -60,9 +60,7 @@ class TaskBasisSpectralTokenizer(nn.Module):
         """Apply the one production H-to-H embedding/unembedding relation."""
 
         return self.decoder.unembed_rows(
-            self.encoder.basis_row_embedding(
-                values.to(dtype=self.encoder.basis_row_embedding.weight.dtype)
-            )
+            self.encoder.embed_row_values(values)
         )
 
     def allocate_execution_workspace(

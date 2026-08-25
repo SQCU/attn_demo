@@ -42,7 +42,6 @@ class AudioChirpletAutoencodingDataModule(NamedTuple):
     chirplet: AudioChirpletConfig
     analysis: Callable[..., PackedAudioChirpletDocuments]
     metric_functional: TaskMetricFunctional
-    hidden_dim: int
     metadata_descriptor_width: int
     device: torch.device
 
@@ -73,7 +72,6 @@ class AudioChirpletAutoencodingDataModule(NamedTuple):
             clips,
             self.chirplet,
             policy,
-            hidden_dim=self.hidden_dim,
         )
         encoder = audio_chirplet_encoder_packet(
             target,
@@ -115,7 +113,6 @@ def open_audio_chirplet_autoencoding_data_module(
             name="complete_complex_audio_chirplet_frame_v1",
             measure=audio_chirplet_task_metric_relation,
         ),
-        hidden_dim=int(model_configuration["hidden_dim"]),
         metadata_descriptor_width=int(metadata["descriptor_width"]),
         device=device,
     )
