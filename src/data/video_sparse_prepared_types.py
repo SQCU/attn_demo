@@ -6,21 +6,22 @@ import torch
 
 from .video_decode_compiler import CompiledVideoDecodeSchedule
 from .video_sparse_corpus import DirectVideoCorpus
+from .video_source_plan import DirectVideoPublicationRelation
 from .video_sparse_decode import (
     AvcSparseDecodeResult,
-    AvcSparsePublicationScratch,
     AvcSparsePublicationWorkspace,
 )
-from .video_sparse_brick_workspace import VideoSparseBrickWorkspace
+from .video_sparse_brick_schedule import CompiledVideoSparseBrickSchedule
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_superwindow import VideoSparseProgramSuperwindow
-from .ztc_rejection import RejectionFamilyConfiguration
 
 
 class VideoSparsePreparedPublication(NamedTuple):
     """One retained output batch and the workspace which produced it."""
 
+    publication_id: int
+    arena: "VideoSparsePublicationArena"
     batch: VideoSparseBatchWorkspace
     execution: AvcSparsePublicationWorkspace
     result: AvcSparseDecodeResult
@@ -33,9 +34,17 @@ class VideoSparsePreparedSuperwindow(NamedTuple):
     first_publication_batch: int
     publication_count: int
     resident: VideoResidentProgramGroup
+    arena: VideoSparseProgramSuperwindow
     program: VideoSparseProgramSuperwindow
     ready: torch.cuda.Event
-    physical_signature: tuple[int, ...]
+
+
+class VideoSparsePublicationArena(NamedTuple):
+    """One physical publication slot allocated before source execution."""
+
+    batch: VideoSparseBatchWorkspace
+    execution: AvcSparsePublicationWorkspace
+    ready: torch.cuda.Event
 
 
 class VideoSparsePublicationOperands(NamedTuple):
@@ -45,26 +54,20 @@ class VideoSparsePublicationOperands(NamedTuple):
     resident: VideoResidentProgramGroup
     program: VideoSparseProgramSuperwindow
     decoding: CompiledVideoDecodeSchedule
-    scheduled_sample_ids: torch.Tensor
+    publication: DirectVideoPublicationRelation
     corpus: DirectVideoCorpus
-    coefficient_reference: torch.Tensor
-    bricks: VideoSparseBrickWorkspace
-    scratch: AvcSparsePublicationScratch
-    coefficient_budget: int
+    brick_schedule: CompiledVideoSparseBrickSchedule
     scale_count: int
-    maximum_morton_bit_count: int
-    target_coarsest_dimension: int
-    cells_per_brick: int
     epsilon_anchors: torch.Tensor
     epsilon_sampling_seed: int
     epsilon_anchor_probability: float
     epsilon_minimum_log2: float
     epsilon_maximum_log2: float
-    rejection: RejectionFamilyConfiguration
 
 
 __all__ = [
     "VideoSparsePreparedPublication",
     "VideoSparsePreparedSuperwindow",
+    "VideoSparsePublicationArena",
     "VideoSparsePublicationOperands",
 ]

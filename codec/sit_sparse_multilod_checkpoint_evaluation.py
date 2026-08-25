@@ -263,7 +263,7 @@ def _execute_public_codec(
     if sampling_temperature <= 0.0:
         raise ValueError("evaluation RVQ sampling temperature must be positive")
     policy_arena = allocate_sparse_policy_operand_arena(
-        reference, document_capacity=document_count
+        reference.device, document_capacity=document_count
     )
     stage_sparse_policy_operand_arena(
         policy_arena,
@@ -406,6 +406,7 @@ def evaluate_checkpoint_envelope(
             model_configuration=model_values,
             data_configuration=data_configuration,
             device=device,
+            policy_document_capacity=len(sample_keys),
         )
         configured_maximum = evaluation.get("maximum_scale_count")
         if configured_maximum is None:

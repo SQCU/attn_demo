@@ -16,6 +16,7 @@ from .video_sparse_horizon import VideoSparseHorizon
 from .video_sparse_prepared_types import (
     VideoSparsePreparedPublication,
     VideoSparsePreparedSuperwindow,
+    VideoSparsePublicationArena,
 )
 from .ztc_rejection import RejectionFamilyConfiguration
 
@@ -23,7 +24,6 @@ from .ztc_rejection import RejectionFamilyConfiguration
 class VideoSparseSourceSlot(NamedTuple):
     sample_ids: torch.Tensor
     reuse_event: torch.cuda.Event
-    acquired: bool
 
 
 class VideoSparseSourceParameters(NamedTuple):
@@ -35,6 +35,7 @@ class VideoSparseSourceParameters(NamedTuple):
     serialization: ImageCoefficientSerialization
     document_capacity: int
     scale_capacity: int
+    maximum_morton_bit_count: int
     correction_row_capacity: int
     correction_work_capacity: int
     target_coarsest_dimension: int
@@ -55,72 +56,75 @@ class VideoSparseSourceParameters(NamedTuple):
     epsilon_anchors: torch.Tensor
 
 
-class VideoSparseDocumentSource(NamedTuple):
-    """One immutable control value around caller-owned tensor arenas."""
+class VideoSparseSourceResources(NamedTuple):
+    """Opened corpus and empty physical slots before a future plan exists."""
 
     device: torch.device
     stream: torch.cuda.Stream
     parameters: VideoSparseSourceParameters
-    plan: DirectVideoSourcePlan | None
-    resident_horizon: VideoSparseHorizon | None
-    program_superwindows: tuple[
-        VideoSparsePreparedSuperwindow | None,
-        VideoSparsePreparedSuperwindow | None,
+    slots: tuple[VideoSparseSourceSlot, VideoSparseSourceSlot]
+    maximum_public_metadata_rows_per_document: int
+
+
+class VideoSparseDocumentSource(NamedTuple):
+    """Runnable source: every physical slot is allocated and populated."""
+
+    resources: VideoSparseSourceResources
+    plan: DirectVideoSourcePlan
+    resident_horizon: VideoSparseHorizon
+    program_superwindows: tuple[VideoSparsePreparedSuperwindow, ...]
+    publication_arenas: tuple[
+        VideoSparsePublicationArena, VideoSparsePublicationArena
     ]
     publication_slots: tuple[
-        VideoSparsePreparedPublication | None,
-        VideoSparsePreparedPublication | None,
+        VideoSparsePreparedPublication, VideoSparsePreparedPublication
     ]
-    publication_signatures: tuple[
-        tuple[int, ...] | None,
-        tuple[int, ...] | None,
-    ]
-    publication_ready_events: tuple[torch.cuda.Event, torch.cuda.Event]
-    slots: tuple[VideoSparseSourceSlot, VideoSparseSourceSlot]
     next_slot: int
     next_presentation_row: int
-    maximum_public_metadata_rows_per_document: int
+
+    @property
+    def device(self) -> torch.device:
+        return self.resources.device
+
+    @property
+    def stream(self) -> torch.cuda.Stream:
+        return self.resources.stream
+
+    @property
+    def parameters(self) -> VideoSparseSourceParameters:
+        return self.resources.parameters
+
+    @property
+    def slots(self) -> tuple[VideoSparseSourceSlot, VideoSparseSourceSlot]:
+        return self.resources.slots
+
+    @property
+    def maximum_public_metadata_rows_per_document(self) -> int:
+        return self.resources.maximum_public_metadata_rows_per_document
 
 
 def video_sparse_source_state(
     source: VideoSparseDocumentSource,
     *,
-    plan: DirectVideoSourcePlan | None,
-    resident_horizon: VideoSparseHorizon | None,
-    program_superwindows: tuple[
-        VideoSparsePreparedSuperwindow | None,
-        VideoSparsePreparedSuperwindow | None,
-    ],
+    resident_horizon: VideoSparseHorizon,
+    program_superwindows: tuple[VideoSparsePreparedSuperwindow, ...],
     publication_slots: tuple[
-        VideoSparsePreparedPublication | None,
-        VideoSparsePreparedPublication | None,
+        VideoSparsePreparedPublication, VideoSparsePreparedPublication
     ],
-    publication_signatures: tuple[
-        tuple[int, ...] | None,
-        tuple[int, ...] | None,
-    ],
-    slots: tuple[VideoSparseSourceSlot, VideoSparseSourceSlot],
     next_slot: int,
     next_presentation_row: int,
 ) -> VideoSparseDocumentSource:
     """Construct the next source value from every dynamic state column."""
 
     return VideoSparseDocumentSource(
-        device=source.device,
-        stream=source.stream,
-        parameters=source.parameters,
-        plan=plan,
+        resources=source.resources,
+        plan=source.plan,
         resident_horizon=resident_horizon,
         program_superwindows=program_superwindows,
+        publication_arenas=source.publication_arenas,
         publication_slots=publication_slots,
-        publication_signatures=publication_signatures,
-        publication_ready_events=source.publication_ready_events,
-        slots=slots,
         next_slot=next_slot,
         next_presentation_row=next_presentation_row,
-        maximum_public_metadata_rows_per_document=(
-            source.maximum_public_metadata_rows_per_document
-        ),
     )
 
 
@@ -150,6 +154,7 @@ __all__ = [
     "StagedVideoSparseBatch",
     "VideoSparseDocumentSource",
     "VideoSparseSourceParameters",
+    "VideoSparseSourceResources",
     "VideoSparseSourceSlot",
     "video_sparse_source_state",
 ]

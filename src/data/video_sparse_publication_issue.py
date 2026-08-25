@@ -1,153 +1,128 @@
-"""Issue one logical coefficient publication into one borrowed arena."""
+"""Construction and allocation-free issue of sparse video publications."""
 
 from __future__ import annotations
 
 import torch
 
-from .multilod_image_level import coefficient_level_for_image
 from .video_decode_compiler import CompiledVideoDecodeSchedule
+from .video_sparse_brick_schedule import CompiledVideoSparseBrickSchedule
+from .video_sparse_brick_workspace import allocate_video_sparse_brick_workspace
 from .video_sparse_corpus import DirectVideoCorpus
-from .video_sparse_decode import allocate_avc_sparse_publication_scratch
+from .video_source_plan import DirectVideoPublicationRelation
+from .video_sparse_decode import (
+    AvcSparsePublicationWorkspace,
+    allocate_avc_sparse_publication_scratch,
+)
 from .video_sparse_prepared_types import (
     VideoSparsePreparedPublication,
     VideoSparsePreparedSuperwindow,
+    VideoSparsePublicationArena,
     VideoSparsePublicationOperands,
 )
 from .video_sparse_publication_slot import (
-    prepare_video_sparse_publication_slot,
+    prepare_video_sparse_publication_slot_out,
 )
-from .video_sparse_brick_workspace import allocate_video_sparse_brick_workspace
+from .video_sparse_publication_workspace import (
+    allocate_video_sparse_publication_batch_workspace,
+    allocate_video_sparse_publication_output,
+)
 from .ztc_rejection import RejectionFamilyConfiguration
 
 
-def video_sparse_publication_signature(
-    window: VideoSparsePreparedSuperwindow,
-    corpus: DirectVideoCorpus,
+def allocate_video_sparse_publication_arena(
+    reference: torch.Tensor,
+    demand,
     *,
-    coefficient_budget: int,
-    scale_count: int,
-    target_coarsest_dimension: int,
-    minimum_levels: int,
-    cells_per_brick: int,
+    document_capacity: int,
     packet_capacity: int,
-    publication_document_capacity: int,
-    correction_row_capacity: int,
-    correction_work_capacity: int,
-) -> tuple[int, ...]:
-    """Return the exact physical requirements of one publication arena."""
+    scale_capacity: int,
+    work_capacity: int,
+    row_capacity: int,
+    contribution_capacity: int,
+    maximum_morton_bit_count: int,
+    target_coarsest_dimension: int,
+    cells_per_brick: int,
+    rejection: RejectionFamilyConfiguration,
+) -> VideoSparsePublicationArena:
+    """Allocate one physical double-buffer slot from compiled high waters."""
 
-    media_id = window.resident.plan.media_id
-    return (
-        window.program_slot,
-        packet_capacity,
-        int(corpus.image_sizes[media_id, 0]),
-        int(corpus.image_sizes[media_id, 1]),
-        coefficient_budget,
-        scale_count,
-        target_coarsest_dimension,
-        minimum_levels,
-        cells_per_brick,
-        publication_document_capacity,
-        correction_row_capacity,
-        correction_work_capacity,
+    bricks = allocate_video_sparse_brick_workspace(
+        reference,
+        demand,
+        document_capacity=document_capacity,
+        packet_capacity=packet_capacity,
+        scale_capacity=scale_capacity,
+        work_capacity=work_capacity,
+        cells_per_brick=cells_per_brick,
+        contribution_capacity=contribution_capacity,
+    )
+    batch = allocate_video_sparse_publication_batch_workspace(
+        reference,
+        bricks=bricks,
+        row_capacity=row_capacity,
+        scale_count=scale_capacity,
+        maximum_morton_bit_count=maximum_morton_bit_count,
+        target_coarsest_dimension=target_coarsest_dimension,
+        cells_per_brick=cells_per_brick,
+        rejection_minimum_threshold_scale=(
+            rejection.minimum_threshold_scale
+        ),
+        rejection_budget_minimum_scale=rejection.budget_minimum_scale,
+    )
+    return VideoSparsePublicationArena(
+        batch=batch,
+        execution=AvcSparsePublicationWorkspace(
+            scratch=allocate_avc_sparse_publication_scratch(bricks),
+            output=allocate_video_sparse_publication_output(
+                batch,
+                rejection_minimum_threshold_scale=(
+                    rejection.minimum_threshold_scale
+                ),
+            ),
+        ),
+        ready=torch.cuda.Event(blocking=False),
     )
 
 
-def prepare_video_sparse_publication(
+def prepare_video_sparse_publication_out(
+    arena: VideoSparsePublicationArena,
     window: VideoSparsePreparedSuperwindow,
     decoding: CompiledVideoDecodeSchedule,
-    scheduled_sample_ids: torch.Tensor,
+    brick_schedule: CompiledVideoSparseBrickSchedule,
+    publication: DirectVideoPublicationRelation,
     corpus: DirectVideoCorpus,
     publication_id: int,
     *,
-    coefficient_reference: torch.Tensor,
-    coefficient_budget: int,
     scale_count: int,
-    target_coarsest_dimension: int,
-    minimum_levels: int,
-    cells_per_brick: int,
-    unspecified_matrix_coefficients: int,
-    unspecified_full_range: bool,
     epsilon_anchors: torch.Tensor,
     epsilon_sampling_seed: int,
     epsilon_anchor_probability: float,
     epsilon_minimum_log2: float,
     epsilon_maximum_log2: float,
-    rejection: RejectionFamilyConfiguration,
-    prior: VideoSparsePreparedPublication | None,
-    packet_capacity: int,
-    publication_document_capacity: int,
-    correction_row_capacity: int,
-    correction_work_capacity: int,
 ) -> VideoSparsePreparedPublication:
-    """Evaluate one publication while retaining at most one borrowed output."""
+    """Execute one publication without allocation or alternate behavior."""
 
-    media_id = window.resident.plan.media_id
-    image_height = int(corpus.image_sizes[media_id, 0])
-    image_width = int(corpus.image_sizes[media_id, 1])
-    reference = window.resident.program.decoded.topology.macroblocks
-    bricks = (
-        allocate_video_sparse_brick_workspace(
-            reference,
-            window.program.samples.demand,
-            document_count=publication_document_capacity,
-            packet_count=packet_capacity,
-            image_height=image_height,
-            image_width=image_width,
-            coefficient_budget=coefficient_budget,
-            scale_count=scale_count,
-            target_coarsest_dimension=target_coarsest_dimension,
-            minimum_levels=minimum_levels,
-            cells_per_brick=cells_per_brick,
-            correction_work_capacity=correction_work_capacity,
-        )
-        if prior is None
-        else prior.batch.bricks
-    )
-    scratch = (
-        allocate_avc_sparse_publication_scratch(
-            bricks,
-            packet_capacity=packet_capacity,
-            unspecified_matrix_coefficients=unspecified_matrix_coefficients,
-            unspecified_full_range=unspecified_full_range,
-        )
-        if prior is None
-        else prior.execution.scratch
-    )
-    maximum_morton_bit_count = coefficient_level_for_image(
-        image_height,
-        image_width,
-        target_coarsest_dimension,
-        minimum_levels,
-    )
-    return prepare_video_sparse_publication_slot(
-        prior,
+    return prepare_video_sparse_publication_slot_out(
+        arena,
         VideoSparsePublicationOperands(
             publication_id=publication_id,
             resident=window.resident,
             program=window.program,
             decoding=decoding,
-            scheduled_sample_ids=scheduled_sample_ids,
+            publication=publication,
             corpus=corpus,
-            coefficient_reference=coefficient_reference,
-            bricks=bricks,
-            scratch=scratch,
-            coefficient_budget=coefficient_budget,
+            brick_schedule=brick_schedule,
             scale_count=scale_count,
-            maximum_morton_bit_count=maximum_morton_bit_count,
-            target_coarsest_dimension=target_coarsest_dimension,
-            cells_per_brick=cells_per_brick,
             epsilon_anchors=epsilon_anchors,
             epsilon_sampling_seed=epsilon_sampling_seed,
             epsilon_anchor_probability=epsilon_anchor_probability,
             epsilon_minimum_log2=epsilon_minimum_log2,
             epsilon_maximum_log2=epsilon_maximum_log2,
-            rejection=rejection,
         ),
     )
 
 
 __all__ = [
-    "prepare_video_sparse_publication",
-    "video_sparse_publication_signature",
+    "allocate_video_sparse_publication_arena",
+    "prepare_video_sparse_publication_out",
 ]

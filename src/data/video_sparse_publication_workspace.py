@@ -44,6 +44,7 @@ class VideoSparseBatchWorkspace(NamedTuple):
     rejection_tiebreak_seed: torch.Tensor
     provenance_i64: torch.Tensor
     provenance_offsets: torch.Tensor
+    color_transforms: torch.Tensor
     haar: PackedSparseHaarWorkspace
     publication: AvcSparseCoefficientPublicationOperands
 
@@ -52,7 +53,7 @@ def allocate_video_sparse_publication_batch_workspace(
     reference: torch.Tensor,
     *,
     bricks: VideoSparseBrickWorkspace,
-    coefficient_budget: int,
+    row_capacity: int,
     scale_count: int,
     maximum_morton_bit_count: int,
     target_coarsest_dimension: int,
@@ -64,7 +65,6 @@ def allocate_video_sparse_publication_batch_workspace(
 
     device = reference.device
     document_count = bricks.sample_ids.shape[0]
-    row_capacity = max(document_count * coefficient_budget, 1)
     haar = allocate_sparse_haar_workspace(
         reference,
         row_capacity=row_capacity,
@@ -102,8 +102,8 @@ def allocate_video_sparse_publication_batch_workspace(
         support_document_ids=torch.arange(
             document_count, dtype=torch.int64, device=device
         ),
-        support_bounds=torch.cat(
-            (torch.zeros_like(bricks.image_sizes), bricks.image_sizes), dim=1
+        support_bounds=torch.empty(
+            document_count, 4, dtype=torch.int64, device=device
         ),
         source_kind_ids=torch.full(
             (document_count,),
@@ -161,7 +161,106 @@ def allocate_video_sparse_publication_batch_workspace(
         rejection_tiebreak_seed=rejection_integers[1],
         provenance_i64=provenance_i64,
         provenance_offsets=geometry.source_parameter_offsets,
+        color_transforms=torch.empty(
+            document_count, 3, 4, dtype=torch.float32, device=device
+        ),
         haar=haar,
+        publication=publication,
+    )
+
+
+def bind_video_sparse_publication_batch_workspace(
+    arena: VideoSparseBatchWorkspace,
+    bricks: VideoSparseBrickWorkspace,
+    *,
+    row_capacity: int,
+) -> VideoSparseBatchWorkspace:
+    """Bind exact document/work/output views to one retained arena."""
+
+    documents = bricks.sample_ids.shape[0]
+    original = arena.publication.geometry
+    metadata = original.public_metadata_program
+    geometry = PackedAnalyticFieldGeometry(
+        image_sizes=bricks.image_sizes,
+        levels=bricks.levels,
+        relative_epsilon=arena.relative_epsilon.narrow(0, 0, documents),
+        analysis_relative_epsilon=arena.analysis_relative_epsilon.narrow(
+            0, 0, documents
+        ),
+        log_relative_epsilon=arena.log_relative_epsilon.narrow(
+            0, 0, documents
+        ),
+        support_document_ids=original.support_document_ids.narrow(
+            0, 0, documents
+        ),
+        support_bounds=original.support_bounds.narrow(0, 0, documents),
+        source_kind_ids=original.source_kind_ids.narrow(0, 0, documents),
+        source_artifact_ids=arena.provenance_i64[:documents, 3],
+        source_parameter_bytes=(
+            arena.provenance_i64.narrow(0, 0, documents)
+            .view(torch.uint8)
+            .reshape(-1)
+        ),
+        source_parameter_offsets=arena.provenance_offsets.narrow(
+            0, 0, documents + 1
+        ),
+        public_metadata_program=metadata._replace(
+            document_row_offsets=metadata.document_row_offsets.narrow(
+                0, 0, documents + 1
+            )
+        ),
+        maximum_scale_count=original.maximum_scale_count,
+        maximum_morton_bit_count=original.maximum_morton_bit_count,
+        maximum_root_row_count=original.maximum_root_row_count,
+        channels=original.channels,
+        cells_per_brick=original.cells_per_brick,
+    )
+    rejection_weights = (
+        arena.rejection_w_own.narrow(0, 0, documents),
+        arena.rejection_w_sibling_deviation.narrow(0, 0, documents),
+        arena.rejection_w_concentration.narrow(0, 0, documents),
+    )
+    output = bind_sparse_haar_producer_arena(
+        geometry,
+        arena.haar,
+        row_count=row_capacity,
+        rejection_w_own=rejection_weights[0],
+        rejection_w_sibling_deviation=rejection_weights[1],
+        rejection_w_concentration=rejection_weights[2],
+        rejection_budget=arena.rejection_budget.narrow(0, 0, documents),
+        rejection_tiebreak_seed=arena.rejection_tiebreak_seed.narrow(
+            0, 0, documents
+        ),
+        rejection_minimum_threshold_scale=(
+            arena.publication.output.rejection_minimum_threshold_scale
+        ),
+        rejection_budget_minimum_scale=(
+            arena.publication.output.rejection_budget_minimum_scale
+        ),
+    )
+    publication = AvcSparseCoefficientPublicationOperands(
+        geometry=geometry,
+        output=output,
+        document_count=bricks.active_document_count,
+        active_scale_count=bricks.active_scale_count,
+        work_group_ids=bricks.program.work.group_ids,
+        work_local_units=bricks.program.work.local_units,
+        work_group_offsets=bricks.program.work.group_offsets,
+    )
+    return VideoSparseBatchWorkspace(
+        bricks=bricks,
+        relative_epsilon=geometry.relative_epsilon,
+        analysis_relative_epsilon=geometry.analysis_relative_epsilon,
+        log_relative_epsilon=geometry.log_relative_epsilon,
+        rejection_w_own=rejection_weights[0],
+        rejection_w_sibling_deviation=rejection_weights[1],
+        rejection_w_concentration=rejection_weights[2],
+        rejection_budget=output.rejection_budget,
+        rejection_tiebreak_seed=output.rejection_tiebreak_seed,
+        provenance_i64=arena.provenance_i64.narrow(0, 0, documents),
+        provenance_offsets=geometry.source_parameter_offsets,
+        color_transforms=arena.color_transforms.narrow(0, 0, documents),
+        haar=arena.haar,
         publication=publication,
     )
 
@@ -200,4 +299,5 @@ __all__ = [
     "VideoSparseBatchWorkspace",
     "allocate_video_sparse_publication_batch_workspace",
     "allocate_video_sparse_publication_output",
+    "bind_video_sparse_publication_batch_workspace",
 ]

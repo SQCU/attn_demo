@@ -1,9 +1,18 @@
-"""One retained sparse-video coefficient publication leaf."""
+"""One allocation-free sparse-video coefficient publication leaf."""
 
-from .video_decode_compiler import select_video_publication_batch
-from .video_sparse_decode import bind_avc_sparse_publication_workspace
+from .video_sparse_brick_schedule import select_publication_group_offsets
+from .video_sparse_brick_workspace import (
+    bind_video_sparse_brick_workspace,
+    stage_video_sparse_brick_workspace_out,
+)
+from .video_sparse_decode import (
+    AvcSparsePublicationOutput,
+    AvcSparsePublicationWorkspace,
+    bind_avc_sparse_publication_scratch,
+)
 from .video_sparse_prepared_types import (
     VideoSparsePreparedPublication,
+    VideoSparsePublicationArena,
     VideoSparsePublicationOperands,
 )
 from .video_sparse_publication_batch import (
@@ -11,80 +20,120 @@ from .video_sparse_publication_batch import (
     stage_video_sparse_publication_operands_out,
 )
 from .video_sparse_publication_workspace import (
-    allocate_video_sparse_publication_batch_workspace,
-    allocate_video_sparse_publication_output,
+    bind_video_sparse_publication_batch_workspace,
 )
 
 
-def prepare_video_sparse_publication_slot(
-    prior: VideoSparsePreparedPublication | None,
+def prepare_video_sparse_publication_slot_out(
+    arena: VideoSparsePublicationArena,
     operands: VideoSparsePublicationOperands,
 ) -> VideoSparsePreparedPublication:
-    """Fill one borrowed output slot and publish its counted coefficients."""
+    """Fill one physical arena from exact planned relations and publish it."""
 
-    sample_rows = select_video_publication_batch(
-        operands.decoding, operands.publication_id
+    publication_id = operands.publication_id
+    begin = int(
+        operands.decoding.publication_sample_offsets[publication_id]
     )
-    program_rows = operands.decoding.sample_program_rows[sample_rows]
-    batch = (
-        allocate_video_sparse_publication_batch_workspace(
-            operands.coefficient_reference,
-            bricks=operands.bricks,
-            coefficient_budget=operands.coefficient_budget,
-            scale_count=operands.scale_count,
-            maximum_morton_bit_count=operands.maximum_morton_bit_count,
-            target_coarsest_dimension=operands.target_coarsest_dimension,
-            cells_per_brick=operands.cells_per_brick,
-            rejection_minimum_threshold_scale=(
-                operands.rejection.minimum_threshold_scale
-            ),
-            rejection_budget_minimum_scale=(
-                operands.rejection.budget_minimum_scale
-            ),
-        )
-        if prior is None
-        else prior.batch
+    terminal = int(
+        operands.decoding.publication_sample_offsets[publication_id + 1]
+    )
+    documents = terminal - begin
+    publication = operands.publication
+    sample_ids = publication.sample_ids.narrow(0, begin, documents)
+    levels = publication.levels.narrow(0, begin, documents)
+    program_rows = publication.program_rows.narrow(0, begin, documents)
+    document_packet_ids = publication.document_packet_ids.narrow(
+        0, begin, documents
+    )
+    sampled_packet_ids = publication.sampled_packet_ids.narrow(
+        0, begin, documents
+    )
+    work_count = int(
+        operands.brick_schedule.publication_work_counts[publication_id]
+    )
+    row_capacity = int(
+        operands.decoding.publication_properties.coefficient_counts[
+            publication_id
+        ]
+    )
+    group_offsets = select_publication_group_offsets(
+        operands.brick_schedule, publication_id
+    )
+    media_id = operands.resident.plan.media_id
+    image_height = int(operands.corpus.image_sizes[media_id, 0])
+    image_width = int(operands.corpus.image_sizes[media_id, 1])
+    bricks = bind_video_sparse_brick_workspace(
+        arena.batch.bricks,
+        operands.program.samples.demand,
+        document_count=documents,
+        scale_count=operands.scale_count,
+        work_count=work_count,
+    )
+    stage_video_sparse_brick_workspace_out(
+        bricks,
+        sample_ids=sample_ids,
+        levels=levels,
+        group_offsets=group_offsets,
+        document_packet_ids=document_packet_ids,
+        image_height=image_height,
+        image_width=image_width,
+        scale_count=operands.scale_count,
+    )
+    batch = bind_video_sparse_publication_batch_workspace(
+        arena.batch,
+        bricks,
+        row_capacity=row_capacity,
     )
     stage_video_sparse_publication_operands_out(
         batch,
-        sample_ids=operands.scheduled_sample_ids[sample_rows],
-        document_packet_ids=(
-            operands.resident.plan.document_packet_ids[program_rows]
-        ),
-        sampled_packet_ids=(
-            operands.resident.plan.demand.sampled_packet_ids[program_rows]
-        ),
-        image_height=int(
-            operands.corpus.image_sizes[operands.resident.plan.media_id, 0]
-        ),
-        image_width=int(
-            operands.corpus.image_sizes[operands.resident.plan.media_id, 1]
-        ),
-        media_id=operands.resident.plan.media_id,
-        artifact_id=(
-            operands.corpus.records[operands.resident.plan.media_id].artifact_id
-        ),
+        sampled_packet_ids=sampled_packet_ids,
+        program_rows=program_rows,
+        program_color_transforms=operands.program.color.transforms,
+        image_height=image_height,
+        image_width=image_width,
+        media_id=media_id,
+        artifact_id=operands.corpus.records[media_id].artifact_id,
         epsilon_anchors=operands.epsilon_anchors,
         epsilon_sampling_seed=operands.epsilon_sampling_seed,
         epsilon_anchor_probability=operands.epsilon_anchor_probability,
         epsilon_minimum_log2=operands.epsilon_minimum_log2,
         epsilon_maximum_log2=operands.epsilon_maximum_log2,
-        rejection=operands.rejection,
+        rejection_w_own=publication.rejection_w_own.narrow(
+            0, begin, documents
+        ),
+        rejection_w_sibling_deviation=(
+            publication.rejection_w_sibling_deviation.narrow(
+                0, begin, documents
+            )
+        ),
+        rejection_w_concentration=(
+            publication.rejection_w_concentration.narrow(
+                0, begin, documents
+            )
+        ),
+        rejection_budget=publication.rejection_budget.narrow(
+            0, begin, documents
+        ),
+        rejection_tiebreak_seed=(
+            publication.rejection_tiebreak_seed.narrow(
+                0, begin, documents
+            )
+        ),
     )
-    execution = (
-        bind_avc_sparse_publication_workspace(
-            operands.scratch,
-            allocate_video_sparse_publication_output(
-                batch,
-                rejection_minimum_threshold_scale=(
-                    operands.rejection.minimum_threshold_scale
-                ),
-            ),
-        )
-        if prior is None
-        else prior.execution
+    execution = AvcSparsePublicationWorkspace(
+        scratch=bind_avc_sparse_publication_scratch(
+            arena.execution.scratch, bricks
+        ),
+        output=AvcSparsePublicationOutput(
+            publication=batch.publication,
+            haar=arena.execution.output.haar,
+            rejection=arena.execution.output.rejection,
+            rejection_arena=arena.execution.output.rejection_arena,
+        ),
     )
     return VideoSparsePreparedPublication(
+        publication_id=publication_id,
+        arena=arena,
         batch=batch,
         execution=execution,
         result=publish_video_sparse_batch_out(
@@ -96,4 +145,4 @@ def prepare_video_sparse_publication_slot(
     )
 
 
-__all__ = ["prepare_video_sparse_publication_slot"]
+__all__ = ["prepare_video_sparse_publication_slot_out"]

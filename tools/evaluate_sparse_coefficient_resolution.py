@@ -39,6 +39,7 @@ def evaluate(
         model_configuration=model,
         data_configuration=configuration["data"],
         device=device,
+        policy_document_capacity=document_count,
     )
     scale_count = int(
         training["resolution_curriculum"][

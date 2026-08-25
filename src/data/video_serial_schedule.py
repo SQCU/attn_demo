@@ -100,11 +100,9 @@ def compile_serial_media_relation(
 def compile_access_unit_demand(
     schedule: VideoSamplingSchedule,
     media: VideoSerialMediaRelation,
-    sample_group_ids: torch.Tensor | None = None,
+    sample_group_ids: torch.Tensor,
 ) -> VideoAccessUnitDemand:
     sampled_media_ids = schedule.media_indices
-    if sample_group_ids is None:
-        sample_group_ids = torch.zeros_like(sampled_media_ids)
     if (
         sample_group_ids.device.type != "cpu"
         or sample_group_ids.dtype != torch.int64
@@ -202,7 +200,9 @@ def compile_scheduled_video_batch_demand(
             (0, positions.numel()), dtype=torch.int64
         ),
     )
-    return compile_access_unit_demand(batch, media)
+    return compile_access_unit_demand(
+        batch, media, torch.zeros_like(batch.media_indices)
+    )
 
 
 __all__ = [

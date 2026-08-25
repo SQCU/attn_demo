@@ -21,6 +21,57 @@ namespace {
 constexpr int kAvcSparseBrickThreads = 256;
 constexpr int kAvcSparseBrickWarps = kAvcSparseBrickThreads / 32;
 
+__global__ void expand_avc_sparse_brick_work_kernel(
+    const std::int64_t* group_offsets,
+    std::int64_t group_count,
+    std::int64_t work_count,
+    std::int64_t* work_group_ids,
+    std::int64_t* work_local_units) {
+  for (std::int64_t work =
+           static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+       work < work_count;
+       work += static_cast<std::int64_t>(gridDim.x) * blockDim.x) {
+    std::int64_t low = 0;
+    std::int64_t high = group_count;
+    while (low + 1 < high) {
+      const std::int64_t middle = (low + high) >> 1;
+      if (group_offsets[middle] <= work) low = middle;
+      else high = middle;
+    }
+    work_group_ids[work] = low;
+    work_local_units[work] = work - group_offsets[low];
+  }
+}
+
+void expand_avc_sparse_brick_work_cuda_out(
+    const at::Tensor& group_offsets,
+    const at::Tensor& work_group_ids,
+    const at::Tensor& work_local_units) {
+  const std::int64_t group_count = group_offsets.numel() - 1;
+  const std::int64_t work_count = work_group_ids.numel();
+  TORCH_CHECK(
+      group_offsets.is_cuda() && group_offsets.scalar_type() == at::kLong &&
+          group_count > 0 && work_group_ids.is_cuda() &&
+          work_group_ids.scalar_type() == at::kLong &&
+          work_local_units.is_cuda() &&
+          work_local_units.scalar_type() == at::kLong &&
+          work_local_units.numel() == work_count,
+      "AVC sparse brick work relation is invalid");
+  const auto guard = c10::cuda::CUDAGuard(group_offsets.device());
+  const auto stream = c10::cuda::getCurrentCUDAStream();
+  const int blocks = static_cast<int>(
+      std::max<std::int64_t>(
+          1,
+          (work_count + kAvcSparseBrickThreads - 1) /
+              kAvcSparseBrickThreads));
+  expand_avc_sparse_brick_work_kernel<<<
+      blocks,kAvcSparseBrickThreads,0,stream>>>(
+      group_offsets.data_ptr<std::int64_t>(),group_count,work_count,
+      work_group_ids.data_ptr<std::int64_t>(),
+      work_local_units.data_ptr<std::int64_t>());
+  C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
 __global__ void initialize_avc_sparse_demand_kernel(
     std::int64_t* hash_keys,
     std::int64_t* hash_rows,
@@ -355,8 +406,10 @@ void compile_avc_sparse_brick_program_cuda_out(
 
   const auto guard = c10::cuda::CUDAGuard(image_sizes.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
+  const unsigned work_blocks = static_cast<unsigned>(
+      std::max<std::int64_t>(work_capacity,1));
   count_avc_sparse_brick_contributions_kernel<<<
-      static_cast<unsigned>(work_capacity),kAvcSparseBrickThreads,0,stream>>>(
+      work_blocks,kAvcSparseBrickThreads,0,stream>>>(
       image_sizes.data_ptr<std::int64_t>(),levels.data_ptr<std::int64_t>(),
       active_document_count.data_ptr<std::int64_t>(),
       active_scale_count.data_ptr<std::int64_t>(),
@@ -375,7 +428,7 @@ void compile_avc_sparse_brick_program_cuda_out(
       brick_offsets.data_ptr<std::int64_t>(),work_capacity,
       contribution_capacity,contribution_count.data_ptr<std::int64_t>());
   emit_avc_sparse_brick_contributions_kernel<<<
-      static_cast<unsigned>(work_capacity),kAvcSparseBrickThreads,0,stream>>>(
+      work_blocks,kAvcSparseBrickThreads,0,stream>>>(
       image_sizes.data_ptr<std::int64_t>(),levels.data_ptr<std::int64_t>(),
       active_document_count.data_ptr<std::int64_t>(),
       active_scale_count.data_ptr<std::int64_t>(),
@@ -398,6 +451,9 @@ void compile_avc_sparse_brick_program_cuda_out(
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
+      "expand_avc_sparse_brick_work_out(Tensor group_offsets, "
+      "Tensor(a!) work_group_ids, Tensor(b!) work_local_units) -> ()");
+  library.def(
       "initialize_avc_sparse_demand_out(Tensor(a!) hash_keys, "
       "Tensor(b!) hash_rows, Tensor(c!) unique_keys, "
       "Tensor(d!) unique_program_rows, Tensor(e!) unique_requirements, "
@@ -419,6 +475,9 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
+  library.impl(
+      "expand_avc_sparse_brick_work_out",
+      &attn_demo::video::expand_avc_sparse_brick_work_cuda_out);
   library.impl(
       "initialize_avc_sparse_demand_out",
       &attn_demo::video::initialize_avc_sparse_demand_cuda_out);

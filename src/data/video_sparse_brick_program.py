@@ -44,6 +44,38 @@ def allocate_avc_sparse_brick_program(
     brick_lengths = torch.empty(
         work_capacity, dtype=torch.int64, device=device
     )
+
+
+def bind_avc_sparse_brick_program(
+    arena: AvcSparseBrickProgram,
+    work: RasterWorkRelation,
+    demand: AvcSparseDemandRelation,
+    *,
+    document_capacity: int,
+) -> AvcSparseBrickProgram:
+    """Bind exact work views to one preallocated contribution arena."""
+
+    work_count = work.group_ids.numel()
+    contributions = arena.contributions
+    return AvcSparseBrickProgram(
+        work=work,
+        contributions=AvcSparseBrickContributionRelation(
+            brick_lengths=contributions.brick_lengths.narrow(
+                0, 0, work_count
+            ),
+            brick_offsets=contributions.brick_offsets.narrow(
+                0, 0, work_count + 1
+            ),
+            local_child_ids=contributions.local_child_ids,
+            unique_rows=contributions.unique_rows,
+            bounds=contributions.bounds,
+            logical_count=contributions.logical_count,
+        ),
+        demand=demand,
+        scan_workspace=arena.scan_workspace,
+        document_capacity=document_capacity,
+        cells_per_brick=arena.cells_per_brick,
+    )
     workspace_bytes = int(
         torch.ops.attn_demo_video_cuda
         .avc_sparse_brick_program_workspace_bytes(brick_lengths)
@@ -123,5 +155,6 @@ __all__ = [
     "AvcSparseBrickContributionRelation",
     "AvcSparseBrickProgram",
     "allocate_avc_sparse_brick_program",
+    "bind_avc_sparse_brick_program",
     "compile_avc_sparse_brick_program_out",
 ]

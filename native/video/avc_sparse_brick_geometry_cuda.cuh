@@ -57,17 +57,16 @@ __device__ inline void avc_inverse_compact_rectangular_morton(
   *column = output_column;
 }
 
-__device__ inline AvcSparseBrickChild avc_sparse_brick_child(
+__device__ inline AvcSparseBrickChild avc_sparse_brick_child_from_group(
     const std::int64_t* image_sizes,
     const std::int64_t* levels,
     const std::int64_t* active_document_count,
     const std::int64_t* active_scale_count,
-    const std::int64_t* work_group_ids,
-    const std::int64_t* work_local_units,
-    std::int64_t work_capacity,
     std::int64_t document_capacity,
     int cells_per_brick,
     std::int64_t work,
+    std::int64_t group,
+    std::int64_t local_unit,
     int local_child) {
   AvcSparseBrickChild output{};
   output.document = -1;
@@ -77,11 +76,9 @@ __device__ inline AvcSparseBrickChild avc_sparse_brick_child(
   output.quadrant = local_child & 3;
   output.normalization_span = 1.0f;
   output.valid = false;
-  if (work < 0 || work >= work_capacity || output.cell < 0 ||
-      output.cell >= cells_per_brick) {
+  if (work < 0 || output.cell < 0 || output.cell >= cells_per_brick) {
     return output;
   }
-  const std::int64_t group = work_group_ids[work];
   const std::int64_t scale = group / document_capacity;
   const std::int64_t document = group - scale * document_capacity;
   output.document = document;
@@ -101,7 +98,7 @@ __device__ inline AvcSparseBrickChild avc_sparse_brick_child(
   const std::int64_t plane_height = (height + span - 1) / span;
   const std::int64_t plane_width = (width + span - 1) / span;
   const std::int64_t local_cell =
-      work_local_units[work] * cells_per_brick + output.cell;
+      local_unit * cells_per_brick + output.cell;
   if (local_cell < 0 || local_cell >= plane_height * plane_width) {
     return output;
   }
@@ -124,6 +121,25 @@ __device__ inline AvcSparseBrickChild avc_sparse_brick_child(
   output.normalization_span = static_cast<float>(span);
   output.valid = row0 < row1 && column0 < column1;
   return output;
+}
+
+__device__ inline AvcSparseBrickChild avc_sparse_brick_child(
+    const std::int64_t* image_sizes,
+    const std::int64_t* levels,
+    const std::int64_t* active_document_count,
+    const std::int64_t* active_scale_count,
+    const std::int64_t* work_group_ids,
+    const std::int64_t* work_local_units,
+    std::int64_t work_capacity,
+    std::int64_t document_capacity,
+    int cells_per_brick,
+    std::int64_t work,
+    int local_child) {
+  if (work < 0 || work >= work_capacity) return AvcSparseBrickChild{};
+  return avc_sparse_brick_child_from_group(
+      image_sizes,levels,active_document_count,active_scale_count,
+      document_capacity,cells_per_brick,work,work_group_ids[work],
+      work_local_units[work],local_child);
 }
 
 __device__ inline std::int64_t avc_sparse_brick_child_macroblock_count(

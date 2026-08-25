@@ -64,13 +64,11 @@ def estimator_probability_from_route_nll(
 
 
 def allocate_sparse_policy_operand_arena(
-    reference: torch.Tensor,
+    device: torch.device,
     *,
     document_capacity: int,
 ) -> SparsePolicyOperandArena:
     """Allocate one coefficient-source-owned policy transaction slot."""
-
-    device = reference.device
     operands = SparsityOperands(
         a_estimator_selections=torch.empty(
             document_capacity, dtype=torch.uint8, device=device

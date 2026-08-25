@@ -527,11 +527,14 @@ def main() -> None:
                 "checkpoint predates mandatory runtime channel lanes"
             )
         model.load_state_dict(envelope["model_state"], strict=True)
-    data_module = open_sparse_multilod_autoencoding_data_module(
-        model_configuration=model_values, data_configuration=configuration["data"], device=device
-    )
     training = configuration["training"]
     document_count = int(training["physical_microbatch"])
+    data_module = open_sparse_multilod_autoencoding_data_module(
+        model_configuration=model_values,
+        data_configuration=configuration["data"],
+        device=device,
+        policy_document_capacity=document_count,
+    )
     scale_capacity = int(training["resolution_curriculum"]["initial_completed_scale_count"])
     descriptor_width = int(model_values["metadata_rvq"]["descriptor_width"])
     source = open_batch_source(
@@ -563,7 +566,9 @@ def main() -> None:
         )
         for name in ("eager", "aot")
     }
-    arena = allocate_sparse_policy_operand_arena(coefficients.values, document_capacity=document_capacity)
+    arena = allocate_sparse_policy_operand_arena(
+        coefficients.values.device, document_capacity=document_capacity
+    )
     stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=0)
     operands = arena.operands
     registered = register_pytree_types(prepared, operands, workspaces["eager"])

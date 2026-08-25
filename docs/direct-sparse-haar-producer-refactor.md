@@ -944,3 +944,29 @@ replaced without changing sampling, packet transport, moment publication, or
 Haar/ZTC/rejection semantics.  Conversely, adding a source feature cannot
 inline or replace those leaves merely because it is introduced through a
 dataset configuration.
+
+### Compiled ownership boundary
+
+The future-plan compiler owns every permutation and every physical extent.
+For each resident program and coefficient publication it emits compact
+scale-major group offsets, exact work counts, exact document and coefficient
+counts, conservative sparse-contribution bounds, contiguous pinned operand
+columns, and the program slot that owns the publication.  It does not emit a
+dense coefficient tree or a raster.
+
+Construction reduces those relations to one exact high-water per physical
+double-buffer parity and allocates the reusable arenas once.  In particular,
+sample-reconstruction capacity follows the compiled sparse-contribution bound;
+it is not the configured dense macroblock envelope.  Document, coefficient,
+brick-work, metadata, color, and rejection storage each follow their own
+compiled extent.  One extent is never substituted for another “just in case.”
+
+Execution has one form.  It narrows the owned arenas, asynchronously copies
+contiguous planned columns, expands only the selected brick work into the
+caller-owned publication view, and invokes the shared moment, Haar, ZTC, and
+rejection functionals.  Color transforms are a resident-superwindow result and
+are gathered into publication storage; they are not recomputed per consumer
+batch.  There is no allocation, indexed host temporary, optional prior arena,
+capacity scan, grow/replay, alternate source path, or host decision derived
+from a device count in this sequence.  Tensor predicates and counted terminals
+remain operands of fixed calls rather than authorities over the call graph.

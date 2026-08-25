@@ -122,13 +122,13 @@ def train(
     # Whole issued-forward compilation is the configured `compiler` boundary;
     # the sparse candidate chain disables it unless an experiment enables it.
     compile_codec_model(model, configuration)
+    physical = int(training["physical_microbatch"])
     data_module = open_sparse_multilod_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],
         device=device,
+        policy_document_capacity=physical,
     )
-    physical = int(training["physical_microbatch"])
-    data_module = data_module.configure_policy_staging(physical)
     curriculum = ScaleSupportCurriculum.from_configuration(
         training["resolution_curriculum"]
     )

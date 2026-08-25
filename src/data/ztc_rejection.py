@@ -44,6 +44,16 @@ class RejectionFamilyConfiguration(NamedTuple):
     budget_bounds: tuple[int, int] | None
 
 
+class CompiledRejectionOperands(NamedTuple):
+    """One future identity relation lowered once for every source consumer."""
+
+    w_own: torch.Tensor
+    w_sibling_deviation: torch.Tensor
+    w_concentration: torch.Tensor
+    budget: torch.Tensor
+    tiebreak_seed: torch.Tensor
+
+
 def _weight_bounds(value: object, name: str) -> tuple[float, float]:
     if isinstance(value, Mapping):
         low = float(value["minimum"])
@@ -316,6 +326,59 @@ def draw_rejection_operands(
     )
 
 
+def compile_rejection_operands(
+    sample_ids: torch.Tensor,
+    configuration: RejectionFamilyConfiguration,
+) -> CompiledRejectionOperands:
+    """Compile the configured rate/weight law over one future PDF.
+
+    This is a construction-time compiler.  Its returned columns are the sole
+    operands consumed by source planning and later coefficient publication;
+    execution never redraws or substitutes a maximum budget.
+    """
+
+    budget_bounds = configuration.budget_bounds
+    if budget_bounds is None:
+        raise ValueError("sparse video publication requires a finite budget")
+    w_own, w_sibling, w_concentration, budget, tiebreak = (
+        draw_rejection_operands(
+            sample_ids,
+            sampling_seed=configuration.sampling_seed,
+            w_own_bounds=configuration.w_own_bounds,
+            w_sibling_deviation_bounds=(
+                configuration.w_sibling_deviation_bounds
+            ),
+            w_concentration_bounds=configuration.w_concentration_bounds,
+            budget_bounds=(
+                None
+                if configuration.budget_function
+                == LOG_UNIFORM_COUNT_BUDGET
+                else budget_bounds
+            ),
+        )
+    )
+    if configuration.budget_function == LOG_UNIFORM_COUNT_BUDGET:
+        minimum = max(int(budget_bounds[0]), 1)
+        maximum = max(int(budget_bounds[1]), minimum)
+        base = sample_ids ^ _signed64(configuration.sampling_seed)
+        coordinate = uniform_u24(
+            mix_u64(base ^ _signed64(REJECTION_BUDGET_STREAM))
+        )
+        log_minimum = torch.log2(
+            torch.tensor(float(minimum), dtype=torch.float32)
+        )
+        log_maximum = torch.log2(
+            torch.tensor(float(maximum), dtype=torch.float32)
+        )
+        budget = torch.exp2(
+            log_minimum + coordinate * (log_maximum - log_minimum)
+        ).add_(0.5).to(torch.int64)
+    columns = (w_own, w_sibling, w_concentration, budget, tiebreak)
+    if sample_ids.device.type == "cpu":
+        columns = tuple(column.pin_memory() for column in columns)
+    return CompiledRejectionOperands(*columns)
+
+
 
 __all__ = [
     "REJECTION_BUDGET_STREAM",
@@ -325,10 +388,12 @@ __all__ = [
     "REJECTION_W_CONCENTRATION_STREAM",
     "REJECTION_W_OWN_STREAM",
     "REJECTION_W_SIBLING_DEVIATION_STREAM",
+    "CompiledRejectionOperands",
     "RejectionFamilyConfiguration",
     "LOG_UNIFORM_COUNT_BUDGET",
     "UNIFORM_INTEGER_COUNT_BUDGET",
     "draw_rejection_operands",
+    "compile_rejection_operands",
     "mix_u64",
     "parse_rejection_family",
     "rejection_mask_from_logits",

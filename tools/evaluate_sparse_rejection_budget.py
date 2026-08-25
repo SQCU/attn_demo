@@ -116,9 +116,8 @@ def _sample_source_and_task_distribution(
     kind_counts = torch.zeros(3, dtype=torch.int64)
     level_counts = torch.zeros(scale_count + 1, dtype=torch.int64)
 
-    reference = torch.empty(0, dtype=torch.float32, device=device)
     policy = allocate_sparse_policy_operand_arena(
-        reference, document_capacity=chunk_size
+        device, document_capacity=chunk_size
     )
     all_documents = torch.ones(
         chunk_size, dtype=torch.uint8, device=device
@@ -282,7 +281,7 @@ def _sample_representative_route(
         feature_dtype=torch.float32,
     )
     policy = allocate_sparse_policy_operand_arena(
-        coefficients.values, document_capacity=document_count
+        coefficients.values.device, document_capacity=document_count
     )
     probabilities = distribution.values(
         0.0,
@@ -502,6 +501,7 @@ def evaluate(
             Mapping[str, object], configuration["data"]
         ),
         device=device,
+        policy_document_capacity=max(chunk_size, representative_documents),
     )
     output = ROOT / str(
         cast(Mapping[str, object], configuration["evaluation"])[

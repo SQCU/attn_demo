@@ -70,12 +70,13 @@ def run(configuration_path: Path) -> dict[str, object]:
     ).to(device).eval()
     _phase("model_constructed")
 
+    document_count = int(configuration["training"]["physical_microbatch"])
     data_module = open_sparse_multilod_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],
         device=device,
+        policy_document_capacity=document_count,
     )
-    document_count = int(configuration["training"]["physical_microbatch"])
     scale_capacity = int(
         configuration["training"]["resolution_curriculum"][
             "initial_completed_scale_count"
@@ -128,7 +129,7 @@ def run(configuration_path: Path) -> dict[str, object]:
     )
     _phase("model_workspace_allocated")
     policy_arena = allocate_sparse_policy_operand_arena(
-        coefficients.values, document_capacity=document_capacity
+        coefficients.values.device, document_capacity=document_capacity
     )
     stage_sparse_policy_operand_arena(
         policy_arena,

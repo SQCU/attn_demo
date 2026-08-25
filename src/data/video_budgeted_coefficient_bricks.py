@@ -19,7 +19,7 @@ class BudgetedVideoCoefficientBrickPlan(NamedTuple):
     work: RasterWorkRelation
 
 
-def _budgeted_video_coefficient_brick_counts(
+def budgeted_video_coefficient_brick_counts(
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
     coefficient_budgets: torch.Tensor,
@@ -67,7 +67,7 @@ def compile_budgeted_video_coefficient_brick_offsets(
 ) -> torch.Tensor:
     """Return only the counted coarse-first group relation on ``device``."""
 
-    group_counts = _budgeted_video_coefficient_brick_counts(
+    group_counts = budgeted_video_coefficient_brick_counts(
         image_sizes,
         levels,
         coefficient_budgets,
@@ -98,7 +98,7 @@ def compile_budgeted_video_coefficient_bricks(
     """Return coarse-first brick work selected by the caller's row budget."""
 
     documents = image_sizes.shape[0]
-    group_counts = _budgeted_video_coefficient_brick_counts(
+    group_counts = budgeted_video_coefficient_brick_counts(
         image_sizes,
         levels,
         coefficient_budgets,
@@ -130,6 +130,7 @@ def compile_budgeted_video_coefficient_bricks(
 
 __all__ = [
     "BudgetedVideoCoefficientBrickPlan",
+    "budgeted_video_coefficient_brick_counts",
     "compile_budgeted_video_coefficient_brick_offsets",
     "compile_budgeted_video_coefficient_bricks",
 ]

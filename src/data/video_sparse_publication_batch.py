@@ -5,7 +5,6 @@ from __future__ import annotations
 import torch
 
 from .source_epsilon_sampling_triton import fill_source_epsilon_schedule
-from .sparse_coefficient_rejection_kernels import draw_rejection_operands
 from .video_sparse_decode import (
     AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
@@ -14,15 +13,14 @@ from .video_sparse_decode import (
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_superwindow import VideoSparseProgramSuperwindow
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
-from .ztc_rejection import RejectionFamilyConfiguration
 
 
 def stage_video_sparse_publication_operands_out(
     batch: VideoSparseBatchWorkspace,
     *,
-    sample_ids: torch.Tensor,
-    document_packet_ids: torch.Tensor,
     sampled_packet_ids: torch.Tensor,
+    program_rows: torch.Tensor,
+    program_color_transforms: torch.Tensor,
     image_height: int,
     image_width: int,
     media_id: int,
@@ -32,19 +30,26 @@ def stage_video_sparse_publication_operands_out(
     epsilon_anchor_probability: float,
     epsilon_minimum_log2: float,
     epsilon_maximum_log2: float,
-    rejection: RejectionFamilyConfiguration,
+    rejection_w_own: torch.Tensor,
+    rejection_w_sibling_deviation: torch.Tensor,
+    rejection_w_concentration: torch.Tensor,
+    rejection_budget: torch.Tensor,
+    rejection_tiebreak_seed: torch.Tensor,
 ) -> VideoSparseBatchWorkspace:
     """Fill only scheduled document, epsilon, rejection, and provenance rows."""
 
     bricks = batch.bricks
-    documents = sample_ids.numel()
-    bricks.active_document_count.fill_(documents)
-    bricks.sample_ids[:documents].copy_(sample_ids, non_blocking=True)
-    bricks.document_packet_ids[:documents].copy_(
-        document_packet_ids, non_blocking=True
+    documents = bricks.sample_ids.numel()
+    geometry = batch.publication.geometry
+    geometry.support_bounds[:, :2].zero_()
+    geometry.support_bounds[:, 2].fill_(image_height)
+    geometry.support_bounds[:, 3].fill_(image_width)
+    torch.index_select(
+        program_color_transforms,
+        0,
+        program_rows,
+        out=batch.color_transforms,
     )
-    bricks.packet_image_sizes[:, 0].fill_(image_height)
-    bricks.packet_image_sizes[:, 1].fill_(image_width)
     batch.analysis_relative_epsilon[:documents].fill_(
         2.0**epsilon_minimum_log2
     )
@@ -58,23 +63,17 @@ def stage_video_sparse_publication_operands_out(
         minimum_log2=epsilon_minimum_log2,
         maximum_log2=epsilon_maximum_log2,
     )
-    rejection_operands = draw_rejection_operands(
-        bricks.sample_ids,
-        sampling_seed=rejection.sampling_seed,
-        w_own_bounds=rejection.w_own_bounds,
-        w_sibling_deviation_bounds=rejection.w_sibling_deviation_bounds,
-        w_concentration_bounds=rejection.w_concentration_bounds,
-        budget_bounds=rejection.budget_bounds,
-    )
-    batch.rejection_w_own[:documents].copy_(rejection_operands[0])
+    batch.rejection_w_own[:documents].copy_(rejection_w_own)
     batch.rejection_w_sibling_deviation[:documents].copy_(
-        rejection_operands[1]
+        rejection_w_sibling_deviation
     )
     batch.rejection_w_concentration[:documents].copy_(
-        rejection_operands[2]
+        rejection_w_concentration
     )
-    batch.rejection_budget[:documents].copy_(rejection_operands[3])
-    batch.rejection_tiebreak_seed[:documents].copy_(rejection_operands[4])
+    batch.rejection_budget[:documents].copy_(rejection_budget)
+    batch.rejection_tiebreak_seed[:documents].copy_(
+        rejection_tiebreak_seed
+    )
     provenance = batch.provenance_i64[:documents]
     provenance[:, 0].copy_(bricks.sample_ids[:documents])
     provenance[:, 1].fill_(media_id)
@@ -99,6 +98,7 @@ def publish_video_sparse_batch_out(
         bricks.document_packet_ids,
         bricks.active_document_count,
         program.samples,
+        batch.color_transforms,
         workspace,
     )
 

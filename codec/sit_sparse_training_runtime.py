@@ -133,8 +133,7 @@ def plan_source_horizon(
     begin = data_module.sample_schedule_begin
     end = data_module.sample_schedule_end
     if (
-        begin is not None
-        and begin <= images_seen < end
+        begin <= images_seen < end
         and data_module.sample_schedule_scale_count == scale_count
     ):
         return data_module

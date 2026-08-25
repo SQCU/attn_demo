@@ -93,6 +93,7 @@ def main() -> None:
         model_configuration=model_values,
         data_configuration=data_configuration,
         device=device,
+        policy_document_capacity=arguments.batch,
     )
     scale_count = 7  # 256px, 6 levels: approximation + 6 detail scales
     dtype = {"bfloat16": torch.bfloat16, "float32": torch.float32}[

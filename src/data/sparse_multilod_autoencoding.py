@@ -52,6 +52,7 @@ from .sources.video_sparse_documents import (
     AcquiredVideoSparseBatch,
     StagedVideoSparseBatch,
     VideoSparseDocumentSource,
+    VideoSparseSourceResources,
     acquire_batch as acquire_video_sparse_batch,
     open_source as open_video_sparse_source,
     plan_sample_ids as plan_video_sparse_sample_ids,
@@ -116,6 +117,7 @@ SparseCoefficientSource: TypeAlias = (
     | SparseZTCChainSource
     | SpinnerBoardSource
     | VideoSparseDocumentSource
+    | VideoSparseSourceResources
 )
 SparseCoefficientSourceBorrow: TypeAlias = (
     StagedAnalyticSparseBatch
@@ -513,13 +515,13 @@ class SparseMultiLODDataModule(NamedTuple):
     scale_normalization_fractional_bits: int
     rejection_configuration: RejectionFamilyConfiguration
     sample_schedule_horizon_batches: int
-    sample_schedule_begin: int | None
-    sample_schedule_end: int | None
-    sample_schedule_scale_count: int | None
+    sample_schedule_begin: int
+    sample_schedule_end: int
+    sample_schedule_scale_count: int
     policy_arenas: tuple[
         SparsePolicyOperandArena, SparsePolicyOperandArena
-    ] | None
-    policy_events: tuple[torch.cuda.Event, torch.cuda.Event] | None
+    ]
+    policy_events: tuple[torch.cuda.Event, torch.cuda.Event]
 
     @property
     def maximum_metadata_rows_per_document(self) -> int:
@@ -535,31 +537,6 @@ class SparseMultiLODDataModule(NamedTuple):
 
         return 2 + self.maximum_metadata_rows_per_document * (
             maximum_single_row_metadata_token_count - 2
-        )
-
-    def configure_policy_staging(
-        self, document_capacity: int
-    ) -> SparseMultiLODDataModule:
-        """Allocate the two policy slots paired with the source slots."""
-
-        reference = torch.empty(
-            0, dtype=torch.float32, device=self.source.device
-        )
-        policy_arenas = (
-            allocate_sparse_policy_operand_arena(
-                reference, document_capacity=document_capacity
-            ),
-            allocate_sparse_policy_operand_arena(
-                reference, document_capacity=document_capacity
-            ),
-        )
-        policy_events = (
-            torch.cuda.Event(blocking=False),
-            torch.cuda.Event(blocking=False),
-        )
-        return self._replace(
-            policy_arenas=policy_arenas,
-            policy_events=policy_events,
         )
 
     def prepare_ground_truth_batch(
@@ -670,10 +647,9 @@ class SparseMultiLODDataModule(NamedTuple):
         source, coefficients = self.source_functionals.retire(
             self.source, staged
         )
-        if self.policy_events is not None:
-            torch.cuda.current_stream(self.source.device).wait_event(
-                self.policy_events[staged.slot_index]
-            )
+        torch.cuda.current_stream(self.source.device).wait_event(
+            self.policy_events[staged.slot_index]
+        )
         return self._replace(source=source), coefficients
 
     def staged_sparsity_operands(
@@ -750,6 +726,7 @@ def open_sparse_multilod_data_module(
     serialization: ImageCoefficientSerialization,
     metadata_descriptor_width: int,
     scale_normalization_fractional_bits: int,
+    policy_document_capacity: int,
 ) -> SparseMultiLODDataModule:
     """Bind one sparse coefficient producer without a dense adapter."""
 
@@ -805,6 +782,21 @@ def open_sparse_multilod_data_module(
         serialization=serialization,
         rejection_configuration=rejection_configuration,
     )
+    policy_arenas = (
+        allocate_sparse_policy_operand_arena(
+            device, document_capacity=policy_document_capacity
+        ),
+        allocate_sparse_policy_operand_arena(
+            device, document_capacity=policy_document_capacity
+        ),
+    )
+    policy_events = (
+        torch.cuda.Event(blocking=False),
+        torch.cuda.Event(blocking=False),
+    )
+    current_stream = torch.cuda.current_stream(device)
+    policy_events[0].record(current_stream)
+    policy_events[1].record(current_stream)
     module = SparseMultiLODDataModule(
         source=state,
         source_functionals=source_functionals,
@@ -817,11 +809,11 @@ def open_sparse_multilod_data_module(
         sample_schedule_horizon_batches=int(
             values.get("sample_schedule_horizon_batches", 1)
         ),
-        sample_schedule_begin=None,
-        sample_schedule_end=None,
-        sample_schedule_scale_count=None,
-        policy_arenas=None,
-        policy_events=None,
+        sample_schedule_begin=0,
+        sample_schedule_end=0,
+        sample_schedule_scale_count=0,
+        policy_arenas=policy_arenas,
+        policy_events=policy_events,
     )
     return module
 
@@ -831,6 +823,7 @@ def open_sparse_multilod_autoencoding_data_module(
     model_configuration: Mapping[str, object],
     data_configuration: Mapping[str, object],
     device: torch.device,
+    policy_document_capacity: int,
 ) -> SparseMultiLODDataModule:
     """Construct the sole open-depth source-to-model preparation path."""
 
@@ -859,6 +852,7 @@ def open_sparse_multilod_autoencoding_data_module(
         scale_normalization_fractional_bits=int(
             sparse_configuration["scale_normalization_fractional_bits"]
         ),
+        policy_document_capacity=policy_document_capacity,
     )
 
 

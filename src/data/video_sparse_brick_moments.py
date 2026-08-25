@@ -53,6 +53,31 @@ def allocate_avc_sparse_brick_moment_workspace(
     )
 
 
+def bind_avc_sparse_brick_moment_workspace(
+    arena: AvcSparseBrickMomentWorkspace,
+    program: AvcSparseBrickProgram,
+) -> AvcSparseBrickMomentWorkspace:
+    """Bind exact work/document views to retained moment storage."""
+
+    work_count = program.work.group_ids.numel()
+    documents = program.document_capacity
+    return AvcSparseBrickMomentWorkspace(
+        child_sums=arena.child_sums.narrow(0, 0, work_count),
+        normalization_spans=arena.normalization_spans.narrow(
+            0, 0, work_count
+        ),
+        document_square_sums=arena.document_square_sums.narrow(
+            0, 0, documents
+        ),
+        document_pixel_counts=arena.document_pixel_counts.narrow(
+            0, 0, documents
+        ),
+        document_rms=arena.document_rms.narrow(0, 0, documents),
+        cells_per_brick=arena.cells_per_brick,
+        channels=arena.channels,
+    )
+
+
 def avc_sparse_brick_moments_out(
     program: AvcSparseBrickProgram,
     samples: AvcMacroblockSampleRelation,
@@ -107,5 +132,6 @@ def avc_sparse_brick_moments_out(
 __all__ = [
     "AvcSparseBrickMomentWorkspace",
     "allocate_avc_sparse_brick_moment_workspace",
+    "bind_avc_sparse_brick_moment_workspace",
     "avc_sparse_brick_moments_out",
 ]

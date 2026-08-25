@@ -15,11 +15,6 @@ from .sparse_coefficient_rejection_kernels import (
     SampledEpsilonPublicationArena,
 )
 from .video_direct_prediction import resolve_avc_direct_predictions_out
-from .video_document_color import (
-    AvcDocumentColorWorkspace,
-    allocate_avc_document_color_workspace,
-    compile_avc_document_color_transforms_out,
-)
 from .video_prediction_dependency import (
     AvcPredictionDependencyState,
     allocate_avc_prediction_dependency_state,
@@ -45,6 +40,7 @@ from .video_sparse_brick_moments import (
     AvcSparseBrickMomentWorkspace,
     allocate_avc_sparse_brick_moment_workspace,
     avc_sparse_brick_moments_out,
+    bind_avc_sparse_brick_moment_workspace,
 )
 from .video_sparse_brick_program import compile_avc_sparse_brick_program_out
 from .video_sparse_brick_workspace import VideoSparseBrickWorkspace
@@ -81,9 +77,8 @@ class AvcSparseReferenceWorkspace(NamedTuple):
 
 
 class AvcSparsePublicationScratch(NamedTuple):
-    """Reusable color/moment scratch for one publication stream."""
+    """Reusable moment scratch for one publication stream."""
 
-    color: AvcDocumentColorWorkspace
     moments: AvcSparseBrickMomentWorkspace
 
 
@@ -165,63 +160,27 @@ def prepare_avc_sparse_reference_program_out(
     return references
 
 
-def allocate_avc_sparse_publication_workspace(
-    bricks: VideoSparseBrickWorkspace,
-    publication: AvcSparseCoefficientPublicationOperands,
-    haar: PackedSparseHaarWorkspace,
-    rejection: CompiledCoefficientRejection,
-    rejection_arena: SampledEpsilonPublicationArena,
-    *,
-    packet_capacity: int,
-    unspecified_matrix_coefficients: int,
-    unspecified_full_range: bool,
-) -> AvcSparsePublicationWorkspace:
-    """Allocate the moment and coefficient-publication half."""
-
-    return AvcSparsePublicationWorkspace(
-        scratch=allocate_avc_sparse_publication_scratch(
-            bricks,
-            packet_capacity=packet_capacity,
-            unspecified_matrix_coefficients=unspecified_matrix_coefficients,
-            unspecified_full_range=unspecified_full_range,
-        ),
-        output=AvcSparsePublicationOutput(
-            publication=publication,
-            haar=haar,
-            rejection=rejection,
-            rejection_arena=rejection_arena,
-        ),
-    )
-
-
 def allocate_avc_sparse_publication_scratch(
     bricks: VideoSparseBrickWorkspace,
-    *,
-    packet_capacity: int,
-    unspecified_matrix_coefficients: int,
-    unspecified_full_range: bool,
 ) -> AvcSparsePublicationScratch:
-    """Allocate reusable color and moment carriers once per output stream."""
+    """Allocate reusable moment carriers once per output stream."""
 
     return AvcSparsePublicationScratch(
-        color=allocate_avc_document_color_workspace(
-            bricks.program.demand.unique_keys,
-            packet_capacity=packet_capacity,
-            document_capacity=bricks.sample_ids.shape[0],
-            unspecified_matrix_coefficients=unspecified_matrix_coefficients,
-            unspecified_full_range=unspecified_full_range,
-        ),
         moments=allocate_avc_sparse_brick_moment_workspace(bricks.program),
     )
 
 
-def bind_avc_sparse_publication_workspace(
-    scratch: AvcSparsePublicationScratch,
-    output: AvcSparsePublicationOutput,
-) -> AvcSparsePublicationWorkspace:
-    """Compose borrowed scratch with one retained output relation."""
+def bind_avc_sparse_publication_scratch(
+    arena: AvcSparsePublicationScratch,
+    bricks: VideoSparseBrickWorkspace,
+) -> AvcSparsePublicationScratch:
+    """Bind exact work views to one retained publication scratch arena."""
 
-    return AvcSparsePublicationWorkspace(scratch=scratch, output=output)
+    return AvcSparsePublicationScratch(
+        moments=bind_avc_sparse_brick_moment_workspace(
+            arena.moments, bricks.program
+        )
+    )
 
 
 def resolve_avc_sparse_samples_out(
@@ -270,6 +229,7 @@ def decode_avc_sparse_coefficients_out(
     document_packet_ids: torch.Tensor,
     active_document_count: torch.Tensor,
     resident_samples: AvcSparseSampleWorkspace,
+    color_transform: torch.Tensor,
     workspace: AvcSparsePublicationWorkspace,
 ) -> AvcSparseDecodeResult:
     """Compile brick-counted samples and publish their exact Haar moments."""
@@ -287,12 +247,6 @@ def decode_avc_sparse_coefficients_out(
         topology=program.decoded.topology,
     )
     sample_values = resident_samples.samples
-    color_transform = compile_avc_document_color_transforms_out(
-        program.decoded,
-        document_packet_ids,
-        active_document_count,
-        scratch.color,
-    )
     moments = avc_sparse_brick_moments_out(
         brick_program,
         sample_values,
@@ -324,11 +278,10 @@ __all__ = [
     "AvcSparsePublicationScratch",
     "AvcSparseReferenceWorkspace",
     "AvcSparseSampleWorkspace",
-    "allocate_avc_sparse_publication_workspace",
     "allocate_avc_sparse_reference_workspace",
     "allocate_avc_sparse_publication_scratch",
     "allocate_avc_sparse_sample_workspace",
-    "bind_avc_sparse_publication_workspace",
+    "bind_avc_sparse_publication_scratch",
     "decode_avc_sparse_coefficients_out",
     "prepare_avc_sparse_reference_program_out",
     "resolve_avc_sparse_samples_out",

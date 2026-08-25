@@ -1,4 +1,6 @@
 #include "avc_sparse_demand_cuda.cuh"
+#include "avc_sparse_brick_geometry_cuda.cuh"
+#include "avc_sparse_brick_sample_cuda.cuh"
 #include "avc_sparse_sample_storage_cuda.cuh"
 
 #include <ATen/ATen.h>
@@ -7,6 +9,7 @@
 #include <c10/cuda/CUDAStream.h>
 #include <torch/library.h>
 
+#include <algorithm>
 #include <cstdint>
 
 namespace attn_demo::video {
@@ -14,87 +17,13 @@ namespace {
 
 constexpr int kAvcSparseDemandThreads = 256;
 
-__device__ inline std::int64_t avc_compact_rectangular_morton_rank(
-    std::int64_t row,
-    std::int64_t column,
-    std::int64_t height,
-    std::int64_t width) {
-  std::int64_t rank = 0;
-  const auto extent = static_cast<unsigned long long>(max(height,width) - 1);
-  int bit = extent == 0 ? 0 : 63 - __clzll(extent);
-  for (; bit >= 0; --bit) {
-    const std::int64_t half = std::int64_t{1} << bit;
-    const std::int64_t upper = min(height,half);
-    const std::int64_t lower = max(height - half,std::int64_t{0});
-    const std::int64_t left = min(width,half);
-    const std::int64_t right = max(width - half,std::int64_t{0});
-    const bool down = row >= half;
-    const bool rightward = column >= half;
-    const std::int64_t upper_left = upper * left;
-    const std::int64_t upper_right = upper * right;
-    const std::int64_t lower_left = lower * left;
-    if (!down && rightward) {
-      rank += upper_left;
-    } else if (down && !rightward) {
-      rank += upper_left + upper_right;
-    } else if (down && rightward) {
-      rank += upper_left + upper_right + lower_left;
-    }
-    if (down) row -= half;
-    if (rightward) column -= half;
-    height = down ? lower : upper;
-    width = rightward ? right : left;
-  }
-  return rank;
-}
-
-__device__ inline bool avc_macroblock_selected_by_brick_prefix(
-    std::int64_t document,
-    int address,
-    int macroblock_width,
-    const std::int64_t* image_sizes,
-    const std::int64_t* levels,
-    const std::int64_t* active_scale_count,
-    const std::int64_t* group_offsets,
-    std::int64_t document_capacity,
-    std::int64_t scale_capacity,
-    int cells_per_brick) {
-  const std::int64_t height = image_sizes[document * 2];
-  const std::int64_t width = image_sizes[document * 2 + 1];
-  const std::int64_t level = levels[document];
-  const std::int64_t source_row = (address / macroblock_width) * 16ll;
-  const std::int64_t source_column = (address % macroblock_width) * 16ll;
-  for (std::int64_t scale = 1; scale < scale_capacity; ++scale) {
-    if (scale >= *active_scale_count || scale > level) break;
-    const std::int64_t group = scale * document_capacity + document;
-    const std::int64_t selected_bricks =
-        group_offsets[group + 1] - group_offsets[group];
-    if (selected_bricks <= 0) continue;
-    const std::int64_t exponent =
-        scale <= 1 ? level : level - scale + 1;
-    const std::int64_t span =
-        std::int64_t{1} << (exponent > 0 ? exponent : 0);
-    const std::int64_t plane_height = (height + span - 1) / span;
-    const std::int64_t plane_width = (width + span - 1) / span;
-    const std::int64_t plane_cells = plane_height * plane_width;
-    const std::int64_t available_bricks =
-        (plane_cells + cells_per_brick - 1) / cells_per_brick;
-    if (selected_bricks >= available_bricks) return true;
-    const std::int64_t coefficient_row = source_row / span;
-    const std::int64_t coefficient_column = source_column / span;
-    const std::int64_t first_rank = avc_compact_rectangular_morton_rank(
-        coefficient_row,coefficient_column,plane_height,plane_width);
-    if (first_rank < selected_bricks * cells_per_brick) return true;
-  }
-  return false;
-}
-
 __global__ void append_avc_sparse_brick_demands_kernel(
     const std::int64_t* image_sizes,
     const std::int64_t* levels,
     const std::int64_t* active_document_count,
     const std::int64_t* active_scale_count,
     const std::int64_t* group_offsets,
+    std::int64_t work_count,
     std::int64_t document_capacity,
     std::int64_t scale_capacity,
     int cells_per_brick,
@@ -110,46 +39,45 @@ __global__ void append_avc_sparse_brick_demands_kernel(
     std::int32_t* unique_requirements,
     std::int64_t* unique_count,
     std::int64_t unique_capacity) {
-  const std::int64_t capacity = document_capacity * macroblocks_per_packet;
-  for (std::int64_t candidate =
-           static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-       candidate < capacity;
-       candidate += static_cast<std::int64_t>(gridDim.x) * blockDim.x) {
-    const std::int64_t document = candidate / macroblocks_per_packet;
-    const int address = static_cast<int>(
-        candidate - document * macroblocks_per_packet);
-    if (document >= *active_document_count) continue;
-    const std::int64_t packet = document_packet_ids[document];
-    if (packet < 0 || packet >= packet_capacity) {
-      __trap();
+  const std::int64_t work = blockIdx.x;
+  if (work >= work_count) return;
+  const int warp = threadIdx.x >> 5;
+  const int lane = threadIdx.x & 31;
+  std::int64_t low = 0;
+  std::int64_t high = scale_capacity * document_capacity;
+  while (low + 1 < high) {
+    const std::int64_t middle = (low + high) >> 1;
+    if (group_offsets[middle] <= work) low = middle;
+    else high = middle;
+  }
+  const std::int64_t group = low;
+  const std::int64_t local_unit = work - group_offsets[group];
+  const int children_per_brick = cells_per_brick * 4;
+  for (int local_child = warp; local_child < children_per_brick;
+       local_child += kAvcSparseDemandThreads / 32) {
+    const AvcSparseBrickChild child = avc_sparse_brick_child_from_group(
+        image_sizes,levels,active_document_count,active_scale_count,
+        document_capacity,cells_per_brick,work,group,local_unit,local_child);
+    const std::int64_t count = avc_sparse_brick_child_macroblock_count(child);
+    for (std::int64_t local = lane; local < count; local += 32) {
+      const AvcSparseBrickSample sample = avc_sparse_brick_sample(
+          child,local,document_packet_ids,packet_image_sizes,packet_capacity,
+          macroblocks_per_packet);
+      if (!sample.valid) __trap();
+      bool inserted = false;
+      const std::int64_t unique = avc_sparse_demand_insert(
+          (sample.packet << 32) |
+              (static_cast<std::int64_t>(sample.address) & 0xffffffffll),
+          hash_keys,hash_rows,hash_capacity,unique_keys,unique_program_rows,
+          unique_count,unique_capacity,nullptr,&inserted);
+      if (inserted) {
+        unique_program_rows[unique] =
+            sample.packet * macroblocks_per_packet + sample.address;
+      }
+      atomicOr(
+          unique_requirements + unique,
+          kAvcPredeblockSamples | kAvcDeblockedSamples);
     }
-    const int image_height =
-        static_cast<int>(packet_image_sizes[packet * 2]);
-    const int image_width =
-        static_cast<int>(packet_image_sizes[packet * 2 + 1]);
-    const int macroblock_height = (image_height + 15) >> 4;
-    const int macroblock_width = (image_width + 15) >> 4;
-    if (address >= macroblock_height * macroblock_width ||
-        !avc_macroblock_selected_by_brick_prefix(
-            document,address,macroblock_width,image_sizes,levels,
-            active_scale_count,group_offsets,document_capacity,
-            scale_capacity,cells_per_brick)) {
-      continue;
-    }
-    bool inserted = false;
-    const std::int64_t unique = avc_sparse_demand_insert(
-        (packet << 32) |
-            (static_cast<std::int64_t>(address) & 0xffffffffll),
-        hash_keys,hash_rows,hash_capacity,
-        unique_keys,unique_program_rows,unique_count,unique_capacity,
-        nullptr,&inserted);
-    if (inserted) {
-      unique_program_rows[unique] =
-          packet * macroblocks_per_packet + address;
-    }
-    atomicOr(
-        unique_requirements + unique,
-        kAvcPredeblockSamples | kAvcDeblockedSamples);
   }
 }
 
@@ -159,6 +87,7 @@ void append_avc_sparse_brick_demands_cuda_out(
     const at::Tensor& active_document_count,
     const at::Tensor& active_scale_count,
     const at::Tensor& group_offsets,
+    std::int64_t work_count,
     std::int64_t document_capacity,
     std::int64_t cells_per_brick,
     const at::Tensor& document_packet_ids,
@@ -212,16 +141,14 @@ void append_avc_sparse_brick_demands_cuda_out(
       "AVC resident sparse demand relation is invalid");
   const auto guard = c10::cuda::CUDAGuard(image_sizes.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
-  const std::int64_t capacity = document_capacity * macroblocks_per_packet;
-  const int blocks = static_cast<int>(
-      (capacity + kAvcSparseDemandThreads - 1) /
-      kAvcSparseDemandThreads);
+  TORCH_CHECK(work_count >= 0, "AVC sparse brick work count is invalid");
+  const int blocks = static_cast<int>(std::max<std::int64_t>(work_count,1));
   append_avc_sparse_brick_demands_kernel<<<
       blocks,kAvcSparseDemandThreads,0,stream>>>(
       image_sizes.data_ptr<std::int64_t>(),levels.data_ptr<std::int64_t>(),
       active_document_count.data_ptr<std::int64_t>(),
       active_scale_count.data_ptr<std::int64_t>(),
-      group_offsets.data_ptr<std::int64_t>(),document_capacity,
+      group_offsets.data_ptr<std::int64_t>(),work_count,document_capacity,
       (group_offsets.numel() - 1) / document_capacity,
       static_cast<int>(cells_per_brick),
       document_packet_ids.data_ptr<std::int64_t>(),
@@ -243,6 +170,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "append_avc_sparse_brick_demands_out(Tensor image_sizes, "
       "Tensor levels, Tensor active_document_count, "
       "Tensor active_scale_count, Tensor group_offsets, "
+      "int work_count, "
       "int document_capacity, int cells_per_brick, "
       "Tensor document_packet_ids, Tensor packet_image_sizes, "
       "int macroblocks_per_packet, Tensor(a!) hash_keys, "

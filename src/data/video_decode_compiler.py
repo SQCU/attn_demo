@@ -28,6 +28,7 @@ class VideoProgramSlotProperties(NamedTuple):
     """Exact byte-program work and hardware fill of every resident slot."""
 
     demand_counts: torch.Tensor
+    sample_counts: torch.Tensor
     access_unit_counts: torch.Tensor
     maximum_causal_depths: torch.Tensor
     entropy_lane_fill: torch.Tensor
@@ -47,11 +48,14 @@ class CompiledVideoDecodeSchedule(NamedTuple):
     demand: VideoAccessUnitDemand
     demand_slot_ids: torch.Tensor
     sample_program_rows: torch.Tensor
+    program_sample_rows: torch.Tensor
+    program_sample_offsets: torch.Tensor
     slot_demand_offsets: torch.Tensor
     slot_access_unit_offsets: torch.Tensor
     sample_publication_batch_ids: torch.Tensor
     publication_sample_rows: torch.Tensor
     publication_sample_offsets: torch.Tensor
+    publication_program_slot_ids: torch.Tensor
     program_properties: VideoProgramSlotProperties
     publication_properties: VideoPublicationBatchProperties
 
@@ -187,6 +191,9 @@ def compile_video_decode_schedule(
         0,demand_slot_ids,demand_lengths,reduce="amax",include_self=True
     )
     sample_slot_ids = demand_slot_ids[demand.sampled_demand_ids]
+    slot_sample_counts = torch.bincount(
+        sample_slot_ids, minlength=slot_count
+    )
     sample_program_order = torch.argsort(sample_slot_ids, stable=True)
     ordered_program_ids = sample_slot_ids[sample_program_order]
     ordered_positions = torch.arange(sample_count, dtype=torch.int64)
@@ -225,17 +232,26 @@ def compile_video_decode_schedule(
     publication_sample_rows = torch.argsort(
         publication_batch_ids,stable=True
     )
+    program_sample_offsets = _segment_offsets(slot_sample_counts)
+    publication_sample_offsets = _segment_offsets(publication_sample_counts)
+    publication_program_slot_ids = sample_slot_ids[
+        publication_sample_rows[publication_sample_offsets[:-1]]
+    ]
     return CompiledVideoDecodeSchedule(
         demand=demand,
         demand_slot_ids=demand_slot_ids,
         sample_program_rows=sample_program_rows,
+        program_sample_rows=sample_program_order,
+        program_sample_offsets=program_sample_offsets,
         slot_demand_offsets=_segment_offsets(slot_demand_counts),
         slot_access_unit_offsets=_segment_offsets(slot_access_unit_counts),
         sample_publication_batch_ids=publication_batch_ids,
         publication_sample_rows=publication_sample_rows,
-        publication_sample_offsets=_segment_offsets(publication_sample_counts),
+        publication_sample_offsets=publication_sample_offsets,
+        publication_program_slot_ids=publication_program_slot_ids,
         program_properties=VideoProgramSlotProperties(
             demand_counts=slot_demand_counts,
+            sample_counts=slot_sample_counts,
             access_unit_counts=slot_access_unit_counts,
             maximum_causal_depths=slot_maximum_causal_depths,
             entropy_lane_fill=(
@@ -304,16 +320,9 @@ def select_video_decode_slot_sample_rows(
 ) -> torch.Tensor:
     """Return future sample rows backed by one resident program slot."""
 
-    demand_begin = int(schedule.slot_demand_offsets[slot])
-    demand_terminal = int(schedule.slot_demand_offsets[slot + 1])
-    demand = schedule.demand
-    return torch.nonzero(
-        torch.logical_and(
-            demand.sampled_demand_ids >= demand_begin,
-            demand.sampled_demand_ids < demand_terminal,
-        ),
-        as_tuple=False,
-    ).flatten()
+    begin = int(schedule.program_sample_offsets[slot])
+    terminal = int(schedule.program_sample_offsets[slot + 1])
+    return schedule.program_sample_rows.narrow(0, begin, terminal - begin)
 
 
 def select_video_publication_batch(

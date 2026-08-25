@@ -40,6 +40,7 @@ def _measure_span(
         model_configuration=model,
         data_configuration={"configuration": span.configuration},
         device=device,
+        policy_document_capacity=batch_size,
     )
     batch_count = span.document_count // batch_size
     planned_sample_ids = torch.arange(

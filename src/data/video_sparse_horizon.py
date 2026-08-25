@@ -25,7 +25,7 @@ class VideoSparseHorizon(NamedTuple):
 
     plan: DirectVideoSourcePlan
     ring: AvcSerialProgramRing
-    groups: tuple[VideoResidentProgramGroup | None, ...]
+    groups: tuple[VideoResidentProgramGroup, ...]
     corpus: DirectVideoCorpus
     descriptors: torch.Tensor
     stream: torch.cuda.Stream
@@ -40,12 +40,9 @@ def issue_video_sparse_horizon_group(
 
     physical = program_slot % len(horizon.ring.slots)
     resident = horizon.groups[physical]
-    if resident is not None and resident.plan.program_slot == program_slot:
-        return resident, horizon
-    if resident is not None:
-        release_video_resident_program_group(
-            resident, horizon.ring, horizon.stream
-        )
+    release_video_resident_program_group(
+        resident, horizon.ring, horizon.stream
+    )
     ring = horizon.ring
     group = select_direct_video_resident_group(horizon.plan, program_slot)
     resident, ring = stage_video_resident_program_group(
@@ -57,15 +54,12 @@ def issue_video_sparse_horizon_group(
         ring_slot=physical,
         publication=horizon.publication,
     )
-    groups = (
-        (resident, horizon.groups[1])
-        if physical == 0
-        else (horizon.groups[0], resident)
-    )
+    groups = list(horizon.groups)
+    groups[physical] = resident
     return resident, VideoSparseHorizon(
         plan=horizon.plan,
         ring=ring,
-        groups=groups,
+        groups=tuple(groups),
         corpus=horizon.corpus,
         descriptors=horizon.descriptors,
         stream=horizon.stream,
@@ -79,10 +73,8 @@ def claim_video_sparse_horizon_group(
 ) -> tuple[VideoResidentProgramGroup, VideoSparseHorizon]:
     """Claim one compiler-sized program through its existing stream event."""
 
-    resident, horizon = issue_video_sparse_horizon_group(
-        horizon, program_slot
-    )
-    return resident, horizon
+    physical = program_slot % len(horizon.ring.slots)
+    return horizon.groups[physical], horizon
 
 
 def prime_video_sparse_horizon(
@@ -93,24 +85,40 @@ def prime_video_sparse_horizon(
     program_count = int(
         horizon.plan.decoding.slot_demand_offsets.numel() - 1
     )
-    if program_count > 0:
-        _resident, horizon = issue_video_sparse_horizon_group(horizon, 0)
-    if program_count > 1:
-        _resident, horizon = issue_video_sparse_horizon_group(horizon, 1)
-    return horizon
+    group_count = min(program_count, len(horizon.ring.slots))
+    groups = []
+    ring = horizon.ring
+    for program_slot in range(group_count):
+        group = select_direct_video_resident_group(
+            horizon.plan, program_slot
+        )
+        resident, ring = stage_video_resident_program_group(
+            group,
+            ring=ring,
+            corpus=horizon.corpus,
+            descriptors=horizon.descriptors,
+            stream=horizon.stream,
+            ring_slot=program_slot,
+            publication=horizon.publication,
+        )
+        groups.append(resident)
+    return VideoSparseHorizon(
+        plan=horizon.plan,
+        ring=ring,
+        groups=tuple(groups),
+        corpus=horizon.corpus,
+        descriptors=horizon.descriptors,
+        stream=horizon.stream,
+        publication=horizon.publication,
+    )
 
 
 def release_video_sparse_horizon(horizon: VideoSparseHorizon) -> None:
     """Release every occupied resident slot at the horizon boundary."""
 
-    first, second = horizon.groups
-    if first is not None:
+    for group in horizon.groups:
         release_video_resident_program_group(
-            first, horizon.ring, horizon.stream
-        )
-    if second is not None:
-        release_video_resident_program_group(
-            second, horizon.ring, horizon.stream
+            group, horizon.ring, horizon.stream
         )
 
 
