@@ -242,6 +242,7 @@ def decode_avc_sparse_coefficients_out(
     sample_values = resident_samples.samples
     moments = avc_sparse_brick_moments_out(
         bricks.program,
+        resident_samples.demand,
         sample_values,
         resident_samples.moments,
         image_sizes=output.publication.geometry.image_sizes,

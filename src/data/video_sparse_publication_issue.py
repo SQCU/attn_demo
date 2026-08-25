@@ -59,7 +59,6 @@ def allocate_video_sparse_publication_arena(
     )
     bricks = allocate_video_sparse_brick_workspace(
         reference,
-        samples.demand,
         document_capacity=document_capacity,
         packet_capacity=packet_capacity,
         scale_capacity=scale_capacity,

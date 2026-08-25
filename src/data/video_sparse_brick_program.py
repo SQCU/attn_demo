@@ -5,19 +5,16 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .sparse_raster_work_relation import RasterWorkRelation
-from .video_sparse_demand import AvcSparseDemandRelation
 
 
 class AvcSparseBrickProgram(NamedTuple):
     work: RasterWorkRelation
-    demand: AvcSparseDemandRelation
     document_capacity: int
     cells_per_brick: int
 
 
 def allocate_avc_sparse_brick_program(
     work: RasterWorkRelation,
-    demand: AvcSparseDemandRelation,
     *,
     document_capacity: int,
     cells_per_brick: int,
@@ -26,7 +23,6 @@ def allocate_avc_sparse_brick_program(
 
     return AvcSparseBrickProgram(
         work=work,
-        demand=demand,
         document_capacity=document_capacity,
         cells_per_brick=cells_per_brick,
     )
@@ -35,7 +31,6 @@ def allocate_avc_sparse_brick_program(
 def bind_avc_sparse_brick_program(
     arena: AvcSparseBrickProgram,
     work: RasterWorkRelation,
-    demand: AvcSparseDemandRelation,
     *,
     document_capacity: int,
 ) -> AvcSparseBrickProgram:
@@ -43,7 +38,6 @@ def bind_avc_sparse_brick_program(
 
     return AvcSparseBrickProgram(
         work=work,
-        demand=demand,
         document_capacity=document_capacity,
         cells_per_brick=arena.cells_per_brick,
     )

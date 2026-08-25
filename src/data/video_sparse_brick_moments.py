@@ -11,6 +11,7 @@ from .video_sample_reconstruction import AvcMacroblockSampleRelation
 from .video_reference_program import AvcReferenceProgramRelation
 from .video_serial_cuda import AvcDecodedVideoProgram
 from .video_sparse_brick_program import AvcSparseBrickProgram
+from .video_sparse_demand import AvcSparseDemandRelation
 from .video_sparse_sample_moments import AvcSparseSampleMomentRelation
 
 
@@ -82,6 +83,7 @@ def bind_avc_sparse_brick_moment_workspace(
 
 def avc_sparse_brick_moments_out(
     program: AvcSparseBrickProgram,
+    demand: AvcSparseDemandRelation,
     samples: AvcMacroblockSampleRelation,
     sample_moments: AvcSparseSampleMomentRelation,
     *,
@@ -98,7 +100,6 @@ def avc_sparse_brick_moments_out(
 ) -> HaarCoefficientMomentRelation:
     """Reduce each brick's counted sample joins inside one brick CTA."""
 
-    demand = program.demand
     torch.ops.attn_demo_video_cuda.avc_sparse_brick_moments_out(
         image_sizes,
         levels,

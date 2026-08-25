@@ -12,7 +12,6 @@ from .video_sparse_brick_program import (
     allocate_avc_sparse_brick_program,
     bind_avc_sparse_brick_program,
 )
-from .video_sparse_demand import AvcSparseDemandRelation
 
 
 class VideoSparseBrickWorkspace(NamedTuple):
@@ -28,7 +27,6 @@ class VideoSparseBrickWorkspace(NamedTuple):
 
 def allocate_video_sparse_brick_workspace(
     reference: torch.Tensor,
-    demand: AvcSparseDemandRelation,
     *,
     document_capacity: int,
     packet_capacity: int,
@@ -74,7 +72,6 @@ def allocate_video_sparse_brick_workspace(
         active_scale_count=torch.empty((), dtype=torch.int64, device=device),
         program=allocate_avc_sparse_brick_program(
             work,
-            demand,
             document_capacity=document_capacity,
             cells_per_brick=cells_per_brick,
         ),
@@ -83,7 +80,6 @@ def allocate_video_sparse_brick_workspace(
 
 def bind_video_sparse_brick_workspace(
     arena: VideoSparseBrickWorkspace,
-    demand: AvcSparseDemandRelation,
     *,
     document_count: int,
     scale_count: int,
@@ -111,7 +107,6 @@ def bind_video_sparse_brick_workspace(
         program=bind_avc_sparse_brick_program(
             arena.program,
             work,
-            demand,
             document_capacity=document_count,
         ),
     )

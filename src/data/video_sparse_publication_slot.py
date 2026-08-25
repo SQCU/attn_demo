@@ -49,7 +49,6 @@ def prepare_video_sparse_publication_slot_out(
     )
     bricks = bind_video_sparse_brick_workspace(
         arena.batch.bricks,
-        arena.execution.samples.demand,
         document_count=documents,
         scale_count=operands.scale_count,
         work_count=work_count,

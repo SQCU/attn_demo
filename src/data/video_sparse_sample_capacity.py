@@ -78,7 +78,6 @@ def _allocate_video_sparse_sample_capacity_workspace(
         ),
         bricks=allocate_video_sparse_brick_workspace(
             reference,
-            demand,
             document_capacity=document_capacity,
             packet_capacity=packet_capacity,
             scale_capacity=scale_capacity,
@@ -153,7 +152,6 @@ def compile_video_sparse_sample_capacity_out(
     slot = compiler.slots[publication_id % 2]
     bricks = bind_video_sparse_brick_workspace(
         slot.bricks,
-        slot.demand,
         document_count=documents,
         scale_count=plan.scale_count,
         work_count=work_count,
