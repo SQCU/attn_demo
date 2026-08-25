@@ -144,8 +144,8 @@ def _allocate_initial_publications(
             0, publication_programs
         )
     )
-    packet_capacity = max(
-        slot.properties.packet_capacity for slot in horizon.ring.slots
+    packet_high_water = _parity_high_water(
+        plan.program_storage.index_select(0, publication_programs)[:, 1]
     )
     arenas = tuple(
         allocate_video_sparse_publication_arena(
@@ -153,7 +153,7 @@ def _allocate_initial_publications(
             sample_capacity=sample_high_water[physical],
             demand_capacity=demand_high_water[physical],
             document_capacity=document_high_water[physical],
-            packet_capacity=packet_capacity,
+            packet_capacity=packet_high_water[physical],
             scale_capacity=plan.scale_count,
             work_capacity=work_high_water[physical],
             row_capacity=row_high_water[physical],
