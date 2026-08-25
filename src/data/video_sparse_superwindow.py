@@ -31,7 +31,7 @@ def allocate_video_sparse_program_superwindow(
         demand_capacity=demand_capacity,
     )
     return VideoSparseProgramSuperwindow(
-        program_slot=-1,
+        program_slot=resident.plan.program_slot,
         reference=reference_workspace,
     )
 
@@ -45,10 +45,7 @@ def stage_video_sparse_program_superwindow_out(
     prepare_avc_sparse_reference_program_out(
         resident.program, arena.reference
     )
-    return VideoSparseProgramSuperwindow(
-        program_slot=resident.plan.program_slot,
-        reference=arena.reference,
-    )
+    return arena
 
 
 __all__ = [
