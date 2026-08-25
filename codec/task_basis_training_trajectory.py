@@ -62,6 +62,51 @@ def _plot_mean_variance(
     image.save(path)
 
 
+def _append_metric_series(
+    output: Path,
+    series: list[dict[str, object]],
+    *,
+    relation: str,
+    table: str,
+    policy: str,
+    epsilon: float,
+    tail_mass: float,
+    metric: str,
+    times: list[float],
+    distributions: list[dict[str, object]],
+) -> None:
+    means = [float(item["mean"]) for item in distributions]
+    variances = [float(item["variance"]) for item in distributions]
+    figure = output / (
+        f"{policy}_epsilon_{epsilon:g}_tail_{tail_mass:g}_"
+        f"{relation}_{table}_{metric}_by_training_time.png"
+    )
+    _plot_mean_variance(
+        figure,
+        times,
+        means,
+        variances,
+        (
+            f"{metric} | {relation}/{table} | {policy} | "
+            f"epsilon={epsilon:g} tail={tail_mass:g}"
+        ),
+    )
+    series.append(
+        {
+            "relation": relation,
+            "table": table,
+            "policy": policy,
+            "critical_epsilon": epsilon,
+            "child_logit_tail_mass": tail_mass,
+            "metric": metric,
+            "training_seconds": times,
+            "mean": means,
+            "variance": variances,
+            "figure": str(figure),
+        }
+    )
+
+
 def write_task_basis_training_trajectory(
     report_paths: Sequence[str | Path],
     output_directory: str | Path,
@@ -80,48 +125,52 @@ def write_task_basis_training_trajectory(
     output = Path(output_directory)
     output.mkdir(parents=True, exist_ok=True)
     series = []
+    times = [
+        float(report["training_state"]["training_seconds"])
+        for report in reports
+    ]
     for output_index, first in enumerate(reports[0]["outputs"]):
         policy = first["policy"]
         epsilon = first["critical_epsilon"]
         tail_mass = first["child_logit_tail_mass"]
-        document_distributions = first["task_relation"]["tables"][0][
-            "distributions"
-        ]
-        for metric in document_distributions:
-            times = [
-                float(report["training_state"]["training_seconds"])
-                for report in reports
-            ]
-            distributions = [
-                report["outputs"][output_index]["task_relation"]["tables"][0][
-                    "distributions"
-                ][metric]
-                for report in reports
-            ]
-            means = [float(item["mean"]) for item in distributions]
-            variances = [float(item["variance"]) for item in distributions]
-            figure = output / (
-                f"{policy}_epsilon_{epsilon:g}_tail_{tail_mass:g}_"
-                f"{metric}_by_training_time.png"
-            )
-            _plot_mean_variance(
-                figure,
-                times,
-                means,
-                variances,
-                f"{metric} | {policy} | epsilon={epsilon:g} tail={tail_mass:g}",
-            )
-            series.append(
-                {
-                    "policy": policy,
-                    "critical_epsilon": epsilon,
-                    "child_logit_tail_mass": tail_mass,
-                    "metric": metric,
-                    "training_seconds": times,
-                    "mean": means,
-                    "variance": variances,
-                    "figure": str(figure),
-                }
+        for table_index, first_table in enumerate(
+            first["task_relation"]["tables"]
+        ):
+            for metric in first_table["distributions"]:
+                _append_metric_series(
+                    output,
+                    series,
+                    relation="task",
+                    table=first_table["name"],
+                    policy=policy,
+                    epsilon=epsilon,
+                    tail_mass=tail_mass,
+                    metric=metric,
+                    times=times,
+                    distributions=[
+                        report["outputs"][output_index]["task_relation"][
+                            "tables"
+                        ][table_index]["distributions"][metric]
+                        for report in reports
+                    ],
+                )
+        for metric in first["secondary_synthesis_relation"]["distributions"]:
+            _append_metric_series(
+                output,
+                series,
+                relation="secondary_synthesis",
+                table="waveform",
+                policy=policy,
+                epsilon=epsilon,
+                tail_mass=tail_mass,
+                metric=metric,
+                times=times,
+                distributions=[
+                    report["outputs"][output_index][
+                        "secondary_synthesis_relation"
+                    ]["distributions"][metric]
+                    for report in reports
+                ],
             )
     path = output / "training_trajectory.json"
     path.write_text(
