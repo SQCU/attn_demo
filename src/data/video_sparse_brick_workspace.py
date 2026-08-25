@@ -35,7 +35,6 @@ def allocate_video_sparse_brick_workspace(
     scale_capacity: int,
     work_capacity: int,
     cells_per_brick: int,
-    contribution_capacity: int,
 ) -> VideoSparseBrickWorkspace:
     """Allocate one physical publication arena from compiled high waters."""
 
@@ -78,7 +77,6 @@ def allocate_video_sparse_brick_workspace(
             demand,
             document_capacity=document_capacity,
             cells_per_brick=cells_per_brick,
-            contribution_capacity=contribution_capacity,
         ),
     )
 

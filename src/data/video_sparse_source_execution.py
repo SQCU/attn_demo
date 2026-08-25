@@ -157,8 +157,8 @@ def _allocate_initial_publications(
     row_high_water = _parity_high_water(
         plan.decoding.publication_properties.coefficient_counts
     )
-    contribution_high_water = _parity_high_water(
-        plan.bricks.publication_contribution_capacity_bounds
+    sample_high_water = _parity_high_water(
+        plan.bricks.publication_sample_capacity_bounds
     )
     publication_programs = plan.decoding.publication_program_slot_ids
     demand_high_water = _parity_high_water(
@@ -172,14 +172,13 @@ def _allocate_initial_publications(
     arenas = tuple(
         allocate_video_sparse_publication_arena(
             parameters.coefficient_reference,
-            sample_capacity=contribution_high_water[physical],
+            sample_capacity=sample_high_water[physical],
             demand_capacity=demand_high_water[physical],
             document_capacity=document_high_water[physical],
             packet_capacity=packet_capacity,
             scale_capacity=plan.scale_count,
             work_capacity=work_high_water[physical],
             row_capacity=row_high_water[physical],
-            contribution_capacity=contribution_high_water[physical],
             maximum_morton_bit_count=(
                 parameters.maximum_morton_bit_count
             ),

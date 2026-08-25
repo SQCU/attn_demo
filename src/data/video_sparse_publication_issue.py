@@ -41,7 +41,6 @@ def allocate_video_sparse_publication_arena(
     scale_capacity: int,
     work_capacity: int,
     row_capacity: int,
-    contribution_capacity: int,
     maximum_morton_bit_count: int,
     target_coarsest_dimension: int,
     cells_per_brick: int,
@@ -68,7 +67,6 @@ def allocate_video_sparse_publication_arena(
         scale_capacity=scale_capacity,
         work_capacity=work_capacity,
         cells_per_brick=cells_per_brick,
-        contribution_capacity=contribution_capacity,
     )
     batch = allocate_video_sparse_publication_batch_workspace(
         reference,

@@ -42,7 +42,6 @@ from .video_sparse_brick_moments import (
     avc_sparse_brick_moments_out,
     bind_avc_sparse_brick_moment_workspace,
 )
-from .video_sparse_brick_program import compile_avc_sparse_brick_program_out
 from .video_sparse_brick_workspace import VideoSparseBrickWorkspace
 from .video_sparse_demand import (
     AvcSparseDemandRelation,
@@ -238,26 +237,21 @@ def decode_avc_sparse_coefficients_out(
 
     scratch = workspace.scratch
     output = workspace.output
-    brick_program = compile_avc_sparse_brick_program_out(
-        bricks.program,
-        image_sizes=output.publication.geometry.image_sizes,
-        levels=output.publication.geometry.levels,
-        active_document_count=active_document_count,
-        active_scale_count=output.publication.active_scale_count,
-        document_packet_ids=document_packet_ids,
-        packet_image_sizes=packet_image_sizes,
-        topology=program.decoded.topology,
-    )
     resident_samples = workspace.samples
     sample_values = resident_samples.samples
     moments = avc_sparse_brick_moments_out(
-        brick_program,
+        bricks.program,
         sample_values,
         resident_samples.moments,
         image_sizes=output.publication.geometry.image_sizes,
         levels=output.publication.geometry.levels,
         active_document_count=active_document_count,
         active_scale_count=output.publication.active_scale_count,
+        document_packet_ids=document_packet_ids,
+        packet_image_sizes=packet_image_sizes,
+        macroblocks_per_packet=(
+            program.decoded.topology.macroblocks_per_packet
+        ),
         color_transform=color_transform,
         output=scratch.moments,
     )

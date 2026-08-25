@@ -87,12 +87,14 @@ def avc_sparse_brick_moments_out(
     levels: torch.Tensor,
     active_document_count: torch.Tensor,
     active_scale_count: torch.Tensor,
+    document_packet_ids: torch.Tensor,
+    packet_image_sizes: torch.Tensor,
+    macroblocks_per_packet: int,
     color_transform: torch.Tensor,
     output: AvcSparseBrickMomentWorkspace,
 ) -> HaarCoefficientMomentRelation:
     """Reduce each brick's counted sample joins inside one brick CTA."""
 
-    contributions = program.contributions
     demand = program.demand
     torch.ops.attn_demo_video_cuda.avc_sparse_brick_moments_out(
         image_sizes,
@@ -100,15 +102,15 @@ def avc_sparse_brick_moments_out(
         active_document_count,
         active_scale_count,
         program.work.group_ids,
+        program.work.local_units,
         program.document_capacity,
         program.cells_per_brick,
-        contributions.brick_lengths,
-        contributions.brick_offsets,
-        contributions.local_child_ids,
-        contributions.unique_rows,
-        contributions.bounds,
-        contributions.logical_count,
-        demand.unique_keys,
+        document_packet_ids,
+        packet_image_sizes,
+        macroblocks_per_packet,
+        demand.hash_keys,
+        demand.hash_rows,
+        demand.unique_keys.numel(),
         samples.values,
         samples.states,
         sample_moments.values,
