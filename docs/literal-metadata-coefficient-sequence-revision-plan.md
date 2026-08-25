@@ -123,6 +123,47 @@ this reduction exactly.  They may not add a third semantic member, inspect
 decoded integers to select a model path, or attach an uncharged addressing
 feature to every coefficient embedding.
 
+### Exact autoencoding task
+
+This revision is an autoencoder experiment.  It does not require coefficient
+content latents to be a discrete byte codec.  Rate means the retained
+coefficient-row population, metadata-token population, and resulting attention
+sequence length.  BF16 or other continuous content latents are allowed and do
+not block the experiment; reports simply may not relabel those row/context
+rates as compressed payload bytes.
+
+Let ``C`` be the complete mathematical coefficient relation of the configured
+basis and let ``G`` be its declared virtual coordinate graph.  Production
+analysis may stream slabs and reduce selection statistics without ever
+materializing all of ``C`` or ``G``.  A sampled on-policy rejection functional
+produces the compact relation ``R = pi(C)``.  The model autoencodes ``R``:
+
+```text
+M             = metadata_img(G) ++ metadata_sparsity(field(C), graph(R))
+(M_hat, R_hat) = AE(M, R)
+C_hat(lambda)  = R_hat(lambda) when lambda is recovered as present
+                 0             otherwise
+```
+
+The model is trained to recover the selected coefficient document ``R`` and
+its metadata.  It is not silently assigned a generative inpainting task for
+coefficients that policy ``pi`` deliberately removed.  Full-reference
+evaluation scatters the recovered selected document back into ``G`` and
+compares ``C_hat`` with ``C``.  It therefore decomposes error into:
+
+```text
+autoencoding error = error on coordinates retained by pi
+rejection error    = reference energy on coordinates rejected by pi
+support error      = omitted or invented coordinates when graph(R) is decoded
+total error        = all three terms on the union coordinate relation
+```
+
+This distinction is mandatory in every report.  An all-drop input measures
+only the rejection control and says nothing about trained autoencoding.  It is
+not an evaluator mode.  A future model trained to infer omitted coefficients
+would be a separately named generative ablation with a different loss, not an
+implicit interpretation of this task.
+
 ### Standard coefficient embedding and unembedding
 
 The baseline coefficient boundary is an ordinary pair of learned dense affine
@@ -231,6 +272,65 @@ and coefficient span.  Reading explicit extents is parsing, not type
 inference.  A header value may not select a projection, unprojection,
 transform, metric, model branch, or table class.
 
+### Exact geometry/order metadata codec
+
+``metadata_img`` is the existing name for domain geometry metadata; it is not
+restricted to rasters.  For audio, its integer descriptor contains at least
+
+```text
+sample_count, sample_rate, runtime_channel_count,
+configured_scale_count, reduced_duration_ratio,
+normalization_log_scale_fixed_point,
+coefficient_row_count
+```
+
+For an image the corresponding descriptor contains height, width, runtime
+channel count, reduced aspect-ratio numerator/denominator, normalization, and
+the same sequence extents.  The configured basis supplies the axis names,
+window/lattice law, and Morton bit-interleave schedule.  It is not encoded as
+a basis tag.  Given the decoded extents, construction of ``G`` is a
+deterministic integer functional.
+
+Let ``d`` be this small fixed-width integer descriptor after the
+configuration-declared fixed-point conversions.  Its learned codec is the
+ordinary integer residual VQ:
+
+```text
+r_0 = d
+k_s = argmin_k ||W_metric (r_(s-1) - Q_s[k])||^2
+r_s = r_(s-1) - round(Q_s[k_s])
+```
+
+The selected code ``(s,k_s)`` is one H-rank learned token ``T_s[k_s]``.  The
+remaining integer residual is emitted in the configured signed radix and each
+radix digit is also one H-rank token.  Exact residual digits are required here
+for the fields whose error would change row ordering, tensor extent, or live
+scalar width.  This O(axis-count) exact geometry residual is not the forbidden
+O(coefficient-count) support/address escape hatch.
+
+Decoding sums the selected rounded code vectors and radix residual exactly,
+then derives aspect ratio, per-scale chirplet extents, Morton path widths,
+document graph ``G``, coefficient row count, and valid scalar counts by integer
+functionals.  A fixed-width exact-radix framing prefix, located by the exterior
+document offset, contains the geometry-RVQ, intrinsic-sparsity-RVQ, and
+realized-graph-RVQ token counts.  Its physical width is fixed by the model's
+maximum context capacity, not by a data type, and it never contains a modality
+or basis selector.  The decoder therefore performs, in order:
+
+```text
+decode exact geometry/order descriptor
+-> construct G and all coefficient coordinates
+-> decode intrinsic sparsity field on G
+-> decode realized rejection graph on G
+-> enumerate recovered coefficient rows
+-> unembed their H-rank values
+```
+
+The same production geometry RVQ, token embedding, radix residual lowering,
+and integer graph construction are used by autoembedding, training, and
+evaluation.  No source-local metadata encoder or target-side decoder geometry
+packet remains.
+
 ### What remains outside the sequence
 
 The following authorities remain outside the learned token sequence because
@@ -257,13 +357,108 @@ a secret decoder operand.
 A chirplet is a localized basis or frame atom.  A typical coordinate is
 
 ```text
-lambda = (time location, duration/scale, frequency, chirp rate, phase)
+lambda = (duration/scale, time location, frequency, chirp rate)
 ```
 
 and the represented datum is the coefficient ``c_lambda`` with respect to the
 analysis atom or dual-frame atom.  Chirp rate is a coordinate like wavelet
 scale or orientation.  It does not establish a ``chirp program``, temporal
 model class, source interpreter, or special decoder.
+
+### Exact discrete audio chirplet frame
+
+For channel ``c`` let ``x_c[n]`` be an N-sample document at sample rate
+``F_s``, extended by zero outside ``0 <= n < N``.  The default model/basis
+configuration declares scale index ``j``, window length ``L_j`` in samples,
+hop ``h_j``, a real window ``w_j[q]``, and a finite chirp-rate lattice
+``kappa_j,r`` in hertz per second.  Time origins are ``tau_j,p = p h_j`` and
+the full orthonormal DFT frequency lattice is
+``f_j,k = signed(k) F_s/L_j`` for ``0 <= k < L_j``.  For
+``u = (n - tau_j,p - (L_j-1)/2)/F_s``, the atom is
+
+```text
+psi_j,p,k,r[n] =
+    w_j[n - tau_j,p] / sqrt(L_j)
+    * exp(2 pi i (f_j,k u + 1/2 kappa_j,r u^2))
+```
+
+and analysis is the ordinary inner product
+
+```text
+c_j,p,k,r,c = sum_n x_c[n] conjugate(psi_j,p,k,r[n]).
+```
+
+Complex phase lives in ``c``; it is not another coordinate or a metadata
+field.  Every configured ``(j,p,k,r)`` atom is analyzed.  There is no
+best-rate selection before coefficient publication.
+
+Because each ``(j,p,r)`` block contains the complete orthonormal DFT lattice,
+chirp modulation is unitary and the frame operator is diagonal.  Define
+
+```text
+d[n] = sum_(j,p,r) |w_j[n - tau_j,p]|^2
+```
+
+with the default basis configuration choosing windows/hops for which ``d[n]``
+is positive on every live document sample.  The declared canonical dual is
+
+```text
+psi_tilde_j,p,k,r[n] = psi_j,p,k,r[n] / d[n]
+```
+
+and synthesis is
+
+```text
+x_hat_c[n] = Re(sum_(j,p,k,r) c_hat_j,p,k,r,c
+                                psi_tilde_j,p,k,r[n]).
+```
+
+With complete coefficients this is exact up to floating-point arithmetic.
+With a rejected or missing coordinate, its coefficient is zero and the same
+dual is used; no policy-specific inverse is introduced.  Final-block zero
+extension and the original sample count are the sole boundary law.  Window,
+hop, duration, frequency, chirp-rate, normalization, and dual definitions live
+in the default model/basis configuration, never in an audio source.
+
+The accelerator lowering is batched window multiplication, chirp modulation,
+and FFT over flat ragged clip/block relations, followed by graph reductions
+and compact coefficient publication.  It may stream scale/rate slabs through
+one reusable device workspace; it may not materialize a Python object per
+block or stack same-shaped audio documents.  Synthesis is the matching batched
+inverse FFT, inverse chirp modulation, dual-window multiply, and flat
+overlap-add.  These are performance lowerings of the equations above, not
+alternate transforms.
+
+### Coarse-to-fine chirplet graph
+
+Valid atomic addresses form the integer relation ``(j,p,k,r)`` with
+scale-dependent extents derived from N and the basis configuration.  Their
+canonical serialization is the Morton order obtained by interleaving the
+binary digits of scale ordinal, time ordinal, signed-frequency ordinal, and
+chirp-rate ordinal.  Non-power-of-two or scale-invalid exterior cells do not
+exist in the relation.  Deleting the final interleaved Morton bit gives the
+unique parent and appending the next bit gives at most two children.  A leaf
+names exactly one atomic coefficient coordinate ``(j,p,k,r)``.
+
+This prefix tree, not the SiT layer/scale structure, is the chirplet
+coarse-to-fine graph.  Duration scale is one ordinary Morton coordinate axis,
+not a distinguished tree tier.  A policy may not obtain a rate point by
+retaining or deleting whole configured scales alone.
+
+For an edge ``parent -> child``, the exact epsilon-ZTC value is
+
+```text
+log_critical_epsilon(child) =
+    log(max_(lambda in descendants(child))
+        ||c_lambda||_2 / document_coefficient_rms).
+```
+
+At queried epsilon the child survives exactly when its critical value is at
+least ``log(epsilon)``.  The realized rejection graph is the ancestor closure
+of surviving leaves after the epsilon and child-logit-tail rules are applied.
+The child estimator predicts the survival logit for the next Morton-prefix
+bit.  This supplies the previously missing basis-independent meaning of
+``child node``, ``tail``, and ``fine to coarse`` for audio.
 
 The first corrected chirplet task is audio.  It has no color pair, board,
 shear, visual pose, or ``active level`` parameter.  Those notions came from a
@@ -547,6 +742,10 @@ r_s(v) = r_(s-1)(v) - q_s,k_s(v ; G)
 g_hat(v) = g_base(v ; G) + sum_s q_s,k_s(v ; G)
 ```
 
+The baseline weight is uniform per live graph node within each document,
+``w(v)=1/|V|``.  A depth-, scale-, or source-weighted field fit is a named
+ablation rather than an unreported change to graph meaning.
+
 Each learned atom ``q_s,k`` is the same graph-coordinate-conditioned field
 functional for every basis span; ``G`` is an explicit operand recovered from
 the preceding geometry/order metadata, not a tag used to select Python or
@@ -578,8 +777,8 @@ decoder in the baseline.
 
 Training jointly measures graph reconstruction and RVQ fit, and applies token
 prefix dropout over the real metadata token sequence.  Evidence retains exact
-support error, omitted and invented coordinates, token-count and serialized-
-bit mean and variance, graph-value error by RVQ prefix, and resolved graph
+support error, omitted and invented coordinates, metadata token/count-code
+mean and variance, graph-value error by RVQ prefix, and resolved graph
 decisions per token.  This stage is incomplete unless metadata length is
 materially sublinear in the described virtual support.  Packing several
 literal frequencies into one wide descriptor row is not compression and is
@@ -624,13 +823,14 @@ two-dimensional family of retained coefficient graphs at continuously varying
 rates.  Training samples this family per document.  Evaluation reports a grid
 inside the trained distribution plus the trained full-support endpoint.  A
 result is named by its actual epsilon, child-tail parameter, retained rows,
-metadata tokens, and serialized bits; it is never named merely ``A``, ``B``,
-``public``, or ``complete scales``.
+metadata tokens/code bits, and attention positions; it is never named merely
+``A``, ``B``, ``public``, or ``complete scales``.
 
 The sampled epsilon and child-tail values are compact members of the same
 metadata header as the realized graph.  They are not hidden trainer state and
-they do not replace that graph.  Retained row count and bitrate are measured
-outcomes, not a global target-token hyperparameter used to define the data.
+they do not replace that graph.  Retained row count, metadata-code rate, and
+attention length are measured outcomes, not a global target-token
+hyperparameter used to define the data.
 
 The old distinguished ``public`` all-drop path is deleted.  It was a train/test
 divergence, not a rate point.  ``A`` and ``B`` may remain internal estimator
@@ -697,18 +897,25 @@ Sigma_error = sum_lambda w_lambda
               (u_lambda - mu_error) (u_lambda - mu_error)^T
 ```
 
-The same reduction applies to spatial axes or audio time/frequency/chirp-rate
-axes.  The false-color artifact renders the signed coefficient difference
-after an explicitly reported gain and clipping range on this same coordinate
-layout.  It never silently substitutes a synthesized raster or waveform for
-the coefficient relation.
+The same reduction applies to spatial axes or audio
+duration/time/frequency/chirp-rate axes.  The false-color artifact renders the
+signed coefficient difference after an explicitly reported gain and clipping
+range on this same coordinate layout.  For audio, each selected scale and
+chirp-rate plane has time on the horizontal axis and signed frequency on the
+vertical axis; planes are placed in a fixed scale-by-rate atlas.  Long clips
+use fixed-duration time windows as ordered MP4 frames, while the same
+per-window coefficient MSE and channel-histogram KL values are plotted against
+time.  Target and reconstructed WAV files are secondary artifacts beside this
+coefficient-space evidence.  No renderer silently substitutes synthesized
+waveform error for the coefficient relation.
 
-These do not replace basis-native support, coefficient-value, or serialized
-rate error; they are mandatory columns/artifacts alongside them.  The
-false-color view is a visualization of the already measured coefficient
-error, not evidence from a privileged raster or waveform ontology.  Audio
-waveform playback, image synthesis, and video synthesis are secondary bounded
-interpretations of the same reconstructed coefficient document.
+These do not replace basis-native support, coefficient-value, metadata-token,
+or attention-row rate error; they are mandatory columns/artifacts alongside
+them.  The false-color view is a visualization of the already measured
+coefficient error, not evidence from a privileged raster or waveform
+ontology.  Audio waveform playback, image synthesis, and video synthesis are
+secondary bounded interpretations of the same reconstructed coefficient
+document.
 
 The reducer retains population rows before calculating mean and variance.
 Checkpoint evaluation applies it at initial, intermediate, and final training
@@ -717,6 +924,80 @@ representative autoencoding artifacts selected from materially different
 parts of the metric distribution.  This produces the target needed for
 training-loss/performance hill climbing without dumping every document into
 the figures directory.
+
+#### Exact basis-native loss and error decomposition
+
+All coefficient relations are zero-extended onto the complete configured
+coordinate graph ``G``.  Let ``m_lambda`` be the recovered live real-scalar
+width and define, per document,
+
+```text
+coefficient_mse(A, B) =
+    sum_(lambda in G) ||A(lambda) - B(lambda)||_2^2
+    / sum_(lambda in G) m_lambda.
+```
+
+For complex chirplets, the norm is over real and imaginary components for all
+runtime channels.  This is coefficient MSE.  It is not waveform, raster, or
+``image`` MSE.  Training uses EDM-normalized coefficient values for numerical
+conditioning; evaluation retains both normalized MSE and physical-unit
+coefficient MSE after the metadata-recovered inverse normalization.
+
+For reference ``C``, sampled selected document ``R``, and reconstructed
+selected document ``R_hat``, every policy report contains
+
+```text
+policy_rejection_mse = coefficient_mse(C, R)
+autoencoding_mse     = coefficient_mse(R, R_hat)
+total_output_mse     = coefficient_mse(C, R_hat)
+```
+
+These three numbers are not conflated or assumed to add without a cross term.
+Their exact relation is retained:
+
+```text
+||C - R_hat||^2 = ||C - R||^2 + ||R - R_hat||^2
+                   + 2 <C - R, R - R_hat>.
+```
+
+The cross term is reported so accidental cancellation cannot make a poor
+selector or autoencoder look good.  The relation also retains coefficient
+absolute error, maximum error, per-channel/component MSE, complex magnitude
+error, and magnitude-weighted circular phase error; phase rows with zero
+reference magnitude remain undefined rather than being assigned an angle.
+
+Support supervision is evaluated on the bounded child relation of visited
+parents.  If ``s_e`` is the realized keep bit for one candidate edge and
+``l_hat_e`` its recovered logit, then
+
+```text
+L_support = mean_e binary_cross_entropy_with_logits(l_hat_e, s_e).
+```
+
+Reports retain false-positive and false-negative edge counts, leaf-coordinate
+precision/recall, and omitted/invented coordinates before reduction.  They do
+not enumerate the unused coefficient-capacity tail or the complete unvisited
+address space.
+
+The training objective is
+
+```text
+L = alpha_value   * coefficient_mse(R, R_hat)
+  + alpha_support * L_support
+  + alpha_field   * mean_(v in V)
+                    ||g_hat_intrinsic(v) - g_intrinsic(v)||^2
+  + alpha_rvq     * (geometry_rvq_fit + sparsity_rvq_fit)
+```
+
+Each component is first reduced to a per-document mean in the normalized units
+defined above.  The reference configuration sets every ``alpha`` to ``1.0``;
+every key is required in the default model configuration, with no Python
+fallback or source-specific replacement loss.  A different weighting is a
+named training-objective ablation.  The same unreduced relations feed training
+telemetry and checkpoint evaluation for every sampled epsilon/tail policy.
+Channel-histogram KL, error-coordinate covariance, and false-color difference
+artifacts are mandatory evaluation relations but do not silently replace the
+coefficient objective above.
 
 ### 6. Remove obsolete implementation families
 
@@ -771,12 +1052,19 @@ reports, and artifacts.
 No pytest, unit test, runtime assert, or network guard is authorized.  The
 end-to-end evidence must instead include:
 
+- model-free complete-frame audio analysis/synthesis over independently
+  sampled 2/8/16-second clips, reporting physical waveform error and
+  coefficient round-trip error with population mean and variance;
 - shared production autoembedding on independently sampled image and audio
   coefficient documents before transformer training;
-- metadata reconstruction and rate distributions, including mean and
+- exact ``metadata_img`` geometry/order recovery plus intrinsic-field and
+  realized-graph reconstruction/rate distributions, including mean and
   variance and resolved-domain-decisions-per-token;
-- chirplet support, coefficient-value, and serialized-rate relations for every
+- chirplet support, coefficient-value, retained-row, metadata-token, and
+  attention-sequence relations for every
   trained epsilon/tail policy point at initial, middle, and final checkpoints;
+- the explicit policy-rejection, selected-document autoencoding, cross-term,
+  and total full-reference coefficient errors at every such point;
 - the equivalent basis-native relations for Haar or any other basis used in
   the matched comparison;
 - channel-histogram KL, basis-coordinate error covariance, and magnified
