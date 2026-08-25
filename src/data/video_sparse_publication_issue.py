@@ -78,12 +78,7 @@ def allocate_video_sparse_publication_arena(
                 unspecified_full_range=unspecified_full_range,
             ),
             scratch=allocate_avc_sparse_publication_scratch(bricks),
-            output=allocate_video_sparse_publication_output(
-                batch,
-                rejection_minimum_threshold_scale=(
-                    rejection.minimum_threshold_scale
-                ),
-            ),
+            output=allocate_video_sparse_publication_output(batch),
         ),
         ready=torch.cuda.Event(blocking=False),
     )

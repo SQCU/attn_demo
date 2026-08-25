@@ -6,10 +6,10 @@ import torch
 
 from .source_epsilon_sampling_triton import fill_source_epsilon_schedule
 from .video_sparse_decode import (
-    AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
     decode_avc_sparse_coefficients_out,
 )
+from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .video_document_color import compile_avc_document_color_transforms_out
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_superwindow import VideoSparseProgramSuperwindow
@@ -39,7 +39,7 @@ def stage_video_sparse_publication_operands_out(
 
     bricks = batch.bricks
     documents = bricks.sample_ids.numel()
-    geometry = batch.publication.geometry
+    geometry = batch.geometry
     geometry.support_bounds[:, :2].zero_()
     geometry.support_bounds[:, 2].fill_(image_height)
     geometry.support_bounds[:, 3].fill_(image_width)
@@ -80,7 +80,7 @@ def publish_video_sparse_batch_out(
     program: VideoSparseProgramSuperwindow,
     batch: VideoSparseBatchWorkspace,
     workspace: AvcSparsePublicationWorkspace,
-) -> AvcSparseDecodeResult:
+) -> PackedSparseHaarCoefficients:
     """Compile batch-local moments and call the shared publication functional."""
 
     bricks = batch.bricks

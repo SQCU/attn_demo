@@ -8,19 +8,14 @@ import torch
 
 from .analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
+    PackedSparseHaarCoefficients,
     PackedSparseHaarWorkspace,
     allocate_sparse_haar_workspace,
     bind_sparse_haar_producer_arena,
     empty_source_metadata_program,
 )
-from .sparse_coefficient_rejection import (
-    compile_ground_truth_epsilon_rejection,
-)
 from .sparse_coefficient_rejection_kernels import (
     allocate_sampled_epsilon_publication_arena,
-)
-from .video_sparse_coefficient_publication import (
-    AvcSparseCoefficientPublicationOperands,
 )
 from .video_sparse_decode import AvcSparsePublicationOutput
 from .video_sparse_brick_workspace import VideoSparseBrickWorkspace
@@ -46,7 +41,8 @@ class VideoSparseBatchWorkspace(NamedTuple):
     provenance_offsets: torch.Tensor
     color_transforms: torch.Tensor
     haar: PackedSparseHaarWorkspace
-    publication: AvcSparseCoefficientPublicationOperands
+    geometry: PackedAnalyticFieldGeometry
+    coefficients: PackedSparseHaarCoefficients
 
 
 def allocate_video_sparse_publication_batch_workspace(
@@ -140,15 +136,6 @@ def allocate_video_sparse_publication_batch_workspace(
         rejection_minimum_threshold_scale=rejection_minimum_threshold_scale,
         rejection_budget_minimum_scale=rejection_budget_minimum_scale,
     )
-    publication = AvcSparseCoefficientPublicationOperands(
-        geometry=geometry,
-        output=output,
-        document_count=bricks.active_document_count,
-        active_scale_count=bricks.active_scale_count,
-        work_group_ids=bricks.program.work.group_ids,
-        work_local_units=bricks.program.work.local_units,
-        work_group_offsets=bricks.program.work.group_offsets,
-    )
     return VideoSparseBatchWorkspace(
         bricks=bricks,
         relative_epsilon=relative_epsilon,
@@ -165,7 +152,8 @@ def allocate_video_sparse_publication_batch_workspace(
             document_count, 3, 4, dtype=torch.float32, device=device
         ),
         haar=haar,
-        publication=publication,
+        geometry=geometry,
+        coefficients=output,
     )
 
 
@@ -178,7 +166,7 @@ def bind_video_sparse_publication_batch_workspace(
     """Bind exact document/work/output views to one retained arena."""
 
     documents = bricks.sample_ids.shape[0]
-    original = arena.publication.geometry
+    original = arena.geometry
     metadata = original.public_metadata_program
     geometry = PackedAnalyticFieldGeometry(
         image_sizes=bricks.image_sizes,
@@ -232,20 +220,11 @@ def bind_video_sparse_publication_batch_workspace(
             0, 0, documents
         ),
         rejection_minimum_threshold_scale=(
-            arena.publication.output.rejection_minimum_threshold_scale
+            arena.coefficients.rejection_minimum_threshold_scale
         ),
         rejection_budget_minimum_scale=(
-            arena.publication.output.rejection_budget_minimum_scale
+            arena.coefficients.rejection_budget_minimum_scale
         ),
-    )
-    publication = AvcSparseCoefficientPublicationOperands(
-        geometry=geometry,
-        output=output,
-        document_count=bricks.active_document_count,
-        active_scale_count=bricks.active_scale_count,
-        work_group_ids=bricks.program.work.group_ids,
-        work_local_units=bricks.program.work.local_units,
-        work_group_offsets=bricks.program.work.group_offsets,
     )
     return VideoSparseBatchWorkspace(
         bricks=bricks,
@@ -261,14 +240,13 @@ def bind_video_sparse_publication_batch_workspace(
         provenance_offsets=geometry.source_parameter_offsets,
         color_transforms=arena.color_transforms.narrow(0, 0, documents),
         haar=arena.haar,
-        publication=publication,
+        geometry=geometry,
+        coefficients=output,
     )
 
 
 def allocate_video_sparse_publication_output(
     batch: VideoSparseBatchWorkspace,
-    *,
-    rejection_minimum_threshold_scale: int,
 ) -> AvcSparsePublicationOutput:
     """Bind one retained batch to the shared rejection functional storage."""
 
@@ -276,14 +254,14 @@ def allocate_video_sparse_publication_output(
     document_count = batch.bricks.sample_ids.shape[0]
     scale_count = batch.haar.maximum_scale_count
     return AvcSparsePublicationOutput(
-        publication=batch.publication,
+        geometry=batch.geometry,
+        coefficients=batch.coefficients,
+        document_count=batch.bricks.active_document_count,
+        active_scale_count=batch.bricks.active_scale_count,
+        work_group_ids=batch.bricks.program.work.group_ids,
+        work_local_units=batch.bricks.program.work.local_units,
+        work_group_offsets=batch.bricks.program.work.group_offsets,
         haar=batch.haar,
-        rejection=compile_ground_truth_epsilon_rejection(
-            row_count=row_capacity,
-            document_count=document_count,
-            scale_count=scale_count,
-            minimum_threshold_scale=rejection_minimum_threshold_scale,
-        ),
         rejection_arena=allocate_sampled_epsilon_publication_arena(
             batch.haar.values,
             row_capacity=row_capacity,

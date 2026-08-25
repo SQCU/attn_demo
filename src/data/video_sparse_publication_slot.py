@@ -94,9 +94,14 @@ def prepare_video_sparse_publication_slot_out(
             arena.execution.scratch, bricks
         ),
         output=AvcSparsePublicationOutput(
-            publication=batch.publication,
+            geometry=batch.geometry,
+            coefficients=batch.coefficients,
+            document_count=bricks.active_document_count,
+            active_scale_count=bricks.active_scale_count,
+            work_group_ids=bricks.program.work.group_ids,
+            work_local_units=bricks.program.work.local_units,
+            work_group_offsets=bricks.program.work.group_offsets,
             haar=arena.execution.output.haar,
-            rejection=arena.execution.output.rejection,
             rejection_arena=arena.execution.output.rejection_arena,
         ),
     )

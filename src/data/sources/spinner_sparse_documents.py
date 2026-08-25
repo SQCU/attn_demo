@@ -13,6 +13,7 @@ epsilon rejection — the same calls the analytic dragon source makes.
 """
 
 from collections.abc import Mapping
+from functools import partial
 import math
 
 import torch
@@ -29,8 +30,9 @@ from src.data.analytic_sparse_haar import (
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.morton import plane_inverse
 from src.data.sparse_coefficient_rejection import (
-    compile_ground_truth_epsilon_rejection,
+    ground_truth_epsilon_measure,
     reject_sparse_coefficients,
+    sampled_epsilon_threshold_predicate,
 )
 from src.data.sparse_coefficient_rejection_kernels import (
     allocate_sampled_epsilon_publication_arena,
@@ -293,7 +295,13 @@ def acquire_batch(
     return source, staged
 
 
-def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
+def _fill_candidates(
+    source,
+    staged,
+    image_sizes,
+    public_metadata_values,
+    workspace: PackedSparseHaarWorkspace,
+) -> None:
     """Fill candidate coefficient rows for one staged spinner batch.
 
     Coefficients are formed by ``haar_coefficients_from_child_moments``
@@ -302,7 +310,6 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
     the shared ground-truth ZTC stream.
     """
 
-    source, staged, image_sizes, public_metadata_values = operands
     device = source.device
     size = source.size
     levels = source.levels
@@ -576,22 +583,19 @@ def stage_batch(
                 source.rejection_family.budget_minimum_scale
             ),
         )
-        input_stream = (
-            (
-                _fill_candidates,
-                (
-                    source,
-                    staged,
-                    image_sizes,
-                    public_metadata_program.values.to(torch.float64)
-                    / (1 << _SPINNER_GAUGE_PROGRAM_FRACTIONAL_BITS),
-                ),
-            ),
+        produce_candidates = partial(
+            _fill_candidates,
+            source,
+            staged,
+            image_sizes,
+            public_metadata_program.values.to(torch.float64)
+            / (1 << _SPINNER_GAUGE_PROGRAM_FRACTIONAL_BITS),
+        )
+        coefficients = stream_sparse_haar_ground_truth_ztc(
+            produce_candidates,
             geometry,
             output,
-        )
-        coefficients, _continuation = stream_sparse_haar_ground_truth_ztc(
-            input_stream, workspace
+            workspace,
         )
         if slot.sampled is None:
             slot.sampled = allocate_sampled_epsilon_publication_arena(
@@ -600,17 +604,17 @@ def stage_batch(
                 scale_capacity=workspace.maximum_scale_count,
                 document_capacity=count,
             )
-        selected, _rejection = reject_sparse_coefficients(
+        selected = reject_sparse_coefficients(
             coefficients,
-            compile_ground_truth_epsilon_rejection(
-                row_count=workspace.row_capacity,
-                document_count=count,
-                scale_count=scale_count,
-                minimum_threshold_scale=(
-                    source.rejection_family.minimum_threshold_scale
-                ),
-            ),
+            ground_truth_epsilon_measure,
+            sampled_epsilon_threshold_predicate,
             slot.sampled,
+            row_count=workspace.row_capacity,
+            document_count=count,
+            scale_count=scale_count,
+            minimum_threshold_scale=(
+                source.rejection_family.minimum_threshold_scale
+            ),
         )
         staged.coefficients = selected
         slot.completion.record(source.stream)

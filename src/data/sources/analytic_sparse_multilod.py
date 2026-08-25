@@ -1,6 +1,7 @@
 """One ownership-safe tensor source for mixed open-depth image fields."""
 
 from collections.abc import Mapping
+from functools import partial
 import math
 from types import SimpleNamespace
 
@@ -43,17 +44,15 @@ from src.data.source_epsilon_sampling_triton import (
     fill_source_epsilon_schedule,
 )
 from src.data.sparse_coefficient_rejection import (
-    compile_ground_truth_epsilon_rejection,
+    ground_truth_epsilon_measure,
     reject_sparse_coefficients,
+    sampled_epsilon_threshold_predicate,
 )
 from src.data.analytic_sparse_haar_triton import (
     AnalyticSparseHaarTransformOperands,
     produce_analytic_sparse_haar_candidates,
 )
-from src.data.sparse_haar_ztc_stream import (
-    SparseHaarZTCInputStream,
-    stream_sparse_haar_ground_truth_ztc,
-)
+from src.data.sparse_haar_ztc_stream import stream_sparse_haar_ground_truth_ztc
 from src.data.sparse_renderers import (
     checkerboard_binding,
     dragon_binding,
@@ -114,7 +113,7 @@ class StagedAnalyticSparseBatch:
         self.maximum_scale_count = 0
         self.pattern_stream: CompiledImagePatternStream | None = None
         self.pattern_continuation: ImagePatternSynthesisContinuation | None = None
-        self.haar_stream: SparseHaarZTCInputStream | None = None
+        self.haar_operands: AnalyticSparseHaarTransformOperands | None = None
         self.coefficients: PackedSparseHaarCoefficients | None = None
         self.coefficient_workspace: PackedSparseHaarWorkspace | None = None
         self.coefficient_document_count = 0
@@ -770,7 +769,7 @@ def acquire_batch(
     staged.maximum_scale_count = 0
     staged.pattern_stream = None
     staged.pattern_continuation = None
-    staged.haar_stream = None
+    staged.haar_operands = None
     staged.coefficients = None
     staged.pages = None
     staged.reusing_slot = reusing_slot
@@ -1056,20 +1055,13 @@ def _stage_operands(
             staged.coefficient_workspace = slot.workspace
             staged.coefficient_document_count = count
             staged.coefficient_scale_count = scale_count
-        staged.haar_stream = (
-            (
-                produce_analytic_sparse_haar_candidates,
-                AnalyticSparseHaarTransformOperands(
-                    geometry=geometry,
-                    patterns=authored_scene,
-                    expansion=compile_budgeted_tree_expansion(
-                        slot.device_rejection_integer_operands[:count],
-                        slot.device_rejection_float_operands[:count],
-                    ),
-                ),
+        staged.haar_operands = AnalyticSparseHaarTransformOperands(
+            geometry=geometry,
+            patterns=authored_scene,
+            expansion=compile_budgeted_tree_expansion(
+                slot.device_rejection_integer_operands[:count],
+                slot.device_rejection_float_operands[:count],
             ),
-            geometry,
-            staged.coefficients,
         )
     return True
 
@@ -1079,7 +1071,11 @@ def _launch_production(
     staged: StagedAnalyticSparseBatch,
 ) -> None:
     slot = source.slots[staged.slot_index]
-    input_stream = staged.haar_stream
+    haar_operands = staged.haar_operands
+    produce_candidates = partial(
+        produce_analytic_sparse_haar_candidates,
+        haar_operands,
+    )
     workspace = slot.workspace
     slot.sampled = reserve_sampled_epsilon_publication_arena(
         slot.sampled,
@@ -1098,21 +1094,23 @@ def _launch_production(
     )
 
     def execute() -> PackedSparseHaarCoefficients:
-        coefficients, _continuation = stream_sparse_haar_ground_truth_ztc(
-            input_stream,
+        coefficients = stream_sparse_haar_ground_truth_ztc(
+            produce_candidates,
+            haar_operands.geometry,
+            staged.coefficients,
             workspace,
         )
-        selected, _rejection_continuation = reject_sparse_coefficients(
+        selected = reject_sparse_coefficients(
             coefficients,
-            compile_ground_truth_epsilon_rejection(
-                row_count=workspace.row_capacity,
-                document_count=staged.document_count,
-                scale_count=staged.maximum_scale_count,
-                minimum_threshold_scale=(
-                    source.rejection_family.minimum_threshold_scale
-                ),
-            ),
+            ground_truth_epsilon_measure,
+            sampled_epsilon_threshold_predicate,
             slot.sampled,
+            row_count=workspace.row_capacity,
+            document_count=staged.document_count,
+            scale_count=staged.maximum_scale_count,
+            minimum_threshold_scale=(
+                source.rejection_family.minimum_threshold_scale
+            ),
         )
         return selected
 
@@ -1281,42 +1279,36 @@ def retire_batch(
                 document_capacity=current.document_capacity,
                 scale_capacity=current.maximum_scale_count,
             )
-        match staged.haar_stream:
-            case transform, geometry, _:
-                staged.coefficients = bind_sparse_haar_producer_arena(
-                    geometry,
-                    slot.workspace,
-                    rejection_w_own=slot.device_rejection_w_own[
-                        : staged.document_count
-                    ],
-                    rejection_w_sibling_deviation=(
-                        slot.device_rejection_w_sibling_deviation[
-                            : staged.document_count
-                        ]
-                    ),
-                    rejection_w_concentration=(
-                        slot.device_rejection_w_concentration[
-                            : staged.document_count
-                        ]
-                    ),
-                    rejection_budget=slot.device_rejection_budget[
-                        : staged.document_count
-                    ],
-                    rejection_tiebreak_seed=slot.device_rejection_tiebreak_seed[
-                        : staged.document_count
-                    ],
-                    rejection_minimum_threshold_scale=(
-                        source.rejection_family.minimum_threshold_scale
-                    ),
-                    rejection_budget_minimum_scale=(
-                        source.rejection_family.budget_minimum_scale
-                    ),
-                )
-                staged.haar_stream = (
-                    transform,
-                    geometry,
-                    staged.coefficients,
-                )
+        geometry = staged.haar_operands.geometry
+        staged.coefficients = bind_sparse_haar_producer_arena(
+            geometry,
+            slot.workspace,
+            rejection_w_own=slot.device_rejection_w_own[
+                : staged.document_count
+            ],
+            rejection_w_sibling_deviation=(
+                slot.device_rejection_w_sibling_deviation[
+                    : staged.document_count
+                ]
+            ),
+            rejection_w_concentration=(
+                slot.device_rejection_w_concentration[
+                    : staged.document_count
+                ]
+            ),
+            rejection_budget=slot.device_rejection_budget[
+                : staged.document_count
+            ],
+            rejection_tiebreak_seed=slot.device_rejection_tiebreak_seed[
+                : staged.document_count
+            ],
+            rejection_minimum_threshold_scale=(
+                source.rejection_family.minimum_threshold_scale
+            ),
+            rejection_budget_minimum_scale=(
+                source.rejection_family.budget_minimum_scale
+            ),
+        )
         staged.coefficient_workspace = slot.workspace
         staged.coefficient_document_count = staged.document_count
         staged.coefficient_scale_count = staged.maximum_scale_count

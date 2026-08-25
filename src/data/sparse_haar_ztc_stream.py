@@ -1,16 +1,16 @@
 """One streaming transform from image operands to ground-truth Haar/ZTC rows.
 
-Source programs supply only a compiled coefficient transform and tensor
-operands.  This module alone owns the common ground-truth support threshold,
+Source programs supply only a coefficient producer and tensor operands.  This
+module alone owns the common ground-truth support threshold,
 ancestor closure, continuous critical-epsilon field, and counted publication.
-The returned carrier and continuation are non-owning views over caller-owned
-arenas, so rejection, embedding, or a later source append can continue without
-copying the coefficient relation through host or Python storage.
+The returned carrier is a non-owning view over caller-owned arenas, so
+rejection, embedding, or a later source append can continue without copying
+the coefficient relation through host or Python storage.
 """
 
-import torch
+from collections.abc import Callable
 
-from src.representation_functionals import BoundProducer, produce
+import torch
 
 from .analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
@@ -25,21 +25,6 @@ from .sparse_haar_functional import (
     stable_reduce_sparse_keyed_sums,
 )
 from .sparse_ztc_field_statistics import measure_sparse_ztc_critical_edges
-
-
-type SparseHaarTransform = BoundProducer[object, PackedSparseHaarWorkspace]
-type SparseHaarZTCInputStream = tuple[
-    SparseHaarTransform,
-    PackedAnalyticFieldGeometry,
-    PackedSparseHaarCoefficients,
-]
-type SparseHaarZTCContinuation = tuple[
-    SparseHaarZTCInputStream,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-]
 
 
 def publish_ground_truth_ztc(
@@ -149,31 +134,21 @@ def publish_ground_truth_ztc(
 
 
 def stream_sparse_haar_ground_truth_ztc(
-    input_stream: SparseHaarZTCInputStream,
+    producer: Callable[[PackedSparseHaarWorkspace], None],
+    geometry: PackedAnalyticFieldGeometry,
+    output: PackedSparseHaarCoefficients,
     workspace: PackedSparseHaarWorkspace,
-) -> tuple[PackedSparseHaarCoefficients, SparseHaarZTCContinuation]:
-    """Transform one input span and return its zero-copy counted continuation."""
+) -> PackedSparseHaarCoefficients:
+    """Transform one input span into its caller-owned counted publication."""
 
-    match input_stream:
-        case transform, geometry, output:
-            produce(transform, workspace)
-            critical_field = publish_ground_truth_ztc(geometry, workspace)
-            published = output._replace(
-                log_critical_epsilon=critical_field,
-            )
-    return published, (
-        input_stream,
-        workspace.logical_row_count,
-        workspace.status,
-        workspace.required_row_capacity,
-        workspace.required_work_capacity,
+    producer(workspace)
+    critical_field = publish_ground_truth_ztc(geometry, workspace)
+    return output._replace(
+        log_critical_epsilon=critical_field,
     )
 
 
 __all__ = [
-    "SparseHaarTransform",
-    "SparseHaarZTCContinuation",
-    "SparseHaarZTCInputStream",
     "publish_ground_truth_ztc",
     "stream_sparse_haar_ground_truth_ztc",
 ]

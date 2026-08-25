@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import NamedTuple
 
 import torch
 
 from .analytic_sparse_haar import (
+    PackedAnalyticFieldGeometry,
     PackedSparseHaarCoefficients,
     PackedSparseHaarWorkspace,
 )
-from .sparse_coefficient_rejection import CoefficientRejection
+from .sparse_coefficient_rejection import (
+    ground_truth_epsilon_measure,
+    reject_sparse_coefficients,
+    sampled_epsilon_threshold_predicate,
+)
 from .sparse_coefficient_rejection_kernels import (
     SampledEpsilonPublicationArena,
 )
@@ -57,11 +63,11 @@ from .video_sparse_sample_moments import (
     allocate_avc_sparse_sample_moment_relation,
     compile_avc_sparse_sample_moments_out,
 )
-from .video_sparse_coefficient_publication import (
-    AvcSparseCoefficientPublicationContinuation,
-    AvcSparseCoefficientPublicationOperands,
-    publish_avc_sparse_coefficients,
+from .sparse_frame_transcoder import (
+    MomentSparseHaarTransformOperands,
+    produce_moment_sparse_haar_candidates,
 )
+from .sparse_haar_ztc_stream import stream_sparse_haar_ground_truth_ztc
 
 
 class AvcSparseSampleWorkspace(NamedTuple):
@@ -89,9 +95,14 @@ class AvcSparsePublicationScratch(NamedTuple):
 class AvcSparsePublicationOutput(NamedTuple):
     """Retained Haar/ZTC/rejection state for one published batch."""
 
-    publication: AvcSparseCoefficientPublicationOperands
+    geometry: PackedAnalyticFieldGeometry
+    coefficients: PackedSparseHaarCoefficients
+    document_count: torch.Tensor
+    active_scale_count: torch.Tensor
+    work_group_ids: torch.Tensor
+    work_local_units: torch.Tensor
+    work_group_offsets: torch.Tensor
     haar: PackedSparseHaarWorkspace
-    rejection: CoefficientRejection
     rejection_arena: SampledEpsilonPublicationArena
 
 
@@ -101,11 +112,6 @@ class AvcSparsePublicationWorkspace(NamedTuple):
     color: AvcDocumentColorWorkspace
     scratch: AvcSparsePublicationScratch
     output: AvcSparsePublicationOutput
-
-
-class AvcSparseDecodeResult(NamedTuple):
-    coefficients: PackedSparseHaarCoefficients
-    continuation: AvcSparseCoefficientPublicationContinuation
 
 
 def allocate_avc_sparse_sample_workspace(
@@ -269,7 +275,7 @@ def decode_avc_sparse_coefficients_out(
     references: AvcReferenceProgramRelation,
     resident_samples: AvcSparseSampleWorkspace,
     workspace: AvcSparsePublicationWorkspace,
-) -> AvcSparseDecodeResult:
+) -> PackedSparseHaarCoefficients:
     """Join resident samples into one publication's exact Haar moments."""
 
     scratch = workspace.scratch
@@ -280,10 +286,10 @@ def decode_avc_sparse_coefficients_out(
         resident_samples.demand,
         sample_values,
         resident_samples.moments,
-        image_sizes=output.publication.geometry.image_sizes,
-        levels=output.publication.geometry.levels,
+        image_sizes=output.geometry.image_sizes,
+        levels=output.geometry.levels,
         active_document_count=active_document_count,
-        active_scale_count=output.publication.active_scale_count,
+        active_scale_count=output.active_scale_count,
         document_packet_ids=document_packet_ids,
         packet_image_sizes=packet_image_sizes,
         decoded=program.decoded,
@@ -291,21 +297,40 @@ def decode_avc_sparse_coefficients_out(
         color_transform=color_transform,
         output=scratch.moments,
     )
-    coefficients, continuation = publish_avc_sparse_coefficients(
-        moments,
-        output.publication,
+    transform = MomentSparseHaarTransformOperands(
+        image_sizes=output.geometry.image_sizes,
+        levels=output.geometry.levels,
+        document_count=output.document_count,
+        active_scale_count=output.active_scale_count,
+        analysis_relative_epsilon=output.geometry.analysis_relative_epsilon,
+        work_group_ids=output.work_group_ids,
+        work_local_units=output.work_local_units,
+        work_group_offsets=output.work_group_offsets,
+        coefficient_relation=moments,
+        maximum_scale_count=output.geometry.maximum_scale_count,
+    )
+    coefficients = stream_sparse_haar_ground_truth_ztc(
+        partial(produce_moment_sparse_haar_candidates, transform),
+        output.geometry,
+        output.coefficients,
         output.haar,
-        output.rejection,
+    )
+    selected = reject_sparse_coefficients(
+        coefficients,
+        ground_truth_epsilon_measure,
+        sampled_epsilon_threshold_predicate,
         output.rejection_arena,
+        row_count=output.haar.row_capacity,
+        document_count=output.geometry.image_sizes.shape[0],
+        scale_count=output.haar.maximum_scale_count,
+        minimum_threshold_scale=(
+            output.coefficients.rejection_minimum_threshold_scale
+        ),
     )
-    return AvcSparseDecodeResult(
-        coefficients=coefficients,
-        continuation=continuation,
-    )
+    return selected
 
 
 __all__ = [
-    "AvcSparseDecodeResult",
     "AvcSparsePublicationWorkspace",
     "AvcSparsePublicationOutput",
     "AvcSparsePublicationScratch",

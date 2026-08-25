@@ -10,8 +10,6 @@ from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
 )
 
-from src.representation_functionals import select_double_buffer
-
 from .configuration import load_data_source_configuration
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .image_serialization import ImageCoefficientSerialization
@@ -633,8 +631,13 @@ def stage_sparse_policy_operands(
 ) -> SparseMultiLODDataModule:
     """Publish one policy operand product into its paired device slot."""
 
-    arena = select_double_buffer(staged.slot_index, module.policy_arenas)
-    event = select_double_buffer(staged.slot_index, module.policy_events)
+    match staged.slot_index, module.policy_arenas, module.policy_events:
+        case 0, (arena, _), (event, _):
+            pass
+        case 1, (_, arena), (_, event):
+            pass
+        case _:
+            raise IndexError(staged.slot_index)
     with torch.cuda.device(module.source.device), torch.cuda.stream(
         module.source.stream
     ):
@@ -670,7 +673,13 @@ def retire_sparse_coefficient_program(
     match module.source_functionals:
         case _, _, retire, _, _, _:
             source, coefficients = retire(module.source, staged)
-    event = select_double_buffer(staged.slot_index, module.policy_events)
+    match staged.slot_index, module.policy_events:
+        case 0, (event, _):
+            pass
+        case 1, (_, event):
+            pass
+        case _:
+            raise IndexError(staged.slot_index)
     torch.cuda.current_stream(module.source.device).wait_event(event)
     return module._replace(source=source), coefficients
 
@@ -681,7 +690,13 @@ def staged_sparse_policy_operands(
 ) -> SparsityOperands:
     """Return the device operands paired with one staged source slot."""
 
-    return select_double_buffer(staged.slot_index, module.policy_arenas).operands
+    match staged.slot_index, module.policy_arenas:
+        case 0, (arena, _):
+            return arena.operands
+        case 1, (_, arena):
+            return arena.operands
+        case _:
+            raise IndexError(staged.slot_index)
 
 
 def release_sparse_coefficient_program(

@@ -194,7 +194,7 @@ def stage_batch(
             scheduled_program_slot % len(source.program_superwindows)
         ].resident.staged_program,
         execution=prepared.execution,
-        coefficients=prepared.result.coefficients,
+        coefficients=prepared.result,
         ready_event=prepared.arena.ready,
         program_slot=scheduled_program_slot,
         publication_id=publication_id,

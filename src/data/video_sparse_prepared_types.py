@@ -7,9 +7,9 @@ import torch
 from .video_sparse_corpus import DirectVideoCorpus
 from .video_source_plan import DirectVideoSourcePlan
 from .video_sparse_decode import (
-    AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
 )
+from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_superwindow import VideoSparseProgramSuperwindow
@@ -22,7 +22,7 @@ class VideoSparsePreparedPublication(NamedTuple):
     arena: "VideoSparsePublicationArena"
     batch: VideoSparseBatchWorkspace
     execution: AvcSparsePublicationWorkspace
-    result: AvcSparseDecodeResult
+    result: PackedSparseHaarCoefficients
 
 
 class VideoSparsePreparedSuperwindow(NamedTuple):
