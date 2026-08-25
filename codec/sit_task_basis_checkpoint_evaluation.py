@@ -20,7 +20,9 @@ from codec.task_basis_experiment import (
 )
 from codec.task_basis_evaluation import (
     TaskPolicyOutput,
+    concatenate_task_metric_relations,
     measure_task_policy_outputs,
+    retain_task_metric_relation,
     serialize_task_metric_relation,
 )
 from src.data.audio_chirplet import (
@@ -32,6 +34,7 @@ from src.data.audio_chirplet_autoencoding import (
     open_audio_chirplet_autoencoding_data_module,
 )
 from src.data.audio_waveform_relation import (
+    AudioWaveformSynthesisRelation,
     measure_audio_waveform_synthesis_relation,
 )
 
@@ -98,55 +101,90 @@ def _evaluate_policy(
     representative_sample_ids: tuple[int, ...],
     artifact_configuration: Mapping[str, object],
 ) -> dict[str, object]:
-    prepared = data_module.prepare(sample_ids, policy)
-    reconstruction_values = _reconstructed_values(
-        model,
-        prepared,
-        int(artifact_configuration["coefficient_rows_per_evaluation_chunk"]),
-    )
-    task_relation = measure_task_policy_outputs(
-        data_module.metric_functional,
-        prepared.target,
-        (
-            TaskPolicyOutput(
-                policy_name=policy.name,
-                policy_coordinates=(
-                    policy.critical_epsilon,
-                    policy.child_logit_tail_mass,
-                ),
-                reconstruction=reconstruction_values,
+    task_relations = []
+    waveform_relations = []
+    artifact_receipts = []
+    representative_set = frozenset(representative_sample_ids)
+    for sample_id in sample_ids:
+        prepared = data_module.prepare((sample_id,), policy)
+        reconstruction_values = _reconstructed_values(
+            model,
+            prepared,
+            int(
+                artifact_configuration[
+                    "coefficient_rows_per_evaluation_chunk"
+                ]
             ),
-        ),
-    )[0].relation
-    reconstructed_waveforms = synthesize_audio_chirplets(
-        prepared.target,
-        reconstruction_values,
-        window_law=data_module.chirplet.window_law,
-    )
-    waveform_relation = measure_audio_waveform_synthesis_relation(
-        prepared.waveforms,
-        reconstructed_waveforms,
-    )
-    arrival = publisher.publish(
-        prepared.waveforms,
-        reconstructed_waveforms,
-        prepared.target,
-        reconstruction_values,
-        task_relation,
-        policy_name=policy.name,
-        critical_epsilon=policy.critical_epsilon,
-        child_logit_tail_mass=policy.child_logit_tail_mass,
-        representative_sample_ids=representative_sample_ids,
-        coefficient_atlas_frame_count=int(
-            artifact_configuration["coefficient_atlas_frame_count"]
-        ),
-        coefficient_atlas_size=int(
-            artifact_configuration["coefficient_atlas_size"]
-        ),
-        coefficient_error_magnification=float(
-            artifact_configuration[
-                "coefficient_error_magnification"
-            ]
+        )
+        task_relation = measure_task_policy_outputs(
+            data_module.metric_functional,
+            prepared.target,
+            (
+                TaskPolicyOutput(
+                    policy_name=policy.name,
+                    policy_coordinates=(
+                        policy.critical_epsilon,
+                        policy.child_logit_tail_mass,
+                    ),
+                    reconstruction=reconstruction_values,
+                ),
+            ),
+        )[0].relation
+        reconstructed_waveforms = synthesize_audio_chirplets(
+            prepared.target,
+            reconstruction_values,
+            window_law=data_module.chirplet.window_law,
+        )
+        waveform_relation = measure_audio_waveform_synthesis_relation(
+            prepared.waveforms,
+            reconstructed_waveforms,
+        )
+        if sample_id in representative_set:
+            arrival = publisher.publish(
+                prepared.waveforms,
+                reconstructed_waveforms,
+                prepared.target,
+                reconstruction_values,
+                task_relation,
+                policy_name=policy.name,
+                critical_epsilon=policy.critical_epsilon,
+                child_logit_tail_mass=policy.child_logit_tail_mass,
+                representative_sample_ids=(sample_id,),
+                coefficient_atlas_frame_count=int(
+                    artifact_configuration["coefficient_atlas_frame_count"]
+                ),
+                coefficient_atlas_size=int(
+                    artifact_configuration["coefficient_atlas_size"]
+                ),
+                coefficient_error_magnification=float(
+                    artifact_configuration[
+                        "coefficient_error_magnification"
+                    ]
+                ),
+            )
+            if arrival is not None:
+                artifact_receipts.append(
+                    consume_audio_chirplet_artifacts(
+                        arrival,
+                        output_directory / "audio",
+                    )
+                )
+        task_relations.append(retain_task_metric_relation(task_relation))
+        waveform_relations.append(
+            AudioWaveformSynthesisRelation(
+                sample_ids=waveform_relation.sample_ids.detach().to("cpu"),
+                metric_names=waveform_relation.metric_names,
+                metric_columns=(
+                    waveform_relation.metric_columns.detach().to("cpu")
+                ),
+            )
+        )
+    task_relation = concatenate_task_metric_relations(task_relations)
+    waveform_relation = AudioWaveformSynthesisRelation(
+        sample_ids=torch.cat(tuple(item.sample_ids for item in waveform_relations)),
+        metric_names=waveform_relations[0].metric_names,
+        metric_columns=torch.cat(
+            tuple(item.metric_columns for item in waveform_relations)
         ),
     )
     return {
@@ -157,14 +195,18 @@ def _evaluate_policy(
         "secondary_synthesis_relation": _waveform_relation_report(
             waveform_relation
         ),
-        "artifacts": (
-            {}
-            if arrival is None
-            else consume_audio_chirplet_artifacts(
-                arrival,
-                output_directory / "audio",
-            )
-        ),
+        "artifacts": {
+            "policy": policy.name,
+            "critical_epsilon": policy.critical_epsilon,
+            "child_logit_tail_mass": policy.child_logit_tail_mass,
+            "sample_rate": artifact_receipts[0]["sample_rate"],
+            "channel_count": artifact_receipts[0]["channel_count"],
+            "representatives": [
+                representative
+                for receipt in artifact_receipts
+                for representative in receipt["representatives"]
+            ],
+        },
     }
 
 
@@ -230,9 +272,12 @@ def evaluate_checkpoint_envelope(
         for values in evaluation["policies"]
     )
     with torch.no_grad():
-        model_free = complete_audio_chirplet_frame_roundtrip(
-            data_module.sample_waveforms(sample_ids),
-            data_module.chirplet,
+        model_free = tuple(
+            complete_audio_chirplet_frame_roundtrip(
+                data_module.sample_waveforms((sample_id,)),
+                data_module.chirplet,
+            )
+            for sample_id in sample_ids
         )
         reports = tuple(
             _evaluate_policy(
@@ -259,14 +304,21 @@ def evaluate_checkpoint_envelope(
                 "sample_ids": list(sample_ids),
                 "duration_seconds": list(data_module.durations_seconds),
                 "model_free_complete_frame": {
-                    "waveform_mse": _distribution(model_free.waveform_mse),
+                    "waveform_mse": _distribution(
+                        torch.cat(tuple(item.waveform_mse for item in model_free))
+                    ),
                     "coefficient_roundtrip_mse": _distribution(
-                        model_free.coefficient_mse
+                        torch.cat(
+                            tuple(item.coefficient_mse for item in model_free)
+                        )
                     ),
                     "coefficient_scalar_counts": (
-                        model_free.coefficient_scalar_counts.detach()
-                        .cpu()
-                        .tolist()
+                        torch.cat(
+                            tuple(
+                                item.coefficient_scalar_counts
+                                for item in model_free
+                            )
+                        ).detach().cpu().tolist()
                     ),
                 },
                 "outputs": reports,

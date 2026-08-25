@@ -10,6 +10,7 @@ import torch
 from src.data.task_metric_relation import (
     TaskMetricFunctional,
     TaskMetricRelation,
+    TaskMetricTable,
 )
 
 
@@ -58,6 +59,57 @@ def task_metric_loss(
     selected = next(item for item in relation.tables if item.name == table)
     position = selected.metric_names.index(metric)
     return selected.metric_columns[:, position].mean()
+
+
+def retain_task_metric_relation(
+    relation: TaskMetricRelation,
+) -> TaskMetricRelation:
+    """Retain one measured relation on host without changing its tables."""
+
+    return TaskMetricRelation(
+        basis_name=relation.basis_name,
+        tables=tuple(
+            TaskMetricTable(
+                name=table.name,
+                axis_names=table.axis_names,
+                axis_coordinates=table.axis_coordinates.detach().to("cpu"),
+                metric_names=table.metric_names,
+                metric_columns=table.metric_columns.detach().to("cpu"),
+            )
+            for table in relation.tables
+        ),
+    )
+
+
+def concatenate_task_metric_relations(
+    relations: Sequence[TaskMetricRelation],
+) -> TaskMetricRelation:
+    """Concatenate independently measured documents in the shared grammar."""
+
+    first = relations[0]
+    return TaskMetricRelation(
+        basis_name=first.basis_name,
+        tables=tuple(
+            TaskMetricTable(
+                name=first_table.name,
+                axis_names=first_table.axis_names,
+                axis_coordinates=torch.cat(
+                    tuple(
+                        relation.tables[table_index].axis_coordinates
+                        for relation in relations
+                    )
+                ),
+                metric_names=first_table.metric_names,
+                metric_columns=torch.cat(
+                    tuple(
+                        relation.tables[table_index].metric_columns
+                        for relation in relations
+                    )
+                ),
+            )
+            for table_index, first_table in enumerate(first.tables)
+        ),
+    )
 
 
 def _metric_distribution(values: torch.Tensor) -> dict[str, object]:
@@ -140,6 +192,8 @@ __all__ = [
     "TaskPolicyMeasurement",
     "TaskPolicyOutput",
     "measure_task_policy_outputs",
+    "concatenate_task_metric_relations",
+    "retain_task_metric_relation",
     "serialize_task_metric_relation",
     "serialize_task_training_trajectory",
     "task_metric_loss",
