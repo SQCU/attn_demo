@@ -52,6 +52,12 @@ model receives an ordered H-rank sequence; it does not inspect a modality
 integer, a tensor width, an orientation count, or coefficient statistics to
 infer which operation to run.
 
+Span structure is positional data, not a decoded-value classification.  The
+first header row explicitly carries the following program-span counts; block
+and route rows are recovered by document offsets plus those counts.  Neither
+the model nor the source decoder scans tag values to infer row presence or
+type.
+
 Autoembedding uses the same shared production embedding and unembedding
 modules and weights as the full autoencoder.  No source-selected projection,
 tool-local linear layer, projection bank, identity transform, or substitute

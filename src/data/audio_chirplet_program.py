@@ -102,6 +102,15 @@ def _metadata_rows(
         dtype=torch.int64,
         device=device,
     )
+    block = documents.program_rows.values
+    block_offsets = documents.program_rows.document_row_offsets
+    block_counts = block_offsets.diff()
+    block_document_ids = torch.repeat_interleave(document_ids, block_counts)
+    route, route_document_ids = _route_rows(documents, descriptor_width)
+    route_counts = torch.bincount(
+        route_document_ids,
+        minlength=document_count,
+    )
     header = torch.stack(
         (
             torch.full_like(document_ids, AUDIO_CHIRPLET_DOCUMENT_HEADER_TAG),
@@ -112,13 +121,11 @@ def _metadata_rows(
             torch.full_like(document_ids, documents.frequency_count),
             documents.duration_indices,
             documents.rows.document_offsets.diff(),
+            block_counts,
+            route_counts,
         ),
         dim=1,
     )
-    block = documents.program_rows.values
-    block_offsets = documents.program_rows.document_row_offsets
-    block_document_ids = torch.repeat_interleave(document_ids, block_offsets.diff())
-    route, route_document_ids = _route_rows(documents, descriptor_width)
     values = torch.cat(
         (
             torch.nn.functional.pad(header, (0, descriptor_width - header.shape[1])),
@@ -140,8 +147,8 @@ def _metadata_rows(
     order = order[torch.argsort(owners[order], stable=True)]
     counts = (
         1
-        + block_offsets.diff()
-        + torch.bincount(route_document_ids, minlength=document_count)
+        + block_counts
+        + route_counts
     )
     return PackedBasisProgramRows(
         values=values[order],
@@ -180,27 +187,49 @@ def _decoded_program(
 ) -> DecodedAudioChirpletProgram:
     values = metadata.values.to(torch.int64)
     document_count = metadata.document_row_offsets.shape[0] - 1
-    row_document_ids = torch.repeat_interleave(
+    document_ids = torch.arange(
+        document_count,
+        dtype=torch.int64,
+        device=values.device,
+    )
+    headers = values.index_select(
+        0,
+        metadata.document_row_offsets[:-1],
+    )
+    block_counts = headers[:, 8]
+    route_counts = headers[:, 9]
+    block_documents = torch.repeat_interleave(document_ids, block_counts)
+    block_ordinals = (
         torch.arange(
-            document_count,
+            block_counts.sum(),
             dtype=torch.int64,
             device=values.device,
-        ),
-        metadata.document_row_offsets.diff(),
-    )
-    header_selected = values[:, 0].eq(AUDIO_CHIRPLET_DOCUMENT_HEADER_TAG)
-    block_selected = values[:, 0].eq(AUDIO_CHIRPLET_BLOCK_PROGRAM_TAG)
-    route_selected = values[:, 0].eq(AUDIO_CHIRPLET_ROUTE_PROGRAM_TAG)
-    headers = values[header_selected]
-    block_values = values[block_selected, :4]
-    block_offsets = exclusive_prefix_offsets(
-        torch.bincount(
-            row_document_ids[block_selected],
-            minlength=document_count,
         )
+        - exclusive_prefix_offsets(block_counts)[block_documents]
     )
-    route_values = values[route_selected]
-    route_documents = row_document_ids[route_selected]
+    block_positions = (
+        metadata.document_row_offsets[block_documents]
+        + 1
+        + block_ordinals
+    )
+    route_documents = torch.repeat_interleave(document_ids, route_counts)
+    route_ordinals = (
+        torch.arange(
+            route_counts.sum(),
+            dtype=torch.int64,
+            device=values.device,
+        )
+        - exclusive_prefix_offsets(route_counts)[route_documents]
+    )
+    route_positions = (
+        metadata.document_row_offsets[route_documents]
+        + 1
+        + block_counts[route_documents]
+        + route_ordinals
+    )
+    block_values = values.index_select(0, block_positions)[:, :4]
+    block_offsets = exclusive_prefix_offsets(block_counts)
+    route_values = values.index_select(0, route_positions)
     lanes = torch.arange(
         values.shape[1] - 4,
         dtype=torch.int64,
