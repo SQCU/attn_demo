@@ -59,6 +59,12 @@ from src.data.sparse_multilod_autoencoding import (  # noqa: E402
     SparseCoefficientAutoencodingBatch,
     SparseCoefficientSourceStage,
     SparseMultiLODDataModule,
+    acquire_sparse_coefficient_program,
+    prepare_sparse_multilod_ground_truth_batch,
+    release_sparse_coefficient_program,
+    retire_sparse_coefficient_program,
+    sparse_metadata_token_capacity_per_document,
+    stage_sparse_coefficient_program,
 )
 
 
@@ -349,18 +355,18 @@ def next_batch_source(
     PackedSparseHaarCoefficients,
     SparseCoefficientAutoencodingBatch,
 ]:
-    module, acquired = source.data_module.acquire_coefficient_program(
-        source.document_count
+    module, acquired = acquire_sparse_coefficient_program(
+        source.data_module, source.document_count
     )
     torch.arange(
         source.offset,
         source.offset + source.document_count,
         out=acquired.sample_ids,
     )
-    module, staged = module.stage_coefficient_program(
-        acquired, source.scale_capacity
+    module, staged = stage_sparse_coefficient_program(
+        module, acquired, source.scale_capacity
     )
-    module, coefficients = module.retire_coefficient_program(staged)
+    module, coefficients = retire_sparse_coefficient_program(module, staged)
     rows = int(coefficients.values.shape[0])
     documents = int(coefficients.field_geometry.shape[0])
     scales = max(
@@ -383,7 +389,9 @@ def next_batch_source(
             scale_capacity=capacity[2],
             metadata_descriptor_width=source.descriptor_width,
         )
-    prepared = module.prepare_ground_truth_batch(coefficients, workspace)
+    prepared = prepare_sparse_multilod_ground_truth_batch(
+        module, coefficients, workspace
+    )
     return (
         source._replace(
             data_module=module,
@@ -402,8 +410,8 @@ def release_batch_source(
     staged: SparseCoefficientSourceStage,
 ) -> BatchSource:
     return source._replace(
-        data_module=source.data_module.release_coefficient_program(
-            staged, torch.cuda.current_stream()
+        data_module=release_sparse_coefficient_program(
+            source.data_module, staged, torch.cuda.current_stream()
         )
     )
 
@@ -555,7 +563,8 @@ def main() -> None:
             document_capacity=document_capacity,
             scale_capacity=scales,
             metadata_token_capacity_per_document=(
-                data_module.metadata_token_capacity_per_document(
+                sparse_metadata_token_capacity_per_document(
+                    data_module,
                     model.encoder.maximum_single_row_metadata_token_count
                 )
             ),

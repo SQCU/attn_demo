@@ -27,7 +27,13 @@ from src.data.sparse_haar_device_view import (
     sparse_haar_prefix_device_view_from_rows,
 )
 from src.data.sparse_multilod_autoencoding import (
+    acquire_sparse_coefficient_program,
     open_sparse_multilod_autoencoding_data_module,
+    prepare_sparse_multilod_ground_truth_batch,
+    release_sparse_coefficient_program,
+    retire_sparse_coefficient_program,
+    sparse_metadata_token_capacity_per_document,
+    stage_sparse_coefficient_program,
 )
 from src.dnn.modules.counted_coefficient_operands_triton import (
     allocate_counted_coefficient_projection_workspace,
@@ -141,15 +147,15 @@ def main() -> None:
     with torch.no_grad():
         for begin in range(0, arguments.frames, arguments.batch):
             keys = list(range(begin, min(begin + arguments.batch, arguments.frames)))
-            data_module, staged = data_module.acquire_coefficient_program(
-                len(keys)
+            data_module, staged = acquire_sparse_coefficient_program(
+                data_module, len(keys)
             )
             staged.sample_ids.copy_(torch.tensor(keys, dtype=torch.int64))
-            data_module, staged = data_module.stage_coefficient_program(
-                staged, scale_count
+            data_module, staged = stage_sparse_coefficient_program(
+                data_module, staged, scale_count
             )
-            data_module, references = data_module.retire_coefficient_program(
-                staged
+            data_module, references = retire_sparse_coefficient_program(
+                data_module, staged
             )
             document_count = references.document_scale_counts.shape[0]
             row_count = references.values.shape[0]
@@ -161,8 +167,8 @@ def main() -> None:
                 scale_capacity=scale_count,
                 metadata_descriptor_width=metadata_width,
             )
-            prepared = data_module.prepare_ground_truth_batch(
-                references, token_workspace
+            prepared = prepare_sparse_multilod_ground_truth_batch(
+                data_module, references, token_workspace
             )
             input_view = sparse_haar_prefix_device_view(
                 references,
@@ -260,7 +266,8 @@ def main() -> None:
                     document_count=document_count,
                     scale_count=scale_count,
                     metadata_token_capacity_per_document=(
-                        data_module.metadata_token_capacity_per_document(
+                        sparse_metadata_token_capacity_per_document(
+                            data_module,
                             model.encoder.maximum_single_row_metadata_token_count
                         )
                     ),
@@ -292,8 +299,8 @@ def main() -> None:
                 sink_decode.write_frame(
                     decode_frames[document].permute(1, 2, 0).float().cpu()
                 )
-            data_module = data_module.release_coefficient_program(
-                staged, torch.cuda.current_stream(device)
+            data_module = release_sparse_coefficient_program(
+                data_module, staged, torch.cuda.current_stream(device)
             )
             print(
                 f"batch {begin}: rows={int(references.logical_row_count)} "

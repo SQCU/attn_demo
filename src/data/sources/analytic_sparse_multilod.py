@@ -51,7 +51,6 @@ from src.data.analytic_sparse_haar_triton import (
     produce_analytic_sparse_haar_candidates,
 )
 from src.data.sparse_haar_ztc_stream import (
-    CompiledSparseHaarTransform,
     SparseHaarZTCInputStream,
     stream_sparse_haar_ground_truth_ztc,
 )
@@ -1057,10 +1056,10 @@ def _stage_operands(
             staged.coefficient_workspace = slot.workspace
             staged.coefficient_document_count = count
             staged.coefficient_scale_count = scale_count
-        staged.haar_stream = SparseHaarZTCInputStream(
-            transform=CompiledSparseHaarTransform(
-                function=produce_analytic_sparse_haar_candidates,
-                operands=AnalyticSparseHaarTransformOperands(
+        staged.haar_stream = (
+            (
+                produce_analytic_sparse_haar_candidates,
+                AnalyticSparseHaarTransformOperands(
                     geometry=geometry,
                     patterns=authored_scene,
                     expansion=compile_budgeted_tree_expansion(
@@ -1069,8 +1068,8 @@ def _stage_operands(
                     ),
                 ),
             ),
-            geometry=geometry,
-            output=staged.coefficients,
+            geometry,
+            staged.coefficients,
         )
     return True
 
@@ -1282,38 +1281,42 @@ def retire_batch(
                 document_capacity=current.document_capacity,
                 scale_capacity=current.maximum_scale_count,
             )
-        staged.coefficients = bind_sparse_haar_producer_arena(
-            staged.haar_stream.geometry,
-            slot.workspace,
-            rejection_w_own=slot.device_rejection_w_own[
-                : staged.document_count
-            ],
-            rejection_w_sibling_deviation=(
-                slot.device_rejection_w_sibling_deviation[
-                    : staged.document_count
-                ]
-            ),
-            rejection_w_concentration=(
-                slot.device_rejection_w_concentration[
-                    : staged.document_count
-                ]
-            ),
-            rejection_budget=slot.device_rejection_budget[
-                : staged.document_count
-            ],
-            rejection_tiebreak_seed=slot.device_rejection_tiebreak_seed[
-                : staged.document_count
-            ],
-            rejection_minimum_threshold_scale=(
-                source.rejection_family.minimum_threshold_scale
-            ),
-            rejection_budget_minimum_scale=(
-                source.rejection_family.budget_minimum_scale
-            ),
-        )
-        staged.haar_stream = staged.haar_stream._replace(
-            output=staged.coefficients,
-        )
+        match staged.haar_stream:
+            case transform, geometry, _:
+                staged.coefficients = bind_sparse_haar_producer_arena(
+                    geometry,
+                    slot.workspace,
+                    rejection_w_own=slot.device_rejection_w_own[
+                        : staged.document_count
+                    ],
+                    rejection_w_sibling_deviation=(
+                        slot.device_rejection_w_sibling_deviation[
+                            : staged.document_count
+                        ]
+                    ),
+                    rejection_w_concentration=(
+                        slot.device_rejection_w_concentration[
+                            : staged.document_count
+                        ]
+                    ),
+                    rejection_budget=slot.device_rejection_budget[
+                        : staged.document_count
+                    ],
+                    rejection_tiebreak_seed=slot.device_rejection_tiebreak_seed[
+                        : staged.document_count
+                    ],
+                    rejection_minimum_threshold_scale=(
+                        source.rejection_family.minimum_threshold_scale
+                    ),
+                    rejection_budget_minimum_scale=(
+                        source.rejection_family.budget_minimum_scale
+                    ),
+                )
+                staged.haar_stream = (
+                    transform,
+                    geometry,
+                    staged.coefficients,
+                )
         staged.coefficient_workspace = slot.workspace
         staged.coefficient_document_count = staged.document_count
         staged.coefficient_scale_count = staged.maximum_scale_count

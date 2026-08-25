@@ -12,7 +12,7 @@ from .analytic_sparse_haar import (
     PackedSparseHaarWorkspace,
 )
 from .sparse_coefficient_rejection import (
-    CompiledCoefficientRejection,
+    CoefficientRejection,
     SparseCoefficientRejectionContinuation,
     reject_sparse_coefficients,
 )
@@ -25,9 +25,7 @@ from .sparse_frame_transcoder import (
 )
 from .sparse_haar_moment_relation import HaarCoefficientMomentRelation
 from .sparse_haar_ztc_stream import (
-    CompiledSparseHaarTransform,
     SparseHaarZTCContinuation,
-    SparseHaarZTCInputStream,
     stream_sparse_haar_ground_truth_ztc,
 )
 
@@ -55,7 +53,7 @@ def publish_avc_sparse_coefficients(
     moments: HaarCoefficientMomentRelation,
     operands: AvcSparseCoefficientPublicationOperands,
     workspace: PackedSparseHaarWorkspace,
-    rejection: CompiledCoefficientRejection,
+    rejection: CoefficientRejection,
     rejection_arena: SampledEpsilonPublicationArena,
 ) -> tuple[
     PackedSparseHaarCoefficients,
@@ -77,13 +75,10 @@ def publish_avc_sparse_coefficients(
         maximum_scale_count=geometry.maximum_scale_count,
     )
     coefficients, haar_continuation = stream_sparse_haar_ground_truth_ztc(
-        SparseHaarZTCInputStream(
-            transform=CompiledSparseHaarTransform(
-                function=produce_moment_sparse_haar_candidates,
-                operands=transform,
-            ),
-            geometry=geometry,
-            output=operands.output,
+        (
+            (produce_moment_sparse_haar_candidates, transform),
+            geometry,
+            operands.output,
         ),
         workspace,
     )
@@ -93,8 +88,8 @@ def publish_avc_sparse_coefficients(
         rejection_arena,
     )
     return selected, AvcSparseCoefficientPublicationContinuation(
-        haar=haar_continuation,
-        rejection=rejection_continuation,
+        haar_continuation,
+        rejection_continuation,
     )
 
 

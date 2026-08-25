@@ -62,6 +62,11 @@ from src.data import (  # noqa: E402
     allocate_sparse_coefficient_token_workspace,
     estimator_probability_from_route_nll,
     open_sparse_multilod_autoencoding_data_module,
+    prepare_sparse_multilod_corpus_initialization,
+    prepare_sparse_multilod_ground_truth_batch,
+    release_sparse_coefficient_program,
+    sparse_metadata_token_capacity_per_document,
+    staged_sparse_policy_operands,
 )
 from src.dnn.modules import (  # noqa: E402
     ContinuousSpectralImageTokenizer,
@@ -142,7 +147,8 @@ def train(
     )
     minimum_rvq_prefix_tokens = task_distribution.minimum_rvq_prefix_tokens
     metadata_token_capacity_per_document = (
-        data_module.metadata_token_capacity_per_document(
+        sparse_metadata_token_capacity_per_document(
+            data_module,
             model.encoder.maximum_single_row_metadata_token_count
         )
     )
@@ -242,8 +248,8 @@ def train(
             )
         )
         token_capacities[initial_slot] = initial_capacity
-        corpus = data_module.prepare_corpus_initialization(
-            coefficients, token_workspaces[initial_slot]
+        corpus = prepare_sparse_multilod_corpus_initialization(
+            data_module, coefficients, token_workspaces[initial_slot]
         )
         model.initialize_route_estimators_from_field_targets_(
             corpus.log_critical_epsilon,
@@ -272,8 +278,8 @@ def train(
             if world_size > 1:
                 for codebook in model.encoder.metadata_rvq.codebooks:
                     distributed.broadcast(codebook.data, src=0)
-        data_module = data_module.release_coefficient_program(
-            initial[2], torch.cuda.current_stream(device)
+        data_module = release_sparse_coefficient_program(
+            data_module, initial[2], torch.cuda.current_stream(device)
         )
 
     reduction = configuration["distributed"]["gradient_reduction"]
@@ -577,8 +583,8 @@ def train(
                 metadata_descriptor_width=metadata_descriptor_width,
             )
             training_graphs[slot_index] = None
-        prepared = data_module.prepare_ground_truth_batch(
-            coefficients, token_workspaces[slot_index]
+        prepared = prepare_sparse_multilod_ground_truth_batch(
+            data_module, coefficients, token_workspaces[slot_index]
         )
         a_row_capacity = rows
         b_row_capacity = rows
@@ -630,7 +636,9 @@ def train(
         reporter.end_phase("sparse_coefficient_resolution")
         a_probability = sampled_distribution["a_probability"]
         b_probability = sampled_distribution["b_probability"]
-        policy_operands = data_module.staged_sparsity_operands(current[2])
+        policy_operands = staged_sparse_policy_operands(
+            data_module, current[2]
+        )
         reporter.end_phase("policy_operands")
         if loss_workspace is None:
             loss_workspace = allocate_sparse_multilod_loss_workspace(
@@ -817,8 +825,8 @@ def train(
             del gradient_statistics
             del parameter_statistics
 
-        data_module = data_module.release_coefficient_program(
-            current[2], torch.cuda.current_stream(device)
+        data_module = release_sparse_coefficient_program(
+            data_module, current[2], torch.cuda.current_stream(device)
         )
         current = next_source
         training_fraction = next_training_fraction
@@ -845,8 +853,8 @@ def train(
             next_checkpoint += checkpoint_interval
 
     data_module, _final_coefficients = retire_source(data_module, current[2])
-    data_module = data_module.release_coefficient_program(
-        current[2], torch.cuda.current_stream(device)
+    data_module = release_sparse_coefficient_program(
+        data_module, current[2], torch.cuda.current_stream(device)
     )
     curriculum_controller.finish()
     state["resolution_curriculum"] = curriculum.state_dict()

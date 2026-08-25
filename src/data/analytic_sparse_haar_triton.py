@@ -27,7 +27,7 @@ from .sparse_haar_functional import (
     stable_reduce_sparse_keyed_sums,
 )
 from .text_sparse_point_compiler import compile_sparse_text_points
-from .tree_expansion_sampling import CompiledTreeExpansion
+from .tree_expansion_sampling import TreeExpansion
 
 
 class AnalyticSparseHaarTransformOperands(NamedTuple):
@@ -35,7 +35,7 @@ class AnalyticSparseHaarTransformOperands(NamedTuple):
 
     geometry: PackedAnalyticFieldGeometry
     patterns: CompiledImagePatternStream
-    expansion: CompiledTreeExpansion
+    expansion: TreeExpansion
 
 
 def produce_analytic_sparse_haar_candidates(

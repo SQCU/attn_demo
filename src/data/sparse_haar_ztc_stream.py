@@ -8,10 +8,9 @@ arenas, so rejection, embedding, or a later source append can continue without
 copying the coefficient relation through host or Python storage.
 """
 
-from collections.abc import Callable
-from typing import NamedTuple
-
 import torch
+
+from src.representation_functionals import BoundProducer, produce
 
 from .analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
@@ -28,29 +27,19 @@ from .sparse_haar_functional import (
 from .sparse_ztc_field_statistics import measure_sparse_ztc_critical_edges
 
 
-class CompiledSparseHaarTransform(NamedTuple):
-    """A compiled source-to-candidate transform plus opaque tensor operands."""
-
-    function: Callable[[object, PackedSparseHaarWorkspace], None]
-    operands: object
-
-
-class SparseHaarZTCInputStream(NamedTuple):
-    """The full operand stream for one ground-truth transform call."""
-
-    transform: CompiledSparseHaarTransform
-    geometry: PackedAnalyticFieldGeometry
-    output: PackedSparseHaarCoefficients
-
-
-class SparseHaarZTCContinuation(NamedTuple):
-    """Device-live state needed to extend or consume the same stream."""
-
-    input_stream: SparseHaarZTCInputStream
-    logical_row_count: torch.Tensor
-    status: torch.Tensor
-    required_row_capacity: torch.Tensor
-    required_work_capacity: torch.Tensor
+type SparseHaarTransform = BoundProducer[object, PackedSparseHaarWorkspace]
+type SparseHaarZTCInputStream = tuple[
+    SparseHaarTransform,
+    PackedAnalyticFieldGeometry,
+    PackedSparseHaarCoefficients,
+]
+type SparseHaarZTCContinuation = tuple[
+    SparseHaarZTCInputStream,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+]
 
 
 def publish_ground_truth_ztc(
@@ -118,9 +107,11 @@ def publish_ground_truth_ztc(
         workspace.log_critical_epsilon,
         scale_capacity=geometry.maximum_scale_count,
     )
-    critical_field = (
-        workspace.log_critical_epsilon if measured is None else measured[0]
-    )
+    match measured:
+        case None:
+            critical_field = workspace.log_critical_epsilon
+        case (value,):
+            critical_field = value
     finalize_sparse_ztc_rows(
         workspace.candidate_document_ids,
         workspace.candidate_scale_ids,
@@ -163,22 +154,24 @@ def stream_sparse_haar_ground_truth_ztc(
 ) -> tuple[PackedSparseHaarCoefficients, SparseHaarZTCContinuation]:
     """Transform one input span and return its zero-copy counted continuation."""
 
-    input_stream.transform.function(input_stream.transform.operands, workspace)
-    critical_field = publish_ground_truth_ztc(input_stream.geometry, workspace)
-    output = input_stream.output._replace(
-        log_critical_epsilon=critical_field,
-    )
-    return output, SparseHaarZTCContinuation(
-        input_stream=input_stream,
-        logical_row_count=workspace.logical_row_count,
-        status=workspace.status,
-        required_row_capacity=workspace.required_row_capacity,
-        required_work_capacity=workspace.required_work_capacity,
+    match input_stream:
+        case transform, geometry, output:
+            produce(transform, workspace)
+            critical_field = publish_ground_truth_ztc(geometry, workspace)
+            published = output._replace(
+                log_critical_epsilon=critical_field,
+            )
+    return published, (
+        input_stream,
+        workspace.logical_row_count,
+        workspace.status,
+        workspace.required_row_capacity,
+        workspace.required_work_capacity,
     )
 
 
 __all__ = [
-    "CompiledSparseHaarTransform",
+    "SparseHaarTransform",
     "SparseHaarZTCContinuation",
     "SparseHaarZTCInputStream",
     "publish_ground_truth_ztc",

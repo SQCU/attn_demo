@@ -9,6 +9,7 @@ import torch
 
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
 from codec.sit_sparse_training_observations import CudaPhaseTrace
+from src.data import sparse_coefficient_source_statistics
 
 
 class SparseTrainingReporter:
@@ -173,7 +174,8 @@ class SparseTrainingReporter:
         report_finished = torch.cuda.Event(enable_timing=True)
         report_finished.record()
         self._phase_trace.end("training_statistics")
-        source_statistics = self._data_module.source_statistics(
+        source_statistics = sparse_coefficient_source_statistics(
+            self._data_module,
             coefficients,
             target_document_row_counts,
         )

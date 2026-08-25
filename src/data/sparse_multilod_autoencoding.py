@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import NamedTuple, TypeAlias, cast
+from typing import NamedTuple, cast
 
 import torch
 from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
 )
+
+from src.representation_functionals import select_double_buffer
 
 from .configuration import load_data_source_configuration
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
@@ -112,20 +114,20 @@ class SparseMultiLODCorpusInitialization(NamedTuple):
     metadata_rvq_rows: PackedIntegerDescriptorRows
 
 
-SparseCoefficientSource: TypeAlias = (
+type SparseCoefficientSource = (
     AnalyticSparseMultiLODSource
     | SparseZTCChainSource
     | SpinnerBoardSource
     | VideoSparseDocumentSource
     | VideoSparseSourceResources
 )
-SparseCoefficientSourceBorrow: TypeAlias = (
+type SparseCoefficientSourceBorrow = (
     StagedAnalyticSparseBatch
     | StagedSparseZTCChainBatch
     | StagedSpinnerBatch
     | AcquiredVideoSparseBatch
 )
-SparseCoefficientSourceStage: TypeAlias = (
+type SparseCoefficientSourceStage = (
     StagedAnalyticSparseBatch
     | StagedSparseZTCChainBatch
     | StagedSpinnerBatch
@@ -133,33 +135,32 @@ SparseCoefficientSourceStage: TypeAlias = (
 )
 
 
-class SparseCoefficientSourceFunctionals(NamedTuple):
-    """Higher-order ownership operations for one source state."""
-
-    acquire: Callable[
+type SparseCoefficientSourceFunctionals = tuple[
+    Callable[
         [SparseCoefficientSource, int],
         tuple[SparseCoefficientSource, SparseCoefficientSourceBorrow],
-    ]
-    stage: Callable[
+    ],
+    Callable[
         [SparseCoefficientSource, SparseCoefficientSourceBorrow, int],
         tuple[SparseCoefficientSource, SparseCoefficientSourceStage],
-    ]
-    retire: Callable[
+    ],
+    Callable[
         [SparseCoefficientSource, SparseCoefficientSourceStage],
         tuple[SparseCoefficientSource, PackedSparseHaarCoefficients],
-    ]
-    release: Callable[
+    ],
+    Callable[
         [SparseCoefficientSource, SparseCoefficientSourceStage, torch.cuda.Stream],
         SparseCoefficientSource,
-    ]
-    statistics: Callable[
+    ],
+    Callable[
         [SparseCoefficientSource, PackedSparseHaarCoefficients, torch.Tensor],
         dict[str, torch.Tensor],
-    ]
-    plan: Callable[
+    ],
+    Callable[
         [SparseCoefficientSource, torch.Tensor, int],
         SparseCoefficientSource,
-    ]
+    ],
+]
 
 
 def plan_random_access_sample_ids(
@@ -199,7 +200,7 @@ def sparse_epsilon_ztc_execution_field_validity(
     """Return field-event validity from counted coefficient addresses."""
 
     rows = torch.arange(
-        scale.shape[0], dtype=torch.int64, device=scale.device
+        scale.size(0), dtype=torch.int64, device=scale.device
     )
     row_live = rows < logical_row_count
     document = torch.where(row_live, document, torch.zeros_like(document))
@@ -255,7 +256,7 @@ def sparse_haar_row_valid_counts_from_geometry(
     """
 
     rows = torch.arange(
-        scale_ids.shape[0], dtype=torch.int64, device=scale_ids.device
+        scale_ids.size(0), dtype=torch.int64, device=scale_ids.device
     )
     live = rows < logical_row_count
     documents = torch.where(
@@ -304,7 +305,7 @@ def prepare_sparse_multilod_metadata(
     arbitrary depth.
     """
 
-    document_count = coefficient_tokens.document_scale_counts.shape[0]
+    document_count = coefficient_tokens.document_scale_counts.size(0)
     physical_values = token_workspace.normalization_metadata.physical_values[
         :document_count
     ]
@@ -337,8 +338,8 @@ def frame_sparse_multilod_header_rows(
 
     values = normalization_rows.values
     device = values.device
-    width = values.shape[1]
-    documents = normalization_rows.document_row_offsets.shape[0] - 1
+    width = values.size(1)
+    documents = normalization_rows.document_row_offsets.size(0) - 1
     normalization = values[:documents]
     geometry = coefficients.coefficient_layout_geometry[:documents].to(
         torch.int64
@@ -381,7 +382,7 @@ def frame_sparse_multilod_header_rows(
     recipe_row[:, 5] = quantized(ground_truth.rejection_w_concentration)
 
     source_program = coefficients.public_metadata_program
-    source_rows = source_program.row_tags.shape[0]
+    source_rows = source_program.row_tags.size(0)
     source_counts = source_program.document_row_offsets.diff()
     offsets = (
         torch.arange(documents + 1, dtype=torch.int64, device=device) * 3
@@ -420,7 +421,7 @@ def frame_sparse_multilod_header_rows(
         source_rows, width, dtype=torch.int64, device=device
     )
     source_framed[:, 0] = source_program.row_tags
-    source_framed[:, 1 : 1 + source_program.values.shape[1]] = (
+    source_framed[:, 1 : 1 + source_program.values.size(1)] = (
         source_program.values.to(torch.int64)
     )
     framed[source_positions] = source_framed
@@ -506,7 +507,7 @@ def prepare_sparse_multilod_batch(
 
 
 class SparseMultiLODDataModule(NamedTuple):
-    """Bind device sample identities to one flat sparse tensor publication."""
+    """Immutable operands for the source-to-model function composition."""
 
     source: SparseCoefficientSource
     source_functionals: SparseCoefficientSourceFunctionals
@@ -523,200 +524,207 @@ class SparseMultiLODDataModule(NamedTuple):
     ]
     policy_events: tuple[torch.cuda.Event, torch.cuda.Event]
 
-    @property
-    def maximum_metadata_rows_per_document(self) -> int:
-        """Return framing rows plus the sole source-declared public bound."""
 
-        return 3 + int(self.source.maximum_public_metadata_rows_per_document)
+def maximum_sparse_metadata_rows_per_document(
+    module: SparseMultiLODDataModule,
+) -> int:
+    """Return framing rows plus the sole source-declared public bound."""
 
-    def metadata_token_capacity_per_document(
-        self,
-        maximum_single_row_metadata_token_count: int,
-    ) -> int:
-        """Convert the source-owned row bound into one workspace bound."""
+    return 3 + int(module.source.maximum_public_metadata_rows_per_document)
 
-        return 2 + self.maximum_metadata_rows_per_document * (
-            maximum_single_row_metadata_token_count - 2
-        )
 
-    def prepare_ground_truth_batch(
-        self,
-        coefficients: PackedSparseHaarCoefficients,
-        token_workspace: SparseCoefficientTokenWorkspace,
-    ) -> SparseCoefficientAutoencodingBatch:
-        """Frame one GT publication as both execution and supervision.
+def sparse_metadata_token_capacity_per_document(
+    module: SparseMultiLODDataModule,
+    maximum_single_row_metadata_token_count: int,
+) -> int:
+    """Convert the source-owned row bound into one workspace bound."""
 
-        The returned batch borrows the source publication's tensor slabs.  It
-        neither samples an alternate route nor copies coefficient storage.
-        """
+    return 2 + maximum_sparse_metadata_rows_per_document(module) * (
+        maximum_single_row_metadata_token_count - 2
+    )
 
-        return prepare_sparse_multilod_batch(
-            coefficients,
-            token_workspace,
-            scale_normalization_fractional_bits=(
-                self.scale_normalization_fractional_bits
-            ),
-            ground_truth_coefficients=coefficients,
-        )
 
-    def acquire_coefficient_program(
-        self,
-        document_count: int,
-    ) -> tuple[
-        SparseMultiLODDataModule,
-        SparseCoefficientSourceBorrow,
-    ]:
-        """Borrow one source-owned identity and tensor-program slot."""
+def prepare_sparse_multilod_ground_truth_batch(
+    module: SparseMultiLODDataModule,
+    coefficients: PackedSparseHaarCoefficients,
+    token_workspace: SparseCoefficientTokenWorkspace,
+) -> SparseCoefficientAutoencodingBatch:
+    """Frame one borrowed GT publication as execution and supervision."""
 
-        source, staged = self.source_functionals.acquire(
-            self.source, document_count
-        )
-        return self._replace(source=source), staged
+    return prepare_sparse_multilod_batch(
+        coefficients,
+        token_workspace,
+        scale_normalization_fractional_bits=(
+            module.scale_normalization_fractional_bits
+        ),
+        ground_truth_coefficients=coefficients,
+    )
 
-    def plan_coefficient_programs(
-        self,
-        sample_ids: torch.Tensor,
-        maximum_scale_count: int,
-    ) -> SparseMultiLODDataModule:
-        """Compile a deterministic future identity relation for the source."""
 
-        source = self.source_functionals.plan(
-            self.source,
-            sample_ids,
-            maximum_scale_count,
-        )
-        return self._replace(source=source)
+def acquire_sparse_coefficient_program(
+    module: SparseMultiLODDataModule,
+    document_count: int,
+) -> tuple[SparseMultiLODDataModule, SparseCoefficientSourceBorrow]:
+    """Borrow one source-owned identity and tensor-program slot."""
 
-    def stage_coefficient_program(
-        self,
-        staged: SparseCoefficientSourceBorrow,
-        maximum_scale_count: int,
-    ) -> tuple[SparseMultiLODDataModule, SparseCoefficientSourceStage]:
-        source, staged = self.source_functionals.stage(
-            self.source, staged, maximum_scale_count
-        )
-        return self._replace(source=source), staged
+    match module.source_functionals:
+        case acquire, _, _, _, _, _:
+            source, staged = acquire(module.source, document_count)
+    return module._replace(source=source), staged
 
-    def stage_policy_operands(
-        self,
-        staged: SparseCoefficientSourceStage,
-        *,
-        a_estimator_probability: float,
-        b_estimator_probability: float,
-        rvq_sampling_temperature: float,
-        rvq_prefix_dropout_probability: float,
-        minimum_rvq_prefix_tokens: int,
-        maximum_rvq_prefix_tokens: int,
-        active_scale_count: int,
-        rng_counter: int,
-        seed: int,
-    ) -> SparseMultiLODDataModule:
-        arena = self.policy_arenas[staged.slot_index]
-        event = self.policy_events[staged.slot_index]
-        with torch.cuda.device(self.source.device), torch.cuda.stream(
-            self.source.stream
-        ):
-            stage_sparse_policy_operand_arena(
-                arena,
-                document_count=staged.document_count,
-                a_estimator_probability=a_estimator_probability,
-                b_estimator_probability=b_estimator_probability,
-                rvq_sampling_temperature=rvq_sampling_temperature,
-                rvq_prefix_dropout_probability=(
-                    rvq_prefix_dropout_probability
-                ),
-                minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
-                maximum_rvq_prefix_tokens=maximum_rvq_prefix_tokens,
-                active_scale_count=active_scale_count,
-                minimum_threshold_scale=(
-                    self.rejection_configuration.minimum_threshold_scale
-                ),
-                budget_minimum_scale=(
-                    self.rejection_configuration.budget_minimum_scale
-                ),
-                rng_counter=rng_counter,
-                seed=seed,
+
+def plan_sparse_coefficient_programs(
+    module: SparseMultiLODDataModule,
+    sample_ids: torch.Tensor,
+    maximum_scale_count: int,
+) -> SparseMultiLODDataModule:
+    """Compile a deterministic future identity relation for the source."""
+
+    match module.source_functionals:
+        case _, _, _, _, _, plan:
+            source = plan(module.source, sample_ids, maximum_scale_count)
+    return module._replace(source=source)
+
+
+def stage_sparse_coefficient_program(
+    module: SparseMultiLODDataModule,
+    staged: SparseCoefficientSourceBorrow,
+    maximum_scale_count: int,
+) -> tuple[SparseMultiLODDataModule, SparseCoefficientSourceStage]:
+    """Stage one borrowed program into its source-owned device arena."""
+
+    match module.source_functionals:
+        case _, stage, _, _, _, _:
+            source, publication = stage(
+                module.source,
+                staged,
+                maximum_scale_count,
             )
-            event.record(self.source.stream)
-        return self
+    return module._replace(source=source), publication
 
-    def retire_coefficient_program(
-        self,
-        staged: SparseCoefficientSourceStage,
-    ) -> tuple[SparseMultiLODDataModule, PackedSparseHaarCoefficients]:
-        source, coefficients = self.source_functionals.retire(
-            self.source, staged
-        )
-        torch.cuda.current_stream(self.source.device).wait_event(
-            self.policy_events[staged.slot_index]
-        )
-        return self._replace(source=source), coefficients
 
-    def staged_sparsity_operands(
-        self,
-        staged: SparseCoefficientSourceStage,
-    ) -> SparsityOperands:
-        """Return the device operands paired with one staged source slot."""
+def stage_sparse_policy_operands(
+    module: SparseMultiLODDataModule,
+    staged: SparseCoefficientSourceStage,
+    *,
+    a_estimator_probability: float,
+    b_estimator_probability: float,
+    rvq_sampling_temperature: float,
+    rvq_prefix_dropout_probability: float,
+    minimum_rvq_prefix_tokens: int,
+    maximum_rvq_prefix_tokens: int,
+    active_scale_count: int,
+    rng_counter: int,
+    seed: int,
+) -> SparseMultiLODDataModule:
+    """Publish one policy operand product into its paired device slot."""
 
-        return self.policy_arenas[staged.slot_index].operands
-
-    def release_coefficient_program(
-        self,
-        staged: SparseCoefficientSourceStage,
-        consumer_stream: torch.cuda.Stream,
-    ) -> SparseMultiLODDataModule:
-        source = self.source_functionals.release(
-            self.source, staged, consumer_stream
-        )
-        return self._replace(source=source)
-
-    def prepare_corpus_initialization(
-        self,
-        coefficients: PackedSparseHaarCoefficients,
-        token_workspace: SparseCoefficientTokenWorkspace,
-    ) -> SparseMultiLODCorpusInitialization:
-        """Derive initialization statistics from the flat resident program."""
-
-        squared = coefficients.ground_truth_scale_squared_sums
-        valid = coefficients.ground_truth_scale_nonzero_counts.to(
-            squared.dtype
-        )
-        input_scales = torch.where(
-            valid.gt(0) & squared.gt(0),
-            (valid / squared.clamp_min(
-                torch.finfo(squared.dtype).tiny
-            )).sqrt(),
-            torch.ones_like(squared),
-        )
-        physical, document_rows = (
-            prepare_sparse_normalization_metadata_tensors(
-                input_scales,
-                coefficients.document_scale_counts,
-                descriptor_width=self.metadata_descriptor_width,
-                row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
-                fractional_bits=self.scale_normalization_fractional_bits,
-                workspace=token_workspace.normalization_metadata,
-            )
-        )
-        return SparseMultiLODCorpusInitialization(
-            log_critical_epsilon=coefficients.log_critical_epsilon,
-            field_validity=sparse_epsilon_ztc_field_validity(coefficients),
-            metadata_rvq_rows=PackedIntegerDescriptorRows(
-                values=physical,
-                document_row_offsets=document_rows,
+    arena = select_double_buffer(staged.slot_index, module.policy_arenas)
+    event = select_double_buffer(staged.slot_index, module.policy_events)
+    with torch.cuda.device(module.source.device), torch.cuda.stream(
+        module.source.stream
+    ):
+        stage_sparse_policy_operand_arena(
+            arena,
+            document_count=staged.document_count,
+            a_estimator_probability=a_estimator_probability,
+            b_estimator_probability=b_estimator_probability,
+            rvq_sampling_temperature=rvq_sampling_temperature,
+            rvq_prefix_dropout_probability=rvq_prefix_dropout_probability,
+            minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
+            maximum_rvq_prefix_tokens=maximum_rvq_prefix_tokens,
+            active_scale_count=active_scale_count,
+            minimum_threshold_scale=(
+                module.rejection_configuration.minimum_threshold_scale
             ),
+            budget_minimum_scale=(
+                module.rejection_configuration.budget_minimum_scale
+            ),
+            rng_counter=rng_counter,
+            seed=seed,
         )
+        event.record(module.source.stream)
+    return module
 
-    def source_statistics(
-        self,
-        coefficients: PackedSparseHaarCoefficients,
-        document_row_counts: torch.Tensor,
-    ) -> dict[str, torch.Tensor]:
-        """Publish source-owned sparse measures at report boundaries."""
 
-        return self.source_functionals.statistics(
-            self.source, coefficients, document_row_counts
-        )
+def retire_sparse_coefficient_program(
+    module: SparseMultiLODDataModule,
+    staged: SparseCoefficientSourceStage,
+) -> tuple[SparseMultiLODDataModule, PackedSparseHaarCoefficients]:
+    """Retire one staged source program into its counted carrier."""
+
+    match module.source_functionals:
+        case _, _, retire, _, _, _:
+            source, coefficients = retire(module.source, staged)
+    event = select_double_buffer(staged.slot_index, module.policy_events)
+    torch.cuda.current_stream(module.source.device).wait_event(event)
+    return module._replace(source=source), coefficients
+
+
+def staged_sparse_policy_operands(
+    module: SparseMultiLODDataModule,
+    staged: SparseCoefficientSourceStage,
+) -> SparsityOperands:
+    """Return the device operands paired with one staged source slot."""
+
+    return select_double_buffer(staged.slot_index, module.policy_arenas).operands
+
+
+def release_sparse_coefficient_program(
+    module: SparseMultiLODDataModule,
+    staged: SparseCoefficientSourceStage,
+    consumer_stream: torch.cuda.Stream,
+) -> SparseMultiLODDataModule:
+    """Return source-slot authority after its consumer stream completes."""
+
+    match module.source_functionals:
+        case _, _, _, release, _, _:
+            source = release(module.source, staged, consumer_stream)
+    return module._replace(source=source)
+
+
+def prepare_sparse_multilod_corpus_initialization(
+    module: SparseMultiLODDataModule,
+    coefficients: PackedSparseHaarCoefficients,
+    token_workspace: SparseCoefficientTokenWorkspace,
+) -> SparseMultiLODCorpusInitialization:
+    """Derive initialization statistics from the flat resident program."""
+
+    squared = coefficients.ground_truth_scale_squared_sums
+    valid = coefficients.ground_truth_scale_nonzero_counts.to(squared.dtype)
+    input_scales = torch.where(
+        valid.gt(0) & squared.gt(0),
+        (valid / squared.clamp_min(torch.finfo(squared.dtype).tiny)).sqrt(),
+        torch.ones_like(squared),
+    )
+    physical, document_rows = prepare_sparse_normalization_metadata_tensors(
+        input_scales,
+        coefficients.document_scale_counts,
+        descriptor_width=module.metadata_descriptor_width,
+        row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
+        fractional_bits=module.scale_normalization_fractional_bits,
+        workspace=token_workspace.normalization_metadata,
+    )
+    return SparseMultiLODCorpusInitialization(
+        log_critical_epsilon=coefficients.log_critical_epsilon,
+        field_validity=sparse_epsilon_ztc_field_validity(coefficients),
+        metadata_rvq_rows=PackedIntegerDescriptorRows(
+            values=physical,
+            document_row_offsets=document_rows,
+        ),
+    )
+
+
+def sparse_coefficient_source_statistics(
+    module: SparseMultiLODDataModule,
+    coefficients: PackedSparseHaarCoefficients,
+    document_row_counts: torch.Tensor,
+) -> dict[str, torch.Tensor]:
+    """Publish source-owned sparse measures at report boundaries."""
+
+    match module.source_functionals:
+        case _, _, _, _, statistics, _:
+            return statistics(module.source, coefficients, document_row_counts)
 
 
 def open_sparse_multilod_data_module(
@@ -731,51 +739,55 @@ def open_sparse_multilod_data_module(
     """Bind one sparse coefficient producer without a dense adapter."""
 
     values = config if isinstance(config, Mapping) else vars(config)
-    rejection_configuration = parse_rejection_family(values["rejection"])
-    analytic = SparseCoefficientSourceFunctionals(
-        acquire=acquire_analytic_sparse_batch,
-        stage=stage_analytic_sparse_batch,
-        retire=retire_analytic_sparse_batch,
-        release=release_analytic_sparse_batch,
-        statistics=analytic_sparse_statistics,
-        plan=plan_random_access_sample_ids,
+    match values:
+        case {"rejection": rejection_values, "modality": modality}:
+            rejection_configuration = parse_rejection_family(rejection_values)
+    analytic = (
+        acquire_analytic_sparse_batch,
+        stage_analytic_sparse_batch,
+        retire_analytic_sparse_batch,
+        release_analytic_sparse_batch,
+        analytic_sparse_statistics,
+        plan_random_access_sample_ids,
     )
-    chain = SparseCoefficientSourceFunctionals(
-        acquire=SparseZTCChainSource.acquire_batch,
-        stage=SparseZTCChainSource.stage_batch,
-        retire=SparseZTCChainSource.retire_batch,
-        release=SparseZTCChainSource.release_batch,
-        statistics=SparseZTCChainSource.statistics,
-        plan=plan_random_access_sample_ids,
+    chain = (
+        SparseZTCChainSource.acquire_batch,
+        SparseZTCChainSource.stage_batch,
+        SparseZTCChainSource.retire_batch,
+        SparseZTCChainSource.release_batch,
+        SparseZTCChainSource.statistics,
+        plan_random_access_sample_ids,
     )
-    spinner = SparseCoefficientSourceFunctionals(
-        acquire=acquire_spinner_batch,
-        stage=stage_spinner_batch,
-        retire=retire_spinner_batch,
-        release=release_spinner_batch,
-        statistics=spinner_statistics,
-        plan=plan_spinner_sample_ids,
+    spinner = (
+        acquire_spinner_batch,
+        stage_spinner_batch,
+        retire_spinner_batch,
+        release_spinner_batch,
+        spinner_statistics,
+        plan_spinner_sample_ids,
     )
-    video = SparseCoefficientSourceFunctionals(
-        acquire=acquire_video_sparse_batch,
-        stage=stage_video_sparse_batch,
-        retire=retire_video_sparse_batch,
-        release=release_video_sparse_batch,
-        statistics=video_sparse_statistics,
-        plan=plan_video_sparse_sample_ids,
+    video = (
+        acquire_video_sparse_batch,
+        stage_video_sparse_batch,
+        retire_video_sparse_batch,
+        release_video_sparse_batch,
+        video_sparse_statistics,
+        plan_video_sparse_sample_ids,
     )
-    source_modules = {
-        "sparse_ztc_chain": (open_sparse_ztc_chain_source, chain),
-        "analytic_sparse_multilod": (open_analytic_sparse_source, analytic),
-        "dragon_sdf": (open_analytic_sparse_source, analytic),
-        "tinystories_glyph_fields": (open_analytic_sparse_source, analytic),
-        "mixture": (open_analytic_sparse_source, analytic),
-        "video_sparse_documents": (open_video_sparse_source, video),
-        "spinner_boards": (open_spinner_source, spinner),
-    }
-    open_source, source_functionals = source_modules[
-        str(values["modality"])
-    ]
+    match str(modality):
+        case "sparse_ztc_chain":
+            open_source, source_functionals = open_sparse_ztc_chain_source, chain
+        case (
+            "analytic_sparse_multilod"
+            | "dragon_sdf"
+            | "tinystories_glyph_fields"
+            | "mixture"
+        ):
+            open_source, source_functionals = open_analytic_sparse_source, analytic
+        case "video_sparse_documents":
+            open_source, source_functionals = open_video_sparse_source, video
+        case "spinner_boards":
+            open_source, source_functionals = open_spinner_source, spinner
     state = open_source(
         config=config,
         device=device,
@@ -795,8 +807,9 @@ def open_sparse_multilod_data_module(
         torch.cuda.Event(blocking=False),
     )
     current_stream = torch.cuda.current_stream(device)
-    policy_events[0].record(current_stream)
-    policy_events[1].record(current_stream)
+    first_policy_event, second_policy_event = policy_events
+    first_policy_event.record(current_stream)
+    second_policy_event.record(current_stream)
     module = SparseMultiLODDataModule(
         source=state,
         source_functionals=source_functionals,
@@ -858,10 +871,23 @@ def open_sparse_multilod_autoencoding_data_module(
 
 __all__ = [
     "SparseCoefficientAutoencodingBatch",
+    "SparseCoefficientSourceFunctionals",
     "SparseMultiLODCorpusInitialization",
     "SparseMultiLODDataModule",
+    "acquire_sparse_coefficient_program",
+    "maximum_sparse_metadata_rows_per_document",
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
+    "plan_sparse_coefficient_programs",
+    "prepare_sparse_multilod_corpus_initialization",
+    "prepare_sparse_multilod_ground_truth_batch",
+    "release_sparse_coefficient_program",
+    "retire_sparse_coefficient_program",
+    "sparse_coefficient_source_statistics",
     "sparse_haar_row_valid_counts_from_geometry",
+    "sparse_metadata_token_capacity_per_document",
+    "stage_sparse_coefficient_program",
+    "stage_sparse_policy_operands",
+    "staged_sparse_policy_operands",
     "prepare_sparse_multilod_metadata",
 ]

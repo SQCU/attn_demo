@@ -10,7 +10,7 @@ from .analytic_sparse_haar import (
     PackedSparseHaarCoefficients,
     PackedSparseHaarWorkspace,
 )
-from .sparse_coefficient_rejection import CompiledCoefficientRejection
+from .sparse_coefficient_rejection import CoefficientRejection
 from .sparse_coefficient_rejection_kernels import (
     SampledEpsilonPublicationArena,
 )
@@ -91,7 +91,7 @@ class AvcSparsePublicationOutput(NamedTuple):
 
     publication: AvcSparseCoefficientPublicationOperands
     haar: PackedSparseHaarWorkspace
-    rejection: CompiledCoefficientRejection
+    rejection: CoefficientRejection
     rejection_arena: SampledEpsilonPublicationArena
 
 

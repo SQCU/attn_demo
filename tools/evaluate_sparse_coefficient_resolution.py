@@ -15,8 +15,13 @@ from src.terminal_host import terminal_host_scalar  # noqa: E402
 
 from codec.sit_continuous_experiment import load_configuration  # noqa: E402
 from src.data import (  # noqa: E402
+    acquire_sparse_coefficient_program,
     allocate_sparse_coefficient_token_workspace,
     open_sparse_multilod_autoencoding_data_module,
+    prepare_sparse_multilod_ground_truth_batch,
+    release_sparse_coefficient_program,
+    retire_sparse_coefficient_program,
+    stage_sparse_coefficient_program,
 )
 
 
@@ -46,12 +51,16 @@ def evaluate(
             "initial_completed_scale_count"
         ]
     )
-    data_module, staged = data_module.acquire_coefficient_program(document_count)
-    torch.arange(document_count, out=staged.sample_ids)
-    data_module, staged = data_module.stage_coefficient_program(
-        staged, scale_count
+    data_module, staged = acquire_sparse_coefficient_program(
+        data_module, document_count
     )
-    data_module, coefficients = data_module.retire_coefficient_program(staged)
+    torch.arange(document_count, out=staged.sample_ids)
+    data_module, staged = stage_sparse_coefficient_program(
+        data_module, staged, scale_count
+    )
+    data_module, coefficients = retire_sparse_coefficient_program(
+        data_module, staged
+    )
     workspace = allocate_sparse_coefficient_token_workspace(
         coefficients.values,
         row_capacity=coefficients.values.shape[0],
@@ -63,14 +72,16 @@ def evaluate(
     )
 
     for _ in range(warmup_calls):
-        data_module.prepare_ground_truth_batch(coefficients, workspace)
+        prepare_sparse_multilod_ground_truth_batch(
+            data_module, coefficients, workspace
+        )
     torch.cuda.synchronize(device)
     started = torch.cuda.Event(enable_timing=True)
     finished = torch.cuda.Event(enable_timing=True)
     started.record()
     for _ in range(measured_calls):
-        prepared = data_module.prepare_ground_truth_batch(
-            coefficients, workspace
+        prepared = prepare_sparse_multilod_ground_truth_batch(
+            data_module, coefficients, workspace
         )
     finished.record()
     finished.synchronize()
@@ -92,8 +103,8 @@ def evaluate(
             document_count * 1000.0 / milliseconds / 1_000_000.0
         ),
     }
-    data_module = data_module.release_coefficient_program(
-        staged, torch.cuda.current_stream(device)
+    data_module = release_sparse_coefficient_program(
+        data_module, staged, torch.cuda.current_stream(device)
     )
     return result
 

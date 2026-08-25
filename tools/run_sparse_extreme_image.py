@@ -19,9 +19,14 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     load_configuration,
 )
 from src.data import (  # noqa: E402
+    acquire_sparse_coefficient_program,
     allocate_sparse_coefficient_token_workspace,
     allocate_sparse_policy_operand_arena,
     open_sparse_multilod_autoencoding_data_module,
+    prepare_sparse_multilod_ground_truth_batch,
+    retire_sparse_coefficient_program,
+    sparse_metadata_token_capacity_per_document,
+    stage_sparse_coefficient_program,
     stage_sparse_policy_operand_arena,
 )
 from src.terminal_host import (  # noqa: E402
@@ -83,12 +88,16 @@ def run(configuration_path: Path) -> dict[str, object]:
         ]
     )
     before_input = torch.cuda.memory_allocated(device)
-    data_module, staged = data_module.acquire_coefficient_program(document_count)
-    torch.arange(document_count, out=staged.sample_ids)
-    data_module, staged = data_module.stage_coefficient_program(
-        staged, scale_capacity
+    data_module, staged = acquire_sparse_coefficient_program(
+        data_module, document_count
     )
-    data_module, coefficients = data_module.retire_coefficient_program(staged)
+    torch.arange(document_count, out=staged.sample_ids)
+    data_module, staged = stage_sparse_coefficient_program(
+        data_module, staged, scale_capacity
+    )
+    data_module, coefficients = retire_sparse_coefficient_program(
+        data_module, staged
+    )
     _phase("coefficient_document_constructed")
     after_input = torch.cuda.memory_allocated(device)
     row_capacity = coefficients.values.shape[0]
@@ -101,9 +110,8 @@ def run(configuration_path: Path) -> dict[str, object]:
         scale_capacity=scale_capacity,
         metadata_descriptor_width=descriptor_width,
     )
-    prepared = data_module.prepare_ground_truth_batch(
-        coefficients,
-        token_workspace,
+    prepared = prepare_sparse_multilod_ground_truth_batch(
+        data_module, coefficients, token_workspace
     )
     _phase("data_engine_prepared")
     before_workspace = torch.cuda.memory_allocated(device)
@@ -113,7 +121,8 @@ def run(configuration_path: Path) -> dict[str, object]:
         document_capacity=document_capacity,
         scale_capacity=scale_capacity,
         metadata_token_capacity_per_document=(
-            data_module.metadata_token_capacity_per_document(
+            sparse_metadata_token_capacity_per_document(
+                data_module,
                 model.encoder.maximum_single_row_metadata_token_count
             )
         ),

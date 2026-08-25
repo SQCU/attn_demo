@@ -33,9 +33,9 @@ call to the Haar/ZTC function publishes the next counted span into the same
 arena.  Rejection can consume either span without a host retirement or a
 different coefficient representation.
 
-The rejection boundary is literally higher order.  A
-`CompiledCoefficientRejection` contains a compiled measure with its operands
-and a compiled predicate with its operands.  The sole public function evaluates
+The rejection boundary is literally higher order.  One immutable product
+contains a compiled measure with its operands and a compiled predicate with
+its operands.  The sole public function evaluates
 `predicate(measure(coefficients, measure_operands), predicate_operands)`.
 Consequently a weighting program with one operand or 120 operands changes the
 operand relation and compiled leaf, not the upstream Haar transform, source

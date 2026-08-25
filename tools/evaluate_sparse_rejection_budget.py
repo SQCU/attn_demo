@@ -32,9 +32,13 @@ from codec.sit_evaluation_configuration import (  # noqa: E402
     resolve_evaluation_configuration,
 )
 from src.data import (  # noqa: E402
+    acquire_sparse_coefficient_program,
     allocate_sparse_coefficient_token_workspace,
     allocate_sparse_policy_operand_arena,
     open_sparse_multilod_autoencoding_data_module,
+    prepare_sparse_multilod_ground_truth_batch,
+    retire_sparse_coefficient_program,
+    stage_sparse_coefficient_program,
     stage_sparse_policy_operand_arena,
 )
 from src.data.source_sampling_aot import (  # noqa: E402
@@ -254,12 +258,16 @@ def _sample_representative_route(
         Mapping[str, object], model["coefficient_serialization"]
     )
     sample_keys = tuple(6_000_000 + index for index in range(document_count))
-    data_module, staged = data_module.acquire_coefficient_program(document_count)
-    staged.sample_ids.copy_(torch.tensor(sample_keys, dtype=torch.int64))
-    data_module, staged = data_module.stage_coefficient_program(
-        staged, scale_count
+    data_module, staged = acquire_sparse_coefficient_program(
+        data_module, document_count
     )
-    data_module, coefficients = data_module.retire_coefficient_program(staged)
+    staged.sample_ids.copy_(torch.tensor(sample_keys, dtype=torch.int64))
+    data_module, staged = stage_sparse_coefficient_program(
+        data_module, staged, scale_count
+    )
+    data_module, coefficients = retire_sparse_coefficient_program(
+        data_module, staged
+    )
     token_workspace = allocate_sparse_coefficient_token_workspace(
         coefficients.values,
         row_capacity=coefficients.values.shape[0],
@@ -267,8 +275,8 @@ def _sample_representative_route(
         scale_capacity=scale_count,
         metadata_descriptor_width=int(metadata["descriptor_width"]),
     )
-    prepared = data_module.prepare_ground_truth_batch(
-        coefficients, token_workspace
+    prepared = prepare_sparse_multilod_ground_truth_batch(
+        data_module, coefficients, token_workspace
     )
     output_capacity = document_count * maximum_retained
     route_workspace = allocate_counted_epsilon_ztc_route_workspace(

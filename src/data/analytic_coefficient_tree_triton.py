@@ -594,6 +594,14 @@ def execute_analytic_coefficient_tree(
         maximum_morton_bit_count,
         BLOCK=block,
     )
+    (
+        expansion_measure,
+        expansion_predicate,
+        expansion_integer_operands,
+        expansion_float_operands,
+        expansion_integer_stride,
+        expansion_float_stride,
+    ) = expansion
     for wave in range(scale_capacity):
         wave_node_bound = min(
             node_capacity,
@@ -619,8 +627,8 @@ def execute_analytic_coefficient_tree(
             node_first_children,
             node_count,
             wave_offsets,
-            expansion.integer_operands,
-            expansion.float_operands,
+            expansion_integer_operands,
+            expansion_float_operands,
             document_energy,
             required_work_capacity,
             status,
@@ -629,10 +637,10 @@ def execute_analytic_coefficient_tree(
             wave,
             maximum_morton_bit_count,
             MOMENT_FUNCTION=moment_functional,
-            EXPANSION_MEASURE=expansion.measure,
-            EXPANSION_PREDICATE=expansion.predicate,
-            EXPANSION_INTEGER_STRIDE=expansion.integer_stride,
-            EXPANSION_FLOAT_STRIDE=expansion.float_stride,
+            EXPANSION_MEASURE=expansion_measure,
+            EXPANSION_PREDICATE=expansion_predicate,
+            EXPANSION_INTEGER_STRIDE=expansion_integer_stride,
+            EXPANSION_FLOAT_STRIDE=expansion_float_stride,
             CELLS_PER_BRICK=cells_per_brick,
             BLOCK=block,
             num_warps=4,

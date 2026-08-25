@@ -10,6 +10,14 @@ from pathlib import Path
 import torch
 import torch.distributed as distributed
 
+from src.data import (
+    acquire_sparse_coefficient_program,
+    plan_sparse_coefficient_programs,
+    retire_sparse_coefficient_program,
+    stage_sparse_coefficient_program,
+    stage_sparse_policy_operands,
+)
+
 
 def distributed_context(configuration):
     values = configuration["distributed"]
@@ -146,7 +154,9 @@ def plan_source_horizon(
         island_id=island_id,
         island_count=island_count,
     )
-    data_module = data_module.plan_coefficient_programs(relation, scale_count)
+    data_module = plan_sparse_coefficient_programs(
+        data_module, relation, scale_count
+    )
     return data_module._replace(
         sample_schedule_begin=images_seen,
         sample_schedule_end=images_seen + horizon_batches * image_stride,
@@ -184,7 +194,9 @@ def stage_source(
         island_id=island_id,
         island_count=island_count,
     )
-    data_module, staged = data_module.acquire_coefficient_program(physical)
+    data_module, staged = acquire_sparse_coefficient_program(
+        data_module, physical
+    )
     sample_ids(
         configuration,
         images_seen=images_seen,
@@ -193,10 +205,11 @@ def stage_source(
         island_count=island_count,
         output=staged.sample_ids,
     )
-    data_module, staged = data_module.stage_coefficient_program(
-        staged, scale_count
+    data_module, staged = stage_sparse_coefficient_program(
+        data_module, staged, scale_count
     )
-    data_module = data_module.stage_policy_operands(
+    data_module = stage_sparse_policy_operands(
+        data_module,
         staged,
         a_estimator_probability=a_estimator_probability,
         b_estimator_probability=b_estimator_probability,
@@ -212,7 +225,7 @@ def stage_source(
 
 
 def retire_source(data_module, staged):
-    return data_module.retire_coefficient_program(staged)
+    return retire_sparse_coefficient_program(data_module, staged)
 
 
 __all__ = [

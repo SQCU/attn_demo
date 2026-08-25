@@ -15,7 +15,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.sit_configuration_io import load_configuration
-from src.data import open_sparse_multilod_autoencoding_data_module
+from src.data import (
+    acquire_sparse_coefficient_program,
+    open_sparse_multilod_autoencoding_data_module,
+    plan_sparse_coefficient_programs,
+    release_sparse_coefficient_program,
+    retire_sparse_coefficient_program,
+    sparse_coefficient_source_statistics,
+    stage_sparse_coefficient_program,
+)
 from src.terminal_host import terminal_host_scalar
 
 
@@ -54,21 +62,30 @@ def _measure_span(
     final_coefficients = None
     torch.cuda.synchronize(device)
     begin = perf_counter()
-    module = module.plan_coefficient_programs(planned_sample_ids, scale_count)
+    module = plan_sparse_coefficient_programs(
+        module, planned_sample_ids, scale_count
+    )
     for batch_index in range(batch_count):
-        module, staged = module.acquire_coefficient_program(batch_size)
+        module, staged = acquire_sparse_coefficient_program(module, batch_size)
         staged.sample_ids.copy_(planned_sample_ids[batch_index])
-        module, staged = module.stage_coefficient_program(staged, scale_count)
-        module, coefficients = module.retire_coefficient_program(staged)
+        module, staged = stage_sparse_coefficient_program(
+            module, staged, scale_count
+        )
+        module, coefficients = retire_sparse_coefficient_program(
+            module, staged
+        )
         final_coefficients = coefficients
         published_rows.add_(coefficients.logical_row_count)
         published_status.bitwise_or_(coefficients.status)
-        module = module.release_coefficient_program(staged, consumer_stream)
+        module = release_sparse_coefficient_program(
+            module, staged, consumer_stream
+        )
     consumer_stream.synchronize()
     elapsed = perf_counter() - begin
     rows = int(terminal_host_scalar(published_rows))
     status = int(terminal_host_scalar(published_status))
-    source_statistics = module.source_statistics(
+    source_statistics = sparse_coefficient_source_statistics(
+        module,
         final_coefficients,
         (
             final_coefficients.scale_document_offsets[:, 1:]

@@ -40,8 +40,6 @@ from src.data.sparse_haar_functional import (
     sparse_parseval_rms,
 )
 from src.data.sparse_haar_ztc_stream import (
-    CompiledSparseHaarTransform,
-    SparseHaarZTCInputStream,
     stream_sparse_haar_ground_truth_ztc,
 )
 from src.data.ztc_rejection import (
@@ -578,10 +576,10 @@ def stage_batch(
                 source.rejection_family.budget_minimum_scale
             ),
         )
-        input_stream = SparseHaarZTCInputStream(
-            transform=CompiledSparseHaarTransform(
-                function=_fill_candidates,
-                operands=(
+        input_stream = (
+            (
+                _fill_candidates,
+                (
                     source,
                     staged,
                     image_sizes,
@@ -589,8 +587,8 @@ def stage_batch(
                     / (1 << _SPINNER_GAUGE_PROGRAM_FRACTIONAL_BITS),
                 ),
             ),
-            geometry=geometry,
-            output=output,
+            geometry,
+            output,
         )
         coefficients, _continuation = stream_sparse_haar_ground_truth_ztc(
             input_stream, workspace

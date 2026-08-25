@@ -43,9 +43,15 @@ from src.data.configuration import (
 )
 from src.data import (
     LinearSchedule,
+    acquire_sparse_coefficient_program,
     allocate_sparse_coefficient_token_workspace,
     allocate_sparse_policy_operand_arena,
     open_sparse_multilod_autoencoding_data_module,
+    prepare_sparse_multilod_ground_truth_batch,
+    release_sparse_coefficient_program,
+    retire_sparse_coefficient_program,
+    sparse_metadata_token_capacity_per_document,
+    stage_sparse_coefficient_program,
     stage_sparse_policy_operand_arena,
 )
 from src.data.sparse_haar_device_view import (
@@ -428,14 +434,16 @@ def evaluate_checkpoint_envelope(
             )
         else:
             maximum_scale_count = int(configured_maximum)
-        data_module, staged = data_module.acquire_coefficient_program(
-            len(sample_keys)
+        data_module, staged = acquire_sparse_coefficient_program(
+            data_module, len(sample_keys)
         )
         staged.sample_ids.copy_(torch.tensor(sample_keys, dtype=torch.int64))
-        data_module, staged = data_module.stage_coefficient_program(
-            staged, maximum_scale_count
+        data_module, staged = stage_sparse_coefficient_program(
+            data_module, staged, maximum_scale_count
         )
-        data_module, references = data_module.retire_coefficient_program(staged)
+        data_module, references = retire_sparse_coefficient_program(
+            data_module, staged
+        )
         if _shared_runtime is not None:
             _shared_runtime["data_module"] = data_module
             _shared_runtime["staged"] = staged
@@ -454,9 +462,8 @@ def evaluate_checkpoint_envelope(
             scale_capacity=scale_count,
             metadata_descriptor_width=metadata_width,
         )
-        prepared = data_module.prepare_ground_truth_batch(
-            references,
-            token_workspace,
+        prepared = prepare_sparse_multilod_ground_truth_batch(
+            data_module, references, token_workspace
         )
         model = cast(
             ContinuousSpectralImageTokenizer,
@@ -507,7 +514,8 @@ def evaluate_checkpoint_envelope(
             document_count=document_count,
             scale_count=scale_count,
             metadata_token_capacity_per_document=(
-                data_module.metadata_token_capacity_per_document(
+                sparse_metadata_token_capacity_per_document(
+                    data_module,
                     model.encoder.maximum_single_row_metadata_token_count
                 )
             ),
@@ -1001,7 +1009,8 @@ def evaluate_checkpoint_envelope(
     report_path = output_directory / "eval.json"
     report_path.write_text(json.dumps(report, indent=2) + "\n")
     if _shared_runtime is None:
-        data_module = data_module.release_coefficient_program(
+        data_module = release_sparse_coefficient_program(
+            data_module,
             staged,
             torch.cuda.current_stream(device),
         )
@@ -1067,7 +1076,8 @@ def evaluate_checkpoint(
     finally:
         if shared_runtime:
             data_module = shared_runtime["data_module"]
-            data_module = data_module.release_coefficient_program(
+            data_module = release_sparse_coefficient_program(
+                data_module,
                 shared_runtime["staged"],
                 torch.cuda.current_stream(
                     cast(torch.device, shared_runtime["device"])

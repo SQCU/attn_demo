@@ -1,7 +1,5 @@
 """Higher-order sampling of an implicit coefficient-tree frontier."""
 
-from typing import NamedTuple
-
 import torch
 import triton
 import triton.language as tl
@@ -9,15 +7,14 @@ import triton.language as tl
 from .sparse_haar_addressing import compact_rectangular_morton_rank
 
 
-class CompiledTreeExpansion(NamedTuple):
-    """Compiled ``predicate(measure(position), operands)`` composition."""
-
-    measure: object
-    predicate: object
-    integer_operands: torch.Tensor
-    float_operands: torch.Tensor
-    integer_stride: int
-    float_stride: int
+type TreeExpansion = tuple[
+    object,
+    object,
+    torch.Tensor,
+    torch.Tensor,
+    int,
+    int,
+]
 
 
 @triton.jit
@@ -77,20 +74,20 @@ def budgeted_rotated_morton_predicate(
 def compile_budgeted_tree_expansion(
     integer_operands: torch.Tensor,
     float_operands: torch.Tensor,
-) -> CompiledTreeExpansion:
+) -> TreeExpansion:
     """Bind device operand relations without copying or specializing values."""
 
-    return CompiledTreeExpansion(
-        measure=dyadic_tree_position_measure,
-        predicate=budgeted_rotated_morton_predicate,
-        integer_operands=integer_operands,
-        float_operands=float_operands,
-        integer_stride=integer_operands.shape[1],
-        float_stride=float_operands.shape[1],
+    return (
+        dyadic_tree_position_measure,
+        budgeted_rotated_morton_predicate,
+        integer_operands,
+        float_operands,
+        integer_operands.size(1),
+        float_operands.size(1),
     )
 
 
 __all__ = [
-    "CompiledTreeExpansion",
+    "TreeExpansion",
     "compile_budgeted_tree_expansion",
 ]
