@@ -9,7 +9,10 @@ from .video_source_plan import (
     DirectVideoSourcePlan,
 )
 from .video_sparse_corpus import DirectVideoCorpus
-from .video_sparse_brick_schedule import select_publication_group_offsets
+from .video_sparse_brick_schedule import (
+    select_program_group_offsets,
+    select_publication_group_offsets,
+)
 
 
 def select_video_sparse_brick_operands(
@@ -32,6 +35,36 @@ def select_video_sparse_brick_operands(
     begin = int(plan.decoding.publication_sample_offsets[publication_id])
     terminal = int(
         plan.decoding.publication_sample_offsets[publication_id + 1]
+    )
+
+
+def select_video_sparse_program_brick_operands(
+    plan: DirectVideoSourcePlan,
+    corpus: DirectVideoCorpus,
+    program_slot: int,
+) -> tuple[
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    int,
+    int,
+    int,
+    int,
+]:
+    """Return one resident program's complete coefficient-brick relation."""
+
+    resident = plan.resident_groups[program_slot]
+    media_id = resident.media_id
+    return (
+        resident.sample_ids,
+        resident.levels,
+        resident.document_packet_ids,
+        select_program_group_offsets(plan.bricks, program_slot),
+        int(plan.bricks.program_work_counts[program_slot]),
+        media_id,
+        int(corpus.image_sizes[media_id, 0]),
+        int(corpus.image_sizes[media_id, 1]),
     )
     documents = terminal - begin
     program_slot = int(
@@ -59,4 +92,7 @@ def select_video_sparse_brick_operands(
     )
 
 
-__all__ = ["select_video_sparse_brick_operands"]
+__all__ = [
+    "select_video_sparse_brick_operands",
+    "select_video_sparse_program_brick_operands",
+]

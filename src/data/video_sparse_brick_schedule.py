@@ -20,6 +20,9 @@ from .video_decode_compiler import CompiledVideoDecodeSchedule
 class CompiledVideoSparseBrickSchedule(NamedTuple):
     """Ragged group offsets and exact row counts for every scheduled unit."""
 
+    program_group_offsets: torch.Tensor
+    program_group_offset_offsets: torch.Tensor
+    program_work_counts: torch.Tensor
     publication_group_offsets: torch.Tensor
     publication_group_offset_offsets: torch.Tensor
     publication_work_counts: torch.Tensor
@@ -67,6 +70,30 @@ def _segment_group_offsets(
     starts[1:] = (
         ordered_segments[1:] != ordered_segments[:-1]
     ).to(torch.int64)
+
+
+def _segment_local_document_rows(
+    segment_ids: torch.Tensor,
+    ordered_rows: torch.Tensor,
+) -> torch.Tensor:
+    """Return each sample's ordinal inside its already compiled segment."""
+
+    ordered_segments = segment_ids[ordered_rows]
+    ordered_positions = torch.arange(
+        ordered_rows.numel(), dtype=torch.int64
+    )
+    segment_starts = torch.zeros_like(ordered_positions)
+    segment_starts[1:] = (
+        ordered_segments[1:] != ordered_segments[:-1]
+    ).to(torch.int64)
+    ordered_local_rows = ordered_positions - torch.where(
+        segment_starts.ne(0),
+        ordered_positions,
+        torch.zeros_like(ordered_positions),
+    ).cummax(0).values
+    local_rows = torch.empty_like(ordered_local_rows)
+    local_rows[ordered_rows] = ordered_local_rows
+    return local_rows
     segment_ordinals = torch.cumsum(starts, dim=0)
     inclusive = torch.cumsum(ordered_counts, dim=0)
     preceding = inclusive - ordered_counts
@@ -106,24 +133,32 @@ def compile_video_sparse_brick_schedule(
         maximum_scale_count=maximum_scale_count,
         cells_per_brick=cells_per_brick,
     ).reshape(maximum_scale_count, -1)
+    program_ids = decoding.demand_slot_ids[
+        decoding.demand.sampled_demand_ids
+    ]
+    program_count = decoding.program_properties.sample_counts.numel()
+    program_local_rows = _segment_local_document_rows(
+        program_ids,
+        decoding.program_sample_rows,
+    )
+    program_offsets, program_offset_offsets, program_counts = (
+        _segment_group_offsets(
+            group_counts,
+            program_ids,
+            program_local_rows,
+            segment_count=program_count,
+            maximum_scale_count=maximum_scale_count,
+            document_stride=int(
+                decoding.program_properties.sample_counts.max()
+            ),
+        )
+    )
     publication_ids = decoding.sample_publication_batch_ids
     publication_count = decoding.publication_sample_offsets.numel() - 1
-    ordered_rows = decoding.publication_sample_rows
-    ordered_publications = publication_ids[ordered_rows]
-    ordered_positions = torch.arange(
-        ordered_rows.numel(), dtype=torch.int64
+    sample_local_publication_rows = _segment_local_document_rows(
+        publication_ids,
+        decoding.publication_sample_rows,
     )
-    publication_starts = torch.zeros_like(ordered_positions)
-    publication_starts[1:] = (
-        ordered_publications[1:] != ordered_publications[:-1]
-    ).to(torch.int64)
-    local_publication_rows = ordered_positions - torch.where(
-        publication_starts.ne(0),
-        ordered_positions,
-        torch.zeros_like(ordered_positions),
-    ).cummax(0).values
-    sample_local_publication_rows = torch.empty_like(local_publication_rows)
-    sample_local_publication_rows[ordered_rows] = local_publication_rows
     publication_offsets, publication_offset_offsets, publication_counts = (
         _segment_group_offsets(
             group_counts,
@@ -135,6 +170,9 @@ def compile_video_sparse_brick_schedule(
         )
     )
     columns = (
+        program_offsets,
+        program_offset_offsets,
+        program_counts,
         publication_offsets,
         publication_offset_offsets,
         publication_counts,
@@ -157,8 +195,18 @@ def select_publication_group_offsets(
     )
 
 
+def select_program_group_offsets(
+    schedule: CompiledVideoSparseBrickSchedule,
+    program_slot: int,
+) -> torch.Tensor:
+    begin = int(schedule.program_group_offset_offsets[program_slot])
+    terminal = int(schedule.program_group_offset_offsets[program_slot + 1])
+    return schedule.program_group_offsets.narrow(0, begin, terminal - begin)
+
+
 __all__ = [
     "CompiledVideoSparseBrickSchedule",
     "compile_video_sparse_brick_schedule",
     "select_publication_group_offsets",
+    "select_program_group_offsets",
 ]
