@@ -137,7 +137,9 @@ def stage_video_sparse_brick_workspace_out(
     workspace.active_scale_count.fill_(scale_count)
     workspace.sample_ids.copy_(sample_ids, non_blocking=True)
     workspace.levels.copy_(levels, non_blocking=True)
-    workspace.group_offsets.copy_(group_offsets, non_blocking=True)
+    workspace.program.work.group_offsets.copy_(
+        group_offsets, non_blocking=True
+    )
     workspace.document_packet_ids.copy_(
         document_packet_ids, non_blocking=True
     )
