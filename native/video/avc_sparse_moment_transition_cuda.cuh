@@ -2,7 +2,6 @@
 
 #include "avc_moment_prediction_adjoint_cuda.cuh"
 #include "avc_sparse_brick_geometry_cuda.cuh"
-#include "avc_sparse_brick_sample_cuda.cuh"
 
 #include <cstdint>
 
@@ -19,6 +18,13 @@ struct AvcSparseMomentTransitionView {
 
 struct AvcSparseMomentRectangle {
   std::int64_t packet;
+  int bounds[4];
+  bool valid;
+};
+
+struct AvcSparseMomentSample {
+  std::int64_t packet;
+  int address;
   int bounds[4];
   bool valid;
 };
@@ -50,13 +56,13 @@ __device__ inline std::int64_t avc_sparse_moment_rectangle_sample_count(
       (((rectangle.bounds[3] + 15) >> 4) - (rectangle.bounds[1] >> 4));
 }
 
-__device__ inline AvcSparseBrickSample avc_sparse_moment_rectangle_sample(
+__device__ inline AvcSparseMomentSample avc_sparse_moment_rectangle_sample(
     const AvcSparseMomentRectangle& rectangle,
     std::int64_t local,
     const std::int64_t* packet_image_sizes,
     std::int64_t packet_capacity,
     std::int64_t macroblocks_per_packet) {
-  AvcSparseBrickSample output{};
+  AvcSparseMomentSample output{};
   output.packet = -1;
   output.address = -1;
   output.valid = false;
@@ -111,7 +117,7 @@ avc_follow_exact_sparse_moment_rectangle(
       const bool live = local < count;
       AvcExactTranslation item{-1,0,0,false};
       if (live) {
-        const AvcSparseBrickSample sample =
+        const AvcSparseMomentSample sample =
             avc_sparse_moment_rectangle_sample(
                 rectangle,local,view.samples.image_sizes,
                 view.samples.packet_capacity,

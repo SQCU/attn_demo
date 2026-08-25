@@ -86,7 +86,7 @@ __global__ void accumulate_avc_sparse_brick_moments_kernel(
     const std::int64_t sample_count =
         avc_sparse_moment_rectangle_sample_count(rectangle);
     for (std::int64_t local = 0; local < sample_count; ++local) {
-      const AvcSparseBrickSample sample =
+      const AvcSparseMomentSample sample =
           avc_sparse_moment_rectangle_sample(
               rectangle,local,transition.samples.image_sizes,
               transition.samples.packet_capacity,

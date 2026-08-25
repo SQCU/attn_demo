@@ -63,7 +63,7 @@ __global__ void append_avc_sparse_brick_demands_kernel(
     const std::int64_t count =
         avc_sparse_moment_rectangle_sample_count(rectangle);
     for (std::int64_t local = lane; local < count; local += 32) {
-      const AvcSparseBrickSample sample =
+      const AvcSparseMomentSample sample =
           avc_sparse_moment_rectangle_sample(
               rectangle,local,transition.samples.image_sizes,
               transition.samples.packet_capacity,
