@@ -16,6 +16,12 @@ def audio_chirplet_task_metric_relation(
     component_sample_ids = target.sample_ids[measured.component_document_ids]
     return TaskMetricRelation(
         basis_name="complete_complex_audio_chirplet_frame_v1",
+        retained_population_tables=(
+            "document",
+            "coefficient_time",
+            "coefficient_component_histogram",
+            "coefficient_error_covariance",
+        ),
         tables=(
             TaskMetricTable(
                 name="document",

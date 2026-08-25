@@ -68,6 +68,7 @@ def retain_task_metric_relation(
 
     return TaskMetricRelation(
         basis_name=relation.basis_name,
+        retained_population_tables=relation.retained_population_tables,
         tables=tuple(
             TaskMetricTable(
                 name=table.name,
@@ -89,6 +90,7 @@ def concatenate_task_metric_relations(
     first = relations[0]
     return TaskMetricRelation(
         basis_name=first.basis_name,
+        retained_population_tables=first.retained_population_tables,
         tables=tuple(
             TaskMetricTable(
                 name=first_table.name,
@@ -141,22 +143,37 @@ def serialize_task_metric_relation(
     for table in relation.tables:
         coordinates = table.axis_coordinates.detach().to("cpu")
         columns = table.metric_columns.detach().to(torch.float64).to("cpu")
+        retain_population = table.name in relation.retained_population_tables
         output.append(
             {
                 "name": table.name,
                 "axes": list(table.axis_names),
-                "coordinates": coordinates.tolist(),
-                "columns": {
-                    name: columns[:, index].tolist()
-                    for index, name in enumerate(table.metric_names)
-                },
+                "population_retained": retain_population,
+                "population_row_count": int(coordinates.shape[0]),
+                "coordinates": (
+                    coordinates.tolist() if retain_population else []
+                ),
+                "columns": (
+                    {
+                        name: columns[:, index].tolist()
+                        for index, name in enumerate(table.metric_names)
+                    }
+                    if retain_population
+                    else {}
+                ),
                 "distributions": {
                     name: _metric_distribution(columns[:, index])
                     for index, name in enumerate(table.metric_names)
                 },
             }
         )
-    return {"basis": relation.basis_name, "tables": output}
+    return {
+        "basis": relation.basis_name,
+        "retained_population_tables": list(
+            relation.retained_population_tables
+        ),
+        "tables": output,
+    }
 
 
 def serialize_task_training_trajectory(

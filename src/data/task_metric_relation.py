@@ -19,7 +19,10 @@ class TaskMetricTable(NamedTuple):
 
 
 class TaskMetricRelation(NamedTuple):
+    """Measured tables plus the populations allowed to cross the host seam."""
+
     basis_name: str
+    retained_population_tables: tuple[str, ...]
     tables: tuple[TaskMetricTable, ...]
 
 
