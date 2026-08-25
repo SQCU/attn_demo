@@ -44,6 +44,37 @@ def allocate_avc_sparse_brick_program(
     brick_lengths = torch.empty(
         work_capacity, dtype=torch.int64, device=device
     )
+    workspace_bytes = int(
+        torch.ops.attn_demo_video_cuda
+        .avc_sparse_brick_program_workspace_bytes(brick_lengths)
+    )
+    return AvcSparseBrickProgram(
+        work=work,
+        contributions=AvcSparseBrickContributionRelation(
+            brick_lengths=brick_lengths,
+            brick_offsets=torch.empty(
+                work_capacity + 1, dtype=torch.int64, device=device
+            ),
+            local_child_ids=torch.empty(
+                contribution_capacity, dtype=torch.int32, device=device
+            ),
+            unique_rows=torch.empty(
+                contribution_capacity, dtype=torch.int64, device=device
+            ),
+            bounds=torch.empty(
+                contribution_capacity, 4, dtype=torch.int32, device=device
+            ),
+            logical_count=torch.empty(
+                (), dtype=torch.int64, device=device
+            ),
+        ),
+        demand=demand,
+        scan_workspace=torch.empty(
+            workspace_bytes, dtype=torch.uint8, device=device
+        ),
+        document_capacity=document_capacity,
+        cells_per_brick=cells_per_brick,
+    )
 
 
 def bind_avc_sparse_brick_program(
@@ -75,37 +106,6 @@ def bind_avc_sparse_brick_program(
         scan_workspace=arena.scan_workspace,
         document_capacity=document_capacity,
         cells_per_brick=arena.cells_per_brick,
-    )
-    workspace_bytes = int(
-        torch.ops.attn_demo_video_cuda
-        .avc_sparse_brick_program_workspace_bytes(brick_lengths)
-    )
-    return AvcSparseBrickProgram(
-        work=work,
-        contributions=AvcSparseBrickContributionRelation(
-            brick_lengths=brick_lengths,
-            brick_offsets=torch.empty(
-                work_capacity + 1, dtype=torch.int64, device=device
-            ),
-            local_child_ids=torch.empty(
-                contribution_capacity, dtype=torch.int32, device=device
-            ),
-            unique_rows=torch.empty(
-                contribution_capacity, dtype=torch.int64, device=device
-            ),
-            bounds=torch.empty(
-                contribution_capacity, 4, dtype=torch.int32, device=device
-            ),
-            logical_count=torch.empty(
-                (), dtype=torch.int64, device=device
-            ),
-        ),
-        demand=demand,
-        scan_workspace=torch.empty(
-            workspace_bytes, dtype=torch.uint8, device=device
-        ),
-        document_capacity=document_capacity,
-        cells_per_brick=cells_per_brick,
     )
 
 

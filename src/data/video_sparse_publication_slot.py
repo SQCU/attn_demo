@@ -41,7 +41,6 @@ def prepare_video_sparse_publication_slot_out(
     publication = operands.publication
     sample_ids = publication.sample_ids.narrow(0, begin, documents)
     levels = publication.levels.narrow(0, begin, documents)
-    program_rows = publication.program_rows.narrow(0, begin, documents)
     document_packet_ids = publication.document_packet_ids.narrow(
         0, begin, documents
     )
@@ -64,7 +63,7 @@ def prepare_video_sparse_publication_slot_out(
     image_width = int(operands.corpus.image_sizes[media_id, 1])
     bricks = bind_video_sparse_brick_workspace(
         arena.batch.bricks,
-        operands.program.samples.demand,
+        arena.execution.samples.demand,
         document_count=documents,
         scale_count=operands.scale_count,
         work_count=work_count,
@@ -87,8 +86,6 @@ def prepare_video_sparse_publication_slot_out(
     stage_video_sparse_publication_operands_out(
         batch,
         sampled_packet_ids=sampled_packet_ids,
-        program_rows=program_rows,
-        program_color_transforms=operands.program.color.transforms,
         image_height=image_height,
         image_width=image_width,
         media_id=media_id,
@@ -121,6 +118,8 @@ def prepare_video_sparse_publication_slot_out(
         ),
     )
     execution = AvcSparsePublicationWorkspace(
+        samples=arena.execution.samples,
+        color=arena.execution.color,
         scratch=bind_avc_sparse_publication_scratch(
             arena.execution.scratch, bricks
         ),

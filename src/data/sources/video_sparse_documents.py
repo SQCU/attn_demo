@@ -228,7 +228,6 @@ def release_batch(
 def statistics(source, coefficients, document_row_counts):
     del coefficients
     publications = source.publication_slots
-    windows = source.program_superwindows
     return {
         "video_mean_sparse_rows": document_row_counts.to(
             torch.float32
@@ -238,15 +237,16 @@ def statistics(source, coefficients, document_row_counts):
             for publication in publications
         )).max(),
         "video_correction_unique_rows": torch.stack(tuple(
-            window.program.samples.demand.unique_count for window in windows
+            publication.execution.samples.demand.unique_count
+            for publication in publications
         )).sum(),
         "video_correction_live_tasks": torch.stack(tuple(
-            window.program.samples.samples.live_task_count
-            for window in windows
+            publication.execution.samples.samples.live_task_count
+            for publication in publications
         )).sum(),
         "video_correction_completed_tasks": torch.stack(tuple(
-            window.program.samples.samples.completed_task_count
-            for window in windows
+            publication.execution.samples.samples.completed_task_count
+            for publication in publications
         )).sum(),
     }
 

@@ -49,6 +49,7 @@ from .video_sparse_demand import (
     allocate_avc_sparse_demand_relation,
     initialize_avc_sparse_demand_relation_out,
 )
+from .video_document_color import AvcDocumentColorWorkspace
 from .video_sparse_sample_moments import (
     AvcSparseSampleMomentRelation,
     allocate_avc_sparse_sample_moment_relation,
@@ -94,6 +95,8 @@ class AvcSparsePublicationOutput(NamedTuple):
 class AvcSparsePublicationWorkspace(NamedTuple):
     """Composition of reusable execution scratch and retained output."""
 
+    samples: AvcSparseSampleWorkspace
+    color: AvcDocumentColorWorkspace
     scratch: AvcSparsePublicationScratch
     output: AvcSparsePublicationOutput
 
@@ -228,7 +231,6 @@ def decode_avc_sparse_coefficients_out(
     packet_image_sizes: torch.Tensor,
     document_packet_ids: torch.Tensor,
     active_document_count: torch.Tensor,
-    resident_samples: AvcSparseSampleWorkspace,
     color_transform: torch.Tensor,
     workspace: AvcSparsePublicationWorkspace,
 ) -> AvcSparseDecodeResult:
@@ -246,6 +248,7 @@ def decode_avc_sparse_coefficients_out(
         packet_image_sizes=packet_image_sizes,
         topology=program.decoded.topology,
     )
+    resident_samples = workspace.samples
     sample_values = resident_samples.samples
     moments = avc_sparse_brick_moments_out(
         brick_program,

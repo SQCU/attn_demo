@@ -13,7 +13,6 @@ from .video_source_plan import (
     compile_avc_double_buffer_storage,
     compile_direct_video_source_plan,
 )
-from .video_sparse_brick_schedule import select_program_group_offsets
 from .video_sparse_horizon import (
     VideoSparseHorizon,
     issue_video_sparse_horizon_group,
@@ -70,14 +69,6 @@ def _stage_program_window_out(
     program = stage_video_sparse_program_superwindow_out(
         resident,
         arena,
-        image_height=int(parameters.corpus.image_sizes[media_id, 0]),
-        image_width=int(parameters.corpus.image_sizes[media_id, 1]),
-        scale_count=plan.scale_count,
-        levels=resident.plan.levels,
-        group_offsets=select_program_group_offsets(
-            plan.bricks, program_slot
-        ),
-        work_count=int(plan.bricks.program_work_counts[program_slot]),
     )
     return prepare_video_sparse_superwindow_out(
         resident,
@@ -93,32 +84,15 @@ def _allocate_initial_program_windows(
     horizon: VideoSparseHorizon,
 ) -> tuple[VideoSparsePreparedSuperwindow, ...]:
     parameters = resources.parameters
-    sample_high_water = _parity_high_water(
-        plan.decoding.program_properties.sample_counts
-    )
     demand_high_water = _parity_high_water(
         plan.decoding.program_properties.demand_counts
-    )
-    sample_row_high_water = _parity_high_water(
-        plan.bricks.program_unique_macroblock_capacity_bounds
     )
     windows = []
     for physical, resident in enumerate(horizon.groups):
         ring_slot = horizon.ring.slots[physical]
         arena = allocate_video_sparse_program_superwindow(
             resident,
-            sample_capacity=sample_row_high_water[physical],
             demand_capacity=demand_high_water[physical],
-            document_capacity=sample_high_water[physical],
-            packet_capacity=ring_slot.properties.packet_capacity,
-            image_height=parameters.corpus.maximum_macroblock_height * 16,
-            image_width=parameters.corpus.maximum_macroblock_width * 16,
-            scale_count=plan.scale_count,
-            cells_per_brick=parameters.serialization.cells_per_brick,
-            unspecified_matrix_coefficients=(
-                parameters.unspecified_matrix_coefficients
-            ),
-            unspecified_full_range=parameters.unspecified_full_range,
         )
         ready = torch.cuda.Event(blocking=False)
         with torch.cuda.device(resources.device), torch.cuda.stream(
@@ -186,13 +160,20 @@ def _allocate_initial_publications(
     contribution_high_water = _parity_high_water(
         plan.bricks.publication_contribution_capacity_bounds
     )
+    publication_programs = plan.decoding.publication_program_slot_ids
+    demand_high_water = _parity_high_water(
+        plan.decoding.program_properties.demand_counts.index_select(
+            0, publication_programs
+        )
+    )
     packet_capacity = max(
         slot.properties.packet_capacity for slot in horizon.ring.slots
     )
     arenas = tuple(
         allocate_video_sparse_publication_arena(
             parameters.coefficient_reference,
-            windows[0].program.samples.demand,
+            sample_capacity=contribution_high_water[physical],
+            demand_capacity=demand_high_water[physical],
             document_capacity=document_high_water[physical],
             packet_capacity=packet_capacity,
             scale_capacity=plan.scale_count,
@@ -205,6 +186,12 @@ def _allocate_initial_publications(
             target_coarsest_dimension=parameters.target_coarsest_dimension,
             cells_per_brick=parameters.serialization.cells_per_brick,
             rejection=parameters.rejection_family,
+            image_height=parameters.corpus.maximum_macroblock_height * 16,
+            image_width=parameters.corpus.maximum_macroblock_width * 16,
+            unspecified_matrix_coefficients=(
+                parameters.unspecified_matrix_coefficients
+            ),
+            unspecified_full_range=parameters.unspecified_full_range,
         )
         for physical in range(2)
     )

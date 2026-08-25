@@ -11,8 +11,10 @@ from .video_sparse_corpus import DirectVideoCorpus
 from .video_source_plan import DirectVideoPublicationRelation
 from .video_sparse_decode import (
     AvcSparsePublicationWorkspace,
+    allocate_avc_sparse_sample_workspace,
     allocate_avc_sparse_publication_scratch,
 )
+from .video_document_color import allocate_avc_document_color_workspace
 from .video_sparse_prepared_types import (
     VideoSparsePreparedPublication,
     VideoSparsePreparedSuperwindow,
@@ -31,8 +33,9 @@ from .ztc_rejection import RejectionFamilyConfiguration
 
 def allocate_video_sparse_publication_arena(
     reference: torch.Tensor,
-    demand,
     *,
+    sample_capacity: int,
+    demand_capacity: int,
     document_capacity: int,
     packet_capacity: int,
     scale_capacity: int,
@@ -43,12 +46,23 @@ def allocate_video_sparse_publication_arena(
     target_coarsest_dimension: int,
     cells_per_brick: int,
     rejection: RejectionFamilyConfiguration,
+    image_height: int,
+    image_width: int,
+    unspecified_matrix_coefficients: int,
+    unspecified_full_range: bool,
 ) -> VideoSparsePublicationArena:
     """Allocate one physical double-buffer slot from compiled high waters."""
 
+    samples = allocate_avc_sparse_sample_workspace(
+        reference,
+        unique_capacity=sample_capacity,
+        demand_capacity=demand_capacity,
+        image_height=image_height,
+        image_width=image_width,
+    )
     bricks = allocate_video_sparse_brick_workspace(
         reference,
-        demand,
+        samples.demand,
         document_capacity=document_capacity,
         packet_capacity=packet_capacity,
         scale_capacity=scale_capacity,
@@ -72,6 +86,15 @@ def allocate_video_sparse_publication_arena(
     return VideoSparsePublicationArena(
         batch=batch,
         execution=AvcSparsePublicationWorkspace(
+            samples=samples,
+            color=allocate_avc_document_color_workspace(
+                reference,
+                packet_capacity=packet_capacity,
+                unspecified_matrix_coefficients=(
+                    unspecified_matrix_coefficients
+                ),
+                unspecified_full_range=unspecified_full_range,
+            ),
             scratch=allocate_avc_sparse_publication_scratch(bricks),
             output=allocate_video_sparse_publication_output(
                 batch,

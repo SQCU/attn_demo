@@ -9,7 +9,14 @@ from .video_sparse_decode import (
     AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
     decode_avc_sparse_coefficients_out,
+    resolve_avc_sparse_samples_out,
 )
+from .video_sparse_demand import initialize_avc_sparse_demand_relation_out
+from .video_sparse_brick_demand_workspace import (
+    append_video_sparse_brick_demands_out,
+)
+from .video_sparse_sample_moments import compile_avc_sparse_sample_moments_out
+from .video_document_color import compile_avc_document_color_transforms_out
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_superwindow import VideoSparseProgramSuperwindow
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
@@ -19,8 +26,6 @@ def stage_video_sparse_publication_operands_out(
     batch: VideoSparseBatchWorkspace,
     *,
     sampled_packet_ids: torch.Tensor,
-    program_rows: torch.Tensor,
-    program_color_transforms: torch.Tensor,
     image_height: int,
     image_width: int,
     media_id: int,
@@ -44,12 +49,6 @@ def stage_video_sparse_publication_operands_out(
     geometry.support_bounds[:, :2].zero_()
     geometry.support_bounds[:, 2].fill_(image_height)
     geometry.support_bounds[:, 3].fill_(image_width)
-    torch.index_select(
-        program_color_transforms,
-        0,
-        program_rows,
-        out=batch.color_transforms,
-    )
     batch.analysis_relative_epsilon[:documents].fill_(
         2.0**epsilon_minimum_log2
     )
@@ -91,13 +90,39 @@ def publish_video_sparse_batch_out(
     """Compile batch-local moments and call the shared publication functional."""
 
     bricks = batch.bricks
+    samples = workspace.samples
+    initialize_avc_sparse_demand_relation_out(
+        samples.demand, samples.samples.states
+    )
+    append_video_sparse_brick_demands_out(
+        bricks, samples.demand, resident.program.decoded.topology
+    )
+    resolve_avc_sparse_samples_out(
+        resident.program,
+        samples.demand,
+        program.reference.references,
+        bricks.packet_image_sizes,
+        samples,
+    )
+    compile_avc_sparse_sample_moments_out(
+        samples.demand,
+        samples.samples,
+        bricks.packet_image_sizes,
+        samples.moments,
+    )
+    compile_avc_document_color_transforms_out(
+        resident.program.decoded,
+        bricks.document_packet_ids,
+        bricks.active_document_count,
+        workspace.color,
+        batch.color_transforms,
+    )
     return decode_avc_sparse_coefficients_out(
         resident.program,
         bricks,
         bricks.packet_image_sizes,
         bricks.document_packet_ids,
         bricks.active_document_count,
-        program.samples,
         batch.color_transforms,
         workspace,
     )

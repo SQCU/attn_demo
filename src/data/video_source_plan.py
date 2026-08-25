@@ -53,7 +53,6 @@ class DirectVideoPublicationRelation(NamedTuple):
 
     sample_ids: torch.Tensor
     levels: torch.Tensor
-    program_rows: torch.Tensor
     document_packet_ids: torch.Tensor
     sampled_packet_ids: torch.Tensor
     rejection_w_own: torch.Tensor
@@ -281,7 +280,6 @@ def compile_direct_video_source_plan(
     publication_columns = (
         sampling.sample_ids[publication_rows],
         sample_levels[publication_rows],
-        decoding.sample_program_rows[publication_rows],
         sample_document_packet_ids[publication_rows],
         demand.sampled_packet_ids[publication_rows],
         rejection.w_own[publication_rows],
