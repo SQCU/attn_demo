@@ -377,7 +377,7 @@ def allocate_avc_serial_decode_workspace(
             ),
             maximum_macroblock_width=maximum_macroblock_width,
             worker_blocks=bounded_transition_worker_blocks(
-                compiled_entropy, entropy_lane_capacity
+                compiled_entropy[:2], entropy_lane_capacity
             ),
         ),
     )
