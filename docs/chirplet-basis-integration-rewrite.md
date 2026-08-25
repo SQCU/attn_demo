@@ -158,6 +158,10 @@ by changing the input.  Full population columns retain the distribution and
 tails.  Each figure, video, or audio artifact names the task relation, policy
 operands, rate operands, checkpoint, and synthesis functional.
 
+Training telemetry is emitted only as complete policy cycles.  A sampling
+cadence may reduce the number of retained cycles, but it may not alias onto a
+subset of policy/rate cases by coincidence with their ordering.
+
 ## 5. Rewrite order and execution gate
 
 No chirplet source, trainer, benchmark, or evaluation may execute until all of

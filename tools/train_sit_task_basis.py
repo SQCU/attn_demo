@@ -202,7 +202,9 @@ def train(configuration_path: str | Path) -> Path:
     microbatch = int(training["physical_microbatch"])
     sample_key = int(training["sample_key_start"])
     maximum_seconds = float(training["maximum_training_seconds"])
-    telemetry_every = int(training["telemetry_every_steps"])
+    telemetry_every_policy_cycles = int(
+        training["telemetry_every_policy_cycles"]
+    )
     checkpoint_directory = ROOT / str(configuration["checkpoint"]["directory"])
     telemetry_path = ROOT / str(configuration["telemetry"]["path"])
     checkpoint_directory.mkdir(parents=True, exist_ok=True)
@@ -211,6 +213,7 @@ def train(configuration_path: str | Path) -> Path:
     step = 0
     presented = 0
     saved_middle = False
+    policy_cycle_records = []
     _save_checkpoint(
         checkpoint_directory / "initial.pt",
         model,
@@ -240,8 +243,8 @@ def train(configuration_path: str | Path) -> Path:
             )
             step += 1
             presented += microbatch
-            if step % telemetry_every == 0:
-                record = _telemetry_record(
+            policy_cycle_records.append(
+                _telemetry_record(
                     step,
                     presented,
                     started,
@@ -249,8 +252,14 @@ def train(configuration_path: str | Path) -> Path:
                     objective,
                     relation,
                 )
-                telemetry.write(json.dumps(record) + "\n")
-                telemetry.flush()
+            )
+            if step % len(policies) == 0:
+                policy_cycle = step // len(policies)
+                if policy_cycle % telemetry_every_policy_cycles == 0:
+                    for record in policy_cycle_records:
+                        telemetry.write(json.dumps(record) + "\n")
+                    telemetry.flush()
+                policy_cycle_records.clear()
             elapsed = time.perf_counter() - started
             if not saved_middle and elapsed >= maximum_seconds * 0.5:
                 _save_checkpoint(

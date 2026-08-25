@@ -10,7 +10,7 @@
     "maximum_training_seconds": 600.0,
     "physical_microbatch": 3,
     "sample_key_start": 0,
-    "telemetry_every_steps": 4,
+    "telemetry_every_policy_cycles": 4,
     "basis_optimizer": {
       "learning_rate": 0.0003,
       "betas": [0.9, 0.95],
