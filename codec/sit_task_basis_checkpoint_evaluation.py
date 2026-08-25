@@ -41,10 +41,19 @@ REPORT_FORMAT = "sit_task_basis_evaluation_v2_exact_chirplet_frame"
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _reconstructed_documents(model, prepared):
-    values = model.autoembed_basis_rows(prepared.encoder).values
-    return prepared.target._replace(
-        rows=prepared.target.rows._replace(values=values)
+def _reconstructed_values(model, prepared, rows_per_chunk: int):
+    scalar_capacity = prepared.target.channel_capacity * 2
+    return torch.cat(
+        tuple(
+            model.autoembed_basis_row_values(
+                prepared.encoder.values[begin : begin + rows_per_chunk]
+            )[:, :scalar_capacity]
+            for begin in range(
+                0,
+                prepared.encoder.values.shape[0],
+                rows_per_chunk,
+            )
+        )
     )
 
 
@@ -90,7 +99,11 @@ def _evaluate_policy(
     artifact_configuration: Mapping[str, object],
 ) -> dict[str, object]:
     prepared = data_module.prepare(sample_ids, policy)
-    reconstruction = _reconstructed_documents(model, prepared)
+    reconstruction_values = _reconstructed_values(
+        model,
+        prepared,
+        int(artifact_configuration["coefficient_rows_per_evaluation_chunk"]),
+    )
     task_relation = measure_task_policy_outputs(
         data_module.metric_functional,
         prepared.target,
@@ -101,12 +114,13 @@ def _evaluate_policy(
                     policy.critical_epsilon,
                     policy.child_logit_tail_mass,
                 ),
-                reconstruction=reconstruction,
+                reconstruction=reconstruction_values,
             ),
         ),
     )[0].relation
     reconstructed_waveforms = synthesize_audio_chirplets(
-        reconstruction,
+        prepared.target,
+        reconstruction_values,
         window_law=data_module.chirplet.window_law,
     )
     waveform_relation = measure_audio_waveform_synthesis_relation(
@@ -117,7 +131,7 @@ def _evaluate_policy(
         prepared.waveforms,
         reconstructed_waveforms,
         prepared.target,
-        reconstruction,
+        reconstruction_values,
         task_relation,
         policy_name=policy.name,
         critical_epsilon=policy.critical_epsilon,

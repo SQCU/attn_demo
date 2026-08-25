@@ -48,12 +48,21 @@ class TaskBasisSpectralTokenizer(nn.Module):
     ) -> TaskBasisAutoembedding:
         """Exercise the exact production coefficient boundary in isolation."""
 
-        values = self.decoder.unembed_rows(self.encoder.embed_rows(packet))
+        values = self.autoembed_basis_row_values(packet.values)
         return TaskBasisAutoembedding(
             values=values,
             addresses=packet.addresses,
             valid_counts=packet.valid_counts,
             document_offsets=packet.content_document_offsets,
+        )
+
+    def autoembed_basis_row_values(self, values: torch.Tensor) -> torch.Tensor:
+        """Apply the one production H-to-H embedding/unembedding relation."""
+
+        return self.decoder.unembed_rows(
+            self.encoder.basis_row_embedding(
+                values.to(dtype=self.encoder.basis_row_embedding.weight.dtype)
+            )
         )
 
     def allocate_execution_workspace(

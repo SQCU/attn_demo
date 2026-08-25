@@ -175,7 +175,7 @@ def _coefficient_atlas(
 
 def _coefficient_atlases(
     target: PackedAudioChirpletDocuments,
-    reconstruction: PackedAudioChirpletDocuments,
+    reconstruction_values: torch.Tensor,
     selected_documents: torch.Tensor,
     *,
     frame_count: int,
@@ -186,9 +186,9 @@ def _coefficient_atlases(
     target_values = target.rows.values[:, :scalar_capacity].to(torch.float32).view(
         target.rows.values.shape[0], target.channel_capacity, 2
     )
-    reconstruction_values = reconstruction.rows.values[:, :scalar_capacity].to(
+    reconstruction_values = reconstruction_values[:, :scalar_capacity].to(
         torch.float32
-    ).view(reconstruction.rows.values.shape[0], target.channel_capacity, 2)
+    ).view(target.rows.values.shape[0], target.channel_capacity, 2)
     scale = target.coefficient_rms.index_select(0, target.rows.document_ids)
     target_colors = _coefficient_colors(target_values / scale[:, None, None])
     reconstruction_colors = _coefficient_colors(
@@ -232,7 +232,7 @@ class CudaAudioChirpletArtifactPublisher:
         target: PackedAudioClips,
         reconstruction: PackedAudioClips,
         target_coefficients: PackedAudioChirpletDocuments,
-        reconstruction_coefficients: PackedAudioChirpletDocuments,
+        reconstruction_coefficient_values: torch.Tensor,
         relation: TaskMetricRelation,
         *,
         policy_name: str,
@@ -263,7 +263,7 @@ class CudaAudioChirpletArtifactPublisher:
         target_atlas, reconstruction_atlas, difference_atlas = (
             _coefficient_atlases(
                 target_coefficients,
-                reconstruction_coefficients,
+                reconstruction_coefficient_values,
                 selected,
                 frame_count=coefficient_atlas_frame_count,
                 size=coefficient_atlas_size,

@@ -45,11 +45,11 @@ def _sum_by(values: torch.Tensor, groups: torch.Tensor, count: int) -> torch.Ten
 
 def _coefficient_union(
     target: PackedAudioChirpletDocuments,
-    reconstruction: PackedAudioChirpletDocuments,
+    reconstruction_values: torch.Tensor,
 ) -> _CoefficientUnion:
     scalar_capacity = target.channel_capacity * 2
     target_values = target.rows.values[:, :scalar_capacity]
-    reconstruction_values = reconstruction.rows.values[:, :scalar_capacity]
+    reconstruction_values = reconstruction_values[:, :scalar_capacity]
     scalar_counts = target.rows.valid_counts
     live = (
         torch.arange(scalar_capacity, device=target_values.device)[None, :]
@@ -375,11 +375,11 @@ def _coordinate_error_covariance(
 
 def measure_audio_chirplet_relation(
     target: PackedAudioChirpletDocuments,
-    reconstruction: PackedAudioChirpletDocuments,
+    reconstruction_values: torch.Tensor,
 ) -> AudioChirpletMeasurementRelation:
     """Measure support and values in the declared chirplet coordinate frame."""
 
-    union = _coefficient_union(target, reconstruction)
+    union = _coefficient_union(target, reconstruction_values)
     frame_coordinates, frame_columns = _frame_relation(target, union)
     component_documents, channels, complex_parts, histogram_kl = (
         _component_histogram_relation(target, union)

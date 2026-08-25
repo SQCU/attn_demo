@@ -24,7 +24,6 @@ from codec.sit_task_basis_checkpoint_evaluation import CHECKPOINT_FORMAT
 from codec.task_basis_evaluation import (
     TaskPolicyOutput,
     measure_task_policy_outputs,
-    task_metric_loss,
 )
 from src.data.audio_chirplet import (
     AudioChirpletPolicy,
@@ -93,21 +92,45 @@ def _sample_policy(training, step: int) -> AudioChirpletPolicy:
     )
 
 
-def _reconstruct(model, prepared):
-    values = model.autoembed_basis_rows(prepared.encoder).values
-    return prepared.target._replace(
-        rows=prepared.target.rows._replace(values=values)
-    )
-
-
 def _training_document(
     model,
     data_module,
     prepared,
     coefficient_value_weight: float,
     objective_scale: float,
+    rows_per_backward: int,
 ):
-    reconstruction = _reconstruct(model, prepared)
+    scalar_capacity = prepared.target.channel_capacity * 2
+    scalar_lanes = torch.arange(
+        scalar_capacity,
+        device=prepared.encoder.values.device,
+    )
+    scalar_count = prepared.target.rows.valid_counts.sum().to(torch.float32)
+    reconstruction_chunks = []
+    objective = prepared.encoder.values.new_zeros((), dtype=torch.float32)
+    for begin in range(
+        0,
+        prepared.encoder.values.shape[0],
+        rows_per_backward,
+    ):
+        stop = begin + rows_per_backward
+        output = model.autoembed_basis_row_values(
+            prepared.encoder.values[begin:stop]
+        )
+        target_values = prepared.encoder.values[
+            begin:stop, :scalar_capacity
+        ].to(torch.float32)
+        output_values = output[:, :scalar_capacity].to(torch.float32)
+        live = scalar_lanes[None, :] < prepared.target.rows.valid_counts[
+            begin:stop, None
+        ]
+        chunk_objective = coefficient_value_weight * (
+            (target_values - output_values).square() * live
+        ).sum() / scalar_count
+        (chunk_objective * objective_scale).backward()
+        objective = objective + chunk_objective.detach()
+        reconstruction_chunks.append(output_values.detach())
+    reconstruction_values = torch.cat(reconstruction_chunks)
     relation = measure_task_policy_outputs(
         data_module.metric_functional,
         prepared.target,
@@ -118,16 +141,10 @@ def _training_document(
                     prepared.policy.critical_epsilon,
                     prepared.policy.child_logit_tail_mass,
                 ),
-                reconstruction=reconstruction,
+                reconstruction=reconstruction_values,
             ),
         ),
     )[0].relation
-    objective = coefficient_value_weight * task_metric_loss(
-        relation,
-        table="document",
-        metric="autoencoding_coefficient_mse",
-    )
-    (objective * objective_scale).backward()
     document = relation.tables[0]
     return (
         objective.detach(),
@@ -188,6 +205,7 @@ def train(configuration_path: str | Path) -> Path:
     coefficient_value_weight = float(
         model_values["task_basis_loss"]["coefficient_value"]
     )
+    rows_per_backward = int(training["coefficient_rows_per_backward"])
     optimizer = torch.optim.AdamW(
         parameters,
         lr=float(optimizer_values["learning_rate"]),
@@ -234,6 +252,7 @@ def train(configuration_path: str | Path) -> Path:
                     prepared,
                     coefficient_value_weight,
                     1.0 / documents_per_update,
+                    rows_per_backward,
                 )
                 document_objectives.append(objective)
                 document_columns.append(columns)

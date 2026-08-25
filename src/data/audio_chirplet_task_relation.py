@@ -9,9 +9,9 @@ from .task_metric_relation import TaskMetricRelation, TaskMetricTable
 
 def audio_chirplet_task_metric_relation(
     target: PackedAudioChirpletDocuments,
-    reconstruction: PackedAudioChirpletDocuments,
+    reconstruction_values: torch.Tensor,
 ) -> TaskMetricRelation:
-    measured = measure_audio_chirplet_relation(target, reconstruction)
+    measured = measure_audio_chirplet_relation(target, reconstruction_values)
     frame_sample_ids = target.sample_ids[measured.frame_document_ids]
     component_sample_ids = target.sample_ids[measured.component_document_ids]
     return TaskMetricRelation(

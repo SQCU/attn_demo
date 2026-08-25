@@ -64,6 +64,7 @@ def _window_relation(
 
 def synthesize_audio_chirplets(
     documents: PackedAudioChirpletDocuments,
+    coefficient_values: torch.Tensor,
     *,
     window_law: str,
 ) -> PackedAudioClips:
@@ -82,7 +83,7 @@ def synthesize_audio_chirplets(
         dtype=torch.float32,
         device=rows.values.device,
     )
-    scalar_values = rows.values[:, : 2 * documents.channel_capacity].to(
+    scalar_values = coefficient_values[:, : 2 * documents.channel_capacity].to(
         torch.float32
     ).view(rows.values.shape[0], documents.channel_capacity, 2)
     complex_values = torch.view_as_complex(scalar_values.contiguous())
