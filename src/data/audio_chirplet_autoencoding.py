@@ -101,7 +101,7 @@ def open_audio_chirplet_autoencoding_data_module(
         model_configuration["task_basis"]["audio_chirplet"]
     )
     analysis = {
-        "zero_pad_final_block_v1": analyze_audio_chirplets,
+        "zero_extension_v1": analyze_audio_chirplets,
     }[chirplet.boundary_law]
     return AudioChirpletAutoencodingDataModule(
         population=load_audio_media_population(str(values["manifest"])),
