@@ -32,6 +32,23 @@ class VideoSparseHorizon(NamedTuple):
     publication: AvcMacroblockPublicationOperand
 
 
+def _stage_initial_video_sparse_horizon_group(
+    horizon: VideoSparseHorizon,
+    program_slot: int,
+) -> VideoResidentProgramGroup:
+    group = select_direct_video_resident_group(horizon.plan, program_slot)
+    resident, _ring = stage_video_resident_program_group(
+        group,
+        ring=horizon.ring,
+        corpus=horizon.corpus,
+        descriptors=horizon.descriptors,
+        stream=horizon.stream,
+        ring_slot=program_slot,
+        publication=horizon.publication,
+    )
+    return resident
+
+
 def issue_video_sparse_horizon_group(
     horizon: VideoSparseHorizon,
     program_slot: int,
@@ -54,27 +71,19 @@ def issue_video_sparse_horizon_group(
         ring_slot=physical,
         publication=horizon.publication,
     )
-    groups = list(horizon.groups)
-    groups[physical] = resident
     return resident, VideoSparseHorizon(
         plan=horizon.plan,
         ring=ring,
-        groups=tuple(groups),
+        groups=(
+            horizon.groups[:physical]
+            + (resident,)
+            + horizon.groups[physical + 1 :]
+        ),
         corpus=horizon.corpus,
         descriptors=horizon.descriptors,
         stream=horizon.stream,
         publication=horizon.publication,
     )
-
-
-def claim_video_sparse_horizon_group(
-    horizon: VideoSparseHorizon,
-    program_slot: int,
-) -> tuple[VideoResidentProgramGroup, VideoSparseHorizon]:
-    """Claim one compiler-sized program through its existing stream event."""
-
-    physical = program_slot % len(horizon.ring.slots)
-    return horizon.groups[physical], horizon
 
 
 def prime_video_sparse_horizon(
@@ -86,26 +95,14 @@ def prime_video_sparse_horizon(
         horizon.plan.decoding.slot_demand_offsets.numel() - 1
     )
     group_count = min(program_count, len(horizon.ring.slots))
-    groups = []
-    ring = horizon.ring
-    for program_slot in range(group_count):
-        group = select_direct_video_resident_group(
-            horizon.plan, program_slot
-        )
-        resident, ring = stage_video_resident_program_group(
-            group,
-            ring=ring,
-            corpus=horizon.corpus,
-            descriptors=horizon.descriptors,
-            stream=horizon.stream,
-            ring_slot=program_slot,
-            publication=horizon.publication,
-        )
-        groups.append(resident)
+    groups = tuple(
+        _stage_initial_video_sparse_horizon_group(horizon, program_slot)
+        for program_slot in range(group_count)
+    )
     return VideoSparseHorizon(
         plan=horizon.plan,
-        ring=ring,
-        groups=tuple(groups),
+        ring=horizon.ring,
+        groups=groups,
         corpus=horizon.corpus,
         descriptors=horizon.descriptors,
         stream=horizon.stream,
@@ -124,7 +121,6 @@ def release_video_sparse_horizon(horizon: VideoSparseHorizon) -> None:
 
 __all__ = [
     "VideoSparseHorizon",
-    "claim_video_sparse_horizon_group",
     "issue_video_sparse_horizon_group",
     "prime_video_sparse_horizon",
     "release_video_sparse_horizon",

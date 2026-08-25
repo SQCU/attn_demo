@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import torch
 
-from .video_source_plan import DirectVideoSourcePlan
+from .video_source_plan import (
+    DirectVideoPublicationRelation,
+    DirectVideoSourcePlan,
+)
 from .video_sparse_corpus import DirectVideoCorpus
 from .video_sparse_brick_schedule import select_publication_group_offsets
 
@@ -14,10 +17,10 @@ def select_video_sparse_brick_operands(
     corpus: DirectVideoCorpus,
     publication_id: int,
 ) -> tuple[
+    DirectVideoPublicationRelation,
     torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
+    int,
+    int,
     int,
     int,
     int,
@@ -37,13 +40,20 @@ def select_video_sparse_brick_operands(
     media_id = plan.resident_groups[program_slot].media_id
     publication = plan.publication
     return (
-        publication.sample_ids.narrow(0, begin, documents),
-        publication.levels.narrow(0, begin, documents),
-        publication.document_packet_ids.narrow(0, begin, documents),
+        DirectVideoPublicationRelation(*(
+            column.narrow(0, begin, documents)
+            for column in publication
+        )),
         select_publication_group_offsets(plan.bricks, publication_id),
         int(plan.bricks.publication_work_counts[publication_id]),
+        int(
+            plan.decoding.publication_properties.coefficient_counts[
+                publication_id
+            ]
+        ),
         documents,
         program_slot,
+        media_id,
         int(corpus.image_sizes[media_id, 0]),
         int(corpus.image_sizes[media_id, 1]),
     )

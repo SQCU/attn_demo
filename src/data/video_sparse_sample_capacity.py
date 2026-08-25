@@ -140,13 +140,13 @@ def compile_video_sparse_sample_capacity_out(
     """Measure one exact dependency closure into a borrowed result row."""
 
     (
-        sample_ids,
-        levels,
-        document_packet_ids,
+        publication,
         group_offsets,
         work_count,
+        _row_capacity,
         documents,
         _program_slot,
+        _media_id,
         image_height,
         image_width,
     ) = select_video_sparse_brick_operands(plan, corpus, publication_id)
@@ -160,10 +160,10 @@ def compile_video_sparse_sample_capacity_out(
     )
     stage_video_sparse_brick_workspace_out(
         bricks,
-        sample_ids=sample_ids,
-        levels=levels,
+        sample_ids=publication.sample_ids,
+        levels=publication.levels,
         group_offsets=group_offsets,
-        document_packet_ids=document_packet_ids,
+        document_packet_ids=publication.document_packet_ids,
         image_height=image_height,
         image_width=image_width,
         scale_count=plan.scale_count,

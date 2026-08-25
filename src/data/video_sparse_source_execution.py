@@ -49,6 +49,25 @@ def _parity_high_water(values: torch.Tensor) -> tuple[int, int]:
     return even, odd
 
 
+def _allocate_initial_program_window(
+    resources: VideoSparseSourceResources,
+    horizon: VideoSparseHorizon,
+    demand_high_water: tuple[int, int],
+    physical: int,
+) -> VideoSparsePreparedSuperwindow:
+    resident = horizon.groups[physical]
+    ring_slot = horizon.ring.slots[physical]
+    arena = allocate_video_sparse_program_superwindow(
+        resident,
+        demand_capacity=demand_high_water[physical],
+    )
+    ready = torch.cuda.Event(blocking=False)
+    with torch.cuda.device(resources.device), torch.cuda.stream(
+        ring_slot.producer_stream
+    ):
+        return stage_video_sparse_program_window_out(resident, arena, ready)
+
+
 def _allocate_initial_program_windows(
     resources: VideoSparseSourceResources,
     plan,
@@ -57,23 +76,15 @@ def _allocate_initial_program_windows(
     demand_high_water = _parity_high_water(
         plan.decoding.program_properties.demand_counts
     )
-    windows = []
-    for physical, resident in enumerate(horizon.groups):
-        ring_slot = horizon.ring.slots[physical]
-        arena = allocate_video_sparse_program_superwindow(
-            resident,
-            demand_capacity=demand_high_water[physical],
+    return tuple(
+        _allocate_initial_program_window(
+            resources,
+            horizon,
+            demand_high_water,
+            physical,
         )
-        ready = torch.cuda.Event(blocking=False)
-        with torch.cuda.device(resources.device), torch.cuda.stream(
-            ring_slot.producer_stream
-        ):
-            windows.append(
-                stage_video_sparse_program_window_out(
-                    resident, arena, ready
-                )
-            )
-    return tuple(windows)
+        for physical in range(len(horizon.groups))
+    )
 
 
 def _publication_program_slot(plan, publication_id: int) -> int:
@@ -161,25 +172,38 @@ def _allocate_initial_publications(
         )
         for physical in range(2)
     )
-    slots = []
     with torch.cuda.device(resources.device), torch.cuda.stream(
         resources.stream
     ):
-        for publication_id in range(2):
-            program_slot = _publication_program_slot(plan, publication_id)
-            resources.stream.wait_event(
-                windows[program_slot % len(windows)].ready
+        slots = tuple(
+            _prepare_initial_publication_out(
+                resources,
+                plan,
+                windows,
+                arenas,
+                publication_id,
             )
-            slots.append(
-                _prepare_publication_out(
-                    resources,
-                    plan,
-                    windows,
-                    arenas[publication_id],
-                    publication_id,
-                )
-            )
-    return arenas, tuple(slots)
+            for publication_id in range(2)
+        )
+    return arenas, slots
+
+
+def _prepare_initial_publication_out(
+    resources: VideoSparseSourceResources,
+    plan,
+    windows: tuple[VideoSparsePreparedSuperwindow, ...],
+    arenas,
+    publication_id: int,
+):
+    program_slot = _publication_program_slot(plan, publication_id)
+    resources.stream.wait_event(windows[program_slot % len(windows)].ready)
+    return _prepare_publication_out(
+        resources,
+        plan,
+        windows,
+        arenas[publication_id],
+        publication_id,
+    )
 
 
 def _compile_window_sample_counts_out(
@@ -389,13 +413,16 @@ def schedule_video_sparse_publication(
             source.publication_arenas[physical],
             publication_id,
         )
-    slots = list(source.publication_slots)
-    slots[physical] = prepared
+    slots = (
+        source.publication_slots[:physical]
+        + (prepared,)
+        + source.publication_slots[physical + 1 :]
+    )
     return video_sparse_source_state(
         source,
         resident_horizon=source.resident_horizon,
         program_superwindows=source.program_superwindows,
-        publication_slots=tuple(slots),
+        publication_slots=slots,
         next_slot=source.next_slot,
         next_presentation_row=source.next_presentation_row,
     )

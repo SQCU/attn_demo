@@ -32,15 +32,14 @@ def prepare_video_sparse_publication_slot_out(
 
     publication_id = operands.publication_id
     plan = operands.plan
-    begin = int(plan.decoding.publication_sample_offsets[publication_id])
     (
-        sample_ids,
-        levels,
-        document_packet_ids,
+        publication,
         group_offsets,
         work_count,
+        row_capacity,
         documents,
         _program_slot,
+        media_id,
         image_height,
         image_width,
     ) = select_video_sparse_brick_operands(
@@ -48,16 +47,6 @@ def prepare_video_sparse_publication_slot_out(
         operands.corpus,
         publication_id,
     )
-    publication = plan.publication
-    sampled_packet_ids = publication.sampled_packet_ids.narrow(
-        0, begin, documents
-    )
-    row_capacity = int(
-        plan.decoding.publication_properties.coefficient_counts[
-            publication_id
-        ]
-    )
-    media_id = operands.resident.plan.media_id
     bricks = bind_video_sparse_brick_workspace(
         arena.batch.bricks,
         arena.execution.samples.demand,
@@ -67,10 +56,10 @@ def prepare_video_sparse_publication_slot_out(
     )
     stage_video_sparse_brick_workspace_out(
         bricks,
-        sample_ids=sample_ids,
-        levels=levels,
+        sample_ids=publication.sample_ids,
+        levels=publication.levels,
         group_offsets=group_offsets,
-        document_packet_ids=document_packet_ids,
+        document_packet_ids=publication.document_packet_ids,
         image_height=image_height,
         image_width=image_width,
         scale_count=operands.scale_count,
@@ -82,7 +71,7 @@ def prepare_video_sparse_publication_slot_out(
     )
     stage_video_sparse_publication_operands_out(
         batch,
-        sampled_packet_ids=sampled_packet_ids,
+        sampled_packet_ids=publication.sampled_packet_ids,
         image_height=image_height,
         image_width=image_width,
         media_id=media_id,
@@ -92,27 +81,13 @@ def prepare_video_sparse_publication_slot_out(
         epsilon_anchor_probability=operands.epsilon_anchor_probability,
         epsilon_minimum_log2=operands.epsilon_minimum_log2,
         epsilon_maximum_log2=operands.epsilon_maximum_log2,
-        rejection_w_own=publication.rejection_w_own.narrow(
-            0, begin, documents
-        ),
+        rejection_w_own=publication.rejection_w_own,
         rejection_w_sibling_deviation=(
-            publication.rejection_w_sibling_deviation.narrow(
-                0, begin, documents
-            )
+            publication.rejection_w_sibling_deviation
         ),
-        rejection_w_concentration=(
-            publication.rejection_w_concentration.narrow(
-                0, begin, documents
-            )
-        ),
-        rejection_budget=publication.rejection_budget.narrow(
-            0, begin, documents
-        ),
-        rejection_tiebreak_seed=(
-            publication.rejection_tiebreak_seed.narrow(
-                0, begin, documents
-            )
-        ),
+        rejection_w_concentration=publication.rejection_w_concentration,
+        rejection_budget=publication.rejection_budget,
+        rejection_tiebreak_seed=publication.rejection_tiebreak_seed,
     )
     execution = AvcSparsePublicationWorkspace(
         samples=arena.execution.samples,
