@@ -24,10 +24,12 @@ class CompiledVideoSparseBrickSchedule(NamedTuple):
     sample_group_counts: torch.Tensor
     sample_work_counts: torch.Tensor
     sample_contribution_capacity_bounds: torch.Tensor
+    sample_unique_macroblock_capacity_bounds: torch.Tensor
     program_group_offsets: torch.Tensor
     program_group_offset_offsets: torch.Tensor
     program_work_counts: torch.Tensor
     program_contribution_capacity_bounds: torch.Tensor
+    program_unique_macroblock_capacity_bounds: torch.Tensor
     publication_group_offsets: torch.Tensor
     publication_group_offset_offsets: torch.Tensor
     publication_work_counts: torch.Tensor
@@ -133,6 +135,21 @@ def compile_video_sparse_brick_schedule(
         cells_per_brick * 4 * macroblocks_per_axis.square()
     )
     sample_contribution_bounds = contribution_group_bounds.sum(dim=0)
+    full_frame_macroblocks = (
+        torch.div(
+            image_sizes[:, 0].to(torch.int64) + 15,
+            16,
+            rounding_mode="floor",
+        )
+        * torch.div(
+            image_sizes[:, 1].to(torch.int64) + 15,
+            16,
+            rounding_mode="floor",
+        )
+    )
+    sample_unique_macroblock_bounds = torch.minimum(
+        sample_contribution_bounds, full_frame_macroblocks
+    )
     program_count = decoding.slot_demand_offsets.numel() - 1
     program_ids = decoding.demand_slot_ids[
         decoding.demand.sampled_demand_ids
@@ -152,6 +169,12 @@ def compile_video_sparse_brick_schedule(
     )
     program_contribution_bounds.scatter_add_(
         0, program_ids, sample_contribution_bounds
+    )
+    program_unique_macroblock_bounds = torch.zeros(
+        program_count, dtype=torch.int64
+    )
+    program_unique_macroblock_bounds.scatter_add_(
+        0, program_ids, sample_unique_macroblock_bounds
     )
     publication_ids = decoding.sample_publication_batch_ids
     publication_count = decoding.publication_sample_offsets.numel() - 1
@@ -192,10 +215,12 @@ def compile_video_sparse_brick_schedule(
         group_counts,
         sample_work_counts,
         sample_contribution_bounds,
+        sample_unique_macroblock_bounds,
         program_offsets,
         program_offset_offsets,
         program_counts,
         program_contribution_bounds,
+        program_unique_macroblock_bounds,
         publication_offsets,
         publication_offset_offsets,
         publication_counts,

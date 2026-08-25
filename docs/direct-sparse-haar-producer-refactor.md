@@ -956,10 +956,12 @@ dense coefficient tree or a raster.
 
 Construction reduces those relations to one exact high-water per physical
 double-buffer parity and allocates the reusable arenas once.  In particular,
-sample-reconstruction capacity follows the compiled sparse-contribution bound;
-it is not the configured dense macroblock envelope.  Document, coefficient,
-brick-work, metadata, color, and rejection storage each follow their own
-compiled extent.  One extent is never substituted for another “just in case.”
+sample-reconstruction capacity follows the compiled unique
+`(packet, macroblock)` bound; repeated coefficient contributions retain their
+separate publication bound.  Neither uses the configured dense macroblock
+envelope.  Document, coefficient, brick-work, metadata, color, and rejection
+storage each follow their own compiled extent.  One extent is never substituted
+for another “just in case.”
 
 Execution has one form.  It narrows the owned arenas, asynchronously copies
 contiguous planned columns, expands only the selected brick work into the

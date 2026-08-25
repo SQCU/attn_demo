@@ -99,10 +99,10 @@ def _allocate_initial_program_windows(
     demand_high_water = _parity_high_water(
         plan.decoding.program_properties.demand_counts
     )
-    contribution_high_water = _parity_high_water(
-        plan.bricks.program_contribution_capacity_bounds
+    sample_row_high_water = _parity_high_water(
+        plan.bricks.program_unique_macroblock_capacity_bounds
     )
-    if max(contribution_high_water) > parameters.correction_row_capacity:
+    if max(sample_row_high_water) > parameters.correction_row_capacity:
         raise ValueError(
             "compiled sparse-video sample demand exceeds its declared "
             "source capacity"
@@ -112,7 +112,7 @@ def _allocate_initial_program_windows(
         ring_slot = horizon.ring.slots[physical]
         arena = allocate_video_sparse_program_superwindow(
             resident,
-            sample_capacity=contribution_high_water[physical],
+            sample_capacity=sample_row_high_water[physical],
             demand_capacity=demand_high_water[physical],
             document_capacity=sample_high_water[physical],
             packet_capacity=ring_slot.properties.packet_capacity,
