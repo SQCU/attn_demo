@@ -47,7 +47,13 @@ ROOT = Path(__file__).resolve().parents[1]
 def _reconstructed_values(model, prepared, rows_per_chunk: int):
     scalar_capacity = prepared.target.channel_capacity * 2
     return torch.cat(
-        tuple(
+        (
+            prepared.encoder.values.new_empty(
+                (0, scalar_capacity),
+                dtype=model.decoder.basis_row_unembedding.weight.dtype,
+            ),
+        )
+        + tuple(
             model.autoembed_basis_row_values(
                 prepared.encoder.values[begin : begin + rows_per_chunk]
             )[:, :scalar_capacity]

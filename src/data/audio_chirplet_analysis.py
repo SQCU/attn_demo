@@ -308,7 +308,7 @@ def analyze_audio_chirplets(
         axis_bit_widths,
     )
     scalar_values = torch.view_as_real(complex_values).reshape(
-        complex_values.shape[0], -1
+        complex_values.shape[0], clips.values.shape[1] * 2
     )
     document_count = clips.document_offsets.shape[0] - 1
     retained_energy = torch.zeros_like(complete_energy).index_add(

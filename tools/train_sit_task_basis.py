@@ -106,7 +106,9 @@ def _training_document(
         device=prepared.encoder.values.device,
     )
     scalar_count = prepared.target.rows.valid_counts.sum().to(torch.float32)
-    reconstruction_chunks = []
+    reconstruction_chunks = [
+        prepared.encoder.values.new_empty((0, scalar_capacity))
+    ]
     objective = prepared.encoder.values.new_zeros((), dtype=torch.float32)
     for begin in range(
         0,

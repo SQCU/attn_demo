@@ -93,15 +93,17 @@ def realized_refinement_graph(
     node_codes_by_level = [leaf_codes]
     node_epsilon_by_level = [leaf_log_epsilon]
     successor_masks_by_level = [torch.zeros_like(leaf_codes)]
-    edge_children = []
-    edge_parents = []
+    edge_children = [leaf_codes.new_empty(0)]
+    edge_parents = [leaf_codes.new_empty(0)]
     current_documents = document_ids
     current_depths = leaf_depths
     current_codes = leaf_codes
     current_epsilon = leaf_log_epsilon
     current_start = 0
     node_count = leaf_codes.shape[0]
-    remaining_depth = int(leaf_depths.max().to("cpu"))
+    remaining_depth = int(
+        torch.cat((leaf_depths, leaf_depths.new_zeros(1))).max().to("cpu")
+    )
     while remaining_depth > 0:
         active = current_depths > 0
         active_positions = torch.nonzero(active).flatten()
