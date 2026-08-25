@@ -15,6 +15,7 @@ from .video_source_plan import (
 )
 from .video_sparse_horizon import (
     VideoSparseHorizon,
+    issue_video_sparse_horizon_group,
     prime_video_sparse_horizon,
     release_video_sparse_horizon,
 )
@@ -30,7 +31,7 @@ from .video_sparse_program_issue import (
 from .video_sparse_sample_capacity import (
     VideoSparseSampleCapacityCompiler,
     allocate_video_sparse_sample_capacity_compiler,
-    compile_video_sparse_sample_capacity_out,
+    compile_video_sparse_program_sample_capacity_out,
 )
 from .video_sparse_superwindow import (
     allocate_video_sparse_program_superwindow,
@@ -51,36 +52,72 @@ def _parity_high_water(values: torch.Tensor) -> tuple[int, int]:
 
 def _allocate_initial_program_window(
     resources: VideoSparseSourceResources,
+    plan,
     horizon: VideoSparseHorizon,
+    sample_high_water: tuple[int, int],
     demand_high_water: tuple[int, int],
+    document_high_water: tuple[int, int],
+    packet_high_water: tuple[int, int],
+    work_high_water: tuple[int, int],
     physical: int,
 ) -> VideoSparsePreparedSuperwindow:
     resident = horizon.groups[physical]
     ring_slot = horizon.ring.slots[physical]
     arena = allocate_video_sparse_program_superwindow(
         resident,
+        reference=resources.parameters.coefficient_reference,
+        sample_capacity=sample_high_water[physical],
         demand_capacity=demand_high_water[physical],
+        document_capacity=document_high_water[physical],
+        packet_capacity=packet_high_water[physical],
+        scale_capacity=plan.scale_count,
+        work_capacity=work_high_water[physical],
+        cells_per_brick=resources.parameters.serialization.cells_per_brick,
+        image_height=(
+            resources.parameters.corpus.maximum_macroblock_height * 16
+        ),
+        image_width=(
+            resources.parameters.corpus.maximum_macroblock_width * 16
+        ),
     )
     ready = torch.cuda.Event(blocking=False)
     with torch.cuda.device(resources.device), torch.cuda.stream(
         ring_slot.producer_stream
     ):
-        return stage_video_sparse_program_window_out(resident, arena, ready)
+        return stage_video_sparse_program_window_out(
+            resident,
+            arena,
+            ready,
+            plan,
+            resources.parameters.corpus,
+        )
 
 
 def _allocate_initial_program_windows(
     resources: VideoSparseSourceResources,
     plan,
     horizon: VideoSparseHorizon,
+    sample_counts: torch.Tensor,
 ) -> tuple[VideoSparsePreparedSuperwindow, ...]:
+    sample_high_water = _parity_high_water(sample_counts)
     demand_high_water = _parity_high_water(
         plan.decoding.program_properties.demand_counts
     )
+    document_high_water = _parity_high_water(
+        plan.decoding.program_properties.sample_counts
+    )
+    packet_high_water = _parity_high_water(plan.program_storage[:, 1])
+    work_high_water = _parity_high_water(plan.bricks.program_work_counts)
     return tuple(
         _allocate_initial_program_window(
             resources,
+            plan,
             horizon,
+            sample_high_water,
             demand_high_water,
+            document_high_water,
+            packet_high_water,
+            work_high_water,
             physical,
         )
         for physical in range(len(horizon.groups))
@@ -123,9 +160,7 @@ def _prepare_publication_out(
 def _allocate_initial_publications(
     resources: VideoSparseSourceResources,
     plan,
-    horizon: VideoSparseHorizon,
     windows: tuple[VideoSparsePreparedSuperwindow, ...],
-    sample_counts: torch.Tensor,
 ):
     parameters = resources.parameters
     document_high_water = _parity_high_water(
@@ -137,21 +172,13 @@ def _allocate_initial_publications(
     row_high_water = _parity_high_water(
         plan.decoding.publication_properties.coefficient_counts
     )
-    sample_high_water = _parity_high_water(sample_counts)
     publication_programs = plan.decoding.publication_program_slot_ids
-    demand_high_water = _parity_high_water(
-        plan.decoding.program_properties.demand_counts.index_select(
-            0, publication_programs
-        )
-    )
     packet_high_water = _parity_high_water(
         plan.program_storage.index_select(0, publication_programs)[:, 1]
     )
     arenas = tuple(
         allocate_video_sparse_publication_arena(
             parameters.coefficient_reference,
-            sample_capacity=sample_high_water[physical],
-            demand_capacity=demand_high_water[physical],
             document_capacity=document_high_water[physical],
             packet_capacity=packet_high_water[physical],
             scale_capacity=plan.scale_count,
@@ -163,8 +190,6 @@ def _allocate_initial_publications(
             target_coarsest_dimension=parameters.target_coarsest_dimension,
             cells_per_brick=parameters.serialization.cells_per_brick,
             rejection=parameters.rejection_family,
-            image_height=parameters.corpus.maximum_macroblock_height * 16,
-            image_width=parameters.corpus.maximum_macroblock_width * 16,
             unspecified_matrix_coefficients=(
                 parameters.unspecified_matrix_coefficients
             ),
@@ -206,36 +231,29 @@ def _prepare_initial_publication_out(
     )
 
 
-def _compile_window_sample_counts_out(
+def _compile_resident_sample_count_out(
     resources: VideoSparseSourceResources,
     plan,
     compiler: VideoSparseSampleCapacityCompiler,
-    window: VideoSparsePreparedSuperwindow,
+    resident,
 ) -> VideoSparseSampleCapacityCompiler:
-    resources.stream.wait_event(window.ready)
-    first = window.first_publication_batch
-    terminal = first + window.publication_count
-    for publication_id in range(first, terminal):
-        compile_video_sparse_sample_capacity_out(
-            compiler,
-            window,
-            plan,
-            resources.parameters.corpus,
-            publication_id,
-        )
-    return compiler
+    return compile_video_sparse_program_sample_capacity_out(
+        compiler,
+        resident,
+        plan,
+        resources.parameters.corpus,
+        resident.plan.program_slot,
+    )
 
 
 def _compile_video_sparse_sample_counts_out(
     resources: VideoSparseSourceResources,
     plan,
     horizon: VideoSparseHorizon,
-    windows: tuple[VideoSparsePreparedSuperwindow, ...],
     compiler: VideoSparseSampleCapacityCompiler,
 ) -> tuple[
     VideoSparseSampleCapacityCompiler,
     VideoSparseHorizon,
-    tuple[VideoSparsePreparedSuperwindow, ...],
 ]:
     """Execute the future program schedule once and record exact closures."""
 
@@ -243,29 +261,23 @@ def _compile_video_sparse_sample_counts_out(
     with torch.cuda.device(resources.device), torch.cuda.stream(
         resources.stream
     ):
-        for window in windows:
-            _compile_window_sample_counts_out(
-                resources, plan, compiler, window
+        for resident in horizon.groups:
+            _compile_resident_sample_count_out(
+                resources, plan, compiler, resident
             )
-        for program_slot in range(len(windows), program_count):
-            horizon, windows, window = issue_video_sparse_program_window_out(
-                resources,
-                horizon,
-                windows,
-                program_slot,
+        for program_slot in range(len(horizon.groups), program_count):
+            resident, horizon = issue_video_sparse_horizon_group(
+                horizon, program_slot
             )
-            _compile_window_sample_counts_out(
-                resources, plan, compiler, window
+            _compile_resident_sample_count_out(
+                resources, plan, compiler, resident
             )
     resources.stream.synchronize()
-    for program_slot in range(len(windows)):
-        horizon, windows, _window = issue_video_sparse_program_window_out(
-            resources,
-            horizon,
-            windows,
-            program_slot,
+    for program_slot in range(len(horizon.groups)):
+        _resident, horizon = issue_video_sparse_horizon_group(
+            horizon, program_slot
         )
-    return compiler, horizon, windows
+    return compiler, horizon
 
 
 def plan_sample_ids(
@@ -331,29 +343,32 @@ def plan_sample_ids(
             publication=allocate_complete_avc_publication_operand(reference),
         )
     )
-    windows = _allocate_initial_program_windows(resources, plan, horizon)
     capacity_compiler = allocate_video_sparse_sample_capacity_compiler(
         reference,
         plan,
+        horizon.groups,
         cells_per_brick=parameters.serialization.cells_per_brick,
     )
-    capacity_compiler, horizon, windows = (
+    capacity_compiler, horizon = (
         _compile_video_sparse_sample_counts_out(
             resources,
             plan,
             horizon,
-            windows,
             capacity_compiler,
         )
     )
-    sample_counts = capacity_compiler.publication_counts
+    sample_counts = capacity_compiler.program_counts
     del capacity_compiler
-    arenas, publications = _allocate_initial_publications(
+    windows = _allocate_initial_program_windows(
         resources,
         plan,
         horizon,
-        windows,
         sample_counts,
+    )
+    arenas, publications = _allocate_initial_publications(
+        resources,
+        plan,
+        windows,
     )
     return VideoSparseDocumentSource(
         resources=resources,

@@ -9,13 +9,7 @@ from .video_sparse_decode import (
     AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
     decode_avc_sparse_coefficients_out,
-    resolve_avc_sparse_samples_out,
 )
-from .video_sparse_demand import initialize_avc_sparse_demand_relation_out
-from .video_sparse_brick_demand_workspace import (
-    append_video_sparse_brick_demands_out,
-)
-from .video_sparse_sample_moments import compile_avc_sparse_sample_moments_out
 from .video_document_color import compile_avc_document_color_transforms_out
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_superwindow import VideoSparseProgramSuperwindow
@@ -90,29 +84,6 @@ def publish_video_sparse_batch_out(
     """Compile batch-local moments and call the shared publication functional."""
 
     bricks = batch.bricks
-    samples = workspace.samples
-    initialize_avc_sparse_demand_relation_out(
-        samples.demand, samples.samples.states
-    )
-    append_video_sparse_brick_demands_out(
-        bricks,
-        samples.demand,
-        resident.program.decoded,
-        program.reference.references,
-    )
-    resolve_avc_sparse_samples_out(
-        resident.program,
-        samples.demand,
-        program.reference.references,
-        bricks.packet_image_sizes,
-        samples,
-    )
-    compile_avc_sparse_sample_moments_out(
-        samples.demand,
-        samples.samples,
-        bricks.packet_image_sizes,
-        samples.moments,
-    )
     compile_avc_document_color_transforms_out(
         resident.program.decoded,
         bricks.document_packet_ids,
@@ -128,6 +99,7 @@ def publish_video_sparse_batch_out(
         bricks.active_document_count,
         batch.color_transforms,
         program.reference.references,
+        program.samples,
         workspace,
     )
 

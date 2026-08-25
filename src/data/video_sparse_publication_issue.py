@@ -9,7 +9,6 @@ from .video_sparse_corpus import DirectVideoCorpus
 from .video_source_plan import DirectVideoSourcePlan
 from .video_sparse_decode import (
     AvcSparsePublicationWorkspace,
-    allocate_avc_sparse_sample_workspace,
     allocate_avc_sparse_publication_scratch,
 )
 from .video_document_color import allocate_avc_document_color_workspace
@@ -32,8 +31,6 @@ from .ztc_rejection import RejectionFamilyConfiguration
 def allocate_video_sparse_publication_arena(
     reference: torch.Tensor,
     *,
-    sample_capacity: int,
-    demand_capacity: int,
     document_capacity: int,
     packet_capacity: int,
     scale_capacity: int,
@@ -43,20 +40,11 @@ def allocate_video_sparse_publication_arena(
     target_coarsest_dimension: int,
     cells_per_brick: int,
     rejection: RejectionFamilyConfiguration,
-    image_height: int,
-    image_width: int,
     unspecified_matrix_coefficients: int,
     unspecified_full_range: bool,
 ) -> VideoSparsePublicationArena:
     """Allocate one physical double-buffer slot from compiled high waters."""
 
-    samples = allocate_avc_sparse_sample_workspace(
-        reference,
-        unique_capacity=sample_capacity,
-        demand_capacity=demand_capacity,
-        image_height=image_height,
-        image_width=image_width,
-    )
     bricks = allocate_video_sparse_brick_workspace(
         reference,
         document_capacity=document_capacity,
@@ -81,7 +69,6 @@ def allocate_video_sparse_publication_arena(
     return VideoSparsePublicationArena(
         batch=batch,
         execution=AvcSparsePublicationWorkspace(
-            samples=samples,
             color=allocate_avc_document_color_workspace(
                 reference,
                 packet_capacity=packet_capacity,

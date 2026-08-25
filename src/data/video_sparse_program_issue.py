@@ -31,10 +31,17 @@ def stage_video_sparse_program_window_out(
     resident,
     arena: VideoSparseProgramSuperwindow,
     ready: torch.cuda.Event,
+    plan,
+    corpus,
 ) -> VideoSparsePreparedSuperwindow:
-    """Fill one already-owned syntax/reference slot on its producer stream."""
+    """Fill one already-owned resident sample slot on its producer stream."""
 
-    program = stage_video_sparse_program_superwindow_out(resident, arena)
+    program = stage_video_sparse_program_superwindow_out(
+        resident,
+        arena,
+        plan,
+        corpus,
+    )
     return prepare_video_sparse_superwindow_out(
         resident,
         program,
@@ -68,6 +75,8 @@ def issue_video_sparse_program_window_out(
             resident,
             previous.arena,
             previous.ready,
+            horizon.plan,
+            horizon.corpus,
         )
     return (
         horizon,

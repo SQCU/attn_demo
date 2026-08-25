@@ -89,7 +89,6 @@ def prepare_video_sparse_publication_slot_out(
         rejection_tiebreak_seed=publication.rejection_tiebreak_seed,
     )
     execution = AvcSparsePublicationWorkspace(
-        samples=arena.execution.samples,
         color=arena.execution.color,
         scratch=bind_avc_sparse_publication_scratch(
             arena.execution.scratch, bricks

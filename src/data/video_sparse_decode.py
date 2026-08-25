@@ -42,6 +42,9 @@ from .video_sparse_brick_moments import (
     avc_sparse_brick_moments_out,
     bind_avc_sparse_brick_moment_workspace,
 )
+from .video_sparse_brick_demand_workspace import (
+    append_video_sparse_brick_demands_out,
+)
 from .video_sparse_brick_workspace import VideoSparseBrickWorkspace
 from .video_sparse_demand import (
     AvcSparseDemandRelation,
@@ -52,6 +55,7 @@ from .video_document_color import AvcDocumentColorWorkspace
 from .video_sparse_sample_moments import (
     AvcSparseSampleMomentRelation,
     allocate_avc_sparse_sample_moment_relation,
+    compile_avc_sparse_sample_moments_out,
 )
 from .video_sparse_coefficient_publication import (
     AvcSparseCoefficientPublicationContinuation,
@@ -94,7 +98,6 @@ class AvcSparsePublicationOutput(NamedTuple):
 class AvcSparsePublicationWorkspace(NamedTuple):
     """Composition of reusable execution scratch and retained output."""
 
-    samples: AvcSparseSampleWorkspace
     color: AvcDocumentColorWorkspace
     scratch: AvcSparsePublicationScratch
     output: AvcSparsePublicationOutput
@@ -224,6 +227,40 @@ def resolve_avc_sparse_samples_out(
     )
 
 
+def prepare_avc_sparse_program_samples_out(
+    program: AvcScheduledVideoProgram,
+    bricks: VideoSparseBrickWorkspace,
+    references: AvcReferenceProgramRelation,
+    samples: AvcSparseSampleWorkspace,
+) -> AvcSparseSampleWorkspace:
+    """Resolve one resident program's coefficient-required sample union."""
+
+    initialize_avc_sparse_demand_relation_out(
+        samples.demand,
+        samples.samples.states,
+    )
+    append_video_sparse_brick_demands_out(
+        bricks,
+        samples.demand,
+        program.decoded,
+        references,
+    )
+    resolve_avc_sparse_samples_out(
+        program,
+        samples.demand,
+        references,
+        bricks.packet_image_sizes,
+        samples,
+    )
+    compile_avc_sparse_sample_moments_out(
+        samples.demand,
+        samples.samples,
+        bricks.packet_image_sizes,
+        samples.moments,
+    )
+    return samples
+
+
 def decode_avc_sparse_coefficients_out(
     program: AvcScheduledVideoProgram,
     bricks: VideoSparseBrickWorkspace,
@@ -232,13 +269,13 @@ def decode_avc_sparse_coefficients_out(
     active_document_count: torch.Tensor,
     color_transform: torch.Tensor,
     references: AvcReferenceProgramRelation,
+    resident_samples: AvcSparseSampleWorkspace,
     workspace: AvcSparsePublicationWorkspace,
 ) -> AvcSparseDecodeResult:
-    """Compile brick-counted samples and publish their exact Haar moments."""
+    """Join resident samples into one publication's exact Haar moments."""
 
     scratch = workspace.scratch
     output = workspace.output
-    resident_samples = workspace.samples
     sample_values = resident_samples.samples
     moments = avc_sparse_brick_moments_out(
         bricks.program,
@@ -282,5 +319,6 @@ __all__ = [
     "bind_avc_sparse_publication_scratch",
     "decode_avc_sparse_coefficients_out",
     "prepare_avc_sparse_reference_program_out",
+    "prepare_avc_sparse_program_samples_out",
     "resolve_avc_sparse_samples_out",
 ]

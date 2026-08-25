@@ -14,7 +14,9 @@ from .video_prediction_dependency import (
 from .video_sparse_brick_demand_workspace import (
     append_video_sparse_brick_demands_out,
 )
-from .video_sparse_brick_selection import select_video_sparse_brick_operands
+from .video_sparse_brick_selection import (
+    select_video_sparse_program_brick_operands,
+)
 from .video_sparse_brick_workspace import (
     VideoSparseBrickWorkspace,
     allocate_video_sparse_brick_workspace,
@@ -28,16 +30,22 @@ from .video_sparse_demand import (
     initialize_avc_sparse_demand_relation_out,
 )
 from .video_source_plan import DirectVideoSourcePlan
-from .video_sparse_prepared_types import VideoSparsePreparedSuperwindow
+from .video_sparse_decode import (
+    AvcSparseReferenceWorkspace,
+    allocate_avc_sparse_reference_workspace,
+    prepare_avc_sparse_reference_program_out,
+)
+from .video_sparse_resident_execution import VideoResidentProgramGroup
 
 
 class VideoSparseSampleCapacityWorkspace(NamedTuple):
-    """Address-only scratch for measuring one publication dependency union."""
+    """Address-only scratch for measuring one program dependency union."""
 
     demand: AvcSparseDemandRelation
     dependencies: AvcPredictionDependencyState
     sample_states: torch.Tensor
     bricks: VideoSparseBrickWorkspace
+    reference: AvcSparseReferenceWorkspace
 
 
 class VideoSparseSampleCapacityCompiler(NamedTuple):
@@ -47,7 +55,7 @@ class VideoSparseSampleCapacityCompiler(NamedTuple):
         VideoSparseSampleCapacityWorkspace,
         VideoSparseSampleCapacityWorkspace,
     ]
-    publication_counts: torch.Tensor
+    program_counts: torch.Tensor
 
 
 def _parity_high_water(values: torch.Tensor) -> tuple[int, int]:
@@ -56,8 +64,10 @@ def _parity_high_water(values: torch.Tensor) -> tuple[int, int]:
 
 def _allocate_video_sparse_sample_capacity_workspace(
     reference: torch.Tensor,
+    resident: VideoResidentProgramGroup,
     *,
     sample_capacity: int,
+    demand_capacity: int,
     document_capacity: int,
     packet_capacity: int,
     scale_capacity: int,
@@ -84,33 +94,39 @@ def _allocate_video_sparse_sample_capacity_workspace(
             work_capacity=work_capacity,
             cells_per_brick=cells_per_brick,
         ),
+        reference=allocate_avc_sparse_reference_workspace(
+            resident.program,
+            demand_capacity=demand_capacity,
+        ),
     )
 
 
 def allocate_video_sparse_sample_capacity_compiler(
     reference: torch.Tensor,
     plan: DirectVideoSourcePlan,
+    residents: tuple[VideoResidentProgramGroup, ...],
     *,
     cells_per_brick: int,
 ) -> VideoSparseSampleCapacityCompiler:
     """Allocate only relation-address scratch from compiler-proven bounds."""
 
-    publication_programs = plan.decoding.publication_program_slot_ids
-    publication_storage = plan.program_storage.index_select(
-        0, publication_programs
+    sample_capacities = _parity_high_water(plan.program_storage[:, 8])
+    packet_capacities = _parity_high_water(plan.program_storage[:, 1])
+    demand_capacities = _parity_high_water(
+        plan.decoding.program_properties.demand_counts
     )
-    sample_capacities = _parity_high_water(publication_storage[:, 8])
-    packet_capacities = _parity_high_water(publication_storage[:, 1])
     document_capacities = _parity_high_water(
-        plan.decoding.publication_properties.sample_counts
+        plan.decoding.program_properties.sample_counts
     )
     work_capacities = _parity_high_water(
-        plan.bricks.publication_work_counts
+        plan.bricks.program_work_counts
     )
     slots = tuple(
         _allocate_video_sparse_sample_capacity_workspace(
             reference,
+            residents[physical],
             sample_capacity=sample_capacities[physical],
+            demand_capacity=demand_capacities[physical],
             document_capacity=document_capacities[physical],
             packet_capacity=packet_capacities[physical],
             scale_capacity=plan.scale_count,
@@ -121,35 +137,43 @@ def allocate_video_sparse_sample_capacity_compiler(
     )
     return VideoSparseSampleCapacityCompiler(
         slots=(slots[0], slots[1]),
-        publication_counts=torch.empty(
-            plan.decoding.publication_sample_offsets.numel() - 1,
+        program_counts=torch.empty(
+            len(plan.resident_groups),
             dtype=torch.int64,
             pin_memory=True,
         ),
     )
 
 
-def compile_video_sparse_sample_capacity_out(
+def compile_video_sparse_program_sample_capacity_out(
     compiler: VideoSparseSampleCapacityCompiler,
-    window: VideoSparsePreparedSuperwindow,
+    resident: VideoResidentProgramGroup,
     plan: DirectVideoSourcePlan,
     corpus: DirectVideoCorpus,
-    publication_id: int,
+    program_slot: int,
 ) -> VideoSparseSampleCapacityCompiler:
-    """Measure one exact dependency closure into a borrowed result row."""
+    """Measure one resident program's exact sparse dependency union."""
 
     (
-        publication,
+        sample_ids,
+        levels,
+        document_packet_ids,
         group_offsets,
         work_count,
-        _row_capacity,
-        documents,
-        _program_slot,
         _media_id,
         image_height,
         image_width,
-    ) = select_video_sparse_brick_operands(plan, corpus, publication_id)
-    slot = compiler.slots[publication_id % 2]
+    ) = select_video_sparse_program_brick_operands(
+        plan,
+        corpus,
+        program_slot,
+    )
+    documents = sample_ids.numel()
+    slot = compiler.slots[program_slot % 2]
+    prepare_avc_sparse_reference_program_out(
+        resident.program,
+        slot.reference,
+    )
     bricks = bind_video_sparse_brick_workspace(
         slot.bricks,
         document_count=documents,
@@ -158,10 +182,10 @@ def compile_video_sparse_sample_capacity_out(
     )
     stage_video_sparse_brick_workspace_out(
         bricks,
-        sample_ids=publication.sample_ids,
-        levels=publication.levels,
+        sample_ids=sample_ids,
+        levels=levels,
         group_offsets=group_offsets,
-        document_packet_ids=publication.document_packet_ids,
+        document_packet_ids=document_packet_ids,
         image_height=image_height,
         image_width=image_width,
         scale_count=plan.scale_count,
@@ -173,20 +197,20 @@ def compile_video_sparse_sample_capacity_out(
     append_video_sparse_brick_demands_out(
         bricks,
         slot.demand,
-        window.resident.program.decoded,
-        window.program.reference.references,
+        resident.program.decoded,
+        slot.reference.references,
     )
-    decoded = window.resident.program.decoded
+    decoded = resident.program.decoded
     expand_avc_prediction_dependencies_out(
         decoded.topology,
         decoded.blocks,
         decoded.slices.values,
         slot.demand,
-        window.program.reference.references,
+        slot.reference.references,
         bricks.packet_image_sizes,
         slot.dependencies,
     )
-    compiler.publication_counts[publication_id].copy_(
+    compiler.program_counts[program_slot].copy_(
         slot.demand.unique_count,
         non_blocking=True,
     )
@@ -197,5 +221,5 @@ __all__ = [
     "VideoSparseSampleCapacityCompiler",
     "VideoSparseSampleCapacityWorkspace",
     "allocate_video_sparse_sample_capacity_compiler",
-    "compile_video_sparse_sample_capacity_out",
+    "compile_video_sparse_program_sample_capacity_out",
 ]
