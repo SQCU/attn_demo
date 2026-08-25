@@ -82,6 +82,72 @@ this reduction exactly.  They may not add a third semantic member, inspect
 decoded integers to select a model path, or attach an uncharged addressing
 feature to every coefficient embedding.
 
+### Standard coefficient embedding and unembedding
+
+The baseline coefficient boundary is an ordinary pair of learned dense affine
+maps.  It is not a channel binder, an orientation packer, a basis classifier,
+or a coordinate-conditioned network.
+
+For one atomic basis coordinate ``lambda``, let ``m_lambda <= H`` be the
+metadata-declared number of live real scalars and let
+
+```text
+x_lambda = [coefficient scalar 0, ..., coefficient scalar m_lambda - 1]
+```
+
+For a complex C-channel chirplet coefficient, this scalar order is simply
+``[Re(c_0), Im(c_0), ..., Re(c_C-1), Im(c_C-1)]``.  A real-valued basis uses
+one real scalar per channel.  Runtime channel count therefore changes
+``m_lambda``; it does not change a parameter shape or create context tokens.
+Let ``pad_H`` append zeros to H and let ``prefix_m`` retain the first m
+components.  The sole baseline equations are
+
+```text
+x_bar_lambda = pad_H(normalize_document(x_lambda))
+e_lambda     = W_in x_bar_lambda + b_in
+
+h_lambda     = shared_decoder_state_at(lambda)
+y_bar_lambda = W_out h_lambda + b_out
+x_hat_lambda = denormalize_document(prefix_m_lambda(y_bar_lambda))
+```
+
+where ``W_in, W_out`` are H by H and ``b_in, b_out`` are H.  Both maps are
+trained jointly.  They are independent ordinary autoencoder projections;
+forcing a transpose, inverse, low-rank factorization, per-basis bank, or other
+weight tying is a named ablation rather than baseline behavior.  EDM-style
+document normalization is an explicit exterior normalization relation whose
+scale is recovered from metadata and inverted after unembedding.  It is not a
+reason to change the affine maps.
+
+The corresponding autoembedding operation, before any transformer training,
+is exactly
+
+```text
+x_tilde_lambda = prefix_m_lambda(
+    W_out (W_in pad_H(x_lambda) + b_in) + b_out)
+```
+
+scored on every live scalar and on independently sampled coefficient
+documents.  The autoembedding entry point must instantiate and optimize the
+same production ``basis_row_embedding`` and ``basis_row_unembedding`` modules
+later used by the SiT.  It may not instantiate a smaller proxy model, copy the
+weights into a different module after training, or use source-local
+embedding/unembedding code.
+
+Coefficient coordinates do not enter either affine map.  Morton order,
+chirplet time/frequency/rate order, and any other canonical basis order are
+the literal row order described by metadata and reflected in sequence
+positions.  The decoder obtains its output coordinates and ``m_lambda`` from
+recovered metadata, never from a target-side packet.  Its unembedding only
+recovers the value at each recovered coordinate.
+
+Physically, both maps lower to batched dense GEMMs over the device logical row
+count.  A high-water tail is not multiplied and a valid-scalar tail is not
+scored.  The configured backend must be the fastest measured hardware-native
+implementation of these equations.  A backend may fuse or tile the GEMM, but
+it may not change the algebra.  This is the standard reference against which
+any non-dense projection is an explicitly named, matched ablation.
+
 ### What metadata means
 
 Metadata is only the compact, learned, in-context information required to
