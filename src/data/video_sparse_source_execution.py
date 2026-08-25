@@ -259,7 +259,7 @@ def plan_sample_ids(
         sample_ids.reshape(-1), parameters.rejection_family
     )
     plan = compile_direct_video_source_plan(
-        sample_ids.reshape(-1),
+        sample_ids,
         parameters.corpus,
         rejection,
         query_video_decode_machine_properties(reference),
