@@ -100,14 +100,13 @@ def _reconstruct(model, prepared):
     )
 
 
-def _training_step(
+def _training_document(
     model,
-    optimizer,
     data_module,
     prepared,
     coefficient_value_weight: float,
+    objective_scale: float,
 ):
-    optimizer.zero_grad(set_to_none=True)
     reconstruction = _reconstruct(model, prepared)
     relation = measure_task_policy_outputs(
         data_module.metric_functional,
@@ -128,14 +127,25 @@ def _training_step(
         table="document",
         metric="autoencoding_coefficient_mse",
     )
-    objective.backward()
-    optimizer.step()
-    return objective, relation
-
-
-def _telemetry_record(step, presented, started, policy, objective, relation):
+    (objective * objective_scale).backward()
     document = relation.tables[0]
-    columns = document.metric_columns.detach().float()
+    return (
+        objective.detach(),
+        document.metric_names,
+        document.metric_columns.detach(),
+    )
+
+
+def _telemetry_record(
+    step,
+    presented,
+    started,
+    policy,
+    objective,
+    metric_names,
+    metric_columns,
+):
+    columns = metric_columns.float()
     return {
         "step": step,
         "training_seconds": time.perf_counter() - started,
@@ -149,7 +159,7 @@ def _telemetry_record(step, presented, started, policy, objective, relation):
                 "mean": float(columns[:, index].mean()),
                 "variance": float(columns[:, index].var(unbiased=False)),
             }
-            for index, name in enumerate(document.metric_names)
+            for index, name in enumerate(metric_names)
         },
         "numerically_finite": bool(torch.isfinite(objective)),
     }
@@ -184,7 +194,7 @@ def train(configuration_path: str | Path) -> Path:
         betas=tuple(float(value) for value in optimizer_values["betas"]),
         weight_decay=float(optimizer_values["weight_decay"]),
     )
-    microbatch = int(training["physical_microbatch"])
+    documents_per_update = int(training["documents_per_update"])
     sample_key = int(training["sample_key_start"])
     maximum_seconds = float(training["maximum_training_seconds"])
     telemetry_every_steps = int(training["telemetry_every_steps"])
@@ -211,25 +221,35 @@ def train(configuration_path: str | Path) -> Path:
             if elapsed >= maximum_seconds:
                 break
             policy = _sample_policy(training, step)
-            sample_ids = tuple(range(sample_key, sample_key + microbatch))
-            sample_key += microbatch
-            prepared = data_module.prepare(sample_ids, policy)
-            objective, relation = _training_step(
-                model,
-                optimizer,
-                data_module,
-                prepared,
-                coefficient_value_weight,
-            )
+            optimizer.zero_grad(set_to_none=True)
+            document_objectives = []
+            document_columns = []
+            metric_names = ()
+            for _ in range(documents_per_update):
+                prepared = data_module.prepare((sample_key,), policy)
+                sample_key += 1
+                objective, metric_names, columns = _training_document(
+                    model,
+                    data_module,
+                    prepared,
+                    coefficient_value_weight,
+                    1.0 / documents_per_update,
+                )
+                document_objectives.append(objective)
+                document_columns.append(columns)
+            optimizer.step()
+            objective = torch.stack(document_objectives).mean()
+            metric_columns = torch.cat(document_columns)
             step += 1
-            presented += microbatch
+            presented += documents_per_update
             record = _telemetry_record(
                 step,
                 presented,
                 started,
                 policy,
                 objective,
-                relation,
+                metric_names,
+                metric_columns,
             )
             if step % telemetry_every_steps == 0:
                 telemetry.write(json.dumps(record) + "\n")

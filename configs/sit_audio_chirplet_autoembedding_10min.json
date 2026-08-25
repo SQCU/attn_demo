@@ -7,7 +7,7 @@
   },
   "training": {
     "maximum_training_seconds": 600.0,
-    "physical_microbatch": 3,
+    "documents_per_update": 3,
     "sample_key_start": 0,
     "telemetry_every_steps": 4,
     "policy_distribution": {
