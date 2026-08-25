@@ -121,7 +121,7 @@ def allocate_avc_sparse_sample_workspace(
     demand = allocate_avc_sparse_demand_relation(
         reference, unique_capacity=unique_capacity
     )
-    output = AvcSparseSampleWorkspace(
+    return AvcSparseSampleWorkspace(
         demand=demand,
         dependencies=allocate_avc_prediction_dependency_state(demand),
         schedule=allocate_avc_sample_schedule_relation(
@@ -134,8 +134,6 @@ def allocate_avc_sparse_sample_workspace(
         ),
         moments=allocate_avc_sparse_sample_moment_relation(demand),
     )
-    initialize_avc_sparse_demand_relation_out(demand, output.samples.states)
-    return output
 
 
 def allocate_avc_sparse_reference_workspace(
