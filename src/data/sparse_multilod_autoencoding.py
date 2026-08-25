@@ -189,52 +189,6 @@ def sparse_epsilon_ztc_field_validity(
     )
 
 
-type CountedSparseRowGeometry = tuple[
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-]
-
-
-def counted_sparse_row_geometry(
-    document_ids: torch.Tensor,
-    scale_ids: torch.Tensor,
-    ordinals: torch.Tensor,
-    logical_row_count: torch.Tensor,
-    coefficient_layout_geometry: torch.Tensor,
-) -> CountedSparseRowGeometry:
-    """Resolve one counted address relation to its dyadic row geometry."""
-
-    rows = torch.arange(
-        scale_ids.size(0), dtype=torch.int64, device=scale_ids.device
-    )
-    live = rows < logical_row_count
-    documents = torch.where(
-        live, document_ids, torch.zeros_like(document_ids)
-    )
-    scales = torch.where(live, scale_ids, torch.zeros_like(scale_ids))
-    row_ordinals = torch.where(live, ordinals, torch.zeros_like(ordinals))
-    geometry = coefficient_layout_geometry.index_select(0, documents)
-    height, width, levels, cells_per_brick, channels = geometry.unbind(1)
-    return (
-        live,
-        documents,
-        scales,
-        row_ordinals,
-        height,
-        width,
-        levels,
-        cells_per_brick,
-        channels,
-    )
-
-
 def sparse_dyadic_cell_count(
     scales: torch.Tensor,
     height: torch.Tensor,
@@ -265,23 +219,15 @@ def sparse_epsilon_ztc_execution_field_validity(
 ) -> torch.Tensor:
     """Return field-event validity from counted coefficient addresses."""
 
-    (
-        row_live,
-        _documents,
-        scale,
-        ordinal,
-        height,
-        width,
-        level,
-        cells_per_brick,
-        _channels,
-    ) = counted_sparse_row_geometry(
-        document,
-        scale,
-        ordinal,
-        logical_row_count,
-        coefficient_layout_geometry,
+    rows = torch.arange(
+        scale.size(0), dtype=torch.int64, device=scale.device
     )
+    row_live = rows < logical_row_count
+    document = torch.where(row_live, document, torch.zeros_like(document))
+    scale = torch.where(row_live, scale, torch.zeros_like(scale))
+    ordinal = torch.where(row_live, ordinal, torch.zeros_like(ordinal))
+    geometry = coefficient_layout_geometry.index_select(0, document)
+    height, width, level, cells_per_brick, _channels = geometry.unbind(1)
     child_scale = scale + 1
     admitted = torch.minimum(
         level + 1,
@@ -326,23 +272,17 @@ def sparse_haar_row_valid_counts_from_geometry(
     sole live scalar terminal for its rows.
     """
 
-    (
-        live,
-        _documents,
-        scales,
-        row_ordinals,
-        height,
-        width,
-        levels,
-        cells_per_brick,
-        channels,
-    ) = counted_sparse_row_geometry(
-        document_ids,
-        scale_ids,
-        ordinals,
-        logical_row_count,
-        coefficient_layout_geometry,
+    rows = torch.arange(
+        scale_ids.size(0), dtype=torch.int64, device=scale_ids.device
     )
+    live = rows < logical_row_count
+    documents = torch.where(
+        live, document_ids, torch.zeros_like(document_ids)
+    )
+    scales = torch.where(live, scale_ids, torch.zeros_like(scale_ids))
+    row_ordinals = torch.where(live, ordinals, torch.zeros_like(ordinals))
+    geometry = coefficient_layout_geometry.index_select(0, documents)
+    height, width, levels, cells_per_brick, channels = geometry.unbind(1)
     _span, cells = sparse_dyadic_cell_count(
         scales,
         height,
