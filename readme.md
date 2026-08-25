@@ -3,6 +3,13 @@
 Research modules for causal sequence models and coefficient-native field
 codecs.
 
+The repository boundary is spectral embeddings, coefficient-native
+autoencoders, and their data preparation and evaluation pipelines.  Sparse H3
+models, Gemma/vLLM serving, speculative decoding, online draft training,
+campaign execution, and their artifacts live in
+[`../dff_sparsify`](../dff_sparsify); they are not optional subsystems of this
+project.
+
 Before interpreting a source, loss, metric, or rendered artifact, read
 [`docs/representation-ontology-and-metric-authority.md`](docs/representation-ontology-and-metric-authority.md).
 Raster amplitudes are coefficients of a declared picture representation, not

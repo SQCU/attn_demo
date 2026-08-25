@@ -1,5 +1,14 @@
 # Repository agent instructions
 
+## Repository boundary
+
+`attn_demo` owns spectral embeddings, coefficient-native autoencoders, and the
+data-preparation and evaluation pipelines that feed them.  H3-specific models,
+Gemma/vLLM deployment, speculative decoding, draft-policy training and rollout,
+campaign construction, and their artifacts belong to
+`/Users/mdot/dff_sparsify`.  Do not add those concerns or compatibility shims
+back to this repository.
+
 ## Overriding execution and evaluation mandates
 
 > “A: COMMIT EVERYTHING. executed uncommited code is deceptive and unaligned.
