@@ -231,6 +231,7 @@ def decode_avc_sparse_coefficients_out(
     document_packet_ids: torch.Tensor,
     active_document_count: torch.Tensor,
     color_transform: torch.Tensor,
+    references: AvcReferenceProgramRelation,
     workspace: AvcSparsePublicationWorkspace,
 ) -> AvcSparseDecodeResult:
     """Compile brick-counted samples and publish their exact Haar moments."""
@@ -249,9 +250,8 @@ def decode_avc_sparse_coefficients_out(
         active_scale_count=output.publication.active_scale_count,
         document_packet_ids=document_packet_ids,
         packet_image_sizes=packet_image_sizes,
-        macroblocks_per_packet=(
-            program.decoded.topology.macroblocks_per_packet
-        ),
+        decoded=program.decoded,
+        references=references,
         color_transform=color_transform,
         output=scratch.moments,
     )

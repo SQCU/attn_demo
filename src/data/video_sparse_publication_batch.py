@@ -95,7 +95,10 @@ def publish_video_sparse_batch_out(
         samples.demand, samples.samples.states
     )
     append_video_sparse_brick_demands_out(
-        bricks, samples.demand, resident.program.decoded.topology
+        bricks,
+        samples.demand,
+        resident.program.decoded,
+        program.reference.references,
     )
     resolve_avc_sparse_samples_out(
         resident.program,
@@ -124,6 +127,7 @@ def publish_video_sparse_batch_out(
         bricks.document_packet_ids,
         bricks.active_document_count,
         batch.color_transforms,
+        program.reference.references,
         workspace,
     )
 

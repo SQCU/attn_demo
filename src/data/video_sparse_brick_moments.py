@@ -8,6 +8,8 @@ import torch
 
 from .sparse_haar_moment_relation import HaarCoefficientMomentRelation
 from .video_sample_reconstruction import AvcMacroblockSampleRelation
+from .video_reference_program import AvcReferenceProgramRelation
+from .video_serial_cuda import AvcDecodedVideoProgram
 from .video_sparse_brick_program import AvcSparseBrickProgram
 from .video_sparse_sample_moments import AvcSparseSampleMomentRelation
 
@@ -89,7 +91,8 @@ def avc_sparse_brick_moments_out(
     active_scale_count: torch.Tensor,
     document_packet_ids: torch.Tensor,
     packet_image_sizes: torch.Tensor,
-    macroblocks_per_packet: int,
+    decoded: AvcDecodedVideoProgram,
+    references: AvcReferenceProgramRelation,
     color_transform: torch.Tensor,
     output: AvcSparseBrickMomentWorkspace,
 ) -> HaarCoefficientMomentRelation:
@@ -107,7 +110,13 @@ def avc_sparse_brick_moments_out(
         program.cells_per_brick,
         document_packet_ids,
         packet_image_sizes,
-        macroblocks_per_packet,
+        decoded.topology.macroblocks,
+        decoded.topology.macroblocks_per_packet,
+        decoded.blocks.predictions,
+        decoded.blocks.transforms,
+        decoded.slices.values,
+        decoded.picture_values,
+        references.slice_reference_ids,
         demand.hash_keys,
         demand.hash_rows,
         demand.unique_keys.numel(),

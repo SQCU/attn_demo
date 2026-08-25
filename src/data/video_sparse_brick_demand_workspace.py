@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import torch
 
-from .video_serial_cuda import AvcPredictionTopologyRelation
+from .video_reference_program import AvcReferenceProgramRelation
+from .video_serial_cuda import AvcDecodedVideoProgram
 from .video_sparse_brick_workspace import VideoSparseBrickWorkspace
 from .video_sparse_demand import AvcSparseDemandRelation
 
@@ -12,7 +13,8 @@ from .video_sparse_demand import AvcSparseDemandRelation
 def append_video_sparse_brick_demands_out(
     workspace: VideoSparseBrickWorkspace,
     demand: AvcSparseDemandRelation,
-    topology: AvcPredictionTopologyRelation,
+    decoded: AvcDecodedVideoProgram,
+    references: AvcReferenceProgramRelation,
 ) -> AvcSparseDemandRelation:
     """Append the future-width brick union to one counted demand relation."""
 
@@ -27,7 +29,13 @@ def append_video_sparse_brick_demands_out(
         workspace.program.cells_per_brick,
         workspace.document_packet_ids,
         workspace.packet_image_sizes,
-        topology.macroblocks_per_packet,
+        decoded.topology.macroblocks,
+        decoded.topology.macroblocks_per_packet,
+        decoded.blocks.predictions,
+        decoded.blocks.transforms,
+        decoded.slices.values,
+        decoded.picture_values,
+        references.slice_reference_ids,
         demand.hash_keys,
         demand.hash_rows,
         demand.unique_keys,

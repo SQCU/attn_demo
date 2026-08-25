@@ -1,6 +1,6 @@
 #include "avc_sparse_demand_cuda.cuh"
 #include "avc_sparse_brick_geometry_cuda.cuh"
-#include "avc_sparse_brick_sample_cuda.cuh"
+#include "avc_sparse_moment_transition_cuda.cuh"
 #include "avc_sparse_sample_storage_cuda.cuh"
 
 #include <ATen/ATen.h>
@@ -28,9 +28,7 @@ __global__ void append_avc_sparse_brick_demands_kernel(
     std::int64_t scale_capacity,
     int cells_per_brick,
     const std::int64_t* document_packet_ids,
-    const std::int64_t* packet_image_sizes,
-    std::int64_t packet_capacity,
-    std::int64_t macroblocks_per_packet,
+    AvcSparseMomentTransitionView transition,
     std::int64_t* hash_keys,
     std::int64_t* hash_rows,
     std::int64_t hash_capacity,
@@ -58,11 +56,18 @@ __global__ void append_avc_sparse_brick_demands_kernel(
     const AvcSparseBrickChild child = avc_sparse_brick_child_from_group(
         image_sizes,levels,active_document_count,active_scale_count,
         document_capacity,cells_per_brick,work,group,local_unit,local_child);
-    const std::int64_t count = avc_sparse_brick_child_macroblock_count(child);
+    AvcSparseMomentRectangle rectangle = avc_sparse_moment_rectangle(
+        child,document_packet_ids,transition.samples.packet_capacity);
+    rectangle = avc_follow_exact_sparse_moment_rectangle(
+        transition,rectangle);
+    const std::int64_t count =
+        avc_sparse_moment_rectangle_sample_count(rectangle);
     for (std::int64_t local = lane; local < count; local += 32) {
-      const AvcSparseBrickSample sample = avc_sparse_brick_sample(
-          child,local,document_packet_ids,packet_image_sizes,packet_capacity,
-          macroblocks_per_packet);
+      const AvcSparseBrickSample sample =
+          avc_sparse_moment_rectangle_sample(
+              rectangle,local,transition.samples.image_sizes,
+              transition.samples.packet_capacity,
+              transition.samples.macroblocks_per_packet);
       if (!sample.valid) __trap();
       bool inserted = false;
       const std::int64_t unique = avc_sparse_demand_insert(
@@ -72,7 +77,8 @@ __global__ void append_avc_sparse_brick_demands_kernel(
           unique_count,unique_capacity,nullptr,&inserted);
       if (inserted) {
         unique_program_rows[unique] =
-            sample.packet * macroblocks_per_packet + sample.address;
+            sample.packet * transition.samples.macroblocks_per_packet +
+            sample.address;
       }
       atomicOr(
           unique_requirements + unique,
@@ -92,7 +98,13 @@ void append_avc_sparse_brick_demands_cuda_out(
     std::int64_t cells_per_brick,
     const at::Tensor& document_packet_ids,
     const at::Tensor& packet_image_sizes,
+    const at::Tensor& topology_macroblocks,
     std::int64_t macroblocks_per_packet,
+    const at::Tensor& program_predictions,
+    const at::Tensor& program_transforms,
+    const at::Tensor& slices,
+    const at::Tensor& pictures,
+    const at::Tensor& slice_reference_ids,
     const at::Tensor& hash_keys,
     const at::Tensor& hash_rows,
     const at::Tensor& unique_keys,
@@ -122,7 +134,24 @@ void append_avc_sparse_brick_demands_cuda_out(
           packet_image_sizes.is_cuda() &&
           packet_image_sizes.scalar_type() == at::kLong &&
           packet_image_sizes.dim() == 2 && packet_image_sizes.size(1) == 2 &&
-          macroblocks_per_packet > 0 && cells_per_brick > 0,
+          topology_macroblocks.is_cuda() &&
+          topology_macroblocks.scalar_type() == at::kByte &&
+          topology_macroblocks.dim() == 2 &&
+          macroblocks_per_packet > 0 &&
+          program_predictions.is_cuda() &&
+          program_predictions.scalar_type() == at::kByte &&
+          program_predictions.dim() == 2 &&
+          program_transforms.is_cuda() &&
+          program_transforms.scalar_type() == at::kByte &&
+          program_transforms.dim() == 2 &&
+          slices.is_cuda() && slices.scalar_type() == at::kLong &&
+          slices.dim() == 2 &&
+          pictures.is_cuda() && pictures.scalar_type() == at::kLong &&
+          pictures.dim() == 2 &&
+          slice_reference_ids.is_cuda() &&
+          slice_reference_ids.scalar_type() == at::kLong &&
+          slice_reference_ids.dim() == 3 &&
+          cells_per_brick > 0,
       "AVC resident sparse brick geometry is invalid");
   TORCH_CHECK(
       hash_keys.is_cuda() && hash_keys.scalar_type() == at::kLong &&
@@ -142,6 +171,28 @@ void append_avc_sparse_brick_demands_cuda_out(
   const auto guard = c10::cuda::CUDAGuard(image_sizes.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
   TORCH_CHECK(work_count >= 0, "AVC sparse brick work count is invalid");
+  const AvcSparseSampleStorage sample_storage{
+      hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
+      hash_capacity,unique_keys.data_ptr<std::int64_t>(),
+      unique_requirements.data_ptr<std::int32_t>(),unique_capacity,
+      nullptr,nullptr,
+      reinterpret_cast<const AvcMacroblockTopologyRow*>(
+          topology_macroblocks.data_ptr<std::uint8_t>()),
+      topology_macroblocks.size(0),macroblocks_per_packet,
+      packet_image_sizes.data_ptr<std::int64_t>(),packet_image_sizes.size(0)};
+  const AvcSamplePredictionMetadata prediction_metadata{
+      slices.data_ptr<std::int64_t>(),slices.size(0),
+      pictures.data_ptr<std::int64_t>(),pictures.size(0),
+      nullptr,nullptr,nullptr,nullptr,
+      slice_reference_ids.data_ptr<std::int64_t>(),nullptr,nullptr};
+  const AvcSparseMomentTransitionView transition{
+      sample_storage,prediction_metadata,
+      reinterpret_cast<const AvcPredictionProgramRow*>(
+          program_predictions.data_ptr<std::uint8_t>()),
+      program_predictions.size(0),
+      reinterpret_cast<const AvcTransformProgramRow*>(
+          program_transforms.data_ptr<std::uint8_t>()),
+      program_transforms.size(0)};
   const int blocks = static_cast<int>(std::max<std::int64_t>(work_count,1));
   append_avc_sparse_brick_demands_kernel<<<
       blocks,kAvcSparseDemandThreads,0,stream>>>(
@@ -152,8 +203,7 @@ void append_avc_sparse_brick_demands_cuda_out(
       (group_offsets.numel() - 1) / document_capacity,
       static_cast<int>(cells_per_brick),
       document_packet_ids.data_ptr<std::int64_t>(),
-      packet_image_sizes.data_ptr<std::int64_t>(),packet_image_sizes.size(0),
-      macroblocks_per_packet,hash_keys.data_ptr<std::int64_t>(),
+      transition,hash_keys.data_ptr<std::int64_t>(),
       hash_rows.data_ptr<std::int64_t>(),hash_capacity,
       unique_keys.data_ptr<std::int64_t>(),
       unique_program_rows.data_ptr<std::int64_t>(),
@@ -173,7 +223,10 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "int work_count, "
       "int document_capacity, int cells_per_brick, "
       "Tensor document_packet_ids, Tensor packet_image_sizes, "
-      "int macroblocks_per_packet, Tensor(a!) hash_keys, "
+      "Tensor topology_macroblocks, int macroblocks_per_packet, "
+      "Tensor program_predictions, Tensor program_transforms, "
+      "Tensor slices, Tensor pictures, Tensor slice_reference_ids, "
+      "Tensor(a!) hash_keys, "
       "Tensor(b!) hash_rows, Tensor(c!) unique_keys, "
       "Tensor(d!) unique_program_rows, Tensor(e!) unique_requirements, "
       "Tensor(f!) unique_count) -> ()");
