@@ -96,6 +96,16 @@ def _document_columns(
         union.document_ids,
         document_count,
     )
+    support_recall = torch.where(
+        target_rows > 0,
+        matched_rows / target_rows.clamp_min(1.0),
+        reconstruction_rows.eq(0).to(torch.float32),
+    )
+    support_precision = torch.where(
+        reconstruction_rows > 0,
+        matched_rows / reconstruction_rows.clamp_min(1.0),
+        target_rows.eq(0).to(torch.float32),
+    )
     complete_scalar_count = (
         target.complete_coefficient_counts
         * target.channel_counts
@@ -125,8 +135,8 @@ def _document_columns(
                 union.document_ids,
                 document_count,
             ),
-            matched_rows / target_rows.clamp_min(1.0),
-            matched_rows / reconstruction_rows.clamp_min(1.0),
+            support_recall,
+            support_precision,
             rejected_error / complete_scalar_count,
             autoencoding_error / selected_scalar_count.clamp_min(1.0),
             (rejected_error + autoencoding_error) / complete_scalar_count,

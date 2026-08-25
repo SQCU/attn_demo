@@ -40,7 +40,7 @@ from src.data.audio_waveform_relation import (
 
 
 CHECKPOINT_FORMAT = "sit_task_basis_training_v2_exact_chirplet_frame"
-REPORT_FORMAT = "sit_task_basis_evaluation_v2_exact_chirplet_frame"
+REPORT_FORMAT = "sit_task_basis_evaluation_v3_zero_measure_support"
 ROOT = Path(__file__).resolve().parents[1]
 
 

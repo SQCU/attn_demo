@@ -74,7 +74,7 @@ def write_task_basis_training_trajectory(
     if (
         not reports
         or reports[0]["format"]
-        != "sit_task_basis_evaluation_v2_exact_chirplet_frame"
+        != "sit_task_basis_evaluation_v3_zero_measure_support"
     ):
         return None
     output = Path(output_directory)
@@ -127,7 +127,7 @@ def write_task_basis_training_trajectory(
     path.write_text(
         json.dumps(
             {
-                "format": "task_basis_training_trajectory_v2_exact_chirplet_frame",
+                "format": "task_basis_training_trajectory_v3_zero_measure_support",
                 "reports": [str(path) for path in report_paths],
                 "series": series,
             },
