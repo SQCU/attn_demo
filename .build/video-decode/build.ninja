@@ -27,25 +27,25 @@ rule cuda_compile
 rule link
   command = $cxx $in $ldflags -o $out
 
-build avc_length_nal_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_length_nal_cuda.cu
-build avc_rbsp_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_rbsp_cuda.cu
-build avc_slice_header_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_slice_header_cuda.cu
-build avc_program_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_program_cuda.cu
-build avc_direct_prediction_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_direct_prediction_cuda.cu
-build avc_document_color_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_document_color_cuda.cu
-build avc_query_child_moments_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_query_child_moments_cuda.cu
-build avc_prediction_dependency_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_prediction_dependency_cuda.cu
-build avc_sample_dependency_graph_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_sample_dependency_graph_cuda.cu
-build avc_sample_schedule_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_sample_schedule_cuda.cu
-build avc_macroblock_residual_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_macroblock_residual_cuda.cu
-build avc_sample_reconstruction_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_sample_reconstruction_cuda.cu
-build avc_moment_query_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_moment_query_cuda.cu
-build avc_reference_program_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-transition-build/native/video/avc_reference_program_cuda.cu
+build avc_length_nal_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_length_nal_cuda.cu
+build avc_rbsp_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_rbsp_cuda.cu
+build avc_slice_header_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_slice_header_cuda.cu
+build avc_program_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_program_cuda.cu
+build avc_direct_prediction_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_direct_prediction_cuda.cu
+build avc_document_color_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_document_color_cuda.cu
+build avc_prediction_dependency_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_prediction_dependency_cuda.cu
+build avc_sample_schedule_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_sample_schedule_cuda.cu
+build avc_sample_reconstruction_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_sample_reconstruction_cuda.cu
+build avc_sparse_sample_moments_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_sparse_sample_moments_cuda.cu
+build avc_sparse_brick_demand_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_sparse_brick_demand_cuda.cu
+build avc_sparse_brick_program_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_sparse_brick_program_cuda.cu
+build avc_sparse_brick_moments_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_sparse_brick_moments_cuda.cu
+build avc_reference_program_cuda.cuda.o: cuda_compile /home/user/attn_demo-video-structural-e691140a/native/video/avc_reference_program_cuda.cu
 
 
 
 
 
-build attn_demo_video_decode_cuda.so: link avc_length_nal_cuda.cuda.o avc_rbsp_cuda.cuda.o avc_slice_header_cuda.cuda.o avc_program_cuda.cuda.o avc_direct_prediction_cuda.cuda.o avc_document_color_cuda.cuda.o avc_query_child_moments_cuda.cuda.o avc_prediction_dependency_cuda.cuda.o avc_sample_dependency_graph_cuda.cuda.o avc_sample_schedule_cuda.cuda.o avc_macroblock_residual_cuda.cuda.o avc_sample_reconstruction_cuda.cuda.o avc_moment_query_cuda.cuda.o avc_reference_program_cuda.cuda.o
+build attn_demo_video_decode_cuda.so: link avc_length_nal_cuda.cuda.o avc_rbsp_cuda.cuda.o avc_slice_header_cuda.cuda.o avc_program_cuda.cuda.o avc_direct_prediction_cuda.cuda.o avc_document_color_cuda.cuda.o avc_prediction_dependency_cuda.cuda.o avc_sample_schedule_cuda.cuda.o avc_sample_reconstruction_cuda.cuda.o avc_sparse_sample_moments_cuda.cuda.o avc_sparse_brick_demand_cuda.cuda.o avc_sparse_brick_program_cuda.cuda.o avc_sparse_brick_moments_cuda.cuda.o avc_reference_program_cuda.cuda.o
 
 default attn_demo_video_decode_cuda.so
