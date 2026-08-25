@@ -31,7 +31,6 @@ from .video_sparse_resident_execution import VideoResidentProgramGroup
 class VideoSparseProgramSuperwindow(NamedTuple):
     """One resident syntax/reference program and sparse sample union."""
 
-    program_slot: int
     reference: AvcSparseReferenceWorkspace
     samples: AvcSparseSampleWorkspace
     bricks: VideoSparseBrickWorkspace
@@ -58,7 +57,6 @@ def allocate_video_sparse_program_superwindow(
         demand_capacity=demand_capacity,
     )
     return VideoSparseProgramSuperwindow(
-        program_slot=resident.plan.program_slot,
         reference=reference_workspace,
         samples=allocate_avc_sparse_sample_workspace(
             reference,

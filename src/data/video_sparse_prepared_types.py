@@ -32,7 +32,6 @@ class VideoSparsePreparedSuperwindow(NamedTuple):
     first_publication_batch: int
     publication_count: int
     resident: VideoResidentProgramGroup
-    arena: VideoSparseProgramSuperwindow
     program: VideoSparseProgramSuperwindow
     ready: torch.cuda.Event
 

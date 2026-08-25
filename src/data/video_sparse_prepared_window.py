@@ -22,7 +22,6 @@ def video_sparse_superwindow_publication_bounds(
 def prepare_video_sparse_superwindow_out(
     resident: VideoResidentProgramGroup,
     program: VideoSparseProgramSuperwindow,
-    arena: VideoSparseProgramSuperwindow,
     *,
     ready: torch.cuda.Event,
 ) -> VideoSparsePreparedSuperwindow:
@@ -38,7 +37,6 @@ def prepare_video_sparse_superwindow_out(
         first_publication_batch=first_publication,
         publication_count=publication_count,
         resident=resident,
-        arena=arena,
         program=program,
         ready=ready,
     )

@@ -45,7 +45,6 @@ def stage_video_sparse_program_window_out(
     return prepare_video_sparse_superwindow_out(
         resident,
         program,
-        arena,
         ready=ready,
     )
 
@@ -73,7 +72,7 @@ def issue_video_sparse_program_window_out(
     ):
         window = stage_video_sparse_program_window_out(
             resident,
-            previous.arena,
+            previous.program,
             previous.ready,
             horizon.plan,
             horizon.corpus,
