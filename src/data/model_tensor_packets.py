@@ -6,18 +6,18 @@ import torch
 
 
 class BasisEncoderTensorPacket(NamedTuple):
-    """Literal H-rank rows plus one preceding opaque program prefix."""
+    """Literal metadata-img prefix followed by H-rank coefficient rows."""
 
     values: torch.Tensor
     addresses: torch.Tensor
     valid_counts: torch.Tensor
     content_document_offsets: torch.Tensor
-    metadata_rvq_values: torch.Tensor
-    metadata_rvq_document_row_offsets: torch.Tensor
+    metadata_img_values: torch.Tensor
+    metadata_img_document_row_offsets: torch.Tensor
 
 
 class BasisDecoderTensorPacket(NamedTuple):
-    """Recovered ordered coefficient addresses for ordinary H-rank output."""
+    """Ordered coefficient coordinates recovered before H-rank output."""
 
     addresses: torch.Tensor
     valid_counts: torch.Tensor

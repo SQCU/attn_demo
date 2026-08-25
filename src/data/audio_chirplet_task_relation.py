@@ -1,4 +1,4 @@
-"""Audio chirplet measurement lowered to the shared task-table grammar."""
+"""Audio chirplet measurements lowered to the shared task-table grammar."""
 
 import torch
 
@@ -12,8 +12,10 @@ def audio_chirplet_task_metric_relation(
     reconstruction: PackedAudioChirpletDocuments,
 ) -> TaskMetricRelation:
     measured = measure_audio_chirplet_relation(target, reconstruction)
+    frame_sample_ids = target.sample_ids[measured.frame_document_ids]
+    component_sample_ids = target.sample_ids[measured.component_document_ids]
     return TaskMetricRelation(
-        basis_name="adaptive_complex_block_chirplet_v1",
+        basis_name="complete_complex_audio_chirplet_frame_v1",
         tables=(
             TaskMetricTable(
                 name="document",
@@ -36,35 +38,54 @@ def audio_chirplet_task_metric_relation(
                 metric_columns=measured.document_metric_columns,
             ),
             TaskMetricTable(
-                name="time_block",
+                name="coefficient_frame",
                 axis_names=(
                     "sample_id",
-                    "block_ordinal",
+                    "scale_index",
+                    "time_ordinal",
                     "chirp_rate_index",
                 ),
+                axis_coordinates=torch.cat(
+                    (frame_sample_ids[:, None], measured.frame_coordinates),
+                    dim=1,
+                ),
+                metric_names=measured.frame_metric_names,
+                metric_columns=measured.frame_metric_columns,
+            ),
+            TaskMetricTable(
+                name="coefficient_component_histogram",
+                axis_names=("sample_id", "channel", "complex_part"),
                 axis_coordinates=torch.stack(
                     (
-                        target.sample_ids[measured.block_document_ids],
-                        measured.block_ordinals,
-                        measured.block_chirp_rate_indices,
+                        component_sample_ids,
+                        measured.component_channels,
+                        measured.component_complex_parts,
                     ),
                     dim=1,
                 ),
-                metric_names=measured.block_metric_names,
-                metric_columns=measured.block_metric_columns,
+                metric_names=("coefficient_histogram_kl",),
+                metric_columns=measured.component_histogram_kl[:, None],
             ),
             TaskMetricTable(
-                name="support_union",
+                name="coefficient_error_covariance",
+                axis_names=("sample_id",),
+                axis_coordinates=target.sample_ids[:, None],
+                metric_names=measured.coordinate_covariance_names,
+                metric_columns=measured.coordinate_error_covariance,
+            ),
+            TaskMetricTable(
+                name="coefficient_union",
                 axis_names=(
                     "sample_id",
-                    "block_ordinal",
-                    "frequency_index",
+                    "scale_index",
+                    "time_ordinal",
+                    "signed_frequency_index",
+                    "chirp_rate_index",
                 ),
-                axis_coordinates=torch.stack(
+                axis_coordinates=torch.cat(
                     (
-                        target.sample_ids[measured.union_document_ids],
-                        measured.union_block_ordinals,
-                        measured.union_frequency_indices,
+                        target.sample_ids[measured.union_document_ids, None],
+                        measured.union_addresses,
                     ),
                     dim=1,
                 ),

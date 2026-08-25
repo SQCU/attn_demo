@@ -1,4 +1,4 @@
-"""The one shared SiT for literal task-basis programs."""
+"""The one shared SiT for literal metadata and task-basis coefficients."""
 
 from typing import NamedTuple
 

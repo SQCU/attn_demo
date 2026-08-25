@@ -71,14 +71,19 @@ def write_task_basis_training_trajectory(
     reports = tuple(
         json.loads(Path(path).read_text()) for path in report_paths
     )
-    if not reports or reports[0]["format"] != "sit_task_basis_evaluation_v1":
+    if (
+        not reports
+        or reports[0]["format"]
+        != "sit_task_basis_evaluation_v2_exact_chirplet_frame"
+    ):
         return None
     output = Path(output_directory)
     output.mkdir(parents=True, exist_ok=True)
     series = []
     for output_index, first in enumerate(reports[0]["outputs"]):
         policy = first["policy"]
-        rate = first["rows_per_second"]
+        epsilon = first["critical_epsilon"]
+        tail_mass = first["child_logit_tail_mass"]
         document_distributions = first["task_relation"]["tables"][0][
             "distributions"
         ]
@@ -95,18 +100,22 @@ def write_task_basis_training_trajectory(
             ]
             means = [float(item["mean"]) for item in distributions]
             variances = [float(item["variance"]) for item in distributions]
-            figure = output / f"{policy}_rate_{rate}_{metric}_by_training_time.png"
+            figure = output / (
+                f"{policy}_epsilon_{epsilon:g}_tail_{tail_mass:g}_"
+                f"{metric}_by_training_time.png"
+            )
             _plot_mean_variance(
                 figure,
                 times,
                 means,
                 variances,
-                f"{metric} | {policy} | rows/s={rate}",
+                f"{metric} | {policy} | epsilon={epsilon:g} tail={tail_mass:g}",
             )
             series.append(
                 {
                     "policy": policy,
-                    "rows_per_second": rate,
+                    "critical_epsilon": epsilon,
+                    "child_logit_tail_mass": tail_mass,
                     "metric": metric,
                     "training_seconds": times,
                     "mean": means,
@@ -118,7 +127,7 @@ def write_task_basis_training_trajectory(
     path.write_text(
         json.dumps(
             {
-                "format": "task_basis_training_trajectory_v1",
+                "format": "task_basis_training_trajectory_v2_exact_chirplet_frame",
                 "reports": [str(path) for path in report_paths],
                 "series": series,
             },

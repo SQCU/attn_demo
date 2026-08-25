@@ -1,4 +1,4 @@
-"""Primary chirplet-coordinate relation and secondary waveform relation."""
+"""Invariant coefficient-space measurement for audio chirplet documents."""
 
 from typing import NamedTuple
 
@@ -7,276 +7,436 @@ import torch
 from .audio_chirplet_types import PackedAudioChirpletDocuments
 
 
-class AudioChirpletSupportUnion(NamedTuple):
-    document_ids: torch.Tensor
-    block_ordinals: torch.Tensor
-    global_blocks: torch.Tensor
-    frequency_indices: torch.Tensor
-    target_present: torch.Tensor
-    reconstruction_present: torch.Tensor
-    scalar_counts: torch.Tensor
-    squared_error: torch.Tensor
-    target_energy: torch.Tensor
-
-
 class AudioChirpletMeasurementRelation(NamedTuple):
     sample_ids: torch.Tensor
     document_metric_names: tuple[str, ...]
     document_metric_columns: torch.Tensor
-    block_document_ids: torch.Tensor
-    block_ordinals: torch.Tensor
-    block_chirp_rate_indices: torch.Tensor
-    block_metric_names: tuple[str, ...]
-    block_metric_columns: torch.Tensor
+    frame_document_ids: torch.Tensor
+    frame_coordinates: torch.Tensor
+    frame_metric_names: tuple[str, ...]
+    frame_metric_columns: torch.Tensor
+    component_document_ids: torch.Tensor
+    component_channels: torch.Tensor
+    component_complex_parts: torch.Tensor
+    component_histogram_kl: torch.Tensor
+    coordinate_covariance_names: tuple[str, ...]
+    coordinate_error_covariance: torch.Tensor
     union_document_ids: torch.Tensor
-    union_block_ordinals: torch.Tensor
-    union_frequency_indices: torch.Tensor
+    union_addresses: torch.Tensor
     union_target_present: torch.Tensor
     union_reconstruction_present: torch.Tensor
     union_squared_error: torch.Tensor
 
 
-def _sum_by(
-    values: torch.Tensor,
-    groups: torch.Tensor,
-    count: int,
-) -> torch.Tensor:
+class _CoefficientUnion(NamedTuple):
+    document_ids: torch.Tensor
+    addresses: torch.Tensor
+    target_values: torch.Tensor
+    reconstruction_values: torch.Tensor
+    scalar_counts: torch.Tensor
+    target_present: torch.Tensor
+    reconstruction_present: torch.Tensor
+    squared_error: torch.Tensor
+
+
+def _sum_by(values: torch.Tensor, groups: torch.Tensor, count: int) -> torch.Tensor:
     return values.new_zeros(count).index_add(0, groups, values)
 
 
-def _row_keys(documents: PackedAudioChirpletDocuments) -> torch.Tensor:
-    rows = documents.rows
-    blocks = (
-        documents.program_rows.document_row_offsets[rows.document_ids]
-        + rows.addresses[:, 0]
-    )
-    return blocks * documents.frequency_count + rows.addresses[:, 1]
-
-
-def _values_at_union(
-    keys: torch.Tensor,
-    documents: PackedAudioChirpletDocuments,
-    union: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    order = torch.argsort(keys)
-    sorted_keys = keys[order]
-    positions = torch.searchsorted(sorted_keys, union)
-    safe = positions.clamp_max(sorted_keys.shape[0] - 1)
-    present = positions.lt(sorted_keys.shape[0]) & sorted_keys[safe].eq(union)
-    source = order[safe]
-    return (
-        torch.where(
-            present[:, None],
-            documents.rows.values[source],
-            torch.zeros_like(documents.rows.values[source]),
-        ),
-        torch.where(
-            present,
-            documents.rows.valid_counts[source],
-            torch.zeros_like(documents.rows.valid_counts[source]),
-        ),
-        present,
-    )
-
-
-def _support_union(
+def _coefficient_union(
     target: PackedAudioChirpletDocuments,
     reconstruction: PackedAudioChirpletDocuments,
-) -> AudioChirpletSupportUnion:
-    union = torch.unique(
-        torch.cat((_row_keys(target), _row_keys(reconstruction))),
+) -> _CoefficientUnion:
+    target_keys = torch.stack(
+        (target.rows.document_ids, target.graph.leaf_codes),
+        dim=1,
+    )
+    reconstruction_keys = torch.stack(
+        (reconstruction.rows.document_ids, reconstruction.graph.leaf_codes),
+        dim=1,
+    )
+    keys, inverse = torch.unique(
+        torch.cat((target_keys, reconstruction_keys)),
+        dim=0,
         sorted=True,
+        return_inverse=True,
     )
-    target_values, target_counts, target_present = _values_at_union(
-        _row_keys(target), target, union
+    target_inverse = inverse[: target_keys.shape[0]]
+    reconstruction_inverse = inverse[target_keys.shape[0] :]
+    union_count = keys.shape[0]
+    target_values = target.rows.values.new_zeros(
+        union_count,
+        target.rows.values.shape[1],
+    ).index_add(0, target_inverse, target.rows.values)
+    reconstruction_values = reconstruction.rows.values.new_zeros(
+        union_count,
+        reconstruction.rows.values.shape[1],
+    ).index_add(0, reconstruction_inverse, reconstruction.rows.values)
+    target_present = torch.bincount(
+        target_inverse,
+        minlength=union_count,
+    ).gt(0)
+    reconstruction_present = torch.bincount(
+        reconstruction_inverse,
+        minlength=union_count,
+    ).gt(0)
+    scalar_counts = torch.zeros(
+        union_count,
+        dtype=torch.int64,
+        device=keys.device,
     )
-    reconstructed, reconstructed_counts, reconstructed_present = (
-        _values_at_union(_row_keys(reconstruction), reconstruction, union)
+    scalar_counts.scatter_reduce_(
+        0,
+        target_inverse,
+        target.rows.valid_counts,
+        reduce="amax",
+        include_self=True,
     )
-    scalar_counts = torch.maximum(target_counts, reconstructed_counts)
-    scalar_live = (
-        torch.arange(target_values.shape[1], device=target_values.device)[
-            None, :
-        ]
+    scalar_counts.scatter_reduce_(
+        0,
+        reconstruction_inverse,
+        reconstruction.rows.valid_counts,
+        reduce="amax",
+        include_self=True,
+    )
+    addresses = torch.zeros(
+        union_count,
+        target.rows.addresses.shape[1],
+        dtype=torch.int64,
+        device=keys.device,
+    )
+    addresses.index_copy_(0, target_inverse, target.rows.addresses)
+    addresses.index_copy_(
+        0,
+        reconstruction_inverse,
+        reconstruction.rows.addresses,
+    )
+    live = (
+        torch.arange(target_values.shape[1], device=keys.device)[None, :]
         < scalar_counts[:, None]
     )
-    global_blocks = torch.div(
-        union,
-        target.frequency_count,
-        rounding_mode="floor",
-    )
-    block_offsets = target.program_rows.document_row_offsets
-    document_ids = torch.bucketize(
-        global_blocks,
-        block_offsets[1:],
-        right=True,
-    )
-    return AudioChirpletSupportUnion(
-        document_ids=document_ids,
-        block_ordinals=global_blocks - block_offsets[document_ids],
-        global_blocks=global_blocks,
-        frequency_indices=torch.remainder(union, target.frequency_count),
-        target_present=target_present,
-        reconstruction_present=reconstructed_present,
+    return _CoefficientUnion(
+        document_ids=keys[:, 0],
+        addresses=addresses,
+        target_values=target_values,
+        reconstruction_values=reconstruction_values,
         scalar_counts=scalar_counts,
+        target_present=target_present,
+        reconstruction_present=reconstruction_present,
         squared_error=(
-            (target_values - reconstructed).square() * scalar_live
+            (target_values - reconstruction_values).square() * live
         ).sum(1),
-        target_energy=(target_values.square() * scalar_live).sum(1),
     )
 
 
 def _document_columns(
     target: PackedAudioChirpletDocuments,
-    union: AudioChirpletSupportUnion,
+    union: _CoefficientUnion,
 ) -> torch.Tensor:
-    count = target.sample_counts.shape[0]
+    document_count = target.sample_counts.shape[0]
     target_present = union.target_present.to(torch.float32)
-    reconstructed = union.reconstruction_present.to(torch.float32)
+    reconstruction_present = union.reconstruction_present.to(torch.float32)
     matched = (union.target_present & union.reconstruction_present).to(
         torch.float32
     )
-    target_rows = _sum_by(target_present, union.document_ids, count)
-    reconstructed_rows = _sum_by(reconstructed, union.document_ids, count)
-    matched_rows = _sum_by(matched, union.document_ids, count)
-    squared_error = _sum_by(union.squared_error, union.document_ids, count)
-    union_present = (
-        union.target_present | union.reconstruction_present
-    ).to(torch.float32)
-    scalar_count = _sum_by(
-        union.scalar_counts.to(torch.float32) * union_present,
+    target_rows = _sum_by(target_present, union.document_ids, document_count)
+    reconstruction_rows = _sum_by(
+        reconstruction_present,
         union.document_ids,
-        count,
+        document_count,
     )
-    target_energy = _sum_by(union.target_energy, union.document_ids, count)
+    matched_rows = _sum_by(matched, union.document_ids, document_count)
+    autoencoding_error = _sum_by(
+        union.squared_error,
+        union.document_ids,
+        document_count,
+    )
+    selected_scalar_count = _sum_by(
+        union.scalar_counts.to(torch.float32),
+        union.document_ids,
+        document_count,
+    )
+    complete_scalar_count = (
+        target.complete_coefficient_counts
+        * target.channel_counts
+        * 2
+    ).to(torch.float32)
+    rejected_error = (
+        target.complete_coefficient_energy - target.retained_coefficient_energy
+    )
     duration_seconds = target.sample_counts / target.sample_rate
     return torch.stack(
         (
+            target.complete_coefficient_counts.to(torch.float32),
             target_rows,
-            reconstructed_rows,
+            reconstruction_rows,
             matched_rows,
             _sum_by(
                 (union.target_present & ~union.reconstruction_present).to(
                     torch.float32
                 ),
                 union.document_ids,
-                count,
+                document_count,
             ),
             _sum_by(
                 (~union.target_present & union.reconstruction_present).to(
                     torch.float32
                 ),
                 union.document_ids,
-                count,
+                document_count,
             ),
             matched_rows / target_rows.clamp_min(1.0),
-            matched_rows / reconstructed_rows.clamp_min(1.0),
-            squared_error / scalar_count.clamp_min(1.0),
-            squared_error
-            / target_energy.clamp_min(torch.finfo(torch.float32).tiny),
-            reconstructed_rows / duration_seconds,
-            _sum_by(
-                union.scalar_counts.to(torch.float32) * reconstructed,
-                union.document_ids,
-                count,
-            )
-            / duration_seconds,
+            matched_rows / reconstruction_rows.clamp_min(1.0),
+            rejected_error / complete_scalar_count,
+            autoencoding_error / selected_scalar_count.clamp_min(1.0),
+            (rejected_error + autoencoding_error) / complete_scalar_count,
+            torch.zeros_like(autoencoding_error),
+            autoencoding_error
+            / target.retained_coefficient_energy.clamp_min(
+                torch.finfo(torch.float32).tiny
+            ),
+            target_rows / duration_seconds,
+            selected_scalar_count / duration_seconds,
         ),
         dim=1,
     )
 
 
-def _block_columns(
-    target: PackedAudioChirpletDocuments,
-    union: AudioChirpletSupportUnion,
-) -> torch.Tensor:
-    count = target.program_rows.values.shape[0]
-    target_present = union.target_present.to(torch.float32)
-    reconstructed = union.reconstruction_present.to(torch.float32)
-    matched = (union.target_present & union.reconstruction_present).to(
-        torch.float32
+def _frame_relation(
+    union: _CoefficientUnion,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    relation = torch.cat(
+        (union.document_ids[:, None], union.addresses[:, (0, 1, 3)]),
+        dim=1,
     )
-    target_rows = _sum_by(target_present, union.global_blocks, count)
-    reconstructed_rows = _sum_by(reconstructed, union.global_blocks, count)
-    matched_rows = _sum_by(matched, union.global_blocks, count)
-    squared_error = _sum_by(union.squared_error, union.global_blocks, count)
-    union_present = (
-        union.target_present | union.reconstruction_present
-    ).to(torch.float32)
-    scalar_count = _sum_by(
-        union.scalar_counts.to(torch.float32) * union_present,
-        union.global_blocks,
+    coordinates, groups = torch.unique(
+        relation,
+        dim=0,
+        sorted=True,
+        return_inverse=True,
+    )
+    count = coordinates.shape[0]
+    target_present = union.target_present.to(torch.float32)
+    reconstruction_present = union.reconstruction_present.to(torch.float32)
+    target_rows = _sum_by(target_present, groups, count)
+    reconstruction_rows = _sum_by(reconstruction_present, groups, count)
+    matched = _sum_by(
+        (union.target_present & union.reconstruction_present).to(torch.float32),
+        groups,
         count,
     )
-    target_energy = _sum_by(union.target_energy, union.global_blocks, count)
-    return torch.stack(
+    scalar_count = _sum_by(
+        union.scalar_counts.to(torch.float32),
+        groups,
+        count,
+    )
+    error = _sum_by(union.squared_error, groups, count)
+    return coordinates, torch.stack(
         (
+            error / scalar_count.clamp_min(1.0),
+            error,
+            matched / target_rows.clamp_min(1.0),
+            matched / reconstruction_rows.clamp_min(1.0),
             target_rows,
-            reconstructed_rows,
-            matched_rows / target_rows.clamp_min(1.0),
-            matched_rows / reconstructed_rows.clamp_min(1.0),
-            squared_error / scalar_count.clamp_min(1.0),
-            squared_error
-            / target_energy.clamp_min(torch.finfo(torch.float32).tiny),
+            reconstruction_rows,
         ),
         dim=1,
     )
+
+
+def _component_histogram_relation(
+    target: PackedAudioChirpletDocuments,
+    union: _CoefficientUnion,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    bin_count = 64
+    channel_capacity = target.channel_capacity
+    scalar_capacity = channel_capacity * 2
+    lanes = torch.arange(scalar_capacity, device=union.target_values.device)
+    live = lanes[None, :] < union.scalar_counts[:, None]
+    documents = union.document_ids[:, None].expand_as(live)[live]
+    scalar_lanes = lanes[None, :].expand_as(live)[live]
+    component_groups = documents * scalar_capacity + scalar_lanes
+    scale = target.coefficient_rms.index_select(0, documents)
+    target_values = union.target_values[:, :scalar_capacity][live] / scale
+    reconstructed_values = (
+        union.reconstruction_values[:, :scalar_capacity][live] / scale
+    )
+    target_bins = torch.floor(
+        (target_values.clamp(-8.0, 8.0 - 1.0e-6) + 8.0)
+        * (bin_count / 16.0)
+    ).to(torch.int64)
+    reconstruction_bins = torch.floor(
+        (reconstructed_values.clamp(-8.0, 8.0 - 1.0e-6) + 8.0)
+        * (bin_count / 16.0)
+    ).to(torch.int64)
+    group_count = target.sample_counts.shape[0] * scalar_capacity
+    target_hist = torch.bincount(
+        component_groups * bin_count + target_bins,
+        minlength=group_count * bin_count,
+    ).view(group_count, bin_count).to(torch.float32)
+    reconstruction_hist = torch.bincount(
+        component_groups * bin_count + reconstruction_bins,
+        minlength=group_count * bin_count,
+    ).view(group_count, bin_count).to(torch.float32)
+    target_probability = (target_hist + 1.0e-6) / (
+        target_hist.sum(1, keepdim=True) + bin_count * 1.0e-6
+    )
+    reconstruction_probability = (reconstruction_hist + 1.0e-6) / (
+        reconstruction_hist.sum(1, keepdim=True) + bin_count * 1.0e-6
+    )
+    divergence = (
+        target_probability
+        * torch.log(target_probability / reconstruction_probability)
+    ).sum(1)
+    component_ids = torch.arange(group_count, device=union.target_values.device)
+    document_ids = torch.div(component_ids, scalar_capacity, rounding_mode="floor")
+    scalar_lanes = torch.remainder(component_ids, scalar_capacity)
+    active = torch.div(scalar_lanes, 2, rounding_mode="floor") < target.channel_counts[
+        document_ids
+    ]
+    return (
+        document_ids[active],
+        torch.div(scalar_lanes[active], 2, rounding_mode="floor"),
+        torch.remainder(scalar_lanes[active], 2),
+        divergence[active],
+    )
+
+
+def _coordinate_error_covariance(
+    target: PackedAudioChirpletDocuments,
+    union: _CoefficientUnion,
+) -> tuple[tuple[str, ...], torch.Tensor]:
+    scale = union.addresses[:, 0]
+    window_lengths = torch.tensor(
+        target.window_lengths,
+        dtype=torch.float32,
+        device=union.addresses.device,
+    )
+    hop_lengths = torch.tensor(
+        target.hop_lengths,
+        dtype=torch.float32,
+        device=union.addresses.device,
+    )
+    chirp_rates = torch.tensor(
+        target.chirp_rates_hz_per_second,
+        dtype=torch.float32,
+        device=union.addresses.device,
+    )
+    coordinates = torch.stack(
+        (
+            scale.to(torch.float32) / max(len(target.window_lengths) - 1, 1),
+            (
+                union.addresses[:, 1].to(torch.float32) * hop_lengths[scale]
+                + 0.5 * window_lengths[scale]
+            )
+            / target.sample_counts[union.document_ids].to(torch.float32),
+            union.addresses[:, 2].to(torch.float32)
+            / (0.5 * window_lengths[scale]),
+            chirp_rates[union.addresses[:, 3]]
+            / chirp_rates.abs().amax().clamp_min(1.0),
+        ),
+        dim=1,
+    )
+    document_count = target.sample_counts.shape[0]
+    weight = union.squared_error
+    weight_sum = _sum_by(weight, union.document_ids, document_count).clamp_min(
+        torch.finfo(torch.float32).tiny
+    )
+    means = torch.stack(
+        tuple(
+            _sum_by(
+                weight * coordinates[:, axis],
+                union.document_ids,
+                document_count,
+            )
+            / weight_sum
+            for axis in range(4)
+        ),
+        dim=1,
+    )
+    centered = coordinates - means.index_select(0, union.document_ids)
+    pairs = tuple((left, right) for left in range(4) for right in range(left, 4))
+    names = tuple(
+        f"coefficient_error_covariance_{left}_{right}"
+        for left, right in (
+            ("scale", "scale"),
+            ("scale", "time"),
+            ("scale", "frequency"),
+            ("scale", "chirp_rate"),
+            ("time", "time"),
+            ("time", "frequency"),
+            ("time", "chirp_rate"),
+            ("frequency", "frequency"),
+            ("frequency", "chirp_rate"),
+            ("chirp_rate", "chirp_rate"),
+        )
+    )
+    columns = torch.stack(
+        tuple(
+            _sum_by(
+                weight * centered[:, left] * centered[:, right],
+                union.document_ids,
+                document_count,
+            )
+            / weight_sum
+            for left, right in pairs
+        ),
+        dim=1,
+    )
+    return names, columns
 
 
 def measure_audio_chirplet_relation(
     target: PackedAudioChirpletDocuments,
     reconstruction: PackedAudioChirpletDocuments,
 ) -> AudioChirpletMeasurementRelation:
-    """Retain chirplet support and value error at every declared axis."""
+    """Measure support and values in the declared chirplet coordinate frame."""
 
-    union = _support_union(target, reconstruction)
-    block_offsets = target.program_rows.document_row_offsets
-    block_documents = torch.repeat_interleave(
-        torch.arange(
-            target.sample_counts.shape[0],
-            dtype=torch.int64,
-            device=target.rows.values.device,
-        ),
-        block_offsets.diff(),
+    union = _coefficient_union(target, reconstruction)
+    frame_coordinates, frame_columns = _frame_relation(union)
+    component_documents, channels, complex_parts, histogram_kl = (
+        _component_histogram_relation(target, union)
     )
-    block_ordinals = (
-        torch.arange(
-            target.program_rows.values.shape[0],
-            device=target.rows.values.device,
-        )
-        - block_offsets[block_documents]
-    )
+    covariance_names, covariance = _coordinate_error_covariance(target, union)
     return AudioChirpletMeasurementRelation(
         sample_ids=target.sample_ids,
         document_metric_names=(
-            "target_rows",
-            "reconstruction_rows",
-            "matched_rows",
-            "missed_rows",
-            "invented_rows",
+            "complete_coefficient_rows",
+            "retained_coefficient_rows",
+            "reconstruction_coefficient_rows",
+            "matched_coefficient_rows",
+            "missed_coefficient_rows",
+            "invented_coefficient_rows",
             "support_recall",
             "support_precision",
-            "coefficient_union_mse",
-            "coefficient_relative_squared_error",
-            "coefficient_rows_per_second",
-            "coefficient_scalars_per_second",
+            "policy_rejection_coefficient_mse",
+            "autoencoding_coefficient_mse",
+            "total_coefficient_mse",
+            "policy_autoencoding_error_cross_term",
+            "autoencoding_relative_squared_error",
+            "retained_coefficient_rows_per_second",
+            "retained_coefficient_scalars_per_second",
         ),
         document_metric_columns=_document_columns(target, union),
-        block_document_ids=block_documents,
-        block_ordinals=block_ordinals,
-        block_chirp_rate_indices=target.program_rows.values[:, 2],
-        block_metric_names=(
-            "target_rows",
-            "reconstruction_rows",
+        frame_document_ids=frame_coordinates[:, 0],
+        frame_coordinates=frame_coordinates[:, 1:],
+        frame_metric_names=(
+            "autoencoding_coefficient_mse",
+            "coefficient_error_energy",
             "support_recall",
             "support_precision",
-            "coefficient_union_mse",
-            "coefficient_relative_squared_error",
+            "target_rows",
+            "reconstruction_rows",
         ),
-        block_metric_columns=_block_columns(target, union),
+        frame_metric_columns=frame_columns,
+        component_document_ids=component_documents,
+        component_channels=channels,
+        component_complex_parts=complex_parts,
+        component_histogram_kl=histogram_kl,
+        coordinate_covariance_names=covariance_names,
+        coordinate_error_covariance=covariance,
         union_document_ids=union.document_ids,
-        union_block_ordinals=union.block_ordinals,
-        union_frequency_indices=union.frequency_indices,
+        union_addresses=union.addresses,
         union_target_present=union.target_present,
         union_reconstruction_present=union.reconstruction_present,
         union_squared_error=union.squared_error,

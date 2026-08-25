@@ -50,7 +50,7 @@ class TaskBasisEncoderOutput(NamedTuple):
 
 
 class TaskBasisEncoder(nn.Module):
-    """Map literal program prefixes and H-rank basis rows into one sequence."""
+    """Map literal geometry metadata and H-rank basis rows into one sequence."""
 
     def __init__(
         self,
@@ -101,13 +101,13 @@ class TaskBasisEncoder(nn.Module):
             packet.values.to(dtype=self.basis_row_embedding.weight.dtype)
         )
 
-    def tokenize_program(
+    def tokenize_metadata_img(
         self,
         packet: BasisEncoderTensorPacket,
     ) -> PackedIntegerMetadataTokens:
         rows = PackedIntegerDescriptorRows(
-            values=packet.metadata_rvq_values,
-            document_row_offsets=packet.metadata_rvq_document_row_offsets,
+            values=packet.metadata_img_values,
+            document_row_offsets=packet.metadata_img_document_row_offsets,
         )
         row_count = rows.values.shape[0]
         return self.metadata_rvq(
@@ -132,7 +132,7 @@ class TaskBasisEncoder(nn.Module):
     ) -> PreparedTaskBasisEncoding:
         """Compile literal prefix and attention operands before trunk execution."""
 
-        metadata = self.tokenize_program(packet)
+        metadata = self.tokenize_metadata_img(packet)
         layout = prepare_packed_literal_prefix_layout(
             metadata.document_token_offsets,
             packet.content_document_offsets,
@@ -192,7 +192,7 @@ class TaskBasisEncoder(nn.Module):
             block_mask=prepared.block_mask,
         )
 
-    def decode_program(
+    def decode_metadata_img(
         self,
         encoding: TaskBasisEncoding,
     ) -> PackedIntegerDescriptorRows:

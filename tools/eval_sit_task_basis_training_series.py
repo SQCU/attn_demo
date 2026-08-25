@@ -44,7 +44,7 @@ def main() -> None:
     pending.write_text(
         json.dumps(
             {
-                "format": "sit_task_basis_evaluation_series_v1",
+                "format": "sit_task_basis_evaluation_series_v2_exact_chirplet_frame",
                 "checkpoint_directory": str(checkpoint_directory),
                 "checkpoints": [str(path) for path in checkpoints],
                 "reports": [str(path) for path in reports],

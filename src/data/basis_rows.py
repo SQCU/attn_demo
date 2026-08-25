@@ -23,11 +23,25 @@ class PackedBasisRows(NamedTuple):
     document_offsets: torch.Tensor
 
 
-class PackedBasisProgramRows(NamedTuple):
-    """Opaque source-selected program rows preceding coefficient rows."""
+class PackedBasisRefinementGraph(NamedTuple):
+    """The realized prefix-closed graph of one packed coefficient relation.
 
-    values: torch.Tensor
-    document_row_offsets: torch.Tensor
+    ``node_codes`` are prefix codes at ``node_depths``.  Parenthood is literal:
+    every non-root node's parent is ``code >> 1`` at ``depth - 1``.  The graph
+    describes coefficient coordinates; it is not an alternate content packet,
+    a type tag, or a source program.
+    """
+
+    node_codes: torch.Tensor
+    node_depths: torch.Tensor
+    node_document_ids: torch.Tensor
+    node_document_offsets: torch.Tensor
+    parent_positions: torch.Tensor
+    successor_masks: torch.Tensor
+    leaf_node_positions: torch.Tensor
+    leaf_codes: torch.Tensor
+    leaf_depths: torch.Tensor
+    critical_log_epsilon: torch.Tensor
 
 
-__all__ = ["PackedBasisProgramRows", "PackedBasisRows"]
+__all__ = ["PackedBasisRefinementGraph", "PackedBasisRows"]

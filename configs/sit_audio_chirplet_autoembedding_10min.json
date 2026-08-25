@@ -6,11 +6,18 @@
     "configuration": "configs/data/audio_chirplet_ghost_in_shell.json"
   },
   "training": {
-    "basis_execution": "autoembedding",
     "maximum_training_seconds": 600.0,
     "physical_microbatch": 3,
     "sample_key_start": 0,
-    "telemetry_every_policy_cycles": 4,
+    "telemetry_every_steps": 4,
+    "policy_distribution": {
+      "name": "critical_epsilon_child_logit_tail_v1",
+      "sampling_seed": 92753,
+      "critical_epsilon_log_mean": 1.3862943611198906,
+      "critical_epsilon_log_std": 0.8,
+      "child_logit_tail_mass_minimum": 0.0,
+      "child_logit_tail_mass_maximum": 0.35
+    },
     "basis_optimizer": {
       "learning_rate": 0.0003,
       "betas": [0.9, 0.95],
@@ -50,6 +57,23 @@
       6000001,
       6000002,
       6000003
+    ],
+    "policies": [
+      {
+        "name": "critical_epsilon_child_logit_tail_v1",
+        "critical_epsilon": 2.0,
+        "child_logit_tail_mass": 0.0
+      },
+      {
+        "name": "critical_epsilon_child_logit_tail_v1",
+        "critical_epsilon": 4.0,
+        "child_logit_tail_mass": 0.1
+      },
+      {
+        "name": "critical_epsilon_child_logit_tail_v1",
+        "critical_epsilon": 8.0,
+        "child_logit_tail_mass": 0.25
+      }
     ]
   }
 }

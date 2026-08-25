@@ -1,26 +1,22 @@
-"""Tensor products shared by audio chirplet analysis, policy, and synthesis."""
+"""Tensor products shared by exact audio chirplet analysis and synthesis."""
 
 from collections.abc import Mapping
 from typing import NamedTuple
 
 import torch
 
-from .basis_rows import PackedBasisProgramRows, PackedBasisRows
-from .model_tensor_packets import BasisDecoderTensorPacket
-
-
-AUDIO_CHIRPLET_BLOCK_PROGRAM_TAG = 5200
-AUDIO_CHIRPLET_DOCUMENT_HEADER_TAG = 5100
-AUDIO_CHIRPLET_ROUTE_PROGRAM_TAG = 5300
+from .basis_rows import PackedBasisRefinementGraph, PackedBasisRows
 
 
 class AudioChirpletConfig(NamedTuple):
-    block_size: int
-    chirp_rates_cycles_per_block: tuple[float, ...]
-    analysis_concentration_rows: int
-    reference_energy_fraction: float
-    reference_maximum_rows_per_block: int
+    """Model-owned definition of one complete complex chirplet frame."""
+
+    window_lengths: tuple[int, ...]
+    hop_lengths: tuple[int, ...]
+    chirp_rates_hz_per_second: tuple[float, ...]
+    window_law: str
     boundary_law: str
+    coordinate_order: tuple[str, ...]
 
     @classmethod
     def from_mapping(
@@ -28,29 +24,42 @@ class AudioChirpletConfig(NamedTuple):
         values: Mapping[str, object],
     ) -> "AudioChirpletConfig":
         return cls(
-            block_size=int(values["block_size"]),
-            chirp_rates_cycles_per_block=tuple(
-                float(value) for value in values["chirp_rates_cycles_per_block"]
+            window_lengths=tuple(int(value) for value in values["window_lengths"]),
+            hop_lengths=tuple(int(value) for value in values["hop_lengths"]),
+            chirp_rates_hz_per_second=tuple(
+                float(value) for value in values["chirp_rates_hz_per_second"]
             ),
-            analysis_concentration_rows=int(values["analysis_concentration_rows"]),
-            reference_energy_fraction=float(values["reference_energy_fraction"]),
-            reference_maximum_rows_per_block=int(
-                values["reference_maximum_rows_per_block"]
-            ),
+            window_law=str(values["window_law"]),
             boundary_law=str(values["boundary_law"]),
+            coordinate_order=tuple(str(value) for value in values["coordinate_order"]),
         )
 
 
+class AudioChirpletPolicy(NamedTuple):
+    """One non-scale rejection relation over the complete coefficient graph."""
+
+    name: str
+    critical_epsilon: float
+    child_logit_tail_mass: float
+
+
 class PackedAudioChirpletDocuments(NamedTuple):
+    """A selected ragged coefficient relation and its realized graph."""
+
     rows: PackedBasisRows
-    program_rows: PackedBasisProgramRows
+    graph: PackedBasisRefinementGraph
     sample_counts: torch.Tensor
     channel_counts: torch.Tensor
     channel_capacity: int
     sample_rate: int
-    block_size: int
-    frequency_count: int
-    chirp_rates_cycles_per_block: tuple[float, ...]
+    window_lengths: tuple[int, ...]
+    hop_lengths: tuple[int, ...]
+    chirp_rates_hz_per_second: tuple[float, ...]
+    morton_axis_bit_widths: torch.Tensor
+    complete_coefficient_counts: torch.Tensor
+    complete_coefficient_energy: torch.Tensor
+    retained_coefficient_energy: torch.Tensor
+    coefficient_rms: torch.Tensor
     sample_ids: torch.Tensor
     duration_indices: torch.Tensor
     media_indices: torch.Tensor
@@ -58,24 +67,8 @@ class PackedAudioChirpletDocuments(NamedTuple):
     artifact_ids: torch.Tensor
 
 
-class AudioChirpletPolicy(NamedTuple):
-    name: str
-    rows_per_second: int
-
-
-class DecodedAudioChirpletProgram(NamedTuple):
-    headers: torch.Tensor
-    block_values: torch.Tensor
-    block_offsets: torch.Tensor
-    decoder: BasisDecoderTensorPacket
-
-
 __all__ = [
-    "AUDIO_CHIRPLET_BLOCK_PROGRAM_TAG",
-    "AUDIO_CHIRPLET_DOCUMENT_HEADER_TAG",
-    "AUDIO_CHIRPLET_ROUTE_PROGRAM_TAG",
     "AudioChirpletConfig",
     "AudioChirpletPolicy",
-    "DecodedAudioChirpletProgram",
     "PackedAudioChirpletDocuments",
 ]

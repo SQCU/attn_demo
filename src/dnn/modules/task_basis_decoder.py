@@ -44,7 +44,7 @@ class TaskBasisDecoding(NamedTuple):
 
 
 class TaskBasisDecoder(nn.Module):
-    """Recover H-rank rows from the same literal sequence grammar."""
+    """Recover H-rank coefficient rows from the same literal sequence."""
 
     def __init__(
         self,

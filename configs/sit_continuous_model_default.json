@@ -4,6 +4,17 @@
     "dtype": "bfloat16",
     "hidden_dim": 512,
     "latent_dim": 512,
+    "task_basis": {
+      "name": "complete_complex_audio_chirplet_frame_v1",
+      "audio_chirplet": {
+        "window_lengths": [256, 1024, 4096],
+        "hop_lengths": [128, 512, 2048],
+        "chirp_rates_hz_per_second": [-2048, -512, -128, -32, 0, 32, 128, 512, 2048],
+        "window_law": "rectangular_v1",
+        "boundary_law": "zero_extension_v1",
+        "coordinate_order": ["scale", "time", "signed_frequency", "chirp_rate"]
+      }
+    },
     "basis_row_embedding": {
       "backend": "torch_bf16",
       "bias": true,

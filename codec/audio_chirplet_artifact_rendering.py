@@ -15,7 +15,8 @@ class AudioChirpletArtifactLayout(NamedTuple):
     sample_rate: int
     channel_count: int
     policy_name: str
-    rate: int
+    critical_epsilon: float
+    child_logit_tail_mass: float
     metric_names: tuple[str, ...]
     representative_names: tuple[str, ...]
 
@@ -88,7 +89,10 @@ def _render_representative(
 ) -> dict[str, object]:
     scalar_begin = sample_cursor * layout.channel_count
     scalar_end = scalar_begin + sample_count * layout.channel_count
-    prefix = f"{name}_{layout.policy_name}_rate_{layout.rate}"
+    prefix = (
+        f"{name}_{layout.policy_name}_epsilon_{layout.critical_epsilon:g}"
+        f"_tail_{layout.child_logit_tail_mass:g}"
+    )
     target_path = output / f"{prefix}_target.wav"
     reconstruction_path = output / f"{prefix}_reconstruction.wav"
     _write_waveform(
@@ -118,7 +122,8 @@ def _render_representative(
             metrics[:, metric_index].tolist(),
             title=(
                 f"{metric_name} by chirplet time block | "
-                f"{layout.policy_name} | rate={layout.rate}"
+                f"{layout.policy_name} | epsilon={layout.critical_epsilon:g} "
+                f"tail={layout.child_logit_tail_mass:g}"
             ),
         )
         metric_paths[metric_name] = str(metric_path)
@@ -163,7 +168,8 @@ def render_audio_chirplet_artifacts(
         block_cursor += block_counts[position]
     return {
         "policy": layout.policy_name,
-        "rate": layout.rate,
+        "critical_epsilon": layout.critical_epsilon,
+        "child_logit_tail_mass": layout.child_logit_tail_mass,
         "sample_rate": layout.sample_rate,
         "channel_count": layout.channel_count,
         "representatives": records,

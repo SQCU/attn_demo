@@ -71,8 +71,12 @@ def _selected_time_blocks(
     selected_positions = (
         sample_ids[:, None] == selected_sample_ids[None, :]
     ).to(torch.int64).argmax(1)
-    block_ordinals = relation.axis_coordinates[retained, 1]
-    order = torch.argsort(block_ordinals, stable=True)
+    coordinates = relation.axis_coordinates[retained]
+    order = torch.arange(coordinates.shape[0], device=coordinates.device)
+    for axis in (3, 1, 2):
+        order = order[
+            torch.argsort(coordinates[order, axis], stable=True)
+        ]
     order = order[torch.argsort(selected_positions[order], stable=True)]
     return (
         torch.bincount(selected_positions, minlength=selected_sample_ids.shape[0]),
@@ -95,14 +99,17 @@ class CudaAudioChirpletArtifactPublisher:
         relation: TaskMetricRelation,
         *,
         policy_name: str,
-        rate: int,
+        critical_epsilon: float,
+        child_logit_tail_mass: float,
         representative_sample_ids: tuple[int, ...],
     ) -> AudioChirpletArtifactArrival | None:
         document_relation = next(
             table for table in relation.tables if table.name == "document"
         )
         time_relation = next(
-            table for table in relation.tables if table.name == "time_block"
+            table
+            for table in relation.tables
+            if table.name == "coefficient_frame"
         )
         selected = _representative_indices(
             document_relation,
@@ -134,7 +141,8 @@ class CudaAudioChirpletArtifactPublisher:
                 sample_rate=target.sample_rate,
                 channel_count=target.values.shape[1],
                 policy_name=policy_name,
-                rate=rate,
+                critical_epsilon=critical_epsilon,
+                child_logit_tail_mass=child_logit_tail_mass,
                 metric_names=time_relation.metric_names,
                 representative_names=tuple(
                     f"sample_{sample_id}"

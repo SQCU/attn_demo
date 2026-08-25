@@ -8,20 +8,20 @@ from typing import NamedTuple
 import torch
 
 from src.data.task_metric_relation import (
-    TaskBasisMetricProgram,
+    TaskMetricFunctional,
     TaskMetricRelation,
 )
 
 
 class TaskPolicyOutput(NamedTuple):
     policy_name: str
-    rate: int
+    policy_coordinates: tuple[float, ...]
     reconstruction: object
 
 
 class TaskPolicyMeasurement(NamedTuple):
     policy_name: str
-    rate: int
+    policy_coordinates: tuple[float, ...]
     relation: TaskMetricRelation
 
 
@@ -31,7 +31,7 @@ class TaskCheckpointMeasurement(NamedTuple):
 
 
 def measure_task_policy_outputs(
-    program: TaskBasisMetricProgram,
+    functional: TaskMetricFunctional,
     target: object,
     outputs: Sequence[TaskPolicyOutput],
 ) -> tuple[TaskPolicyMeasurement, ...]:
@@ -40,8 +40,8 @@ def measure_task_policy_outputs(
     return tuple(
         TaskPolicyMeasurement(
             policy_name=output.policy_name,
-            rate=output.rate,
-            relation=program.measure(target, output.reconstruction),
+            policy_coordinates=output.policy_coordinates,
+            relation=functional.measure(target, output.reconstruction),
         )
         for output in outputs
     )
@@ -120,7 +120,7 @@ def serialize_task_training_trajectory(
                 "policy_outputs": [
                     {
                         "policy": output.policy_name,
-                        "rate": output.rate,
+                        "policy_coordinates": list(output.policy_coordinates),
                         "relation": serialize_task_metric_relation(
                             output.relation
                         ),
@@ -134,7 +134,7 @@ def serialize_task_training_trajectory(
 
 
 __all__ = [
-    "TaskBasisMetricProgram",
+    "TaskMetricFunctional",
     "TaskCheckpointMeasurement",
     "TaskMetricRelation",
     "TaskPolicyMeasurement",

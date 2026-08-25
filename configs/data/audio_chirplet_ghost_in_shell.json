@@ -3,24 +3,6 @@
     "modality": "audio_chirplet_documents",
     "manifest": "data/processed/ghost_in_the_shell_audio/manifest.json",
     "durations_seconds": [2, 8, 16],
-    "sampling_seed": 72517,
-    "chirplet": {
-      "block_size": 2048,
-      "chirp_rates_cycles_per_block": [-16, -8, -4, -2, -1, 0, 1, 2, 4, 8, 16],
-      "analysis_concentration_rows": 32,
-      "reference_energy_fraction": 0.999,
-      "reference_maximum_rows_per_block": 128,
-      "boundary_law": "zero_pad_final_block_v1"
-    },
-    "training_policies": [
-      {
-        "name": "global_magnitude_rows_per_second_v1",
-        "rows_per_second": [64, 128, 256]
-      },
-      {
-        "name": "time_balanced_magnitude_rows_per_second_v1",
-        "rows_per_second": [64, 128, 256]
-      }
-    ]
+    "sampling_seed": 72517
   }
 }

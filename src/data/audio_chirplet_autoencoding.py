@@ -12,9 +12,8 @@ from .audio_chirplet import (
     AudioChirpletPolicy,
     PackedAudioChirpletDocuments,
     analyze_audio_chirplets,
-    prepare_audio_chirplet_model_packets,
-    select_audio_chirplet_policy,
 )
+from .audio_chirplet_metadata import audio_chirplet_encoder_packet
 from .audio_media import (
     AudioMediaPopulation,
     PackedAudioClips,
@@ -23,19 +22,16 @@ from .audio_media import (
     pack_audio_clips,
 )
 from .model_tensor_packets import (
-    BasisDecoderTensorPacket,
     BasisEncoderTensorPacket,
 )
 from .audio_chirplet_task_relation import audio_chirplet_task_metric_relation
-from .task_metric_relation import TaskBasisMetricProgram
+from .task_metric_relation import TaskMetricFunctional
 
 
 class PreparedAudioChirpletAutoencoding(NamedTuple):
     waveforms: PackedAudioClips
-    reference: PackedAudioChirpletDocuments
     target: PackedAudioChirpletDocuments
     encoder: BasisEncoderTensorPacket
-    decoder: BasisDecoderTensorPacket
     policy: AudioChirpletPolicy
 
 
@@ -45,7 +41,7 @@ class AudioChirpletAutoencodingDataModule(NamedTuple):
     sampling_seed: int
     chirplet: AudioChirpletConfig
     analysis: Callable[..., PackedAudioChirpletDocuments]
-    metric_program: TaskBasisMetricProgram
+    metric_functional: TaskMetricFunctional
     hidden_dim: int
     metadata_descriptor_width: int
     device: torch.device
@@ -67,22 +63,20 @@ class AudioChirpletAutoencodingDataModule(NamedTuple):
             schedule,
             device=self.device,
         )
-        reference = self.analysis(
+        target = self.analysis(
             clips,
             self.chirplet,
+            policy,
             hidden_dim=self.hidden_dim,
         )
-        target = select_audio_chirplet_policy(reference, policy)
-        encoder, decoder = prepare_audio_chirplet_model_packets(
+        encoder = audio_chirplet_encoder_packet(
             target,
-            metadata_descriptor_width=self.metadata_descriptor_width,
+            descriptor_width=self.metadata_descriptor_width,
         )
         return PreparedAudioChirpletAutoencoding(
             waveforms=clips,
-            reference=reference,
             target=target,
             encoder=encoder,
-            decoder=decoder,
             policy=policy,
         )
 
@@ -97,7 +91,9 @@ def open_audio_chirplet_autoencoding_data_module(
 
     values = data_configuration["config"]
     metadata = model_configuration["metadata_rvq"]
-    chirplet = AudioChirpletConfig.from_mapping(values["chirplet"])
+    chirplet = AudioChirpletConfig.from_mapping(
+        model_configuration["task_basis"]["audio_chirplet"]
+    )
     analysis = {
         "zero_pad_final_block_v1": analyze_audio_chirplets,
     }[chirplet.boundary_law]
@@ -109,8 +105,8 @@ def open_audio_chirplet_autoencoding_data_module(
         sampling_seed=int(values["sampling_seed"]),
         chirplet=chirplet,
         analysis=analysis,
-        metric_program=TaskBasisMetricProgram(
-            name="adaptive_complex_block_chirplet_v1",
+        metric_functional=TaskMetricFunctional(
+            name="complete_complex_audio_chirplet_frame_v1",
             measure=audio_chirplet_task_metric_relation,
         ),
         hidden_dim=int(model_configuration["hidden_dim"]),

@@ -25,8 +25,6 @@ from codec.task_basis_evaluation import (
 )
 from src.data.audio_chirplet import (
     AudioChirpletPolicy,
-    audio_chirplet_decoder_packet_from_metadata,
-    audio_chirplet_documents_from_decoded_metadata,
     synthesize_audio_chirplets,
 )
 from src.data.audio_chirplet_autoencoding import (
@@ -37,46 +35,16 @@ from src.data.audio_waveform_relation import (
 )
 
 
-CHECKPOINT_FORMAT = "sit_task_basis_training_v1_h_rank_literal_program"
-REPORT_FORMAT = "sit_task_basis_evaluation_v1"
+CHECKPOINT_FORMAT = "sit_task_basis_training_v2_exact_chirplet_frame"
+REPORT_FORMAT = "sit_task_basis_evaluation_v2_exact_chirplet_frame"
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _reconstructed_documents(
-    model,
-    prepared,
-    execution: str,
-):
-    if execution == "autoembedding":
-        values = model.autoembed_basis_rows(prepared.encoder).values
-        return prepared.target._replace(
-            rows=prepared.target.rows._replace(values=values)
-        ), None
-    encoder_prepared = model.encoder.prepare(prepared.encoder)
-    encoder_workspace = model.encoder.backbone.allocate_execution_workspace(
-        row_capacity=encoder_prepared.packed.values.shape[0],
-        device=encoder_prepared.packed.values.device,
+def _reconstructed_documents(model, prepared):
+    values = model.autoembed_basis_rows(prepared.encoder).values
+    return prepared.target._replace(
+        rows=prepared.target.rows._replace(values=values)
     )
-    encoded = model.encoder.forward_prepared(
-        encoder_prepared,
-        encoder_workspace,
-    )
-    metadata = model.encoder.decode_program(encoded.encoding)
-    decoder = audio_chirplet_decoder_packet_from_metadata(metadata)
-    decoder_prepared = model.decoder.prepare(encoded.encoding, decoder)
-    decoder_workspace = model.decoder.backbone.allocate_execution_workspace(
-        row_capacity=decoder_prepared.packed.values.shape[0],
-        device=decoder_prepared.packed.values.device,
-    )
-    decoded = model.decoder.forward_prepared(
-        decoder_prepared,
-        decoder_workspace,
-    )
-    return audio_chirplet_documents_from_decoded_metadata(
-        prepared.target,
-        metadata,
-        decoded.values,
-    ), metadata
 
 
 def _waveform_relation_report(relation) -> dict[str, object]:
@@ -99,47 +67,35 @@ def _waveform_relation_report(relation) -> dict[str, object]:
     }
 
 
-def _metadata_recovery(prepared, decoded_metadata) -> dict[str, object] | None:
-    if decoded_metadata is None:
-        return None
-    expected = prepared.encoder.metadata_rvq_values
-    exact = expected.eq(decoded_metadata.values)
-    return {
-        "row_count": expected.shape[0],
-        "exact_row_count": int(exact.all(1).sum()),
-        "scalar_count": expected.numel(),
-        "exact_scalar_count": int(exact.sum()),
-    }
-
-
 def _evaluate_policy(
     model,
     data_module,
     sample_ids: tuple[int, ...],
     policy: AudioChirpletPolicy,
-    execution: str,
     publisher: CudaAudioChirpletArtifactPublisher,
     output_directory: Path,
     representative_sample_ids: tuple[int, ...],
 ) -> dict[str, object]:
     prepared = data_module.prepare(sample_ids, policy)
-    reconstruction, decoded_metadata = _reconstructed_documents(
-        model,
-        prepared,
-        execution,
-    )
+    reconstruction = _reconstructed_documents(model, prepared)
     task_relation = measure_task_policy_outputs(
-        data_module.metric_program,
+        data_module.metric_functional,
         prepared.target,
         (
             TaskPolicyOutput(
                 policy_name=policy.name,
-                rate=policy.rows_per_second,
+                policy_coordinates=(
+                    policy.critical_epsilon,
+                    policy.child_logit_tail_mass,
+                ),
                 reconstruction=reconstruction,
             ),
         ),
     )[0].relation
-    reconstructed_waveforms = synthesize_audio_chirplets(reconstruction)
+    reconstructed_waveforms = synthesize_audio_chirplets(
+        reconstruction,
+        window_law=data_module.chirplet.window_law,
+    )
     waveform_relation = measure_audio_waveform_synthesis_relation(
         prepared.waveforms,
         reconstructed_waveforms,
@@ -149,17 +105,18 @@ def _evaluate_policy(
         reconstructed_waveforms,
         task_relation,
         policy_name=policy.name,
-        rate=policy.rows_per_second,
+        critical_epsilon=policy.critical_epsilon,
+        child_logit_tail_mass=policy.child_logit_tail_mass,
         representative_sample_ids=representative_sample_ids,
     )
     return {
         "policy": policy.name,
-        "rows_per_second": policy.rows_per_second,
+        "critical_epsilon": policy.critical_epsilon,
+        "child_logit_tail_mass": policy.child_logit_tail_mass,
         "task_relation": serialize_task_metric_relation(task_relation),
         "secondary_synthesis_relation": _waveform_relation_report(
             waveform_relation
         ),
-        "metadata_recovery": _metadata_recovery(prepared, decoded_metadata),
         "artifacts": (
             {}
             if arrival is None
@@ -218,7 +175,6 @@ def evaluate_checkpoint_envelope(
     else:
         model.load_state_dict(envelope["model_state"], strict=True)
     model.eval()
-    execution = str(configuration["training"]["basis_execution"])
     output_name = path.stem if output_suffix is None else f"{path.stem}_{output_suffix}"
     output_directory = (
         ROOT / str(evaluation["output_directory"]) / output_name
@@ -226,9 +182,12 @@ def evaluate_checkpoint_envelope(
     output_directory.mkdir(parents=True, exist_ok=True)
     artifact_publisher = CudaAudioChirpletArtifactPublisher(device)
     policies = tuple(
-        AudioChirpletPolicy(str(values["name"]), int(rate))
-        for values in data_configuration["config"]["training_policies"]
-        for rate in values["rows_per_second"]
+        AudioChirpletPolicy(
+            str(values["name"]),
+            float(values["critical_epsilon"]),
+            float(values["child_logit_tail_mass"]),
+        )
+        for values in evaluation["policies"]
     )
     with torch.no_grad():
         reports = tuple(
@@ -237,7 +196,6 @@ def evaluate_checkpoint_envelope(
                 data_module,
                 sample_ids,
                 policy,
-                execution,
                 artifact_publisher,
                 output_directory,
                 representative_sample_ids,
@@ -252,7 +210,7 @@ def evaluate_checkpoint_envelope(
                 "checkpoint_format": envelope["format"],
                 "checkpoint": str(path),
                 "training_state": envelope["training_state"],
-                "basis_execution": execution,
+                "basis_execution": "standard_coefficient_autoembedding",
                 "sample_ids": list(sample_ids),
                 "duration_seconds": list(data_module.durations_seconds),
                 "outputs": reports,
