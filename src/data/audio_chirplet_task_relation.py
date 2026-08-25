@@ -38,12 +38,10 @@ def audio_chirplet_task_metric_relation(
                 metric_columns=measured.document_metric_columns,
             ),
             TaskMetricTable(
-                name="coefficient_frame",
+                name="coefficient_time",
                 axis_names=(
                     "sample_id",
-                    "scale_index",
-                    "time_ordinal",
-                    "chirp_rate_index",
+                    "time_bin_24hz",
                 ),
                 axis_coordinates=torch.cat(
                     (frame_sample_ids[:, None], measured.frame_coordinates),

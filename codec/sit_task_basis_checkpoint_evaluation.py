@@ -25,6 +25,7 @@ from codec.task_basis_evaluation import (
 )
 from src.data.audio_chirplet import (
     AudioChirpletPolicy,
+    complete_audio_chirplet_frame_roundtrip,
     synthesize_audio_chirplets,
 )
 from src.data.audio_chirplet_autoencoding import (
@@ -67,6 +68,17 @@ def _waveform_relation_report(relation) -> dict[str, object]:
     }
 
 
+def _distribution(values: torch.Tensor) -> dict[str, object]:
+    columns = values.detach().to(torch.float64).cpu()
+    return {
+        "values": columns.tolist(),
+        "mean": float(columns.mean()),
+        "variance": float(columns.var(unbiased=False)),
+        "minimum": float(columns.min()),
+        "maximum": float(columns.max()),
+    }
+
+
 def _evaluate_policy(
     model,
     data_module,
@@ -75,6 +87,7 @@ def _evaluate_policy(
     publisher: CudaAudioChirpletArtifactPublisher,
     output_directory: Path,
     representative_sample_ids: tuple[int, ...],
+    artifact_configuration: Mapping[str, object],
 ) -> dict[str, object]:
     prepared = data_module.prepare(sample_ids, policy)
     reconstruction = _reconstructed_documents(model, prepared)
@@ -103,11 +116,24 @@ def _evaluate_policy(
     arrival = publisher.publish(
         prepared.waveforms,
         reconstructed_waveforms,
+        prepared.target,
+        reconstruction,
         task_relation,
         policy_name=policy.name,
         critical_epsilon=policy.critical_epsilon,
         child_logit_tail_mass=policy.child_logit_tail_mass,
         representative_sample_ids=representative_sample_ids,
+        coefficient_atlas_frame_count=int(
+            artifact_configuration["coefficient_atlas_frame_count"]
+        ),
+        coefficient_atlas_size=int(
+            artifact_configuration["coefficient_atlas_size"]
+        ),
+        coefficient_error_magnification=float(
+            artifact_configuration[
+                "coefficient_error_magnification"
+            ]
+        ),
     )
     return {
         "policy": policy.name,
@@ -190,6 +216,10 @@ def evaluate_checkpoint_envelope(
         for values in evaluation["policies"]
     )
     with torch.no_grad():
+        model_free = complete_audio_chirplet_frame_roundtrip(
+            data_module.sample_waveforms(sample_ids),
+            data_module.chirplet,
+        )
         reports = tuple(
             _evaluate_policy(
                 model,
@@ -199,6 +229,7 @@ def evaluate_checkpoint_envelope(
                 artifact_publisher,
                 output_directory,
                 representative_sample_ids,
+                evaluation,
             )
             for policy in policies
         )
@@ -213,6 +244,17 @@ def evaluate_checkpoint_envelope(
                 "basis_execution": "standard_coefficient_autoembedding",
                 "sample_ids": list(sample_ids),
                 "duration_seconds": list(data_module.durations_seconds),
+                "model_free_complete_frame": {
+                    "waveform_mse": _distribution(model_free.waveform_mse),
+                    "coefficient_roundtrip_mse": _distribution(
+                        model_free.coefficient_mse
+                    ),
+                    "coefficient_scalar_counts": (
+                        model_free.coefficient_scalar_counts.detach()
+                        .cpu()
+                        .tolist()
+                    ),
+                },
                 "outputs": reports,
             },
             indent=2,

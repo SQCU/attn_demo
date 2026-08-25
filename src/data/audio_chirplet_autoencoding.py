@@ -46,11 +46,10 @@ class AudioChirpletAutoencodingDataModule(NamedTuple):
     metadata_descriptor_width: int
     device: torch.device
 
-    def prepare(
+    def sample_waveforms(
         self,
         sample_ids: Sequence[int],
-        policy: AudioChirpletPolicy,
-    ) -> PreparedAudioChirpletAutoencoding:
+    ) -> PackedAudioClips:
         identities = torch.tensor(tuple(sample_ids), dtype=torch.int64)
         schedule = compile_uniform_audio_clip_schedule(
             identities,
@@ -58,11 +57,18 @@ class AudioChirpletAutoencodingDataModule(NamedTuple):
             durations_seconds=self.durations_seconds,
             sampling_seed=self.sampling_seed,
         )
-        clips = pack_audio_clips(
+        return pack_audio_clips(
             self.population,
             schedule,
             device=self.device,
         )
+
+    def prepare(
+        self,
+        sample_ids: Sequence[int],
+        policy: AudioChirpletPolicy,
+    ) -> PreparedAudioChirpletAutoencoding:
+        clips = self.sample_waveforms(sample_ids)
         target = self.analysis(
             clips,
             self.chirplet,

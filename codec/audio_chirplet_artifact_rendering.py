@@ -10,6 +10,8 @@ from typing import Mapping, NamedTuple, Sequence
 from PIL import Image, ImageDraw
 import torch
 
+from src.data.video_export import open_video_sink, write_rgb_video
+
 
 class AudioChirpletArtifactLayout(NamedTuple):
     sample_rate: int
@@ -19,6 +21,9 @@ class AudioChirpletArtifactLayout(NamedTuple):
     child_logit_tail_mass: float
     metric_names: tuple[str, ...]
     representative_names: tuple[str, ...]
+    coefficient_atlas_frame_count: int
+    coefficient_atlas_size: int
+    coefficient_atlas_rate: int
 
 
 def _write_waveform(
@@ -75,6 +80,47 @@ def _write_metric_plot(
     image.save(path)
 
 
+def _write_metric_video(
+    path: Path,
+    values: Sequence[float | int],
+    *,
+    title: str,
+    rate: int,
+) -> None:
+    size = 512
+    finite = tuple(float(value) for value in values if math.isfinite(value))
+    minimum = min(finite)
+    maximum = max(finite)
+    span = max(maximum - minimum, 1.0e-12)
+    points = tuple(
+        (
+            30 + index * (size - 46) / max(len(values) - 1, 1),
+            size - 30 - (float(value) - minimum) * (size - 64) / span,
+        )
+        for index, value in enumerate(values)
+    )
+    sink = open_video_sink(path, size, rate)
+    for terminal in range(len(points)):
+        image = Image.new("RGB", (size, size), (14, 14, 18))
+        draw = ImageDraw.Draw(image)
+        if len(points) > 1:
+            draw.line(points, fill=(55, 75, 88), width=2)
+        if terminal > 0:
+            draw.line(points[: terminal + 1], fill=(100, 190, 255), width=3)
+        draw.line(
+            ((points[terminal][0], 24), (points[terminal][0], size - 26)),
+            fill=(255, 180, 70),
+            width=2,
+        )
+        draw.text((10, 7), title, fill=(240, 240, 240))
+        frame = torch.frombuffer(
+            bytearray(image.tobytes()),
+            dtype=torch.uint8,
+        ).reshape(size, size, 3).to(torch.float32) / 255.0
+        sink.write_frame(frame)
+    sink.close()
+
+
 def _render_representative(
     values: Mapping[str, Sequence[float | int]],
     layout: AudioChirpletArtifactLayout,
@@ -115,6 +161,7 @@ def _render_representative(
         dtype=torch.float64,
     ).view(block_count, metric_width)
     metric_paths = {}
+    metric_video_paths = {}
     for metric_index, metric_name in enumerate(layout.metric_names):
         metric_path = output / f"{prefix}_{metric_name}_vs_time.png"
         _write_metric_plot(
@@ -127,12 +174,56 @@ def _render_representative(
             ),
         )
         metric_paths[metric_name] = str(metric_path)
+        if metric_name in (
+            "autoencoding_coefficient_mse",
+            "coefficient_histogram_kl",
+        ):
+            metric_video_path = output / f"{prefix}_{metric_name}_vs_time.mp4"
+            _write_metric_video(
+                metric_video_path,
+                metrics[:, metric_index].tolist(),
+                title=(
+                    f"{metric_name} | {layout.policy_name} | "
+                    f"epsilon={layout.critical_epsilon:g} "
+                    f"tail={layout.child_logit_tail_mass:g}"
+                ),
+                rate=24,
+            )
+            metric_video_paths[metric_name] = str(metric_video_path)
+    atlas_paths = {}
+    atlas_scalar_count = (
+        layout.coefficient_atlas_frame_count
+        * 3
+        * layout.coefficient_atlas_size
+        * layout.coefficient_atlas_size
+    )
+    atlas_begin = position * atlas_scalar_count
+    atlas_end = atlas_begin + atlas_scalar_count
+    for variant in ("target", "reconstruction", "difference"):
+        atlas = torch.tensor(
+            values[f"{variant}_coefficient_atlas"][atlas_begin:atlas_end],
+            dtype=torch.float32,
+        ).view(
+            layout.coefficient_atlas_frame_count,
+            3,
+            layout.coefficient_atlas_size,
+            layout.coefficient_atlas_size,
+        ).permute(0, 2, 3, 1)
+        atlas_path = output / f"{prefix}_{variant}_coefficient_atlas.mp4"
+        write_rgb_video(
+            atlas_path,
+            atlas,
+            rate=layout.coefficient_atlas_rate,
+        )
+        atlas_paths[variant] = str(atlas_path)
     return {
         "representative": name,
         "document_index": int(values["representative_document_indices"][position]),
         "target_audio": str(target_path),
         "reconstruction_audio": str(reconstruction_path),
         "task_metric_time_series": metric_paths,
+        "task_metric_videos": metric_video_paths,
+        "coefficient_atlas_videos": atlas_paths,
     }
 
 

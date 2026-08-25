@@ -203,12 +203,21 @@ def _document_columns(
 
 
 def _frame_relation(
+    target: PackedAudioChirpletDocuments,
     union: _CoefficientUnion,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    relation = torch.cat(
-        (union.document_ids[:, None], union.addresses[:, (0, 1, 3)]),
-        dim=1,
+    scale = union.addresses[:, 0]
+    hop_lengths = torch.tensor(
+        target.hop_lengths,
+        dtype=torch.int64,
+        device=union.addresses.device,
     )
+    time_bins = torch.div(
+        union.addresses[:, 1] * hop_lengths[scale] * 24,
+        target.sample_rate,
+        rounding_mode="floor",
+    )
+    relation = torch.stack((union.document_ids, time_bins), dim=1)
     coordinates, groups = torch.unique(
         relation,
         dim=0,
@@ -231,9 +240,47 @@ def _frame_relation(
         count,
     )
     error = _sum_by(union.squared_error, groups, count)
+    scalar_capacity = target.channel_capacity * 2
+    lanes = torch.arange(scalar_capacity, device=union.target_values.device)
+    live = lanes[None, :] < union.scalar_counts[:, None]
+    scalar_groups = groups[:, None].expand_as(live)[live]
+    scalar_documents = union.document_ids[:, None].expand_as(live)[live]
+    normalization = target.coefficient_rms.index_select(0, scalar_documents)
+    target_values = union.target_values[:, :scalar_capacity][live] / normalization
+    reconstruction_values = (
+        union.reconstruction_values[:, :scalar_capacity][live] / normalization
+    )
+    bin_count = 64
+    target_bins = torch.floor(
+        (target_values.clamp(-8.0, 8.0 - 1.0e-6) + 8.0)
+        * (bin_count / 16.0)
+    ).to(torch.int64)
+    reconstruction_bins = torch.floor(
+        (reconstruction_values.clamp(-8.0, 8.0 - 1.0e-6) + 8.0)
+        * (bin_count / 16.0)
+    ).to(torch.int64)
+    target_histogram = torch.bincount(
+        scalar_groups * bin_count + target_bins,
+        minlength=count * bin_count,
+    ).view(count, bin_count).to(torch.float32)
+    reconstruction_histogram = torch.bincount(
+        scalar_groups * bin_count + reconstruction_bins,
+        minlength=count * bin_count,
+    ).view(count, bin_count).to(torch.float32)
+    target_probability = (target_histogram + 1.0e-6) / (
+        target_histogram.sum(1, keepdim=True) + bin_count * 1.0e-6
+    )
+    reconstruction_probability = (reconstruction_histogram + 1.0e-6) / (
+        reconstruction_histogram.sum(1, keepdim=True) + bin_count * 1.0e-6
+    )
+    histogram_kl = (
+        target_probability
+        * torch.log(target_probability / reconstruction_probability)
+    ).sum(1)
     return coordinates, torch.stack(
         (
             error / scalar_count.clamp_min(1.0),
+            histogram_kl,
             error,
             matched / target_rows.clamp_min(1.0),
             matched / reconstruction_rows.clamp_min(1.0),
@@ -393,7 +440,7 @@ def measure_audio_chirplet_relation(
     """Measure support and values in the declared chirplet coordinate frame."""
 
     union = _coefficient_union(target, reconstruction)
-    frame_coordinates, frame_columns = _frame_relation(union)
+    frame_coordinates, frame_columns = _frame_relation(target, union)
     component_documents, channels, complex_parts, histogram_kl = (
         _component_histogram_relation(target, union)
     )
@@ -422,6 +469,7 @@ def measure_audio_chirplet_relation(
         frame_coordinates=frame_coordinates[:, 1:],
         frame_metric_names=(
             "autoencoding_coefficient_mse",
+            "coefficient_histogram_kl",
             "coefficient_error_energy",
             "support_recall",
             "support_precision",

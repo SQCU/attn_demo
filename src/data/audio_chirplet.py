@@ -1,6 +1,7 @@
 """Public functional surface of the complete audio chirplet frame."""
 
 from .audio_chirplet_analysis import analyze_audio_chirplets
+from .audio_chirplet_frame import complete_audio_chirplet_frame_roundtrip
 from .audio_chirplet_synthesis import synthesize_audio_chirplets
 from .audio_chirplet_types import (
     AudioChirpletConfig,
@@ -14,5 +15,6 @@ __all__ = [
     "AudioChirpletPolicy",
     "PackedAudioChirpletDocuments",
     "analyze_audio_chirplets",
+    "complete_audio_chirplet_frame_roundtrip",
     "synthesize_audio_chirplets",
 ]

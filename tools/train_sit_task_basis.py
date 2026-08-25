@@ -100,7 +100,13 @@ def _reconstruct(model, prepared):
     )
 
 
-def _training_step(model, optimizer, data_module, prepared):
+def _training_step(
+    model,
+    optimizer,
+    data_module,
+    prepared,
+    coefficient_value_weight: float,
+):
     optimizer.zero_grad(set_to_none=True)
     reconstruction = _reconstruct(model, prepared)
     relation = measure_task_policy_outputs(
@@ -117,7 +123,7 @@ def _training_step(model, optimizer, data_module, prepared):
             ),
         ),
     )[0].relation
-    objective = task_metric_loss(
+    objective = coefficient_value_weight * task_metric_loss(
         relation,
         table="document",
         metric="autoencoding_coefficient_mse",
@@ -169,6 +175,9 @@ def train(configuration_path: str | Path) -> Path:
         + tuple(model.decoder.basis_row_unembedding.parameters())
     )
     optimizer_values = training["basis_optimizer"]
+    coefficient_value_weight = float(
+        model_values["task_basis_loss"]["coefficient_value"]
+    )
     optimizer = torch.optim.AdamW(
         parameters,
         lr=float(optimizer_values["learning_rate"]),
@@ -210,6 +219,7 @@ def train(configuration_path: str | Path) -> Path:
                 optimizer,
                 data_module,
                 prepared,
+                coefficient_value_weight,
             )
             step += 1
             presented += microbatch

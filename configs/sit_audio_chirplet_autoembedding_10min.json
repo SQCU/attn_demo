@@ -58,6 +58,9 @@
       6000002,
       6000003
     ],
+    "coefficient_atlas_frame_count": 96,
+    "coefficient_atlas_size": 256,
+    "coefficient_error_magnification": 32.0,
     "policies": [
       {
         "name": "critical_epsilon_child_logit_tail_v1",
