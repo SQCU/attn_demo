@@ -18,7 +18,9 @@ def synthesize_audio_chirplets(
     block_offsets = documents.program_rows.document_row_offsets
     global_blocks = block_offsets[rows.document_ids] + rows.addresses[:, 0]
     channel_capacity = documents.channel_capacity
-    scalar_values = rows.values[:, : 2 * channel_capacity].view(
+    scalar_values = rows.values[:, : 2 * channel_capacity].to(
+        torch.float32
+    ).view(
         rows.values.shape[0], channel_capacity, 2
     )
     complex_values = torch.view_as_complex(scalar_values.contiguous())

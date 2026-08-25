@@ -60,6 +60,7 @@ runs/**/*.stdout
 runs/**/*.log
 runs/**/*.outer
 runs/**/launcher.pid
+runs/**/trainer.pid
 runs/**/eval.best.json
 runs/**/eval.final.json
 runs/mpsae_bandwidth/**
