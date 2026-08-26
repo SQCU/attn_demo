@@ -18,7 +18,10 @@ discover(dataset identity, digest)
 ```
 
 Discovery is multicast within the data fabric, with optional seed endpoints
-for routed deployments. A trainer starts when at least one verified replica is
+for routed deployments. The conventional loopback seed allows an SSH or
+overlay-network transport to expose a remote service at the same endpoint when
+layer-2 client isolation blocks multicast; dataset configuration and sampling
+remain unchanged. A trainer starts when at least one verified replica is
 reachable. Falling below the configured desired replica count emits one
 warning containing the dataset identity, digest, reachable count, and desired
 count; it does not initiate a human staging procedure.
