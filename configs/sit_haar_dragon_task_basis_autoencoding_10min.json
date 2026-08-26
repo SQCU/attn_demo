@@ -25,10 +25,10 @@
     "policy_distribution": {
       "name": "critical_epsilon_child_logit_tail_v1",
       "sampling_seed": 92754,
-      "critical_epsilon_minimum": 4.0,
-      "critical_epsilon_maximum": 64.0,
-      "critical_epsilon_log_mean": 2.772588722239781,
-      "critical_epsilon_log_std": 0.5,
+      "critical_epsilon_minimum": 0.25,
+      "critical_epsilon_maximum": 8.0,
+      "critical_epsilon_log_mean": 0.0,
+      "critical_epsilon_log_std": 0.9,
       "child_logit_tail_mass_minimum": 0.0,
       "child_logit_tail_mass_maximum": 0.35
     },
@@ -53,20 +53,20 @@
     "policies": [
       {
         "name": "critical_epsilon_child_logit_tail_v1",
-        "intrinsic_critical_epsilon_minimum": 4.0,
-        "critical_epsilon": 8.0,
+        "intrinsic_critical_epsilon_minimum": 0.25,
+        "critical_epsilon": 0.25,
         "child_logit_tail_mass": 0.0
       },
       {
         "name": "critical_epsilon_child_logit_tail_v1",
-        "intrinsic_critical_epsilon_minimum": 4.0,
-        "critical_epsilon": 16.0,
+        "intrinsic_critical_epsilon_minimum": 0.25,
+        "critical_epsilon": 1.0,
         "child_logit_tail_mass": 0.1
       },
       {
         "name": "critical_epsilon_child_logit_tail_v1",
-        "intrinsic_critical_epsilon_minimum": 4.0,
-        "critical_epsilon": 32.0,
+        "intrinsic_critical_epsilon_minimum": 0.25,
+        "critical_epsilon": 4.0,
         "child_logit_tail_mass": 0.25
       }
     ]
