@@ -161,6 +161,7 @@ def _training_pack(
     )
     objective.backward()
     document = relation.tables[0]
+    autoembedding_document = autoembedding_measurement.relation.tables[0]
     sequence_rate = next(
         table for table in relation.tables if table.name == "sequence_rate"
     )
@@ -168,7 +169,8 @@ def _training_pack(
         objective.detach(),
         document.metric_names,
         document.metric_columns.detach(),
-        autoembedding_measurement.relation.tables[0].metric_columns.detach(),
+        autoembedding_document.metric_names,
+        autoembedding_document.metric_columns.detach(),
         sequence_rate.metric_names,
         sequence_rate.metric_columns.detach(),
     )
@@ -182,6 +184,7 @@ def _telemetry_record(
     objective,
     metric_names,
     metric_columns,
+    autoembedding_metric_names,
     autoembedding_metric_columns,
     sequence_rate_names,
     sequence_rate_columns,
@@ -213,7 +216,7 @@ def _telemetry_record(
                     autoembedding_metric_columns[:, index].var(unbiased=False)
                 ),
             }
-            for index, name in enumerate(metric_names)
+            for index, name in enumerate(autoembedding_metric_names)
         },
         "sequence_rate_columns": {
             name: {
@@ -348,6 +351,7 @@ def train(configuration_path: str | Path) -> Path:
                 objective,
                 metric_names,
                 metric_columns,
+                autoembedding_metric_names,
                 autoembedding_metric_columns,
                 sequence_rate_names,
                 sequence_rate_columns,
@@ -372,6 +376,7 @@ def train(configuration_path: str | Path) -> Path:
                 objective,
                 metric_names,
                 metric_columns,
+                autoembedding_metric_names,
                 autoembedding_metric_columns,
                 sequence_rate_names,
                 sequence_rate_columns,
