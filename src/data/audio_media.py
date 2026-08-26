@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from pathlib import Path
 from typing import NamedTuple
 
 import torch
@@ -18,14 +17,11 @@ from .dataset_service import (
     DatasetByteRange,
     DatasetClient,
     dataset_discovery_config_from_mapping,
-    load_dataset_descriptor,
+    dataset_descriptor_from_mapping,
     open_dataset_client,
     read_dataset_blob,
     read_dataset_ranges,
 )
-
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 class AudioMediaRecord(NamedTuple):
@@ -70,25 +66,39 @@ class PackedAudioClips(NamedTuple):
 
 def load_audio_media_population(
     dataset_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
 ) -> AudioMediaPopulation:
     """Resolve one normalized audio population from any fabric replica."""
 
-    descriptor = load_dataset_descriptor(
-        ROOT / str(dataset_configuration["descriptor"])
-    )
+    match dataset_configuration:
+        case {
+            "case": "content_addressed_blobs_v1",
+            "descriptor": Mapping() as descriptor_values,
+        }:
+            descriptor = dataset_descriptor_from_mapping(descriptor_values)
+        case values:
+            raise TypeError(f"unsupported audio dataset configuration {values!r}")
+    match source_configuration:
+        case {
+            "case": "audio_chirplet_media_v1",
+            "manifest_blob": str() as manifest_blob,
+            "discovery": Mapping() as discovery,
+        }:
+            pass
+        case values:
+            raise TypeError(f"unsupported audio source configuration {values!r}")
     dataset = open_dataset_client(
         descriptor,
-        dataset_discovery_config_from_mapping(
-            dataset_configuration["discovery"]
-        ),
+        dataset_discovery_config_from_mapping(discovery),
     )
     manifest = json.loads(
-        read_dataset_blob(dataset, str(dataset_configuration["manifest_blob"]))
+        read_dataset_blob(dataset, manifest_blob)
     )
-    if manifest["format"] != "audio_media_population_v1":
-        raise ValueError("audio source requires audio_media_population_v1")
-    if manifest["scalar_format"] != "float32_le_interleaved":
-        raise ValueError("audio source requires float32_le_interleaved")
+    match (manifest["format"], manifest["scalar_format"]):
+        case ("audio_media_population_v1", "float32_le_interleaved"):
+            pass
+        case values:
+            raise ValueError(f"unsupported audio population representation {values!r}")
     records = tuple(
         AudioMediaRecord(
             artifact_id=int(item["artifact_id"]),
@@ -135,8 +145,11 @@ def compile_uniform_audio_clip_schedule(
     starts rather than selected uniformly by file.
     """
 
-    if sample_ids.device.type != "cpu" or sample_ids.dtype != torch.int64:
-        raise TypeError("audio schedules consume CPU int64 identities")
+    match (sample_ids.device.type, sample_ids.dtype):
+        case ("cpu", torch.int64):
+            pass
+        case values:
+            raise TypeError(f"audio schedules consume CPU int64 identities, got {values!r}")
     flat = sample_ids.reshape(-1)
     durations = torch.tensor(
         tuple(

@@ -101,16 +101,14 @@ def dataset_descriptor_from_mapping(
         for blob in values["blobs"]
     )
     digest = _dataset_digest(blobs)
-    if (
-        values["format"] != DATASET_DESCRIPTOR_FORMAT
-        or digest != values["digest"]
+    match (
+        values["format"] == DATASET_DESCRIPTOR_FORMAT,
+        digest == values["digest"],
     ):
-        raise ValueError("dataset descriptor identity does not match its blobs")
-    return DatasetDescriptor(str(values["identity"]), digest, blobs)
-
-
-def load_dataset_descriptor(path: str | Path) -> DatasetDescriptor:
-    return dataset_descriptor_from_mapping(json.loads(Path(path).read_text()))
+        case (True, True):
+            return DatasetDescriptor(str(values["identity"]), digest, blobs)
+        case _:
+            raise ValueError("dataset descriptor identity does not match its blobs")
 
 
 def dataset_discovery_config_from_mapping(
@@ -617,7 +615,6 @@ __all__ = [
     "discover_dataset_replicas",
     "dataset_client_metrics",
     "dataset_service_metrics",
-    "load_dataset_descriptor",
     "open_dataset_client",
     "open_local_dataset_replica",
     "read_dataset_blob",

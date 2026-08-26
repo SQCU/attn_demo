@@ -25,7 +25,8 @@ def open_task_basis_source(
     *,
     basis,
     model_configuration: Mapping[str, object],
-    data_configuration: Mapping[str, object],
+    dataset_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
     device: torch.device,
 ) :
     """Open exactly one source case before model execution."""
@@ -34,21 +35,25 @@ def open_task_basis_source(
         case AudioChirpletConfig():
             return open_audio_chirplet_source(
                 model_configuration=model_configuration,
-                data_configuration=data_configuration,
+                dataset_configuration=dataset_configuration,
+                source_configuration=source_configuration,
                 device=device,
             )
         case HaarTaskBasisConfig():
             return open_haar_task_basis_source(
                 model_configuration=model_configuration,
-                data_configuration=data_configuration,
+                dataset_configuration=dataset_configuration,
+                source_configuration=source_configuration,
                 device=device,
             )
+        case values:
+            raise TypeError(f"unsupported task basis {values!r}")
 
 
 def sample_task_basis_source(
     basis,
     source,
-    data_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids,
 ):
@@ -56,19 +61,21 @@ def sample_task_basis_source(
         case AudioChirpletConfig():
             return sample_audio_chirplet_source(
                 source,
-                data_configuration,
+                source_configuration,
                 device,
                 sample_ids,
             )
         case HaarTaskBasisConfig():
             return sample_haar_task_basis_source(source, sample_ids)
+        case values:
+            raise TypeError(f"unsupported task basis {values!r}")
 
 
 def prepare_task_basis_autoencoding(
     basis,
     source,
     model_configuration: Mapping[str, object],
-    data_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids,
     policy,
@@ -79,7 +86,7 @@ def prepare_task_basis_autoencoding(
                 source,
                 basis,
                 model_configuration,
-                data_configuration,
+                source_configuration,
                 device,
                 sample_ids,
                 policy,
@@ -93,6 +100,8 @@ def prepare_task_basis_autoencoding(
                 sample_ids,
                 policy,
             )
+        case values:
+            raise TypeError(f"unsupported task basis {values!r}")
 
 
 def task_basis_source_metrics(basis, source) -> Mapping[str, float | int]:
@@ -105,6 +114,8 @@ def task_basis_source_metrics(basis, source) -> Mapping[str, float | int]:
             }
         case HaarTaskBasisConfig():
             return {}
+        case values:
+            raise TypeError(f"unsupported task basis {values!r}")
 
 
 __all__ = [

@@ -1,11 +1,9 @@
 """Construction and configuration authority for the literal task-basis SiT."""
 
 from collections.abc import Mapping
-from pathlib import Path
-
 import torch
 
-from codec.sit_configuration_io import load_configuration, merge_configuration
+from codec.sit_configuration_io import load_configuration
 from codec.task_basis_configuration import (
     DTYPES,
     task_basis_sit_config_from_mapping,
@@ -17,21 +15,10 @@ from src.data.haar_task_basis import (
 )
 
 
-ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MODEL_CONFIGURATION = ROOT / "configs/sit_continuous_model_default.json"
-
-
-def complete_model_configuration(
-    model_configuration: Mapping[str, object],
-) -> dict[str, object]:
-    base = load_configuration(DEFAULT_MODEL_CONFIGURATION)["model"]
-    return merge_configuration(base, model_configuration)
-
-
 def complete_checkpoint_model_configuration(
     checkpoint_configuration: Mapping[str, object],
 ) -> dict[str, object]:
-    return complete_model_configuration(checkpoint_configuration["model"])
+    return dict(checkpoint_configuration["model"])
 
 
 def _bind_projection_backend(
@@ -40,15 +27,21 @@ def _bind_projection_backend(
 ) -> None:
     backend = str(projection["backend"])
     target = torch.device(device)
-    if target.type != "cuda" or not backend.startswith("selfopt_nvfp4_"):
-        return
-    from de_fault_transformer.selfopt_nvfp4.selfopt_cuda_ops import (
-        bind_selfopt_cuda_extension,
-    )
+    match (target.type, backend.startswith("selfopt_nvfp4_"), target.index):
+        case ("cuda", True, None):
+            from de_fault_transformer.selfopt_nvfp4.selfopt_cuda_ops import (
+                bind_selfopt_cuda_extension,
+            )
 
-    bind_selfopt_cuda_extension(
-        torch.cuda.current_device() if target.index is None else int(target.index)
-    )
+            bind_selfopt_cuda_extension(torch.cuda.current_device())
+        case ("cuda", True, int() as index):
+            from de_fault_transformer.selfopt_nvfp4.selfopt_cuda_ops import (
+                bind_selfopt_cuda_extension,
+            )
+
+            bind_selfopt_cuda_extension(index)
+        case _:
+            return
 
 
 def build_task_basis_codec(
@@ -57,7 +50,7 @@ def build_task_basis_codec(
     device: torch.device | str,
     dtype: torch.dtype,
 ) -> TaskBasisSpectralTokenizer:
-    values = complete_model_configuration(model_configuration)
+    values = dict(model_configuration)
     torch.manual_seed(int(values["initialization_seed"]))
     for projection in (
         values["basis_row_embedding"],
@@ -74,6 +67,8 @@ def build_task_basis_codec(
             )
         case "orthonormal_haar_2d_v1":
             basis = haar_task_basis_config_from_mapping(task_basis["image_haar"])
+        case values:
+            raise TypeError(f"unsupported task basis {values!r}")
     return TaskBasisSpectralTokenizer(
         task_basis_sit_config_from_mapping(values),
         basis,
@@ -86,6 +81,5 @@ __all__ = [
     "DTYPES",
     "build_task_basis_codec",
     "complete_checkpoint_model_configuration",
-    "complete_model_configuration",
     "load_configuration",
 ]

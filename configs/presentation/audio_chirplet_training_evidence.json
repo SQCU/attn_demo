@@ -1,0 +1,34 @@
+{
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_audio_chirplet_autoencoding_10min",
+    "coefficient_atlas_frame_count": 96,
+    "coefficient_atlas_size": 256,
+    "coefficient_error_magnification": 32.0,
+    "cases": [
+      {
+        "policy": {
+          "name": "critical_epsilon_child_logit_tail_v1",
+          "critical_epsilon": 24.0,
+          "child_logit_tail_mass": 0.0
+        },
+        "source_identities": [6000001]
+      },
+      {
+        "policy": {
+          "name": "critical_epsilon_child_logit_tail_v1",
+          "critical_epsilon": 28.0,
+          "child_logit_tail_mass": 0.1
+        },
+        "source_identities": [6000003]
+      },
+      {
+        "policy": {
+          "name": "critical_epsilon_child_logit_tail_v1",
+          "critical_epsilon": 32.0,
+          "child_logit_tail_mass": 0.25
+        },
+        "source_identities": [6000000]
+      }
+    ]
+  }
+}

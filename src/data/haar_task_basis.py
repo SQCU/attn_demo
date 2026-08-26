@@ -131,6 +131,8 @@ def haar_layout_from_codes(
     match config.coordinate_order:
         case ("scale", "row", "column", "orientation"):
             coordinate_inverse = morton_leaf_coordinates
+        case values:
+            raise TypeError(f"unsupported Haar coordinate order {values!r}")
     geometry = metadata_img.values
     coordinates = coordinate_inverse(
         codes,
@@ -313,11 +315,18 @@ def haar_task_metric_relation(
 def open_haar_task_basis_source(
     *,
     model_configuration: Mapping[str, object],
-    data_configuration: Mapping[str, object],
+    dataset_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
     device: torch.device,
 ) :
-    data_values = data_configuration
-    source_values = data_values["config"]
+    match dataset_configuration:
+        case {
+            "case": "procedural_source_v1",
+            "identity": "procedural_dragon_v1",
+        }:
+            pass
+        case values:
+            raise TypeError(f"unsupported Haar dataset configuration {values!r}")
     task_basis = haar_task_basis_config_from_mapping(
         model_configuration["task_basis"]["image_haar"]
     )
@@ -328,13 +337,18 @@ def open_haar_task_basis_source(
         ordering=task_basis.ordering,
         variable_depth=False,
     )
-    match str(data_values["source"]):
-        case "src.data.sources.dragon:prepare":
+    match source_configuration:
+        case {
+            "case": "dragon_haar_v1",
+            "parameters": Mapping() as source_values,
+        }:
             source = open_dragon_source(
                 config=source_values,
                 device=device,
                 serialization=serialization,
             )
+        case values:
+            raise TypeError(f"unsupported Haar source configuration {values!r}")
     return source
 
 
@@ -363,6 +377,8 @@ def prepare_haar_task_basis_autoencoding(
                 ),
                 policy,
             )
+        case values:
+            raise TypeError(f"unsupported Haar coordinate order {values!r}")
     metadata = model_configuration["metadata_rvq"]
     return PreparedTaskBasisAutoencoding(
         source_reference=target.complete_rows,

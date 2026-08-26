@@ -253,8 +253,10 @@ data, model, trainer, or batching interfaces.
 
 The complete continuous SIT model definition lives in
 `configs/sit_continuous_model_default.json`. New training runs, evaluations,
-benchmarks, and model checks import that file through `model_configuration`
-and express only recursive overrides on top of it. Architecture-defining
+benchmarks, and model checks import that file through the same literal
+`imports: [{"merge": ...}]` algebra used for source, population, evaluation,
+and presentation fragments, then express only recursive overrides on top of
+it. Architecture-defining
 defaults do not live in Python `.get(...)` fallbacks or in leaf experiment
 files. Nested model overrides merge recursively; they never replace an entire
 encoder or decoder backbone mapping.

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.sit_task_basis_checkpoint_evaluation import evaluate_checkpoint
+from codec.sit_configuration_io import load_configuration
 from codec.task_basis_formats import TASK_BASIS_EVALUATION_SERIES_FORMAT
 from codec.task_basis_training_trajectory import (
     write_task_basis_training_trajectory,
@@ -21,22 +22,39 @@ from codec.task_basis_training_trajectory import (
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint-directory", type=Path, required=True)
+    parser.add_argument("--configuration", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--manifest", type=Path, required=True)
     arguments = parser.parse_args()
 
+    configuration = load_configuration(arguments.configuration)
     checkpoint_directory = arguments.checkpoint_directory.expanduser().resolve()
-    checkpoints = tuple(
-        path
-        for path in (
-            checkpoint_directory / "initial.pt",
-            checkpoint_directory / "middle.pt",
-            checkpoint_directory / "final.pt",
-        )
-        if path.exists()
-    )
+    checkpoint_paths = []
+    for path in (
+        checkpoint_directory / "initial.pt",
+        checkpoint_directory / "middle.pt",
+        checkpoint_directory / "final.pt",
+    ):
+        match path.exists():
+            case True:
+                checkpoint_paths.append(path)
+            case False:
+                pass
+    checkpoints = tuple(checkpoint_paths)
+    match checkpoints:
+        case ():
+            raise FileNotFoundError(
+                f"no initial, middle, or final checkpoints in {checkpoint_directory}"
+            )
+        case _:
+            pass
     reports = tuple(
-        evaluate_checkpoint(checkpoint, device_name=arguments.device)
+        evaluate_checkpoint(
+            checkpoint,
+            configuration,
+            device_name=arguments.device,
+            publish_artifacts=checkpoint == checkpoints[-1],
+        )
         for checkpoint in checkpoints
     )
     manifest = arguments.manifest.expanduser().resolve()
@@ -60,5 +78,8 @@ def main() -> None:
     print(manifest)
 
 
-if __name__ == "__main__":
-    main()
+match __name__:
+    case "__main__":
+        main()
+    case _:
+        pass

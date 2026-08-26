@@ -1,8 +1,25 @@
-"""Pure configuration composition for continuous SIT programs."""
+"""Literal configuration imports and recursive mapping composition."""
+
+from __future__ import annotations
 
 from collections.abc import Mapping
 import json
 from pathlib import Path
+from typing import NamedTuple, TypeAlias
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class MergeConfiguration(NamedTuple):
+    path: Path
+
+
+class ApplyExecutionRecipe(NamedTuple):
+    path: Path
+
+
+ConfigurationImport: TypeAlias = MergeConfiguration | ApplyExecutionRecipe
 
 
 def merge_configuration(
@@ -11,68 +28,103 @@ def merge_configuration(
 ) -> dict[str, object]:
     merged = dict(base)
     for name, value in override.items():
-        previous = merged[name] if name in merged else None
-        merged[name] = (
-            merge_configuration(previous, value)
-            if isinstance(previous, Mapping) and isinstance(value, Mapping)
-            else value
-        )
+        match (merged.get(name), value):
+            case (Mapping() as previous, Mapping() as replacement):
+                merged[name] = merge_configuration(previous, replacement)
+            case _:
+                merged[name] = value
     return merged
 
 
+def _configuration_path(reference: str) -> Path:
+    path = Path(reference)
+    match path.is_absolute():
+        case True:
+            return path
+        case False:
+            return ROOT / path
+
+
+def _configuration_import(values: Mapping[str, object]) -> ConfigurationImport:
+    match values:
+        case {"merge": str() as reference}:
+            return MergeConfiguration(_configuration_path(reference))
+        case {"apply_execution_recipe": str() as reference}:
+            return ApplyExecutionRecipe(_configuration_path(reference))
+        case _:
+            raise TypeError(f"unknown configuration import {values!r}")
+
+
+def _apply_import(
+    configuration: Mapping[str, object],
+    imported: ConfigurationImport,
+) -> dict[str, object]:
+    match imported:
+        case MergeConfiguration(path):
+            return merge_configuration(configuration, load_configuration(path))
+        case ApplyExecutionRecipe(path):
+            from codec.sit_execution_recipe import apply_execution_recipe
+
+            return {
+                **configuration,
+                "model": apply_execution_recipe(
+                    configuration["model"],
+                    json.loads(path.read_text()),
+                ),
+            }
+
+
 def load_configuration(path: Path) -> dict[str, object]:
-    """Resolve experiment and model inheritance without importing a backend."""
+    """Fold imported fragments left-to-right, then apply the local mapping."""
 
-    configuration = json.loads(path.read_text())
-    experiment_path = configuration.pop("experiment_configuration", None)
-    if experiment_path is not None:
-        reference = Path(experiment_path)
-        if not reference.is_absolute():
-            reference = path.resolve().parents[1] / reference
-        configuration = merge_configuration(
-            load_configuration(reference),
-            configuration,
-        )
-    model_path = configuration.pop("model_configuration", None)
-    if model_path is not None:
-        reference = Path(model_path)
-        if not reference.is_absolute():
-            reference = path.resolve().parents[1] / reference
-        base = load_configuration(reference)
-        configuration["model"] = merge_configuration(
-            base["model"],
-            configuration.get("model", {}),
-        )
-    recipe_path = configuration.pop("execution_recipe_configuration", None)
-    if recipe_path is not None:
-        reference = Path(recipe_path)
-        if not reference.is_absolute():
-            reference = path.resolve().parents[1] / reference
-        recipe = json.loads(reference.read_text())
-        from codec.sit_execution_recipe import apply_execution_recipe
-
-        configuration["model"] = apply_execution_recipe(
-            configuration["model"], recipe
-        )
-    return configuration
+    match json.loads(path.read_text()):
+        case {"imports": list() as imports, **local}:
+            configuration: dict[str, object] = {}
+            for values in imports:
+                match values:
+                    case Mapping() as import_values:
+                        configuration = _apply_import(
+                            configuration,
+                            _configuration_import(import_values),
+                        )
+                    case _:
+                        raise TypeError(
+                            f"configuration import is not a mapping: {values!r}"
+                        )
+            return merge_configuration(configuration, local)
+        case Mapping() as configuration:
+            return dict(configuration)
+        case values:
+            raise TypeError(f"configuration root is not a mapping: {values!r}")
 
 
 def select_configuration_fold(
     configuration: Mapping[str, object],
     fold_index: int | None,
 ) -> dict[str, object]:
-    """Select one explicitly configured data split without changing its task."""
-
     selected = dict(configuration)
     folds = selected.pop("folds", None)
-    if folds is None:
-        return selected
-    if fold_index is None:
-        raise ValueError("a configuration with folds requires --fold-index")
-    return merge_configuration(selected, folds[fold_index])
+    match (folds, fold_index):
+        case (None, _):
+            return selected
+        case (list() as variants, int() as index):
+            match variants[index]:
+                case Mapping() as variant:
+                    return merge_configuration(selected, variant)
+                case values:
+                    raise TypeError(
+                        f"configuration fold is not a mapping: {values!r}"
+                    )
+        case (list(), None):
+            raise ValueError("a configuration with folds requires --fold-index")
+        case (values, _):
+            raise TypeError(f"configuration folds are not a list: {values!r}")
 
 
 __all__ = [
+    "ApplyExecutionRecipe",
+    "ConfigurationImport",
+    "MergeConfiguration",
     "load_configuration",
     "merge_configuration",
     "select_configuration_fold",

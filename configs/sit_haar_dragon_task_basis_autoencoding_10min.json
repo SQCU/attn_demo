@@ -1,5 +1,11 @@
 {
-  "model_configuration": "configs/sit_continuous_model_default.json",
+  "imports": [
+    {"merge": "configs/sit_continuous_model_default.json"},
+    {"merge": "configs/data/sources/haar_dragon.json"},
+    {"merge": "configs/data/populations/haar_dragon_uniform_v1.json"},
+    {"merge": "configs/evaluation/haar_task_basis.json"},
+    {"merge": "configs/presentation/haar_task_basis_training_evidence.json"}
+  ],
   "name": "sit_haar_dragon_task_basis_autoencoding_10min",
   "model": {
     "task_basis": {
@@ -14,14 +20,9 @@
       }
     }
   },
-  "data": {
-    "configuration": "configs/data/dragon_haar_task_basis.json"
-  },
   "training": {
     "maximum_training_seconds": 600.0,
     "documents_per_update": 3,
-    "sample_key_start": 5000000,
-    "sample_key_period": null,
     "telemetry_every_steps": 4,
     "metadata_sparsity_rvq_prefix_dropout_probability": 0.5,
     "minimum_metadata_sparsity_rvq_prefix_tokens": 1,
@@ -54,32 +55,5 @@
   },
   "telemetry": {
     "path": "runs/sit_haar_dragon_task_basis_autoencoding_10min/training.jsonl"
-  },
-  "evaluation": {
-    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_10min",
-    "sample_keys": [5000000, 5000001, 5000002, 5000003, 5000004, 5000005],
-    "representative_sample_keys": [5000000, 5000001],
-    "coefficient_atlas_size": 512,
-    "coefficient_error_magnification": 32.0,
-    "policies": [
-      {
-        "name": "critical_epsilon_child_logit_tail_v1",
-        "intrinsic_critical_epsilon_minimum": 0.25,
-        "critical_epsilon": 0.25,
-        "child_logit_tail_mass": 0.0
-      },
-      {
-        "name": "critical_epsilon_child_logit_tail_v1",
-        "intrinsic_critical_epsilon_minimum": 0.25,
-        "critical_epsilon": 1.0,
-        "child_logit_tail_mass": 0.1
-      },
-      {
-        "name": "critical_epsilon_child_logit_tail_v1",
-        "intrinsic_critical_epsilon_minimum": 0.25,
-        "critical_epsilon": 4.0,
-        "child_logit_tail_mass": 0.25
-      }
-    ]
   }
 }

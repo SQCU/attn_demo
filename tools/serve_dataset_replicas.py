@@ -11,15 +11,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.data.dataset_service import (
-    load_dataset_descriptor,
+    dataset_descriptor_from_mapping,
     open_local_dataset_replica,
     serve_dataset_replicas,
 )
+from codec.sit_configuration_io import load_configuration
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--descriptor", type=Path, required=True)
+    parser.add_argument("--configuration", type=Path, required=True)
     parser.add_argument("--replica-root", type=Path, required=True)
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=49751)
@@ -27,7 +28,15 @@ def main() -> None:
     parser.add_argument("--multicast-group", default="239.77.12.1")
     parser.add_argument("--multicast-port", type=int, default=49750)
     arguments = parser.parse_args()
-    descriptor = load_dataset_descriptor(arguments.descriptor)
+    configuration = load_configuration(arguments.configuration)
+    match configuration["dataset"]:
+        case {
+            "case": "content_addressed_blobs_v1",
+            "descriptor": dict() as descriptor_values,
+        }:
+            descriptor = dataset_descriptor_from_mapping(descriptor_values)
+        case values:
+            raise TypeError(f"unsupported served dataset {values!r}")
     replica = open_local_dataset_replica(descriptor, arguments.replica_root)
     print(
         " ".join(
@@ -50,5 +59,8 @@ def main() -> None:
     )
 
 
-if __name__ == "__main__":
-    main()
+match __name__:
+    case "__main__":
+        main()
+    case _:
+        pass

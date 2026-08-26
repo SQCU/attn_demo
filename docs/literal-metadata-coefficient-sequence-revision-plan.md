@@ -171,6 +171,25 @@ Documents in one update remain ragged. Training concatenates independently
 sampled documents and carries offsets; it never pads or shape-buckets them to
 a common coefficient count.
 
+## Pre-execution configuration closure
+
+No further training or evaluation precedes configuration and evidence closure.
+One recursive import fold composes separately authored model, immutable
+dataset, source sampling, source-identity population, evaluation-policy, and
+presentation fragments. A leaf experiment contains run duration, optimizer,
+checkpoint, and telemetry operands plus explicit fragment imports; it does not
+repeat any transitive source or evaluation definition. Source identities are
+opaque reproducibility coordinates interpreted only by the selected source.
+They are not model metadata, coefficient coordinates, or generic keys carrying
+optional control state.
+
+Statistics and visualization consume the same retained metric relations.
+Every retained relation receives a bounded visual reduction under the normal
+`figures/` mapping, while selected source identities additionally receive the
+declared audio, video, coefficient, and difference artifacts. Logging,
+statistical reduction, and figure generation are shared top-level functions;
+trainers, evaluators, and basis-specific leaves do not reimplement them.
+
 ## Policy family
 
 Every training and evaluation policy is a coordinate inside the declared

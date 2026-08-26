@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 import json
 import math
 import time
@@ -18,7 +19,6 @@ sys.path.insert(0, str(ROOT))
 from codec.task_basis_experiment import (
     DTYPES,
     build_task_basis_codec,
-    complete_model_configuration,
     load_configuration,
 )
 from codec.task_basis_evaluation import (
@@ -46,6 +46,7 @@ def _save_checkpoint(
     model,
     optimizer,
     configuration,
+    configuration_reference: str,
     *,
     step: int,
     training_seconds: float,
@@ -58,7 +59,11 @@ def _save_checkpoint(
             "model_state_scope": "complete_task_basis_autoencoder",
             "model_state": model.state_dict(),
             "optimizer_state": optimizer.state_dict(),
-            "configuration": configuration,
+            "configuration": {
+                "name": configuration["name"],
+                "model": configuration["model"],
+            },
+            "configuration_reference": configuration_reference,
             "training_state": {
                 "step": step,
                 "training_seconds": training_seconds,
@@ -193,18 +198,33 @@ def _sample_header_rvq_prefix_counts(
     ).to(device=device)
 
 
-def _sample_ids(training, presented: int, document_count: int) -> tuple[int, ...]:
-    """Apply the configured source-identity cycle without changing the source."""
+def _source_identities(
+    population: Mapping[str, object],
+    presented: int,
+    document_count: int,
+) -> tuple[int, ...]:
+    """Apply the population's identity cycle without changing the source."""
 
-    start = int(training["sample_key_start"])
-    match training["sample_key_period"]:
-        case None:
-            return tuple(range(start + presented, start + presented + document_count))
-        case int() as period:
+    match population:
+        case {
+            "first_source_identity": int() as start,
+            "source_identity_period": None,
+        }:
+            return tuple(
+                range(start + presented, start + presented + document_count)
+            )
+        case {
+            "first_source_identity": int() as start,
+            "source_identity_period": int() as period,
+        }:
             return tuple(
                 start + (presented + index) % period
                 for index in range(document_count)
             )
+        case values:
+            raise TypeError(f"unsupported training population {values!r}")
+
+
 def _training_pack(
     model,
     prepared,
@@ -399,26 +419,29 @@ def _source_data_relation(before, after, preparation_seconds, update_seconds):
 
 
 def train(configuration_path: str | Path) -> Path:
-    configuration = load_configuration(Path(configuration_path))
-    model_values = complete_model_configuration(configuration["model"])
+    configuration_file = Path(configuration_path).resolve()
+    configuration = load_configuration(configuration_file)
+    configuration_reference = str(configuration_file.relative_to(ROOT))
+    model_values = configuration["model"]
     training = configuration["training"]
+    training_population = configuration["population"]["training"]
     device = torch.device("cuda", torch.cuda.current_device())
     dtype = DTYPES[str(model_values["dtype"])]
-    data_configuration = load_configuration(
-        ROOT / str(configuration["data"]["configuration"])
-    )
+    dataset_configuration = configuration["dataset"]
+    source_configuration = configuration["source"]
     model = build_task_basis_codec(model_values, device=device, dtype=dtype)
     source = open_task_basis_source(
         basis=model.basis,
         model_configuration=model_values,
-        data_configuration=data_configuration,
+        dataset_configuration=dataset_configuration,
+        source_configuration=source_configuration,
         device=device,
     )
     model.encoder.backbone.enable_layer_recomputation_()
     model.decoder.backbone.enable_layer_recomputation_()
     initialization_policy = _sample_policy(training, 0)
-    initialization_sample_ids = _sample_ids(
-        training,
+    initialization_sample_ids = _source_identities(
+        training_population,
         0,
         int(training["documents_per_update"]),
     )
@@ -426,7 +449,7 @@ def train(configuration_path: str | Path) -> Path:
         model.basis,
         source,
         model_values,
-        data_configuration,
+        source_configuration,
         device,
         initialization_sample_ids,
         initialization_policy,
@@ -470,6 +493,7 @@ def train(configuration_path: str | Path) -> Path:
         model,
         optimizer,
         configuration,
+        configuration_reference,
         step=0,
         training_seconds=0.0,
         presented_documents=0,
@@ -482,8 +506,8 @@ def train(configuration_path: str | Path) -> Path:
             policy = _sample_policy(training, step)
             update_started = time.perf_counter()
             optimizer.zero_grad(set_to_none=True)
-            sample_ids = _sample_ids(
-                training,
+            sample_ids = _source_identities(
+                training_population,
                 presented,
                 documents_per_update,
             )
@@ -493,7 +517,7 @@ def train(configuration_path: str | Path) -> Path:
                 model.basis,
                 source,
                 model_values,
-                data_configuration,
+                source_configuration,
                 device,
                 sample_ids,
                 policy,
@@ -594,6 +618,7 @@ def train(configuration_path: str | Path) -> Path:
                     model,
                     optimizer,
                     configuration,
+                    configuration_reference,
                     step=step,
                     training_seconds=elapsed,
                     presented_documents=presented,
@@ -605,6 +630,7 @@ def train(configuration_path: str | Path) -> Path:
         model,
         optimizer,
         configuration,
+        configuration_reference,
         step=step,
         training_seconds=time.perf_counter() - started,
         presented_documents=presented,

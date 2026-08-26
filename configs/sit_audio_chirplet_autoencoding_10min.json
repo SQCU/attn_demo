@@ -1,15 +1,15 @@
 {
-  "model_configuration": "configs/sit_continuous_model_default.json",
+  "imports": [
+    {"merge": "configs/sit_continuous_model_default.json"},
+    {"merge": "configs/data/sources/audio_chirplet_ghost_in_shell.json"},
+    {"merge": "configs/data/populations/audio_chirplet_uniform_v1.json"},
+    {"merge": "configs/evaluation/audio_chirplet_task_basis.json"},
+    {"merge": "configs/presentation/audio_chirplet_training_evidence.json"}
+  ],
   "name": "sit_audio_chirplet_autoencoding_10min",
-  "model": {},
-  "data": {
-    "configuration": "configs/data/audio_chirplet_ghost_in_shell.json"
-  },
   "training": {
     "maximum_training_seconds": 600.0,
     "documents_per_update": 3,
-    "sample_key_start": 0,
-    "sample_key_period": null,
     "telemetry_every_steps": 4,
     "metadata_sparsity_rvq_prefix_dropout_probability": 0.5,
     "minimum_metadata_sparsity_rvq_prefix_tokens": 1,
@@ -42,57 +42,5 @@
   },
   "telemetry": {
     "path": "runs/sit_audio_chirplet_autoencoding_10min/training.jsonl"
-  },
-  "evaluation": {
-    "output_directory": "figures/training_evidence/sit_audio_chirplet_autoencoding_10min",
-    "sample_keys": [
-      6000000,
-      6000001,
-      6000002,
-      6000003,
-      6000004,
-      6000005,
-      6000006,
-      6000007,
-      6000008,
-      6000009,
-      6000010,
-      6000011,
-      6000012,
-      6000013,
-      6000014,
-      6000015,
-      6000016,
-      6000017
-    ],
-    "representative_sample_keys": [
-      6000000,
-      6000001,
-      6000002,
-      6000003
-    ],
-    "coefficient_atlas_frame_count": 96,
-    "coefficient_atlas_size": 256,
-    "coefficient_error_magnification": 32.0,
-    "policies": [
-      {
-        "name": "critical_epsilon_child_logit_tail_v1",
-        "intrinsic_critical_epsilon_minimum": 24.0,
-        "critical_epsilon": 24.0,
-        "child_logit_tail_mass": 0.0
-      },
-      {
-        "name": "critical_epsilon_child_logit_tail_v1",
-        "intrinsic_critical_epsilon_minimum": 24.0,
-        "critical_epsilon": 28.0,
-        "child_logit_tail_mass": 0.1
-      },
-      {
-        "name": "critical_epsilon_child_logit_tail_v1",
-        "intrinsic_critical_epsilon_minimum": 24.0,
-        "critical_epsilon": 32.0,
-        "child_logit_tail_mass": 0.25
-      }
-    ]
   }
 }

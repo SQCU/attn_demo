@@ -27,7 +27,6 @@ from src.data.coefficients import (
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.open_image_geometry import OpenDyadicImageGeometry
 from src.data.scale_depth_sampling import ScaleDepthSampling
-from src.data.source import sample_maximum_scale_count
 
 
 class DragonSource(NamedTuple):
@@ -38,7 +37,7 @@ class DragonSource(NamedTuple):
     device: torch.device
     dtype: torch.dtype
     transform: str
-    draw_layout: Callable[[object], CoefficientLayout]
+    draw_layout: Callable[[int], CoefficientLayout]
     sample_points: Callable[
         [torch.Tensor, torch.Tensor, torch.Tensor],
         torch.Tensor,
@@ -206,10 +205,10 @@ def open_source(
             sampling_seed=sampling_seed,
         )
 
-        def draw_layout(sample_key: object) -> CoefficientLayout:
+        def draw_layout(source_identity: int) -> CoefficientLayout:
             sampled = open_geometry.sample(
-                int(sample_key),
-                maximum_scale_count=sample_maximum_scale_count(sample_key),
+                source_identity,
+                maximum_scale_count=None,
             )
             return CoefficientLayout(
                 height=sampled.height,
@@ -219,10 +218,10 @@ def open_source(
                 cells_per_brick=cells_per_brick,
                 transform=transform,
             )
-    elif geometry_kind == "legacy":
+    elif geometry_kind == "bounded_log_area_v1":
         if levels is None:
             raise ValueError(
-                "legacy dragon geometry requires a fixed serialization depth"
+                "bounded dragon geometry requires a fixed serialization depth"
             )
         explicit_shapes = tuple(
             (int(shape[0]), int(shape[1]))
@@ -238,9 +237,9 @@ def open_source(
         )
         dimension_quantum = int(geometry_values["dimension_quantum"])
 
-        def draw_layout(sample_key: object) -> CoefficientLayout:
-            sample_index = int(sample_key)
-            maximum_scale_count = sample_maximum_scale_count(sample_key)
+        def draw_layout(source_identity: int) -> CoefficientLayout:
+            sample_index = int(source_identity)
+            maximum_scale_count = None
             if explicit_shapes:
                 shapes = (
                     explicit_shapes
@@ -329,14 +328,14 @@ def open_source(
 
 def prepare(
     source: DragonSource,
-    sample_keys: tuple[object, ...],
+    source_identities: tuple[int, ...],
 ) -> CoefficientBatch:
     """Map independent identities to one packed heterogeneous coefficient batch."""
 
-    sample_indices = tuple(int(sample_key) for sample_key in sample_keys)
+    sample_indices = tuple(int(value) for value in source_identities)
     layouts = tuple(
-        _draw_layout(source, sample_key)
-        for sample_key in sample_keys
+        _draw_layout(source, source_identity)
+        for source_identity in source_identities
     )
     parameters = torch.cat(
         tuple(
@@ -444,9 +443,9 @@ def prepare(
 
 def _draw_layout(
     source: DragonSource,
-    sample_key: object,
+    source_identity: int,
 ) -> CoefficientLayout:
-    return source.draw_layout(sample_key)
+    return source.draw_layout(source_identity)
 
 
 def _quantize_dimension(value: float, quantum: int) -> int:

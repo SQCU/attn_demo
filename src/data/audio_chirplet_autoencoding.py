@@ -20,30 +20,47 @@ from .task_basis_types import PreparedTaskBasisAutoencoding
 def open_audio_chirplet_source(
     *,
     model_configuration: Mapping[str, object],
-    data_configuration: Mapping[str, object],
+    dataset_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
     device: torch.device,
 ) :
     """Open the configured content-addressed audio population."""
 
-    values = data_configuration["config"]
-    return load_audio_media_population(values["dataset"])
+    match source_configuration:
+        case {
+            "case": "audio_chirplet_media_v1",
+        }:
+            return load_audio_media_population(
+                dataset_configuration,
+                source_configuration,
+            )
+        case values:
+            raise TypeError(f"unsupported audio source configuration {values!r}")
 
 
 def sample_audio_chirplet_source(
     population,
-    data_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
 ) -> PackedAudioClips:
-    values = data_configuration["config"]
+    match source_configuration:
+        case {
+            "case": "audio_chirplet_media_v1",
+            "durations_seconds": list() as durations_seconds,
+            "sampling_seed": int() as sampling_seed,
+        }:
+            pass
+        case values:
+            raise TypeError(f"unsupported audio source configuration {values!r}")
     identities = torch.tensor(tuple(sample_ids), dtype=torch.int64)
     schedule = compile_uniform_audio_clip_schedule(
         identities,
         population,
         durations_seconds=tuple(
-            int(value) for value in values["durations_seconds"]
+            int(value) for value in durations_seconds
         ),
-        sampling_seed=int(values["sampling_seed"]),
+        sampling_seed=sampling_seed,
     )
     return pack_audio_clips(population, schedule, device=device)
 
@@ -52,14 +69,14 @@ def prepare_audio_chirplet_autoencoding(
     population,
     chirplet,
     model_configuration: Mapping[str, object],
-    data_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
     policy: BasisRejectionPolicy,
 ) -> PreparedTaskBasisAutoencoding:
     clips = sample_audio_chirplet_source(
         population,
-        data_configuration,
+        source_configuration,
         device,
         sample_ids,
     )
@@ -73,6 +90,12 @@ def prepare_audio_chirplet_autoencoding(
                     "chirp_rate",
                 ):
                     target = analyze_audio_chirplets(clips, chirplet, policy)
+                case values:
+                    raise TypeError(
+                        f"unsupported chirplet coordinate order {values!r}"
+                    )
+        case values:
+            raise TypeError(f"unsupported chirplet boundary law {values!r}")
     metadata = model_configuration["metadata_rvq"]
     return PreparedTaskBasisAutoencoding(
         source_reference=clips,

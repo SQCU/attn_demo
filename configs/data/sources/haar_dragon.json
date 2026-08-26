@@ -1,0 +1,27 @@
+{
+  "imports": [
+    {"merge": "configs/data/datasets/procedural_dragon_v1.json"}
+  ],
+  "source": {
+    "case": "dragon_haar_v1",
+    "parameters": {
+      "mesh_pool_size": 12,
+      "mesh_seed": 20260826,
+      "crinkle_resolution": 1024,
+      "maximum_sampling_points_per_call": 1048576,
+      "channels": 3,
+      "sampling_seed": 20260826,
+      "dtype": "float32",
+      "packed_renderer": "triton_cuda",
+      "geometry": {
+        "sampling": "bounded_log_area_v1",
+        "shapes": [],
+        "minimum_coefficients": 16384,
+        "maximum_coefficients": 65536,
+        "minimum_aspect_ratio": 0.25,
+        "maximum_aspect_ratio": 4.0,
+        "dimension_quantum": 8
+      }
+    }
+  }
+}

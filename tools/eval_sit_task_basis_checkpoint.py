@@ -11,29 +11,51 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.sit_task_basis_checkpoint_evaluation import evaluate_checkpoint
+from codec.sit_configuration_io import load_configuration, merge_configuration
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", type=Path, required=True)
+    parser.add_argument("--configuration", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--output-suffix")
-    parser.add_argument("--sample-key", action="append", type=int)
+    parser.add_argument("--source-identity", action="append", type=int)
+    parser.add_argument("--omit-artifacts", action="store_true")
     arguments = parser.parse_args()
-    overrides = (
-        None
-        if arguments.sample_key is None
-        else {"sample_keys": arguments.sample_key}
-    )
+    configuration = load_configuration(arguments.configuration)
+    match arguments.source_identity:
+        case None:
+            pass
+        case list() as source_identities:
+            configuration = merge_configuration(
+                configuration,
+                {
+                    "population": {
+                        "evaluation": {
+                            "source_identities": source_identities,
+                        }
+                    }
+                },
+            )
+    match arguments.omit_artifacts:
+        case True:
+            publish_artifacts = False
+        case False:
+            publish_artifacts = True
     print(
         evaluate_checkpoint(
             arguments.checkpoint,
+            configuration,
             device_name=arguments.device,
-            evaluation_overrides=overrides,
             output_suffix=arguments.output_suffix,
+            publish_artifacts=publish_artifacts,
         )
     )
 
 
-if __name__ == "__main__":
-    main()
+match __name__:
+    case "__main__":
+        main()
+    case _:
+        pass

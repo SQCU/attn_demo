@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from itertools import repeat
 import json
 import math
 from pathlib import Path
 import sys
 import time
+from typing import NamedTuple
 
 import torch
 
@@ -22,9 +24,16 @@ from src.data.audio_media import (
     pack_audio_clips,
 )
 from src.data.dataset_service import dataset_client_metrics, dataset_service_metrics
+from codec.sit_configuration_io import load_configuration
 
 
 REPORT_FORMAT = "audio_dataset_service_relation_v1"
+
+
+class AudioDeliveryMeasurement(NamedTuple):
+    byte_count: float
+    elapsed_seconds: float
+    energy: float
 
 
 def _distribution(values: torch.Tensor) -> dict[str, object]:
@@ -41,11 +50,14 @@ def _distribution(values: torch.Tensor) -> dict[str, object]:
 
 
 def _numeric_delta(before, after) -> dict[str, float]:
-    return {
-        name: float(value) - float(before.get(name, 0))
-        for name, value in after.items()
-        if isinstance(value, (float, int))
-    }
+    delta = {}
+    for name, value in after.items():
+        match value:
+            case float() | int():
+                delta[name] = float(value) - float(before.get(name, 0))
+            case _:
+                pass
+    return delta
 
 
 def _svg(points: list[tuple[int, float, float]]) -> str:
@@ -62,7 +74,7 @@ def _svg(points: list[tuple[int, float, float]]) -> str:
         for _, value, _ in points
     ]
     path = " ".join(
-        ("M" if index == 0 else "L") + f" {x:.2f} {y:.2f}"
+        _svg_path_point(index, x, y)
         for index, (x, y) in enumerate(zip(xs, ys))
     )
     labels = "".join(
@@ -83,67 +95,118 @@ def _svg(points: list[tuple[int, float, float]]) -> str:
     )
 
 
+def _svg_path_point(index: int, x: float, y: float) -> str:
+    match index:
+        case 0:
+            operation = "M"
+        case _:
+            operation = "L"
+    return f"{operation} {x:.2f} {y:.2f}"
+
+
+def _receive_audio_clip(
+    population,
+    durations_seconds: tuple[int, ...],
+    sampling_seed: int,
+    device: torch.device,
+    source_identity: int,
+) -> AudioDeliveryMeasurement:
+    schedule = compile_uniform_audio_clip_schedule(
+        torch.tensor((source_identity,), dtype=torch.int64),
+        population,
+        durations_seconds=durations_seconds,
+        sampling_seed=sampling_seed,
+    )
+    byte_count = float(
+        int(schedule.duration_samples[0])
+        * population.channel_count
+        * torch.float32.itemsize
+    )
+    started = time.perf_counter()
+    clips = pack_audio_clips(population, schedule, device=device)
+    energy = clips.values.to(torch.float32).square().sum()
+    match device.type:
+        case "cuda":
+            torch.cuda.synchronize(device)
+        case _:
+            pass
+    return AudioDeliveryMeasurement(
+        byte_count,
+        time.perf_counter() - started,
+        float(energy),
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data-configuration", type=Path, required=True)
+    parser.add_argument("--configuration", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--concurrency", type=int, nargs="+", default=[1, 2, 4])
     parser.add_argument("--rounds", type=int, default=4)
-    parser.add_argument("--sample-key-start", type=int, default=6000000)
+    parser.add_argument("--first-source-identity", type=int, default=6000000)
     parser.add_argument("--output-directory", type=Path, required=True)
     arguments = parser.parse_args()
-    values = json.loads(arguments.data_configuration.read_text())["config"]
-    population = load_audio_media_population(values["dataset"])
+    configuration = load_configuration(arguments.configuration)
+    match (configuration["dataset"], configuration["source"]):
+        case (
+            {
+                "case": "content_addressed_blobs_v1",
+                "descriptor": dict(),
+            } as dataset,
+            {
+                "case": "audio_chirplet_media_v1",
+                "durations_seconds": list() as durations_seconds,
+                "sampling_seed": int() as sampling_seed,
+            } as source,
+        ):
+            pass
+        case values:
+            raise TypeError(f"unsupported benchmark configuration {values!r}")
+    population = load_audio_media_population(dataset, source)
     device = torch.device(arguments.device)
+    durations = tuple(int(value) for value in durations_seconds)
     relations = []
-    next_sample = arguments.sample_key_start
+    next_source_identity = arguments.first_source_identity
     for concurrency in arguments.concurrency:
         keys = tuple(
-            range(next_sample, next_sample + concurrency * arguments.rounds)
+            range(
+                next_source_identity,
+                next_source_identity + concurrency * arguments.rounds,
+            )
         )
-        next_sample += len(keys)
-
-        def receive(sample_key: int) -> tuple[float, float, float]:
-            schedule = compile_uniform_audio_clip_schedule(
-                torch.tensor((sample_key,), dtype=torch.int64),
-                population,
-                durations_seconds=tuple(
-                    int(value) for value in values["durations_seconds"]
-                ),
-                sampling_seed=int(values["sampling_seed"]),
-            )
-            byte_count = float(
-                int(schedule.duration_samples[0])
-                * population.channel_count
-                * torch.float32.itemsize
-            )
-            started = time.perf_counter()
-            clips = pack_audio_clips(population, schedule, device=device)
-            energy = clips.values.to(torch.float32).square().sum()
-            if device.type == "cuda":
-                torch.cuda.synchronize(device)
-            elapsed = time.perf_counter() - started
-            return byte_count, elapsed, float(energy)
+        next_source_identity += len(keys)
 
         client_before = dataset_client_metrics(population.dataset)
         services_before = dataset_service_metrics(population.dataset)
         wall_started = time.perf_counter()
         cpu_started = time.process_time()
         with ThreadPoolExecutor(max_workers=concurrency) as workers:
-            received = tuple(workers.map(receive, keys))
+            received = tuple(
+                workers.map(
+                    _receive_audio_clip,
+                    repeat(population),
+                    repeat(durations),
+                    repeat(sampling_seed),
+                    repeat(device),
+                    keys,
+                )
+            )
         wall = time.perf_counter() - wall_started
         cpu = time.process_time() - cpu_started
         client_after = dataset_client_metrics(population.dataset)
         services_after = dataset_service_metrics(population.dataset)
         byte_counts = torch.tensor(
-            [item[0] for item in received], dtype=torch.float64
+            [item.byte_count for item in received], dtype=torch.float64
         )
-        seconds = torch.tensor([item[1] for item in received], dtype=torch.float64)
+        seconds = torch.tensor(
+            [item.elapsed_seconds for item in received],
+            dtype=torch.float64,
+        )
         goodput = byte_counts / seconds
         relations.append(
             {
                 "concurrent_clients": concurrency,
-                "sample_keys": list(keys),
+                "source_identities": list(keys),
                 "bytes": _distribution(byte_counts),
                 "client_seconds": _distribution(seconds),
                 "client_goodput_bytes_per_second": _distribution(goodput),
@@ -166,7 +229,7 @@ def main() -> None:
                 ],
                 "device_energy": _distribution(
                     torch.tensor(
-                        [item[2] for item in received], dtype=torch.float64
+                        [item.energy for item in received], dtype=torch.float64
                     )
                 ),
             }
@@ -197,5 +260,8 @@ def main() -> None:
     print(report_path)
 
 
-if __name__ == "__main__":
-    main()
+match __name__:
+    case "__main__":
+        main()
+    case _:
+        pass

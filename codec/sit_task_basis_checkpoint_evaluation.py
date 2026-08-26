@@ -12,7 +12,6 @@ from codec.task_basis_experiment import (
     DTYPES,
     build_task_basis_codec,
     complete_checkpoint_model_configuration,
-    load_configuration,
 )
 from codec.task_basis_evaluation import (
     TaskPolicyOutput,
@@ -92,13 +91,13 @@ def _evaluate_policy(
     model,
     source,
     model_configuration: Mapping[str, object],
-    data_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: tuple[int, ...],
     policy: BasisRejectionPolicy,
     output_directory: Path,
     representative_sample_ids: tuple[int, ...],
-    artifact_configuration: Mapping[str, object],
+    presentation_configuration: Mapping[str, object],
 ) -> dict[str, object]:
     task_relations = []
     autoembedding_relations = []
@@ -111,7 +110,7 @@ def _evaluate_policy(
             model.basis,
             source,
             model_configuration,
-            data_configuration,
+            source_configuration,
             device,
             (sample_id,),
             policy,
@@ -163,66 +162,70 @@ def _evaluate_policy(
             prepared,
             autoembedding_rows,
         )
-        if sample_id in representative_set:
-            autoembedding_policy = policy._replace(
-                name=f"{policy.name}_coefficient_autoembedding"
-            )
-            for operands in (
-                (reconstruction_rows, interpretation, task_relation, policy),
-                (
-                    autoembedding_rows,
-                    autoembedding_interpretation,
-                    autoembedding_relation,
-                    autoembedding_policy,
-                ),
-            ):
+        match sample_id in representative_set:
+            case True:
                 arrival = publish_task_basis_artifacts(
                     model.basis,
                     device,
                     prepared,
-                    operands[0],
-                    operands[1],
-                    operands[2],
-                    operands[3],
+                    reconstruction_rows,
+                    interpretation,
+                    task_relation,
+                    policy,
                     (sample_id,),
-                    artifact_configuration,
+                    presentation_configuration,
                 )
-                if arrival is not None:
-                    artifact_receipts.append(
-                        consume_task_basis_artifacts(
-                            model.basis,
-                            arrival,
-                            str(output_directory / "artifacts"),
+                match arrival:
+                    case None:
+                        pass
+                    case _:
+                        artifact_receipts.append(
+                            consume_task_basis_artifacts(
+                                model.basis,
+                                arrival,
+                                str(output_directory / "artifacts"),
+                            )
                         )
-                    )
+            case False:
+                pass
         task_relations.append(retain_task_metric_relation(task_relation))
         autoembedding_relations.append(
             retain_task_metric_relation(autoembedding_relation)
         )
         secondary = task_basis_secondary_relation(interpretation)
-        if secondary is not None:
-            secondary_relations.append(
-                TaskBasisSecondaryRelation(
-                    sample_ids=secondary.sample_ids.detach().to("cpu"),
-                    metric_names=secondary.metric_names,
-                    metric_columns=(
-                        secondary.metric_columns.detach().to("cpu")
-                    ),
+        match secondary:
+            case None:
+                pass
+            case _:
+                secondary_relations.append(
+                    TaskBasisSecondaryRelation(
+                        sample_ids=secondary.sample_ids.detach().to("cpu"),
+                        metric_names=secondary.metric_names,
+                        metric_columns=(
+                            secondary.metric_columns.detach().to("cpu")
+                        ),
+                    )
                 )
-            )
         autoembedding_secondary = task_basis_secondary_relation(
             autoembedding_interpretation
         )
-        if autoembedding_secondary is not None:
-            autoembedding_secondary_relations.append(
-                TaskBasisSecondaryRelation(
-                    sample_ids=autoembedding_secondary.sample_ids.detach().to("cpu"),
-                    metric_names=autoembedding_secondary.metric_names,
-                    metric_columns=(
-                        autoembedding_secondary.metric_columns.detach().to("cpu")
-                    ),
+        match autoembedding_secondary:
+            case None:
+                pass
+            case _:
+                autoembedding_secondary_relations.append(
+                    TaskBasisSecondaryRelation(
+                        sample_ids=autoembedding_secondary.sample_ids.detach().to(
+                            "cpu"
+                        ),
+                        metric_names=autoembedding_secondary.metric_names,
+                        metric_columns=(
+                            autoembedding_secondary.metric_columns.detach().to(
+                                "cpu"
+                            )
+                        ),
+                    )
                 )
-            )
     task_relation = concatenate_task_metric_relations(task_relations)
     autoembedding_relation = concatenate_task_metric_relations(
         autoembedding_relations
@@ -238,52 +241,82 @@ def _evaluate_policy(
         "coefficient_autoembedding_relation": serialize_task_metric_relation(
             autoembedding_relation
         ),
-        "secondary_synthesis_relation": (
-            None
-            if not secondary_relations
-            else _secondary_relation_report(
-                _concatenate_secondary_relations(secondary_relations)
-            )
+        "secondary_synthesis_relation": _optional_secondary_relation_report(
+            secondary_relations
         ),
         "coefficient_autoembedding_secondary_synthesis_relation": (
-            None
-            if not autoembedding_secondary_relations
-            else _secondary_relation_report(
-                _concatenate_secondary_relations(
-                    autoembedding_secondary_relations
-                )
+            _optional_secondary_relation_report(
+                autoembedding_secondary_relations
             )
         ),
         "artifacts": artifact_receipts,
-    }
+}
+
+
+def _optional_secondary_relation_report(
+    relations: list[TaskBasisSecondaryRelation],
+) -> dict[str, object] | None:
+    match relations:
+        case []:
+            return None
+        case _:
+            return _secondary_relation_report(
+                _concatenate_secondary_relations(relations)
+            )
+
+
+def _presentation_source_identities(
+    presentation: Mapping[str, object],
+    policy: BasisRejectionPolicy,
+) -> tuple[int, ...]:
+    identities = []
+    for values in presentation["cases"]:
+        match values:
+            case {
+                "policy": {
+                    "name": str() as name,
+                    "critical_epsilon": (float() | int()) as critical_epsilon,
+                    "child_logit_tail_mass": (float() | int()) as tail_mass,
+                },
+                "source_identities": list() as source_identities,
+            }:
+                match (
+                    name == policy.name,
+                    float(critical_epsilon) == policy.critical_epsilon,
+                    float(tail_mass) == policy.child_logit_tail_mass,
+                ):
+                    case (True, True, True):
+                        identities.extend(int(value) for value in source_identities)
+                    case _:
+                        pass
+            case malformed:
+                raise TypeError(f"unsupported presentation case {malformed!r}")
+    return tuple(identities)
 
 
 def evaluate_checkpoint_envelope(
     path: Path,
     envelope: Mapping[str, object],
+    configuration: Mapping[str, object],
     *,
     device_name: str,
-    evaluation_overrides: Mapping[str, object] | None = None,
     output_suffix: str | None = None,
+    publish_artifacts: bool = True,
 ) -> Path:
     """Measure every configured on-policy rate in its declared basis."""
 
-    configuration = envelope["configuration"]
-    model_values = complete_checkpoint_model_configuration(configuration)
-    evaluation = dict(configuration["evaluation"])
-    if evaluation_overrides is not None:
-        evaluation.update(evaluation_overrides)
-    data_path = str(
-        evaluation.get(
-            "data_configuration",
-            configuration["data"]["configuration"],
-        )
+    model_values = complete_checkpoint_model_configuration(
+        envelope["configuration"]
     )
-    data_configuration = load_configuration(ROOT / data_path)
-    sample_ids = tuple(int(value) for value in evaluation["sample_keys"])
-    representative_sample_ids = tuple(
-        int(value) for value in evaluation["representative_sample_keys"]
-    )
+    evaluation = configuration["evaluation"]
+    dataset_configuration = configuration["dataset"]
+    source_configuration = configuration["source"]
+    presentation = configuration["presentation"]
+    match configuration["population"]["evaluation"]:
+        case {"source_identities": list() as source_identities}:
+            sample_ids = tuple(int(value) for value in source_identities)
+        case values:
+            raise TypeError(f"unsupported evaluation population {values!r}")
     device = torch.device(device_name)
     torch.cuda.set_device(device)
     dtype = DTYPES[str(model_values["dtype"])]
@@ -293,49 +326,71 @@ def evaluate_checkpoint_envelope(
     source = open_task_basis_source(
         basis=model.basis,
         model_configuration=model_values,
-        data_configuration=data_configuration,
+        dataset_configuration=dataset_configuration,
+        source_configuration=source_configuration,
         device=device,
     )
-    output_name = path.stem if output_suffix is None else f"{path.stem}_{output_suffix}"
+    match output_suffix:
+        case None:
+            output_name = path.stem
+        case str() as suffix:
+            output_name = f"{path.stem}_{suffix}"
     output_directory = (
-        ROOT / str(evaluation["output_directory"]) / output_name
+        ROOT / str(presentation["output_directory"]) / output_name
     )
     output_directory.mkdir(parents=True, exist_ok=True)
-    policies = tuple(
-        BasisRejectionPolicy(
-            str(values["name"]),
-            float(values["intrinsic_critical_epsilon_minimum"]),
-            float(values["critical_epsilon"]),
-            float(values["child_logit_tail_mass"]),
-        )
-        for values in evaluation["policies"]
-    )
     with torch.no_grad():
         model_free = tuple(
             model_free_task_basis_relation(
                 model.basis,
                 source,
-                data_configuration,
+                source_configuration,
                 device,
                 sample_id,
             )
             for sample_id in sample_ids
         )
-        reports = tuple(
-            _evaluate_policy(
-                model,
-                source,
-                model_values,
-                data_configuration,
-                device,
-                sample_ids,
-                policy,
-                output_directory,
-                representative_sample_ids,
-                evaluation,
-            )
-            for policy in policies
-        )
+        reports = []
+        for values in evaluation["policies"]:
+            match values:
+                case {
+                    "name": name,
+                    "intrinsic_critical_epsilon_minimum": intrinsic_minimum,
+                    "critical_epsilon": critical_epsilon,
+                    "child_logit_tail_mass": child_logit_tail_mass,
+                }:
+                    policy = BasisRejectionPolicy(
+                        str(name),
+                        float(intrinsic_minimum),
+                        float(critical_epsilon),
+                        float(child_logit_tail_mass),
+                    )
+                    match publish_artifacts:
+                        case True:
+                            artifact_source_identities = (
+                                _presentation_source_identities(
+                                    presentation,
+                                    policy,
+                                )
+                            )
+                        case False:
+                            artifact_source_identities = ()
+                    reports.append(
+                        _evaluate_policy(
+                            model,
+                            source,
+                            model_values,
+                            source_configuration,
+                            device,
+                            sample_ids,
+                            policy,
+                            output_directory,
+                            artifact_source_identities,
+                            presentation,
+                        )
+                    )
+                case malformed:
+                    raise TypeError(f"unsupported evaluation policy {malformed!r}")
     report_path = output_directory / "eval.json"
     report_path.write_text(
         json.dumps(
@@ -365,22 +420,28 @@ def evaluate_checkpoint_envelope(
 
 def evaluate_checkpoint(
     checkpoint_path: str | Path,
+    configuration: Mapping[str, object],
     *,
     device_name: str,
-    evaluation_overrides: Mapping[str, object] | None = None,
     output_suffix: str | None = None,
+    publish_artifacts: bool = True,
 ) -> Path:
     path = Path(checkpoint_path).expanduser().resolve()
     envelope = torch.load(path, map_location="cpu", weights_only=False)
-    if envelope["format"] != CHECKPOINT_FORMAT:
-        raise ValueError(f"unsupported checkpoint {path}")
-    return evaluate_checkpoint_envelope(
-        path,
-        envelope,
-        device_name=device_name,
-        evaluation_overrides=evaluation_overrides,
-        output_suffix=output_suffix,
-    )
+    match envelope["format"] == CHECKPOINT_FORMAT:
+        case True:
+            return evaluate_checkpoint_envelope(
+                path,
+                envelope,
+                configuration,
+                device_name=device_name,
+                output_suffix=output_suffix,
+                publish_artifacts=publish_artifacts,
+            )
+        case False:
+            raise ValueError(
+                f"unsupported checkpoint format {envelope['format']!r} at {path}"
+            )
 
 
 __all__ = [

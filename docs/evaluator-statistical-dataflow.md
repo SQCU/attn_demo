@@ -14,7 +14,7 @@ the dataset, so it cannot average the dataset to avoid returning values.
 ## Program
 
 ```sml
-val pairs = tabulate sampleKeys rates controls pairAt
+val pairs = tabulate sourceIdentities rates controls pairAt
 val scalars = liftMany measures pairs
 val descriptors = retainDescriptors descriptorMeasures pairs
 val complete = derive populationMeasures (concatenate #[scalars, descriptors])
@@ -34,7 +34,7 @@ The Python carrier is a set of shared axes plus columns:
 
 ```text
 axes
-  sample_key[D]
+  source_identity[D]
   rate[R]
   control[C]
 
@@ -85,7 +85,7 @@ population column. Their input columns remain in the result.
 Reducers alone may remove a dataset axis. The standard distribution reducer
 emits count, undefined count, mean, median, standard deviation, MAD, extrema,
 quantiles, and an empirical distribution representation. Paired experiment
-comparisons first join on sample key and then summarize document-level deltas.
+comparisons first join on source identity and then summarize document-level deltas.
 
 ## Why the present flow is wrong
 
@@ -117,7 +117,8 @@ measure_geometry_relation(...) -> geometry measurement and null columns
 evaluate_statistical_relation(...) -> retained relation + derived summaries
 ```
 
-The terminal evaluator owns `sample_keys`, so it owns the outer composition.
+The imported population fragment owns opaque source identities; the terminal
+evaluator traverses that fixed relation and therefore owns the outer composition.
 Leaf modules export pair functionals. `codec/terminal_statistical_program.py`
 composes those functionals from one evaluation configuration;
 `codec/statistical_relation.py` alone supplies column concatenation,

@@ -66,6 +66,13 @@ The executable boundary is deliberately small:
 - `configs/sit_haar_dragon_task_basis_autoencoding_10min.json`
 - `configs/sit_continuous_model_default.json`
 
+Each run configuration is a shallow composition root. The same ordered
+`imports: [{"merge": "..."}]` fold imports the model default and separately
+authored dataset, source, population, evaluation, and presentation fragments.
+Those fragments live under `configs/data/`, `configs/evaluation/`, and
+`configs/presentation/`; trainers, evaluators, and dataset services all consume
+the resolved mapping through that one loader.
+
 The last filename is retained as the repository-wide default-model authority;
 it does not name a second continuous-image architecture.  Former fixed-depth,
 open-depth, A/B/public-route, and autoembedding entrypoints and their experiment

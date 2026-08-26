@@ -62,14 +62,14 @@ def task_basis_evaluation_context(basis) -> Mapping[str, object]:
 def model_free_task_basis_relation(
     basis,
     source,
-    data_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
     device: torch.device,
     sample_id: int,
 ) -> TaskBasisSecondaryRelation:
     sampled = sample_task_basis_source(
         basis,
         source,
-        data_configuration,
+        source_configuration,
         device,
         (sample_id,),
     )

@@ -8,6 +8,16 @@ device transfer. Source modules continue to own sampling identities and range
 selection; the service does not infer modalities, document shapes, or training
 policies.
 
+Configuration authority is factored before execution. Immutable dataset
+descriptors, source sampling laws, source-identity populations, evaluation
+policies, and presentation cases are separate repository fragments. Training,
+evaluation, and deployment configurations compose those fragments only through
+the literal `imports: [{"merge": "..."}]` reduction. Experiment files do not
+inline transitive dataset definitions, source-identity ranges, evaluation
+populations, or representative presentation selections. The same import fold
+applies to model and execution fragments; there is no dataset-specific loader
+or alternate merge behavior.
+
 The transport product is literally:
 
 ```text
