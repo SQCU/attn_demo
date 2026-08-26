@@ -36,7 +36,7 @@ def open_audio_chirplet_autoencoding_data_module(
     chirplet = audio_chirplet_config_from_mapping(
         model_configuration["task_basis"]["audio_chirplet"]
     )
-    population = load_audio_media_population(str(values["manifest"]))
+    population = load_audio_media_population(values["dataset"])
     durations_seconds = tuple(int(value) for value in values["durations_seconds"])
     sampling_seed = int(values["sampling_seed"])
     descriptor_width = int(metadata["descriptor_width"])
@@ -91,6 +91,11 @@ def open_audio_chirplet_autoencoding_data_module(
         ),
         sample=sample,
         prepare=prepare,
+        source_metrics=lambda: {
+            "reachable_replica_count": len(population.dataset.replicas),
+            "desired_replica_count": population.dataset.desired_replica_count,
+            **population.dataset.client_metrics(),
+        },
     )
 
 

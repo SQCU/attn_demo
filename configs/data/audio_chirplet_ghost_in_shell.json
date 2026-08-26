@@ -1,6 +1,17 @@
 {
   "config": {
-    "manifest": "data/processed/ghost_in_the_shell_audio/manifest.json",
+    "dataset": {
+      "descriptor": "configs/data/datasets/ghost_in_the_shell_audio_v1.json",
+      "manifest_blob": "manifest.json",
+      "discovery": {
+        "multicast_group": "239.77.12.1",
+        "multicast_port": 49750,
+        "timeout_seconds": 2.0,
+        "desired_replica_count": 2,
+        "range_worker_count": 2,
+        "seed_endpoints": []
+      }
+    },
     "durations_seconds": [2, 8, 16],
     "sampling_seed": 72517
   }

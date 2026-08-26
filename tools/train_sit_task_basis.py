@@ -181,6 +181,7 @@ def _telemetry_record(
     autoembedding_metric_columns,
     sequence_rate_names,
     sequence_rate_columns,
+    source_data_relation,
 ):
     columns = metric_columns.float()
     return {
@@ -219,7 +220,36 @@ def _telemetry_record(
             }
             for index, name in enumerate(sequence_rate_names)
         },
+        "source_data_relation": source_data_relation,
         "numerically_finite": bool(torch.isfinite(objective)),
+    }
+
+
+def _source_data_relation(before, after, preparation_seconds, update_seconds):
+    cumulative_names = (
+        "range_count",
+        "bytes_received",
+        "range_wait_seconds",
+        "range_cpu_seconds",
+    )
+    return {
+        "reachable_replica_count": int(
+            after.get("reachable_replica_count", 0)
+        ),
+        "desired_replica_count": int(after.get("desired_replica_count", 0)),
+        "preparation_seconds": preparation_seconds,
+        "update_seconds": update_seconds,
+        **{
+            name: float(after.get(name, 0)) - float(before.get(name, 0))
+            for name in cumulative_names
+        },
+        "dataset_wait_fraction": (
+            (
+                float(after.get("range_wait_seconds", 0.0))
+                - float(before.get("range_wait_seconds", 0.0))
+            )
+            / max(update_seconds, torch.finfo(torch.float32).tiny)
+        ),
     }
 
 
@@ -289,11 +319,16 @@ def train(configuration_path: str | Path) -> Path:
             if elapsed >= maximum_seconds:
                 break
             policy = _sample_policy(training, step)
+            update_started = time.perf_counter()
             optimizer.zero_grad(set_to_none=True)
             sample_ids = tuple(
                 range(sample_key, sample_key + documents_per_update)
             )
+            source_before = data_module.source_metrics()
+            preparation_started = time.perf_counter()
             prepared = data_module.prepare(sample_ids, policy)
+            preparation_seconds = time.perf_counter() - preparation_started
+            source_after = data_module.source_metrics()
             sample_key += documents_per_update
             (
                 objective,
@@ -313,6 +348,7 @@ def train(configuration_path: str | Path) -> Path:
                 metadata_rvq_weight,
             )
             optimizer.step()
+            update_seconds = time.perf_counter() - update_started
             step += 1
             presented += documents_per_update
             record = _telemetry_record(
@@ -326,6 +362,12 @@ def train(configuration_path: str | Path) -> Path:
                 autoembedding_metric_columns,
                 sequence_rate_names,
                 sequence_rate_columns,
+                _source_data_relation(
+                    source_before,
+                    source_after,
+                    preparation_seconds,
+                    update_seconds,
+                ),
             )
             if step % telemetry_every_steps == 0:
                 telemetry.write(json.dumps(record) + "\n")

@@ -310,6 +310,9 @@ def evaluate_checkpoint_envelope(
                 "basis_execution": "literal_metadata_coefficient_autoencoder",
                 "basis": evaluation_functions.source.name,
                 "interpretation": dict(evaluation_functions.context),
+                "source_data_relation": (
+                    evaluation_functions.source.source_metrics()
+                ),
                 "sample_ids": list(sample_ids),
                 "model_free_basis_relation": _secondary_relation_report(
                     _concatenate_secondary_relations(list(model_free))

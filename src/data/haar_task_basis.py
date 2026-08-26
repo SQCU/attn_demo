@@ -660,6 +660,7 @@ def open_haar_autoencoding_data_module(
         ),
         sample=sample,
         prepare=prepare,
+        source_metrics=lambda: {},
     )
 
 

@@ -33,6 +33,23 @@ they are exercised through the repository's existing end-to-end deployment and
 evaluation paths. This authorization does not extend to tests, pytest, asserts,
 guards, or conditional validation inserted into network code.
 
+## Dataset service authority
+
+Read `docs/dataset-service-and-replica-authority.md` before changing a corpus,
+source loader, deployment, or training launcher. Repository checkouts do not
+own dataset copies and experiment configuration does not carry workstation
+paths. A dataset is an immutable identity plus content digest advertised by
+one or more verified services. Trainers discover any reachable replica and
+read source-owned byte ranges into bounded pinned destinations. They do not
+ask a user to copy, rsync, symlink, or recreate a dataset directory.
+
+Insufficient redundancy is a warning containing reachable and desired replica
+counts; absence of every valid replica is the only dataset-availability error.
+Do not extrapolate concurrent-client capacity from NIC link rate or a synthetic
+zero stream. Retain real-loader latency/goodput distributions, service CPU and
+byte counters, device-transfer completion, and training stall fraction through
+the repository's deployment metric path.
+
 ## Mandatory representation ontology
 
 Read `docs/representation-ontology-and-metric-authority.md` before interpreting

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
@@ -13,6 +14,16 @@ from .source_sampling import (
     mix_uint64,
     unsigned_remainder,
 )
+from .dataset_service import (
+    DatasetByteRange,
+    DatasetClient,
+    dataset_discovery_config_from_mapping,
+    load_dataset_descriptor,
+    open_dataset_client,
+)
+
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class AudioMediaRecord(NamedTuple):
@@ -25,7 +36,7 @@ class AudioMediaRecord(NamedTuple):
 
 class AudioMediaPopulation(NamedTuple):
     records: tuple[AudioMediaRecord, ...]
-    corpus_path: str
+    dataset: DatasetClient
     sample_rate: int
     channel_count: int
     corpus_sample_count: int
@@ -56,12 +67,22 @@ class PackedAudioClips(NamedTuple):
 
 
 def load_audio_media_population(
-    manifest_path: str | Path,
+    dataset_configuration: Mapping[str, object],
 ) -> AudioMediaPopulation:
-    """Load one normalized, interleaved float32 audio population."""
+    """Resolve one normalized audio population from any fabric replica."""
 
-    path = Path(manifest_path)
-    manifest = json.loads(path.read_text())
+    descriptor = load_dataset_descriptor(
+        ROOT / str(dataset_configuration["descriptor"])
+    )
+    dataset = open_dataset_client(
+        descriptor,
+        dataset_discovery_config_from_mapping(
+            dataset_configuration["discovery"]
+        ),
+    )
+    manifest = json.loads(
+        dataset.read_blob(str(dataset_configuration["manifest_blob"]))
+    )
     if manifest["format"] != "audio_media_population_v1":
         raise ValueError("audio source requires audio_media_population_v1")
     if manifest["scalar_format"] != "float32_le_interleaved":
@@ -76,10 +97,9 @@ def load_audio_media_population(
         )
         for item in manifest["media"]
     )
-    corpus_path = path.parent / str(manifest["corpus"])
     return AudioMediaPopulation(
         records=records,
-        corpus_path=str(corpus_path),
+        dataset=dataset,
         sample_rate=int(manifest["sample_rate"]),
         channel_count=int(manifest["channel_count"]),
         corpus_sample_count=int(manifest["corpus_sample_count"]),
@@ -173,25 +193,41 @@ def pack_audio_clips(
     *,
     device: torch.device | str,
 ) -> PackedAudioClips:
-    """Gather a ragged clip pack from one normalized memory-mapped corpus."""
+    """Stream a ragged clip pack into one bounded pinned destination."""
 
     counts = schedule.duration_samples
     offsets = exclusive_prefix_offsets(counts)
-    document_ids = torch.repeat_interleave(
-        torch.arange(counts.shape[0], dtype=torch.int64),
-        counts,
-    )
-    local_samples = torch.arange(offsets[-1], dtype=torch.int64) - offsets[
-        document_ids
-    ]
-    corpus_samples = schedule.corpus_start_samples[document_ids] + local_samples
-    mapped = torch.from_file(
-        population.corpus_path,
-        shared=False,
-        size=population.corpus_sample_count * population.channel_count,
+    target = torch.device(device)
+    packed = torch.empty(
+        int(offsets[-1]),
+        population.channel_count,
         dtype=torch.float32,
-    ).view(population.corpus_sample_count, population.channel_count)
-    values = mapped.index_select(0, corpus_samples).to(device=device)
+        pin_memory=target.type == "cuda",
+    )
+    ranges = tuple(
+        DatasetByteRange(
+            blob_name="audio_population.f32le",
+            byte_offset=(
+                int(schedule.corpus_start_samples[document])
+                * population.channel_count
+                * torch.float32.itemsize
+            ),
+            byte_length=(
+                int(counts[document])
+                * population.channel_count
+                * torch.float32.itemsize
+            ),
+        )
+        for document in range(counts.shape[0])
+    )
+    destinations = tuple(
+        packed[offsets[document] : offsets[document + 1]]
+        .view(torch.uint8)
+        .reshape(-1)
+        for document in range(counts.shape[0])
+    )
+    population.dataset.read_ranges(ranges, destinations)
+    values = packed.to(device=target, non_blocking=target.type == "cuda")
     return PackedAudioClips(
         values=values,
         document_offsets=offsets.to(device=device),

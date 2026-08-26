@@ -33,6 +33,12 @@ and its executable specification
 The shared SiT autoencoder and invariant task-relation evaluator are the only
 admitted path; source-local substitute models and evaluators are rejected.
 
+Datasets are content-addressed services rather than checkout contents. Read
+[`docs/dataset-service-and-replica-authority.md`](docs/dataset-service-and-replica-authority.md)
+before adding a corpus or deployment path. A trainer discovers any reachable
+verified replica and reports only a replica-count warning when redundancy is
+below the configured target.
+
 ## Current model boundary
 
 There is one executable SiT autoencoder path.  A source-authored task basis

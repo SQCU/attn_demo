@@ -1,6 +1,6 @@
 """One prepared operand product shared by every task basis."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
 from .basis_rows import BasisRejectionPolicy
@@ -23,6 +23,7 @@ class TaskBasisSourceFunctionProduct(NamedTuple):
         [Sequence[int], BasisRejectionPolicy],
         PreparedTaskBasisAutoencoding,
     ]
+    source_metrics: Callable[[], Mapping[str, float | int]]
 
 
 __all__ = [
