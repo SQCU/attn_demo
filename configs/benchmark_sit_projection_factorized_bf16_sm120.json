@@ -1,8 +1,0 @@
-{
-  "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_chunks_704_factorized512_wide1024_compile_isolated_diloco_10min.json",
-  "name": "benchmark_sit_projection_factorized_bf16_sm120",
-  "data": {
-    "configuration": "configs/data/dragon_multiaspect_262144.json",
-    "epsilon_successor_targets": null
-  }
-}

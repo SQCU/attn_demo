@@ -635,12 +635,11 @@ meaningful raw relations after rewriting their semantics:
 - ``reports/bricks_counterexample_campaign.md``; and
 - ``reports/audio_chirplet_autoembedding_20260824.md``.
 
-The current audio receipt and its ``runs/sit_audio_chirplet_autoembedding_10min``
-and ``figures/training_evidence/sit_audio_chirplet_autoembedding_10min``
-artifacts were produced with tagged block/route metadata and literal retained
-frequency enumeration.  The executed implementation is already preserved in
-version control.  The removal tranche must delete these active artifacts so
-they cannot be mistaken for evidence about the corrected representation.
+The former audio-autoembedding configuration and active receipt were removed
+with the alternate fixed/open SiT callers.  Any ignored local run or figure
+directory with that name is non-evidence and must not be migrated into the
+current figures mapping.  Only complete task-basis autoencoder checkpoints and
+their initial/middle/final evaluations can become active evidence.
 
 ### Semantic documentation sweep
 
@@ -852,12 +851,12 @@ current evaluator inventory has these dispositions:
 
 | Current source | Disposition |
 |---|---|
-| ``codec/export_metrics.py`` and ``codec/collapse_metrics.py`` | delete the CPU/NumPy metric implementations |
+| Former CPU/NumPy image metric implementations | deleted; they have no task-basis caller or compatibility alias |
 | ``src/data/device_image_relation.py``, ``src/data/device_geometry_relation.py``, and ``src/data/covariance_metrics.py`` | move the retained channel-histogram/covariance algebra into the one coefficient-coordinate device relation; delete image-only duplicates |
 | ``src/data/audio_chirplet_relation.py``, ``src/data/audio_chirplet_task_relation.py``, and ``src/data/audio_waveform_relation.py`` | retain only audio coordinate lowering and optional secondary waveform interpretation; delete independent metric math |
 | ``codec/coefficient_evaluation.py`` and ``codec/sparse_coefficient_evaluation.py`` | replace fixed/sparse duplicate reductions with callers of the same task relation |
-| ``codec/task_basis_evaluation.py`` and ``codec/terminal_codec_evaluation.py`` | merge statistical reduction, mean/variance retention, and policy coverage into one owner |
-| ``codec/sit_continuous_checkpoint_evaluation.py``, ``codec/sit_sparse_multilod_checkpoint_evaluation.py``, and ``codec/sit_task_basis_checkpoint_evaluation.py`` | leave only checkpoint loading and calls to the shared terminal evaluator |
+| ``codec/task_basis_evaluation.py`` | sole statistical reduction, mean/variance retention, and policy-coverage owner; the former terminal codec evaluator is deleted |
+| Former continuous/sparse checkpoint evaluators | delete them and their experiment/CLI callers; ``codec/sit_task_basis_checkpoint_evaluation.py`` is the sole checkpoint evaluator |
 | ``codec/device_metrics.py``, ``codec/device_evaluation_arrival.py``, and the audio artifact publisher/renderer | keep as metric-free device-arrival and selected-artifact terminals |
 
 The surviving semantic owner is the shared task relation in

@@ -163,22 +163,19 @@ and inherited branches do not bypass the rule.
 
 ## Coefficient data authority
 
-`src.data.CoefficientBatch` is the fixed-depth correctness-reference type.
-Open-depth execution uses the flat, capacity-backed
-`src.data.PackedSparseHaarCoefficients` tensor ABI with one device logical row
-count; it may not be adapted back through a dense `CoefficientBatch`, a
-per-scale Python object graph, a coefficient-capacity validity mask, or a
-coefficient-capacity support tensor. A high-water Kcap arena is storage, never
-task semantics: kernels consume its device logical count and overflow causes an
-outer-boundary grow-and-replay. Codec source configuration resolves one packed
-producer, and that producer owns content sampling only. For SIT,
-`model.coefficient_serialization`, `model.tokens_per_scale`, and
-`model.cells_per_patch` are the sole authority for basis, hierarchy, ordering,
-and model-row chunking. The configured codec selects task preparation through
-`src.data.open_spectral_autoencoding_data_module` for fixed depth or
-`src.data.open_sparse_multilod_data_module` for open depth. Fixed and open depth
-are not separate training tasks or deployment types. Neither path may
-separately open the source, select a serialization, or patchify coefficients.
+`src.data.CoefficientBatch` and
+`src.data.PackedSparseHaarCoefficients` are source/preparation storage
+authorities, not alternate model APIs. A high-water Kcap arena is storage,
+never task semantics: kernels consume its device logical count and overflow
+causes an outer-boundary grow-and-replay. Source configuration resolves one
+producer, and that producer owns content sampling only. Every basis and depth
+lowers through the same literal task-basis coefficient-row product before the
+model. There is no fixed-depth model path, open-depth model path, alternate
+autoencoding data module, per-scale Python model graph, coefficient-capacity
+validity mask, or coefficient-capacity support tensor. Basis, hierarchy,
+ordering, and model-row chunking are explicit operands of the source-authored
+task basis; no caller may reopen the source, infer a serialization, or
+patchify coefficients independently.
 
 Sparse multi-LOD logical geometry uses int64 tensor operands and O(D*S)
 document/scale offsets. Row storage is only explicit visited basis coordinates,

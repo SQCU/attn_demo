@@ -134,9 +134,6 @@ _MODULE_EXPORTS = {
         "TaskBasisSITConfig",
         "TaskBasisTransformerConfig",
     ),
-    "spectral_image_tokenizer_transformer": (
-        "PackedCausalTransformer",
-    ),
     "straight_through": (
         "hard_identity_quantization",
         "HardIdentityQuantization",
