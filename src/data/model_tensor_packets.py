@@ -4,39 +4,24 @@ from typing import NamedTuple
 
 import torch
 
-
-class EncoderTensorPacket(NamedTuple):
-    """Fixed-depth rows lowered to the shared channel-lane projection ABI."""
-
-    values: torch.Tensor
-    valid_counts: torch.Tensor
-    document_ids: torch.Tensor
-    scale_ids: torch.Tensor
-    coefficient_layout_geometry: torch.Tensor
-    source_to_sequence: torch.Tensor
-    scale_offsets: torch.Tensor
-    logical_row_count: torch.Tensor
-    content_document_offsets: torch.Tensor
-    metadata_rvq_values: torch.Tensor
-    metadata_rvq_document_row_offsets: torch.Tensor
+from .basis_rows import PackedBasisGraphField, PackedBasisRows
 
 
-class DecoderExecutionTensorPacket(NamedTuple):
-    """Recovered fixed-depth geometry for channel-lane coefficient output."""
+class BasisEncoderTensorPacket(NamedTuple):
+    """Literal metadata-img prefix followed by compact coefficient rows.
 
-    document_offsets: torch.Tensor
-    positions: torch.Tensor
-    content_state_indices: torch.Tensor
-    scale_sequence_indices: tuple[torch.Tensor, ...]
-    valid_counts: torch.Tensor
-    document_ids: torch.Tensor
-    scale_ids: torch.Tensor
-    coefficient_layout_geometry: torch.Tensor
-    source_to_sequence: torch.Tensor
-    scale_offsets: torch.Tensor
-    logical_row_count: torch.Tensor
-    scale_storage_widths: tuple[int, ...]
-    physical_row_width: int
+    The shared encoder zero-extends ``values`` to H immediately before its
+    ordinary coefficient projection.  The packet therefore does not make
+    source storage scale with model hidden rank.
+    """
+
+    rows: PackedBasisRows
+    metadata_img_values: torch.Tensor
+    metadata_img_document_row_offsets: torch.Tensor
+    intrinsic_sparsity: PackedBasisGraphField
+    realized_sparsity: PackedBasisGraphField
 
 
-__all__ = ["DecoderExecutionTensorPacket", "EncoderTensorPacket"]
+__all__ = [
+    "BasisEncoderTensorPacket",
+]

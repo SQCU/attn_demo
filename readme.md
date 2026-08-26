@@ -1,7 +1,23 @@
 # attn_demo
 
-Research modules for causal sequence models and coefficient-native field
-codecs.
+Research modules for spectral embeddings, coefficient-native autoencoders, and
+the data-preparation pipelines that feed them.
+
+The repository boundary is spectral embeddings, coefficient-native
+autoencoders, and their data preparation and evaluation pipelines.  Sparse H3
+models, Gemma/vLLM serving, speculative decoding, online draft training,
+campaign execution, and their artifacts live in
+[`../dff_sparsify`](../dff_sparsify); they are not optional subsystems of this
+project.
+
+The historical PGPT/T5 multi-token-prediction, audio-serving, intervention,
+and rollout stack moved to `../dff_sparsify/legacy/pgpt`. Generic tensor and
+signal utilities shared by spectral data preparation remain here; language-
+model owners do not.
+
+The causal mouse-trajectory token-model probe likewise moved to the archived
+`../dff_sparsify/legacy/mouse-gpt` subtree; its Haar coefficient codec remains
+here.
 
 Before interpreting a source, loss, metric, or rendered artifact, read
 [`docs/representation-ontology-and-metric-authority.md`](docs/representation-ontology-and-metric-authority.md).
@@ -9,28 +25,51 @@ Raster amplitudes are coefficients of a declared picture representation, not
 canonical reality; primary error belongs to the representation the task is
 trained to emit.
 
-## Current codec boundary
+Before adding a basis, modality, source, embedding, unembedding, or
+evaluation path, read
+[`docs/literal-metadata-coefficient-sequence-revision-plan.md`](docs/literal-metadata-coefficient-sequence-revision-plan.md)
+and its executable specification
+[`docs/literal-metadata-coefficient-sequence.sml`](docs/literal-metadata-coefficient-sequence.sml).
+The shared SiT autoencoder and invariant task-relation evaluator are the only
+admitted path; source-local substitute models and evaluators are rejected.
 
-The codec stack does not accept RGB tensors or sampled image grids. A
-configured import in `data.source` prepares independent coefficient documents
-from a continuous source, then concatenates arbitrary document lengths into a
-packed `src.data.CoefficientBatch`:
+Datasets are content-addressed services rather than checkout contents. Read
+[`docs/dataset-service-and-replica-authority.md`](docs/dataset-service-and-replica-authority.md)
+before adding a corpus or deployment path. A trainer discovers any reachable
+verified replica and reports only a replica-count warning when redundancy is
+below the configured target.
+
+## Current model boundary
+
+There is one executable SiT autoencoder path.  A source-authored task basis
+lowers metadata and coefficient rows into the literal sequence
 
 ```text
-continuous field
-  -> streaming CDF 9/7 analysis
-  -> coarse-to-fine Morton coefficient bricks
-  -> learned encoder
-  -> scalar categorical token stream
-  -> learned decoder
-  -> coarse-to-fine Morton coefficient bricks'
+[metadata_img]
+[intrinsic metadata_sparsity field]
+[realized rejection graph]
+[ordinary basis coefficient rows]
 ```
 
-The in-process data type is the packed coefficient document stream. It has no
-rectangular document axis and does not shape-bucket examples. Raster-shaped
-torch tensors are not part of the data interface. Display output is a terminal
-transcode through `src.data.export`, which yields CPU arrays or encoded PNG
-bytes.
+and the shared H-rank embedding, encoder trunk, latent projection, decoder
+trunk, and unembedding operate on that sequence without modality inference or
+an alternate fixed/open-depth model.  Source preparation may use Haar,
+chirplets, or another declared basis, but a source module does not own a neural
+projection, decoder, or evaluator.
+
+The executable boundary is deliberately small:
+
+- `tools/train_sit_task_basis.py`
+- `tools/eval_sit_task_basis_checkpoint.py`
+- `tools/eval_sit_task_basis_training_series.py`
+- `configs/sit_audio_chirplet_autoencoding_10min.json`
+- `configs/sit_haar_dragon_task_basis_autoencoding_10min.json`
+- `configs/sit_continuous_model_default.json`
+
+The last filename is retained as the repository-wide default-model authority;
+it does not name a second continuous-image architecture.  Former fixed-depth,
+open-depth, A/B/public-route, and autoembedding entrypoints and their experiment
+configurations are unsupported and absent rather than maintained as aliases.
 
 See:
 
@@ -45,17 +84,18 @@ See:
 - `src/data/`: authoritative imported coefficient sources, layouts, Morton
   packing, streaming CDF 9/7 analysis, and explicit display export.
 - `src/dnn/modules/`: admitted reusable neural-network mechanisms.
-- `codec/`: coefficient encoder, intercode/vocabulary, and decoder
-  compositions plus terminal evaluation metrics.
+- `codec/`: task-basis configuration, invariant metric reduction, checkpoint
+  evaluation, training-trajectory reporting, and selected artifact arrivals.
 - `dragonviews.py`: point-sampled analytic source definition; it has no
   sampled-grid API.
 - `wavelets.py`: CDF 9/7 lifting algebra.
 - `mortcoder.py`: Morton ordering primitives.
 
-Historical RGB codecs, RGB-backed dataset builders, and executable training
-loops have been deleted. No trainer is currently shipped. A future trainer
-must consume the imported `CoefficientBatch` interface; it may not define a
-second data loader or reintroduce RGB-first preprocessing.
+Incorrect RGB-first and inferred-basis codec paths are unsupported.  The
+literal task-basis trainer consumes source-authored coefficient documents and
+the one shared H-rank SiT embedding/unembedding.  Correct Haar remains a
+first-class basis alongside chirplets; neither basis is a compatibility path
+for an incorrect lowering of the other.
 
 ## Evaluation
 
@@ -66,6 +106,11 @@ errors after a named synthesis functional and are not canonical model error.
 For video and audio represented by chirplet documents, chirplet support and
 coefficient error remain primary; raster-frame or waveform metrics are
 secondary explanatory projections.
+
+Training evidence is reportable only when the complete task-basis autoencoder
+has initial, middle, and final checkpoint evaluations with per-policy metric
+distributions and selected explanatory artifacts.  Embedding-only receipts do
+not constitute autoencoder evidence.
 
 ## Repository policy
 

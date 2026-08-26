@@ -1,4 +1,8 @@
-# Sparse codec backward RCA
+# Historical sparse-backend backward RCA
+
+The model/trainer path discussed here has been deleted. This document retains
+only the generally reusable reduction and scheduling diagnosis; it is not an
+executable SiT experiment specification.
 
 ## Finding
 
@@ -93,7 +97,7 @@ whole span “recompute” was factually wrong.
 
 ### The timer hides the thing being diagnosed
 
-`tools/train_sit_sparse_multilod.py` constructs four full-context finiteness
+The deleted sparse trainer constructed four full-context finiteness
 reductions, zeros the separate accumulation banks, calls `loss.backward()`,
 copies gradients into those banks, and completes reductions before ending one
 span named `backward_and_gradient_reduction`.  There is no range for checkpoint
@@ -290,8 +294,7 @@ occur after the forward activation receipt.
 
 - Layer checkpoint selection and replay:
   `src/dnn/modules/spectral_image_tokenizer_transformer.py:243-300`
-- Trainer's undifferentiated phase:
-  `tools/train_sit_sparse_multilod.py:746-804`
+- Deleted sparse trainer's undifferentiated backward transaction
 - Dense projection autograd wrapper:
   `de_fault_transformer/factorized_projection.py:445-510`
 - DCA dense DGRAD/WGRAD serialization:

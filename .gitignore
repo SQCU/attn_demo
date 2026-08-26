@@ -21,6 +21,7 @@ runs/**/*.pt.*
 data/work/**
 data/scheherazade_work/**
 data/tinystories_jxl_shard400/**
+data/processed/ghost_in_the_shell_audio/**
 
 # Evaluator development smoke output; curated evidence lives under
 # figures/strict_eval_baselines/.
@@ -59,6 +60,7 @@ runs/**/*.stdout
 runs/**/*.log
 runs/**/*.outer
 runs/**/launcher.pid
+runs/**/trainer.pid
 runs/**/eval.best.json
 runs/**/eval.final.json
 runs/mpsae_bandwidth/**

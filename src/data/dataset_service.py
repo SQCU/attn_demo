@@ -1,0 +1,565 @@
+"""Content-addressed dataset discovery and concurrent byte-range transport."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+from pathlib import Path
+import socket
+import threading
+import time
+from typing import NamedTuple
+import warnings
+
+import torch
+
+
+DATASET_DESCRIPTOR_FORMAT = "attn_demo_dataset_v1"
+DATASET_SERVICE_PROTOCOL = "attn_demo_dataset_service_v1"
+
+
+class DatasetBlobDescriptor(NamedTuple):
+    name: str
+    sha256: str
+    byte_length: int
+
+
+class DatasetDescriptor(NamedTuple):
+    identity: str
+    digest: str
+    blobs: tuple[DatasetBlobDescriptor, ...]
+
+
+class DatasetDiscoveryConfig(NamedTuple):
+    multicast_group: str
+    multicast_port: int
+    timeout_seconds: float
+    desired_replica_count: int
+    range_worker_count: int
+    seed_endpoints: tuple[str, ...]
+
+
+class DatasetReplicaEndpoint(NamedTuple):
+    host: str
+    port: int
+
+
+class DatasetByteRange(NamedTuple):
+    blob_name: str
+    byte_offset: int
+    byte_length: int
+
+
+ReadDatasetRanges = Callable[
+    [Sequence[DatasetByteRange], Sequence[torch.Tensor]],
+    None,
+]
+
+
+class DatasetClient(NamedTuple):
+    descriptor: DatasetDescriptor
+    replicas: tuple[DatasetReplicaEndpoint, ...]
+    desired_replica_count: int
+    read_ranges: ReadDatasetRanges
+    read_blob: Callable[[str], bytes]
+    client_metrics: Callable[[], Mapping[str, float | int]]
+    service_metrics: Callable[[], tuple[Mapping[str, object], ...]]
+
+
+class LocalDatasetReplica(NamedTuple):
+    descriptor: DatasetDescriptor
+    blob_paths: Mapping[str, Path]
+
+
+def _blob_payload(blobs: Sequence[DatasetBlobDescriptor]) -> list[dict[str, object]]:
+    return [
+        {
+            "name": blob.name,
+            "sha256": blob.sha256,
+            "byte_length": blob.byte_length,
+        }
+        for blob in blobs
+    ]
+
+
+def _dataset_digest(blobs: Sequence[DatasetBlobDescriptor]) -> str:
+    encoded = json.dumps(
+        _blob_payload(blobs),
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def dataset_descriptor_from_mapping(
+    values: Mapping[str, object],
+) -> DatasetDescriptor:
+    blobs = tuple(
+        DatasetBlobDescriptor(
+            name=str(blob["name"]),
+            sha256=str(blob["sha256"]),
+            byte_length=int(blob["byte_length"]),
+        )
+        for blob in values["blobs"]
+    )
+    digest = _dataset_digest(blobs)
+    if (
+        values["format"] != DATASET_DESCRIPTOR_FORMAT
+        or digest != values["digest"]
+    ):
+        raise ValueError("dataset descriptor identity does not match its blobs")
+    return DatasetDescriptor(str(values["identity"]), digest, blobs)
+
+
+def load_dataset_descriptor(path: str | Path) -> DatasetDescriptor:
+    return dataset_descriptor_from_mapping(json.loads(Path(path).read_text()))
+
+
+def dataset_discovery_config_from_mapping(
+    values: Mapping[str, object],
+) -> DatasetDiscoveryConfig:
+    return DatasetDiscoveryConfig(
+        multicast_group=str(values["multicast_group"]),
+        multicast_port=int(values["multicast_port"]),
+        timeout_seconds=float(values["timeout_seconds"]),
+        desired_replica_count=int(values["desired_replica_count"]),
+        range_worker_count=int(values["range_worker_count"]),
+        seed_endpoints=tuple(str(value) for value in values["seed_endpoints"]),
+    )
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        while block := source.read(8 * 1024 * 1024):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def open_local_dataset_replica(
+    descriptor: DatasetDescriptor,
+    root: str | Path,
+) -> LocalDatasetReplica:
+    directory = Path(root).expanduser().resolve()
+    paths = {blob.name: directory / blob.name for blob in descriptor.blobs}
+    for blob in descriptor.blobs:
+        path = paths[blob.name]
+        if path.stat().st_size != blob.byte_length or _sha256(path) != blob.sha256:
+            raise ValueError(
+                f"local dataset replica does not match {descriptor.identity}: {path}"
+            )
+    return LocalDatasetReplica(descriptor, paths)
+
+
+def _json_line(connection: socket.socket, values: Mapping[str, object]) -> None:
+    connection.sendall(json.dumps(values, separators=(",", ":")).encode() + b"\n")
+
+
+def _read_json_line(stream) -> Mapping[str, object]:
+    return json.loads(stream.readline())
+
+
+def _descriptor_mapping(descriptor: DatasetDescriptor) -> dict[str, object]:
+    return {
+        "format": DATASET_DESCRIPTOR_FORMAT,
+        "identity": descriptor.identity,
+        "digest": descriptor.digest,
+        "blobs": _blob_payload(descriptor.blobs),
+    }
+
+
+def _serve_connection(
+    replicas: Mapping[tuple[str, str], LocalDatasetReplica],
+    counters: dict[str, float | int],
+    counter_lock: threading.Lock,
+    connection: socket.socket,
+) -> None:
+    transferred = 0
+    with connection:
+        request = _read_json_line(connection.makefile("rb", buffering=0))
+        operation = str(request["operation"])
+        if operation == "describe":
+            identity = str(request["identity"])
+            digest = str(request["digest"])
+            replica = replicas.get((identity, digest))
+            _json_line(
+                connection,
+                {
+                    "protocol": DATASET_SERVICE_PROTOCOL,
+                    "available": replica is not None,
+                    "descriptor": (
+                        None
+                        if replica is None
+                        else _descriptor_mapping(replica.descriptor)
+                    ),
+                },
+            )
+        elif operation == "metrics":
+            with counter_lock:
+                values = dict(counters)
+            values["wall_seconds"] = time.monotonic() - float(values["started_at"])
+            values["process_cpu_seconds"] = (
+                time.process_time() - float(values["started_cpu_at"])
+            )
+            _json_line(connection, {"protocol": DATASET_SERVICE_PROTOCOL, **values})
+        else:
+            identity = str(request["identity"])
+            digest = str(request["digest"])
+            replica = replicas[(identity, digest)]
+            blob_name = str(request["blob_name"])
+            byte_offset = int(request["byte_offset"])
+            byte_length = int(request["byte_length"])
+            descriptor = next(
+                blob for blob in replica.descriptor.blobs if blob.name == blob_name
+            )
+            if byte_offset < 0 or byte_offset + byte_length > descriptor.byte_length:
+                raise ValueError("dataset byte range exceeds the declared blob")
+            _json_line(
+                connection,
+                {
+                    "protocol": DATASET_SERVICE_PROTOCOL,
+                    "byte_length": byte_length,
+                },
+            )
+            with replica.blob_paths[blob_name].open("rb") as source:
+                transferred = connection.sendfile(
+                    source,
+                    offset=byte_offset,
+                    count=byte_length,
+                )
+    if operation == "read":
+        with counter_lock:
+            counters["range_request_count"] = (
+                int(counters["range_request_count"]) + 1
+            )
+            counters["bytes_sent"] = int(counters["bytes_sent"]) + transferred
+
+
+def _serve_discovery(
+    replicas: Mapping[tuple[str, str], LocalDatasetReplica],
+    *,
+    group: str,
+    port: int,
+    service_port: int,
+) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("", port))
+        membership = socket.inet_aton(group) + socket.inet_aton("0.0.0.0")
+        listener.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, membership)
+        while True:
+            payload, address = listener.recvfrom(65536)
+            request = json.loads(payload)
+            key = (str(request["identity"]), str(request["digest"]))
+            if request["protocol"] == DATASET_SERVICE_PROTOCOL and key in replicas:
+                listener.sendto(
+                    json.dumps(
+                        {
+                            "protocol": DATASET_SERVICE_PROTOCOL,
+                            "identity": key[0],
+                            "digest": key[1],
+                            "port": service_port,
+                        },
+                        separators=(",", ":"),
+                    ).encode(),
+                    address,
+                )
+
+
+def serve_dataset_replicas(
+    replicas: Sequence[LocalDatasetReplica],
+    *,
+    host: str,
+    port: int,
+    worker_count: int,
+    multicast_group: str,
+    multicast_port: int,
+) -> None:
+    """Serve verified immutable blobs and advertise them on the local fabric."""
+
+    catalog = {
+        (replica.descriptor.identity, replica.descriptor.digest): replica
+        for replica in replicas
+    }
+    counters: dict[str, float | int] = {
+        "started_at": time.monotonic(),
+        "started_cpu_at": time.process_time(),
+        "range_request_count": 0,
+        "bytes_sent": 0,
+    }
+    counter_lock = threading.Lock()
+    threading.Thread(
+        target=_serve_discovery,
+        kwargs={
+            "replicas": catalog,
+            "group": multicast_group,
+            "port": multicast_port,
+            "service_port": port,
+        },
+        daemon=True,
+        name="dataset-discovery",
+    ).start()
+    with ThreadPoolExecutor(
+        max_workers=worker_count,
+        thread_name_prefix="dataset-range",
+    ) as workers:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((host, port))
+            listener.listen(max(128, worker_count * 8))
+            while True:
+                connection, _ = listener.accept()
+                workers.submit(
+                    _serve_connection,
+                    catalog,
+                    counters,
+                    counter_lock,
+                    connection,
+                )
+
+
+def _parse_endpoint(value: str) -> DatasetReplicaEndpoint:
+    host, port = value.rsplit(":", 1)
+    return DatasetReplicaEndpoint(host, int(port))
+
+
+def _describe_endpoint(
+    endpoint: DatasetReplicaEndpoint,
+    descriptor: DatasetDescriptor,
+    timeout: float,
+) -> DatasetReplicaEndpoint | None:
+    with socket.create_connection(
+        (endpoint.host, endpoint.port),
+        timeout=timeout,
+    ) as connection:
+        _json_line(
+            connection,
+            {
+                "protocol": DATASET_SERVICE_PROTOCOL,
+                "operation": "describe",
+                "identity": descriptor.identity,
+                "digest": descriptor.digest,
+            },
+        )
+        response = _read_json_line(connection.makefile("rb", buffering=0))
+    return endpoint if bool(response["available"]) else None
+
+
+def discover_dataset_replicas(
+    descriptor: DatasetDescriptor,
+    config: DatasetDiscoveryConfig,
+) -> tuple[DatasetReplicaEndpoint, ...]:
+    endpoints: set[DatasetReplicaEndpoint] = set()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as client:
+        client.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+        client.settimeout(config.timeout_seconds)
+        client.sendto(
+            json.dumps(
+                {
+                    "protocol": DATASET_SERVICE_PROTOCOL,
+                    "identity": descriptor.identity,
+                    "digest": descriptor.digest,
+                },
+                separators=(",", ":"),
+            ).encode(),
+            (config.multicast_group, config.multicast_port),
+        )
+        deadline = time.monotonic() + config.timeout_seconds
+        while time.monotonic() < deadline:
+            try:
+                payload, address = client.recvfrom(65536)
+            except TimeoutError:
+                break
+            response = json.loads(payload)
+            if (
+                response["protocol"] == DATASET_SERVICE_PROTOCOL
+                and response["identity"] == descriptor.identity
+                and response["digest"] == descriptor.digest
+            ):
+                endpoints.add(
+                    DatasetReplicaEndpoint(address[0], int(response["port"]))
+                )
+    for value in config.seed_endpoints:
+        endpoint = _parse_endpoint(value)
+        try:
+            available = _describe_endpoint(
+                endpoint,
+                descriptor,
+                config.timeout_seconds,
+            )
+        except OSError:
+            available = None
+        if available is not None:
+            endpoints.add(available)
+    return tuple(sorted(endpoints))
+
+
+def _read_range(
+    endpoint: DatasetReplicaEndpoint,
+    descriptor: DatasetDescriptor,
+    requested: DatasetByteRange,
+    destination: torch.Tensor,
+    timeout: float,
+) -> None:
+    with socket.create_connection(
+        (endpoint.host, endpoint.port),
+        timeout=timeout,
+    ) as connection:
+        _json_line(
+            connection,
+            {
+                "protocol": DATASET_SERVICE_PROTOCOL,
+                "operation": "read",
+                "identity": descriptor.identity,
+                "digest": descriptor.digest,
+                "blob_name": requested.blob_name,
+                "byte_offset": requested.byte_offset,
+                "byte_length": requested.byte_length,
+            },
+        )
+        stream = connection.makefile("rb", buffering=0)
+        response = _read_json_line(stream)
+        if int(response["byte_length"]) != requested.byte_length:
+            raise ValueError("dataset service returned a different byte count")
+        target = memoryview(destination.numpy()).cast("B")
+        received = 0
+        while received < len(target):
+            count = stream.readinto(target[received:])
+            if not count:
+                raise EOFError("dataset service ended a range response early")
+            received += count
+
+
+def _service_metrics(
+    endpoint: DatasetReplicaEndpoint,
+    timeout: float,
+) -> Mapping[str, object]:
+    with socket.create_connection(
+        (endpoint.host, endpoint.port),
+        timeout=timeout,
+    ) as connection:
+        _json_line(
+            connection,
+            {"protocol": DATASET_SERVICE_PROTOCOL, "operation": "metrics"},
+        )
+        return _read_json_line(connection.makefile("rb", buffering=0))
+
+
+def open_dataset_client(
+    descriptor: DatasetDescriptor,
+    config: DatasetDiscoveryConfig,
+) -> DatasetClient:
+    replicas = discover_dataset_replicas(descriptor, config)
+    if not replicas:
+        raise RuntimeError(
+            " ".join(
+                (
+                    f"no reachable replica for dataset={descriptor.identity}",
+                    f"digest={descriptor.digest}",
+                )
+            )
+        )
+    if len(replicas) < config.desired_replica_count:
+        warnings.warn(
+            " ".join(
+                (
+                    f"dataset={descriptor.identity}",
+                    f"digest={descriptor.digest}",
+                    f"reachable_replicas={len(replicas)}",
+                    f"desired_replicas={config.desired_replica_count}",
+                    "training will stream from the available replica set",
+                )
+            ),
+            stacklevel=2,
+        )
+    client_counters: dict[str, float | int] = {
+        "range_count": 0,
+        "bytes_received": 0,
+        "range_wait_seconds": 0.0,
+        "range_cpu_seconds": 0.0,
+    }
+    client_counter_lock = threading.Lock()
+    next_replica = [0]
+
+    def read_ranges(
+        ranges: Sequence[DatasetByteRange],
+        destinations: Sequence[torch.Tensor],
+    ) -> None:
+        wait_started = time.perf_counter()
+        cpu_started = time.process_time()
+        with client_counter_lock:
+            replica_base = next_replica[0]
+            next_replica[0] = (replica_base + len(ranges)) % len(replicas)
+        with ThreadPoolExecutor(
+            max_workers=config.range_worker_count,
+            thread_name_prefix="dataset-client",
+        ) as workers:
+            futures = tuple(
+                workers.submit(
+                    _read_range,
+                    replicas[(replica_base + index) % len(replicas)],
+                    descriptor,
+                    requested,
+                    destination,
+                    config.timeout_seconds,
+                )
+                for index, (requested, destination) in enumerate(
+                    zip(ranges, destinations)
+                )
+            )
+            for future in futures:
+                future.result()
+        with client_counter_lock:
+            client_counters["range_count"] = int(
+                client_counters["range_count"]
+            ) + len(ranges)
+            client_counters["bytes_received"] = int(
+                client_counters["bytes_received"]
+            ) + sum(item.byte_length for item in ranges)
+            client_counters["range_wait_seconds"] = float(
+                client_counters["range_wait_seconds"]
+            ) + (time.perf_counter() - wait_started)
+            client_counters["range_cpu_seconds"] = float(
+                client_counters["range_cpu_seconds"]
+            ) + (time.process_time() - cpu_started)
+
+    def read_blob(name: str) -> bytes:
+        blob = next(item for item in descriptor.blobs if item.name == name)
+        destination = torch.empty(blob.byte_length, dtype=torch.uint8)
+        read_ranges((DatasetByteRange(name, 0, blob.byte_length),), (destination,))
+        return destination.numpy().tobytes()
+
+    return DatasetClient(
+        descriptor=descriptor,
+        replicas=replicas,
+        desired_replica_count=config.desired_replica_count,
+        read_ranges=read_ranges,
+        read_blob=read_blob,
+        client_metrics=lambda: dict(client_counters),
+        service_metrics=lambda: tuple(
+            _service_metrics(endpoint, config.timeout_seconds)
+            for endpoint in replicas
+        ),
+    )
+
+
+__all__ = [
+    "DATASET_DESCRIPTOR_FORMAT",
+    "DATASET_SERVICE_PROTOCOL",
+    "DatasetBlobDescriptor",
+    "DatasetByteRange",
+    "DatasetClient",
+    "DatasetDescriptor",
+    "DatasetDiscoveryConfig",
+    "DatasetReplicaEndpoint",
+    "LocalDatasetReplica",
+    "dataset_descriptor_from_mapping",
+    "dataset_discovery_config_from_mapping",
+    "discover_dataset_replicas",
+    "load_dataset_descriptor",
+    "open_dataset_client",
+    "open_local_dataset_replica",
+    "serve_dataset_replicas",
+]

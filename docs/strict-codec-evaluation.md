@@ -70,7 +70,7 @@ is not the codec bitrate.
 The report retains `tokens.vocabulary_size`, `tokens.bits_per_token`,
 `tokens.log2_vocab`, stream shape, token concentration, and private-factor
 usage diagnostics. Factor diagnostics do not multiply the public token count.
-For the checked-in `dragon_views_codex_iv_xl.json`, the factorized vocabulary
+For the historical, now-removed Codex-IV configuration, the factorized vocabulary
 has `513^4` rows, so one token is approximately `36.0113` ideal bits, or
 `4.5014` ideal bytes. Those numbers are computed from the loaded model at
 runtime; changing the vocabulary automatically changes the exchange rate.
@@ -88,7 +88,7 @@ These are vocabulary exchange rates, not measured compressed-file sizes.
 
 ## Colour distribution and conditioning
 
-`codec/export_metrics.py` constructs one normalized RGB histogram per exported
+The historical image evaluator constructed one normalized RGB histogram per exported
 CPU array. For equal-width bins on `[0, 1]`, its one-dimensional
 Wasserstein-1 distance is the mean absolute difference between cumulative
 distributions, divided by the bin count.
@@ -302,47 +302,33 @@ headline distances.
 
 ## Current evaluation boundary
 
-The trained MPSAE evaluator consumes the `mpsae_training_v1` checkpoint
-envelope, reconstructs the codec and source from its embedded configuration,
-and strictly loads `model_state`:
+Only a complete literal task-basis checkpoint is evaluable as SiT
+autoencoding evidence. The evaluator reconstructs the model and source from
+the checkpoint's named configuration, strictly loads the complete encoder and
+decoder state, evaluates every configured in-distribution epsilon/child-tail
+policy, retains per-sample distributions, and publishes selected task-basis
+artifacts:
 
 ```sh
-python tools/eval_mpsae_checkpoint.py \
-  --checkpoint runs/mpsae_sm120_training/<checkpoint>.pt \
-  --device cuda
+python tools/eval_sit_task_basis_checkpoint.py \
+  --checkpoint runs/sit_audio_chirplet_autoencoding_10min/final.pt \
+  --device cuda:0
 ```
 
-Continuous SIT checkpoints can restrict an expensive native-resolution detail
-pass to the complete prefixes and geometry controls relevant to that question.
-The codec still reconstructs coefficient-native ragged documents; selection
-only reduces terminal CPU metric work:
+Training behavior is evaluated at initial, middle, and final checkpoints by
+the same metric relation:
 
 ```sh
-uv run --no-sync python tools/eval_sit_continuous_checkpoint.py \
-  --checkpoint runs/<run>/final_inference.pt \
+python tools/eval_sit_task_basis_training_series.py \
+  --checkpoint-directory runs/sit_audio_chirplet_autoencoding_10min \
   --device cuda:0 \
-  --geometry-side 512 \
-  --geometry-views 4 \
-  --evidence-side 512 \
-  --evidence-views 4 \
-  --last-complete-scales 2 \
-  --geometry-null wrong_image \
-  --geometry-field foreground \
-  --geometry-field boundary_rgb \
-  --geometry-field texture_rgb_radius1 \
-  --geometry-field texture_envelope_rgb \
-  --geometry-field texture_region_rgb \
-  --geometry-field texture_partition_rgb \
-  --geometry-field texture_structure_axis \
-  --output-suffix detail512
+  --manifest figures/training_evidence/sit_audio_chirplet_autoencoding_10min/series.json
 ```
 
-The report records the selected complete-scale ordinals, scalar field names,
-nulls, views, and geometry shapes. `wrong_image` remains present whenever a
-restricted null list is supplied because every recovery fraction is defined
-relative to that null. The seven-field detail pass retains one member of every
-published geometry family while avoiding dozens of unrelated SDF/transport
-constructions at every omitted rate and null.
+There is no complete-scale-only evaluation, A/B/public mode, inferred image
+space, or alternate fixed/open-depth evaluator. A secondary waveform or
+bounded display relation explains a coefficient-space result; it never
+redefines the trained task or replaces the primary task-basis relation.
 
 Sample identities, token budgets, metric resolution, geometry thresholds,
 worker count, evidence count, and output location all come from the

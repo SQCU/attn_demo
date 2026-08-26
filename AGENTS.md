@@ -1,5 +1,18 @@
 # Repository agent instructions
 
+## Repository boundary
+
+`attn_demo` owns spectral embeddings, coefficient-native autoencoders, and the
+data-preparation and evaluation pipelines that feed them.  H3-specific models,
+Gemma/vLLM deployment, speculative decoding, draft-policy training and rollout,
+campaign construction, and their artifacts belong to
+`/Users/mdot/dff_sparsify`.  Do not add those concerns or compatibility shims
+back to this repository.
+
+The same boundary includes the historical PGPT/T5 multi-token-prediction,
+audio-serving, intervention, and rollout study. Its preserved source is under
+`/Users/mdot/dff_sparsify/legacy/pgpt`; it is not an attn_demo subsystem.
+
 ## Overriding execution and evaluation mandates
 
 > “A: COMMIT EVERYTHING. executed uncommited code is deceptive and unaligned.
@@ -20,20 +33,22 @@ they are exercised through the repository's existing end-to-end deployment and
 evaluation paths. This authorization does not extend to tests, pytest, asserts,
 guards, or conditional validation inserted into network code.
 
-## Data-dependent control and input failure
+## Dataset service authority
 
-Read `docs/data-dependent-control-authority.md` before adding or changing any
-data-dependent control flow, input validation, capacity handling, parser
-failure behavior, retry, fallback, or repair path. Operands outside a public
-function's schema terminate at the first discovering boundary. They do not
-produce counterfactual outputs for downstream consumption.
+Read `docs/dataset-service-and-replica-authority.md` before changing a corpus,
+source loader, deployment, or training launcher. Repository checkouts do not
+own dataset copies and experiment configuration does not carry workstation
+paths. A dataset is an immutable identity plus content digest advertised by
+one or more verified services. Trainers discover any reachable replica and
+read source-owned byte ranges into bounded pinned destinations. They do not
+ask a user to copy, rsync, symlink, or recreate a dataset directory.
 
-Defensive programming and data-dependent orchestration require a special
-dispensation for the exact paths, symbols, and behavior. The dispensation must
-be verbatim natural-language user prose, recorded as a Markdown block quote in
-that authority document before the implementation lands. Agent prose,
-compatibility concerns, resilience, and similarity to an authorized case do
-not grant authority.
+Insufficient redundancy is a warning containing reachable and desired replica
+counts; absence of every valid replica is the only dataset-availability error.
+Do not extrapolate concurrent-client capacity from NIC link rate or a synthetic
+zero stream. Retain real-loader latency/goodput distributions, service CPU and
+byte counters, device-transfer completion, and training stall fraction through
+the repository's deployment metric path.
 
 ## Mandatory representation ontology
 
@@ -60,6 +75,28 @@ support/value/rate relation. Rendered images, videos, and audio are selected
 interpretive artifacts; they do not establish canonicity and may not redefine
 the training task.
 
+## Mandatory basis integration boundary
+
+Read `docs/literal-metadata-coefficient-sequence-revision-plan.md` and the
+executable specification `docs/literal-metadata-coefficient-sequence.sml`
+before changing a basis, source, embedding, unembedding, policy, trainer,
+metric, or artifact path.  The SML reductions and literal ordering are authoritative;
+Python classes and signatures do not license different behavior.
+
+The sequence is literally
+`[metadata-img A][intrinsic-sparsity A][realized-graph A][basis-A coefficient rows][metadata-img B][intrinsic-sparsity B][realized-graph B][basis-B coefficient rows]...`.
+The source/configuration selects the exact operations before model execution.
+No model or shared data function may infer a projection, unprojection, route,
+or evaluator from a modality integer, header value, tensor width, orientation
+count, or coefficient statistics.
+
+There is one shared SiT encoder and decoder.  Autoembedding uses their actual
+production embedding/unembedding modules and weights; a probe-local linear
+layer, projection bank, identity, or truncated substitute is not an
+autoembedding experiment.  Every loss-bearing and evaluated policy output
+passes through the same task-basis metric functional.  Metric application is
+as mandatory as loss application and may not be left to a source or script.
+
 ## Architecture admission gate
 
 Dataclasses are not admitted. They duplicate operand/configuration authority
@@ -85,19 +122,19 @@ The reference architecture admits inductive bias only at these boundaries:
 >
 > — User, 2026-08-22
 
-Coefficient channels are runtime document geometry, never a model dimension or
-serialization option.  The only coefficient scalar order is cell-major with
-component-minor scalars; there is no component-major compatibility mode.  One
-physical Morton brick remains one attention content token regardless of its
-channel count.  Encoder and decoder projections act through shared learned
-per-channel lanes and a learned recurrent channel embedding/unembedding
-ablation, so parameter shapes and attention context do not contain a fixed
-channel count.  The recurrence has no ordinal feature, max-C table, or
-C-shaped parameter and remains `[ / ]` rather than baseline admission.
-Channel count may be recovered from the exact learned metadata program to
-delimit these local lanes, but it may not be injected as a numeric feature or
-expanded into content tokens.  Component-major archives must be refused and
-rebuilt rather than reinterpreted.
+Coefficient channels are runtime document geometry, never an attention-context
+multiplier, a fixed model dimension, a channel table, or a serialization
+option.  The learned recurrent channel embedding/unembedding and "channel
+binder" are rejected; do not preserve or restore them as compatibility paths.
+Every neural coefficient row is H-rank at the shared model boundary and uses
+the ordinary shared coefficient embedding/unembedding.  Basis orientation is
+an explicit address/row coordinate; orientations may not be concatenated into
+one wider brick vector.  Morton coding orders explicit rows and does not
+authorize semantic packing.  The exact runtime-C-to-H accelerator lowering
+must first demonstrate the shared production autoembedding relation; it may
+not add a new architectural inductive bias, fixed-C parameter shape, or C-fold
+attention sequence.  Component-major archives must be refused and rebuilt
+rather than reinterpreted.
 
 Every other architectural feature is a named ablation, never an implicit
 baseline change. It must be compared with an explicitly user-approved
@@ -143,37 +180,30 @@ and inherited branches do not bypass the rule.
 
 ## Coefficient data authority
 
-`src.data.CoefficientBatch` is the fixed-depth correctness-reference type.
-Open-depth execution uses the flat, capacity-backed
-`src.data.PackedSparseHaarCoefficients` tensor ABI with one device logical row
-count; it may not be adapted back through a dense `CoefficientBatch`, a
-per-scale Python object graph, a coefficient-capacity validity mask, or a
-coefficient-capacity support tensor. A high-water Kcap arena is storage, never
-task semantics: kernels consume its device logical count and overflow causes an
-outer-boundary grow-and-replay. Codec source configuration resolves one packed
-producer, and that producer owns content sampling only. For SIT,
-`model.coefficient_serialization`, `model.tokens_per_scale`, and
-`model.cells_per_patch` are the sole authority for basis, hierarchy, ordering,
-and model-row chunking. The configured codec selects task preparation through
-`src.data.open_spectral_autoencoding_data_module` for fixed depth or
-`src.data.open_sparse_multilod_data_module` for open depth. Fixed and open depth
-are not separate training tasks or deployment types. Neither path may
-separately open the source, select a serialization, or patchify coefficients.
+`src.data.CoefficientBatch` and
+`src.data.PackedSparseHaarCoefficients` are source/preparation storage
+authorities, not alternate model APIs. A high-water Kcap arena is storage,
+never task semantics: kernels consume its device logical count and overflow
+causes an outer-boundary grow-and-replay. Source configuration resolves one
+producer, and that producer owns content sampling only. Every basis and depth
+lowers through the same literal task-basis coefficient-row product before the
+model. There is no fixed-depth model path, open-depth model path, alternate
+autoencoding data module, per-scale Python model graph, coefficient-capacity
+validity mask, or coefficient-capacity support tensor. Basis, hierarchy,
+ordering, and model-row chunking are explicit operands of the source-authored
+task basis; no caller may reopen the source, infer a serialization, or
+patchify coefficients independently.
 
 Sparse multi-LOD logical geometry uses int64 tensor operands and O(D*S)
-document/scale offsets. Row storage is only `(document, scale, scale-local
-physical Morton-brick ordinal, coefficient brick, valid scalar count,
-significant-row flag, successor mask)` for visited ancestor-closed rows. The
-physical brick storage width is a runtime high-water capacity; each row's valid
-scalar count and document geometry delimit complete cell-major channel vectors.
-The cells-per-brick width comes from the model-owned serialization and is
-constant across scales, preserving the four-child law without fixing a channel
-count in the architecture.
-One retained physical brick row is one content token. The data module may not
-coalesce unrelated occupied bricks into wider embedding rows: that makes token
-count depend on accidental packing and destroys the direct correspondence
-between ground-truth tree sparsity and sequence sparsity. Approximation rows
-share one projection and all detail-scale rows share a second projection.
+document/scale offsets. Row storage is only explicit visited basis coordinates,
+their H-rank coefficient rows, valid value geometry, significance, and
+successor relations.  A high-water brick arena may remain a source-storage
+lowering, but cells, orientations, channels, and basis types in that arena do
+not thereby become one model token.  The literal sequence relation is authored
+by the configured basis function product, and unrelated coordinates may not be
+coalesced into wider embeddings.  Approximation rows may share one projection
+and detail rows another only where that is the declared Morton embedding
+ablation; orientation-in-brick packing is not admitted.
 Negative successor supervision enumerates absent child slots of visited
 parents and is therefore bounded by four times logical stored rows. Never
 enumerate the unvisited address space or the unused tail of a Kcap arena to

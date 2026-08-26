@@ -1,0 +1,408 @@
+"""Train the shared SiT on a source-selected literal task basis."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+import sys
+
+import torch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from codec.task_basis_experiment import (
+    DTYPES,
+    build_task_basis_codec,
+    complete_model_configuration,
+    load_configuration,
+)
+from codec.task_basis_evaluation import (
+    TaskPolicyOutput,
+    append_task_sequence_rate_relation,
+    measure_task_policy_outputs,
+    task_metric_loss,
+)
+from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
+from src.data.basis_rows import BasisRejectionPolicy
+from src.data.task_basis_autoencoding import (
+    open_task_basis_autoencoding_data_module,
+)
+from src.dnn.modules.task_basis_function_products import (
+    autoembed_task_basis_rows,
+)
+
+
+def _save_checkpoint(
+    path: Path,
+    model,
+    optimizer,
+    configuration,
+    *,
+    step: int,
+    training_seconds: float,
+    presented_documents: int,
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "format": TASK_BASIS_CHECKPOINT_FORMAT,
+            "model_state_scope": "complete_task_basis_autoencoder",
+            "model_state": model.state_dict(),
+            "optimizer_state": optimizer.state_dict(),
+            "configuration": configuration,
+            "training_state": {
+                "step": step,
+                "training_seconds": training_seconds,
+                "presented_documents": presented_documents,
+            },
+        },
+        path,
+    )
+
+
+def _sample_policy(training, step: int) -> BasisRejectionPolicy:
+    values = training["policy_distribution"]
+    generator = torch.Generator(device="cpu")
+    generator.manual_seed(int(values["sampling_seed"]) + step)
+    critical_epsilon = torch.exp(
+        torch.randn((), generator=generator)
+        * float(values["critical_epsilon_log_std"])
+        + float(values["critical_epsilon_log_mean"])
+    ).clamp(
+        float(values["critical_epsilon_minimum"]),
+        float(values["critical_epsilon_maximum"]),
+    )
+    tail_minimum = float(values["child_logit_tail_mass_minimum"])
+    tail_maximum = float(values["child_logit_tail_mass_maximum"])
+    tail_mass = tail_minimum + float(torch.rand((), generator=generator)) * (
+        tail_maximum - tail_minimum
+    )
+    return BasisRejectionPolicy(
+        str(values["name"]),
+        float(values["critical_epsilon_minimum"]),
+        float(critical_epsilon),
+        tail_mass,
+    )
+
+
+def _training_pack(
+    model,
+    data_module,
+    prepared,
+    coefficient_value_weight: float,
+    coefficient_autoembedding_weight: float,
+    realized_support_weight: float,
+    intrinsic_sparsity_field_weight: float,
+    metadata_rvq_weight: float,
+):
+    autoencoding = model.functionals.autoencoder.autoencode(prepared.encoder)
+    measurements = measure_task_policy_outputs(
+        data_module.metric,
+        prepared,
+        (
+            TaskPolicyOutput(
+                policy_name=prepared.policy.name,
+                policy_coordinates=(
+                    prepared.policy.critical_epsilon,
+                    prepared.policy.child_logit_tail_mass,
+                ),
+                reconstruction=autoencoding.decoder.rows,
+            ),
+            TaskPolicyOutput(
+                policy_name=f"{prepared.policy.name}_coefficient_autoembedding",
+                policy_coordinates=(
+                    prepared.policy.critical_epsilon,
+                    prepared.policy.child_logit_tail_mass,
+                ),
+                reconstruction=autoembed_task_basis_rows(
+                    model.functionals.coefficients,
+                    prepared.encoder,
+                ),
+            ),
+        ),
+    )
+    measurement, autoembedding_measurement = measurements
+    relation = append_task_sequence_rate_relation(
+        measurement.relation,
+        prepared.encoder,
+        autoencoding.encoder.encoding,
+        autoencoding.decoder.rows,
+    )
+    coefficient_objective = task_metric_loss(
+        relation,
+        table="document",
+        metric="selected_autoencoding_coefficient_mse",
+    )
+    autoembedding_objective = task_metric_loss(
+        autoembedding_measurement.relation,
+        table="document",
+        metric="selected_autoencoding_coefficient_mse",
+    )
+    objective = (
+        coefficient_value_weight * coefficient_objective
+        + coefficient_autoembedding_weight * autoembedding_objective
+        + realized_support_weight
+        * autoencoding.encoder.encoding.realized_support_loss
+        + intrinsic_sparsity_field_weight
+        * autoencoding.encoder.encoding.intrinsic_sparsity_field_loss
+        + metadata_rvq_weight
+        * (
+            autoencoding.encoder.encoding.geometry_rvq_fit_loss
+            + autoencoding.encoder.encoding.sparsity_rvq_fit_loss
+        )
+    )
+    objective.backward()
+    document = relation.tables[0]
+    sequence_rate = next(
+        table for table in relation.tables if table.name == "sequence_rate"
+    )
+    return (
+        objective.detach(),
+        document.metric_names,
+        document.metric_columns.detach(),
+        autoembedding_measurement.relation.tables[0].metric_columns.detach(),
+        sequence_rate.metric_names,
+        sequence_rate.metric_columns.detach(),
+    )
+
+
+def _telemetry_record(
+    step,
+    presented,
+    started,
+    policy,
+    objective,
+    metric_names,
+    metric_columns,
+    autoembedding_metric_columns,
+    sequence_rate_names,
+    sequence_rate_columns,
+    source_data_relation,
+):
+    columns = metric_columns.float()
+    return {
+        "step": step,
+        "training_seconds": time.perf_counter() - started,
+        "presented_documents": presented,
+        "policy": policy.name,
+        "intrinsic_critical_epsilon_minimum": (
+            policy.intrinsic_critical_epsilon_minimum
+        ),
+        "critical_epsilon": policy.critical_epsilon,
+        "child_logit_tail_mass": policy.child_logit_tail_mass,
+        "objective": float(objective.detach()),
+        "task_columns": {
+            name: {
+                "mean": float(columns[:, index].mean()),
+                "variance": float(columns[:, index].var(unbiased=False)),
+            }
+            for index, name in enumerate(metric_names)
+        },
+        "coefficient_autoembedding_task_columns": {
+            name: {
+                "mean": float(autoembedding_metric_columns[:, index].mean()),
+                "variance": float(
+                    autoembedding_metric_columns[:, index].var(unbiased=False)
+                ),
+            }
+            for index, name in enumerate(metric_names)
+        },
+        "sequence_rate_columns": {
+            name: {
+                "mean": float(sequence_rate_columns[:, index].float().mean()),
+                "variance": float(
+                    sequence_rate_columns[:, index].float().var(unbiased=False)
+                ),
+            }
+            for index, name in enumerate(sequence_rate_names)
+        },
+        "source_data_relation": source_data_relation,
+        "numerically_finite": bool(torch.isfinite(objective)),
+    }
+
+
+def _source_data_relation(before, after, preparation_seconds, update_seconds):
+    cumulative_names = (
+        "range_count",
+        "bytes_received",
+        "range_wait_seconds",
+        "range_cpu_seconds",
+    )
+    return {
+        "reachable_replica_count": int(
+            after.get("reachable_replica_count", 0)
+        ),
+        "desired_replica_count": int(after.get("desired_replica_count", 0)),
+        "preparation_seconds": preparation_seconds,
+        "update_seconds": update_seconds,
+        **{
+            name: float(after.get(name, 0)) - float(before.get(name, 0))
+            for name in cumulative_names
+        },
+        "dataset_wait_fraction": (
+            (
+                float(after.get("range_wait_seconds", 0.0))
+                - float(before.get("range_wait_seconds", 0.0))
+            )
+            / max(update_seconds, torch.finfo(torch.float32).tiny)
+        ),
+    }
+
+
+def train(configuration_path: str | Path) -> Path:
+    configuration = load_configuration(Path(configuration_path))
+    model_values = complete_model_configuration(configuration["model"])
+    training = configuration["training"]
+    device = torch.device("cuda", torch.cuda.current_device())
+    dtype = DTYPES[str(model_values["dtype"])]
+    data_configuration = load_configuration(
+        ROOT / str(configuration["data"]["configuration"])
+    )
+    data_module = open_task_basis_autoencoding_data_module(
+        model_configuration=model_values,
+        data_configuration=data_configuration,
+        device=device,
+    )
+    model = build_task_basis_codec(model_values, device=device, dtype=dtype)
+    model.encoder.backbone.enable_layer_recomputation_()
+    model.decoder.backbone.enable_layer_recomputation_()
+    optimizer_values = training["optimizer"]
+    coefficient_value_weight = float(
+        model_values["task_basis_loss"]["coefficient_value"]
+    )
+    coefficient_autoembedding_weight = float(
+        model_values["task_basis_loss"]["coefficient_autoembedding"]
+    )
+    realized_support_weight = float(
+        model_values["task_basis_loss"]["realized_support"]
+    )
+    intrinsic_sparsity_field_weight = float(
+        model_values["task_basis_loss"]["intrinsic_sparsity_field"]
+    )
+    metadata_rvq_weight = float(
+        model_values["task_basis_loss"]["metadata_rvq"]
+    )
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=float(optimizer_values["learning_rate"]),
+        betas=tuple(float(value) for value in optimizer_values["betas"]),
+        weight_decay=float(optimizer_values["weight_decay"]),
+    )
+    documents_per_update = int(training["documents_per_update"])
+    sample_key = int(training["sample_key_start"])
+    maximum_seconds = float(training["maximum_training_seconds"])
+    telemetry_every_steps = int(training["telemetry_every_steps"])
+    checkpoint_directory = ROOT / str(configuration["checkpoint"]["directory"])
+    telemetry_path = ROOT / str(configuration["telemetry"]["path"])
+    checkpoint_directory.mkdir(parents=True, exist_ok=True)
+    telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    step = 0
+    presented = 0
+    saved_middle = False
+    _save_checkpoint(
+        checkpoint_directory / "initial.pt",
+        model,
+        optimizer,
+        configuration,
+        step=0,
+        training_seconds=0.0,
+        presented_documents=0,
+    )
+    with telemetry_path.open("w") as telemetry:
+        while True:
+            elapsed = time.perf_counter() - started
+            if elapsed >= maximum_seconds:
+                break
+            policy = _sample_policy(training, step)
+            update_started = time.perf_counter()
+            optimizer.zero_grad(set_to_none=True)
+            sample_ids = tuple(
+                range(sample_key, sample_key + documents_per_update)
+            )
+            source_before = data_module.source_metrics()
+            preparation_started = time.perf_counter()
+            prepared = data_module.prepare(sample_ids, policy)
+            preparation_seconds = time.perf_counter() - preparation_started
+            source_after = data_module.source_metrics()
+            sample_key += documents_per_update
+            (
+                objective,
+                metric_names,
+                metric_columns,
+                autoembedding_metric_columns,
+                sequence_rate_names,
+                sequence_rate_columns,
+            ) = _training_pack(
+                model,
+                data_module,
+                prepared,
+                coefficient_value_weight,
+                coefficient_autoembedding_weight,
+                realized_support_weight,
+                intrinsic_sparsity_field_weight,
+                metadata_rvq_weight,
+            )
+            optimizer.step()
+            update_seconds = time.perf_counter() - update_started
+            step += 1
+            presented += documents_per_update
+            record = _telemetry_record(
+                step,
+                presented,
+                started,
+                policy,
+                objective,
+                metric_names,
+                metric_columns,
+                autoembedding_metric_columns,
+                sequence_rate_names,
+                sequence_rate_columns,
+                _source_data_relation(
+                    source_before,
+                    source_after,
+                    preparation_seconds,
+                    update_seconds,
+                ),
+            )
+            if step % telemetry_every_steps == 0:
+                telemetry.write(json.dumps(record) + "\n")
+                telemetry.flush()
+            elapsed = time.perf_counter() - started
+            if not saved_middle and elapsed >= maximum_seconds * 0.5:
+                _save_checkpoint(
+                    checkpoint_directory / "middle.pt",
+                    model,
+                    optimizer,
+                    configuration,
+                    step=step,
+                    training_seconds=elapsed,
+                    presented_documents=presented,
+                )
+                saved_middle = True
+    final_path = checkpoint_directory / "final.pt"
+    _save_checkpoint(
+        final_path,
+        model,
+        optimizer,
+        configuration,
+        step=step,
+        training_seconds=time.perf_counter() - started,
+        presented_documents=presented,
+    )
+    return final_path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("configuration", type=Path)
+    arguments = parser.parse_args()
+    print(train(arguments.configuration))
+
+
+if __name__ == "__main__":
+    main()

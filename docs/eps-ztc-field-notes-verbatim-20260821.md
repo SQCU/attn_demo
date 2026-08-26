@@ -64,7 +64,8 @@ attention in `sparse_attention.py`, which is fastidious to the point of
 deciding its top-1 route from the *earliest* valid token of a block
 explicitly so no future token can leak "through a block summary or
 through capacity eviction." The only bidirectional modules in the tree
-(`minimax_h3_*`) are a legacy cluster the live model never imports.
+were the legacy `minimax_h3_*` cluster, now removed to `dff_sparsify`; the live
+spectral model never imports them.
 Even the workspace design — counted terminals, prefix packing, capacity
 growth — only makes sense as machinery for a stream where rows *append*
 and masks stay banded.

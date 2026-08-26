@@ -2,22 +2,42 @@
   "name": "sit_continuous_model_default",
   "model": {
     "dtype": "bfloat16",
-    "scale_count": 4,
-    "coefficient_serialization": {
-      "transform": "haar",
-      "levels": 3,
-      "cells_per_brick": 16,
-      "ordering": "scale_major_morton_minor",
-      "variable_depth": false
-    },
-    "tokens_per_scale": [64, 128, 256, 1024],
-    "cells_per_patch": [64, 32, 64, 64],
     "hidden_dim": 512,
     "latent_dim": 512,
-    "projection_bias": true,
-    "projection_factorization": null,
-    "independent_projection": null,
-    "tied_projection": null,
+    "task_basis": {
+      "name": "complete_complex_audio_chirplet_frame_v1",
+      "audio_chirplet": {
+        "window_lengths": [256, 1024, 4096],
+        "hop_lengths": [128, 512, 2048],
+        "chirp_rates_hz_per_second": [-2048, -512, -128, -32, 0, 32, 128, 512, 2048],
+        "window_law": "rectangular_v1",
+        "boundary_law": "zero_extension_v1",
+        "coordinate_order": ["scale", "time", "signed_frequency", "chirp_rate"]
+      }
+    },
+    "task_basis_loss": {
+      "coefficient_value": 1.0,
+      "coefficient_autoembedding": 1.0,
+      "realized_support": 1.0,
+      "intrinsic_sparsity_field": 1.0,
+      "metadata_rvq": 1.0
+    },
+    "basis_row_embedding": {
+      "backend": "torch_bf16",
+      "bias": true,
+      "seed": 83401,
+      "rht_seed": 83402,
+      "regularization_weight": 0.0,
+      "row_plan_growth_factor": 1.5
+    },
+    "basis_row_unembedding": {
+      "backend": "torch_bf16",
+      "bias": true,
+      "seed": 84401,
+      "rht_seed": 84402,
+      "regularization_weight": 0.0,
+      "row_plan_growth_factor": 1.5
+    },
     "metadata_rvq": {
       "dtype": "float32",
       "descriptor_width": 16,
@@ -27,22 +47,31 @@
       "exact_residual_radix": 16,
       "token_id_base": 0,
       "codebook_initial_span": 8.0,
-      "rate_adaptive_stages": false,
-      "data_supported_initialization": false,
-      "fit_loss_weight": 0.01
+      "data_supported_initialization": false
     },
-    "epsilon_successor": null,
-    "epsilon_ztc_field": null,
-    "sparse_multilod": null,
+    "metadata_sparsity_rvq": {
+      "coordinate_dim": 64,
+      "maximum_path_depth": 63,
+      "intrinsic_field": {
+        "field_width": 1,
+        "stage_count": 4,
+        "codebook_size": 256
+      },
+      "realized_graph": {
+        "field_width": 1,
+        "stage_count": 4,
+        "codebook_size": 256
+      }
+    },
     "encoder_backbone": {
       "num_layers": 8,
       "num_heads": 8,
       "hidden_dim": 512,
       "normalization_eps": 0.000001,
-      "projection_bias": true,
       "context_length": 4096,
       "attention_backend": "flex",
       "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
       "ffn_native_kernel_target": null,
       "rope_dims": [8],
       "rope_kind": "standard",
@@ -53,6 +82,7 @@
         "bias": true,
         "seed": 81401,
         "rht_seed": 81402,
+        "regularization_weight": 0.0,
         "row_plan_growth_factor": 1.5
       },
       "ffn": {
@@ -88,10 +118,10 @@
       "num_heads": 8,
       "hidden_dim": 512,
       "normalization_eps": 0.000001,
-      "projection_bias": true,
       "context_length": 4096,
       "attention_backend": "flex",
       "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
       "ffn_native_kernel_target": null,
       "rope_dims": [8],
       "rope_kind": "standard",
@@ -102,6 +132,7 @@
         "bias": true,
         "seed": 82401,
         "rht_seed": 82402,
+        "regularization_weight": 0.0,
         "row_plan_growth_factor": 1.5
       },
       "ffn": {
