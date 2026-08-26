@@ -752,14 +752,17 @@ model code.  Concretely, decoded graph extents determine a canonical path
 coordinate for each ``v``.  One shared graph-position map forms
 
 ```text
-phi_G(v)     = P_phi(sum_(axis,digit) E_axis,digit[path_digit(v)])
+phi_G(v)     = GELU(sum_(axis,digit) E_axis,digit[path_digit(v)])
 q_s,k(v ; G) = A_s,k phi_G(v) + b_s,k
 ```
 
-where ``phi_G(v)`` is H-rank, ``A_s,k`` maps H to the fixed graph-feature
-width, and no term is added to a coefficient embedding.  This is the learned
-field unembedding used by both graph values.  Greedy residual selection in the
-equations above is the learned encoding algorithm.  Each selected
+where each digit embedding and ``phi_G(v)`` is H-rank, ``A_s,k`` maps H to the
+fixed graph-feature width, and no term is added to a coefficient embedding.
+The nonlinearity is required: omitting it collapses every sum of residual
+stages into one affine threshold over path digits and cannot represent a
+general retained subtree.  This is the learned field unembedding used by both
+graph values.  Greedy residual selection in the equations above is the learned
+encoding algorithm.  Each selected
 ``(stage s, code k_s)`` occupies exactly one full-H metadata token
 ``T_s[k_s]`` through an ordinary learned token embedding.  An active RVQ prefix
 therefore gives a variable number of honest context positions.  The decoder

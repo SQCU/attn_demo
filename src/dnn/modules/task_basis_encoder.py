@@ -63,11 +63,13 @@ class TaskBasisEncoder(nn.Module):
         )
         self.intrinsic_sparsity_rvq = GraphFieldResidualVQ(
             config.intrinsic_sparsity_rvq,
+            config.hidden_dim,
             device=device,
             dtype=dtype,
         )
         self.realized_sparsity_rvq = GraphFieldResidualVQ(
             config.realized_sparsity_rvq,
+            config.hidden_dim,
             device=device,
             dtype=dtype,
         )

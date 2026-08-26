@@ -63,6 +63,7 @@ def build_task_basis_codec(
     dtype: torch.dtype,
 ) -> TaskBasisSpectralTokenizer:
     values = complete_model_configuration(model_configuration)
+    torch.manual_seed(int(values["initialization_seed"]))
     for projection in (
         values["basis_row_embedding"],
         values["basis_row_unembedding"],

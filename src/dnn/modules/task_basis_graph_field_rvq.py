@@ -6,13 +6,13 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
+from torch.nn import functional as F
 
 from src.data.basis_rows import PackedBasisGraphField
 
 
 class GraphFieldRVQConfig(NamedTuple):
     field_width: int
-    coordinate_dim: int
     maximum_path_depth: int
     stage_count: int
     codebook_size: int
@@ -51,7 +51,7 @@ def _path_coordinate_features(
         path_positions[None, :].expand_as(digits),
         digits,
     ]
-    return (selected * live[..., None]).sum(1)
+    return F.gelu((selected * live[..., None]).sum(1))
 
 
 def _field_atoms(
@@ -108,6 +108,7 @@ class GraphFieldResidualVQ(nn.Module):
     def __init__(
         self,
         config: GraphFieldRVQConfig,
+        hidden_dim: int,
         *,
         device: torch.device | str,
         dtype: torch.dtype,
@@ -117,22 +118,22 @@ class GraphFieldResidualVQ(nn.Module):
             torch.randn(
                 config.maximum_path_depth,
                 2,
-                config.coordinate_dim,
+                hidden_dim,
                 device=device,
                 dtype=dtype,
             )
-            * config.coordinate_dim**-0.5
+            * hidden_dim**-0.5
         )
         self.atom_weights = nn.Parameter(
             torch.randn(
                 config.stage_count,
                 config.codebook_size,
                 config.field_width,
-                config.coordinate_dim,
+                hidden_dim,
                 device=device,
                 dtype=torch.float32,
             )
-            * config.coordinate_dim**-0.5
+            * hidden_dim**-0.5
         )
         self.atom_biases = nn.Parameter(
             torch.zeros(

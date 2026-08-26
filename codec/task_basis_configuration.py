@@ -142,14 +142,12 @@ def task_basis_sit_config_from_mapping(
         ),
         intrinsic_sparsity_rvq=GraphFieldRVQConfig(
             field_width=int(intrinsic["field_width"]),
-            coordinate_dim=int(sparsity["coordinate_dim"]),
             maximum_path_depth=int(sparsity["maximum_path_depth"]),
             stage_count=int(intrinsic["stage_count"]),
             codebook_size=int(intrinsic["codebook_size"]),
         ),
         realized_sparsity_rvq=GraphFieldRVQConfig(
             field_width=int(realized["field_width"]),
-            coordinate_dim=int(sparsity["coordinate_dim"]),
             maximum_path_depth=int(sparsity["maximum_path_depth"]),
             stage_count=int(realized["stage_count"]),
             codebook_size=int(realized["codebook_size"]),

@@ -2,6 +2,7 @@
   "name": "sit_continuous_model_default",
   "model": {
     "dtype": "bfloat16",
+    "initialization_seed": 73471,
     "hidden_dim": 512,
     "latent_dim": 512,
     "task_basis": {
@@ -65,7 +66,6 @@
       "data_supported_initialization": false
     },
     "metadata_sparsity_rvq": {
-      "coordinate_dim": 64,
       "maximum_path_depth": 63,
       "intrinsic_field": {
         "field_width": 1,
