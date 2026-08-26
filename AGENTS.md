@@ -187,9 +187,11 @@ basis coordinate and carries one H-rank value vector through the shared
 embedding/unembedding. Cells, orientations, channels, basis kinds, and scales
 may not be inferred, packed together, or promoted into alternate model paths.
 
-Source configuration resolves one source-owned sampling functional. Basis,
+Source configuration resolves one source-owned sampling case. Basis,
 hierarchy, ordering, boundary behavior, and coefficient coordinates are
-explicit operands of the selected task-basis function product. No caller may
+explicit operands of named top-level transformations selected with Python
+3.10 structural pattern matching. Callable bundles, captured closures, and
+named Cartesian products of selectable behaviors are forbidden. No caller may
 reopen the source, infer a serialization, patchify coefficients independently,
 or adapt a removed sparse/public/program representation into the model.
 Physical high-water storage is never task semantics; only the device logical

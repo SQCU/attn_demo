@@ -63,14 +63,16 @@ def prepare_audio_chirplet_autoencoding(
         device,
         sample_ids,
     )
-    match chirplet.boundary_law, chirplet.coordinate_order:
-        case "zero_extension_v1", (
-            "scale",
-            "time",
-            "signed_frequency",
-            "chirp_rate",
-        ):
-            target = analyze_audio_chirplets(clips, chirplet, policy)
+    match chirplet.boundary_law:
+        case "zero_extension_v1":
+            match chirplet.coordinate_order:
+                case (
+                    "scale",
+                    "time",
+                    "signed_frequency",
+                    "chirp_rate",
+                ):
+                    target = analyze_audio_chirplets(clips, chirplet, policy)
     metadata = model_configuration["metadata_rvq"]
     sparsity = model_configuration["metadata_sparsity_rvq"]
     return PreparedTaskBasisAutoencoding(

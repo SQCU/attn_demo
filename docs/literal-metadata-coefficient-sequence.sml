@@ -83,25 +83,35 @@ fun lowerSpan affines ({metadata, coefficients} : coefficientSpan) =
 fun lowerDocument affines spans =
   List.concat (List.map (lowerSpan affines) spans)
 
-(** Basis operations are selected before model execution.  They are exterior
- * function products, never tags or inferred branches in the model. *)
-type 'signal basisFunctionProduct =
-  { analyze : 'signal -> coefficientSpan list
-  , synthesize : coefficientSpan list -> 'signal
-  , measure : coefficientSpan list * coefficientSpan list ->
-              (string * real vector) list
-  , publishSelectedArtifacts : coefficientSpan list * coefficientSpan list -> unit
-  }
+(** Alternatives are sums.  No Cartesian record retains a selection of
+ * analyze/synthesize/measure/publish behaviors.  Each named transformation
+ * inspects only the one case whose distinction it consumes. *)
+datatype sourceCase = AudioSource | HaarSource
+datatype basisCase = AudioChirplet | ImageHaar
 
-type sharedAutoencoder =
-  { affines : coefficientAffines
-  , encode : hidden list -> hidden list
-  , decode : hidden list -> hidden list
-  }
+fun analyze source basis signal policy =
+  case source of
+      AudioSource =>
+        (case basis of AudioChirplet => analyzeAudio signal policy)
+    | HaarSource =>
+        (case basis of ImageHaar => analyzeHaar signal policy)
 
-fun autoencodeDocument
-      ({affines, encode, decode} : sharedAutoencoder)
-      spans =
+fun synthesize basis spans =
+  case basis of
+      AudioChirplet => synthesizeAudio spans
+    | ImageHaar => synthesizeHaar spans
+
+fun measure basis target reconstruction =
+  case basis of
+      AudioChirplet => measureAudio target reconstruction
+    | ImageHaar => measureHaar target reconstruction
+
+fun publishSelectedArtifacts basis target reconstruction relation =
+  case basis of
+      AudioChirplet => publishAudio target reconstruction relation
+    | ImageHaar => publishHaar target reconstruction relation
+
+fun autoencodeDocument affines encode decode spans =
   decode (encode (lowerDocument affines spans))
 
 fun autoembedSpans affines spans =
