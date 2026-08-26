@@ -243,11 +243,23 @@ def _recover_basis_leaf_codes(
                 torch.full_like(candidates, depth + 1),
                 torch.full_like(candidates, document),
             )[:, 0]
-            retained_count = min(leaf_count, candidates.shape[0])
-            frontier = candidates.index_select(
-                0,
-                torch.topk(scores, retained_count, sorted=False).indices,
-            )
+            present = scores > 0
+            present_candidates = candidates[present]
+            present_scores = scores[present]
+            retained_count = min(leaf_count, present_candidates.shape[0])
+            match retained_count:
+                case 0:
+                    frontier = candidates.new_empty(0)
+                    break
+                case _:
+                    frontier = present_candidates.index_select(
+                        0,
+                        torch.topk(
+                            present_scores,
+                            retained_count,
+                            sorted=False,
+                        ).indices,
+                    )
         codes_by_document.append(torch.sort(frontier).values)
     counts = torch.tensor(
         tuple(item.shape[0] for item in codes_by_document),

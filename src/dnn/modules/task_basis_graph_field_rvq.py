@@ -215,10 +215,9 @@ class GraphFieldResidualVQ(nn.Module):
         ) / (
             max(source.numel(), 1) * source_scale
         )
-        public = source + (reconstructed - source).detach()
         return GraphFieldRVQEncoding(
             code=GraphFieldRVQCode(token_ids, token_offsets),
-            reconstructed_values=public,
+            reconstructed_values=reconstructed,
             fit_loss=fit_loss,
         )
 
