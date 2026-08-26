@@ -1,88 +1,83 @@
-"""Construction-time composition of configured Triton source functionals."""
+"""Higher-order composition of configured analytic moment functionals."""
 
-import linecache
+from typing import NamedTuple
 
 import triton
 import triton.language as tl
 
 
+class AnalyticMomentFunctional(NamedTuple):
+    """Configured leaves consumed as a compile-time higher-order operand."""
+
+    leaves: tuple[object, ...]
+
+
 def compose_analytic_moment_functionals(
     functionals: tuple[object, ...],
+) -> AnalyticMomentFunctional:
+    """Name one ordered sum of source moment functions without source code."""
+
+    return AnalyticMomentFunctional(functionals)
+
+
+@triton.jit
+def evaluate_analytic_moment_functional(
+    producer,
+    artifact_id,
+    parameter,
+    integer_parameter,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    top,
+    left,
+    size,
+    height,
+    width,
+    active,
+    max_bits,
+    LEAVES: tl.constexpr,
 ):
-    """Compile one moment functional from an ordered configured function set.
+    """Evaluate the selected branch of a configured functional sum."""
 
-    Triton cannot index a tuple of JIT functions from its DSL.  The source
-    configuration is nevertheless program structure, unlike document kind or
-    image depth.  This compiler resolves that structure once and returns one
-    ordinary JIT functional whose only runtime selector is the producer
-    ordinal authored by the device scheduler.
-    """
-
-    arguments = (
-        "producer",
-        "artifact_id",
-        "parameter",
-        "integer_parameter",
-        "artifact_float_values",
-        "artifact_integer_values",
-        "descriptors",
-        "top",
-        "left",
-        "size",
-        "height",
-        "width",
-        "active",
-        "max_bits",
-    )
-    lines = [f"def configured_moments({', '.join(arguments)}):"]
-    initializers = (
-        ("terminal", "tl.int1"),
-        ("support", "tl.int1"),
-        ("sum0", "tl.float32"),
-        ("sum1", "tl.float32"),
-        ("sum2", "tl.float32"),
-        ("square0", "tl.float32"),
-        ("square1", "tl.float32"),
-        ("square2", "tl.float32"),
-    )
-    for name, dtype in initializers:
-        lines.append(f"    {name} = tl.zeros(top.shape, {dtype})")
-    leaf_arguments = ", ".join(arguments[1:-2])
-    names = tuple(name for name, _dtype in initializers)
-    namespace = {"tl": tl, "__name__": __name__}
-    for index, functional in enumerate(functionals):
-        function_name = f"_configured_function_{index}"
-        namespace[function_name] = functional
-        lines.extend(
-            (
-                f"    selected_{index} = active & (producer == {index})",
-                f"    values_{index} = {function_name}(",
-                f"        {leaf_arguments},",
-                f"        selected_{index},",
-                "        max_bits,",
-                "    )",
-            )
+    terminal = tl.zeros(top.shape, tl.int1)
+    support = tl.zeros(top.shape, tl.int1)
+    sum0 = tl.zeros(top.shape, tl.float32)
+    sum1 = tl.zeros(top.shape, tl.float32)
+    sum2 = tl.zeros(top.shape, tl.float32)
+    square0 = tl.zeros(top.shape, tl.float32)
+    square1 = tl.zeros(top.shape, tl.float32)
+    square2 = tl.zeros(top.shape, tl.float32)
+    for index in tl.static_range(len(LEAVES)):
+        selected = active & (producer == index)
+        values = LEAVES[index](
+            artifact_id,
+            parameter,
+            integer_parameter,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            top,
+            left,
+            size,
+            height,
+            width,
+            selected,
+            max_bits,
         )
-        for output, name in enumerate(names):
-            lines.append(
-                f"    {name} = tl.where(selected_{index}, "
-                f"values_{index}[{output}], {name})"
-            )
-    lines.append(f"    return ({', '.join(names)})")
-    source = "\n".join(lines) + "\n"
-    identity = "_".join(
-        getattr(functional, "__name__", f"f{index}")
-        for index, functional in enumerate(functionals)
-    )
-    filename = f"<attn_demo_configured_moments_{identity}>"
-    linecache.cache[filename] = (
-        len(source),
-        None,
-        source.splitlines(keepends=True),
-        filename,
-    )
-    exec(compile(source, filename, "exec"), namespace)
-    return triton.jit(namespace["configured_moments"])
+        terminal = tl.where(selected, values[0], terminal)
+        support = tl.where(selected, values[1], support)
+        sum0 = tl.where(selected, values[2], sum0)
+        sum1 = tl.where(selected, values[3], sum1)
+        sum2 = tl.where(selected, values[4], sum2)
+        square0 = tl.where(selected, values[5], square0)
+        square1 = tl.where(selected, values[6], square1)
+        square2 = tl.where(selected, values[7], square2)
+    return terminal, support, sum0, sum1, sum2, square0, square1, square2
 
 
-__all__ = ["compose_analytic_moment_functionals"]
+__all__ = [
+    "AnalyticMomentFunctional",
+    "compose_analytic_moment_functionals",
+    "evaluate_analytic_moment_functional",
+]

@@ -55,9 +55,15 @@ from src.data.analytic_sparse_haar_triton import (
 from src.data.sparse_renderers import (
     checkerboard_binding,
     dragon_binding,
+    lower_text_scene_artifact,
     solid_binding,
     text_binding,
 )
+from src.data.sparse_renderers.text_layout_workspace import (
+    allocate_text_layout_workspace,
+    text_layout_workspace_operands,
+)
+from src.data.text_scene_artifact import empty_text_scene_artifact
 from src.data.tinystories_sparse_page_program import (
     PackedTinyStoriesSparsePages,
     TinyStoriesSparsePageSource,
@@ -325,6 +331,11 @@ def _empty_slot(
         device_source_family_ids=torch.empty(
             documents, dtype=torch.int64, device=device
         ),
+        device_pattern_workspace=allocate_text_layout_workspace(
+            source.initial_record_byte_capacity,
+            documents,
+            device,
+        ),
         device_parameter_bytes=device_parameters.view(torch.uint8),
         device_float_offsets=(
             torch.arange(documents + 1, dtype=torch.int64, device=device)
@@ -563,17 +574,15 @@ def open_source(
         minimum_levels = max(minimum_levels, int(scale["minimum_levels"]))
     stream = torch.cuda.Stream(device=device)
     renderers = []
+    text_scene_artifact = (
+        empty_text_scene_artifact(device)
+        if text_pages is None
+        else lower_text_scene_artifact(device, text_pages)
+    )
     if text_pages is not None:
-        text_renderer = text_binding(device, text_pages)
-        text_artifact_offset = artifact_integer.numel()
-        artifact_integer = torch.cat(
-            (artifact_integer, text_renderer.integer_values)
+        renderers.append(
+            text_binding(text_scene_artifact, text_pages.sampling_seed)
         )
-        descriptors[TEXT_KIND, 0] = text_artifact_offset
-        text_renderer = text_renderer._replace(
-            integer_values=artifact_integer[text_artifact_offset:],
-        )
-        renderers.append(text_renderer)
     renderers.append(
         dragon_binding(device, dragon_sheet_count, dragon_sampling_seed)
     )
@@ -663,6 +672,7 @@ def open_source(
         producer_kind_schedule=producer_kind_schedule,
         producer_artifact_schedule=producer_artifact_schedule,
         text_pages=text_pages,
+        text_scene_artifact=text_scene_artifact,
         initial_row_capacity=int(workspace_values["initial_row_capacity"]),
         initial_work_capacity=int(workspace_values["initial_work_capacity"]),
         initial_document_capacity=int(
@@ -703,6 +713,11 @@ def _reserve_source_bytes(
         return
     slot.device_source_bytes = torch.empty(
         capacity, dtype=torch.uint8, device=device
+    )
+    slot.device_pattern_workspace = allocate_text_layout_workspace(
+        capacity,
+        slot.document_capacity,
+        device,
     )
 
 
@@ -797,6 +812,8 @@ def _stage_operands(
             slot.device_source_family_ids[:count],
             slot.device_integer_values,
             device_offsets,
+            text_layout_workspace_operands(slot.device_pattern_workspace),
+            source.text_scene_artifact,
             slot.device_float_offsets[: count + 1],
             source.artifact_float_values,
             source.artifact_integer_values,

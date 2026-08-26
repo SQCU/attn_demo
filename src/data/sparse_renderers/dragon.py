@@ -85,13 +85,14 @@ def _cpu(
     document_integer_offsets,
     renderer_float_values,
     renderer_integer_values,
+    renderer_workspace_values,
     sampling_seed,
     dragon_kind,
     text_kind,
     output_parameters,
     output_artifact_ids,
 ):
-    sheet_count = int(renderer_integer_values[0])
+    sheet_count = int(renderer_integer_values[0][0])
     for document in range(sample_ids.shape[0]):
         kind = int(document_kind_ids[document])
         if kind != dragon_kind and kind != text_kind:
@@ -135,6 +136,7 @@ def _cuda(
     document_integer_offsets,
     renderer_float_values,
     renderer_integer_values,
+    renderer_workspace_values,
     sampling_seed,
     dragon_kind,
     text_kind,
@@ -145,7 +147,7 @@ def _cuda(
     _dragon_kernel[(triton.cdiv(sample_ids.shape[0], block),)](
         sample_ids,
         document_kind_ids,
-        renderer_integer_values,
+        renderer_integer_values[0],
         output_parameters,
         documents=sample_ids.shape[0],
         sampling_seed=sampling_seed,
@@ -168,10 +170,10 @@ def binding(
 ) -> ImagePatternShaderBinding:
     return ImagePatternShaderBinding(
         operation=torch.ops.attn_demo_sparse_renderer.dragon,
-        float_values=torch.empty(0, dtype=torch.float32, device=device),
-        integer_values=torch.tensor(
+        float_values=(),
+        integer_values=(torch.tensor(
             (sheet_count,), dtype=torch.int64, device=device
-        ),
+        ),),
         sampling_seed=sampling_seed,
     )
 

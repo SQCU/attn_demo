@@ -16,6 +16,10 @@ from .sparse_haar_addressing import (
     compact_rectangular_morton_rank,
     find_or_insert_sparse_coefficient_key,
 )
+from .triton_function_composition import (
+    AnalyticMomentFunctional,
+    evaluate_analytic_moment_functional,
+)
 
 
 @triton.jit
@@ -71,7 +75,7 @@ def _lower_analytic_roots_kernel(
     documents,
     maximum_root_cells,
     maximum_morton_bit_count,
-    MOMENT_FUNCTION: tl.constexpr,
+    MOMENT_FUNCTIONS: tl.constexpr,
     EXPANSION_MEASURE: tl.constexpr,
     EXPANSION_PREDICATE: tl.constexpr,
     EXPANSION_INTEGER_STRIDE: tl.constexpr,
@@ -146,7 +150,7 @@ def _lower_analytic_roots_kernel(
         size = _stack_read(size_stack, pointer, slots)
         child = _stack_read(child_stack, pointer, slots)
         entering = active & (child == 0)
-        moments = MOMENT_FUNCTION(
+        moments = evaluate_analytic_moment_functional(
             producer,
             artifact_id,
             parameter,
@@ -161,6 +165,7 @@ def _lower_analytic_roots_kernel(
             width,
             entering,
             maximum_morton_bit_count,
+            LEAVES=MOMENT_FUNCTIONS,
         )
         requested_split = (
             entering
@@ -448,7 +453,7 @@ def _lower_analytic_roots_kernel(
 
 def fold_sparse_haar_moments(
     document_producer_ids: torch.Tensor,
-    moment_functional: object,
+    moment_functional: AnalyticMomentFunctional,
     document_artifact_ids: torch.Tensor,
     document_float_values: torch.Tensor,
     document_float_offsets: torch.Tensor,
@@ -514,7 +519,7 @@ def fold_sparse_haar_moments(
         documents,
         maximum_root_cells,
         maximum_morton_bit_count,
-        MOMENT_FUNCTION=moment_functional,
+        MOMENT_FUNCTIONS=moment_functional.leaves,
         EXPANSION_MEASURE=expansion_measure,
         EXPANSION_PREDICATE=expansion_predicate,
         EXPANSION_INTEGER_STRIDE=expansion_integer_operands.size(1),

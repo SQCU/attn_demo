@@ -227,8 +227,8 @@ def _glyph_channel_sample_geometry(
 def _count_text_sample_candidates_kernel(
     document_integer_values,
     document_integer_offsets,
-    artifact_integer_values,
-    descriptors,
+    glyph_phase_boxes,
+    dense_coverage_offsets,
     image_sizes,
     glyph_offsets,
     candidate_counts,
@@ -254,16 +254,12 @@ def _count_text_sample_candidates_kernel(
     query_width = tl.maximum(
         tl.load(image_sizes + document * 2 + 1, mask=live, other=1), 1
     ).to(tl.int64)
-    descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
-    artifact = artifact_integer_values + tl.load(descriptor)
-    phase_boxes = artifact + tl.load(artifact + 8)
-    dense_offsets = artifact + tl.load(artifact + 29)
     count = tl.zeros(glyph.shape, tl.int64)
     for channel in range(CHANNELS_TL):
         geometry = _glyph_channel_sample_geometry(
             integer_parameter,
-            phase_boxes,
-            dense_offsets,
+            glyph_phase_boxes,
+            dense_coverage_offsets,
             glyph_index,
             channel,
             query_height,
@@ -281,8 +277,10 @@ def _count_text_sample_candidates_kernel(
 def _evaluate_text_candidate(
     document_integer_values,
     document_integer_offsets,
-    artifact_integer_values,
-    descriptors,
+    glyph_phase_boxes,
+    dense_coverage_offsets,
+    dense_coverage_alpha,
+    chromatic_contrast,
     image_sizes,
     glyph_offsets,
     candidate_prefix,
@@ -316,16 +314,11 @@ def _evaluate_text_candidate(
     query_width = tl.maximum(
         tl.load(image_sizes + document * 2 + 1, mask=active, other=1), 1
     ).to(tl.int64)
-    descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
-    artifact = artifact_integer_values + tl.load(descriptor)
-    phase_boxes = artifact + tl.load(artifact + 8)
-    dense_offsets = artifact + tl.load(artifact + 29)
-    dense_alpha = artifact + tl.load(artifact + 30)
-    contrast = tl.load(artifact + 20).to(tl.float32) * (1.0 / 65536.0)
+    contrast = tl.load(chromatic_contrast).to(tl.float32)
     geometry0 = _glyph_channel_sample_geometry(
         integer_parameter,
-        phase_boxes,
-        dense_offsets,
+        glyph_phase_boxes,
+        dense_coverage_offsets,
         glyph_index,
         0,
         query_height,
@@ -334,8 +327,8 @@ def _evaluate_text_candidate(
     )
     geometry1 = _glyph_channel_sample_geometry(
         integer_parameter,
-        phase_boxes,
-        dense_offsets,
+        glyph_phase_boxes,
+        dense_coverage_offsets,
         glyph_index,
         1,
         query_height,
@@ -348,8 +341,8 @@ def _evaluate_text_candidate(
     channel_local = local - tl.where(channel == 0, 0, tl.where(channel == 1, count0, count0 + count1))
     geometry = _glyph_channel_sample_geometry(
         integer_parameter,
-        phase_boxes,
-        dense_offsets,
+        glyph_phase_boxes,
+        dense_coverage_offsets,
         glyph_index,
         channel,
         query_height,
@@ -388,7 +381,7 @@ def _evaluate_text_candidate(
         & (relative_column < geometry[3])
     )
     source_alpha = tl.load(
-        dense_alpha
+        dense_coverage_alpha
         + geometry[0]
         + relative_row * geometry[3]
         + relative_column,
@@ -424,8 +417,10 @@ def _evaluate_text_candidate(
 def _emit_atomic_compact_text_candidate_tiles_kernel(
     document_integer_values,
     document_integer_offsets,
-    artifact_integer_values,
-    descriptors,
+    glyph_phase_boxes,
+    dense_coverage_offsets,
+    dense_coverage_alpha,
+    chromatic_contrast,
     image_sizes,
     glyph_offsets,
     candidate_prefix,
@@ -451,8 +446,10 @@ def _emit_atomic_compact_text_candidate_tiles_kernel(
     candidate_values = _evaluate_text_candidate(
         document_integer_values,
         document_integer_offsets,
-        artifact_integer_values,
-        descriptors,
+        glyph_phase_boxes,
+        dense_coverage_offsets,
+        dense_coverage_alpha,
+        chromatic_contrast,
         image_sizes,
         glyph_offsets,
         candidate_prefix,
@@ -532,7 +529,7 @@ def _evaluate_text_points_kernel(
     coefficient_scale_count,
     documents,
     maximum_morton_bit_count,
-    BACKGROUND: tl.constexpr,
+    BACKGROUND_FUNCTIONS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     point = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -580,7 +577,7 @@ def _evaluate_text_points_kernel(
         image_sizes,
         live,
         maximum_morton_bit_count,
-        BACKGROUND=BACKGROUND,
+        BACKGROUND_FUNCTIONS=BACKGROUND_FUNCTIONS,
     )
     tl.store(point_densities + point * 3, delta0, mask=live)
     tl.store(point_densities + point * 3 + 1, delta1, mask=live)
@@ -646,6 +643,7 @@ def query_sparse_text_points(
     """Query one authored text scene into exact sparse spatial RGB deltas."""
 
     program = scene.program
+    text_artifact = scene.text_artifact
     document_kind_ids = program.document_kind_ids
     document_artifact_ids = program.document_artifact_ids
     document_float_values = program.document_float_values
@@ -705,8 +703,8 @@ def query_sparse_text_points(
     ](
         document_integer_values,
         document_integer_offsets,
-        artifact_integer_values,
-        descriptors,
+        text_artifact.glyph_phase_boxes,
+        text_artifact.dense_coverage_offsets,
         image_sizes,
         document_offsets,
         glyph_candidate_counts,
@@ -729,8 +727,10 @@ def query_sparse_text_points(
     _emit_atomic_compact_text_candidate_tiles_kernel[(tile_capacity,)](
         document_integer_values,
         document_integer_offsets,
-        artifact_integer_values,
-        descriptors,
+        text_artifact.glyph_phase_boxes,
+        text_artifact.dense_coverage_offsets,
+        text_artifact.dense_coverage_alpha,
+        text_artifact.chromatic_contrast,
         image_sizes,
         document_offsets,
         glyph_candidate_prefix,
@@ -787,7 +787,7 @@ def query_sparse_text_points(
         coefficient_scale_count,
         documents,
         maximum_morton_bit_count,
-        BACKGROUND=scene.coefficient_measure,
+        BACKGROUND_FUNCTIONS=scene.coefficient_measure.leaves,
         BLOCK=128,
     )
     document_counts[:documents].zero_()

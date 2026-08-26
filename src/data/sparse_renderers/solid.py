@@ -62,13 +62,14 @@ def _cpu(
     document_integer_offsets,
     renderer_float_values,
     renderer_integer_values,
+    renderer_workspace_values,
     sampling_seed,
     dragon_kind,
     text_kind,
     output_parameters,
     output_artifact_ids,
 ):
-    colors = renderer_integer_values.view(-1, 3)
+    colors = renderer_integer_values[0].view(-1, 3)
     for document in range(sample_ids.shape[0]):
         if int(document_kind_ids[document]) != text_kind:
             continue
@@ -93,6 +94,7 @@ def _cuda(
     document_integer_offsets,
     renderer_float_values,
     renderer_integer_values,
+    renderer_workspace_values,
     sampling_seed,
     dragon_kind,
     text_kind,
@@ -105,10 +107,10 @@ def _cuda(
         document_kind_ids,
         document_integer_values,
         document_integer_offsets,
-        renderer_integer_values,
+        renderer_integer_values[0],
         output_parameters,
         documents=sample_ids.shape[0],
-        color_count=renderer_integer_values.shape[0] // 3,
+        color_count=renderer_integer_values[0].shape[0] // 3,
         sampling_seed=sampling_seed,
         text_kind=text_kind,
         block=block,
@@ -128,8 +130,10 @@ def binding(
 ) -> ImagePatternShaderBinding:
     return ImagePatternShaderBinding(
         operation=torch.ops.attn_demo_sparse_renderer.solid,
-        float_values=torch.empty(0, dtype=torch.float32, device=device),
-        integer_values=torch.tensor(colors, dtype=torch.uint8, device=device),
+        float_values=(),
+        integer_values=(
+            torch.tensor(colors, dtype=torch.uint8, device=device),
+        ),
         sampling_seed=sampling_seed,
     )
 

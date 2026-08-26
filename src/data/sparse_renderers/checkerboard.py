@@ -69,13 +69,15 @@ def _cpu(
     document_integer_offsets,
     renderer_float_values,
     renderer_integer_values,
+    renderer_workspace_values,
     sampling_seed,
     dragon_kind,
     text_kind,
     output_parameters,
     output_artifact_ids,
 ):
-    colors = renderer_integer_values.view(2, 3)
+    colors = renderer_integer_values[0].view(2, 3)
+    cycles = renderer_float_values[0]
     for document in range(sample_ids.shape[0]):
         if int(document_kind_ids[document]) != text_kind:
             continue
@@ -92,8 +94,8 @@ def _cpu(
         output_parameters[document, 24] = math.pi * uniform(
             identity, sampling_seed, 8
         )
-        output_parameters[document, 25] = renderer_float_values[
-            draw(identity, sampling_seed, 9) % renderer_float_values.shape[0]
+        output_parameters[document, 25] = cycles[
+            draw(identity, sampling_seed, 9) % cycles.shape[0]
         ]
         output_parameters[document, 26] = 0.0
 
@@ -109,6 +111,7 @@ def _cuda(
     document_integer_offsets,
     renderer_float_values,
     renderer_integer_values,
+    renderer_workspace_values,
     sampling_seed,
     dragon_kind,
     text_kind,
@@ -121,11 +124,11 @@ def _cuda(
         document_kind_ids,
         document_integer_values,
         document_integer_offsets,
-        renderer_float_values,
-        renderer_integer_values,
+        renderer_float_values[0],
+        renderer_integer_values[0],
         output_parameters,
         documents=sample_ids.shape[0],
-        cycle_count=renderer_float_values.shape[0],
+        cycle_count=renderer_float_values[0].shape[0],
         sampling_seed=sampling_seed,
         text_kind=text_kind,
         block=block,
@@ -146,8 +149,12 @@ def binding(
 ) -> ImagePatternShaderBinding:
     return ImagePatternShaderBinding(
         operation=torch.ops.attn_demo_sparse_renderer.checkerboard,
-        float_values=torch.tensor(cycles, dtype=torch.float32, device=device),
-        integer_values=torch.tensor(colors, dtype=torch.uint8, device=device),
+        float_values=(
+            torch.tensor(cycles, dtype=torch.float32, device=device),
+        ),
+        integer_values=(
+            torch.tensor(colors, dtype=torch.uint8, device=device),
+        ),
         sampling_seed=sampling_seed,
     )
 

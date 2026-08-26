@@ -5,6 +5,8 @@ import triton
 import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
+from .triton_function_composition import evaluate_analytic_moment_functional
+
 DRAGON_KIND = 1
 TEXT_KIND = 2
 TEXT_SOLID_RENDERER = 2
@@ -57,7 +59,7 @@ def text_overlay_value(
     image_sizes,
     live,
     maximum_morton_bit_count,
-    BACKGROUND: tl.constexpr,
+    BACKGROUND_FUNCTIONS: tl.constexpr,
 ):
     height = tl.load(image_sizes + document * 2, mask=live, other=1)
     width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
@@ -69,7 +71,7 @@ def text_overlay_value(
     )
     parameter = document_float_values + float_offset
     integer_parameter = document_integer_values + integer_offset
-    base = BACKGROUND(
+    base = evaluate_analytic_moment_functional(
         producer,
         artifact_id,
         parameter,
@@ -84,6 +86,7 @@ def text_overlay_value(
         width,
         live,
         maximum_morton_bit_count,
+        LEAVES=BACKGROUND_FUNCTIONS,
     )
     foreground = tl.load(integer_parameter + 1, mask=live, other=0)
     alpha0 = tl.where(

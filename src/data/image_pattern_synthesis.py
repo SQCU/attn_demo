@@ -15,6 +15,7 @@ import triton
 import triton.language as tl
 
 from .analytic_field_program import PackedAnalyticSourceProgram
+from .triton_function_composition import AnalyticMomentFunctional
 
 
 _SCHEMA = torch.library.Library("attn_demo_sparse_renderer", "FRAGMENT")
@@ -23,7 +24,8 @@ _RENDERER_SCHEMA = (
     "Tensor image_sizes, Tensor source_bytes, Tensor source_offsets, "
     "Tensor source_family_ids, "
     "Tensor document_integer_values, Tensor document_integer_offsets, "
-    "Tensor renderer_float_values, Tensor renderer_integer_values, "
+    "Tensor[] renderer_float_values, Tensor[] renderer_integer_values, "
+    "Tensor(c!)[] renderer_workspace_values, "
     "int sampling_seed, int dragon_kind, int text_kind, "
     "Tensor(a!) output_parameters, Tensor(b!) output_artifact_ids) -> ()"
 )
@@ -39,8 +41,8 @@ class ImagePatternShaderBinding(NamedTuple):
     """One configured authoring leaf and its immutable tensor operands."""
 
     operation: Callable[..., None]
-    float_values: torch.Tensor
-    integer_values: torch.Tensor
+    float_values: tuple[torch.Tensor, ...]
+    integer_values: tuple[torch.Tensor, ...]
     sampling_seed: int
 
 
@@ -51,7 +53,8 @@ class ImagePatternScene(NamedTuple):
     """One authored scene plus its source-neutral coefficient functional."""
 
     program: PackedAnalyticSourceProgram
-    coefficient_measure: object
+    coefficient_measure: AnalyticMomentFunctional
+    text_artifact: object
 
 
 class ImagePatternSynthesisContinuation(NamedTuple):
@@ -127,6 +130,7 @@ def _prepend_image_pattern_shader(
                 source_family_ids,
                 document_integer_values,
                 document_integer_offsets,
+                renderer_workspace_values,
                 dragon_kind,
                 text_kind,
                 output_parameters,
@@ -143,6 +147,7 @@ def _prepend_image_pattern_shader(
                     document_integer_offsets,
                     float_values,
                     integer_values,
+                    renderer_workspace_values,
                     sampling_seed,
                     dragon_kind,
                     text_kind,
@@ -158,6 +163,7 @@ def _prepend_image_pattern_shader(
                     source_family_ids,
                     document_integer_values,
                     document_integer_offsets,
+                    renderer_workspace_values,
                     dragon_kind,
                     text_kind,
                     output_parameters,
@@ -187,7 +193,7 @@ def compose_image_pattern_shader(
 
 def author_image_pattern_scene(
     shader: ImagePatternShader,
-    coefficient_measure: object,
+    coefficient_measure: AnalyticMomentFunctional,
     producer_count: int,
     sample_ids: torch.Tensor,
     document_kind_ids: torch.Tensor,
@@ -197,6 +203,8 @@ def author_image_pattern_scene(
     source_family_ids: torch.Tensor,
     document_integer_values: torch.Tensor,
     document_integer_offsets: torch.Tensor,
+    renderer_workspace_values: list[torch.Tensor],
+    text_artifact: object,
     document_float_offsets: torch.Tensor,
     artifact_float_values: torch.Tensor,
     artifact_integer_values: torch.Tensor,
@@ -221,6 +229,7 @@ def author_image_pattern_scene(
         source_family_ids,
         document_integer_values,
         document_integer_offsets,
+        renderer_workspace_values,
         dragon_kind,
         text_kind,
         output_parameters,
@@ -253,6 +262,7 @@ def author_image_pattern_scene(
             document_producer_ids=output_document_producer_ids,
         ),
         coefficient_measure=coefficient_measure,
+        text_artifact=text_artifact,
     )
     return scene, ImagePatternSynthesisContinuation(
         output_parameters,

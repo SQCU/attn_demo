@@ -3,23 +3,11 @@
 import triton
 import triton.language as tl
 
-HEADER_WIDTH = 15
-GLYPH_WIDTH = 3
-BVH_WIDTH = 4
-DESCRIPTOR_WIDTH = 32
-POLICY_INTEGER_WIDTH = 7
-POLICY_FLOAT_WIDTH = 7
-HEADER_WIDTH_TL = tl.constexpr(HEADER_WIDTH)
-GLYPH_WIDTH_TL = tl.constexpr(GLYPH_WIDTH)
-BVH_WIDTH_TL = tl.constexpr(BVH_WIDTH)
-POLICY_INTEGER_WIDTH_TL = tl.constexpr(POLICY_INTEGER_WIDTH)
-POLICY_FLOAT_WIDTH_TL = tl.constexpr(POLICY_FLOAT_WIDTH)
-
 
 @triton.jit
 def build_text_bvh_out(
     kind_ids,
-    renderer_integers,
+    glyph_phase_boxes,
     output_integers,
     output_offsets,
     documents: tl.constexpr,
@@ -52,7 +40,6 @@ def build_text_bvh_out(
     shift_y = tl.load(
         output_integers + base + 4, mask=active, other=0
     ).to(tl.float32) * (1.0 / 65536.0)
-    phase_boxes = renderer_integers + tl.load(renderer_integers + 8)
     active &= overflow == 0
     lane = tl.arange(0, BLOCK)
     expansion = tl.ceil(
@@ -62,7 +49,7 @@ def build_text_bvh_out(
     filling_leaves = active & (leaf < leaf_capacity)
     while tl.sum(filling_leaves.to(tl.int32), axis=0) > 0:
         valid_glyph = filling_leaves & (leaf < glyph_count)
-        glyph_record = base + HEADER_WIDTH_TL + leaf * GLYPH_WIDTH_TL
+        glyph_record = base + 15 + leaf * 3
         phase_glyph = tl.load(
             output_integers + glyph_record, mask=valid_glyph, other=0
         )
@@ -76,12 +63,12 @@ def build_text_bvh_out(
             mask=valid_glyph,
             other=0,
         )
-        phase_box = phase_boxes + phase_glyph * 6
+        phase_box = glyph_phase_boxes + phase_glyph * 6
         glyph_width = tl.load(phase_box + 4, mask=valid_glyph, other=0)
         glyph_height = tl.load(phase_box + 5, mask=valid_glyph, other=0)
         node = base + tree_offset + (
             leaf_capacity + leaf
-        ) * BVH_WIDTH_TL
+        ) * 4
         tl.store(
             output_integers + node,
             tl.where(valid_glyph, glyph_top - expansion, 1 << 30),
@@ -119,9 +106,9 @@ def build_text_bvh_out(
         reducing = active & (rank < level_width)
         while tl.sum(reducing.to(tl.int32), axis=0) > 0:
             parent = level_width + rank
-            node = base + tree_offset + parent * BVH_WIDTH_TL
-            left_child = base + tree_offset + parent * 2 * BVH_WIDTH_TL
-            right_child = left_child + BVH_WIDTH_TL
+            node = base + tree_offset + parent * 4
+            left_child = base + tree_offset + parent * 2 * 4
+            right_child = left_child + 4
             tl.store(
                 output_integers + node,
                 tl.minimum(
