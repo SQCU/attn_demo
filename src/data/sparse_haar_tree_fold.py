@@ -109,7 +109,9 @@ def _lower_analytic_roots_kernel(
     scratch_required = root_total * STACK_SIZE * 4
     scratch_fits = scratch_required <= scratch_capacity
     leader = (tl.program_id(0) == 0) & (lane == 0)
-    scratch_required_lanes = scratch_required + tl.zeros((BLOCK,), tl.int64)
+    scratch_required_lanes = (
+        scratch_required + lane.to(tl.int64) * 0
+    ).to(tl.int64)
     tl.atomic_max(
         required_work_capacity,
         scratch_required_lanes,
