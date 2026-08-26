@@ -58,7 +58,6 @@ struct AvcPredictionMetadataOutput {
   std::int64_t* prediction_weight_page_next;
   std::int64_t* reference_marking_page_next;
   std::int64_t* nal_page_heads;
-  std::int32_t* overflow_status;
 };
 
 struct AvcPredictionMetadataWriter {
@@ -124,33 +123,23 @@ __device__ inline std::int64_t reserve_avc_prediction_metadata(
         reinterpret_cast<unsigned long long*>(output->page_counts + kind),
         1ull);
     if (page >= page_capacity) {
-      atomicExch(output->overflow_status,kind + 1);
-      // A virtual page preserves the exact page demand without publishing
-      // beyond the resident relation.  The outer slot scheduler grows once
-      // from this receipt and replays the identical header lowering.
-      writer->page[kind] = -2;
-      writer->used[kind] = 0;
-    } else {
-      std::int64_t* next = avc_prediction_metadata_page_next(output,kind);
-      std::int32_t* lengths = avc_prediction_metadata_page_lengths(output,kind);
-      next[page] = -1;
-      lengths[page] = 0;
-      if (writer->page[kind] == -1) {
-        output->nal_page_heads[writer->nal * 3 + kind] = page;
-      } else if (writer->page[kind] >= 0) {
-        next[writer->page[kind]] = page;
-      }
-      writer->page[kind] = page;
-      writer->used[kind] = 0;
+      __trap();
     }
+    std::int64_t* next = avc_prediction_metadata_page_next(output,kind);
+    std::int32_t* lengths = avc_prediction_metadata_page_lengths(output,kind);
+    next[page] = -1;
+    lengths[page] = 0;
+    if (writer->page[kind] == -1) {
+      output->nal_page_heads[writer->nal * 3 + kind] = page;
+    } else {
+      next[writer->page[kind]] = page;
+    }
+    writer->page[kind] = page;
+    writer->used[kind] = 0;
   }
   const std::int64_t row = atomicAdd(
       reinterpret_cast<unsigned long long*>(output->logical_counts + kind),
       1ull);
-  if (writer->page[kind] < 0) {
-    ++writer->used[kind];
-    return -1;
-  }
   const std::int64_t physical =
       writer->page[kind] * kAvcPredictionMetadataPageRows +
       writer->used[kind]++;
@@ -166,7 +155,6 @@ __device__ inline void publish_avc_reference_modification(
     int operation,
     std::int64_t operand) {
   const std::int64_t row = reserve_avc_prediction_metadata(writer,0);
-  if (row < 0) return;
   writer->output->reference_modifications[row] = AvcReferenceListModificationRow{
       nal,static_cast<std::int32_t>(operand),
       static_cast<std::uint8_t>(list),static_cast<std::uint8_t>(operation),
@@ -186,7 +174,6 @@ __device__ inline void publish_avc_prediction_weight(
     int chroma_offset_v,
     int flags) {
   const std::int64_t row = reserve_avc_prediction_metadata(writer,1);
-  if (row < 0) return;
   writer->output->prediction_weights[row] = AvcPredictionWeightRow{
       nal,static_cast<std::int16_t>(reference),
       static_cast<std::int16_t>(luma_weight),
@@ -208,7 +195,6 @@ __device__ inline void publish_avc_reference_marking(
     std::int64_t long_term_frame_idx,
     std::int64_t max_long_term_frame_idx_plus1) {
   const std::int64_t row = reserve_avc_prediction_metadata(writer,2);
-  if (row < 0) return;
   writer->output->reference_markings[row] = AvcReferenceMarkingRow{
       nal,static_cast<std::int32_t>(difference),
       static_cast<std::int32_t>(long_term_pic_num),

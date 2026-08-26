@@ -43,7 +43,6 @@ struct AvcDependencyClosure {
   std::int32_t* processed_sample_requirements;
   std::int64_t* unique_count;
   std::int64_t unique_capacity;
-  std::int32_t* status;
 };
 
 struct AvcDependencyFrontier {
@@ -71,8 +70,7 @@ struct AvcDependencyClosureEmitter {
         (packet << 32) | (address & 0xffffffffll),
         closure.hash_keys,closure.hash_rows,closure.hash_capacity,
         closure.unique_keys,closure.unique_program_rows,closure.unique_count,
-        closure.unique_capacity,nullptr,closure.status,&inserted);
-    if (unique < 0) return;
+        closure.unique_capacity,nullptr,&inserted);
     if (inserted) closure.unique_program_rows[unique] = topology_row;
     const int prior = atomicOr(
         closure.unique_sample_requirements + unique,sample_requirement);
@@ -86,8 +84,7 @@ struct AvcDependencyClosureEmitter {
     const std::int64_t position = atomicAdd(
         reinterpret_cast<unsigned long long*>(next.count),1ull);
     if (position >= next.capacity) {
-      atomicMax(closure.status,4);
-      return;
+      __trap();
     }
     next.rows[position] = unique * kAvcDependencyPhaseCount + phase;
   }
@@ -121,8 +118,7 @@ struct AvcDependencyClosureProgram {
     const std::int64_t unique = task / kAvcDependencyPhaseCount;
     const int phase = static_cast<int>(task % kAvcDependencyPhaseCount);
     if (unique < 0 || unique >= closure.unique_capacity) {
-      atomicMax(closure.status,4);
-      return;
+      __trap();
     }
     const int requirement = avc_requirement_for_phase(phase);
     const int queued_requirement = requirement << kAvcQueuedRequirementShift;
@@ -156,10 +152,13 @@ __global__ void initialize_avc_dependency_frontier_kernel(
     std::int64_t* next_count,
     std::int64_t* outstanding,
     std::uint8_t* complete) {
-  const std::int64_t initial_unique = min(
-      *program.closure.unique_count,program.closure.unique_capacity);
-  const std::int64_t initial_count = min(
-      initial_unique * kAvcInitialDependencyPhaseCount,capacity);
+  const std::int64_t initial_unique = *program.closure.unique_count;
+  const std::int64_t initial_count =
+      initial_unique * kAvcInitialDependencyPhaseCount;
+  if (initial_unique > program.closure.unique_capacity ||
+      initial_count > capacity) {
+    __trap();
+  }
   const std::int64_t thread =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   const std::int64_t stride =
@@ -204,7 +203,8 @@ __global__ void close_avc_dependency_frontiers_kernel(
     }
     grid.sync();
     if (grid.thread_rank() == 0) {
-      *current_count = min(*next_count,capacity);
+      if (*next_count > capacity) __trap();
+      *current_count = *next_count;
       *next_count = 0;
     }
     first_is_current = !first_is_current;
@@ -236,7 +236,6 @@ void close_avc_prediction_dependencies_cuda_out(
     const at::Tensor& transition_tail,
     const at::Tensor& transition_outstanding,
     const at::Tensor& transition_complete,
-    const at::Tensor& status,
     std::int64_t worker_blocks) {
   TORCH_CHECK(
       topology_macroblocks.is_cuda() &&
@@ -297,8 +296,7 @@ void close_avc_prediction_dependencies_cuda_out(
       unique_program_rows.data_ptr<std::int64_t>(),
       unique_sample_requirements.data_ptr<std::int32_t>(),
       processed_sample_requirements.data_ptr<std::int32_t>(),
-      unique_count.data_ptr<std::int64_t>(),capacity,
-      status.data_ptr<std::int32_t>()};
+      unique_count.data_ptr<std::int64_t>(),capacity};
   const auto* topology_rows =
       reinterpret_cast<const AvcMacroblockTopologyRow*>(
           topology_macroblocks.data_ptr<std::uint8_t>());
@@ -311,8 +309,7 @@ void close_avc_prediction_dependencies_cuda_out(
       closure.unique_capacity,nullptr,nullptr,
       topology_rows,topology_macroblocks.size(0),
       topology_macroblocks_per_packet,
-      packet_image_sizes.data_ptr<std::int64_t>(),packet_image_sizes.size(0),
-      closure.status};
+      packet_image_sizes.data_ptr<std::int64_t>(),packet_image_sizes.size(0)};
   const AvcSamplePredictionMetadata dependency_metadata{
       slices.data_ptr<std::int64_t>(),slices.size(0),
       nullptr,0,nullptr,nullptr,nullptr,nullptr,
@@ -387,7 +384,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(h!) transition_rows, Tensor(i!) transition_sequence, "
       "Tensor(j!) transition_head, Tensor(k!) transition_tail, "
       "Tensor(l!) transition_outstanding, Tensor(m!) transition_complete, "
-      "Tensor(n!) status, int worker_blocks) -> ()");
+      "int worker_blocks) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

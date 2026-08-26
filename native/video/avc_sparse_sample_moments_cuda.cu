@@ -26,8 +26,7 @@ __global__ void compile_avc_sparse_sample_moments_kernel(
     const std::uint8_t* sample_states,
     const std::int64_t* packet_image_sizes,
     std::int64_t packet_capacity,
-    std::int32_t* moments,
-    std::int32_t* status) {
+    std::int32_t* moments) {
   const int warp = threadIdx.x >> 5;
   const int lane = threadIdx.x & 31;
   const std::int64_t first =
@@ -35,15 +34,15 @@ __global__ void compile_avc_sparse_sample_moments_kernel(
       warp;
   const std::int64_t stride =
       static_cast<std::int64_t>(gridDim.x) * kAvcSparseSampleMomentWarps;
-    const std::int64_t terminal = min(*unique_count,unique_capacity);
+  const std::int64_t terminal = *unique_count;
+  if (terminal > unique_capacity) __trap();
   for (std::int64_t unique = first; unique < terminal; unique += stride) {
     if (sample_states[unique] < kAvcSampleFinal) continue;
     const std::int64_t key = unique_keys[unique];
     const std::int64_t packet = key >> 32;
     const int address = static_cast<int>(key & 0xffffffffll);
     if (packet < 0 || packet >= packet_capacity || address < 0) {
-      if (lane == 0) atomicCAS(status,0,3721);
-      continue;
+      __trap();
     }
     const int image_height =
         static_cast<int>(packet_image_sizes[packet * 2]);
@@ -99,8 +98,7 @@ void compile_avc_sparse_sample_moments_cuda_out(
     const at::Tensor& sample_values,
     const at::Tensor& sample_states,
     const at::Tensor& packet_image_sizes,
-    const at::Tensor& moments,
-    const at::Tensor& status) {
+    const at::Tensor& moments) {
   const std::int64_t capacity = unique_keys.numel();
   TORCH_CHECK(
       unique_count.is_cuda() && unique_count.scalar_type() == at::kLong &&
@@ -117,8 +115,7 @@ void compile_avc_sparse_sample_moments_cuda_out(
   TORCH_CHECK(
       moments.is_cuda() && moments.scalar_type() == at::kInt &&
           moments.dim() == 2 && moments.size(0) == capacity &&
-          moments.size(1) == kAvcSparseSampleMomentWidth && status.is_cuda() &&
-          status.scalar_type() == at::kInt && status.numel() == 1,
+          moments.size(1) == kAvcSparseSampleMomentWidth,
       "AVC sparse sample moment output is invalid");
   const auto guard = c10::cuda::CUDAGuard(unique_keys.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
@@ -134,8 +131,7 @@ void compile_avc_sparse_sample_moments_cuda_out(
       sample_values.data_ptr<std::uint8_t>(),
       sample_states.data_ptr<std::uint8_t>(),
       packet_image_sizes.data_ptr<std::int64_t>(),
-      packet_image_sizes.size(0),moments.data_ptr<std::int32_t>(),
-      status.data_ptr<std::int32_t>());
+      packet_image_sizes.size(0),moments.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -146,7 +142,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
       "compile_avc_sparse_sample_moments_out(Tensor unique_count, "
       "Tensor unique_keys, Tensor sample_values, Tensor sample_states, "
-      "Tensor packet_image_sizes, Tensor(a!) moments, Tensor(b!) status) -> ()");
+      "Tensor packet_image_sizes, Tensor(a!) moments) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

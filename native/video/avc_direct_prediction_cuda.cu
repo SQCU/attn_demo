@@ -91,8 +91,7 @@ __global__ void resolve_avc_direct_predictions_kernel(
     const std::uint8_t* slice_reference_counts,
     const std::int32_t* frame_poc,
     const std::uint8_t* frame_long_term,
-    std::int64_t packet_capacity,
-    std::int32_t* status) {
+    std::int64_t packet_capacity) {
   for (std::int64_t topology_row =
            static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
        topology_row < topology_capacity;
@@ -103,8 +102,7 @@ __global__ void resolve_avc_direct_predictions_kernel(
     const std::int64_t address =
         topology_row - packet * macroblocks_per_packet;
     if (packet < 0 || packet >= packet_capacity) {
-      atomicCAS(status,0,1);
-      continue;
+      __trap();
     }
     const std::int64_t* slice =
         slices + macroblock.nal * kAvcSliceHeaderWidth;
@@ -119,15 +117,13 @@ __global__ void resolve_avc_direct_predictions_kernel(
     if (picture == nullptr || sequence == nullptr ||
         sequence[sps_frame_macroblocks_only] == 0 ||
         sequence[sps_direct_8x8_inference] == 0) {
-      atomicCAS(status,0,2);
-      continue;
+      __trap();
     }
     const std::int64_t prediction_terminal =
         static_cast<std::int64_t>(macroblock.prediction_begin) +
         macroblock.prediction_count;
     if (prediction_terminal > prediction_capacity) {
-      atomicCAS(status,0,3);
-      continue;
+      __trap();
     }
     const std::int64_t colocated_packet = slice_reference_ids[
         (static_cast<std::int64_t>(macroblock.nal) * 2 + 1) * 32];
@@ -190,8 +186,7 @@ __global__ void resolve_avc_direct_predictions_kernel(
             colocated_macroblock.nal,colocated_list,colocated_reference,
             macroblock.nal,slice_reference_ids,slice_reference_counts);
         if (reference0 < 0) {
-          atomicCAS(status,0,4);
-          continue;
+          __trap();
         }
       }
       const std::int64_t packet0 = slice_reference_ids[
@@ -200,8 +195,7 @@ __global__ void resolve_avc_direct_predictions_kernel(
           (static_cast<std::int64_t>(macroblock.nal) * 2 + 1) * 32];
       if (packet0 < 0 || packet0 >= packet_capacity ||
           packet1 < 0 || packet1 >= packet_capacity) {
-        atomicCAS(status,0,5);
-        continue;
+        __trap();
       }
       int motion_x0 = colocated_motion_x;
       int motion_y0 = colocated_motion_y;
@@ -238,8 +232,7 @@ void resolve_avc_direct_predictions_cuda_out(
     const at::Tensor& slice_reference_ids,
     const at::Tensor& slice_reference_counts,
     const at::Tensor& frame_poc,
-    const at::Tensor& frame_long_term,
-    const at::Tensor& status) {
+    const at::Tensor& frame_long_term) {
   TORCH_CHECK(
       topology.is_cuda() && topology.scalar_type() == at::kByte &&
           topology.dim() == 2 &&
@@ -272,13 +265,10 @@ void resolve_avc_direct_predictions_cuda_out(
           frame_poc.is_cuda() && frame_poc.scalar_type() == at::kInt &&
           frame_long_term.is_cuda() &&
           frame_long_term.scalar_type() == at::kByte &&
-          frame_poc.numel() == frame_long_term.numel() &&
-          status.is_cuda() && status.scalar_type() == at::kInt &&
-          status.numel() == 1,
+          frame_poc.numel() == frame_long_term.numel(),
       "AVC direct prediction reference carriers are invalid");
   const auto guard = c10::cuda::CUDAGuard(topology.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
-  C10_CUDA_CHECK(cudaMemsetAsync(status.data_ptr(),0,status.nbytes(),stream));
   const int blocks = static_cast<int>((topology.size(0) + kDirectThreads - 1) /
       kDirectThreads);
   resolve_avc_direct_predictions_kernel<<<blocks,kDirectThreads,0,stream>>>(
@@ -293,8 +283,7 @@ void resolve_avc_direct_predictions_cuda_out(
       slice_reference_ids.data_ptr<std::int64_t>(),
       slice_reference_counts.data_ptr<std::uint8_t>(),
       frame_poc.data_ptr<std::int32_t>(),
-      frame_long_term.data_ptr<std::uint8_t>(),frame_poc.numel(),
-      status.data_ptr<std::int32_t>());
+      frame_long_term.data_ptr<std::uint8_t>(),frame_poc.numel());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -307,7 +296,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "int macroblocks_per_packet, Tensor(a!) predictions, Tensor slices, "
       "Tensor sequence_values, Tensor picture_values, "
       "Tensor slice_reference_ids, Tensor slice_reference_counts, "
-      "Tensor frame_poc, Tensor frame_long_term, Tensor(b!) status) -> ()");
+      "Tensor frame_poc, Tensor frame_long_term) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

@@ -52,10 +52,9 @@ __global__ void encode_avc_sample_schedule_kernel(
     std::int64_t* task_rows,
     std::int64_t* task_count,
     std::int64_t* demand_task_lengths,
-    std::int64_t demand_capacity,
-    std::int32_t* status) {
-  const std::int64_t terminal = *unique_count < unique_capacity
-      ? *unique_count : unique_capacity;
+    std::int64_t demand_capacity) {
+  const std::int64_t terminal = *unique_count;
+  if (terminal > unique_capacity) __trap();
   const std::int64_t wave_span = 3 * macroblocks_per_packet;
   const std::int64_t packet_span = 2 * wave_span + 1;
   for (std::int64_t task =
@@ -81,10 +80,7 @@ __global__ void encode_avc_sample_schedule_kernel(
     const std::int64_t address = key & 0xffffffffll;
     if (packet < 0 || packet >= packet_capacity ||
         address < 0 || address >= macroblocks_per_packet) {
-      atomicCAS(status,0,3301);
-      task_keys[task] = std::numeric_limits<std::int64_t>::max();
-      task_rows[task] = -1;
-      continue;
+      __trap();
     }
     const std::int64_t macroblock_height =
         (image_sizes[packet * 2] + 15) >> 4;
@@ -92,18 +88,12 @@ __global__ void encode_avc_sample_schedule_kernel(
         (image_sizes[packet * 2 + 1] + 15) >> 4;
     if (macroblock_height <= 0 || macroblock_width <= 0 ||
         address >= macroblock_height * macroblock_width) {
-      atomicCAS(status,0,3302);
-      task_keys[task] = std::numeric_limits<std::int64_t>::max();
-      task_rows[task] = -1;
-      continue;
+      __trap();
     }
     const std::int64_t demand = avc_sample_demand_for_packet(
         packet,demand_offsets,demand_count);
     if (demand >= demand_count || packet < demand_offsets[demand]) {
-      atomicCAS(status,0,3303);
-      task_keys[task] = std::numeric_limits<std::int64_t>::max();
-      task_rows[task] = -1;
-      continue;
+      __trap();
     }
     const std::int64_t row = address / macroblock_width;
     const std::int64_t column = address - row * macroblock_width;
@@ -116,10 +106,7 @@ __global__ void encode_avc_sample_schedule_kernel(
     if (demand < 0 || demand >= demand_capacity ||
         demand >= kAvcSampleScheduleDemandCapacity || rank < 0 ||
         static_cast<std::uint64_t>(rank) > kAvcSampleScheduleRankMask) {
-      atomicCAS(status,0,3304);
-      task_keys[task] = std::numeric_limits<std::int64_t>::max();
-      task_rows[task] = -1;
-      continue;
+      __trap();
     }
     task_keys[task] = avc_sample_schedule_key(demand,rank);
     task_rows[task] = task;
@@ -176,8 +163,7 @@ void compile_avc_sample_schedule_cuda_out(
     const at::Tensor& task_count,
     const at::Tensor& demand_task_lengths,
     const at::Tensor& demand_task_offsets,
-    const at::Tensor& workspace,
-    const at::Tensor& status) {
+    const at::Tensor& workspace) {
   TORCH_CHECK(
       unique_count.is_cuda() && unique_count.scalar_type() == at::kLong &&
           unique_count.numel() == 1 && unique_keys.is_cuda() &&
@@ -220,9 +206,7 @@ void compile_avc_sample_schedule_cuda_out(
           sorted_task_keys.numel() == capacity &&
           ordered_task_rows.numel() == capacity &&
           capacity <= std::numeric_limits<int>::max() &&
-          workspace.is_cuda() && workspace.scalar_type() == at::kByte &&
-          status.is_cuda() && status.scalar_type() == at::kInt &&
-          status.numel() == 1,
+          workspace.is_cuda() && workspace.scalar_type() == at::kByte,
       "AVC sample schedule capacities disagree");
   const auto guard = c10::cuda::CUDAGuard(unique_keys.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
@@ -247,8 +231,7 @@ void compile_avc_sample_schedule_cuda_out(
       unsorted_task_rows.data_ptr<std::int64_t>(),
       task_count.data_ptr<std::int64_t>(),
       demand_task_lengths.data_ptr<std::int64_t>(),
-      demand_task_lengths.numel() - 1,
-      status.data_ptr<std::int32_t>());
+      demand_task_lengths.numel() - 1);
   std::size_t temporary_bytes = workspace.numel();
   cub::DeviceRadixSort::SortPairs(
       workspace.data_ptr(),temporary_bytes,
@@ -281,8 +264,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(a!) unsorted_task_keys, Tensor(b!) unsorted_task_rows, "
       "Tensor(c!) sorted_task_keys, Tensor(d!) ordered_task_rows, "
       "Tensor(e!) task_count, Tensor(f!) demand_task_lengths, "
-      "Tensor(g!) demand_task_offsets, Tensor workspace, "
-      "Tensor(h!) status) -> ()");
+      "Tensor(g!) demand_task_offsets, Tensor workspace) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

@@ -98,8 +98,7 @@ struct AvcInterSampleFetch {
     const int local_y = y - y_begin;
     if (local_x < 0 || local_x >= x_count ||
         local_y < 0 || local_y >= y_count) {
-      atomicCAS(storage->status,0,12 + plane);
-      return 0;
+      __trap();
     }
     const int plane_begin = plane == 0
         ? 0
@@ -124,15 +123,13 @@ __device__ inline int avc_inter_reference_value(
   const int local_column = block_x - reference.column_begin;
   if (local_row < 0 || local_row >= reference.row_count ||
       local_column < 0 || local_column >= reference.column_count) {
-    atomicCAS(storage.status,0,12 + plane);
-    return 0;
+    __trap();
   }
   const std::int64_t row = reference.rows[
       local_row * reference.column_count + local_column];
   if (row < 0 || row >= storage.unique_capacity ||
       storage.states[row] < kAvcSampleFinal) {
-    atomicCAS(storage.status,0,20 + plane);
-    return 0;
+    __trap();
   }
   const int local_x = x - block_x * plane_block;
   const int local_y = y - block_y * plane_block;
@@ -353,10 +350,7 @@ __device__ inline void avc_prepare_inter_reference_cache(
   output->row_count = row_terminal - output->row_begin;
   const int cache_count = output->row_count * output->column_count;
   if (cache_count > kAvcInterReferenceCacheRows) {
-    atomicCAS(storage.status,0,11);
-    output->row_count = 0;
-    output->column_count = 0;
-    return;
+    __trap();
   }
   for (int item = 0; item < cache_count; ++item) {
     const int row = output->row_begin + item / output->column_count;
@@ -394,16 +388,12 @@ __device__ inline void avc_prepare_inter_prediction(
     if (!output->used[list]) continue;
     const int reference = references[list];
     if (reference < 0 || reference >= 32) {
-      atomicCAS(storage.status,0,4);
-      output->used[list] = false;
-      continue;
+      __trap();
     }
     const std::int64_t reference_packet =
         metadata.slice_reference_ids[(nal * 2 + list) * 32 + reference];
     if (reference_packet < 0 || reference_packet >= storage.packet_capacity) {
-      atomicCAS(storage.status,0,4);
-      output->used[list] = false;
-      continue;
+      __trap();
     }
     avc_prepare_inter_reference_cache(
         storage,prediction,reference_packet,list,macroblock_x,macroblock_y,
@@ -521,7 +511,7 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
     const std::int64_t topology_row =
         packet * storage.macroblocks_per_packet + address;
     if (topology_row < 0 || topology_row >= storage.topology_capacity) {
-      atomicCAS(storage.status,0,5);
+      __trap();
     } else {
       const AvcMacroblockTopologyRow macroblock =
           storage.topology[topology_row];
@@ -531,7 +521,7 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
       if (macroblock.valid == 0 ||
           macroblock.nal >= metadata.slice_capacity ||
           prediction_terminal > prediction_capacity) {
-        atomicCAS(storage.status,0,6);
+        __trap();
       } else {
         const std::int64_t* slice =
             metadata.slices + macroblock.nal * kAvcSliceHeaderWidth;
@@ -557,9 +547,9 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
               prediction.list_mask == 0;
         }
         if (picture_row < 0) {
-          atomicCAS(storage.status,0,7);
+          __trap();
         } else if (unresolved_direct) {
-          atomicCAS(storage.status,0,8);
+          __trap();
         } else {
           const int image_width =
               static_cast<int>(storage.image_sizes[packet * 2 + 1]);

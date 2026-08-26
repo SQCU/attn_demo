@@ -28,8 +28,7 @@ __global__ void count_length_prefixed_avc_kernel(
     std::int64_t packet_count,
     int length_size,
     std::int64_t* packet_nal_counts,
-    std::int64_t* logical_nal_count,
-    std::int32_t* packet_status) {
+    std::int64_t* logical_nal_count) {
   const std::int64_t packet =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (packet >= packet_count) {
@@ -38,19 +37,14 @@ __global__ void count_length_prefixed_avc_kernel(
   const std::int64_t end = packet_offsets[packet + 1];
   std::int64_t cursor = packet_offsets[packet];
   std::int64_t count = 0;
-  packet_status[packet] = 0;
   while (cursor < end) {
     if (cursor + length_size > end) {
-      packet_status[packet] = 1;
-      count = 0;
-      break;
+      __trap();
     }
     const std::uint64_t size = read_length(bytes, cursor, length_size);
     cursor += length_size;
     if (size == 0 || size > static_cast<std::uint64_t>(end - cursor)) {
-      packet_status[packet] = 2;
-      count = 0;
-      break;
+      __trap();
     }
     ++count;
     cursor += static_cast<std::int64_t>(size);
@@ -72,8 +66,7 @@ __global__ void index_length_prefixed_avc_kernel(
     std::int64_t* nal_packet_ids,
     std::uint8_t* nal_types,
     std::uint8_t* nal_valid,
-    std::int64_t nal_capacity,
-    std::int32_t* packet_status) {
+    std::int64_t nal_capacity) {
   const std::int64_t packet =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (packet >= packet_count) {
@@ -84,22 +77,18 @@ __global__ void index_length_prefixed_avc_kernel(
   const std::int64_t base = packet_nal_offsets[packet];
   std::int64_t cursor = begin;
   std::int64_t local = 0;
-  packet_status[packet] = 0;
   while (cursor < end) {
     if (cursor + length_size > end) {
-      packet_status[packet] = 1;
-      break;
+      __trap();
     }
     const std::uint64_t size = read_length(bytes, cursor, length_size);
     cursor += length_size;
     if (size == 0 || size > static_cast<std::uint64_t>(end - cursor)) {
-      packet_status[packet] = 2;
-      break;
+      __trap();
     }
     const std::int64_t row = base + local;
     if (row >= nal_capacity) {
-      packet_status[packet] = 3;
-      break;
+      __trap();
     }
     nal_offsets[row] = cursor;
     nal_sizes[row] = static_cast<std::int64_t>(size);
@@ -122,8 +111,7 @@ void index_length_prefixed_avc_out(
     const at::Tensor& nal_packet_ids,
     const at::Tensor& nal_types,
     const at::Tensor& nal_valid,
-    const at::Tensor& logical_nal_count,
-    const at::Tensor& packet_status) {
+    const at::Tensor& logical_nal_count) {
   TORCH_CHECK(bytes.is_cuda() && bytes.scalar_type() == at::kByte,
               "AVC access-unit bytes must be CUDA uint8");
   TORCH_CHECK(packet_offsets.is_cuda() &&
@@ -147,17 +135,13 @@ void index_length_prefixed_avc_out(
                   logical_nal_count.scalar_type() == at::kLong &&
                   logical_nal_count.numel() == 1,
               "AVC logical NAL count must be one CUDA int64");
-  TORCH_CHECK(packet_status.is_cuda() &&
-                  packet_status.scalar_type() == at::kInt,
-              "AVC packet status must be CUDA int32");
   TORCH_CHECK(nal_offsets.numel() == nal_sizes.numel() &&
                   nal_offsets.numel() == nal_packet_ids.numel() &&
                   nal_offsets.numel() == nal_types.numel() &&
                   nal_offsets.numel() == nal_valid.numel(),
               "AVC NAL output capacities disagree");
   const std::int64_t packet_count = packet_offsets.numel() - 1;
-  TORCH_CHECK(packet_count >= 0 && packet_status.numel() >= packet_count,
-              "AVC packet relation capacity disagrees");
+  TORCH_CHECK(packet_count > 0, "AVC packet relation is empty");
   TORCH_CHECK(packet_nal_counts.numel() >= packet_count &&
                   packet_nal_offsets.numel() >= packet_count + 1,
               "AVC packet NAL count capacity disagrees");
@@ -165,9 +149,6 @@ void index_length_prefixed_avc_out(
   nal_sizes.zero_();
   nal_valid.zero_();
   logical_nal_count.zero_();
-  if (packet_count == 0) {
-    return;
-  }
   const unsigned blocks = static_cast<unsigned>(
       (packet_count + kPacketThreads - 1) / kPacketThreads);
   count_length_prefixed_avc_kernel<<<
@@ -180,8 +161,7 @@ void index_length_prefixed_avc_out(
       packet_count,
       static_cast<int>(length_size),
       packet_nal_counts.data_ptr<std::int64_t>(),
-      logical_nal_count.data_ptr<std::int64_t>(),
-      packet_status.data_ptr<std::int32_t>());
+      logical_nal_count.data_ptr<std::int64_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   packet_nal_offsets.narrow(0, 0, 1).zero_();
   at::Tensor compact_offsets = packet_nal_offsets.narrow(0, 1, packet_count);
@@ -206,8 +186,7 @@ void index_length_prefixed_avc_out(
       nal_packet_ids.data_ptr<std::int64_t>(),
       nal_types.data_ptr<std::uint8_t>(),
       nal_valid.data_ptr<std::uint8_t>(),
-      nal_offsets.numel(),
-      packet_status.data_ptr<std::int32_t>());
+      nal_offsets.numel());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -220,8 +199,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "int length_size, Tensor(a!) packet_nal_counts, "
       "Tensor(b!) packet_nal_offsets, Tensor(c!) nal_offsets, Tensor(d!) nal_sizes, "
       "Tensor(e!) nal_packet_ids, Tensor(f!) nal_types, "
-      "Tensor(g!) nal_valid, Tensor(h!) logical_nal_count, "
-      "Tensor(i!) packet_status) -> ()");
+      "Tensor(g!) nal_valid, Tensor(h!) logical_nal_count) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
