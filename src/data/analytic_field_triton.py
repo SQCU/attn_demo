@@ -937,7 +937,7 @@ def finalize_sparse_analytic_rms(
 
 
 
-# Public Triton functionals used by the coefficient-tree lowering.  They are
+# Public Triton functionals consumed by the sparse Haar tree fold. They are
 # the one numerical definition of analytic field moments and Morton geometry;
 # the tree scheduler owns only address publication and reduction order.
 analytic_dragon_field_node_moments = _evaluate_dragon_field_node
