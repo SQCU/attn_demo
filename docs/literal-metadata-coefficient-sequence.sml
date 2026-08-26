@@ -74,11 +74,14 @@ fun autoembedCoefficient affines coefficient =
   unembedCoefficient affines coefficient
     (embedCoefficient affines coefficient)
 
-fun lowerMetadata ({image, intrinsicSparsity, realizedGraph} : metadata) =
+fun headerRVQTokens ({image, intrinsicSparsity, realizedGraph} : metadata) =
   image @ intrinsicSparsity @ realizedGraph
 
+fun bodyCoefficientEmbeddings affines coefficients =
+  List.map (embedCoefficient affines) coefficients
+
 fun lowerSpan affines ({metadata, coefficients} : coefficientSpan) =
-  lowerMetadata metadata @ List.map (embedCoefficient affines) coefficients
+  headerRVQTokens metadata @ bodyCoefficientEmbeddings affines coefficients
 
 fun lowerDocument affines spans =
   List.concat (List.map (lowerSpan affines) spans)

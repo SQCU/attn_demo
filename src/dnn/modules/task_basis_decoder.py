@@ -56,11 +56,7 @@ class TaskBasisDecoder(nn.Module):
             config.metadata_rvq
         )
         self.metadata_embedding = PackedLiteralPrefixEmbedding(
-            metadata_layout.vocabulary_limit
-            + config.intrinsic_sparsity_rvq.stage_count
-            * config.intrinsic_sparsity_rvq.codebook_size
-            + config.realized_sparsity_rvq.stage_count
-            * config.realized_sparsity_rvq.codebook_size,
+            metadata_layout.vocabulary_limit,
             config.hidden_dim,
             device=device,
             dtype=dtype,

@@ -14,7 +14,7 @@ from .packed_literal_prefix import (
     PackedLiteralPrefixEmbeddingResult,
 )
 from .task_basis_tokenizer_config import TaskBasisSITConfig
-from .task_basis_graph_field_rvq import GraphFieldResidualVQ
+from .task_basis_header_rvq import HeaderResidualFSQ
 from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
 
 
@@ -54,18 +54,18 @@ class TaskBasisEncoder(nn.Module):
             device=device,
             dtype=config.metadata_rvq_dtype,
         )
-        self.intrinsic_sparsity_rvq = GraphFieldResidualVQ(
+        self.intrinsic_sparsity_rvq = HeaderResidualFSQ(
             config.intrinsic_sparsity_rvq,
             device=device,
+            dtype=dtype,
         )
-        self.realized_sparsity_rvq = GraphFieldResidualVQ(
+        self.realized_sparsity_rvq = HeaderResidualFSQ(
             config.realized_sparsity_rvq,
             device=device,
+            dtype=dtype,
         )
         self.metadata_embedding = PackedLiteralPrefixEmbedding(
-            self.metadata_rvq.token_layout.vocabulary_limit
-            + self.intrinsic_sparsity_rvq.vocabulary_size
-            + self.realized_sparsity_rvq.vocabulary_size,
+            self.metadata_rvq.token_layout.vocabulary_limit,
             config.hidden_dim,
             device=device,
             dtype=dtype,

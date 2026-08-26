@@ -11,7 +11,7 @@ from src.dnn.modules.task_basis_tokenizer_config import (
     TaskBasisSITConfig,
     TaskBasisTransformerConfig,
 )
-from src.dnn.modules.task_basis_graph_field_rvq import GraphFieldRVQConfig
+from src.dnn.modules.task_basis_header_rvq import HeaderRVQConfig
 
 
 DTYPES = {
@@ -140,17 +140,23 @@ def task_basis_sit_config_from_mapping(
         metadata_rvq_data_supported_initialization=bool(
             metadata["data_supported_initialization"]
         ),
-        intrinsic_sparsity_rvq=GraphFieldRVQConfig(
+        intrinsic_sparsity_rvq=HeaderRVQConfig(
             field_width=int(intrinsic["field_width"]),
-            block_width=int(intrinsic["block_width"]),
+            hidden_dim=int(values["hidden_dim"]),
+            document_latent_dim=int(intrinsic["document_latent_dim"]),
             stage_count=int(intrinsic["stage_count"]),
-            codebook_size=int(intrinsic["codebook_size"]),
+            index_bits=int(intrinsic["index_bits"]),
+            rope_theta=float(intrinsic["rope_theta"]),
+            rope_rotary_dims=int(intrinsic["rope_rotary_dims"]),
         ),
-        realized_sparsity_rvq=GraphFieldRVQConfig(
+        realized_sparsity_rvq=HeaderRVQConfig(
             field_width=int(realized["field_width"]),
-            block_width=int(realized["block_width"]),
+            hidden_dim=int(values["hidden_dim"]),
+            document_latent_dim=int(realized["document_latent_dim"]),
             stage_count=int(realized["stage_count"]),
-            codebook_size=int(realized["codebook_size"]),
+            index_bits=int(realized["index_bits"]),
+            rope_theta=float(realized["rope_theta"]),
+            rope_rotary_dims=int(realized["rope_rotary_dims"]),
         ),
         encoder_backbone=_transformer(values["encoder_backbone"]),
         decoder_backbone=_transformer(values["decoder_backbone"]),

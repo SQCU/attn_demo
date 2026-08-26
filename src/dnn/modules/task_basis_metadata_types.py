@@ -7,7 +7,7 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 
 from src.data.basis_rows import PackedBasisLayout
 
-from .task_basis_graph_field_rvq import GraphFieldRVQCode
+from .task_basis_header_rvq import HeaderRVQCode
 
 
 METADATA_SPARSITY_METRIC_NAMES = (
@@ -32,8 +32,8 @@ class PackedTaskBasisMetadataTokens(NamedTuple):
 
 class DecodedTaskBasisMetadata(NamedTuple):
     geometry: PackedIntegerDescriptorRows
-    intrinsic_code: GraphFieldRVQCode
-    realized_code: GraphFieldRVQCode
+    intrinsic_code: HeaderRVQCode
+    realized_code: HeaderRVQCode
     layout: PackedBasisLayout
 
 

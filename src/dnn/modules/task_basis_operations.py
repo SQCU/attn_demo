@@ -32,9 +32,9 @@ from .task_basis_encoder import (
     TaskBasisEncoderOutput,
     TaskBasisEncoding,
 )
-from .task_basis_graph_field_rvq import (
-    GraphFieldRVQCode,
-    decode_graph_field_document,
+from .task_basis_header_rvq import (
+    HeaderRVQCode,
+    decode_header_document,
 )
 from .task_basis_metadata_types import (
     DecodedTaskBasisMetadata,
@@ -48,6 +48,11 @@ if TYPE_CHECKING:
 
 class PackedTokenDocuments(NamedTuple):
     token_ids: torch.Tensor
+    document_offsets: torch.Tensor
+
+
+class PackedHeaderRows(NamedTuple):
+    rows: torch.Tensor
     document_offsets: torch.Tensor
 
 
@@ -131,7 +136,6 @@ def autoembed_task_basis_rows(
 
 def _concatenate_document_token_sequences(
     sequences: tuple[PackedTokenDocuments, ...],
-    namespaces: tuple[int, ...],
 ) -> PackedTokenDocuments:
     """Concatenate the declared token spans in literal sequence order."""
 
@@ -153,10 +157,10 @@ def _concatenate_document_token_sequences(
         device=token_ids.device,
     )
     preceding = torch.zeros_like(total_lengths)
-    for sequence, namespace, sequence_lengths in zip(
+    for sequence, sequence_lengths in zip(
         sequences,
-        namespaces,
         lengths,
+        strict=True,
     ):
         source_documents = torch.repeat_interleave(documents, sequence_lengths)
         source_positions = torch.arange(
@@ -175,7 +179,7 @@ def _concatenate_document_token_sequences(
         token_ids.index_copy_(
             0,
             destinations,
-            sequence.token_ids.index_select(0, source_positions) + namespace,
+            sequence.token_ids.index_select(0, source_positions),
         )
         preceding = preceding + sequence_lengths
     return PackedTokenDocuments(token_ids, document_offsets)
@@ -224,8 +228,6 @@ def _graph_token_documents(
     geometry_lengths: torch.Tensor,
     first_counts: torch.Tensor,
     second_counts: torch.Tensor,
-    *,
-    namespace: int,
     second: bool,
 ) -> PackedTokenDocuments:
     documents = counted_document_ids(document_offsets, token_ids.shape[0])
@@ -238,25 +240,19 @@ def _graph_token_documents(
     relative = local_ordinals - begins.index_select(0, documents)
     active = (relative >= 0) & (relative < counts.index_select(0, documents))
     offsets = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
-    return PackedTokenDocuments(token_ids[active] - namespace, offsets)
+    return PackedTokenDocuments(token_ids[active], offsets)
 
 
 def _recover_basis_leaf_codes(
     model: "TaskBasisSpectralTokenizer",
     geometry: PackedIntegerDescriptorRows,
-    realized_code: GraphFieldRVQCode,
+    realized_code: HeaderRVQCode,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     values = geometry.values
     codes_by_document: list[torch.Tensor] = []
     for document in range(values.shape[0]):
         leaf_count = int(values[document, 4].to("cpu"))
         maximum_depth = int(values[document, 5].to("cpu"))
-        field = decode_graph_field_document(
-            model.encoder.realized_sparsity_rvq,
-            realized_code,
-            document,
-        )[:, 0]
-        cursor = 0
         frontier = torch.zeros(1, dtype=torch.int64, device=values.device)
         for depth in range(maximum_depth):
             candidates = (
@@ -265,18 +261,13 @@ def _recover_basis_leaf_codes(
                     None, :
                     ]
                 ).reshape(-1)
-            candidate_count = candidates.shape[0]
-            available_count = max(
-                0,
-                min(candidate_count, field.shape[0] - cursor),
-            )
-            scores = torch.cat(
-                (
-                    field[cursor : cursor + available_count],
-                    field.new_full((candidate_count - available_count,), -torch.inf),
-                )
-            )
-            cursor += candidate_count
+            scores = decode_header_document(
+                model.encoder.realized_sparsity_rvq,
+                realized_code,
+                document,
+                candidates,
+                torch.full_like(candidates, depth + 1),
+            )[:, 0]
             present = scores > 0
             present_candidates = candidates[present]
             present_scores = scores[present]
@@ -316,10 +307,6 @@ def decode_task_basis_metadata(
     document_offsets: torch.Tensor,
 ) -> DecodedTaskBasisMetadata:
     geometry_rvq = model.encoder.metadata_rvq
-    intrinsic_namespace = geometry_rvq.token_layout.vocabulary_limit
-    realized_namespace = (
-        intrinsic_namespace + model.encoder.intrinsic_sparsity_rvq.vocabulary_size
-    )
     geometry_tokens = _geometry_token_documents(
         token_ids,
         document_offsets,
@@ -342,7 +329,6 @@ def decode_task_basis_metadata(
         geometry_lengths,
         intrinsic_counts,
         realized_counts,
-        namespace=intrinsic_namespace,
         second=False,
     )
     realized_tokens = _graph_token_documents(
@@ -351,14 +337,13 @@ def decode_task_basis_metadata(
         geometry_lengths,
         intrinsic_counts,
         realized_counts,
-        namespace=realized_namespace,
         second=True,
     )
-    intrinsic_code = GraphFieldRVQCode(
+    intrinsic_code = HeaderRVQCode(
         intrinsic_tokens.token_ids,
         intrinsic_tokens.document_offsets,
     )
-    realized_code = GraphFieldRVQCode(
+    realized_code = HeaderRVQCode(
         realized_tokens.token_ids,
         realized_tokens.document_offsets,
     )
@@ -399,8 +384,6 @@ def encode_task_basis_metadata(
     geometry_rvq = model.encoder.metadata_rvq
     intrinsic_rvq = model.encoder.intrinsic_sparsity_rvq
     realized_rvq = model.encoder.realized_sparsity_rvq
-    intrinsic_namespace = geometry_rvq.token_layout.vocabulary_limit
-    realized_namespace = intrinsic_namespace + intrinsic_rvq.vocabulary_size
     intrinsic = intrinsic_rvq(packet.intrinsic_sparsity)
     realized = realized_rvq(packet.realized_sparsity)
     sparsity_token_counts = torch.stack(
@@ -447,7 +430,6 @@ def encode_task_basis_metadata(
                 realized.code.document_token_offsets,
             ),
         ),
-        (0, intrinsic_namespace, realized_namespace),
     )
     intrinsic_residual = (
         intrinsic.reconstructed_values - packet.intrinsic_sparsity.values.detach()
@@ -536,22 +518,126 @@ def encode_task_basis_metadata(
     )
 
 
+def _header_rvq_rows(
+    model: "TaskBasisSpectralTokenizer",
+    token_ids: torch.Tensor,
+    document_offsets: torch.Tensor,
+    geometry_embedding: PackedLiteralPrefixEmbedding,
+) -> PackedHeaderRows:
+    geometry_rvq = model.encoder.metadata_rvq
+    geometry_tokens = _geometry_token_documents(
+        token_ids,
+        document_offsets,
+        document_end_token=geometry_rvq.token_layout.document_end,
+    )
+    geometry = geometry_rvq.decode(
+        geometry_tokens.token_ids,
+        geometry_tokens.document_offsets,
+    )
+    geometry_lengths = geometry_tokens.document_offsets.diff()
+    intrinsic_tokens = _graph_token_documents(
+        token_ids,
+        document_offsets,
+        geometry_lengths,
+        geometry.values[:, 12],
+        geometry.values[:, 13],
+        second=False,
+    )
+    realized_tokens = _graph_token_documents(
+        token_ids,
+        document_offsets,
+        geometry_lengths,
+        geometry.values[:, 12],
+        geometry.values[:, 13],
+        second=True,
+    )
+    rows = (
+        PackedHeaderRows(
+            geometry_embedding.embedding(geometry_tokens.token_ids),
+            geometry_tokens.document_offsets,
+        ),
+        PackedHeaderRows(
+            model.encoder.intrinsic_sparsity_rvq.token_rows(
+                HeaderRVQCode(
+                    intrinsic_tokens.token_ids,
+                    intrinsic_tokens.document_offsets,
+                )
+            ),
+            intrinsic_tokens.document_offsets,
+        ),
+        PackedHeaderRows(
+            model.encoder.realized_sparsity_rvq.token_rows(
+                HeaderRVQCode(
+                    realized_tokens.token_ids,
+                    realized_tokens.document_offsets,
+                )
+            ),
+            realized_tokens.document_offsets,
+        ),
+    )
+    lengths = torch.stack(tuple(item.document_offsets.diff() for item in rows))
+    total_lengths = lengths.sum(0)
+    output_offsets = torch.cat(
+        (total_lengths.new_zeros(1), total_lengths.cumsum(0))
+    )
+    output = rows[0].rows.new_empty(output_offsets[-1], rows[0].rows.shape[1])
+    documents = torch.arange(
+        total_lengths.shape[0],
+        dtype=torch.int64,
+        device=output.device,
+    )
+    preceding = torch.zeros_like(total_lengths)
+    for item, item_lengths in zip(rows, lengths, strict=True):
+        source_documents = torch.repeat_interleave(documents, item_lengths)
+        source_positions = torch.arange(
+            source_documents.shape[0],
+            device=output.device,
+        )
+        local = source_positions - item.document_offsets.index_select(
+            0,
+            source_documents,
+        )
+        destinations = (
+            output_offsets.index_select(0, source_documents)
+            + preceding.index_select(0, source_documents)
+            + local
+        )
+        output.index_copy_(0, destinations, item.rows)
+        preceding = preceding + item_lengths
+    return PackedHeaderRows(output, output_offsets)
+
+
 def prepare_literal_sequence(
-    embedding: PackedLiteralPrefixEmbedding,
-    literal_token_ids: torch.Tensor,
-    literal_document_offsets: torch.Tensor,
+    header_rows: torch.Tensor,
+    header_document_offsets: torch.Tensor,
     continuous_rows: torch.Tensor,
     continuous_document_offsets: torch.Tensor,
     local_window: int,
 ) -> PreparedLiteralSequence:
     packed_layout = prepare_packed_literal_prefix_layout(
-        literal_document_offsets,
+        header_document_offsets,
         continuous_document_offsets,
     )
-    packed = embedding.forward_prepared(
-        literal_token_ids,
+    values = continuous_rows.new_empty(
+        header_rows.shape[0] + continuous_rows.shape[0],
+        continuous_rows.shape[1],
+    )
+    values.index_copy_(
+        0,
+        packed_layout.literal_positions,
+        header_rows.to(continuous_rows.dtype),
+    )
+    values.index_copy_(
+        0,
+        packed_layout.continuous_positions,
         continuous_rows,
-        packed_layout,
+    )
+    packed = PackedLiteralPrefixEmbeddingResult(
+        values=values,
+        document_offsets=packed_layout.document_offsets,
+        local_ordinals=packed_layout.local_ordinals,
+        literal_positions=packed_layout.literal_positions,
+        continuous_positions=packed_layout.continuous_positions,
     )
     document_ids = counted_document_ids(
         packed.document_offsets,
@@ -584,10 +670,15 @@ def prepare_task_basis_encoding(
         aligned.document_ids,
     )
     normalized = aligned.values / scales[:, None]
-    literal = prepare_literal_sequence(
-        model.encoder.metadata_embedding,
+    header = _header_rvq_rows(
+        model,
         metadata.token_ids,
         metadata.document_token_offsets,
+        model.encoder.metadata_embedding,
+    )
+    literal = prepare_literal_sequence(
+        header.rows,
+        header.document_offsets,
         embed_task_basis_rows(model, normalized),
         aligned.document_offsets,
         model.encoder.backbone.config.context_length,
@@ -637,10 +728,15 @@ def prepare_task_basis_decoding(
         encoding.metadata_token_ids,
         encoding.metadata_document_offsets,
     )
-    literal = prepare_literal_sequence(
-        decoder.metadata_embedding,
+    header = _header_rvq_rows(
+        model,
         encoding.metadata_token_ids,
         encoding.metadata_document_offsets,
+        decoder.metadata_embedding,
+    )
+    literal = prepare_literal_sequence(
+        header.rows,
+        header.document_offsets,
         decoder.latent_embedding(encoding.content_latents),
         decoded.layout.document_offsets,
         decoder.backbone.config.context_length,
@@ -750,6 +846,7 @@ def autoencode_task_basis(
 
 
 __all__ = [
+    "PackedHeaderRows",
     "PackedTokenDocuments",
     "PreparedLiteralSequence",
     "TaskBasisAutoencoding",
