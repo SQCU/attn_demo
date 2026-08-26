@@ -131,7 +131,7 @@ def _training_pack(
     relation = append_task_sequence_rate_relation(
         measurement.relation,
         prepared.encoder,
-        autoencoding.encoder.encoding,
+        autoencoding.encoder,
         autoencoding.decoder.rows,
     )
     coefficient_objective = task_metric_loss(
@@ -144,17 +144,19 @@ def _training_pack(
         table="document",
         metric="selected_autoencoding_coefficient_mse",
     )
+    metadata = autoencoding.encoder.metadata_tokens
+    intrinsic_loss, realized_loss = metadata.sparsity_metric_columns[
+        :, :2
+    ].unbind(1)
     objective = (
         coefficient_value_weight * coefficient_objective
         + coefficient_autoembedding_weight * autoembedding_objective
-        + realized_support_weight
-        * autoencoding.encoder.encoding.realized_support_loss
-        + intrinsic_sparsity_field_weight
-        * autoencoding.encoder.encoding.intrinsic_sparsity_field_loss
+        + realized_support_weight * realized_loss.mean()
+        + intrinsic_sparsity_field_weight * intrinsic_loss.mean()
         + metadata_rvq_weight
         * (
-            autoencoding.encoder.encoding.geometry_rvq_fit_loss
-            + autoencoding.encoder.encoding.sparsity_rvq_fit_loss
+            metadata.geometry_rvq_fit_loss
+            + metadata.sparsity_rvq_fit_loss
         )
     )
     objective.backward()

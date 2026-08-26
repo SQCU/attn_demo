@@ -66,6 +66,29 @@ class TaskBasisAutoencoding(NamedTuple):
     decoder: TaskBasisDecoding
 
 
+def _document_sum(
+    values: torch.Tensor,
+    document_ids: torch.Tensor,
+    document_count: int,
+) -> torch.Tensor:
+    return values.new_zeros((document_count,) + values.shape[1:]).index_add(
+        0,
+        document_ids,
+        values,
+    )
+
+
+def _document_mean(
+    values: torch.Tensor,
+    document_ids: torch.Tensor,
+    document_offsets: torch.Tensor,
+) -> torch.Tensor:
+    counts = document_offsets.diff()
+    sums = _document_sum(values, document_ids, counts.shape[0])
+    denominator = counts.clamp_min(1).to(values.dtype)
+    return sums / denominator.reshape((-1,) + (1,) * (values.ndim - 1))
+
+
 def embed_task_basis_rows(
     model: "TaskBasisSpectralTokenizer",
     values: torch.Tensor,
@@ -407,23 +430,86 @@ def encode_task_basis_metadata(
     intrinsic_residual = (
         intrinsic.reconstructed_values - packet.intrinsic_sparsity.values.detach()
     )
-    intrinsic_loss = intrinsic_residual.square().sum() / max(
-        intrinsic_residual.numel(),
-        1,
+    intrinsic_loss = _document_mean(
+        intrinsic_residual.square().mean(1),
+        packet.intrinsic_sparsity.node_document_ids,
+        packet.intrinsic_sparsity.node_document_offsets,
     )
     realized_targets = (packet.realized_sparsity.values + 1.0) * 0.5
-    realized_loss = F.binary_cross_entropy_with_logits(
+    realized_row_loss = F.binary_cross_entropy_with_logits(
         realized.reconstructed_values,
         realized_targets,
-        reduction="sum",
-    ) / max(realized_targets.numel(), 1)
+        reduction="none",
+    ).mean(1)
+    realized_documents = packet.realized_sparsity.node_document_ids
+    realized_offsets = packet.realized_sparsity.node_document_offsets
+    document_count = realized_offsets.shape[0] - 1
+    target_present = realized_targets[:, 0] > 0.5
+    decoded_present = realized.reconstructed_values[:, 0] > 0
+    target_count = _document_sum(
+        target_present.to(torch.float32),
+        realized_documents,
+        document_count,
+    )
+    decoded_count = _document_sum(
+        decoded_present.to(torch.float32),
+        realized_documents,
+        document_count,
+    )
+    matched_count = _document_sum(
+        (target_present & decoded_present).to(torch.float32),
+        realized_documents,
+        document_count,
+    )
+    edge_count = realized_offsets.diff().to(torch.float32)
+    correct_count = _document_sum(
+        target_present.eq(decoded_present).to(torch.float32),
+        realized_documents,
+        document_count,
+    )
+    realized_loss = _document_mean(
+        realized_row_loss,
+        realized_documents,
+        realized_offsets,
+    )
+    sparsity_metrics = torch.stack(
+        (
+            intrinsic_loss,
+            realized_loss,
+            torch.where(
+                edge_count > 0,
+                correct_count / edge_count.clamp_min(1),
+                torch.ones_like(edge_count),
+            ),
+            torch.where(
+                target_count > 0,
+                matched_count / target_count.clamp_min(1),
+                decoded_count.eq(0).to(torch.float32),
+            ),
+            torch.where(
+                decoded_count > 0,
+                matched_count / decoded_count.clamp_min(1),
+                target_count.eq(0).to(torch.float32),
+            ),
+            torch.where(
+                edge_count > 0,
+                target_count / edge_count.clamp_min(1),
+                torch.zeros_like(edge_count),
+            ),
+            torch.where(
+                edge_count > 0,
+                decoded_count / edge_count.clamp_min(1),
+                torch.zeros_like(edge_count),
+            ),
+        ),
+        dim=1,
+    )
     return PackedTaskBasisMetadataTokens(
         token_ids=literal.token_ids,
         document_token_offsets=literal.document_offsets,
         geometry_rvq_fit_loss=geometry.codebook_fit_loss,
         sparsity_rvq_fit_loss=intrinsic.fit_loss + realized.fit_loss,
-        intrinsic_sparsity_field_loss=intrinsic_loss,
-        realized_support_loss=realized_loss,
+        sparsity_metric_columns=sparsity_metrics,
     )
 
 
@@ -487,10 +573,6 @@ def prepare_task_basis_encoding(
         metadata_tokens=metadata,
         packed=literal.packed,
         content_document_offsets=aligned.document_offsets,
-        geometry_rvq_fit_loss=metadata.geometry_rvq_fit_loss,
-        sparsity_rvq_fit_loss=metadata.sparsity_rvq_fit_loss,
-        intrinsic_sparsity_field_loss=metadata.intrinsic_sparsity_field_loss,
-        realized_support_loss=metadata.realized_support_loss,
         block_mask=literal.block_mask,
     )
 
@@ -515,11 +597,8 @@ def encode_task_basis_prepared(
                 prepared.metadata_tokens.document_token_offsets
             ),
             content_latents=encoder.latent_projection(content_states),
-            geometry_rvq_fit_loss=prepared.geometry_rvq_fit_loss,
-            sparsity_rvq_fit_loss=prepared.sparsity_rvq_fit_loss,
-            intrinsic_sparsity_field_loss=prepared.intrinsic_sparsity_field_loss,
-            realized_support_loss=prepared.realized_support_loss,
         ),
+        metadata_tokens=prepared.metadata_tokens,
         states=hidden,
         block_mask=prepared.block_mask,
     )

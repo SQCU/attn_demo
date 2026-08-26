@@ -22,25 +22,18 @@ class TaskBasisEncoding(NamedTuple):
     metadata_token_ids: torch.Tensor
     metadata_document_offsets: torch.Tensor
     content_latents: torch.Tensor
-    geometry_rvq_fit_loss: torch.Tensor
-    sparsity_rvq_fit_loss: torch.Tensor
-    intrinsic_sparsity_field_loss: torch.Tensor
-    realized_support_loss: torch.Tensor
 
 
 class PreparedTaskBasisEncoding(NamedTuple):
     metadata_tokens: PackedTaskBasisMetadataTokens
     packed: PackedLiteralPrefixEmbeddingResult
     content_document_offsets: torch.Tensor
-    geometry_rvq_fit_loss: torch.Tensor
-    sparsity_rvq_fit_loss: torch.Tensor
-    intrinsic_sparsity_field_loss: torch.Tensor
-    realized_support_loss: torch.Tensor
     block_mask: BlockMask
 
 
 class TaskBasisEncoderOutput(NamedTuple):
     encoding: TaskBasisEncoding
+    metadata_tokens: PackedTaskBasisMetadataTokens
     states: torch.Tensor
     block_mask: BlockMask
 

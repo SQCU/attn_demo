@@ -147,7 +147,7 @@ def _evaluate_policy(
         task_relation = append_task_sequence_rate_relation(
             task_measurement.relation,
             prepared.encoder,
-            autoencoding.encoder.encoding,
+            autoencoding.encoder,
             reconstruction_rows,
         )
         autoembedding_relation = autoembedding_measurement.relation

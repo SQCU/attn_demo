@@ -14,6 +14,9 @@ from src.data.task_metric_relation import (
 from src.data.audio_chirplet_task_relation import audio_chirplet_task_metric_relation
 from src.data.audio_chirplet_types import AudioChirpletConfig
 from src.data.haar_task_basis import HaarTaskBasisConfig, haar_task_metric_relation
+from src.dnn.modules.task_basis_metadata_types import (
+    METADATA_SPARSITY_METRIC_NAMES,
+)
 
 
 class TaskPolicyOutput(NamedTuple):
@@ -67,7 +70,7 @@ def measure_task_policy_outputs(
 def append_task_sequence_rate_relation(
     relation: TaskMetricRelation,
     packet,
-    encoding,
+    encoder_output,
     reconstruction,
 ) -> TaskMetricRelation:
     """Attach literal sequence rates to the same task metric relation.
@@ -80,6 +83,23 @@ def append_task_sequence_rate_relation(
     """
 
     document_table = next(item for item in relation.tables if item.name == "document")
+    encoding = encoder_output.encoding
+    metadata = encoder_output.metadata_tokens
+    augmented_document_table = TaskMetricTable(
+        name=document_table.name,
+        axis_names=document_table.axis_names,
+        axis_coordinates=document_table.axis_coordinates,
+        metric_names=(
+            document_table.metric_names + METADATA_SPARSITY_METRIC_NAMES
+        ),
+        metric_columns=torch.cat(
+            (
+                document_table.metric_columns,
+                metadata.sparsity_metric_columns,
+            ),
+            dim=1,
+        ),
+    )
     geometry = packet.metadata_img_values
     metadata_tokens = encoding.metadata_document_offsets.diff()
     intrinsic_tokens = geometry[:, 12]
@@ -129,7 +149,10 @@ def append_task_sequence_rate_relation(
         basis_name=relation.basis_name,
         retained_population_tables=relation.retained_population_tables
         + ("sequence_rate",),
-        tables=relation.tables
+        tables=tuple(
+            augmented_document_table if table.name == "document" else table
+            for table in relation.tables
+        )
         + (
             TaskMetricTable(
                 name="sequence_rate",
