@@ -1,7 +1,6 @@
 """One ownership-safe tensor source for mixed open-depth image fields."""
 
 from collections.abc import Mapping
-from functools import partial
 import math
 from types import SimpleNamespace
 
@@ -13,15 +12,7 @@ from src.data.analytic_sparse_haar import (
     PackedSparseHaarCoefficients,
     empty_source_metadata_program,
 )
-from src.data.analytic_sparse_source_transaction import (
-    acquire_analytic_sparse_batch,
-    allocate_analytic_sparse_workspace,
-    bind_analytic_sparse_arena,
-    install_analytic_sparse_arena,
-    release_analytic_sparse_batch,
-    retire_analytic_sparse_batch,
-    stage_analytic_sparse_batch,
-)
+import src.data.analytic_sparse_source_transaction as transaction
 from src.data.analytic_field_triton import (
     analytic_dragon_field_node_moments,
     analytic_text_checkerboard_background_node_moments,
@@ -96,9 +87,6 @@ DRAGON_PARAMETER_WIDTH = 27
 PROVENANCE_WIDTH = DRAGON_PARAMETER_WIDTH * 4
 
 
-_SourceSlot = SimpleNamespace
-
-
 class StagedAnalyticSparseBatch:
     """One borrowed source slot from identity fill through consumer release."""
 
@@ -124,11 +112,8 @@ class StagedAnalyticSparseBatch:
         self.reusing_slot = False
 
 
-AnalyticSparseMultiLODSource = SimpleNamespace
-
-
 def statistics(
-    source: AnalyticSparseMultiLODSource,
+    source: SimpleNamespace,
     coefficients: PackedSparseHaarCoefficients,
     document_row_counts: torch.Tensor,
 ) -> dict[str, torch.Tensor]:
@@ -151,11 +136,15 @@ def statistics(
     }
 
 
-def _mapping(values: object) -> Mapping[str, object]:
-    return values if isinstance(values, Mapping) else vars(values)
+def mapping(values: object) -> Mapping[str, object]:
+    match values:
+        case Mapping():
+            return values
+        case _:
+            return vars(values)
 
 
-def _coefficient_function_schedule(
+def compile_coefficient_functions(
     *,
     has_dragon: bool,
     text_background_styles: tuple[str, ...],
@@ -201,7 +190,7 @@ def _coefficient_function_schedule(
     )
 
 
-def _kind_values(
+def source_kinds(
     values: Mapping[str, object],
 ) -> tuple[
     Mapping[str, object] | None,
@@ -232,8 +221,8 @@ def _kind_values(
     kinds = []
     weights = []
     for member in values["members"]:
-        member_values = _mapping(member)
-        configured = _mapping(
+        member_values = mapping(member)
+        configured = mapping(
             load_data_source_configuration(
                 str(member_values["configuration"])
             )["config"]
@@ -258,7 +247,7 @@ def _kind_values(
     )
 
 
-def _empty_field_artifact(
+def empty_field_artifact(
     device: torch.device,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     floats = torch.empty(0, dtype=torch.float32, device=device)
@@ -269,10 +258,10 @@ def _empty_field_artifact(
     return floats, integers, descriptor
 
 
-def _empty_slot(
-    source: AnalyticSparseMultiLODSource,
+def allocate_slot(
+    source: SimpleNamespace,
     document_capacity: int | None = None,
-) -> _SourceSlot:
+) -> SimpleNamespace:
     host_i64 = dict(dtype=torch.int64, device="cpu", pin_memory=True)
     device = source.device
     documents = (
@@ -280,7 +269,7 @@ def _empty_slot(
         if document_capacity is None
         else document_capacity
     )
-    workspace = allocate_analytic_sparse_workspace(
+    workspace = transaction.allocate(
         source,
         row_capacity=source.initial_row_capacity,
         work_capacity=source.initial_work_capacity,
@@ -301,7 +290,7 @@ def _empty_slot(
     rejection_integer_operands = torch.empty(
         2, documents, dtype=torch.int64, device=device
     )
-    return _SourceSlot(
+    return SimpleNamespace(
         sample_ids=torch.empty(documents, **host_i64),
         kind_ids=torch.empty(documents, **host_i64),
         local_ids=torch.empty(documents, **host_i64),
@@ -443,11 +432,11 @@ def open_source(
     device: torch.device,
     serialization: ImageCoefficientSerialization,
     rejection_configuration: RejectionFamilyConfiguration,
-) -> AnalyticSparseMultiLODSource:
+) -> SimpleNamespace:
     """Open configured artifacts once and allocate two live tensor arenas."""
 
-    values = _mapping(config)
-    dragon, text, kinds, weights, assignment_seed, mixture = _kind_values(values)
+    values = mapping(config)
+    dragon, text, kinds, weights, assignment_seed, mixture = source_kinds(values)
     load_source_sampling_artifact()
     text_background_styles = (
         ()
@@ -455,7 +444,7 @@ def open_source(
         else tuple(str(style) for style in text["background_styles"])
     )
     dragon_background = (
-        _mapping(text["dragon_background"])
+        mapping(text["dragon_background"])
         if "dragon_sdf" in text_background_styles
         else None
     )
@@ -465,7 +454,7 @@ def open_source(
     )
     if dragon_artifact_config is None:
         artifact_float, artifact_integer, descriptors = (
-            _empty_field_artifact(device)
+            empty_field_artifact(device)
         )
         dragon_sampling_seed = 0
         dragon_sheet_count = 1
@@ -494,9 +483,9 @@ def open_source(
         )
         dragon_sheet_count = artifact.turns.shape[0]
     reference = dragon if dragon is not None else text
-    epsilon_schedule = _mapping(reference["relative_epsilon_schedule"])
+    epsilon_schedule = mapping(reference["relative_epsilon_schedule"])
     for configured in (dragon, text):
-        if configured is not None and _mapping(
+        if configured is not None and mapping(
             configured["relative_epsilon_schedule"]
         ) != epsilon_schedule:
             raise ValueError(
@@ -515,7 +504,7 @@ def open_source(
     if not 0.0 <= epsilon_anchor_probability <= 1.0:
         raise ValueError("relative-epsilon anchor probability is invalid")
     workspace_configurations = tuple(
-        _mapping(configured["workspace"])
+        mapping(configured["workspace"])
         for configured in (dragon, text)
         if configured is not None
     )
@@ -553,8 +542,8 @@ def open_source(
     for kind, configured in ((DRAGON_KIND, dragon), (TEXT_KIND, text)):
         if configured is None:
             continue
-        scale = _mapping(configured["scale_depth"])
-        geometry = _mapping(configured["geometry"])
+        scale = mapping(configured["scale_depth"])
+        geometry = mapping(configured["geometry"])
         aspect_mode = str(geometry["aspect_mode"])
         if aspect_mode not in ASPECT_MODES:
             raise ValueError(
@@ -608,12 +597,12 @@ def open_source(
         coefficient_producer_count,
         producer_kind_schedule,
         producer_artifact_schedule,
-    ) = _coefficient_function_schedule(
+    ) = compile_coefficient_functions(
         has_dragon=dragon is not None,
         text_background_styles=text_background_styles,
         device=device,
     )
-    source = AnalyticSparseMultiLODSource(
+    source = SimpleNamespace(
         device=device,
         stream=stream,
         slots=(),
@@ -689,23 +678,23 @@ def open_source(
         ),
         maximum_public_metadata_rows_per_document=0,
     )
-    source.slots = (_empty_slot(source), _empty_slot(source))
-    source.stages = tuple(
+    source.slots = [allocate_slot(source), allocate_slot(source)]
+    source.stages = [
         StagedAnalyticSparseBatch(
             slot_index=index,
             sample_ids=slot.sample_ids,
             document_count=0,
         )
         for index, slot in enumerate(source.slots)
-    )
+    ]
     source.stream.wait_stream(torch.cuda.current_stream(device))
     return source
 
 
 
 
-def _reserve_source_bytes(
-    slot: _SourceSlot,
+def reserve_source_bytes(
+    slot: SimpleNamespace,
     capacity: int,
     device: torch.device,
 ) -> None:
@@ -721,8 +710,8 @@ def _reserve_source_bytes(
     )
 
 
-def _stage_operands(
-    source: AnalyticSparseMultiLODSource,
+def author(
+    source: SimpleNamespace,
     staged: StagedAnalyticSparseBatch,
 ) -> bool:
     slot = source.slots[staged.slot_index]
@@ -766,7 +755,7 @@ def _stage_operands(
         return False
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         if pages is not None:
-            _reserve_source_bytes(
+            reserve_source_bytes(
                 slot, pages.record_values.shape[0], source.device
             )
         device_kinds = slot.device_kind_ids[:count]
@@ -952,10 +941,10 @@ def _stage_operands(
             or staged.coefficient_document_count != count
             or staged.coefficient_scale_count != scale_count
         ):
-            install_analytic_sparse_arena(
+            transaction.install(
                 slot,
                 staged,
-                bind_analytic_sparse_arena(
+                transaction.bind(
                     source,
                     slot,
                     staged,
@@ -976,8 +965,8 @@ def _stage_operands(
     return True
 
 
-def _grow_page_operands(
-    source: AnalyticSparseMultiLODSource,
+def grow(
+    source: SimpleNamespace,
     staged: StagedAnalyticSparseBatch,
 ) -> None:
     pages = staged.pages
@@ -992,32 +981,14 @@ def _grow_page_operands(
     )
 
 
-acquire_batch = partial(
-    acquire_analytic_sparse_batch,
-    empty_slot=_empty_slot,
-)
-stage_batch = partial(
-    stage_analytic_sparse_batch,
-    author_operands=_stage_operands,
-    grow_author_operands=_grow_page_operands,
-)
-retire_batch = partial(
-    retire_analytic_sparse_batch,
-    author_operands=_stage_operands,
-    grow_author_operands=_grow_page_operands,
-)
-release_batch = release_analytic_sparse_batch
+lifecycle = transaction.compose(allocate_slot, author, grow)
 
 
 
 
 __all__ = [
-    "AnalyticSparseMultiLODSource",
     "StagedAnalyticSparseBatch",
-    "acquire_batch",
+    "lifecycle",
     "open_source",
-    "release_batch",
-    "retire_batch",
-    "stage_batch",
     "statistics",
 ]

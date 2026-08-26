@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from types import SimpleNamespace
 from typing import NamedTuple, cast
 
 import torch
@@ -22,45 +23,10 @@ from .sparse_multilod import (
     prepare_sparse_coefficient_tokens,
     sparse_tree_route_from_coefficients,
 )
-from .sources.analytic_sparse_multilod import (
-    AnalyticSparseMultiLODSource,
-    StagedAnalyticSparseBatch,
-    acquire_batch as acquire_analytic_sparse_batch,
-    open_source as open_analytic_sparse_source,
-    release_batch as release_analytic_sparse_batch,
-    retire_batch as retire_analytic_sparse_batch,
-    stage_batch as stage_analytic_sparse_batch,
-    statistics as analytic_sparse_statistics,
-)
-from .sources.spinner_sparse_documents import (
-    SpinnerBoardSource,
-    StagedSpinnerBatch,
-    acquire_batch as acquire_spinner_batch,
-    open_source as open_spinner_source,
-    plan_sample_ids as plan_spinner_sample_ids,
-    release_batch as release_spinner_batch,
-    retire_batch as retire_spinner_batch,
-    stage_batch as stage_spinner_batch,
-    statistics as spinner_statistics,
-)
-from .sources.sparse_ztc_chain import (
-    SparseZTCChainSource,
-    StagedSparseZTCChainBatch,
-    open_source as open_sparse_ztc_chain_source,
-)
-from .sources.video_sparse_documents import (
-    AcquiredVideoSparseBatch,
-    StagedVideoSparseBatch,
-    VideoSparseDocumentSource,
-    VideoSparseSourceResources,
-    acquire_batch as acquire_video_sparse_batch,
-    open_source as open_video_sparse_source,
-    plan_sample_ids as plan_video_sparse_sample_ids,
-    release_batch as release_video_sparse_batch,
-    retire_batch as retire_video_sparse_batch,
-    stage_batch as stage_video_sparse_batch,
-    statistics as video_sparse_statistics,
-)
+from .sources import analytic_sparse_multilod as analytic
+from .sources import sparse_ztc_chain as chain
+from .sources import spinner_sparse_documents as spinner
+from .sources import video_sparse_documents as video
 from .ztc_rejection import (
     RejectionFamilyConfiguration,
     parse_rejection_family,
@@ -113,52 +79,53 @@ class SparseMultiLODCorpusInitialization(NamedTuple):
 
 
 type SparseCoefficientSource = (
-    AnalyticSparseMultiLODSource
-    | SparseZTCChainSource
-    | SpinnerBoardSource
-    | VideoSparseDocumentSource
-    | VideoSparseSourceResources
+    SimpleNamespace
+    | chain.SparseZTCChainSource
+    | spinner.SpinnerBoardSource
+    | video.VideoSparseDocumentSource
+    | video.VideoSparseSourceResources
 )
 type SparseCoefficientSourceBorrow = (
-    StagedAnalyticSparseBatch
-    | StagedSparseZTCChainBatch
-    | StagedSpinnerBatch
-    | AcquiredVideoSparseBatch
+    analytic.StagedAnalyticSparseBatch
+    | chain.StagedSparseZTCChainBatch
+    | spinner.StagedSpinnerBatch
+    | video.AcquiredVideoSparseBatch
 )
 type SparseCoefficientSourceStage = (
-    StagedAnalyticSparseBatch
-    | StagedSparseZTCChainBatch
-    | StagedSpinnerBatch
-    | StagedVideoSparseBatch
+    analytic.StagedAnalyticSparseBatch
+    | chain.StagedSparseZTCChainBatch
+    | spinner.StagedSpinnerBatch
+    | video.StagedVideoSparseBatch
 )
 
 
-type SparseCoefficientSourceFunctionals = tuple[
-    Callable[
+class SourceProgram(NamedTuple):
+    """The six source effects selected once when a data module opens."""
+
+    acquire: Callable[
         [SparseCoefficientSource, int],
         tuple[SparseCoefficientSource, SparseCoefficientSourceBorrow],
-    ],
-    Callable[
+    ]
+    stage: Callable[
         [SparseCoefficientSource, SparseCoefficientSourceBorrow, int],
         tuple[SparseCoefficientSource, SparseCoefficientSourceStage],
-    ],
-    Callable[
+    ]
+    retire: Callable[
         [SparseCoefficientSource, SparseCoefficientSourceStage],
         tuple[SparseCoefficientSource, PackedSparseHaarCoefficients],
-    ],
-    Callable[
+    ]
+    release: Callable[
         [SparseCoefficientSource, SparseCoefficientSourceStage, torch.cuda.Stream],
         SparseCoefficientSource,
-    ],
-    Callable[
+    ]
+    statistics: Callable[
         [SparseCoefficientSource, PackedSparseHaarCoefficients, torch.Tensor],
         dict[str, torch.Tensor],
-    ],
-    Callable[
+    ]
+    plan: Callable[
         [SparseCoefficientSource, torch.Tensor, int],
         SparseCoefficientSource,
-    ],
-]
+    ]
 
 
 def plan_random_access_sample_ids(
@@ -170,6 +137,57 @@ def plan_random_access_sample_ids(
 
     del sample_ids, maximum_scale_count
     return source
+
+
+def source_definition(
+    modality: object,
+) -> tuple[Callable[..., SparseCoefficientSource], SourceProgram]:
+    """Select one source constructor and its complete effect product."""
+
+    match str(modality):
+        case "sparse_ztc_chain":
+            return chain.open_source, SourceProgram(
+                acquire=chain.SparseZTCChainSource.acquire_batch,
+                stage=chain.SparseZTCChainSource.stage_batch,
+                retire=chain.SparseZTCChainSource.retire_batch,
+                release=chain.SparseZTCChainSource.release_batch,
+                statistics=chain.SparseZTCChainSource.statistics,
+                plan=plan_random_access_sample_ids,
+            )
+        case (
+            "analytic_sparse_multilod"
+            | "dragon_sdf"
+            | "tinystories_glyph_fields"
+            | "mixture"
+        ):
+            return analytic.open_source, SourceProgram(
+                acquire=analytic.lifecycle.acquire,
+                stage=analytic.lifecycle.stage,
+                retire=analytic.lifecycle.retire,
+                release=analytic.lifecycle.release,
+                statistics=analytic.statistics,
+                plan=plan_random_access_sample_ids,
+            )
+        case "video_sparse_documents":
+            return video.open_source, SourceProgram(
+                acquire=video.acquire_batch,
+                stage=video.stage_batch,
+                retire=video.retire_batch,
+                release=video.release_batch,
+                statistics=video.statistics,
+                plan=video.plan_sample_ids,
+            )
+        case "spinner_boards":
+            return spinner.open_source, SourceProgram(
+                acquire=spinner.acquire_batch,
+                stage=spinner.stage_batch,
+                retire=spinner.retire_batch,
+                release=spinner.release_batch,
+                statistics=spinner.statistics,
+                plan=spinner.plan_sample_ids,
+            )
+        case unknown:
+            raise ValueError(f"unknown sparse source modality: {unknown}")
 
 
 def sparse_epsilon_ztc_field_validity(
@@ -519,10 +537,10 @@ def prepare_sparse_multilod_batch(
 
 
 class SparseMultiLODDataModule(NamedTuple):
-    """Immutable operands for the source-to-model function composition."""
+    """One source program and its source-to-model tensor operands."""
 
     source: SparseCoefficientSource
-    source_functionals: SparseCoefficientSourceFunctionals
+    source_program: SourceProgram
     serialization: ImageCoefficientSerialization
     metadata_descriptor_width: int
     scale_normalization_fractional_bits: int
@@ -579,9 +597,9 @@ def acquire_sparse_coefficient_program(
 ) -> tuple[SparseMultiLODDataModule, SparseCoefficientSourceBorrow]:
     """Borrow one source-owned identity and tensor-program slot."""
 
-    match module.source_functionals:
-        case acquire, _, _, _, _, _:
-            source, staged = acquire(module.source, document_count)
+    source, staged = module.source_program.acquire(
+        module.source, document_count
+    )
     return module._replace(source=source), staged
 
 
@@ -592,9 +610,9 @@ def plan_sparse_coefficient_programs(
 ) -> SparseMultiLODDataModule:
     """Compile a deterministic future identity relation for the source."""
 
-    match module.source_functionals:
-        case _, _, _, _, _, plan:
-            source = plan(module.source, sample_ids, maximum_scale_count)
+    source = module.source_program.plan(
+        module.source, sample_ids, maximum_scale_count
+    )
     return module._replace(source=source)
 
 
@@ -605,13 +623,11 @@ def stage_sparse_coefficient_program(
 ) -> tuple[SparseMultiLODDataModule, SparseCoefficientSourceStage]:
     """Stage one borrowed program into its source-owned device arena."""
 
-    match module.source_functionals:
-        case _, stage, _, _, _, _:
-            source, publication = stage(
-                module.source,
-                staged,
-                maximum_scale_count,
-            )
+    source, publication = module.source_program.stage(
+        module.source,
+        staged,
+        maximum_scale_count,
+    )
     return module._replace(source=source), publication
 
 
@@ -670,9 +686,9 @@ def retire_sparse_coefficient_program(
 ) -> tuple[SparseMultiLODDataModule, PackedSparseHaarCoefficients]:
     """Retire one staged source program into its counted carrier."""
 
-    match module.source_functionals:
-        case _, _, retire, _, _, _:
-            source, coefficients = retire(module.source, staged)
+    source, coefficients = module.source_program.retire(
+        module.source, staged
+    )
     match staged.slot_index, module.policy_events:
         case 0, (event, _):
             pass
@@ -706,9 +722,9 @@ def release_sparse_coefficient_program(
 ) -> SparseMultiLODDataModule:
     """Return source-slot authority after its consumer stream completes."""
 
-    match module.source_functionals:
-        case _, _, _, release, _, _:
-            source = release(module.source, staged, consumer_stream)
+    source = module.source_program.release(
+        module.source, staged, consumer_stream
+    )
     return module._replace(source=source)
 
 
@@ -751,9 +767,9 @@ def sparse_coefficient_source_statistics(
 ) -> dict[str, torch.Tensor]:
     """Publish source-owned sparse measures at report boundaries."""
 
-    match module.source_functionals:
-        case _, _, _, _, statistics, _:
-            return statistics(module.source, coefficients, document_row_counts)
+    return module.source_program.statistics(
+        module.source, coefficients, document_row_counts
+    )
 
 
 def open_sparse_multilod_data_module(
@@ -771,52 +787,7 @@ def open_sparse_multilod_data_module(
     match values:
         case {"rejection": rejection_values, "modality": modality}:
             rejection_configuration = parse_rejection_family(rejection_values)
-    analytic = (
-        acquire_analytic_sparse_batch,
-        stage_analytic_sparse_batch,
-        retire_analytic_sparse_batch,
-        release_analytic_sparse_batch,
-        analytic_sparse_statistics,
-        plan_random_access_sample_ids,
-    )
-    chain = (
-        SparseZTCChainSource.acquire_batch,
-        SparseZTCChainSource.stage_batch,
-        SparseZTCChainSource.retire_batch,
-        SparseZTCChainSource.release_batch,
-        SparseZTCChainSource.statistics,
-        plan_random_access_sample_ids,
-    )
-    spinner = (
-        acquire_spinner_batch,
-        stage_spinner_batch,
-        retire_spinner_batch,
-        release_spinner_batch,
-        spinner_statistics,
-        plan_spinner_sample_ids,
-    )
-    video = (
-        acquire_video_sparse_batch,
-        stage_video_sparse_batch,
-        retire_video_sparse_batch,
-        release_video_sparse_batch,
-        video_sparse_statistics,
-        plan_video_sparse_sample_ids,
-    )
-    match str(modality):
-        case "sparse_ztc_chain":
-            open_source, source_functionals = open_sparse_ztc_chain_source, chain
-        case (
-            "analytic_sparse_multilod"
-            | "dragon_sdf"
-            | "tinystories_glyph_fields"
-            | "mixture"
-        ):
-            open_source, source_functionals = open_analytic_sparse_source, analytic
-        case "video_sparse_documents":
-            open_source, source_functionals = open_video_sparse_source, video
-        case "spinner_boards":
-            open_source, source_functionals = open_spinner_source, spinner
+    open_source, source_program = source_definition(modality)
     state = open_source(
         config=config,
         device=device,
@@ -841,7 +812,7 @@ def open_sparse_multilod_data_module(
     second_policy_event.record(current_stream)
     module = SparseMultiLODDataModule(
         source=state,
-        source_functionals=source_functionals,
+        source_program=source_program,
         serialization=serialization,
         metadata_descriptor_width=metadata_descriptor_width,
         scale_normalization_fractional_bits=(
@@ -900,7 +871,7 @@ def open_sparse_multilod_autoencoding_data_module(
 
 __all__ = [
     "SparseCoefficientAutoencodingBatch",
-    "SparseCoefficientSourceFunctionals",
+    "SourceProgram",
     "SparseMultiLODCorpusInitialization",
     "SparseMultiLODDataModule",
     "acquire_sparse_coefficient_program",

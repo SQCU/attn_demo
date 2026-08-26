@@ -33,7 +33,7 @@ from .tree_expansion_sampling import (
 )
 
 
-class AnalyticSparseArena(NamedTuple):
+class Arena(NamedTuple):
     """One mutually consistent workspace, output view, and sampled arena."""
 
     workspace: PackedSparseHaarWorkspace
@@ -41,7 +41,23 @@ class AnalyticSparseArena(NamedTuple):
     sampled: SampledEpsilonPublicationArena
 
 
-def allocate_analytic_sparse_workspace(
+class Lifecycle(NamedTuple):
+    """The source transaction effects bound to one authoring definition."""
+
+    acquire: Callable[[SimpleNamespace, int], tuple[SimpleNamespace, object]]
+    stage: Callable[
+        [SimpleNamespace, object, int], tuple[SimpleNamespace, object]
+    ]
+    retire: Callable[
+        [SimpleNamespace, object],
+        tuple[SimpleNamespace, PackedSparseHaarCoefficients],
+    ]
+    release: Callable[
+        [SimpleNamespace, object, torch.cuda.Stream], SimpleNamespace
+    ]
+
+
+def allocate(
     source: SimpleNamespace,
     *,
     row_capacity: int,
@@ -66,13 +82,13 @@ def allocate_analytic_sparse_workspace(
     )
 
 
-def bind_analytic_sparse_arena(
+def bind(
     source: SimpleNamespace,
     slot: SimpleNamespace,
     staged: object,
     geometry: PackedAnalyticFieldGeometry,
     workspace: PackedSparseHaarWorkspace,
-) -> AnalyticSparseArena:
+) -> Arena:
     """Return all views whose capacities must agree with one workspace."""
 
     count = staged.document_count
@@ -100,18 +116,18 @@ def bind_analytic_sparse_arena(
         scale_capacity=workspace.maximum_scale_count,
         document_capacity=slot.document_capacity,
     )
-    return AnalyticSparseArena(workspace, coefficients, sampled)
+    return Arena(workspace, coefficients, sampled)
 
 
-def install_analytic_sparse_arena(
+def install(
     slot: SimpleNamespace,
     staged: object,
-    arena: AnalyticSparseArena,
+    arena: Arena,
 ) -> None:
     """Publish one arena product as the complete slot-capacity transition."""
 
     match arena:
-        case AnalyticSparseArena(workspace, coefficients, sampled):
+        case Arena(workspace, coefficients, sampled):
             slot.workspace = workspace
             slot.sampled = sampled
             staged.coefficients = coefficients
@@ -120,7 +136,7 @@ def install_analytic_sparse_arena(
             staged.coefficient_scale_count = staged.maximum_scale_count
 
 
-def execute_analytic_sparse_publication(
+def run(
     source: SimpleNamespace,
     staged: object,
     slot: SimpleNamespace,
@@ -149,7 +165,7 @@ def execute_analytic_sparse_publication(
     )
 
 
-def launch_analytic_sparse_publication(
+def publish(
     source: SimpleNamespace,
     staged: object,
 ) -> None:
@@ -163,8 +179,8 @@ def launch_analytic_sparse_publication(
         expansion_measure=dyadic_tree_position_measure,
         expansion_predicate=budgeted_rotated_morton_predicate,
     )
-    execute = partial(
-        execute_analytic_sparse_publication,
+    body = partial(
+        run,
         source,
         staged,
         slot,
@@ -182,7 +198,7 @@ def launch_analytic_sparse_publication(
 
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         if slot.production_graph_signature != signature:
-            execute()
+            body()
             source.stream.synchronize()
             graph = torch.cuda.CUDAGraph()
             with torch.cuda.graph(
@@ -190,7 +206,7 @@ def launch_analytic_sparse_publication(
                 stream=source.stream,
                 capture_error_mode="thread_local",
             ):
-                graph_output = execute()
+                graph_output = body()
             slot.production_graph = graph
             slot.production_graph_output = graph_output
             slot.production_graph_signature = signature
@@ -216,211 +232,197 @@ def launch_analytic_sparse_publication(
         slot.status_event.record(source.stream)
 
 
-def _reserve_documents(
-    source: SimpleNamespace,
-    slot_index: int,
-    count: int,
-    empty_slot: Callable[[SimpleNamespace, int], SimpleNamespace],
-) -> SimpleNamespace:
-    slot = source.slots[slot_index]
-    if count <= slot.document_capacity:
-        return slot
-    capacity = max(count, slot.document_capacity * 2)
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        grown = empty_slot(source, capacity)
-    slots = list(source.slots)
-    slots[slot_index] = grown
-    source.slots = tuple(slots)
-    source.stages[slot_index].sample_ids = grown.sample_ids
-    return grown
+def compose(
+    allocate_slot: Callable[[SimpleNamespace, int], SimpleNamespace],
+    author: Callable[[SimpleNamespace, object], bool],
+    grow: Callable[[SimpleNamespace, object], None],
+) -> Lifecycle:
+    """Bind one authoring definition to the shared asynchronous transaction."""
 
-
-def acquire_analytic_sparse_batch(
-    source: SimpleNamespace,
-    document_count: int,
-    *,
-    empty_slot: Callable[[SimpleNamespace, int], SimpleNamespace],
-) -> tuple[SimpleNamespace, object]:
-    """Acquire one double-buffer slot without source-authoring behavior."""
-
-    index = source.next_slot
-    slot = source.slots[index]
-    reusing_slot = slot.acquired
-    if reusing_slot:
-        if document_count > slot.document_capacity:
-            slot.reuse_event.synchronize()
-        else:
-            source.stream.wait_event(slot.reuse_event)
-    slot = _reserve_documents(source, index, document_count, empty_slot)
-    slot.acquired = True
-    source.next_slot = (index + 1) % len(source.slots)
-    staged = source.stages[index]
-    staged.sample_ids = slot.sample_ids[:document_count]
-    staged.document_count = document_count
-    staged.maximum_scale_count = 0
-    staged.pattern_scene = None
-    staged.pattern_continuation = None
-    staged.haar_operands = None
-    staged.coefficients = None
-    staged.pages = None
-    staged.reusing_slot = reusing_slot
-    return source, staged
-
-
-def _author_until_ready(
-    source: SimpleNamespace,
-    staged: object,
-    author_operands: Callable[[SimpleNamespace, object], bool],
-    grow_author_operands: Callable[[SimpleNamespace, object], None],
-) -> None:
-    while not author_operands(source, staged):
-        grow_author_operands(source, staged)
-
-
-def stage_analytic_sparse_batch(
-    source: SimpleNamespace,
-    staged: object,
-    maximum_scale_count: int,
-    *,
-    author_operands: Callable[[SimpleNamespace, object], bool],
-    grow_author_operands: Callable[[SimpleNamespace, object], None],
-) -> tuple[SimpleNamespace, object]:
-    """Stage authored operands, bind one arena, and launch one publication."""
-
-    staged.maximum_scale_count = maximum_scale_count
-    slot = source.slots[staged.slot_index]
-    if (
-        maximum_scale_count > slot.workspace.maximum_scale_count
-        or staged.document_count > slot.workspace.document_capacity
-    ):
-        if staged.reusing_slot:
-            slot.reuse_event.synchronize()
+    def reserve_documents(
+        source: SimpleNamespace,
+        slot_index: int,
+        count: int,
+    ) -> SimpleNamespace:
+        slot = source.slots[slot_index]
+        if count <= slot.document_capacity:
+            return slot
+        capacity = max(count, slot.document_capacity * 2)
         with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-            slot.workspace = allocate_analytic_sparse_workspace(
-                source,
-                row_capacity=slot.workspace.row_capacity,
-                work_capacity=slot.workspace.work_capacity,
-                text_tile_capacity=slot.workspace.text_tile_capacity,
-                text_point_capacity=slot.workspace.text_point_capacity,
-                document_capacity=max(
-                    staged.document_count,
-                    slot.workspace.document_capacity * 2,
-                ),
-                scale_capacity=max(
-                    maximum_scale_count,
-                    slot.workspace.maximum_scale_count * 2,
-                ),
-            )
-    _author_until_ready(
-        source, staged, author_operands, grow_author_operands
-    )
-    launch_analytic_sparse_publication(source, staged)
-    return source, staged
+            grown = allocate_slot(source, capacity)
+        source.slots[slot_index] = grown
+        source.stages[slot_index].sample_ids = grown.sample_ids
+        return grown
 
+    def author_until_ready(source: SimpleNamespace, staged: object) -> None:
+        while not author(source, staged):
+            grow(source, staged)
 
-def retire_analytic_sparse_batch(
-    source: SimpleNamespace,
-    staged: object,
-    *,
-    author_operands: Callable[[SimpleNamespace, object], bool],
-    grow_author_operands: Callable[[SimpleNamespace, object], None],
-) -> tuple[SimpleNamespace, PackedSparseHaarCoefficients]:
-    """Publish success or grow one counted arena and replay without truncation."""
+    def acquire(
+        source: SimpleNamespace,
+        document_count: int,
+    ) -> tuple[SimpleNamespace, object]:
+        index = source.next_slot
+        slot = source.slots[index]
+        reusing_slot = slot.acquired
+        if reusing_slot:
+            if document_count > slot.document_capacity:
+                slot.reuse_event.synchronize()
+            else:
+                source.stream.wait_event(slot.reuse_event)
+        slot = reserve_documents(source, index, document_count)
+        slot.acquired = True
+        source.next_slot = (index + 1) % len(source.slots)
+        staged = source.stages[index]
+        staged.sample_ids = slot.sample_ids[:document_count]
+        staged.document_count = document_count
+        staged.maximum_scale_count = 0
+        staged.pattern_scene = None
+        staged.pattern_continuation = None
+        staged.haar_operands = None
+        staged.coefficients = None
+        staged.pages = None
+        staged.reusing_slot = reusing_slot
+        return source, staged
 
-    slot = source.slots[staged.slot_index]
-    while True:
-        slot.status_event.synchronize()
-        status = int(slot.host_status)
-        if status == 0:
-            row_count = int(slot.host_logical_row_count)
-            staged.coefficients = compact_sampled_epsilon_publication(
-                staged.coefficients, row_count
-            )
-            return source, staged.coefficients
-        if status & 128:
+    def stage(
+        source: SimpleNamespace,
+        staged: object,
+        maximum_scale_count: int,
+    ) -> tuple[SimpleNamespace, object]:
+        staged.maximum_scale_count = maximum_scale_count
+        slot = source.slots[staged.slot_index]
+        if (
+            maximum_scale_count > slot.workspace.maximum_scale_count
+            or staged.document_count > slot.workspace.document_capacity
+        ):
+            if staged.reusing_slot:
+                slot.reuse_event.synchronize()
             with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-                slot.integer_capacity = max(2, slot.integer_capacity * 2)
-                slot.device_integer_values = torch.empty(
-                    slot.integer_capacity,
-                    dtype=torch.int64,
-                    device=source.device,
+                slot.workspace = allocate(
+                    source,
+                    row_capacity=slot.workspace.row_capacity,
+                    work_capacity=slot.workspace.work_capacity,
+                    text_tile_capacity=slot.workspace.text_tile_capacity,
+                    text_point_capacity=slot.workspace.text_point_capacity,
+                    document_capacity=max(
+                        staged.document_count,
+                        slot.workspace.document_capacity * 2,
+                    ),
+                    scale_capacity=max(
+                        maximum_scale_count,
+                        slot.workspace.maximum_scale_count * 2,
+                    ),
                 )
-            _author_until_ready(
-                source, staged, author_operands, grow_author_operands
-            )
-            launch_analytic_sparse_publication(source, staged)
-            continue
-        if status & 2:
-            raise RuntimeError("analytic source program contains an unknown kind")
-        if status & 4:
-            raise RuntimeError(
-                "analytic source partition stack is shallower than geometry"
-            )
-        current = slot.workspace
-        with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-            replacement = allocate_analytic_sparse_workspace(
-                source,
-                row_capacity=(
-                    reserve_counted_capacity(int(slot.host_required_row_capacity))
-                    if status & 16
-                    else current.row_capacity
-                ),
-                work_capacity=(
-                    reserve_counted_capacity(int(slot.host_required_work_capacity))
-                    if status & (1 | 32)
-                    else current.work_capacity
-                ),
-                text_tile_capacity=(
-                    reserve_counted_capacity(
-                        int(slot.host_required_text_tile_capacity)
+        author_until_ready(source, staged)
+        publish(source, staged)
+        return source, staged
+
+    def retire(
+        source: SimpleNamespace,
+        staged: object,
+    ) -> tuple[SimpleNamespace, PackedSparseHaarCoefficients]:
+        slot = source.slots[staged.slot_index]
+        while True:
+            slot.status_event.synchronize()
+            status = int(slot.host_status)
+            match status:
+                case 0:
+                    row_count = int(slot.host_logical_row_count)
+                    staged.coefficients = compact_sampled_epsilon_publication(
+                        staged.coefficients, row_count
                     )
-                    if status & 8
-                    else current.text_tile_capacity
-                ),
-                text_point_capacity=(
-                    reserve_counted_capacity(
-                        int(slot.host_required_text_point_capacity)
+                    return source, staged.coefficients
+                case _ if status & 128:
+                    with torch.cuda.device(source.device), torch.cuda.stream(
+                        source.stream
+                    ):
+                        slot.integer_capacity = max(
+                            2, slot.integer_capacity * 2
+                        )
+                        slot.device_integer_values = torch.empty(
+                            slot.integer_capacity,
+                            dtype=torch.int64,
+                            device=source.device,
+                        )
+                    author_until_ready(source, staged)
+                    publish(source, staged)
+                case _ if status & 2:
+                    raise RuntimeError(
+                        "analytic source program contains an unknown kind"
                     )
-                    if status & 64
-                    else current.text_point_capacity
-                ),
-                document_capacity=current.document_capacity,
-                scale_capacity=current.maximum_scale_count,
-            )
-        install_analytic_sparse_arena(
-            slot,
-            staged,
-            bind_analytic_sparse_arena(
-                source,
-                slot,
-                staged,
-                staged.haar_operands.geometry,
-                replacement,
-            ),
-        )
-        launch_analytic_sparse_publication(source, staged)
+                case _ if status & 4:
+                    raise RuntimeError(
+                        "analytic source partition stack is shallower than geometry"
+                    )
+                case _:
+                    current = slot.workspace
+                    with torch.cuda.device(source.device), torch.cuda.stream(
+                        source.stream
+                    ):
+                        replacement = allocate(
+                            source,
+                            row_capacity=(
+                                reserve_counted_capacity(
+                                    int(slot.host_required_row_capacity)
+                                )
+                                if status & 16
+                                else current.row_capacity
+                            ),
+                            work_capacity=(
+                                reserve_counted_capacity(
+                                    int(slot.host_required_work_capacity)
+                                )
+                                if status & (1 | 32)
+                                else current.work_capacity
+                            ),
+                            text_tile_capacity=(
+                                reserve_counted_capacity(
+                                    int(slot.host_required_text_tile_capacity)
+                                )
+                                if status & 8
+                                else current.text_tile_capacity
+                            ),
+                            text_point_capacity=(
+                                reserve_counted_capacity(
+                                    int(slot.host_required_text_point_capacity)
+                                )
+                                if status & 64
+                                else current.text_point_capacity
+                            ),
+                            document_capacity=current.document_capacity,
+                            scale_capacity=current.maximum_scale_count,
+                        )
+                    install(
+                        slot,
+                        staged,
+                        bind(
+                            source,
+                            slot,
+                            staged,
+                            staged.haar_operands.geometry,
+                            replacement,
+                        ),
+                    )
+                    publish(source, staged)
 
+    def release(
+        source: SimpleNamespace,
+        staged: object,
+        consumer_stream: torch.cuda.Stream,
+    ) -> SimpleNamespace:
+        source.slots[staged.slot_index].reuse_event.record(consumer_stream)
+        return source
 
-def release_analytic_sparse_batch(
-    source: SimpleNamespace,
-    staged: object,
-    consumer_stream: torch.cuda.Stream,
-) -> SimpleNamespace:
-    """Transfer slot reuse only after the consuming stream completes."""
-
-    source.slots[staged.slot_index].reuse_event.record(consumer_stream)
-    return source
+    return Lifecycle(acquire, stage, retire, release)
 
 
 __all__ = [
-    "AnalyticSparseArena",
-    "acquire_analytic_sparse_batch",
-    "allocate_analytic_sparse_workspace",
-    "bind_analytic_sparse_arena",
-    "execute_analytic_sparse_publication",
-    "install_analytic_sparse_arena",
-    "launch_analytic_sparse_publication",
-    "release_analytic_sparse_batch",
-    "retire_analytic_sparse_batch",
-    "stage_analytic_sparse_batch",
+    "Arena",
+    "Lifecycle",
+    "allocate",
+    "bind",
+    "compose",
+    "install",
+    "publish",
 ]
