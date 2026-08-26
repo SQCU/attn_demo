@@ -78,7 +78,10 @@ from src.data.ztc_budget_sampling import (
     LogUniformTotalCount,
     LogUniformTotalCountOperands,
 )
-from src.data.tree_expansion_sampling import compile_budgeted_tree_expansion
+from src.data.tree_expansion_sampling import (
+    budgeted_rotated_morton_predicate,
+    dyadic_tree_position_measure,
+)
 from src.data.ztc_rejection import LOG_UNIFORM_COUNT_BUDGET
 from quack.sparse_tree_document_budget import (
     sample_sparse_tree_document_budgets_out,
@@ -1058,9 +1061,11 @@ def _stage_operands(
         staged.haar_operands = AnalyticSparseHaarTransformOperands(
             geometry=geometry,
             patterns=authored_scene,
-            expansion=compile_budgeted_tree_expansion(
-                slot.device_rejection_integer_operands[:count],
-                slot.device_rejection_float_operands[:count],
+            expansion_integer_operands=(
+                slot.device_rejection_integer_operands[:count]
+            ),
+            expansion_float_operands=(
+                slot.device_rejection_float_operands[:count]
             ),
         )
     return True
@@ -1075,6 +1080,8 @@ def _launch_production(
     produce_candidates = partial(
         produce_analytic_sparse_haar_candidates,
         haar_operands,
+        expansion_measure=dyadic_tree_position_measure,
+        expansion_predicate=budgeted_rotated_morton_predicate,
     )
     workspace = slot.workspace
     slot.sampled = reserve_sampled_epsilon_publication_arena(

@@ -539,7 +539,8 @@ def execute_analytic_coefficient_tree(
     descriptors: torch.Tensor,
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
-    expansion: object,
+    expansion_integer_operands: torch.Tensor,
+    expansion_float_operands: torch.Tensor,
     node_documents: torch.Tensor,
     node_tops: torch.Tensor,
     node_lefts: torch.Tensor,
@@ -563,6 +564,8 @@ def execute_analytic_coefficient_tree(
     cells_per_brick: int,
     maximum_root_cells: int,
     maximum_morton_bit_count: int,
+    expansion_measure: object,
+    expansion_predicate: object,
 ) -> None:
     """Apply configured moment functionals in one packed geometry pass."""
 
@@ -594,14 +597,8 @@ def execute_analytic_coefficient_tree(
         maximum_morton_bit_count,
         BLOCK=block,
     )
-    (
-        expansion_measure,
-        expansion_predicate,
-        expansion_integer_operands,
-        expansion_float_operands,
-        expansion_integer_stride,
-        expansion_float_stride,
-    ) = expansion
+    expansion_integer_stride = expansion_integer_operands.size(1)
+    expansion_float_stride = expansion_float_operands.size(1)
     for wave in range(scale_capacity):
         wave_node_bound = min(
             node_capacity,

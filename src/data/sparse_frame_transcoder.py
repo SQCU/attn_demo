@@ -28,6 +28,7 @@ from .sparse_haar_moment_relation import (
 from .sparse_haar_functional import (
     initialize_sparse_keyed_addresses,
     initialize_sparse_keyed_rows,
+    reduce_sparse_haar_candidate_values_out,
     scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
 )
@@ -165,20 +166,7 @@ def produce_moment_sparse_haar_candidates(
         required_capacity=workspace.required_work_capacity,
         status=workspace.status,
     )
-    stable_reduce_sparse_keyed_sums(
-        workspace.contribution_document_ids,
-        workspace.contribution_scale_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.candidate_document_ids,
-        workspace.candidate_scale_ids,
-        workspace.candidate_ordinals,
-        workspace.candidate_values,
-        workspace.candidate_count,
-        workspace.radix_workspace,
-        workspace.required_row_capacity,
-        workspace.status,
-    )
+    reduce_sparse_haar_candidate_values_out(workspace)
     workspace.candidate_significant.fill_(True)
     initialize_sparse_keyed_rows(
         workspace.contribution_document_ids,
@@ -291,20 +279,7 @@ def produce_packed_sparse_haar_candidates(
         channels,
         morton_input,
     )
-    stable_reduce_sparse_keyed_sums(
-        workspace.contribution_document_ids,
-        workspace.contribution_scale_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.candidate_document_ids,
-        workspace.candidate_scale_ids,
-        workspace.candidate_ordinals,
-        workspace.candidate_values,
-        workspace.candidate_count,
-        workspace.radix_workspace,
-        workspace.required_row_capacity,
-        workspace.status,
-    )
+    reduce_sparse_haar_candidate_values_out(workspace)
 __all__ = [
     "PackedSparseHaarTransformOperands",
     "RasterSparseHaarSourceOperands",

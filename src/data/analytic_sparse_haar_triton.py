@@ -23,30 +23,30 @@ from .analytic_sparse_haar import (
 from .image_pattern_synthesis import CompiledImagePatternStream
 from .sparse_haar_functional import (
     initialize_sparse_keyed_rows,
+    reduce_sparse_haar_candidate_values_out,
     scatter_sparse_point_haar_contributions,
-    stable_reduce_sparse_keyed_sums,
 )
 from .text_sparse_point_compiler import compile_sparse_text_points
-from .tree_expansion_sampling import TreeExpansion
-
-
 class AnalyticSparseHaarTransformOperands(NamedTuple):
     """The operand-only boundary between image patterns and Haar analysis."""
 
     geometry: PackedAnalyticFieldGeometry
     patterns: CompiledImagePatternStream
-    expansion: TreeExpansion
+    expansion_integer_operands: torch.Tensor
+    expansion_float_operands: torch.Tensor
 
 
 def produce_analytic_sparse_haar_candidates(
     operands: AnalyticSparseHaarTransformOperands,
     workspace: PackedSparseHaarWorkspace,
+    *,
+    expansion_measure: object,
+    expansion_predicate: object,
 ) -> None:
     """Produce exact sparse coefficient candidates from one pattern stream."""
 
     geometry = operands.geometry
     patterns = operands.patterns
-    expansion = operands.expansion
     program = patterns.program
     image_sizes = geometry.image_sizes
     levels = geometry.levels
@@ -93,7 +93,8 @@ def produce_analytic_sparse_haar_candidates(
         kind_artifact_descriptors,
         image_sizes,
         levels,
-        expansion,
+        operands.expansion_integer_operands,
+        operands.expansion_float_operands,
         workspace.region_document_ids,
         workspace.region_rows,
         workspace.region_columns,
@@ -116,21 +117,10 @@ def produce_analytic_sparse_haar_candidates(
         cells_per_brick=cells_per_brick,
         maximum_root_cells=maximum_root_row_count * cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
+        expansion_measure=expansion_measure,
+        expansion_predicate=expansion_predicate,
     )
-    stable_reduce_sparse_keyed_sums(
-        workspace.contribution_document_ids,
-        workspace.contribution_scale_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.candidate_document_ids,
-        workspace.candidate_scale_ids,
-        workspace.candidate_ordinals,
-        workspace.candidate_values,
-        workspace.candidate_count,
-        workspace.radix_workspace,
-        workspace.required_row_capacity,
-        workspace.status,
-    )
+    reduce_sparse_haar_candidate_values_out(workspace)
     point_capacity = workspace.row_capacity // maximum_scale_count
     (
         text_document_ids,
@@ -204,20 +194,7 @@ def produce_analytic_sparse_haar_candidates(
         cells_per_brick=cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
     )
-    stable_reduce_sparse_keyed_sums(
-        workspace.contribution_document_ids,
-        workspace.contribution_scale_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.candidate_document_ids,
-        workspace.candidate_scale_ids,
-        workspace.candidate_ordinals,
-        workspace.candidate_values,
-        workspace.candidate_count,
-        workspace.radix_workspace,
-        workspace.required_row_capacity,
-        workspace.status,
-    )
+    reduce_sparse_haar_candidate_values_out(workspace)
 __all__ = [
     "AnalyticSparseHaarTransformOperands",
     "produce_analytic_sparse_haar_candidates",

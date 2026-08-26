@@ -13,6 +13,8 @@ coefficient-capacity validity mask.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 import triton
 import triton.language as tl
@@ -23,6 +25,9 @@ from dc_attention.sparse_keyed_segmented_reduce import (
 from .sparse_haar_addressing import (
     compact_rectangular_morton_rank,
 )
+
+if TYPE_CHECKING:
+    from .analytic_sparse_haar import PackedSparseHaarWorkspace
 
 
 @triton.jit(
@@ -774,6 +779,27 @@ def stable_reduce_sparse_keyed_sums(
     )
 
 
+def reduce_sparse_haar_candidate_values_out(
+    workspace: PackedSparseHaarWorkspace,
+) -> None:
+    """Reduce sparse value contributions into the workspace candidate relation."""
+
+    stable_reduce_sparse_keyed_sums(
+        workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
+        workspace.contribution_ordinals,
+        workspace.contribution_values,
+        workspace.candidate_document_ids,
+        workspace.candidate_scale_ids,
+        workspace.candidate_ordinals,
+        workspace.candidate_values,
+        workspace.candidate_count,
+        workspace.radix_workspace,
+        workspace.required_row_capacity,
+        workspace.status,
+    )
+
+
 def haar_coefficients_from_child_moments(
     child_sums: torch.Tensor,
     normalization_spans: torch.Tensor,
@@ -1019,6 +1045,7 @@ __all__ = [
     "haar_coefficients_from_child_moments",
     "initialize_sparse_keyed_rows",
     "pack_reduced_ztc_masks",
+    "reduce_sparse_haar_candidate_values_out",
     "scatter_sparse_point_haar_contributions",
     "scatter_sparse_ztc_closure",
     "sparse_parseval_rms",

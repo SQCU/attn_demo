@@ -1,20 +1,9 @@
 """Higher-order sampling of an implicit coefficient-tree frontier."""
 
-import torch
 import triton
 import triton.language as tl
 
 from .sparse_haar_addressing import compact_rectangular_morton_rank
-
-
-type TreeExpansion = tuple[
-    object,
-    object,
-    torch.Tensor,
-    torch.Tensor,
-    int,
-    int,
-]
 
 
 @triton.jit
@@ -70,24 +59,7 @@ def budgeted_rotated_morton_predicate(
     selected_rank = (wave_rank + rotation) % nonempty_wave
     return requested & ((budget < 0) | (selected_rank < split_quota))
 
-
-def compile_budgeted_tree_expansion(
-    integer_operands: torch.Tensor,
-    float_operands: torch.Tensor,
-) -> TreeExpansion:
-    """Bind device operand relations without copying or specializing values."""
-
-    return (
-        dyadic_tree_position_measure,
-        budgeted_rotated_morton_predicate,
-        integer_operands,
-        float_operands,
-        integer_operands.size(1),
-        float_operands.size(1),
-    )
-
-
 __all__ = [
-    "TreeExpansion",
-    "compile_budgeted_tree_expansion",
+    "budgeted_rotated_morton_predicate",
+    "dyadic_tree_position_measure",
 ]
