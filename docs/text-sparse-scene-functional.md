@@ -22,25 +22,22 @@ change the text div, or consume a different prefix of the record.
 
 ## Python transcription
 
-[`src/data/text_sparse_scene.py`](../src/data/text_sparse_scene.py) translates
-the algebra directly:
+The active Python composition translates the algebra directly:
 
 | Functional term | Python construct | Native operation |
 |---|---|---|
 | `layoutPolicy` | `TextLayoutPolicy` | packed integer/float policy slabs |
-| `sampleDomain` | `backend.sample_domain` | batched tensor program |
-| `sampleTextDiv` | `backend.sample_text_div` | batched tensor program |
-| `typeset` | `backend.typeset` | complete-record glyph layout |
-| `scene` | `SparseGlyphScene` | counted packed tensors |
-| `querySparseHaar` | `backend.query_sparse_haar` | sparse keyed contribution/reduction |
+| `sampleDomain` / `sampleTextDiv` / `typeset` | `text_layout_triton.py` | complete-record batched layout |
+| `scene` | `ImagePatternScene` | authored device-resident pattern product |
+| text point query | `query_sparse_text_points` | counted spatial RGB deltas |
+| `querySparseHaar` | `scatter_sparse_point_haar_contributions` | shared sparse Haar addressing |
 
-`author_text_scene` deliberately has no LOD, raster shape, image-size, epsilon,
-or ZTC operand. Its domain is a normalized fixed-point rectangle plus sampled
-aspect, and `typeset` returns a transform from font-metric coordinates into the
-already sampled div. `query_text_scene_coefficients` is the first operation that
-accepts maximum coefficient depths. Both CPU and accelerator implementations
-implement the same four native operations and borrow caller-owned tensor
-arenas; the hot path does not exchange per-document Python objects.
+`author_image_pattern_scene` receives domain geometry but no coefficient LOD,
+epsilon, or ZTC operand. The text author maps font-metric coordinates into the
+already sampled div. `query_sparse_text_points` consumes that authored scene;
+the shared point-to-Haar leaf is the first text-related composition that
+observes coefficient depth. The hot path exchanges only caller-owned tensor
+products, never per-document Python objects.
 
 ## Complete-story source distribution
 

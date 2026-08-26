@@ -146,19 +146,15 @@ from .text_sparse_scene import (
     OriginPolicy,
     PaddingPolicy,
     ScalePolicy,
-    SparseCoefficientScene,
-    SparseGlyphScene,
+    SparseTextPointRelation,
     TextDivPolicy,
     TextLayoutDistribution,
     TextLayoutPolicy,
     TextLayoutPolicyCode,
     TextLayoutPolicySlabs,
-    TextSparseSceneBackend,
     WrappingPolicy,
-    author_text_scene,
     layout_distribution_from_configuration,
     pack_layout_distribution,
-    query_text_scene_coefficients,
 )
 from .configuration import load_data_source_configuration
 from .token_rate import LogUniformTokenRate

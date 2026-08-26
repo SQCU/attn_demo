@@ -23,6 +23,12 @@ from .analytic_field_triton import (
     TEXT_OPTICAL_DENSITY_SCALE_TL,
     text_overlay_value,
 )
+from .analytic_sparse_haar import (
+    PackedAnalyticFieldGeometry,
+    PackedSparseHaarWorkspace,
+)
+from .image_pattern_synthesis import ImagePatternScene
+from .text_sparse_scene import SparseTextPointRelation
 
 
 @triton.jit
@@ -526,7 +532,6 @@ def _evaluate_text_points_kernel(
     coefficient_scale_count,
     documents,
     maximum_morton_bit_count,
-    PRODUCER: tl.constexpr,
     BACKGROUND: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -539,7 +544,6 @@ def _evaluate_text_points_kernel(
     producer = tl.load(
         document_producer_ids + document, mask=live, other=-1
     )
-    live &= producer == PRODUCER
     artifact_id = tl.load(
         document_artifact_ids + document, mask=live, other=0
     )
@@ -559,6 +563,7 @@ def _evaluate_text_points_kernel(
     ).to(tl.int64)
     delta0, delta1, delta2, correction = text_overlay_value(
         document,
+        producer,
         artifact_id,
         row,
         column,
@@ -633,46 +638,49 @@ def _reduce_text_document_corrections_kernel(
     )
 
 
-def compile_sparse_text_points(
-    document_kind_ids: torch.Tensor,
-    document_artifact_ids: torch.Tensor,
-    document_float_values: torch.Tensor,
-    document_float_offsets: torch.Tensor,
-    document_integer_values: torch.Tensor,
-    document_integer_offsets: torch.Tensor,
-    artifact_float_values: torch.Tensor,
-    artifact_integer_values: torch.Tensor,
-    descriptors: torch.Tensor,
-    image_sizes: torch.Tensor,
-    document_producer_ids: torch.Tensor,
-    text_coefficient_functionals: tuple[tuple[int, object], ...],
-    document_energy: torch.Tensor,
-    document_counts: torch.Tensor,
-    document_offsets: torch.Tensor,
-    glyph_candidate_counts: torch.Tensor,
-    glyph_candidate_prefix: torch.Tensor,
-    reduced_documents: torch.Tensor,
-    reduced_rows: torch.Tensor,
-    reduced_columns: torch.Tensor,
-    reduced_densities: torch.Tensor,
-    point_documents: torch.Tensor,
-    point_rows: torch.Tensor,
-    point_columns: torch.Tensor,
-    point_densities: torch.Tensor,
-    point_corrections: torch.Tensor,
-    point_count: torch.Tensor,
-    radix_workspace: torch.Tensor,
-    required_text_tile_capacity: torch.Tensor,
-    required_text_point_capacity: torch.Tensor,
-    required_row_capacity: torch.Tensor,
-    status: torch.Tensor,
-    *,
-    candidate_tile_capacity: int,
-    coefficient_scale_count: int,
-    output_point_capacity: int,
-    maximum_morton_bit_count: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Publish one counted relation of exact composed text RGB deltas."""
+def query_sparse_text_points(
+    scene: ImagePatternScene,
+    geometry: PackedAnalyticFieldGeometry,
+    workspace: PackedSparseHaarWorkspace,
+) -> SparseTextPointRelation:
+    """Query one authored text scene into exact sparse spatial RGB deltas."""
+
+    program = scene.program
+    document_kind_ids = program.document_kind_ids
+    document_artifact_ids = program.document_artifact_ids
+    document_float_values = program.document_float_values
+    document_float_offsets = program.document_float_offsets
+    document_integer_values = program.document_integer_values
+    document_integer_offsets = program.document_integer_offsets
+    artifact_float_values = program.artifact_float_values
+    artifact_integer_values = program.artifact_integer_values
+    descriptors = program.kind_artifact_descriptors
+    document_producer_ids = program.document_producer_ids
+    image_sizes = geometry.image_sizes
+    document_energy = workspace.document_square_sums
+    document_counts = workspace.text_document_counts
+    document_offsets = workspace.text_document_offsets
+    glyph_candidate_counts = workspace.text_reduction.candidate_counts
+    glyph_candidate_prefix = workspace.text_reduction.candidate_prefix
+    reduced_documents = workspace.text_reduction.document_ids
+    reduced_rows = workspace.text_reduction.rows
+    reduced_columns = workspace.text_reduction.columns
+    reduced_densities = workspace.text_reduction.densities
+    point_documents = workspace.text_point_document_ids
+    point_rows = workspace.text_point_rows
+    point_columns = workspace.text_point_columns
+    point_densities = workspace.text_point_values
+    point_corrections = workspace.text_point_corrections
+    point_count = workspace.text_point_count
+    radix_workspace = workspace.text_spatial_radix_workspace
+    required_text_tile_capacity = workspace.required_text_tile_capacity
+    required_text_point_capacity = workspace.required_text_point_capacity
+    required_row_capacity = workspace.required_row_capacity
+    status = workspace.status
+    candidate_tile_capacity = workspace.text_reduction.tile_capacity
+    coefficient_scale_count = geometry.maximum_scale_count
+    output_point_capacity = workspace.row_capacity // coefficient_scale_count
+    maximum_morton_bit_count = geometry.maximum_morton_bit_count
 
     documents = image_sizes.shape[0]
     point_capacity = point_documents.shape[0]
@@ -753,37 +761,35 @@ def compile_sparse_text_points(
         radix_workspace,
     )
     point_corrections[:output_point_capacity].zero_()
-    for producer, background in text_coefficient_functionals:
-        _evaluate_text_points_kernel[
-            (triton.cdiv(output_point_capacity, 128),)
-        ](
-            document_artifact_ids,
-            document_float_values,
-            document_float_offsets,
-            document_integer_values,
-            document_integer_offsets,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            image_sizes,
-            document_producer_ids,
-            document_energy,
-            reduced_documents,
-            reduced_rows,
-            reduced_columns,
-            reduced_densities,
-            point_corrections,
-            point_count,
-            required_row_capacity,
-            status,
-            output_point_capacity,
-            coefficient_scale_count,
-            documents,
-            maximum_morton_bit_count,
-            PRODUCER=producer,
-            BACKGROUND=background,
-            BLOCK=128,
-        )
+    _evaluate_text_points_kernel[
+        (triton.cdiv(output_point_capacity, 128),)
+    ](
+        document_artifact_ids,
+        document_float_values,
+        document_float_offsets,
+        document_integer_values,
+        document_integer_offsets,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        image_sizes,
+        document_producer_ids,
+        document_energy,
+        reduced_documents,
+        reduced_rows,
+        reduced_columns,
+        reduced_densities,
+        point_corrections,
+        point_count,
+        required_row_capacity,
+        status,
+        output_point_capacity,
+        coefficient_scale_count,
+        documents,
+        maximum_morton_bit_count,
+        BACKGROUND=scene.coefficient_measure,
+        BLOCK=128,
+    )
     document_counts[:documents].zero_()
     _count_text_points_by_document_kernel[
         (triton.cdiv(output_point_capacity, 128),)
@@ -808,7 +814,7 @@ def compile_sparse_text_points(
         documents,
         BLOCK=256,
     )
-    return (
+    return SparseTextPointRelation(
         reduced_documents[:output_point_capacity],
         reduced_rows[:output_point_capacity],
         reduced_columns[:output_point_capacity],
@@ -817,4 +823,4 @@ def compile_sparse_text_points(
     )
 
 
-__all__ = ["compile_sparse_text_points"]
+__all__ = ["query_sparse_text_points"]

@@ -35,11 +35,11 @@ from src.data.configuration import load_data_source_configuration
 from src.data.dragon_field_artifact import load_dragon_field_artifact
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.image_pattern_synthesis import (
-    CompiledImagePatternStream,
+    ImagePatternScene,
     ImagePatternShaderBinding,
     ImagePatternSynthesisContinuation,
-    compile_image_pattern_shader,
-    synthesize_image_patterns,
+    compose_image_pattern_shader,
+    author_image_pattern_scene,
 )
 from src.data.source_sampling_aot import (
     assign_source_identities_out,
@@ -107,7 +107,7 @@ class StagedAnalyticSparseBatch:
         self.sample_ids = sample_ids
         self.document_count = document_count
         self.maximum_scale_count = 0
-        self.pattern_stream: CompiledImagePatternStream | None = None
+        self.pattern_scene: ImagePatternScene | None = None
         self.pattern_continuation: ImagePatternSynthesisContinuation | None = None
         self.haar_operands: AnalyticSparseHaarTransformOperands | None = None
         self.coefficients: PackedSparseHaarCoefficients | None = None
@@ -155,16 +155,14 @@ def _coefficient_function_schedule(
     text_background_styles: tuple[str, ...],
     device: torch.device,
 ) -> tuple[
-    tuple[object, ...],
     object,
-    tuple[tuple[int, object], ...],
+    int,
     torch.Tensor,
     torch.Tensor,
 ]:
     """Compile renderer configuration into functions and segment lookups."""
 
     functionals = []
-    text_functionals = []
     kind_schedule = torch.full((KIND_COUNT, 3), -1, dtype=torch.int64)
     artifact_schedule = torch.full((4,), -1, dtype=torch.int64)
     if has_dragon:
@@ -188,12 +186,10 @@ def _coefficient_function_schedule(
             artifact, functional = definitions[name]
             slot = len(functionals)
             functionals.append(functional)
-            text_functionals.append((slot, functional))
             artifact_schedule[artifact] = slot
     return (
-        tuple(functionals),
         compose_analytic_moment_functionals(tuple(functionals)),
-        tuple(text_functionals),
+        len(functionals),
         kind_schedule.to(device, non_blocking=True),
         artifact_schedule.to(device, non_blocking=True),
     )
@@ -599,9 +595,8 @@ def open_source(
                 )
             )
     (
-        coefficient_functionals,
         coefficient_functional,
-        text_coefficient_functionals,
+        coefficient_producer_count,
         producer_kind_schedule,
         producer_artifact_schedule,
     ) = _coefficient_function_schedule(
@@ -662,10 +657,9 @@ def open_source(
         artifact_float_values=artifact_float,
         artifact_integer_values=artifact_integer,
         kind_artifact_descriptors=descriptors,
-        pattern_shader=compile_image_pattern_shader(tuple(renderers)),
-        coefficient_functionals=coefficient_functionals,
+        pattern_shader=compose_image_pattern_shader(tuple(renderers)),
         coefficient_functional=coefficient_functional,
-        text_coefficient_functionals=text_coefficient_functionals,
+        coefficient_producer_count=coefficient_producer_count,
         producer_kind_schedule=producer_kind_schedule,
         producer_artifact_schedule=producer_artifact_schedule,
         text_pages=text_pages,
@@ -791,11 +785,10 @@ def _stage_operands(
                 pages.source_parameter_bytes.view(count, 32),
                 non_blocking=True,
             )
-        authored_scene, authored_continuation = synthesize_image_patterns(
+        authored_scene, authored_continuation = author_image_pattern_scene(
             source.pattern_shader,
             source.coefficient_functional,
-            len(source.coefficient_functionals),
-            source.text_coefficient_functionals,
+            source.coefficient_producer_count,
             device_local_ids,
             device_kinds,
             device_sizes,
@@ -816,7 +809,7 @@ def _stage_operands(
             dragon_kind=DRAGON_KIND,
             text_kind=TEXT_KIND,
         )
-        staged.pattern_stream = authored_scene
+        staged.pattern_scene = authored_scene
         staged.pattern_continuation = authored_continuation
         finalize_mixed_source_operands(
             device_kinds,
@@ -955,7 +948,7 @@ def _stage_operands(
             )
         staged.haar_operands = AnalyticSparseHaarTransformOperands(
             geometry=geometry,
-            patterns=authored_scene,
+            scene=authored_scene,
             expansion_integer_operands=(
                 slot.device_rejection_integer_operands[:count]
             ),

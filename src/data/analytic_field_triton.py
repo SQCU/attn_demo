@@ -40,6 +40,7 @@ def _combine_alpha(accumulated, incoming):
 @triton.jit
 def text_overlay_value(
     document,
+    producer,
     artifact_id,
     row,
     column,
@@ -69,6 +70,7 @@ def text_overlay_value(
     parameter = document_float_values + float_offset
     integer_parameter = document_integer_values + integer_offset
     base = BACKGROUND(
+        producer,
         artifact_id,
         parameter,
         integer_parameter,

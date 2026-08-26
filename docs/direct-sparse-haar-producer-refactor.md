@@ -11,8 +11,8 @@ the direct producer matches it; it is not the desired production algorithm.
 The production call graph now names the three transformations directly:
 
 ```text
-synthesize_image_patterns(compiled_shader, source_operands, output_arenas)
-  -> (compiled_pattern_stream, pattern_continuation)
+author_image_pattern_scene(composed_shader, source_operands, output_arenas)
+  -> (image_pattern_scene, pattern_continuation)
 
 stream_sparse_haar_ground_truth_ztc(pattern_or_frame_stream, haar_arena)
   -> (counted_ground_truth_coefficients, haar_continuation)
@@ -28,7 +28,7 @@ reject_sparse_coefficients(
 The tuples contain tensor views and device scalar state over caller-owned
 arenas.  They do not contain copied coefficient lists, padded validity masks,
 source dictionaries, or a source-specific continuation callback.  The source
-updates the stable operands of its compiled pattern or raster stream; another
+updates the stable operands of its composed pattern or raster stream; another
 call to the Haar/ZTC function publishes the next counted span into the same
 arena.  Rejection can consume either span without a host retirement or a
 different coefficient representation.

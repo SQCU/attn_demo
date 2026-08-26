@@ -1,19 +1,16 @@
-"""Typed functional boundary for text-authored sparse coefficient scenes.
+"""Layout-policy and counted-result products for sparse text scenes.
 
-The public signatures encode the dependency graph before any backend is
-chosen.  In particular, ``author_text_scene`` has no coefficient depth,
-image-size, raster, or epsilon operand.  Those operands first appear when an
-immutable scene is queried for sparse Haar coefficients.
-
-Python owns configuration parsing and tensor carriers only.  CPU/CUDA
-backends implement the batched atomics against caller-owned tensor arenas.
+``author_image_pattern_scene`` owns layout and returns the shared authored
+scene product. ``query_sparse_text_points`` consumes that scene and returns
+``SparseTextPointRelation``; shared Haar leaves perform coefficient addressing
+and publication afterward.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import IntEnum, StrEnum
-from typing import NamedTuple, Protocol
+from typing import NamedTuple
 
 import torch
 
@@ -111,82 +108,14 @@ class TextLayoutPolicySlabs(NamedTuple):
     candidate_column_count_offsets: torch.Tensor
 
 
-class SparseGlyphScene(NamedTuple):
-    """Scale-independent analytic scene in packed, counted tensor storage.
-
-    Rectangles and transforms use fixed-point scene coordinates. The unit
-    square is represented by ``coordinate_one``; coefficient LOD changes only
-    how that square is sampled.
-    """
-
-    domain_rectangles: torch.Tensor
-    text_div_rectangles: torch.Tensor
-    glyph_ids: torch.Tensor
-    glyph_origins: torch.Tensor
-    glyph_transforms: torch.Tensor
-    document_glyph_offsets: torch.Tensor
-    consumed_record_terminals: torch.Tensor
-    record_terminals: torch.Tensor
-    logical_glyph_count: torch.Tensor
-    coordinate_one: int
-
-
-class SparseCoefficientScene(NamedTuple):
-    """One finite-depth query of an immutable glyph scene."""
+class SparseTextPointRelation(NamedTuple):
+    """Counted spatial RGB deltas emitted from one authored glyph scene."""
 
     document_ids: torch.Tensor
-    scale_ids: torch.Tensor
-    morton_ordinals: torch.Tensor
+    rows: torch.Tensor
+    columns: torch.Tensor
     values: torch.Tensor
-    logical_row_count: torch.Tensor
-
-
-class TextSparseSceneBackend(Protocol):
-    """Batched atomics required from every CPU or accelerator backend."""
-
-    def sample_domain(
-        self,
-        sample_ids: torch.Tensor,
-        policy_ids: torch.Tensor,
-        policy_slabs: TextLayoutPolicySlabs,
-        output_domain_rectangles: torch.Tensor,
-    ) -> None: ...
-
-    def sample_text_div(
-        self,
-        sample_ids: torch.Tensor,
-        policy_ids: torch.Tensor,
-        policy_slabs: TextLayoutPolicySlabs,
-        domain_rectangles: torch.Tensor,
-        output_text_div_rectangles: torch.Tensor,
-    ) -> None: ...
-
-    def typeset(
-        self,
-        record_values: torch.Tensor,
-        record_offsets: torch.Tensor,
-        glyph_metric_values: torch.Tensor,
-        glyph_metric_offsets: torch.Tensor,
-        policy_ids: torch.Tensor,
-        policy_slabs: TextLayoutPolicySlabs,
-        domain_rectangles: torch.Tensor,
-        text_div_rectangles: torch.Tensor,
-        output_glyph_ids: torch.Tensor,
-        output_glyph_origins: torch.Tensor,
-        output_glyph_transforms: torch.Tensor,
-        output_document_glyph_offsets: torch.Tensor,
-        output_consumed_record_terminals: torch.Tensor,
-        output_logical_glyph_count: torch.Tensor,
-        workspace: object,
-        coordinate_one: int,
-    ) -> SparseGlyphScene: ...
-
-    def query_sparse_haar(
-        self,
-        scene: SparseGlyphScene,
-        maximum_scale_counts: torch.Tensor,
-        workspace: object,
-    ) -> SparseCoefficientScene: ...
+    logical_point_count: torch.Tensor
 
 
 _ORIGIN_CODES = {
@@ -340,89 +269,19 @@ def pack_layout_distribution(
     )
 
 
-def author_text_scene(
-    backend: TextSparseSceneBackend,
-    *,
-    sample_ids: torch.Tensor,
-    policy_ids: torch.Tensor,
-    policy_slabs: TextLayoutPolicySlabs,
-    record_values: torch.Tensor,
-    record_offsets: torch.Tensor,
-    glyph_metric_values: torch.Tensor,
-    glyph_metric_offsets: torch.Tensor,
-    domain_rectangles: torch.Tensor,
-    text_div_rectangles: torch.Tensor,
-    glyph_ids: torch.Tensor,
-    glyph_origins: torch.Tensor,
-    glyph_transforms: torch.Tensor,
-    document_glyph_offsets: torch.Tensor,
-    consumed_record_terminals: torch.Tensor,
-    logical_glyph_count: torch.Tensor,
-    workspace: object,
-    coordinate_one: int,
-) -> SparseGlyphScene:
-    """Author one complete, immutable scene without a coefficient LOD."""
-
-    backend.sample_domain(
-        sample_ids, policy_ids, policy_slabs, domain_rectangles
-    )
-    backend.sample_text_div(
-        sample_ids,
-        policy_ids,
-        policy_slabs,
-        domain_rectangles,
-        text_div_rectangles,
-    )
-    return backend.typeset(
-        record_values,
-        record_offsets,
-        glyph_metric_values,
-        glyph_metric_offsets,
-        policy_ids,
-        policy_slabs,
-        domain_rectangles,
-        text_div_rectangles,
-        glyph_ids,
-        glyph_origins,
-        glyph_transforms,
-        document_glyph_offsets,
-        consumed_record_terminals,
-        logical_glyph_count,
-        workspace,
-        coordinate_one,
-    )
-
-
-def query_text_scene_coefficients(
-    backend: TextSparseSceneBackend,
-    scene: SparseGlyphScene,
-    maximum_scale_counts: torch.Tensor,
-    workspace: object,
-) -> SparseCoefficientScene:
-    """Query LOD only after scene authorship; never reflow or drop content."""
-
-    return backend.query_sparse_haar(
-        scene, maximum_scale_counts, workspace
-    )
-
-
 __all__ = [
     "ContentPolicy",
     "CoordinateBasis",
     "OriginPolicy",
     "PaddingPolicy",
     "ScalePolicy",
-    "SparseCoefficientScene",
-    "SparseGlyphScene",
+    "SparseTextPointRelation",
     "TextDivPolicy",
     "TextLayoutDistribution",
     "TextLayoutPolicy",
     "TextLayoutPolicyCode",
     "TextLayoutPolicySlabs",
-    "TextSparseSceneBackend",
     "WrappingPolicy",
-    "author_text_scene",
     "layout_distribution_from_configuration",
     "pack_layout_distribution",
-    "query_text_scene_coefficients",
 ]

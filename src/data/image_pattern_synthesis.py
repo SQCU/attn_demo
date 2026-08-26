@@ -1,13 +1,13 @@
-"""Compiled image-pattern authorship over caller-owned tensor relations.
+"""Functionally composed image-pattern authorship over tensor relations.
 
 This is the only source-authorship boundary used by analytic image datasets.
-It consumes a construction-time compiled shader and publishes an operand-only
+It consumes a construction-time composed shader and publishes an operand-only
 pattern stream.  Haar analysis, Morton addressing, zero-tree closure, epsilon
 selection, embedding, and viewing are deliberately absent.
 """
 
 from collections.abc import Callable
-import linecache
+from functools import reduce
 from typing import NamedTuple
 
 import torch
@@ -44,18 +44,14 @@ class ImagePatternShaderBinding(NamedTuple):
     sampling_seed: int
 
 
-class CompiledImagePatternShader(NamedTuple):
-    """One straight-line authoring program compiled from configured leaves."""
-
-    function: Callable[..., None]
+ImagePatternShader = Callable[..., None]
 
 
-class CompiledImagePatternStream(NamedTuple):
-    """A reusable shader program plus its packed, device-resident operands."""
+class ImagePatternScene(NamedTuple):
+    """One authored scene plus its source-neutral coefficient functional."""
 
     program: PackedAnalyticSourceProgram
     coefficient_measure: object
-    sparse_layer_measures: tuple[tuple[int, object], ...]
 
 
 class ImagePatternSynthesisContinuation(NamedTuple):
@@ -108,10 +104,73 @@ def _schedule_image_pattern_measures_kernel(
     )
 
 
-def compile_image_pattern_shader(
+def _empty_image_pattern_shader(*operands: object) -> None:
+    return None
+
+
+def _prepend_image_pattern_shader(
+    continuation: ImagePatternShader,
+    binding: ImagePatternShaderBinding,
+) -> ImagePatternShader:
+    """Prepend one configured leaf to a fixed callable composition."""
+
+    match binding:
+        case ImagePatternShaderBinding(
+            operation, float_values, integer_values, sampling_seed
+        ):
+            def author(
+                sample_ids,
+                document_kind_ids,
+                image_sizes,
+                source_bytes,
+                source_offsets,
+                source_family_ids,
+                document_integer_values,
+                document_integer_offsets,
+                dragon_kind,
+                text_kind,
+                output_parameters,
+                output_artifact_ids,
+            ) -> None:
+                operation(
+                    sample_ids,
+                    document_kind_ids,
+                    image_sizes,
+                    source_bytes,
+                    source_offsets,
+                    source_family_ids,
+                    document_integer_values,
+                    document_integer_offsets,
+                    float_values,
+                    integer_values,
+                    sampling_seed,
+                    dragon_kind,
+                    text_kind,
+                    output_parameters,
+                    output_artifact_ids,
+                )
+                continuation(
+                    sample_ids,
+                    document_kind_ids,
+                    image_sizes,
+                    source_bytes,
+                    source_offsets,
+                    source_family_ids,
+                    document_integer_values,
+                    document_integer_offsets,
+                    dragon_kind,
+                    text_kind,
+                    output_parameters,
+                    output_artifact_ids,
+                )
+
+            return author
+
+
+def compose_image_pattern_shader(
     bindings: tuple[ImagePatternShaderBinding, ...],
-) -> CompiledImagePatternShader:
-    """Compile configured image authors into one loop-free callable.
+) -> ImagePatternShader:
+    """Compose configured image authors into one fixed callable.
 
     Configuration determines the straight-line sequence once.  Document kind,
     source identity, and every authored value remain tensor operands.  CUDA
@@ -119,59 +178,17 @@ def compile_image_pattern_shader(
     iterator or a source-name switch in the steady data path.
     """
 
-    arguments = (
-        "sample_ids",
-        "document_kind_ids",
-        "image_sizes",
-        "source_bytes",
-        "source_offsets",
-        "source_family_ids",
-        "document_integer_values",
-        "document_integer_offsets",
-        "dragon_kind",
-        "text_kind",
-        "output_parameters",
-        "output_artifact_ids",
+    return reduce(
+        _prepend_image_pattern_shader,
+        reversed(bindings),
+        _empty_image_pattern_shader,
     )
-    lines = [f"def author({', '.join(arguments)}):"]
-    namespace: dict[str, object] = {"__name__": __name__}
-    common = ", ".join(arguments[:8])
-    tail = ", ".join(arguments[8:])
-    for index, binding in enumerate(bindings):
-        operation = f"_operation_{index}"
-        floats = f"_float_values_{index}"
-        integers = f"_integer_values_{index}"
-        seed = f"_sampling_seed_{index}"
-        namespace[operation] = binding.operation
-        namespace[floats] = binding.float_values
-        namespace[integers] = binding.integer_values
-        namespace[seed] = binding.sampling_seed
-        lines.append(
-            f"    {operation}({common}, {floats}, {integers}, {seed}, {tail})"
-        )
-    if not bindings:
-        lines.append("    return None")
-    source = "\n".join(lines) + "\n"
-    identity = "_".join(
-        getattr(binding.operation, "__name__", f"shader{index}")
-        for index, binding in enumerate(bindings)
-    )
-    filename = f"<attn_demo_image_pattern_shader_{identity}>"
-    linecache.cache[filename] = (
-        len(source),
-        None,
-        source.splitlines(keepends=True),
-        filename,
-    )
-    exec(compile(source, filename, "exec"), namespace)
-    return CompiledImagePatternShader(namespace["author"])
 
 
-def synthesize_image_patterns(
-    shader: CompiledImagePatternShader,
+def author_image_pattern_scene(
+    shader: ImagePatternShader,
     coefficient_measure: object,
     producer_count: int,
-    sparse_layer_measures: tuple[tuple[int, object], ...],
     sample_ids: torch.Tensor,
     document_kind_ids: torch.Tensor,
     image_sizes: torch.Tensor,
@@ -192,10 +209,10 @@ def synthesize_image_patterns(
     *,
     dragon_kind: int,
     text_kind: int,
-) -> tuple[CompiledImagePatternStream, ImagePatternSynthesisContinuation]:
+) -> tuple[ImagePatternScene, ImagePatternSynthesisContinuation]:
     """Author one batch and return only non-owning tensor continuations."""
 
-    shader.function(
+    shader(
         sample_ids,
         document_kind_ids,
         image_sizes,
@@ -222,7 +239,7 @@ def synthesize_image_patterns(
         producer_count=producer_count,
         BLOCK=128,
     )
-    stream = CompiledImagePatternStream(
+    scene = ImagePatternScene(
         program=PackedAnalyticSourceProgram(
             document_kind_ids=document_kind_ids,
             document_artifact_ids=output_artifact_ids,
@@ -236,9 +253,8 @@ def synthesize_image_patterns(
             document_producer_ids=output_document_producer_ids,
         ),
         coefficient_measure=coefficient_measure,
-        sparse_layer_measures=sparse_layer_measures,
     )
-    return stream, ImagePatternSynthesisContinuation(
+    return scene, ImagePatternSynthesisContinuation(
         output_parameters,
         output_artifact_ids,
         output_document_producer_ids,
@@ -246,10 +262,10 @@ def synthesize_image_patterns(
 
 
 __all__ = [
-    "CompiledImagePatternShader",
-    "CompiledImagePatternStream",
+    "ImagePatternScene",
+    "ImagePatternShader",
     "ImagePatternShaderBinding",
     "ImagePatternSynthesisContinuation",
-    "compile_image_pattern_shader",
-    "synthesize_image_patterns",
+    "compose_image_pattern_shader",
+    "author_image_pattern_scene",
 ]

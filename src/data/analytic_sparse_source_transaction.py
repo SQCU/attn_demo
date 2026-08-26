@@ -258,7 +258,7 @@ def acquire_analytic_sparse_batch(
     staged.sample_ids = slot.sample_ids[:document_count]
     staged.document_count = document_count
     staged.maximum_scale_count = 0
-    staged.pattern_stream = None
+    staged.pattern_scene = None
     staged.pattern_continuation = None
     staged.haar_operands = None
     staged.coefficients = None
