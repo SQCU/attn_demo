@@ -321,9 +321,6 @@ def open_haar_task_basis_source(
     task_basis = haar_task_basis_config_from_mapping(
         model_configuration["task_basis"]["image_haar"]
     )
-    analysis = {
-        ("scale", "row", "column", "orientation"): analyze_haar_basis,
-    }[task_basis.coordinate_order]
     serialization = ImageCoefficientSerialization(
         transform=task_basis.transform,
         levels=task_basis.levels,
