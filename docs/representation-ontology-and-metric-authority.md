@@ -50,11 +50,11 @@ at minimum, keeping distinct:
 
 - support error: missed and invented coefficient coordinates;
 - coefficient-value error on the relevant support relation;
-- rate: retained rows, valid scalars, and serialized program/payload cost;
+- rate: retained rows, valid scalars, and serialized metadata/coefficient cost;
 - errors resolved by the representation's own coordinates, such as scale,
   location, orientation, frequency, phase, or time support; and
-- population means and variances across independently sampled programs, not
-  merely repeated presentations of one program.
+- population means and variances across independently sampled documents, not
+  merely repeated presentations of one source state.
 
 No inverse renderer is required to define those quantities.
 
@@ -109,9 +109,9 @@ Video evaluation should therefore report, as applicable:
   phase, and spatial support;
 - coefficient error on matched or declared-union support;
 - error versus non-scale as well as scale-conditioned rate operands;
-- serialized coefficient and source-program rate per unit presentation time;
-- recovered temporal/gauge program error; and
-- population variation across independent source programs and trajectories.
+- serialized coefficient and metadata rate per unit presentation time;
+- recovered temporal or gauge metadata error; and
+- population variation across independent source documents and trajectories.
 
 Selected RGB videos and metric-over-time figures then demonstrate how those
 errors present under a specific synthesis functional.  They do not establish
@@ -120,7 +120,7 @@ a privileged raster ontology.
 ## Audio
 
 The same rule applies to audio.  If the source document is a chirplet or other
-time-frequency coefficient program, its support and values define the primary
+time-frequency coefficient document, its support and values define the primary
 autoencoding relation.  Pure FM support error is not a substitute for chirplet
 support error when the task representation includes time localization,
 envelope, phase, or multiscale structure.  Waveform-amplitude error after an

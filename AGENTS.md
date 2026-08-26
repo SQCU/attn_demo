@@ -180,34 +180,20 @@ and inherited branches do not bypass the rule.
 
 ## Coefficient data authority
 
-`src.data.CoefficientBatch` and
-`src.data.PackedSparseHaarCoefficients` are source/preparation storage
-authorities, not alternate model APIs. A high-water Kcap arena is storage,
-never task semantics: kernels consume its device logical count and overflow
-causes an outer-boundary grow-and-replay. Source configuration resolves one
-producer, and that producer owns content sampling only. Every basis and depth
-lowers through the same literal task-basis coefficient-row product before the
-model. There is no fixed-depth model path, open-depth model path, alternate
-autoencoding data module, per-scale Python model graph, coefficient-capacity
-validity mask, or coefficient-capacity support tensor. Basis, hierarchy,
-ordering, and model-row chunking are explicit operands of the source-authored
-task basis; no caller may reopen the source, infer a serialization, or
-patchify coefficients independently.
+`src.data.CoefficientBatch` is source-side storage for the Haar basis, not an
+alternate model API. Audio chirplets and Haar both lower to the one
+`PackedBasisRows` relation before model execution. Each row names one explicit
+basis coordinate and carries one H-rank value vector through the shared
+embedding/unembedding. Cells, orientations, channels, basis kinds, and scales
+may not be inferred, packed together, or promoted into alternate model paths.
 
-Sparse multi-LOD logical geometry uses int64 tensor operands and O(D*S)
-document/scale offsets. Row storage is only explicit visited basis coordinates,
-their H-rank coefficient rows, valid value geometry, significance, and
-successor relations.  A high-water brick arena may remain a source-storage
-lowering, but cells, orientations, channels, and basis types in that arena do
-not thereby become one model token.  The literal sequence relation is authored
-by the configured basis function product, and unrelated coordinates may not be
-coalesced into wider embeddings.  Approximation rows may share one projection
-and detail rows another only where that is the declared Morton embedding
-ablation; orientation-in-brick packing is not admitted.
-Negative successor supervision enumerates absent child slots of visited
-parents and is therefore bounded by four times logical stored rows. Never
-enumerate the unvisited address space or the unused tail of a Kcap arena to
-construct values, labels, or masks.
+Source configuration resolves one source-owned sampling functional. Basis,
+hierarchy, ordering, boundary behavior, and coefficient coordinates are
+explicit operands of the selected task-basis function product. No caller may
+reopen the source, infer a serialization, patchify coefficients independently,
+or adapt a removed sparse/public/program representation into the model.
+Physical high-water storage is never task semantics; only the device logical
+row relation and its offsets are observed by the model and evaluator.
 
 Coefficient archives are self-describing source artifacts. Archive-native
 transform metadata may establish whether an artifact is compatible with a

@@ -1,8 +1,0 @@
-{
-  "source": "src.data.sources.tinystories_fields:prepare",
-  "config": {
-    "parts_glob": "data/tinystories_fields_haar_legible_multiaspect_levels3/parts/part_*.npz",
-    "corpus_path": "data/raw/TinyStories-train.txt",
-    "dtype": "float16"
-  }
-}

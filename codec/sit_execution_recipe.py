@@ -29,43 +29,6 @@ _RETIRED_SCHEMA_V1 = "sit.execution-recipe/v1"
 _RETIRED_SCHEMA_V2 = "sit.execution-recipe/v2"
 
 
-def _projection(
-    backend: str,
-    *,
-    seed: int,
-    bias: bool,
-    row_plan_growth_factor: float,
-) -> dict[str, object]:
-    return {
-        "backend": backend,
-        "bias": bias,
-        "seed": seed,
-        "rht_seed": seed + 1,
-        "row_plan_growth_factor": row_plan_growth_factor,
-    }
-
-
-def _apply_head_projection(
-    head: MutableMapping[str, object],
-    *,
-    backend: str,
-    seed: int,
-    attention_native_kernel_target: str | None,
-    rope_native_kernel_target: str | None,
-    attention_backend: str,
-    row_plan_growth_factor: float,
-) -> None:
-    head["attention_backend"] = attention_backend
-    head["native_kernel_target"] = attention_native_kernel_target
-    head["rope_native_kernel_target"] = rope_native_kernel_target
-    head["projection"] = _projection(
-        backend,
-        seed=seed,
-        bias=bool(head["projection_bias"]),
-        row_plan_growth_factor=row_plan_growth_factor,
-    )
-
-
 def apply_execution_recipe(
     model_configuration: Mapping[str, object],
     recipe: Mapping[str, object],
@@ -146,15 +109,12 @@ def apply_execution_recipe(
     row_growth = float(recipe["row_plan_growth_factor"])
     seed_base = int(recipe["auxiliary_projection_seed_base"])
 
-    for name in ("projection_factorization", "independent_projection", "tied_projection"):
-        value = model.get(name)
+    for name in ("basis_row_embedding", "basis_row_unembedding"):
+        value = model[name]
         if not isinstance(value, MutableMapping):
-            continue
-        if name == "projection_factorization":
-            value["strip_backend"] = coefficient_backend
-            value["basis_backend"] = coefficient_backend
-        else:
-            value["backend"] = coefficient_backend
+            raise TypeError(f"{name} must be a mapping")
+        value["backend"] = coefficient_backend
+        value["row_plan_growth_factor"] = row_growth
 
     for index, name in enumerate(("encoder_backbone", "decoder_backbone")):
         backbone = model[name]
@@ -168,6 +128,7 @@ def apply_execution_recipe(
         if not isinstance(projection, MutableMapping):
             raise TypeError(f"{name}.projection must be a mapping")
         projection["backend"] = projection_backend
+        projection["row_plan_growth_factor"] = row_growth
         ffn = backbone["ffn"]
         if not isinstance(ffn, MutableMapping):
             raise TypeError(f"{name}.ffn must be a mapping")
@@ -182,33 +143,6 @@ def apply_execution_recipe(
             ffn["quack_dynamic_scheduler"] = bool(recipe["quack_dynamic_scheduler"])
         projection.setdefault("seed", seed_base + index * 100)
         projection.setdefault("rht_seed", seed_base + index * 100 + 1)
-
-    field = model.get("epsilon_ztc_field")
-    if isinstance(field, MutableMapping):
-        _apply_head_projection(
-            field,
-            backend=projection_backend,
-            seed=seed_base + 1000,
-            attention_native_kernel_target=attention_native_target,
-            rope_native_kernel_target=rope_native_target,
-            attention_backend=attention_backend,
-            row_plan_growth_factor=row_growth,
-        )
-
-    successor = model.get("epsilon_successor")
-    if isinstance(successor, MutableMapping):
-        for offset, name in enumerate(("teacher", "student", "decoder")):
-            head = successor.get(name)
-            if isinstance(head, MutableMapping):
-                _apply_head_projection(
-                    head,
-                    backend=projection_backend,
-                    seed=seed_base + 2000 + offset * 100,
-                    attention_native_kernel_target=attention_native_target,
-                    rope_native_kernel_target=rope_native_target,
-                    attention_backend=attention_backend,
-                    row_plan_growth_factor=row_growth,
-                )
 
     model["execution_recipe"] = dict(recipe)
     return model

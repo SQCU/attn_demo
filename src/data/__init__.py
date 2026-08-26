@@ -1,6 +1,5 @@
 """Public coefficient storage authorities used by literal task-basis sources."""
 
-from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .coefficients import (
     CoefficientBatch,
     CoefficientDocument,
@@ -16,5 +15,4 @@ __all__ = [
     "CoefficientGeometry",
     "CoefficientLayout",
     "ImageCoefficientSerialization",
-    "PackedSparseHaarCoefficients",
 ]

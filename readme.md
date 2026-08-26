@@ -74,10 +74,9 @@ configurations are unsupported and absent rather than maintained as aliases.
 See:
 
 - `docs/representation-ontology-and-metric-authority.md`
-- `docs/coefficient-data-boundary.md`
-- `docs/codec-experiment-series.md`
-- `docs/strict-codec-evaluation.md`
-- `docs/mouse-trajectory-codec-gpt.md`
+- `docs/literal-metadata-coefficient-sequence-revision-plan.md`
+- `docs/evaluator-statistical-dataflow.md`
+- `docs/dataset-service-and-replica-authority.md`
 
 ## Source layout
 

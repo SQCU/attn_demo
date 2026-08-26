@@ -998,19 +998,20 @@ Channel-histogram KL, error-coordinate covariance, and false-color difference
 artifacts are mandatory evaluation relations but do not silently replace the
 coefficient objective above.
 
-### 6. Remove obsolete implementation families
+### 6. Obsolete implementation families removed
 
-Audit and either delete or locally confine every remaining
-``public_metadata_program``, source-program arena, analytic field program,
-video coefficient block program, and decoded-source-program call.  A literal
-compiler program used wholly inside an AVC or source-preparation boundary may
-remain only if it cannot cross into model packets, model selection, task
-identity, or reconstruction authority.
+The former sparse/public/source-program architecture has been deleted rather
+than confined behind compatibility adapters.  Its source modules, neural
+modules, losses, launch configurations, tools, reports, tracked receipts, and
+ignored run/figure trees are no longer repository inputs.  The surviving
+model boundary contains only literal metadata, intrinsic-sparsity metadata,
+realized-graph metadata, and ordinary basis coefficient rows.
 
-Old sparse-Haar, spinner, and temporal-program implementations are not
-compatibility paths.  If they cannot emit the literal metadata-plus-coefficient
-sequence through the shared modules, delete them and their configs, tools,
-reports, and artifacts.
+The deletion also removes alternate model package exports and execution-recipe
+branches.  A source-preparation implementation may still use an ordinary
+compiler internally, but no generated instruction stream, source tag, public
+route, basis classifier, or inferred modality may cross into the model packet,
+task identity, reconstruction authority, or evaluator selection.
 
 ## Commit and execution order
 

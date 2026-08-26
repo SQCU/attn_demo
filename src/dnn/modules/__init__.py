@@ -9,95 +9,6 @@ from importlib import import_module
 
 
 _MODULE_EXPORTS = {
-    "epsilon_successor": (
-        "EpsilonSuccessorConfig",
-        "EpsilonSuccessorPredictions",
-        "EpsilonSuccessorPredictor",
-        "EpsilonSuccessorSequence",
-        "EpsilonSuccessorSequencePrediction",
-    ),
-    "epsilon_ztc_field_estimator": (
-        "EpsilonZTCFieldEstimator",
-    ),
-    "epsilon_ztc_field_logits": (
-        "epsilon_ztc_mask_logits",
-    ),
-    "epsilon_ztc_field_rvq": (
-        "EpsilonZTCFieldRVQ",
-    ),
-    "epsilon_ztc_field_types": (
-        "ContinuousEpsilonZTCField",
-        "EpsilonZTCFieldEstimate",
-        "EpsilonZTCFieldEstimatorConfig",
-        "EpsilonZTCFieldRVQCode",
-        "EpsilonZTCFieldRVQEncoding",
-        "PackedEpsilonZTCSequence",
-    ),
-    "epsilon_ztc_rvq_rate": (
-        "epsilon_ztc_rvq_rate_selector",
-        "EpsilonZTCRVQRateConfig",
-        "EpsilonZTCRVQRateSelector",
-    ),
-    "finite_scalar": (
-        "FiniteScalarTokenization",
-        "TiedOrthogonalFiniteScalarQuantizer",
-    ),
-    "identity_lift": (
-        "IdentityGatedOrthogonalFrames",
-    ),
-    "intercode": (
-        "FactorizedSliceReadout",
-        "FactorizedSparseVocabulary",
-        "FactorizedTokenization",
-        "IntercodeVAux",
-        "IntercodeVContext",
-        "IntercodeVCore",
-        "IntercodeVEncoding",
-        "SparseTokenBottleneck",
-        "VariableSupportTokenizer",
-    ),
-    "normalization": (
-        "CausalSourceRelativeRMSGate",
-        "RMSPostNorm",
-    ),
-    "packed_radial": (
-        "IntercodeIV",
-        "IntercodeIVContext",
-        "PackedDeltaReadout",
-    ),
-    "reversible": (
-        "AdditiveCouplingBlock",
-        "ReversibleCouplingOutput",
-        "ReversibleCouplingStack",
-        "ReversibleModule",
-        "UpdateOutput",
-    ),
-    "routing": (
-        "LearnedTopKRouter",
-        "LearnedVariableSupportRouter",
-        "RouterOutput",
-        "topk_straight_through",
-        "TopKRouting",
-        "variable_topk_straight_through",
-        "VariableSupportRouter",
-        "VariableSupportRouting",
-    ),
-    "sparse_attention": (
-        "LearnedRoutedSparseAttention",
-        "SparseAttentionAux",
-    ),
-    "sparse_ffn": (
-        "LearnedSparseExpertFFN",
-        "SparseFFNAux",
-    ),
-    "sparse_update": (
-        "RoutedSparseSequenceUpdate",
-    ),
-    "sparse_vq": (
-        "CodexIIITokenization",
-        "CodexIIITokenizer",
-        "CodexIIIVocabulary",
-    ),
     "task_basis_decoder": (
         "PreparedTaskBasisDecoding",
         "TaskBasisDecoder",
@@ -134,31 +45,8 @@ _MODULE_EXPORTS = {
         "TaskBasisSITConfig",
         "TaskBasisTransformerConfig",
     ),
-    "straight_through": (
-        "hard_identity_quantization",
-        "HardIdentityQuantization",
-    ),
-    "streaming_householder": (
-        "HouseholderMatrixTile",
-        "HouseholderTilePlan",
-        "paired_identity_reflectors",
-        "StreamingHouseholder",
-    ),
-    "vector_codec": (
-        "ReversibleVectorAnalysis",
-        "ReversibleVectorSynthesis",
-        "VectorAnalysisOutput",
-    ),
-    "vector_io": (
-        "PrefixZeroUnpack",
-        "VectorPack",
-        "VectorPrefix",
-    ),
 }
-_ALIASES = {
-    "RouterOutput": "VariableSupportRouting",
-    "VariableSupportRouter": "LearnedVariableSupportRouter",
-}
+_ALIASES = {}
 _EXPORT_MODULES = {
     name: module
     for module, names in _MODULE_EXPORTS.items()
