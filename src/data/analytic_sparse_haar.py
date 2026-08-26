@@ -156,14 +156,7 @@ class PackedSparseHaarWorkspace(NamedTuple):
     required_text_tile_capacity: torch.Tensor
     required_text_point_capacity: torch.Tensor
     status: torch.Tensor
-    region_document_ids: torch.Tensor
-    region_rows: torch.Tensor
-    region_columns: torch.Tensor
-    region_sizes: torch.Tensor
-    region_sums: torch.Tensor
-    region_first_children: torch.Tensor
-    region_wave_offsets: torch.Tensor
-    region_count: torch.Tensor
+    analytic_tree_sums: torch.Tensor
     text_document_counts: torch.Tensor
     text_document_offsets: torch.Tensor
     text_point_document_ids: torch.Tensor
@@ -316,28 +309,9 @@ def allocate_sparse_haar_workspace(
             (), dtype=torch.int64, device=device
         ),
         status=torch.zeros((), dtype=torch.int32, device=device),
-        region_document_ids=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        region_rows=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        region_columns=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        region_sizes=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        region_sums=torch.empty(
+        analytic_tree_sums=torch.empty(
             work_capacity, 3, dtype=f32, device=device
         ),
-        region_first_children=torch.empty(
-            work_capacity, dtype=torch.int64, device=device
-        ),
-        region_wave_offsets=torch.zeros(
-            maximum_scale_count + 2, dtype=torch.int64, device=device
-        ),
-        region_count=torch.zeros((), dtype=torch.int64, device=device),
         text_document_counts=torch.empty(
             document_capacity, dtype=torch.int64, device=device
         ),

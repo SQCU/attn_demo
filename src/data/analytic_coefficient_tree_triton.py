@@ -1,101 +1,48 @@
-"""Renderer-neutral coefficient-tree reference for analytic source moments.
+"""Root-parallel analytic scene lowering directly into sparse Haar rows.
 
-Configuration supplies one already-composed moment functional; this module
-contains no renderer identities or numerical dispatch.  The remaining scale
-wave traversal is a reference boundary while source-authored moment relations
-move to the direct sparse Haar scatter.
+Each coarsest Morton cell is an independent source fold.  One device launch
+evaluates those roots in parallel, retains only the per-root reduction stack,
+and emits approximation and detail coefficients while each root unwinds.
+Image depth is tensor data; there is no batch-global node relation, host wave
+scheduler, wave-offset publication, or reverse replay.
 """
 
 import torch
 import triton
 import triton.language as tl
 
-from .analytic_field_triton import (
-    CHANNELS_TL,
-    analytic_morton_coordinates,
-)
+from .analytic_field_triton import CHANNELS_TL, analytic_morton_coordinates
 from .sparse_haar_addressing import (
     compact_rectangular_morton_rank,
     find_or_insert_sparse_coefficient_key,
 )
 
 
+@triton.jit
+def _stack_read(values, pointer, slots):
+    return tl.sum(
+        tl.where(slots == pointer[:, None], values, 0),
+        axis=1,
+    )
+
+
+@triton.jit
+def _stack_write(values, pointer, slots, update, active):
+    selected = active[:, None] & (slots == pointer[:, None])
+    return tl.where(selected, update[:, None], values)
+
+
 @triton.jit(
     do_not_specialize=[
-        "node_capacity",
+        "output_capacity",
+        "scratch_capacity",
+        "documents",
         "maximum_root_cells",
-        "documents",
         "maximum_morton_bit_count",
     ],
-    do_not_specialize_on_alignment=["node_capacity"],
+    do_not_specialize_on_alignment=["output_capacity", "scratch_capacity"],
 )
-def _seed_analytic_tree_kernel(
-    image_sizes,
-    levels,
-    node_documents,
-    node_tops,
-    node_lefts,
-    node_sizes,
-    node_sums,
-    node_first_children,
-    node_count,
-    document_node_counts,
-    wave_offsets,
-    required_capacity,
-    status,
-    node_capacity,
-    maximum_root_cells,
-    documents,
-    maximum_morton_bit_count,
-    BLOCK: tl.constexpr,
-):
-    node = (tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)).to(tl.int64)
-    root_total = documents.to(tl.int64) * maximum_root_cells.to(tl.int64)
-    physical = node < tl.minimum(root_total, node_capacity)
-    document = node // maximum_root_cells
-    rank = node - document * maximum_root_cells
-    level = tl.load(levels + document, mask=physical, other=0)
-    size = 1 << level
-    height = tl.load(image_sizes + document * 2, mask=physical, other=1)
-    width = tl.load(image_sizes + document * 2 + 1, mask=physical, other=1)
-    shape_height = (height + size - 1) // size
-    shape_width = (width + size - 1) // size
-    live = physical & (rank < shape_height * shape_width)
-    row, column = analytic_morton_coordinates(
-        rank, shape_height, shape_width, maximum_morton_bit_count
-    )
-    tl.store(node_documents + node, document, mask=physical)
-    tl.store(node_tops + node, row * size, mask=physical)
-    tl.store(node_lefts + node, column * size, mask=physical)
-    tl.store(node_sizes + node, tl.where(live, size, 0), mask=physical)
-    tl.store(node_first_children + node, -2, mask=physical)
-    for channel in range(CHANNELS_TL):
-        tl.store(node_sums + node * 3 + channel, 0.0, mask=physical)
-    leader = tl.program_id(0) == 0
-    stored_total = tl.minimum(root_total, node_capacity)
-    tl.store(node_count, stored_total, mask=leader)
-    tl.store(wave_offsets, 0, mask=leader)
-    tl.store(wave_offsets + 1, stored_total, mask=leader)
-    tl.atomic_max(required_capacity, root_total, mask=leader)
-    tl.atomic_or(status, 1, mask=leader & (root_total > node_capacity))
-    root_count = shape_height * shape_width
-    tl.store(
-        document_node_counts + document,
-        root_count,
-        mask=physical & (rank == 0),
-    )
-
-
-@triton.jit(
-    do_not_specialize=[
-        "node_capacity",
-        "documents",
-        "wave",
-        "maximum_morton_bit_count",
-    ],
-    do_not_specialize_on_alignment=["node_capacity"],
-)
-def _evaluate_analytic_tree_wave_kernel(
+def _lower_analytic_roots_kernel(
     document_producer_ids,
     document_artifact_ids,
     document_float_values,
@@ -106,22 +53,23 @@ def _evaluate_analytic_tree_wave_kernel(
     artifact_integer_values,
     descriptors,
     image_sizes,
-    node_documents,
-    node_tops,
-    node_lefts,
-    node_sizes,
-    node_sums,
-    node_first_children,
-    node_count,
-    wave_offsets,
+    levels,
     expansion_integer_operands,
     expansion_float_operands,
     document_energy,
-    required_capacity,
+    scratch_sums,
+    output_document_ids,
+    output_scale_ids,
+    output_ordinals,
+    output_values,
+    output_count,
+    required_work_capacity,
+    required_row_capacity,
     status,
-    node_capacity,
+    output_capacity,
+    scratch_capacity,
     documents,
-    wave,
+    maximum_root_cells,
     maximum_morton_bit_count,
     MOMENT_FUNCTION: tl.constexpr,
     EXPANSION_MEASURE: tl.constexpr,
@@ -129,36 +77,75 @@ def _evaluate_analytic_tree_wave_kernel(
     EXPANSION_INTEGER_STRIDE: tl.constexpr,
     EXPANSION_FLOAT_STRIDE: tl.constexpr,
     CELLS_PER_BRICK: tl.constexpr,
+    ROW_WIDTH: tl.constexpr,
+    ACTIVE_SCALE_COUNT: tl.constexpr,
+    STACK_SIZE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     lane = tl.arange(0, BLOCK)
-    start = tl.load(wave_offsets + wave)
-    stop = tl.minimum(tl.load(wave_offsets + wave + 1), node_capacity)
-    node = start + tl.program_id(0) * BLOCK + lane
-    stride = tl.num_programs(0) * BLOCK
-    active = node < stop
+    root = (tl.program_id(0) * BLOCK + lane).to(tl.int64)
+    root_total = documents.to(tl.int64) * maximum_root_cells.to(tl.int64)
+    physical = root < root_total
+    document = root // maximum_root_cells
+    root_rank = root - document * maximum_root_cells
+    level = tl.load(levels + document, mask=physical, other=0)
+    root_size = 1 << level
+    height = tl.load(image_sizes + document * 2, mask=physical, other=1)
+    width = tl.load(image_sizes + document * 2 + 1, mask=physical, other=1)
+    root_height = (height + root_size - 1) // root_size
+    root_width = (width + root_size - 1) // root_size
+    active = physical & (root_rank < root_height * root_width)
+    root_row, root_column = analytic_morton_coordinates(
+        root_rank,
+        root_height,
+        root_width,
+        maximum_morton_bit_count,
+    )
+
+    scratch_required = root_total * STACK_SIZE * 4
+    scratch_fits = scratch_required <= scratch_capacity
+    leader = (tl.program_id(0) == 0) & (lane == 0)
+    tl.atomic_max(required_work_capacity, scratch_required, mask=leader)
+    tl.atomic_or(status, 1, mask=leader & ~scratch_fits)
+    active &= scratch_fits
+
+    slots = tl.arange(0, STACK_SIZE)[None, :]
+    top_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int64)
+    left_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int64)
+    size_stack = tl.full((BLOCK, STACK_SIZE), 1, tl.int64)
+    child_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int32)
+    pointer = tl.zeros((BLOCK,), tl.int32)
+    top_stack = _stack_write(
+        top_stack, pointer, slots, root_row * root_size, active
+    )
+    left_stack = _stack_write(
+        left_stack, pointer, slots, root_column * root_size, active
+    )
+    size_stack = _stack_write(
+        size_stack, pointer, slots, root_size, active
+    )
+
+    artifact_id = tl.load(
+        document_artifact_ids + document, mask=active, other=0
+    )
+    producer = tl.load(
+        document_producer_ids + document, mask=active, other=-1
+    )
+    float_offset = tl.load(
+        document_float_offsets + document, mask=active, other=0
+    )
+    integer_offset = tl.load(
+        document_integer_offsets + document, mask=active, other=0
+    )
+    parameter = document_float_values + float_offset
+    integer_parameter = document_integer_values + integer_offset
+
     while tl.sum(active.to(tl.int32), axis=0) > 0:
-        document = tl.load(node_documents + node, mask=active, other=0)
-        size = tl.load(node_sizes + node, mask=active, other=0)
-        live = active & (document < documents) & (size > 0)
-        top = tl.load(node_tops + node, mask=live, other=0)
-        left = tl.load(node_lefts + node, mask=live, other=0)
-        producer = tl.load(
-            document_producer_ids + document, mask=live, other=-1
-        )
-        artifact_id = tl.load(
-            document_artifact_ids + document, mask=live, other=0
-        )
-        height = tl.load(image_sizes + document * 2, mask=live, other=1)
-        width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
-        float_offset = tl.load(
-            document_float_offsets + document, mask=live, other=0
-        )
-        integer_offset = tl.load(
-            document_integer_offsets + document, mask=live, other=0
-        )
-        parameter = document_float_values + float_offset
-        integer_parameter = document_integer_values + integer_offset
+        top = _stack_read(top_stack, pointer, slots)
+        left = _stack_read(left_stack, pointer, slots)
+        size = _stack_read(size_stack, pointer, slots)
+        child = _stack_read(child_stack, pointer, slots)
+        entering = active & (child == 0)
         moments = MOMENT_FUNCTION(
             producer,
             artifact_id,
@@ -172,24 +159,22 @@ def _evaluate_analytic_tree_wave_kernel(
             size,
             height,
             width,
-            live,
+            entering,
             maximum_morton_bit_count,
         )
-        sum0 = moments[2]
-        sum1 = moments[3]
-        sum2 = moments[4]
-        square0 = moments[5]
-        square1 = moments[6]
-        square2 = moments[7]
-        terminal = live & (moments[0] | (size == 1))
-        requested_split = live & ~moments[0] & (size > 1)
+        requested_split = (
+            entering
+            & ~moments[0]
+            & (size > 1)
+            & (pointer + 1 < ACTIVE_SCALE_COUNT)
+        )
         expansion_measure = EXPANSION_MEASURE(
             top,
             left,
             size,
             height,
             width,
-            wave,
+            pointer,
             maximum_morton_bit_count,
         )
         split = EXPANSION_PREDICATE(
@@ -202,209 +187,91 @@ def _evaluate_analytic_tree_wave_kernel(
             _FLOAT_STRIDE=EXPANSION_FLOAT_STRIDE,
             CELLS_PER_BRICK=CELLS_PER_BRICK,
         )
-        resolved = terminal | (requested_split & ~split)
-        tl.store(
-            node_sums + node * 3,
-            sum0,
-            mask=resolved,
+        resolved = entering & (moments[0] | ~split)
+
+        scratch_base = (root * STACK_SIZE + pointer) * 4
+        branch = active & (child == 4)
+        q0_0 = tl.load(
+            scratch_sums + (scratch_base + 0) * 3,
+            mask=branch,
+            other=0.0,
         )
-        tl.store(
-            node_sums + node * 3 + 1,
-            sum1,
-            mask=resolved,
+        q1_0 = tl.load(
+            scratch_sums + (scratch_base + 1) * 3,
+            mask=branch,
+            other=0.0,
         )
-        tl.store(
-            node_sums + node * 3 + 2,
-            sum2,
-            mask=resolved,
+        q2_0 = tl.load(
+            scratch_sums + (scratch_base + 2) * 3,
+            mask=branch,
+            other=0.0,
         )
-        tl.store(node_first_children + node, -1, mask=resolved)
+        q3_0 = tl.load(
+            scratch_sums + (scratch_base + 3) * 3,
+            mask=branch,
+            other=0.0,
+        )
+        q0_1 = tl.load(
+            scratch_sums + (scratch_base + 0) * 3 + 1,
+            mask=branch,
+            other=0.0,
+        )
+        q1_1 = tl.load(
+            scratch_sums + (scratch_base + 1) * 3 + 1,
+            mask=branch,
+            other=0.0,
+        )
+        q2_1 = tl.load(
+            scratch_sums + (scratch_base + 2) * 3 + 1,
+            mask=branch,
+            other=0.0,
+        )
+        q3_1 = tl.load(
+            scratch_sums + (scratch_base + 3) * 3 + 1,
+            mask=branch,
+            other=0.0,
+        )
+        q0_2 = tl.load(
+            scratch_sums + (scratch_base + 0) * 3 + 2,
+            mask=branch,
+            other=0.0,
+        )
+        q1_2 = tl.load(
+            scratch_sums + (scratch_base + 1) * 3 + 2,
+            mask=branch,
+            other=0.0,
+        )
+        q2_2 = tl.load(
+            scratch_sums + (scratch_base + 2) * 3 + 2,
+            mask=branch,
+            other=0.0,
+        )
+        q3_2 = tl.load(
+            scratch_sums + (scratch_base + 3) * 3 + 2,
+            mask=branch,
+            other=0.0,
+        )
+        sum0 = tl.where(
+            branch,
+            q0_0 + q1_0 + q2_0 + q3_0,
+            moments[2],
+        )
+        sum1 = tl.where(
+            branch,
+            q0_1 + q1_1 + q2_1 + q3_1,
+            moments[3],
+        )
+        sum2 = tl.where(
+            branch,
+            q0_2 + q1_2 + q2_2 + q3_2,
+            moments[4],
+        )
         tl.atomic_add(
             document_energy + document,
-            square0 + square1 + square2,
+            moments[5] + moments[6] + moments[7],
             mask=resolved,
         )
-        prefix = tl.cumsum(split.to(tl.int64), axis=0) - split.to(tl.int64)
-        split_count = tl.sum(split.to(tl.int64), axis=0)
-        child_base = tl.atomic_add(
-            node_count, split_count * 4, mask=split_count != 0
-        )
-        first_child = child_base + prefix * 4
-        stored_parent = split & (first_child + 3 < node_capacity)
-        tl.store(
-            node_first_children + node, first_child, mask=stored_parent
-        )
-        half = size >> 1
-        for slot in range(4):
-            child = first_child + slot
-            stored = stored_parent & (child < node_capacity)
-            tl.store(node_documents + child, document, mask=stored)
-            tl.store(
-                node_tops + child,
-                top + ((slot & 2) != 0) * half,
-                mask=stored,
-            )
-            tl.store(
-                node_lefts + child,
-                left + ((slot & 1) != 0) * half,
-                mask=stored,
-            )
-            tl.store(node_sizes + child, half, mask=stored)
-            tl.store(node_first_children + child, -2, mask=stored)
-            for channel in range(CHANNELS_TL):
-                tl.store(
-                    node_sums + child * 3 + channel, 0.0, mask=stored
-                )
-        required = child_base + split_count * 4
-        tl.atomic_max(
-            required_capacity, required, mask=split_count != 0
-        )
-        failed = split & ~stored_parent
-        tl.atomic_or(
-            status,
-            1,
-            mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
-        )
-        node += stride
-        active = node < stop
 
-
-@triton.jit(do_not_specialize=["node_capacity", "wave"])
-def _close_analytic_tree_wave_kernel(
-    node_count,
-    wave_offsets,
-    required_capacity,
-    status,
-    node_capacity,
-    wave,
-):
-    count = tl.load(node_count)
-    tl.store(wave_offsets + wave + 2, tl.minimum(count, node_capacity))
-    tl.atomic_max(required_capacity, count)
-    tl.atomic_or(status, 1, mask=count > node_capacity)
-
-
-@triton.jit(
-    do_not_specialize=[
-        "node_capacity",
-        "output_capacity",
-        "documents",
-        "wave",
-        "maximum_morton_bit_count",
-    ],
-    do_not_specialize_on_alignment=["node_capacity", "output_capacity"],
-)
-def _reduce_analytic_tree_wave_kernel(
-    image_sizes,
-    levels,
-    node_documents,
-    node_tops,
-    node_lefts,
-    node_sizes,
-    node_sums,
-    node_first_children,
-    wave_offsets,
-    output_document_ids,
-    output_scale_ids,
-    output_ordinals,
-    output_values,
-    output_count,
-    required_capacity,
-    status,
-    node_capacity,
-    output_capacity,
-    documents,
-    wave,
-    maximum_morton_bit_count,
-    CELLS_PER_BRICK: tl.constexpr,
-    ROW_WIDTH: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    lane = tl.arange(0, BLOCK)
-    start = tl.load(wave_offsets + wave)
-    stop = tl.minimum(tl.load(wave_offsets + wave + 1), node_capacity)
-    node = start + tl.program_id(0) * BLOCK + lane
-    stride = tl.num_programs(0) * BLOCK
-    active = node < stop
-    while tl.sum(active.to(tl.int32), axis=0) > 0:
-        document = tl.load(node_documents + node, mask=active, other=0)
-        size = tl.load(node_sizes + node, mask=active, other=0)
-        live = active & (document < documents) & (size > 0)
-        first_child = tl.load(
-            node_first_children + node, mask=live, other=-2
-        )
-        branch = live & (first_child >= 0) & (
-            first_child + 3 < node_capacity
-        )
-        child0 = tl.load(node_sums + first_child * 3, mask=branch, other=0.0)
-        child1 = tl.load(
-            node_sums + (first_child + 1) * 3, mask=branch, other=0.0
-        )
-        child2 = tl.load(
-            node_sums + (first_child + 2) * 3, mask=branch, other=0.0
-        )
-        child3 = tl.load(
-            node_sums + (first_child + 3) * 3, mask=branch, other=0.0
-        )
-        parent0 = tl.where(
-            branch,
-            child0 + child1 + child2 + child3,
-            tl.load(node_sums + node * 3, mask=live, other=0.0),
-        )
-        child0_1 = tl.load(
-            node_sums + first_child * 3 + 1, mask=branch, other=0.0
-        )
-        child1_1 = tl.load(
-            node_sums + (first_child + 1) * 3 + 1,
-            mask=branch,
-            other=0.0,
-        )
-        child2_1 = tl.load(
-            node_sums + (first_child + 2) * 3 + 1,
-            mask=branch,
-            other=0.0,
-        )
-        child3_1 = tl.load(
-            node_sums + (first_child + 3) * 3 + 1,
-            mask=branch,
-            other=0.0,
-        )
-        parent1 = tl.where(
-            branch,
-            child0_1 + child1_1 + child2_1 + child3_1,
-            tl.load(node_sums + node * 3 + 1, mask=live, other=0.0),
-        )
-        child0_2 = tl.load(
-            node_sums + first_child * 3 + 2, mask=branch, other=0.0
-        )
-        child1_2 = tl.load(
-            node_sums + (first_child + 1) * 3 + 2,
-            mask=branch,
-            other=0.0,
-        )
-        child2_2 = tl.load(
-            node_sums + (first_child + 2) * 3 + 2,
-            mask=branch,
-            other=0.0,
-        )
-        child3_2 = tl.load(
-            node_sums + (first_child + 3) * 3 + 2,
-            mask=branch,
-            other=0.0,
-        )
-        parent2 = tl.where(
-            branch,
-            child0_2 + child1_2 + child2_2 + child3_2,
-            tl.load(node_sums + node * 3 + 2, mask=live, other=0.0),
-        )
-        tl.store(node_sums + node * 3, parent0, mask=live)
-        tl.store(node_sums + node * 3 + 1, parent1, mask=live)
-        tl.store(node_sums + node * 3 + 2, parent2, mask=live)
-
-        top = tl.load(node_tops + node, mask=live, other=0)
-        left = tl.load(node_lefts + node, mask=live, other=0)
-        height = tl.load(image_sizes + document * 2, mask=live, other=1)
-        width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
         shape_height = (height + size - 1) // size
         shape_width = (width + size - 1) // size
         cell_row = top // size
@@ -418,73 +285,35 @@ def _reduce_analytic_tree_wave_kernel(
         )
         brick = rank // CELLS_PER_BRICK
         cell = rank - brick * CELLS_PER_BRICK
-
-        approximation_live = live & (wave == 0)
-        approximation, approximation_stored, approximation_created = (
-            find_or_insert_sparse_coefficient_key(
-                output_document_ids,
-                output_scale_ids,
-                output_ordinals,
-                document,
-                tl.zeros(document.shape, tl.int64),
-                brick,
-                approximation_live,
-                output_capacity,
-            )
-        )
-        inverse_span = 1.0 / size.to(tl.float32)
-        for channel in range(CHANNELS_TL):
-            parent = tl.where(
-                channel == 0,
-                parent0,
-                tl.where(channel == 1, parent1, parent2),
-            )
-            tl.atomic_add(
-                output_values
-                + approximation * ROW_WIDTH
-                + cell * CHANNELS_TL
-                + channel,
-                parent * inverse_span,
-                mask=approximation_stored,
-            )
-
-        detail_live = branch
         detail, detail_stored, detail_created = (
             find_or_insert_sparse_coefficient_key(
                 output_document_ids,
                 output_scale_ids,
                 output_ordinals,
                 document,
-                tl.full(document.shape, wave + 1, tl.int64),
+                pointer.to(tl.int64) + 1,
                 brick,
-                detail_live,
+                branch,
                 output_capacity,
             )
         )
+        inverse_span = 1.0 / size.to(tl.float32)
         for channel in range(CHANNELS_TL):
-            ul = tl.where(
-                channel == 0,
-                child0,
-                tl.where(channel == 1, child0_1, child0_2),
+            q0 = tl.where(
+                channel == 0, q0_0, tl.where(channel == 1, q0_1, q0_2)
             )
-            ur = tl.where(
-                channel == 0,
-                child1,
-                tl.where(channel == 1, child1_1, child1_2),
+            q1 = tl.where(
+                channel == 0, q1_0, tl.where(channel == 1, q1_1, q1_2)
             )
-            ll = tl.where(
-                channel == 0,
-                child2,
-                tl.where(channel == 1, child2_1, child2_2),
+            q2 = tl.where(
+                channel == 0, q2_0, tl.where(channel == 1, q2_1, q2_2)
             )
-            lr = tl.where(
-                channel == 0,
-                child3,
-                tl.where(channel == 1, child3_1, child3_2),
+            q3 = tl.where(
+                channel == 0, q3_0, tl.where(channel == 1, q3_1, q3_2)
             )
-            horizontal = (ul - ur + ll - lr) * inverse_span
-            vertical = (ul + ur - ll - lr) * inverse_span
-            diagonal = (ul - ur - ll + lr) * inverse_span
+            horizontal = (q0 - q1 + q2 - q3) * inverse_span
+            vertical = (q0 + q1 - q2 - q3) * inverse_span
+            diagonal = (q0 - q1 - q2 + q3) * inverse_span
             for orientation in range(3):
                 value = tl.where(
                     orientation == 0,
@@ -502,7 +331,38 @@ def _reduce_analytic_tree_wave_kernel(
                     mask=detail_stored & (value != 0.0),
                 )
 
-        created = approximation_created.to(tl.int32) + detail_created.to(
+        completed = resolved | branch
+        root_complete = completed & (pointer == 0)
+        root_brick = root_rank // CELLS_PER_BRICK
+        root_cell = root_rank - root_brick * CELLS_PER_BRICK
+        approximation, approximation_stored, approximation_created = (
+            find_or_insert_sparse_coefficient_key(
+                output_document_ids,
+                output_scale_ids,
+                output_ordinals,
+                document,
+                tl.zeros(document.shape, tl.int64),
+                root_brick,
+                root_complete,
+                output_capacity,
+            )
+        )
+        for channel in range(CHANNELS_TL):
+            value = tl.where(
+                channel == 0,
+                sum0,
+                tl.where(channel == 1, sum1, sum2),
+            ) / root_size.to(tl.float32)
+            tl.atomic_add(
+                output_values
+                + approximation * ROW_WIDTH
+                + root_cell * CHANNELS_TL
+                + channel,
+                value,
+                mask=approximation_stored,
+            )
+
+        created = detail_created.to(tl.int32) + approximation_created.to(
             tl.int32
         )
         created_count = tl.sum(created, axis=0)
@@ -510,20 +370,80 @@ def _reduce_analytic_tree_wave_kernel(
             output_count, created_count, mask=created_count != 0
         )
         tl.atomic_max(
-            required_capacity,
+            required_row_capacity,
             logical_base + created_count,
             mask=created_count != 0,
         )
-        failed = (approximation_live & ~approximation_stored) | (
-            detail_live & ~detail_stored
+        failed = (branch & ~detail_stored) | (
+            root_complete & ~approximation_stored
         )
         tl.atomic_or(
             status,
             16,
             mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
         )
-        node += stride
-        active = node < stop
+
+        active &= ~root_complete
+        parent_pointer = pointer - 1
+        return_to_parent = completed & (pointer > 0)
+        parent_child = _stack_read(
+            child_stack, parent_pointer, slots
+        ) - 1
+        parent_scratch = (
+            (root * STACK_SIZE + parent_pointer) * 4 + parent_child
+        )
+        tl.store(
+            scratch_sums + parent_scratch * 3,
+            sum0,
+            mask=return_to_parent,
+        )
+        tl.store(
+            scratch_sums + parent_scratch * 3 + 1,
+            sum1,
+            mask=return_to_parent,
+        )
+        tl.store(
+            scratch_sums + parent_scratch * 3 + 2,
+            sum2,
+            mask=return_to_parent,
+        )
+        pointer = tl.where(return_to_parent, parent_pointer, pointer)
+        child = _stack_read(child_stack, pointer, slots)
+        descend = (
+            active
+            & ~completed
+            & (split | (child > 0))
+            & (child < 4)
+        )
+        child_stack = _stack_write(
+            child_stack, pointer, slots, child + 1, descend
+        )
+        half = size >> 1
+        pointer = tl.where(descend, pointer + 1, pointer)
+        top_stack = _stack_write(
+            top_stack,
+            pointer,
+            slots,
+            top + tl.where((child & 2) != 0, half, 0),
+            descend,
+        )
+        left_stack = _stack_write(
+            left_stack,
+            pointer,
+            slots,
+            left + tl.where((child & 1) != 0, half, 0),
+            descend,
+        )
+        size_stack = _stack_write(
+            size_stack, pointer, slots, half, descend
+        )
+        child_stack = _stack_write(
+            child_stack,
+            pointer,
+            slots,
+            tl.zeros(child.shape, tl.int32),
+            descend,
+        )
 
 
 def execute_analytic_coefficient_tree(
@@ -541,15 +461,7 @@ def execute_analytic_coefficient_tree(
     levels: torch.Tensor,
     expansion_integer_operands: torch.Tensor,
     expansion_float_operands: torch.Tensor,
-    node_documents: torch.Tensor,
-    node_tops: torch.Tensor,
-    node_lefts: torch.Tensor,
-    node_sizes: torch.Tensor,
-    node_sums: torch.Tensor,
-    node_first_children: torch.Tensor,
-    node_count: torch.Tensor,
-    wave_offsets: torch.Tensor,
-    document_node_counts: torch.Tensor,
+    scratch_sums: torch.Tensor,
     document_energy: torch.Tensor,
     output_document_ids: torch.Tensor,
     output_scale_ids: torch.Tensor,
@@ -567,122 +479,53 @@ def execute_analytic_coefficient_tree(
     expansion_measure: object,
     expansion_predicate: object,
 ) -> None:
-    """Apply configured moment functionals in one packed geometry pass."""
+    """Apply one composed moment functional over independent Morton roots."""
 
     documents = image_sizes.shape[0]
-    node_capacity = node_documents.shape[0]
-    row_capacity = output_document_ids.shape[0]
-    block = 128
-    wave_offsets.zero_()
-    document_node_counts[:documents].zero_()
-    _seed_analytic_tree_kernel[
-        (triton.cdiv(documents * maximum_root_cells, block),)
-    ](
+    roots = documents * maximum_root_cells
+    block = 8
+    stack_size = triton.next_power_of_2(scale_capacity + 1)
+    _lower_analytic_roots_kernel[(triton.cdiv(roots, block),)](
+        document_producer_ids,
+        document_artifact_ids,
+        document_float_values,
+        document_float_offsets,
+        document_integer_values,
+        document_integer_offsets,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
         image_sizes,
         levels,
-        node_documents,
-        node_tops,
-        node_lefts,
-        node_sizes,
-        node_sums,
-        node_first_children,
-        node_count,
-        document_node_counts,
-        wave_offsets,
+        expansion_integer_operands,
+        expansion_float_operands,
+        document_energy,
+        scratch_sums,
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        output_values,
+        output_count,
         required_work_capacity,
+        required_row_capacity,
         status,
-        node_capacity,
-        maximum_root_cells,
+        output_document_ids.shape[0],
+        scratch_sums.shape[0],
         documents,
+        maximum_root_cells,
         maximum_morton_bit_count,
+        MOMENT_FUNCTION=moment_functional,
+        EXPANSION_MEASURE=expansion_measure,
+        EXPANSION_PREDICATE=expansion_predicate,
+        EXPANSION_INTEGER_STRIDE=expansion_integer_operands.size(1),
+        EXPANSION_FLOAT_STRIDE=expansion_float_operands.size(1),
+        CELLS_PER_BRICK=cells_per_brick,
+        ROW_WIDTH=output_values.shape[1],
+        ACTIVE_SCALE_COUNT=scale_capacity,
+        STACK_SIZE=stack_size,
         BLOCK=block,
+        num_warps=1,
     )
-    expansion_integer_stride = expansion_integer_operands.size(1)
-    expansion_float_stride = expansion_float_operands.size(1)
-    for wave in range(scale_capacity):
-        wave_node_bound = min(
-            node_capacity,
-            documents * maximum_root_cells * (1 << (2 * wave)),
-        )
-        programs = max(1, triton.cdiv(wave_node_bound, block))
-        _evaluate_analytic_tree_wave_kernel[(programs,)](
-            document_producer_ids,
-            document_artifact_ids,
-            document_float_values,
-            document_float_offsets,
-            document_integer_values,
-            document_integer_offsets,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            image_sizes,
-            node_documents,
-            node_tops,
-            node_lefts,
-            node_sizes,
-            node_sums,
-            node_first_children,
-            node_count,
-            wave_offsets,
-            expansion_integer_operands,
-            expansion_float_operands,
-            document_energy,
-            required_work_capacity,
-            status,
-            node_capacity,
-            documents,
-            wave,
-            maximum_morton_bit_count,
-            MOMENT_FUNCTION=moment_functional,
-            EXPANSION_MEASURE=expansion_measure,
-            EXPANSION_PREDICATE=expansion_predicate,
-            EXPANSION_INTEGER_STRIDE=expansion_integer_stride,
-            EXPANSION_FLOAT_STRIDE=expansion_float_stride,
-            CELLS_PER_BRICK=cells_per_brick,
-            BLOCK=block,
-            num_warps=4,
-        )
-        _close_analytic_tree_wave_kernel[(1,)](
-            node_count,
-            wave_offsets,
-            required_work_capacity,
-            status,
-            node_capacity,
-            wave,
-        )
-    for wave in reversed(range(scale_capacity)):
-        wave_node_bound = min(
-            node_capacity,
-            documents * maximum_root_cells * (1 << (2 * wave)),
-        )
-        programs = max(1, triton.cdiv(wave_node_bound, block))
-        _reduce_analytic_tree_wave_kernel[(programs,)](
-            image_sizes,
-            levels,
-            node_documents,
-            node_tops,
-            node_lefts,
-            node_sizes,
-            node_sums,
-            node_first_children,
-            wave_offsets,
-            output_document_ids,
-            output_scale_ids,
-            output_ordinals,
-            output_values,
-            output_count,
-            required_row_capacity,
-            status,
-            node_capacity,
-            row_capacity,
-            documents,
-            wave,
-            maximum_morton_bit_count,
-            CELLS_PER_BRICK=cells_per_brick,
-            ROW_WIDTH=output_values.shape[1],
-            BLOCK=block,
-            num_warps=4,
-        )
 
 
 __all__ = ["execute_analytic_coefficient_tree"]
