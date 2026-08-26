@@ -1,0 +1,13 @@
+{
+  "experiment_configuration": "configs/sit_audio_chirplet_h_rank_graph_field_10min.json",
+  "name": "sit_audio_chirplet_h_rank_graph_field_packed_path_10min",
+  "checkpoint": {
+    "directory": "runs/sit_audio_chirplet_h_rank_graph_field_packed_path_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_audio_chirplet_h_rank_graph_field_packed_path_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_audio_chirplet_h_rank_graph_field_packed_path_10min"
+  }
+}

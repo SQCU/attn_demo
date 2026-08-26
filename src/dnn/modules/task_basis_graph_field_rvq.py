@@ -34,24 +34,37 @@ def _path_coordinate_features(
     codes: torch.Tensor,
     depths: torch.Tensor,
 ) -> torch.Tensor:
-    """Sum learned root-to-node digit coordinates without a node table."""
+    """Reduce one flat ragged path-digit relation into H-rank coordinates."""
 
+    node_offsets = torch.cat(
+        (
+            depths.new_zeros(1),
+            torch.cumsum(depths, dim=0),
+        )
+    )
+    node_ids = torch.repeat_interleave(
+        torch.arange(depths.shape[0], dtype=torch.int64, device=codes.device),
+        depths,
+    )
     path_positions = torch.arange(
-        digit_embeddings.shape[0],
+        node_ids.shape[0],
         dtype=torch.int64,
         device=codes.device,
-    )
-    live = path_positions[None, :] < depths[:, None]
-    shifts = depths[:, None] - path_positions[None, :] - 1
+    ) - node_offsets[:-1].index_select(0, node_ids)
+    shifts = depths.index_select(0, node_ids) - path_positions - 1
     digits = torch.bitwise_and(
-        torch.bitwise_right_shift(codes[:, None], shifts.clamp_min(0)),
+        torch.bitwise_right_shift(codes.index_select(0, node_ids), shifts),
         1,
     )
-    selected = digit_embeddings[
-        path_positions[None, :].expand_as(digits),
-        digits,
-    ]
-    return F.gelu((selected * live[..., None]).sum(1))
+    embedding_ids = path_positions * 2 + digits
+    coordinates = F.embedding_bag(
+        embedding_ids,
+        digit_embeddings.flatten(0, 1),
+        node_offsets,
+        mode="sum",
+        include_last_offset=True,
+    )
+    return F.gelu(coordinates)
 
 
 def _field_atoms(
