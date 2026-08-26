@@ -522,7 +522,7 @@ def pack_text_lines_out(
     documents,
     word_capacity,
 ):
-    document = tl.program_id(0)
+    document = tl.program_id(0) + tl.arange(0, 1)
     live = document < documents
     active = live & (tl.load(active_documents + document, mask=live, other=0) != 0)
     first_word = tl.load(document_word_starts + document, mask=active, other=0)
