@@ -11,9 +11,6 @@ one new boundary-shaped coefficient update per rendered frame.
 The corresponding Flash/display-list, shader-program, AV2/VVC, and neural
 reference envelopes are compared in
 `docs/temporal-compression-reference-strategies.md`.
-The role and limits of universal decoder approximation, together with the
-missing document-level latent FSQ/RVQ program, are specified in
-`docs/universal-decoder-and-latent-program-rate.md`.
 The identification of finite differences as the identity-gauge temporal
 wavelet, together with the gauged space-time carrier, is specified in
 `docs/gauged-spacetime-coefficient-trees.md`.

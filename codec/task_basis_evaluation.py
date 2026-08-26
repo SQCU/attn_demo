@@ -48,6 +48,101 @@ def measure_task_policy_outputs(
     )
 
 
+def append_task_sequence_rate_relation(
+    relation: TaskMetricRelation,
+    packet,
+    encoding,
+    reconstruction,
+) -> TaskMetricRelation:
+    """Attach literal sequence rates to the same task metric relation.
+
+    The transmitted sequence is counted from its actual ragged operands:
+    geometry/header RVQ tokens, intrinsic sparsity-field RVQ tokens, realized
+    rejection-graph RVQ tokens, and recovered coefficient rows. Graph-node
+    populations measure how much coordinate structure each fixed-size RVQ
+    product summarizes; they are not attention positions.
+    """
+
+    document_table = next(item for item in relation.tables if item.name == "document")
+    geometry = packet.metadata_img_values
+    metadata_tokens = encoding.metadata_document_offsets.diff()
+    intrinsic_tokens = geometry[:, 12]
+    realized_tokens = geometry[:, 13]
+    metadata_img_tokens = metadata_tokens - intrinsic_tokens - realized_tokens
+    source_rows = packet.rows.document_offsets.diff()
+    recovered_rows = reconstruction.document_offsets.diff()
+    source_scalars = torch.zeros_like(source_rows).index_add(
+        0,
+        packet.rows.document_ids,
+        packet.rows.valid_counts,
+    )
+    recovered_scalars = torch.zeros_like(recovered_rows).index_add(
+        0,
+        reconstruction.document_ids,
+        reconstruction.valid_counts,
+    )
+    intrinsic_nodes = packet.intrinsic_sparsity.node_document_offsets.diff()
+    realized_nodes = packet.realized_sparsity.node_document_offsets.diff()
+    attention_positions = metadata_tokens + recovered_rows
+    latent_scalars = recovered_rows * encoding.content_latents.shape[1]
+    rate_columns = torch.stack(
+        (
+            packet.metadata_img_document_row_offsets.diff(),
+            metadata_img_tokens,
+            intrinsic_tokens,
+            realized_tokens,
+            metadata_tokens,
+            intrinsic_nodes,
+            realized_nodes,
+            source_rows,
+            recovered_rows,
+            source_scalars,
+            recovered_scalars,
+            latent_scalars,
+            attention_positions,
+            metadata_tokens.to(torch.float32)
+            / attention_positions.clamp_min(1).to(torch.float32),
+            intrinsic_nodes.to(torch.float32)
+            / intrinsic_tokens.clamp_min(1).to(torch.float32),
+            realized_nodes.to(torch.float32)
+            / realized_tokens.clamp_min(1).to(torch.float32),
+        ),
+        dim=1,
+    ).to(torch.float32)
+    return TaskMetricRelation(
+        basis_name=relation.basis_name,
+        retained_population_tables=relation.retained_population_tables
+        + ("sequence_rate",),
+        tables=relation.tables
+        + (
+            TaskMetricTable(
+                name="sequence_rate",
+                axis_names=document_table.axis_names,
+                axis_coordinates=document_table.axis_coordinates,
+                metric_names=(
+                    "metadata_img_rows",
+                    "metadata_img_rvq_tokens",
+                    "intrinsic_sparsity_rvq_tokens",
+                    "realized_rejection_graph_rvq_tokens",
+                    "total_metadata_tokens",
+                    "intrinsic_sparsity_field_nodes",
+                    "realized_rejection_graph_nodes",
+                    "source_selected_coefficient_rows",
+                    "recovered_coefficient_rows",
+                    "source_selected_coefficient_scalars",
+                    "recovered_coefficient_scalars",
+                    "continuous_latent_scalars",
+                    "attention_sequence_positions",
+                    "metadata_attention_position_fraction",
+                    "intrinsic_nodes_per_rvq_token",
+                    "realized_nodes_per_rvq_token",
+                ),
+                metric_columns=rate_columns,
+            ),
+        ),
+    )
+
+
 def task_metric_loss(
     relation: TaskMetricRelation,
     *,
@@ -217,6 +312,7 @@ __all__ = [
     "TaskMetricRelation",
     "TaskPolicyMeasurement",
     "TaskPolicyOutput",
+    "append_task_sequence_rate_relation",
     "measure_task_policy_outputs",
     "concatenate_task_metric_relations",
     "retain_task_metric_relation",

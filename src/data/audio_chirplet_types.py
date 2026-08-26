@@ -5,7 +5,11 @@ from typing import NamedTuple
 
 import torch
 
-from .basis_rows import PackedBasisRefinementGraph, PackedBasisRows
+from .basis_rows import (
+    BasisRejectionPolicy,
+    PackedBasisRefinementGraph,
+    PackedBasisRows,
+)
 
 
 class AudioChirpletConfig(NamedTuple):
@@ -34,19 +38,12 @@ def audio_chirplet_config_from_mapping(
     )
 
 
-class AudioChirpletPolicy(NamedTuple):
-    """One non-scale rejection relation over the complete coefficient graph."""
-
-    name: str
-    critical_epsilon: float
-    child_logit_tail_mass: float
-
-
 class PackedAudioChirpletDocuments(NamedTuple):
     """A selected ragged coefficient relation and its realized graph."""
 
     rows: PackedBasisRows
-    graph: PackedBasisRefinementGraph
+    intrinsic_graph: PackedBasisRefinementGraph
+    realized_graph: PackedBasisRefinementGraph
     sample_counts: torch.Tensor
     channel_counts: torch.Tensor
     channel_capacity: int
@@ -68,7 +65,7 @@ class PackedAudioChirpletDocuments(NamedTuple):
 
 __all__ = [
     "AudioChirpletConfig",
-    "AudioChirpletPolicy",
+    "BasisRejectionPolicy",
     "PackedAudioChirpletDocuments",
     "audio_chirplet_config_from_mapping",
 ]

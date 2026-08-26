@@ -15,6 +15,10 @@ from src.data.audio_chirplet_metadata import (
     audio_chirplet_layout_function_product,
 )
 from src.data.audio_chirplet_types import audio_chirplet_config_from_mapping
+from src.data.haar_task_basis import (
+    haar_layout_function_product,
+    haar_task_basis_config_from_mapping,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +80,9 @@ def build_task_basis_codec(
             audio_chirplet_layout_function_product(
                 audio_chirplet_config_from_mapping(task_basis["audio_chirplet"])
             )
+        ),
+        "orthonormal_haar_2d_v1": lambda: haar_layout_function_product(
+            haar_task_basis_config_from_mapping(task_basis["image_haar"])
         ),
     }[str(task_basis["name"])]()
     return TaskBasisSpectralTokenizer(

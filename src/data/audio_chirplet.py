@@ -5,7 +5,7 @@ from .audio_chirplet_frame import complete_audio_chirplet_frame_roundtrip
 from .audio_chirplet_synthesis import synthesize_audio_chirplets
 from .audio_chirplet_types import (
     AudioChirpletConfig,
-    AudioChirpletPolicy,
+    BasisRejectionPolicy,
     PackedAudioChirpletDocuments,
     audio_chirplet_config_from_mapping,
 )
@@ -13,7 +13,7 @@ from .audio_chirplet_types import (
 
 __all__ = [
     "AudioChirpletConfig",
-    "AudioChirpletPolicy",
+    "BasisRejectionPolicy",
     "PackedAudioChirpletDocuments",
     "analyze_audio_chirplets",
     "audio_chirplet_config_from_mapping",

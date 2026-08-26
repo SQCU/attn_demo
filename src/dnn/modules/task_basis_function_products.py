@@ -139,6 +139,31 @@ def coefficient_row_function_product(
     )
 
 
+def autoembed_task_basis_rows(
+    coefficients: CoefficientRowFunctionProduct,
+    packet: BasisEncoderTensorPacket,
+) -> PackedBasisRows:
+    """Apply the production affine pair without either transformer trunk."""
+
+    rows = packet.rows
+    document_scales = torch.exp2(
+        packet.metadata_img_values[:, 7].to(torch.float32) / float(1 << 16)
+    )
+    scales = document_scales.index_select(0, rows.document_ids)
+    normalized = coefficients.autoembed(rows.values / scales[:, None])
+    live = (
+        torch.arange(normalized.shape[1], device=normalized.device)[None, :]
+        < rows.valid_counts[:, None]
+    )
+    return rows._replace(
+        values=torch.where(
+            live,
+            normalized.to(torch.float32) * scales[:, None],
+            torch.zeros_like(normalized, dtype=torch.float32),
+        )
+    )
+
+
 def _concatenate_document_token_products(
     products: tuple[PackedTokenDocuments, ...],
     namespaces: tuple[int, ...],
@@ -360,14 +385,22 @@ def metadata_function_product(
             ),
             (0, intrinsic_namespace, realized_namespace),
         )
-        intrinsic_loss = (
+        intrinsic_residual = (
             intrinsic.reconstructed_values
             - packet.intrinsic_sparsity.values.detach()
-        ).square().mean()
+        )
+        intrinsic_loss = intrinsic_residual.square().sum() / max(
+            intrinsic_residual.numel(),
+            1,
+        )
         realized_targets = (packet.realized_sparsity.values + 1.0) * 0.5
         realized_loss = F.binary_cross_entropy_with_logits(
             realized.reconstructed_values,
             realized_targets,
+            reduction="sum",
+        ) / max(
+            realized_targets.numel(),
+            1,
         )
         return PackedTaskBasisMetadataTokens(
             token_ids=literal.token_ids,
@@ -659,6 +692,7 @@ __all__ = [
     "TaskBasisExecutionWorkspace",
     "TaskBasisFunctionProducts",
     "coefficient_row_function_product",
+    "autoembed_task_basis_rows",
     "decode_task_basis_prepared",
     "encode_task_basis_prepared",
     "literal_sequence_function_product",

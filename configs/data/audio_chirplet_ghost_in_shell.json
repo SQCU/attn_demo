@@ -1,6 +1,5 @@
 {
   "config": {
-    "modality": "audio_chirplet_documents",
     "manifest": "data/processed/ghost_in_the_shell_audio/manifest.json",
     "durations_seconds": [2, 8, 16],
     "sampling_seed": 72517

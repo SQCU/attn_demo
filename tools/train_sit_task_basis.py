@@ -22,16 +22,19 @@ from codec.task_basis_experiment import (
 )
 from codec.task_basis_evaluation import (
     TaskPolicyOutput,
+    append_task_sequence_rate_relation,
     measure_task_policy_outputs,
     task_metric_loss,
 )
 from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
-from src.data.audio_chirplet import (
-    AudioChirpletPolicy,
+from src.data.basis_rows import BasisRejectionPolicy
+from src.data.task_basis_autoencoding import (
+    open_task_basis_autoencoding_data_module,
 )
-from src.data.audio_chirplet_autoencoding import (
-    open_audio_chirplet_autoencoding_data_module,
+from src.dnn.modules.task_basis_function_products import (
+    autoembed_task_basis_rows,
 )
+
 
 def _save_checkpoint(
     path: Path,
@@ -61,7 +64,7 @@ def _save_checkpoint(
     )
 
 
-def _sample_policy(training, step: int) -> AudioChirpletPolicy:
+def _sample_policy(training, step: int) -> BasisRejectionPolicy:
     values = training["policy_distribution"]
     generator = torch.Generator(device="cpu")
     generator.manual_seed(int(values["sampling_seed"]) + step)
@@ -69,33 +72,37 @@ def _sample_policy(training, step: int) -> AudioChirpletPolicy:
         torch.randn((), generator=generator)
         * float(values["critical_epsilon_log_std"])
         + float(values["critical_epsilon_log_mean"])
+    ).clamp(
+        float(values["critical_epsilon_minimum"]),
+        float(values["critical_epsilon_maximum"]),
     )
     tail_minimum = float(values["child_logit_tail_mass_minimum"])
     tail_maximum = float(values["child_logit_tail_mass_maximum"])
     tail_mass = tail_minimum + float(torch.rand((), generator=generator)) * (
         tail_maximum - tail_minimum
     )
-    return AudioChirpletPolicy(
+    return BasisRejectionPolicy(
         str(values["name"]),
+        float(values["critical_epsilon_minimum"]),
         float(critical_epsilon),
         tail_mass,
     )
 
 
-def _training_document(
+def _training_pack(
     model,
     data_module,
     prepared,
     coefficient_value_weight: float,
+    coefficient_autoembedding_weight: float,
     realized_support_weight: float,
     intrinsic_sparsity_field_weight: float,
     metadata_rvq_weight: float,
-    objective_scale: float,
 ):
     autoencoding = model.functionals.autoencoder.autoencode(prepared.encoder)
-    measurement = measure_task_policy_outputs(
-        data_module.metric_functional,
-        prepared.target,
+    measurements = measure_task_policy_outputs(
+        data_module.metric,
+        prepared,
         (
             TaskPolicyOutput(
                 policy_name=prepared.policy.name,
@@ -105,15 +112,39 @@ def _training_document(
                 ),
                 reconstruction=autoencoding.decoder.rows,
             ),
+            TaskPolicyOutput(
+                policy_name=f"{prepared.policy.name}_coefficient_autoembedding",
+                policy_coordinates=(
+                    prepared.policy.critical_epsilon,
+                    prepared.policy.child_logit_tail_mass,
+                ),
+                reconstruction=autoembed_task_basis_rows(
+                    model.functionals.coefficients,
+                    prepared.encoder,
+                ),
+            ),
         ),
-    )[0]
-    coefficient_objective = task_metric_loss(
+    )
+    measurement, autoembedding_measurement = measurements
+    relation = append_task_sequence_rate_relation(
         measurement.relation,
+        prepared.encoder,
+        autoencoding.encoder.encoding,
+        autoencoding.decoder.rows,
+    )
+    coefficient_objective = task_metric_loss(
+        relation,
         table="document",
-        metric="autoencoding_coefficient_mse",
+        metric="selected_autoencoding_coefficient_mse",
+    )
+    autoembedding_objective = task_metric_loss(
+        autoembedding_measurement.relation,
+        table="document",
+        metric="selected_autoencoding_coefficient_mse",
     )
     objective = (
         coefficient_value_weight * coefficient_objective
+        + coefficient_autoembedding_weight * autoembedding_objective
         + realized_support_weight
         * autoencoding.encoder.encoding.realized_support_loss
         + intrinsic_sparsity_field_weight
@@ -124,12 +155,18 @@ def _training_document(
             + autoencoding.encoder.encoding.sparsity_rvq_fit_loss
         )
     )
-    (objective * objective_scale).backward()
-    document = measurement.relation.tables[0]
+    objective.backward()
+    document = relation.tables[0]
+    sequence_rate = next(
+        table for table in relation.tables if table.name == "sequence_rate"
+    )
     return (
         objective.detach(),
         document.metric_names,
         document.metric_columns.detach(),
+        autoembedding_measurement.relation.tables[0].metric_columns.detach(),
+        sequence_rate.metric_names,
+        sequence_rate.metric_columns.detach(),
     )
 
 
@@ -141,6 +178,9 @@ def _telemetry_record(
     objective,
     metric_names,
     metric_columns,
+    autoembedding_metric_columns,
+    sequence_rate_names,
+    sequence_rate_columns,
 ):
     columns = metric_columns.float()
     return {
@@ -148,6 +188,9 @@ def _telemetry_record(
         "training_seconds": time.perf_counter() - started,
         "presented_documents": presented,
         "policy": policy.name,
+        "intrinsic_critical_epsilon_minimum": (
+            policy.intrinsic_critical_epsilon_minimum
+        ),
         "critical_epsilon": policy.critical_epsilon,
         "child_logit_tail_mass": policy.child_logit_tail_mass,
         "objective": float(objective.detach()),
@@ -157,6 +200,24 @@ def _telemetry_record(
                 "variance": float(columns[:, index].var(unbiased=False)),
             }
             for index, name in enumerate(metric_names)
+        },
+        "coefficient_autoembedding_task_columns": {
+            name: {
+                "mean": float(autoembedding_metric_columns[:, index].mean()),
+                "variance": float(
+                    autoembedding_metric_columns[:, index].var(unbiased=False)
+                ),
+            }
+            for index, name in enumerate(metric_names)
+        },
+        "sequence_rate_columns": {
+            name: {
+                "mean": float(sequence_rate_columns[:, index].float().mean()),
+                "variance": float(
+                    sequence_rate_columns[:, index].float().var(unbiased=False)
+                ),
+            }
+            for index, name in enumerate(sequence_rate_names)
         },
         "numerically_finite": bool(torch.isfinite(objective)),
     }
@@ -171,7 +232,7 @@ def train(configuration_path: str | Path) -> Path:
     data_configuration = load_configuration(
         ROOT / str(configuration["data"]["configuration"])
     )
-    data_module = open_audio_chirplet_autoencoding_data_module(
+    data_module = open_task_basis_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=data_configuration,
         device=device,
@@ -182,6 +243,9 @@ def train(configuration_path: str | Path) -> Path:
     optimizer_values = training["optimizer"]
     coefficient_value_weight = float(
         model_values["task_basis_loss"]["coefficient_value"]
+    )
+    coefficient_autoembedding_weight = float(
+        model_values["task_basis_loss"]["coefficient_autoembedding"]
     )
     realized_support_weight = float(
         model_values["task_basis_loss"]["realized_support"]
@@ -226,27 +290,29 @@ def train(configuration_path: str | Path) -> Path:
                 break
             policy = _sample_policy(training, step)
             optimizer.zero_grad(set_to_none=True)
-            document_objectives = []
-            document_columns = []
-            metric_names = ()
-            for _ in range(documents_per_update):
-                prepared = data_module.prepare((sample_key,), policy)
-                sample_key += 1
-                objective, metric_names, columns = _training_document(
-                    model,
-                    data_module,
-                    prepared,
-                    coefficient_value_weight,
-                    realized_support_weight,
-                    intrinsic_sparsity_field_weight,
-                    metadata_rvq_weight,
-                    1.0 / documents_per_update,
-                )
-                document_objectives.append(objective)
-                document_columns.append(columns)
+            sample_ids = tuple(
+                range(sample_key, sample_key + documents_per_update)
+            )
+            prepared = data_module.prepare(sample_ids, policy)
+            sample_key += documents_per_update
+            (
+                objective,
+                metric_names,
+                metric_columns,
+                autoembedding_metric_columns,
+                sequence_rate_names,
+                sequence_rate_columns,
+            ) = _training_pack(
+                model,
+                data_module,
+                prepared,
+                coefficient_value_weight,
+                coefficient_autoembedding_weight,
+                realized_support_weight,
+                intrinsic_sparsity_field_weight,
+                metadata_rvq_weight,
+            )
             optimizer.step()
-            objective = torch.stack(document_objectives).mean()
-            metric_columns = torch.cat(document_columns)
             step += 1
             presented += documents_per_update
             record = _telemetry_record(
@@ -257,6 +323,9 @@ def train(configuration_path: str | Path) -> Path:
                 objective,
                 metric_names,
                 metric_columns,
+                autoembedding_metric_columns,
+                sequence_rate_names,
+                sequence_rate_columns,
             )
             if step % telemetry_every_steps == 0:
                 telemetry.write(json.dumps(record) + "\n")

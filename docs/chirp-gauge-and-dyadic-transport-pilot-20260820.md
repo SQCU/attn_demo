@@ -1,9 +1,9 @@
 # Chirp-gauge and dyadic-transport pilot receipt, 2026-08-20
 
-First executed evidence for the audio and motion instances of
-`docs/refinement-poset-codec-schema.md`.  Both measurements are
-autoencoder-free: no model is called, and every number is produced by
-exact analysis, address arithmetic, and deletion.  Producing scripts:
+Historical mechanics-only audio and motion measurements from the deleted
+rent-interleaving schema.  They are autoencoder-free: no model is called, and
+every number is produced by exact analysis, address arithmetic, and deletion.
+They are not evidence for the literal task-basis autoencoder. Producing scripts:
 `tools/evaluate_chirp_gauge_residual.py` and
 `tools/evaluate_dyadic_gauge_transport.py`; evidence JSON lives under
 `figures/training_evidence/chirp_gauge_audio_pilot/` and

@@ -103,6 +103,12 @@ def open_source(
                 channels, height, width, levels = (
                     int(value) for value in shapes[row]
                 )
+                if serialization is not None and levels != serialization.levels:
+                    raise ValueError(
+                        f"coefficient archive {path} row {row} has {levels} "
+                        f"levels but the configured model owns "
+                        f"{serialization.levels}"
+                    )
                 records.append(
                     _DragonArchiveRecord(
                         part=part_index,

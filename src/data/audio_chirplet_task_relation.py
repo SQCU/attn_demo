@@ -1,18 +1,37 @@
 """Audio chirplet measurements lowered to the shared task-table grammar."""
 
+from __future__ import annotations
+
 import torch
 
-from .audio_chirplet_relation import measure_audio_chirplet_relation
-from .audio_chirplet_types import PackedAudioChirpletDocuments
+from .audio_chirplet_analysis import audio_chirplet_values_at_coordinates
+from .audio_chirplet_relation import (
+    audio_chirplet_coefficient_union,
+    measure_audio_chirplet_relation,
+)
 from .basis_rows import PackedBasisRows
+from .audio_chirplet_types import AudioChirpletConfig
 from .task_metric_relation import TaskMetricRelation, TaskMetricTable
+from .task_basis_types import PreparedTaskBasisAutoencoding
 
 
 def audio_chirplet_task_metric_relation(
-    target: PackedAudioChirpletDocuments,
+    basis: AudioChirpletConfig,
+    prepared: PreparedTaskBasisAutoencoding,
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
-    measured = measure_audio_chirplet_relation(target, reconstruction)
+    target = prepared.target
+    union = audio_chirplet_coefficient_union(target, reconstruction)
+    measured = measure_audio_chirplet_relation(
+        target,
+        reconstruction,
+        audio_chirplet_values_at_coordinates(
+            prepared.source_reference,
+            basis,
+            union.addresses,
+            union.document_ids,
+        ),
+    )
     frame_sample_ids = target.sample_ids[measured.frame_document_ids]
     component_sample_ids = target.sample_ids[measured.component_document_ids]
     return TaskMetricRelation(

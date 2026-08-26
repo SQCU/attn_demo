@@ -8,9 +8,9 @@ import torch
 
 from .audio_chirplet_types import (
     AudioChirpletConfig,
-    AudioChirpletPolicy,
     PackedAudioChirpletDocuments,
 )
+from .basis_rows import BasisRejectionPolicy, PackedBasisRefinementGraph
 from .audio_media import PackedAudioClips
 from .basis_refinement_graph import (
     child_logit_tail_selection,
@@ -192,7 +192,7 @@ def _complete_frame_statistics(
 def _analyzed_rows(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
-    policy: AudioChirpletPolicy,
+    policy: BasisRejectionPolicy,
     coefficient_rms: torch.Tensor,
     axis_bit_widths: torch.Tensor,
 ) -> tuple[
@@ -201,13 +201,22 @@ def _analyzed_rows(
     torch.Tensor,
     torch.Tensor,
     torch.Tensor,
+    PackedBasisRefinementGraph,
+    PackedBasisRefinementGraph,
 ]:
     selected_values = []
     selected_addresses = []
     selected_documents = []
     selected_codes = []
     selected_epsilon = []
+    intrinsic_documents = []
+    intrinsic_codes = []
+    intrinsic_depths = []
+    intrinsic_epsilon = []
     log_threshold = math.log(policy.critical_epsilon)
+    log_intrinsic_minimum = math.log(
+        policy.intrinsic_critical_epsilon_minimum
+    )
     for scale_index, (length, hop) in enumerate(
         zip(config.window_lengths, config.hop_lengths)
     ):
@@ -259,12 +268,20 @@ def _analyzed_rows(
             log_epsilon = torch.log(
                 norm / coefficient_rms.index_select(0, documents)
             )
-            keep = log_epsilon >= log_threshold
-            keep &= child_logit_tail_selection(
-                documents,
-                codes,
-                depths,
-                log_epsilon,
+            intrinsic = log_epsilon >= log_intrinsic_minimum
+            intrinsic_documents.append(documents[intrinsic])
+            intrinsic_codes.append(codes[intrinsic])
+            intrinsic_depths.append(depths[intrinsic])
+            intrinsic_epsilon.append(log_epsilon[intrinsic])
+            threshold_positions = torch.nonzero(
+                log_epsilon >= log_threshold
+            ).flatten()
+            keep = torch.zeros_like(log_epsilon, dtype=torch.bool)
+            keep[threshold_positions] = child_logit_tail_selection(
+                documents.index_select(0, threshold_positions),
+                codes.index_select(0, threshold_positions),
+                depths.index_select(0, threshold_positions),
+                log_epsilon.index_select(0, threshold_positions),
                 policy.child_logit_tail_mass,
             )
             selected_values.append(flat[keep])
@@ -279,19 +296,118 @@ def _analyzed_rows(
     epsilon = torch.cat(selected_epsilon)
     order = torch.argsort(codes, stable=True)
     order = order[torch.argsort(documents[order], stable=True)]
+    document_count = clips.document_offsets.shape[0] - 1
+    intrinsic_documents_tensor = torch.cat(intrinsic_documents)
+    intrinsic_codes_tensor = torch.cat(intrinsic_codes)
+    intrinsic_depths_tensor = torch.cat(intrinsic_depths)
+    intrinsic_epsilon_tensor = torch.cat(intrinsic_epsilon)
+    realized_depths = axis_bit_widths.sum(1).index_select(0, documents)
     return (
         values[order],
         addresses[order],
         documents[order],
         codes[order],
         epsilon[order],
+        realized_refinement_graph(
+            document_ids=intrinsic_documents_tensor,
+            leaf_codes=intrinsic_codes_tensor,
+            leaf_depths=intrinsic_depths_tensor,
+            leaf_log_epsilon=intrinsic_epsilon_tensor,
+            document_count=document_count,
+        ),
+        realized_refinement_graph(
+            document_ids=documents[order],
+            leaf_codes=codes[order],
+            leaf_depths=realized_depths[order],
+            leaf_log_epsilon=epsilon[order],
+            document_count=document_count,
+        ),
     )
+
+
+def audio_chirplet_values_at_coordinates(
+    clips: PackedAudioClips,
+    config: AudioChirpletConfig,
+    addresses: torch.Tensor,
+    document_ids: torch.Tensor,
+) -> torch.Tensor:
+    """Evaluate only requested atoms for exact full-reference measurement."""
+
+    values = torch.zeros(
+        addresses.shape[0],
+        clips.values.shape[1],
+        dtype=torch.complex64,
+        device=clips.values.device,
+    )
+    sample_counts = clips.document_offsets.diff()
+    for scale, (length, hop) in enumerate(
+        zip(config.window_lengths, config.hop_lengths)
+    ):
+        for rate, chirp_rate in enumerate(config.chirp_rates_hz_per_second):
+            selected = torch.nonzero(
+                addresses[:, 0].eq(scale) & addresses[:, 3].eq(rate)
+            ).flatten()
+            selected_documents = document_ids.index_select(0, selected)
+            local_samples = (
+                addresses.index_select(0, selected)[:, 1, None] * hop
+                + torch.arange(length, device=clips.values.device)[None, :]
+            )
+            live = local_samples < sample_counts.index_select(
+                0,
+                selected_documents,
+            )[:, None]
+            source_positions = (
+                clips.document_offsets.index_select(0, selected_documents)[:, None]
+                + local_samples.clamp_max(
+                    sample_counts.index_select(0, selected_documents)[:, None] - 1
+                )
+            )
+            windows = clips.values.index_select(
+                0,
+                source_positions.reshape(-1),
+            ).view(selected.shape[0], length, clips.values.shape[1])
+            windows = torch.where(
+                live[..., None],
+                windows,
+                torch.zeros_like(windows),
+            )
+            window = _window_values(
+                length,
+                config.window_law,
+                device=clips.values.device,
+            )
+            demodulation = _chirp_demodulation(
+                length,
+                chirp_rate,
+                clips.sample_rate,
+                device=clips.values.device,
+            )
+            coefficients = torch.fft.fft(
+                windows.to(torch.complex64)
+                * window[None, :, None]
+                * demodulation[None, :, None],
+                dim=1,
+                norm="ortho",
+            )
+            frequencies = torch.remainder(
+                addresses.index_select(0, selected)[:, 2],
+                length,
+            )
+            values.index_copy_(
+                0,
+                selected,
+                coefficients[
+                    torch.arange(selected.shape[0], device=values.device),
+                    frequencies,
+                ],
+            )
+    return torch.view_as_real(values).reshape(values.shape[0], -1)
 
 
 def analyze_audio_chirplets(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
-    policy: AudioChirpletPolicy,
+    policy: BasisRejectionPolicy,
 ) -> PackedAudioChirpletDocuments:
     """Analyze every configured scale, chirp rate, and DFT frequency."""
 
@@ -300,13 +416,15 @@ def analyze_audio_chirplets(
         complete_energy / complete_counts.to(torch.float32)
     ).clamp_min(torch.finfo(torch.float32).tiny)
     axis_bit_widths = _morton_axis_bit_widths(clips, config)
-    complex_values, addresses, document_ids, codes, log_epsilon = _analyzed_rows(
-        clips,
-        config,
-        policy,
-        coefficient_rms,
-        axis_bit_widths,
-    )
+    (
+        complex_values,
+        addresses,
+        document_ids,
+        codes,
+        _log_epsilon,
+        intrinsic_graph,
+        realized_graph,
+    ) = _analyzed_rows(clips, config, policy, coefficient_rms, axis_bit_widths)
     scalar_values = torch.view_as_real(complex_values).reshape(
         complex_values.shape[0], clips.values.shape[1] * 2
     )
@@ -329,13 +447,8 @@ def analyze_audio_chirplets(
                 torch.bincount(document_ids, minlength=document_count)
             ),
         ),
-        graph=realized_refinement_graph(
-            document_ids=document_ids,
-            leaf_codes=codes,
-            leaf_depths=leaf_depths,
-            leaf_log_epsilon=log_epsilon,
-            document_count=document_count,
-        ),
+        intrinsic_graph=intrinsic_graph,
+        realized_graph=realized_graph,
         sample_counts=clips.document_offsets.diff(),
         channel_counts=clips.channel_counts,
         channel_capacity=clips.values.shape[1],
@@ -356,4 +469,7 @@ def analyze_audio_chirplets(
     )
 
 
-__all__ = ["analyze_audio_chirplets"]
+__all__ = [
+    "analyze_audio_chirplets",
+    "audio_chirplet_values_at_coordinates",
+]

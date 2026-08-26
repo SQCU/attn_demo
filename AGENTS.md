@@ -58,16 +58,16 @@ support/value/rate relation. Rendered images, videos, and audio are selected
 interpretive artifacts; they do not establish canonicity and may not redefine
 the training task.
 
-## Mandatory basis integration program
+## Mandatory basis integration boundary
 
-Read `docs/chirplet-basis-integration-rewrite.md` and the executable
-specification `docs/chirplet-basis-integration-program.sml` before changing a
-basis, source program, embedding, unembedding, policy, trainer, metric, or
-artifact path.  The SML reductions and literal ordering are authoritative;
+Read `docs/literal-metadata-coefficient-sequence-revision-plan.md` and the
+executable specification `docs/literal-metadata-coefficient-sequence.sml`
+before changing a basis, source, embedding, unembedding, policy, trainer,
+metric, or artifact path.  The SML reductions and literal ordering are authoritative;
 Python classes and signatures do not license different behavior.
 
 The sequence is literally
-`[header A][program A][basis-A embeddings][header B][program B][basis-B embeddings]...`.
+`[metadata-img A][intrinsic-sparsity A][realized-graph A][basis-A coefficient rows][metadata-img B][intrinsic-sparsity B][realized-graph B][basis-B coefficient rows]...`.
 The source/configuration selects the exact operations before model execution.
 No model or shared data function may infer a projection, unprojection, route,
 or evaluator from a modality integer, header value, tensor width, orientation
@@ -183,7 +183,7 @@ their H-rank coefficient rows, valid value geometry, significance, and
 successor relations.  A high-water brick arena may remain a source-storage
 lowering, but cells, orientations, channels, and basis types in that arena do
 not thereby become one model token.  The literal sequence relation is authored
-by the configured basis program, and unrelated coordinates may not be
+by the configured basis function product, and unrelated coordinates may not be
 coalesced into wider embeddings.  Approximation rows may share one projection
 and detail rows another only where that is the declared Morton embedding
 ablation; orientation-in-brick packing is not admitted.

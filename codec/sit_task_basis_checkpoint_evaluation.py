@@ -1,4 +1,4 @@
-"""Checkpoint evaluation through one selected task-basis metric program."""
+"""Checkpoint evaluation through one selected task-basis metric functional."""
 
 from __future__ import annotations
 
@@ -8,10 +8,6 @@ from pathlib import Path
 
 import torch
 
-from codec.audio_chirplet_artifacts import (
-    AudioChirpletArtifactFunctionProduct,
-    audio_chirplet_artifact_function_product,
-)
 from codec.task_basis_experiment import (
     DTYPES,
     build_task_basis_codec,
@@ -20,6 +16,7 @@ from codec.task_basis_experiment import (
 )
 from codec.task_basis_evaluation import (
     TaskPolicyOutput,
+    append_task_sequence_rate_relation,
     concatenate_task_metric_relations,
     measure_task_policy_outputs,
     retain_task_metric_relation,
@@ -29,17 +26,14 @@ from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_EVALUATION_FORMAT,
 )
-from src.data.audio_chirplet import (
-    AudioChirpletPolicy,
-    complete_audio_chirplet_frame_roundtrip,
-    synthesize_audio_chirplets,
+from src.data.basis_rows import BasisRejectionPolicy
+from codec.task_basis_evaluation_products import (
+    TaskBasisEvaluationFunctionProduct,
+    TaskBasisSecondaryRelation,
+    open_task_basis_evaluation_function_product,
 )
-from src.data.audio_chirplet_autoencoding import (
-    open_audio_chirplet_autoencoding_data_module,
-)
-from src.data.audio_waveform_relation import (
-    AudioWaveformSynthesisRelation,
-    measure_audio_waveform_synthesis_relation,
+from src.dnn.modules.task_basis_function_products import (
+    autoembed_task_basis_rows,
 )
 
 
@@ -48,11 +42,11 @@ REPORT_FORMAT = TASK_BASIS_EVALUATION_FORMAT
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _reconstructed_rows(model, prepared):
-    return model.functionals.autoencoder.autoencode(prepared.encoder).decoder.rows
+def _autoencoding(model, prepared):
+    return model.functionals.autoencoder.autoencode(prepared.encoder)
 
 
-def _waveform_relation_report(relation) -> dict[str, object]:
+def _secondary_relation_report(relation) -> dict[str, object]:
     columns = relation.metric_columns.detach().to(torch.float64).cpu()
     return {
         "axes": {"sample_ids": relation.sample_ids.detach().cpu().tolist()},
@@ -72,37 +66,44 @@ def _waveform_relation_report(relation) -> dict[str, object]:
     }
 
 
-def _distribution(values: torch.Tensor) -> dict[str, object]:
-    columns = values.detach().to(torch.float64).cpu()
-    return {
-        "values": columns.tolist(),
-        "mean": float(columns.mean()),
-        "variance": float(columns.var(unbiased=False)),
-        "minimum": float(columns.min()),
-        "maximum": float(columns.max()),
-    }
+def _concatenate_secondary_relations(
+    relations: list[TaskBasisSecondaryRelation],
+) -> TaskBasisSecondaryRelation:
+    return TaskBasisSecondaryRelation(
+        sample_ids=torch.cat(tuple(item.sample_ids for item in relations)),
+        metric_names=relations[0].metric_names,
+        metric_columns=torch.cat(
+            tuple(item.metric_columns for item in relations)
+        ),
+    )
 
 
 def _evaluate_policy(
     model,
-    data_module,
+    evaluation_functions: TaskBasisEvaluationFunctionProduct,
     sample_ids: tuple[int, ...],
-    policy: AudioChirpletPolicy,
-    artifact_functions: AudioChirpletArtifactFunctionProduct,
+    policy: BasisRejectionPolicy,
     output_directory: Path,
     representative_sample_ids: tuple[int, ...],
     artifact_configuration: Mapping[str, object],
 ) -> dict[str, object]:
     task_relations = []
-    waveform_relations = []
+    autoembedding_relations = []
+    secondary_relations = []
+    autoembedding_secondary_relations = []
     artifact_receipts = []
     representative_set = frozenset(representative_sample_ids)
     for sample_id in sample_ids:
-        prepared = data_module.prepare((sample_id,), policy)
-        reconstruction_rows = _reconstructed_rows(model, prepared)
-        task_relation = measure_task_policy_outputs(
-            data_module.metric_functional,
-            prepared.target,
+        prepared = evaluation_functions.source.prepare((sample_id,), policy)
+        autoencoding = _autoencoding(model, prepared)
+        reconstruction_rows = autoencoding.decoder.rows
+        autoembedding_rows = autoembed_task_basis_rows(
+            model.functionals.coefficients,
+            prepared.encoder,
+        )
+        task_measurement, autoembedding_measurement = measure_task_policy_outputs(
+            evaluation_functions.source.metric,
+            prepared,
             (
                 TaskPolicyOutput(
                     policy_name=policy.name,
@@ -112,86 +113,121 @@ def _evaluate_policy(
                     ),
                     reconstruction=reconstruction_rows,
                 ),
+                TaskPolicyOutput(
+                    policy_name=f"{policy.name}_coefficient_autoembedding",
+                    policy_coordinates=(
+                        policy.critical_epsilon,
+                        policy.child_logit_tail_mass,
+                    ),
+                    reconstruction=autoembedding_rows,
+                ),
             ),
-        )[0].relation
-        reconstructed_documents = prepared.target._replace(rows=reconstruction_rows)
-        reconstructed_waveforms = synthesize_audio_chirplets(
-            reconstructed_documents,
-            reconstruction_rows.values,
-            window_law=data_module.chirplet.window_law,
         )
-        waveform_relation = measure_audio_waveform_synthesis_relation(
-            prepared.waveforms,
-            reconstructed_waveforms,
+        task_relation = append_task_sequence_rate_relation(
+            task_measurement.relation,
+            prepared.encoder,
+            autoencoding.encoder.encoding,
+            reconstruction_rows,
+        )
+        autoembedding_relation = autoembedding_measurement.relation
+        interpretation = evaluation_functions.interpret(
+            prepared,
+            reconstruction_rows,
+        )
+        autoembedding_interpretation = evaluation_functions.interpret(
+            prepared,
+            autoembedding_rows,
         )
         if sample_id in representative_set:
-            arrival = artifact_functions.publish(
-                prepared.waveforms,
-                reconstructed_waveforms,
-                prepared.target,
-                reconstruction_rows,
-                task_relation,
-                policy_name=policy.name,
-                critical_epsilon=policy.critical_epsilon,
-                child_logit_tail_mass=policy.child_logit_tail_mass,
-                representative_sample_ids=(sample_id,),
-                coefficient_atlas_frame_count=int(
-                    artifact_configuration["coefficient_atlas_frame_count"]
-                ),
-                coefficient_atlas_size=int(
-                    artifact_configuration["coefficient_atlas_size"]
-                ),
-                coefficient_error_magnification=float(
-                    artifact_configuration[
-                        "coefficient_error_magnification"
-                    ]
-                ),
+            autoembedding_policy = policy._replace(
+                name=f"{policy.name}_coefficient_autoembedding"
             )
-            if arrival is not None:
-                artifact_receipts.append(
-                    artifact_functions.consume(
-                        arrival,
-                        output_directory / "audio",
-                    )
+            for operands in (
+                (reconstruction_rows, interpretation, task_relation, policy),
+                (
+                    autoembedding_rows,
+                    autoembedding_interpretation,
+                    autoembedding_relation,
+                    autoembedding_policy,
+                ),
+            ):
+                arrival = evaluation_functions.publish(
+                    prepared,
+                    operands[0],
+                    operands[1],
+                    operands[2],
+                    operands[3],
+                    (sample_id,),
+                    artifact_configuration,
                 )
+                if arrival is not None:
+                    artifact_receipts.append(
+                        evaluation_functions.consume(
+                            arrival,
+                            str(output_directory / "artifacts"),
+                        )
+                    )
         task_relations.append(retain_task_metric_relation(task_relation))
-        waveform_relations.append(
-            AudioWaveformSynthesisRelation(
-                sample_ids=waveform_relation.sample_ids.detach().to("cpu"),
-                metric_names=waveform_relation.metric_names,
-                metric_columns=(
-                    waveform_relation.metric_columns.detach().to("cpu")
-                ),
-            )
+        autoembedding_relations.append(
+            retain_task_metric_relation(autoembedding_relation)
         )
+        if interpretation.secondary_relation is not None:
+            secondary_relations.append(
+                TaskBasisSecondaryRelation(
+                    sample_ids=(
+                        interpretation.secondary_relation.sample_ids.detach().to(
+                            "cpu"
+                        )
+                    ),
+                    metric_names=interpretation.secondary_relation.metric_names,
+                    metric_columns=(
+                        interpretation.secondary_relation.metric_columns.detach().to(
+                            "cpu"
+                        )
+                    ),
+                )
+            )
+        if autoembedding_interpretation.secondary_relation is not None:
+            secondary = autoembedding_interpretation.secondary_relation
+            autoembedding_secondary_relations.append(
+                TaskBasisSecondaryRelation(
+                    sample_ids=secondary.sample_ids.detach().to("cpu"),
+                    metric_names=secondary.metric_names,
+                    metric_columns=secondary.metric_columns.detach().to("cpu"),
+                )
+            )
     task_relation = concatenate_task_metric_relations(task_relations)
-    waveform_relation = AudioWaveformSynthesisRelation(
-        sample_ids=torch.cat(tuple(item.sample_ids for item in waveform_relations)),
-        metric_names=waveform_relations[0].metric_names,
-        metric_columns=torch.cat(
-            tuple(item.metric_columns for item in waveform_relations)
-        ),
+    autoembedding_relation = concatenate_task_metric_relations(
+        autoembedding_relations
     )
     return {
         "policy": policy.name,
+        "intrinsic_critical_epsilon_minimum": (
+            policy.intrinsic_critical_epsilon_minimum
+        ),
         "critical_epsilon": policy.critical_epsilon,
         "child_logit_tail_mass": policy.child_logit_tail_mass,
         "task_relation": serialize_task_metric_relation(task_relation),
-        "secondary_synthesis_relation": _waveform_relation_report(
-            waveform_relation
+        "coefficient_autoembedding_relation": serialize_task_metric_relation(
+            autoembedding_relation
         ),
-        "artifacts": {
-            "policy": policy.name,
-            "critical_epsilon": policy.critical_epsilon,
-            "child_logit_tail_mass": policy.child_logit_tail_mass,
-            "sample_rate": artifact_receipts[0]["sample_rate"],
-            "channel_count": artifact_receipts[0]["channel_count"],
-            "representatives": [
-                representative
-                for receipt in artifact_receipts
-                for representative in receipt["representatives"]
-            ],
-        },
+        "secondary_synthesis_relation": (
+            None
+            if not secondary_relations
+            else _secondary_relation_report(
+                _concatenate_secondary_relations(secondary_relations)
+            )
+        ),
+        "coefficient_autoembedding_secondary_synthesis_relation": (
+            None
+            if not autoembedding_secondary_relations
+            else _secondary_relation_report(
+                _concatenate_secondary_relations(
+                    autoembedding_secondary_relations
+                )
+            )
+        ),
+        "artifacts": artifact_receipts,
     }
 
 
@@ -203,7 +239,7 @@ def evaluate_checkpoint_envelope(
     evaluation_overrides: Mapping[str, object] | None = None,
     output_suffix: str | None = None,
 ) -> Path:
-    """Measure every configured on-policy rate and publish audio evidence."""
+    """Measure every configured on-policy rate in its declared basis."""
 
     configuration = envelope["configuration"]
     model_values = complete_checkpoint_model_configuration(configuration)
@@ -224,7 +260,7 @@ def evaluate_checkpoint_envelope(
     device = torch.device(device_name)
     torch.cuda.set_device(device)
     dtype = DTYPES[str(model_values["dtype"])]
-    data_module = open_audio_chirplet_autoencoding_data_module(
+    evaluation_functions = open_task_basis_evaluation_function_product(
         model_configuration=model_values,
         data_configuration=data_configuration,
         device=device,
@@ -237,10 +273,10 @@ def evaluate_checkpoint_envelope(
         ROOT / str(evaluation["output_directory"]) / output_name
     )
     output_directory.mkdir(parents=True, exist_ok=True)
-    artifact_functions = audio_chirplet_artifact_function_product(device)
     policies = tuple(
-        AudioChirpletPolicy(
+        BasisRejectionPolicy(
             str(values["name"]),
+            float(values["intrinsic_critical_epsilon_minimum"]),
             float(values["critical_epsilon"]),
             float(values["child_logit_tail_mass"]),
         )
@@ -248,19 +284,15 @@ def evaluate_checkpoint_envelope(
     )
     with torch.no_grad():
         model_free = tuple(
-            complete_audio_chirplet_frame_roundtrip(
-                data_module.sample((sample_id,)),
-                data_module.chirplet,
-            )
+            evaluation_functions.model_free(sample_id)
             for sample_id in sample_ids
         )
         reports = tuple(
             _evaluate_policy(
                 model,
-                data_module,
+                evaluation_functions,
                 sample_ids,
                 policy,
-                artifact_functions,
                 output_directory,
                 representative_sample_ids,
                 evaluation,
@@ -276,26 +308,12 @@ def evaluate_checkpoint_envelope(
                 "checkpoint": str(path),
                 "training_state": envelope["training_state"],
                 "basis_execution": "literal_metadata_coefficient_autoencoder",
+                "basis": evaluation_functions.source.name,
+                "interpretation": dict(evaluation_functions.context),
                 "sample_ids": list(sample_ids),
-                "duration_seconds": list(data_module.durations_seconds),
-                "model_free_complete_frame": {
-                    "waveform_mse": _distribution(
-                        torch.cat(tuple(item.waveform_mse for item in model_free))
-                    ),
-                    "coefficient_roundtrip_mse": _distribution(
-                        torch.cat(
-                            tuple(item.coefficient_mse for item in model_free)
-                        )
-                    ),
-                    "coefficient_scalar_counts": (
-                        torch.cat(
-                            tuple(
-                                item.coefficient_scalar_counts
-                                for item in model_free
-                            )
-                        ).detach().cpu().tolist()
-                    ),
-                },
+                "model_free_basis_relation": _secondary_relation_report(
+                    _concatenate_secondary_relations(list(model_free))
+                ),
                 "outputs": reports,
             },
             indent=2,

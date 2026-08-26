@@ -91,28 +91,88 @@ def child_logit_tail_selection(
     logits: torch.Tensor,
     tail_mass: float,
 ) -> torch.Tensor:
-    """Retain child decisions whose sibling-normalized mass clears the tail."""
+    """Reject low-mass sibling subtrees from fine leaves toward the root."""
 
-    parent_relation = torch.stack(
-        (
-            document_ids,
-            leaf_depths - 1,
-            torch.bitwise_right_shift(leaf_codes, 1),
-        ),
-        dim=1,
+    retained = torch.ones_like(leaf_codes, dtype=torch.bool)
+    maximum_depth = int(
+        torch.cat((leaf_depths, leaf_depths.new_zeros(1))).max().to("cpu")
     )
-    _, groups = torch.unique(parent_relation, dim=0, return_inverse=True)
-    group_count = int(groups.max().to("cpu")) + 1
-    maxima = torch.full(
-        (group_count,),
-        -torch.inf,
-        dtype=logits.dtype,
-        device=logits.device,
-    )
-    maxima.scatter_reduce_(0, groups, logits, reduce="amax", include_self=True)
-    mass = torch.exp(logits - maxima[groups])
-    totals = torch.zeros_like(maxima).index_add(0, groups, mass)
-    return mass / totals[groups] >= tail_mass
+    for depth in range(maximum_depth, 0, -1):
+        active_positions = torch.nonzero(
+            retained & leaf_depths.ge(depth)
+        ).flatten()
+        if active_positions.shape[0] == 0:
+            continue
+        active_documents = document_ids.index_select(0, active_positions)
+        active_depths = leaf_depths.index_select(0, active_positions)
+        active_codes = torch.bitwise_right_shift(
+            leaf_codes.index_select(0, active_positions),
+            active_depths - depth,
+        )
+        nodes, node_inverse = torch.unique(
+            torch.stack((active_documents, active_codes), dim=1),
+            dim=0,
+            sorted=True,
+            return_inverse=True,
+        )
+        node_count = nodes.shape[0]
+        active_logits = logits.index_select(0, active_positions)
+        node_maxima = torch.full(
+            (node_count,),
+            -torch.inf,
+            dtype=logits.dtype,
+            device=logits.device,
+        ).scatter_reduce(
+            0,
+            node_inverse,
+            active_logits,
+            reduce="amax",
+            include_self=True,
+        )
+        node_mass = torch.zeros_like(node_maxima).index_add(
+            0,
+            node_inverse,
+            torch.exp(active_logits - node_maxima.index_select(0, node_inverse)),
+        )
+        node_log_mass = node_maxima + torch.log(node_mass)
+        _, sibling_groups = torch.unique(
+            torch.stack(
+                (nodes[:, 0], torch.bitwise_right_shift(nodes[:, 1], 1)),
+                dim=1,
+            ),
+            dim=0,
+            sorted=True,
+            return_inverse=True,
+        )
+        sibling_count = int(sibling_groups.max().to("cpu")) + 1
+        sibling_maxima = torch.full(
+            (sibling_count,),
+            -torch.inf,
+            dtype=logits.dtype,
+            device=logits.device,
+        ).scatter_reduce(
+            0,
+            sibling_groups,
+            node_log_mass,
+            reduce="amax",
+            include_self=True,
+        )
+        sibling_mass = torch.zeros_like(sibling_maxima).index_add(
+            0,
+            sibling_groups,
+            torch.exp(
+                node_log_mass
+                - sibling_maxima.index_select(0, sibling_groups)
+            ),
+        )
+        node_probability = torch.exp(
+            node_log_mass - sibling_maxima.index_select(0, sibling_groups)
+        ) / sibling_mass.index_select(0, sibling_groups)
+        retained[active_positions] = retained.index_select(
+            0,
+            active_positions,
+        ) & (node_probability >= tail_mass).index_select(0, node_inverse)
+    return retained
 
 
 def realized_refinement_graph(
@@ -308,7 +368,9 @@ def realized_refinement_field(
         sorted=True,
         return_inverse=True,
     )
-    group_count = int(inverse.max().to("cpu")) + 1
+    group_count = int(
+        torch.cat((inverse, inverse.new_zeros(1))).max().to("cpu")
+    ) + 1
     present = torch.zeros(
         group_count,
         dtype=torch.int64,

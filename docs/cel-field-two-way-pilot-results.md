@@ -44,10 +44,9 @@ target or spread statistic.
 
 ## Scope
 
-This is the two-title static-image pilot defined in
-`causal-epsilon-ztc-image-path-proposal.md`.  It measures field fitting and
-title-held transfer before temporal delta programs or autoencoder
-reconstruction are introduced.
+This is a historical two-title static-image field-fitting pilot.  Its former
+alternate-decoder proposal has been deleted; it is not evidence for the
+literal task-basis autoencoder or its coefficient reconstruction.
 
 The two folds use the same 512-pixel, three-level Haar coefficient functional,
 continuous epsilon/ZTC estimator, six-stage learned RVQ, field losses, and BF16

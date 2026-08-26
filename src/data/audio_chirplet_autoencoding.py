@@ -1,19 +1,13 @@
-"""Source-selected audio chirplet programs for the shared SiT boundary."""
+"""Source-selected audio chirplet functionals for the shared SiT boundary."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from typing import NamedTuple
-
+from collections.abc import Mapping, Sequence
+from functools import partial
 import torch
 
-from .audio_chirplet import (
-    AudioChirpletConfig,
-    AudioChirpletPolicy,
-    PackedAudioChirpletDocuments,
-    analyze_audio_chirplets,
-    audio_chirplet_config_from_mapping,
-)
+from .audio_chirplet import analyze_audio_chirplets, audio_chirplet_config_from_mapping
+from .basis_rows import BasisRejectionPolicy
 from .audio_chirplet_metadata import audio_chirplet_encoder_packet
 from .audio_media import (
     PackedAudioClips,
@@ -21,29 +15,12 @@ from .audio_media import (
     load_audio_media_population,
     pack_audio_clips,
 )
-from .model_tensor_packets import (
-    BasisEncoderTensorPacket,
-)
 from .audio_chirplet_task_relation import audio_chirplet_task_metric_relation
 from .task_metric_relation import TaskMetricFunctional
-
-
-class PreparedAudioChirpletAutoencoding(NamedTuple):
-    waveforms: PackedAudioClips
-    target: PackedAudioChirpletDocuments
-    encoder: BasisEncoderTensorPacket
-    policy: AudioChirpletPolicy
-
-
-class AudioChirpletAutoencodingDataModule(NamedTuple):
-    durations_seconds: tuple[int, ...]
-    chirplet: AudioChirpletConfig
-    metric_functional: TaskMetricFunctional
-    sample: Callable[[Sequence[int]], PackedAudioClips]
-    prepare: Callable[
-        [Sequence[int], AudioChirpletPolicy],
-        PreparedAudioChirpletAutoencoding,
-    ]
+from .task_basis_types import (
+    PreparedTaskBasisAutoencoding,
+    TaskBasisSourceFunctionProduct,
+)
 
 
 def open_audio_chirplet_autoencoding_data_module(
@@ -51,7 +28,7 @@ def open_audio_chirplet_autoencoding_data_module(
     model_configuration: Mapping[str, object],
     data_configuration: Mapping[str, object],
     device: torch.device,
-) -> AudioChirpletAutoencodingDataModule:
+) -> TaskBasisSourceFunctionProduct:
     """Select the audio basis operation before any model call."""
 
     values = data_configuration["config"]
@@ -71,8 +48,11 @@ def open_audio_chirplet_autoencoding_data_module(
         sparsity_metadata["realized_graph"]["stage_count"]
     )
     analysis = {
-        "zero_extension_v1": analyze_audio_chirplets,
-    }[chirplet.boundary_law]
+        (
+            "zero_extension_v1",
+            ("scale", "time", "signed_frequency", "chirp_rate"),
+        ): analyze_audio_chirplets,
+    }[(chirplet.boundary_law, chirplet.coordinate_order)]
 
     def sample(sample_ids: Sequence[int]) -> PackedAudioClips:
         identities = torch.tensor(tuple(sample_ids), dtype=torch.int64)
@@ -86,15 +66,16 @@ def open_audio_chirplet_autoencoding_data_module(
 
     def prepare(
         sample_ids: Sequence[int],
-        policy: AudioChirpletPolicy,
-    ) -> PreparedAudioChirpletAutoencoding:
+        policy: BasisRejectionPolicy,
+    ) -> PreparedTaskBasisAutoencoding:
         clips = sample(sample_ids)
         target = analysis(clips, chirplet, policy)
-        return PreparedAudioChirpletAutoencoding(
-            waveforms=clips,
+        return PreparedTaskBasisAutoencoding(
+            source_reference=clips,
             target=target,
             encoder=audio_chirplet_encoder_packet(
                 target,
+                policy,
                 descriptor_width=descriptor_width,
                 intrinsic_token_count=intrinsic_token_count,
                 realized_token_count=realized_token_count,
@@ -102,12 +83,11 @@ def open_audio_chirplet_autoencoding_data_module(
             policy=policy,
         )
 
-    return AudioChirpletAutoencodingDataModule(
-        durations_seconds=durations_seconds,
-        chirplet=chirplet,
-        metric_functional=TaskMetricFunctional(
+    return TaskBasisSourceFunctionProduct(
+        name="complete_complex_audio_chirplet_frame_v1",
+        metric=TaskMetricFunctional(
             name="complete_complex_audio_chirplet_frame_v1",
-            measure=audio_chirplet_task_metric_relation,
+            measure=partial(audio_chirplet_task_metric_relation, chirplet),
         ),
         sample=sample,
         prepare=prepare,
@@ -115,7 +95,5 @@ def open_audio_chirplet_autoencoding_data_module(
 
 
 __all__ = [
-    "AudioChirpletAutoencodingDataModule",
-    "PreparedAudioChirpletAutoencoding",
     "open_audio_chirplet_autoencoding_data_module",
 ]

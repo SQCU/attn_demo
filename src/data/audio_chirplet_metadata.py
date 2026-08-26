@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
@@ -12,13 +13,18 @@ from .basis_refinement_graph import (
     realized_refinement_field,
     signed_frequency_coordinates,
 )
-from .basis_rows import BasisLayoutFunctionProduct, PackedBasisLayout
+from .basis_rows import (
+    BasisLayoutFunctionProduct,
+    BasisRejectionPolicy,
+    PackedBasisLayout,
+)
 from .model_tensor_packets import BasisEncoderTensorPacket
 from .source_sampling import exclusive_prefix_offsets
 
 
 def audio_chirplet_encoder_packet(
     documents: PackedAudioChirpletDocuments,
+    policy: BasisRejectionPolicy,
     *,
     descriptor_width: int,
     intrinsic_token_count: int,
@@ -48,14 +54,18 @@ def audio_chirplet_encoder_packet(
     geometry[:, 8:12] = documents.morton_axis_bit_widths
     geometry[:, 12] = intrinsic_token_count
     geometry[:, 13] = realized_token_count
+    geometry[:, 14] = round(
+        math.log2(policy.critical_epsilon) * (1 << 16)
+    )
+    geometry[:, 15] = round(policy.child_logit_tail_mass * (1 << 16))
     return BasisEncoderTensorPacket(
         rows=rows,
         metadata_img_values=geometry,
         metadata_img_document_row_offsets=exclusive_prefix_offsets(
             torch.ones(document_count, dtype=torch.int64, device=device)
         ),
-        intrinsic_sparsity=intrinsic_refinement_field(documents.graph),
-        realized_sparsity=realized_refinement_field(documents.graph),
+        intrinsic_sparsity=intrinsic_refinement_field(documents.intrinsic_graph),
+        realized_sparsity=realized_refinement_field(documents.realized_graph),
     )
 
 
@@ -63,6 +73,12 @@ def audio_chirplet_layout_function_product(
     config: AudioChirpletConfig,
 ) -> BasisLayoutFunctionProduct:
     """Bind the configured audio Morton inverse and graph beam exactly once."""
+
+    coordinate_inverse = {
+        ("scale", "time", "signed_frequency", "chirp_rate"): (
+            signed_frequency_coordinates
+        ),
+    }[config.coordinate_order]
 
     def recover(
         metadata_img: PackedIntegerDescriptorRows,
@@ -113,7 +129,7 @@ def audio_chirplet_layout_function_product(
         depths = geometry[:, 5].index_select(0, document_ids)
         widths = geometry[:, 8:12].index_select(0, document_ids)
         coordinates = morton_leaf_coordinates(codes, widths)
-        coordinates[:, 2] = signed_frequency_coordinates(coordinates[:, 2])
+        coordinates[:, 2] = coordinate_inverse(coordinates[:, 2])
         safe_scales = coordinates[:, 0].clamp(
             0,
             len(config.window_lengths) - 1,

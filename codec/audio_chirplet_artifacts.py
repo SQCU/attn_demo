@@ -16,6 +16,7 @@ from codec.audio_chirplet_artifact_rendering import (
     render_audio_chirplet_artifacts,
 )
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
+from codec.task_basis_artifacts import representative_document_indices
 from src.data.audio_media import PackedAudioClips
 from src.data.audio_chirplet_types import PackedAudioChirpletDocuments
 from src.data.audio_chirplet_relation import audio_chirplet_coefficient_union
@@ -32,21 +33,6 @@ class AudioChirpletArtifactArrival(NamedTuple):
 class AudioChirpletArtifactFunctionProduct(NamedTuple):
     publish: Callable[..., AudioChirpletArtifactArrival | None]
     consume: Callable[[AudioChirpletArtifactArrival, str | Path], dict[str, object]]
-
-
-def _representative_indices(
-    document_relation: TaskMetricTable,
-    sample_ids: tuple[int, ...],
-) -> torch.Tensor:
-    requested = torch.tensor(
-        sample_ids,
-        dtype=document_relation.axis_coordinates.dtype,
-        device=document_relation.axis_coordinates.device,
-    )
-    return (
-        document_relation.axis_coordinates[:, 0, None]
-        == requested[None, :]
-    ).to(torch.int64).argmax(0)
 
 
 def _packed_waveform_positions(
@@ -288,7 +274,7 @@ def _publish_audio_chirplet_artifacts(
     time_relation = next(
         table for table in relation.tables if table.name == "coefficient_time"
     )
-    selected = _representative_indices(
+    selected = representative_document_indices(
         document_relation,
         representative_sample_ids,
     )

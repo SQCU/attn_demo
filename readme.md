@@ -15,8 +15,9 @@ and rollout stack moved to `../dff_sparsify/legacy/pgpt`. Generic tensor and
 signal utilities shared by spectral data preparation remain here; language-
 model owners do not.
 
-The causal mouse-trajectory token-model probe likewise moved to
-`../dff_sparsify/legacy/mouse-gpt`; its Haar coefficient codec remains here.
+The causal mouse-trajectory token-model probe likewise moved to the archived
+`../dff_sparsify/legacy/mouse-gpt` subtree; its Haar coefficient codec remains
+here.
 
 Before interpreting a source, loss, metric, or rendered artifact, read
 [`docs/representation-ontology-and-metric-authority.md`](docs/representation-ontology-and-metric-authority.md).
@@ -24,11 +25,11 @@ Raster amplitudes are coefficients of a declared picture representation, not
 canonical reality; primary error belongs to the representation the task is
 trained to emit.
 
-Before adding a basis, modality, source program, embedding, unembedding, or
+Before adding a basis, modality, source, embedding, unembedding, or
 evaluation path, read
-[`docs/chirplet-basis-integration-rewrite.md`](docs/chirplet-basis-integration-rewrite.md)
+[`docs/literal-metadata-coefficient-sequence-revision-plan.md`](docs/literal-metadata-coefficient-sequence-revision-plan.md)
 and its executable specification
-[`docs/chirplet-basis-integration-program.sml`](docs/chirplet-basis-integration-program.sml).
+[`docs/literal-metadata-coefficient-sequence.sml`](docs/literal-metadata-coefficient-sequence.sml).
 The shared SiT autoencoder and invariant task-relation evaluator are the only
 admitted path; source-local substitute models and evaluators are rejected.
 
@@ -38,7 +39,10 @@ There is one executable SiT autoencoder path.  A source-authored task basis
 lowers metadata and coefficient rows into the literal sequence
 
 ```text
-[metadata_img][metadata_sparsity][basis coefficients]
+[metadata_img]
+[intrinsic metadata_sparsity field]
+[realized rejection graph]
+[ordinary basis coefficient rows]
 ```
 
 and the shared H-rank embedding, encoder trunk, latent projection, decoder
@@ -53,6 +57,7 @@ The executable boundary is deliberately small:
 - `tools/eval_sit_task_basis_checkpoint.py`
 - `tools/eval_sit_task_basis_training_series.py`
 - `configs/sit_audio_chirplet_autoencoding_10min.json`
+- `configs/sit_haar_dragon_task_basis_autoencoding_10min.json`
 - `configs/sit_continuous_model_default.json`
 
 The last filename is retained as the repository-wide default-model authority;

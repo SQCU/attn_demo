@@ -17,6 +17,7 @@
     },
     "task_basis_loss": {
       "coefficient_value": 1.0,
+      "coefficient_autoembedding": 1.0,
       "realized_support": 1.0,
       "intrinsic_sparsity_field": 1.0,
       "metadata_rvq": 1.0

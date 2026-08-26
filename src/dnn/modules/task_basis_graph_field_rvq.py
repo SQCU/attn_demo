@@ -210,7 +210,10 @@ class GraphFieldResidualVQ(nn.Module):
                 )
                 errors = (
                     candidates - residual[begin:end, None, :].detach()
-                ).square().mean((0, 2))
+                ).square().sum((0, 2)) / max(
+                    candidates.shape[0] * self.config.field_width,
+                    1,
+                )
                 selected_id = torch.argmin(errors)
                 document_ids.append(selected_id)
                 selected_values[begin:end] = candidates[:, selected_id, :]
@@ -229,11 +232,15 @@ class GraphFieldResidualVQ(nn.Module):
             dtype=torch.int64,
             device=source.device,
         ) * self.config.stage_count
-        source_scale = source.detach().square().mean().clamp_min(1.0)
+        source_scale = (
+            source.detach().square().sum() / max(source.numel(), 1)
+        ).clamp_min(1.0)
         fit_loss = (
-            (reconstructed - source.detach()).square().mean()
-            + 0.25 * (reconstructed.detach() - source).square().mean()
-        ) / source_scale
+            (reconstructed - source.detach()).square().sum()
+            + 0.25 * (reconstructed.detach() - source).square().sum()
+        ) / (
+            max(source.numel(), 1) * source_scale
+        )
         public = source + (reconstructed - source).detach()
         return GraphFieldRVQEncoding(
             code=GraphFieldRVQCode(token_ids, token_offsets),

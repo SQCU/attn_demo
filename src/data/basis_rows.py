@@ -28,6 +28,15 @@ class PackedBasisRows(NamedTuple):
     document_offsets: torch.Tensor
 
 
+class BasisRejectionPolicy(NamedTuple):
+    """Two sampled coordinates inside one declared intrinsic graph envelope."""
+
+    name: str
+    intrinsic_critical_epsilon_minimum: float
+    critical_epsilon: float
+    child_logit_tail_mass: float
+
+
 class PackedBasisGraphField(NamedTuple):
     """One ragged scalar field evaluated on binary refinement coordinates.
 
@@ -133,6 +142,7 @@ __all__ = [
     "PackedBasisRefinementGraph",
     "PackedBasisRows",
     "BasisLayoutFunctionProduct",
+    "BasisRejectionPolicy",
     "GraphFieldQuery",
     "align_basis_rows",
 ]

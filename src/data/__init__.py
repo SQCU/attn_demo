@@ -1,8 +1,4 @@
-"""Public coefficient data authorities.
-
-The package root exposes the correct fixed-depth Haar reference and open-depth
-packed Haar ABI.  It does not aggregate model adapters or select a basis.
-"""
+"""Public coefficient storage authorities used by literal task-basis sources."""
 
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .coefficients import (

@@ -137,45 +137,62 @@ def write_task_basis_training_trajectory(
         policy = first["policy"]
         epsilon = first["critical_epsilon"]
         tail_mass = first["child_logit_tail_mass"]
-        for table_index, first_table in enumerate(
-            first["task_relation"]["tables"]
+        for relation_key, relation_name in (
+            ("task_relation", "task_autoencoder"),
+            (
+                "coefficient_autoembedding_relation",
+                "coefficient_autoembedding",
+            ),
         ):
-            for metric in first_table["distributions"]:
+            for table_index, first_table in enumerate(
+                first[relation_key]["tables"]
+            ):
+                for metric in first_table["distributions"]:
+                    _append_metric_series(
+                        output,
+                        series,
+                        relation=relation_name,
+                        table=first_table["name"],
+                        policy=policy,
+                        epsilon=epsilon,
+                        tail_mass=tail_mass,
+                        metric=metric,
+                        times=times,
+                        distributions=[
+                            report["outputs"][output_index][relation_key][
+                                "tables"
+                            ][table_index]["distributions"][metric]
+                            for report in reports
+                        ],
+                    )
+        for secondary_key, relation_name in (
+            ("secondary_synthesis_relation", "secondary_synthesis"),
+            (
+                "coefficient_autoembedding_secondary_synthesis_relation",
+                "coefficient_autoembedding_secondary_synthesis",
+            ),
+        ):
+            secondary = first[secondary_key]
+            for metric in (
+                () if secondary is None else secondary["distributions"]
+            ):
                 _append_metric_series(
                     output,
                     series,
-                    relation="task",
-                    table=first_table["name"],
+                    relation=relation_name,
+                    table="basis_interpretation",
                     policy=policy,
                     epsilon=epsilon,
                     tail_mass=tail_mass,
                     metric=metric,
                     times=times,
                     distributions=[
-                        report["outputs"][output_index]["task_relation"][
-                            "tables"
-                        ][table_index]["distributions"][metric]
+                        report["outputs"][output_index][secondary_key][
+                            "distributions"
+                        ][metric]
                         for report in reports
                     ],
                 )
-        for metric in first["secondary_synthesis_relation"]["distributions"]:
-            _append_metric_series(
-                output,
-                series,
-                relation="secondary_synthesis",
-                table="waveform",
-                policy=policy,
-                epsilon=epsilon,
-                tail_mass=tail_mass,
-                metric=metric,
-                times=times,
-                distributions=[
-                    report["outputs"][output_index][
-                        "secondary_synthesis_relation"
-                    ]["distributions"][metric]
-                    for report in reports
-                ],
-            )
     path = output / "training_trajectory.json"
     path.write_text(
         json.dumps(
