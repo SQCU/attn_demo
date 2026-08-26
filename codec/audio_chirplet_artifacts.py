@@ -264,7 +264,7 @@ def _coefficient_atlases(
                         )
                     ),
                 )
-            )
+            ),
             selected_documents,
             difference_colors,
             **operands,
