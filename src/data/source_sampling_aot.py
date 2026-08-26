@@ -1,42 +1,22 @@
-"""Explicit loader for exact source-neutral identity sampling operations."""
+"""Exact source-neutral identity sampling operations."""
 
-import hashlib
-import json
 from pathlib import Path
-import platform
-import sys
 
 import torch
 
-
-ROOT = Path(__file__).resolve().parents[2]
-ARTIFACT_DIRECTORY = ROOT / "native" / "artifacts"
-MANIFEST = ARTIFACT_DIRECTORY / "source_sampling_manifest.json"
-
-
-def artifact_key() -> str:
-    torch_abi = int(torch._C._GLIBCXX_USE_CXX11_ABI)
-    cuda = "cpu" if torch.version.cuda is None else f"cu{torch.version.cuda}"
-    return "-".join((
-        sys.platform,
-        platform.machine().lower(),
-        f"torch{torch.__version__.split('+', 1)[0]}",
-        cuda,
-        f"cxx11abi{torch_abi}",
-    )).replace("/", "_")
+from src.native_artifact import (
+    register_torch_library,
+    resolve_manifest_artifact,
+    torch_abi_key,
+)
 
 
-def load_source_sampling_artifact() -> Path:
+def load_source_sampling_artifact(manifest_path: str | Path) -> Path:
     """Register the explicitly built artifact; never compile during loading."""
 
-    manifest = json.loads(MANIFEST.read_text())
-    entry = manifest["artifacts"][artifact_key()]
-    artifact = ARTIFACT_DIRECTORY / str(entry["path"])
-    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-    if digest != str(entry["sha256"]):
-        raise RuntimeError("source sampling artifact digest disagrees")
-    torch.ops.load_library(str(artifact))
-    return artifact
+    return register_torch_library(
+        resolve_manifest_artifact(manifest_path, torch_abi_key())
+    )
 
 
 def draw_open_dyadic_geometry_by_kind_out(
@@ -88,6 +68,5 @@ def assign_source_identities_out(
 __all__ = [
     "draw_open_dyadic_geometry_by_kind_out",
     "assign_source_identities_out",
-    "artifact_key",
     "load_source_sampling_artifact",
 ]
