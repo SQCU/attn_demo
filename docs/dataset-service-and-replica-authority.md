@@ -17,14 +17,16 @@ discover(dataset identity, digest)
   × retain(service and client metric relations)
 ```
 
-Discovery is multicast within the data fabric, with optional seed endpoints
-for routed deployments. The conventional loopback seed allows an SSH or
-overlay-network transport to expose a remote service at the same endpoint when
-layer-2 client isolation blocks multicast; dataset configuration and sampling
-remain unchanged. A trainer starts when at least one verified replica is
-reachable. Falling below the configured desired replica count emits one
-warning containing the dataset identity, digest, reachable count, and desired
-count; it does not initiate a human staging procedure.
+Discovery is multicast within the data fabric, with optional stable fabric
+seed endpoints for routed deployments. Discovery latency and byte-range I/O
+timeouts are separate configuration operands: a short discovery interval must
+not become the deadline for transferring a multi-megabyte training document.
+Dataset configuration and sampling remain unchanged across clients. A trainer
+starts when at least one verified replica is reachable. Falling below the
+configured desired replica count emits one warning containing the dataset
+identity, digest, reachable count, and desired count; it does not initiate a
+human staging procedure or depend on the lifetime of an interactive SSH
+session.
 
 The server verifies every declared blob against its byte count and SHA-256
 before advertising it. Blob paths never cross the protocol boundary. The

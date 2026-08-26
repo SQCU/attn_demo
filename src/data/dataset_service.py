@@ -35,7 +35,8 @@ class DatasetDescriptor(NamedTuple):
 class DatasetDiscoveryConfig(NamedTuple):
     multicast_group: str
     multicast_port: int
-    timeout_seconds: float
+    discovery_timeout_seconds: float
+    range_timeout_seconds: float
     desired_replica_count: int
     range_worker_count: int
     seed_endpoints: tuple[str, ...]
@@ -117,7 +118,8 @@ def dataset_discovery_config_from_mapping(
     return DatasetDiscoveryConfig(
         multicast_group=str(values["multicast_group"]),
         multicast_port=int(values["multicast_port"]),
-        timeout_seconds=float(values["timeout_seconds"]),
+        discovery_timeout_seconds=float(values["discovery_timeout_seconds"]),
+        range_timeout_seconds=float(values["range_timeout_seconds"]),
         desired_replica_count=int(values["desired_replica_count"]),
         range_worker_count=int(values["range_worker_count"]),
         seed_endpoints=tuple(str(value) for value in values["seed_endpoints"]),
@@ -348,7 +350,7 @@ def discover_dataset_replicas(
     endpoints: set[DatasetReplicaEndpoint] = set()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as client:
         client.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
-        client.settimeout(config.timeout_seconds)
+        client.settimeout(config.discovery_timeout_seconds)
         client.sendto(
             json.dumps(
                 {
@@ -360,7 +362,7 @@ def discover_dataset_replicas(
             ).encode(),
             (config.multicast_group, config.multicast_port),
         )
-        deadline = time.monotonic() + config.timeout_seconds
+        deadline = time.monotonic() + config.discovery_timeout_seconds
         while time.monotonic() < deadline:
             try:
                 payload, address = client.recvfrom(65536)
@@ -381,7 +383,7 @@ def discover_dataset_replicas(
             available = _describe_endpoint(
                 endpoint,
                 descriptor,
-                config.timeout_seconds,
+                config.discovery_timeout_seconds,
             )
         except OSError:
             available = None
@@ -511,7 +513,7 @@ def read_dataset_ranges(
                 client.descriptor,
                 requested,
                 destination,
-                client.config.timeout_seconds,
+                client.config.range_timeout_seconds,
             )
             for index, (requested, destination) in enumerate(
                 zip(ranges, destinations)
@@ -554,7 +556,7 @@ def dataset_service_metrics(
     client: DatasetClient,
 ) -> tuple[Mapping[str, object], ...]:
     return tuple(
-        _service_metrics(endpoint, client.config.timeout_seconds)
+        _service_metrics(endpoint, client.config.range_timeout_seconds)
         for endpoint in client.replicas
     )
 
