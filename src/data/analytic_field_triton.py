@@ -536,48 +536,6 @@ def _checkerboard_classify(parameter, top, left, size, height, width):
 
 
 @triton.jit
-def _morton_coordinates(rank, height, width, max_bits):
-    remaining = rank
-    row = tl.zeros(rank.shape, tl.int64)
-    column = tl.zeros(rank.shape, tl.int64)
-    local_height = height
-    local_width = width
-    bit = max_bits - 1
-    while bit >= 0:
-        half = 1 << bit
-        upper = tl.minimum(tl.maximum(local_height, 0), half)
-        lower = tl.minimum(tl.maximum(local_height - half, 0), half)
-        left = tl.minimum(tl.maximum(local_width, 0), half)
-        right = tl.minimum(tl.maximum(local_width - half, 0), half)
-        first_size = upper * left
-        second_size = upper * right
-        third_size = lower * left
-        after_first = remaining >= first_size
-        remaining -= tl.where(after_first, first_size, 0)
-        after_second = after_first & (remaining >= second_size)
-        remaining -= tl.where(after_second, second_size, 0)
-        after_third = after_second & (remaining >= third_size)
-        remaining -= tl.where(after_third, third_size, 0)
-        child = (
-            after_first.to(tl.int64)
-            + after_second.to(tl.int64)
-            + after_third.to(tl.int64)
-        )
-        down = child >= 2
-        rightward = (child & 1) != 0
-        row += down.to(tl.int64) * half
-        column += rightward.to(tl.int64) * half
-        local_height = tl.where(
-            down, local_height - half, tl.minimum(local_height, half)
-        )
-        local_width = tl.where(
-            rightward, local_width - half, tl.minimum(local_width, half)
-        )
-        bit -= 1
-    return row, column
-
-
-@triton.jit
 def _evaluate_background_node(
     artifact_id,
     parameter,
@@ -994,14 +952,12 @@ analytic_text_dragon_background_node_moments = (
 )
 analytic_background_phase_moments = _background_phase_moments
 analytic_background_channel_sums = _background_channel_sums
-analytic_morton_coordinates = _morton_coordinates
 
 
 __all__ = [
     "analytic_dragon_field_node_moments",
     "analytic_background_channel_sums",
     "analytic_background_phase_moments",
-    "analytic_morton_coordinates",
     "analytic_text_checkerboard_background_node_moments",
     "analytic_text_dragon_background_node_moments",
     "analytic_text_solid_background_node_moments",

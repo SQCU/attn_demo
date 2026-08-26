@@ -11,8 +11,9 @@ import torch
 import triton
 import triton.language as tl
 
-from .analytic_field_triton import CHANNELS_TL, analytic_morton_coordinates
+from .analytic_field_triton import CHANNELS_TL
 from .sparse_haar_addressing import (
+    compact_rectangular_morton_coordinates,
     compact_rectangular_morton_rank,
     find_or_insert_sparse_coefficient_key,
 )
@@ -95,7 +96,7 @@ def _lower_analytic_roots_kernel(
     root_height = (height + root_size - 1) // root_size
     root_width = (width + root_size - 1) // root_size
     active = physical & (root_rank < root_height * root_width)
-    root_row, root_column = analytic_morton_coordinates(
+    root_row, root_column = compact_rectangular_morton_coordinates(
         root_rank,
         root_height,
         root_width,
