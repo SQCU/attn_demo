@@ -112,12 +112,12 @@ def _lower_analytic_roots_kernel(
     scratch_required_lanes = tl.full((BLOCK,), 0, tl.int64)
     scratch_required_lanes += scratch_required
     tl.atomic_max(
-        required_work_capacity,
+        required_work_capacity + lane * 0,
         scratch_required_lanes,
         mask=leader,
     )
     tl.atomic_or(
-        status,
+        status + lane * 0,
         tl.full((BLOCK,), 1, tl.int32),
         mask=leader & ~scratch_fits,
     )
