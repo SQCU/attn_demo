@@ -15,7 +15,7 @@
     }
   },
   "data": {
-    "configuration": "configs/data/dragon_archive_haar_task_basis.json"
+    "configuration": "configs/data/dragon_haar_task_basis.json"
   },
   "training": {
     "maximum_training_seconds": 600.0,
