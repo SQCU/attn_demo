@@ -277,9 +277,13 @@ def decode_task_basis_metadata(
         document_offsets,
         document_end_token=geometry_rvq.token_layout.document_end,
     )
-    geometry = geometry_rvq.decode(
+    decoded_geometry = geometry_rvq.decode(
         geometry_tokens.token_ids,
         geometry_tokens.document_offsets,
+    )
+    geometry = PackedIntegerDescriptorRows(
+        values=torch.round(decoded_geometry.values).to(torch.int64),
+        document_row_offsets=decoded_geometry.document_row_offsets,
     )
     geometry_lengths = geometry_tokens.document_offsets.diff()
     intrinsic_counts = geometry.values[:, 12]
