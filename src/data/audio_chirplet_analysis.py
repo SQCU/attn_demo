@@ -344,6 +344,11 @@ def audio_chirplet_values_at_coordinates(
             selected = torch.nonzero(
                 addresses[:, 0].eq(scale) & addresses[:, 3].eq(rate)
             ).flatten()
+            match selected.shape[0]:
+                case 0:
+                    continue
+                case _:
+                    pass
             selected_documents = document_ids.index_select(0, selected)
             local_samples = (
                 addresses.index_select(0, selected)[:, 1, None] * hop
