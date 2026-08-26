@@ -101,15 +101,15 @@ def _cuda(
         output_capacity=output_capacity,
         sampling_seed=sampling_seed,
         text_kind=text_kind,
-        SIZE_COUNT=artifact.font_sizes.shape[0],
-        FACE_COUNT=artifact.glyph_advances_q6.shape[0]
+        size_count=artifact.font_sizes.shape[0],
+        face_count=artifact.glyph_advances_q6.shape[0]
         // (artifact.font_sizes.shape[0] * 95),
-        BACKGROUND_COUNT=artifact.background_styles.shape[0],
-        FOREGROUND_COUNT=artifact.foreground_rgb.shape[0],
-        CHROMATIC_DELAY_COUNT=artifact.chromatic_delays.shape[0],
-        POLICY_COUNT=artifact.policy_integers.shape[0] // 7,
-        POLICY_INTEGER_WIDTH=7,
-        POLICY_FLOAT_WIDTH=7,
+        background_count=artifact.background_styles.shape[0],
+        foreground_count=artifact.foreground_rgb.shape[0],
+        chromatic_delay_count=artifact.chromatic_delays.shape[0],
+        policy_count=artifact.policy_integers.shape[0] // 7,
+        policy_integer_width=7,
+        policy_float_width=7,
         BLOCK=document_block,
         num_warps=4,
     )

@@ -147,7 +147,22 @@ def _complete_story_fits(
     return active & (line_count * line_height <= target_height)
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=[
+        "documents",
+        "output_capacity",
+        "sampling_seed",
+        "text_kind",
+        "size_count",
+        "face_count",
+        "background_count",
+        "foreground_count",
+        "chromatic_delay_count",
+        "policy_count",
+        "policy_integer_width",
+        "policy_float_width",
+    ]
+)
 def prepare_text_documents_out(
     sample_ids,
     kind_ids,
@@ -190,18 +205,18 @@ def prepare_text_documents_out(
     record_stops,
     output_offsets,
     output_artifact_ids,
-    documents: tl.constexpr,
-    output_capacity: tl.constexpr,
-    sampling_seed: tl.constexpr,
-    text_kind: tl.constexpr,
-    SIZE_COUNT: tl.constexpr,
-    FACE_COUNT: tl.constexpr,
-    BACKGROUND_COUNT: tl.constexpr,
-    FOREGROUND_COUNT: tl.constexpr,
-    CHROMATIC_DELAY_COUNT: tl.constexpr,
-    POLICY_COUNT: tl.constexpr,
-    POLICY_INTEGER_WIDTH: tl.constexpr,
-    POLICY_FLOAT_WIDTH: tl.constexpr,
+    documents,
+    output_capacity,
+    sampling_seed,
+    text_kind,
+    size_count,
+    face_count,
+    background_count,
+    foreground_count,
+    chromatic_delay_count,
+    policy_count,
+    policy_integer_width,
+    policy_float_width,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -220,18 +235,18 @@ def prepare_text_documents_out(
         identity, sampling_seed, tl.full(identity.shape, 13, tl.int64)
     )
     policy = tl.zeros(document.shape, tl.int64)
-    selecting_policy = active & (policy + 1 < POLICY_COUNT)
+    selecting_policy = active & (policy + 1 < policy_count)
     while tl.sum(selecting_policy.to(tl.int32), axis=0) > 0:
         threshold = tl.load(
-            policy_floats + policy * POLICY_FLOAT_WIDTH,
+            policy_floats + policy * policy_float_width,
             mask=selecting_policy,
             other=1.0,
         )
         advance = selecting_policy & (policy_uniform >= threshold)
         policy += advance.to(tl.int64)
-        selecting_policy = advance & (policy + 1 < POLICY_COUNT)
-    policy_integer = policy_integers + policy * POLICY_INTEGER_WIDTH
-    policy_float = policy_floats + policy * POLICY_FLOAT_WIDTH
+        selecting_policy = advance & (policy + 1 < policy_count)
+    policy_integer = policy_integers + policy * policy_integer_width
+    policy_float = policy_floats + policy * policy_float_width
     origin_policy = tl.load(policy_integer, mask=active, other=0)
     content_policy = tl.load(policy_integer + 2, mask=active, other=0)
     scale_policy = tl.load(policy_integer + 3, mask=active, other=0)
@@ -247,13 +262,13 @@ def prepare_text_documents_out(
 
     face = (
         _draw(identity, sampling_seed, tl.full(identity.shape, 3, tl.int64))
-        % FACE_COUNT
+        % face_count
     ).to(tl.int64)
     background_draw = _draw(
         identity, sampling_seed, tl.full(identity.shape, 5, tl.int64)
     )
     uniform_background = (
-        background_draw % BACKGROUND_COUNT
+        background_draw % background_count
     ).to(tl.int64)
     background_uniform = (background_draw >> 40).to(tl.float32) * (
         1.0 / 16777216.0
@@ -261,7 +276,7 @@ def prepare_text_documents_out(
     background_slot = tl.zeros(document.shape, tl.int64)
     weighted = tl.load(weighted_backgrounds).to(tl.int64)
     selecting_background = active & (weighted != 0) & (
-        background_slot + 1 < BACKGROUND_COUNT
+        background_slot + 1 < background_count
     )
     while tl.sum(selecting_background.to(tl.int32), axis=0) > 0:
         threshold = tl.load(
@@ -271,14 +286,14 @@ def prepare_text_documents_out(
         )
         advance = selecting_background & (background_uniform >= threshold)
         background_slot += advance.to(tl.int64)
-        selecting_background = advance & (background_slot + 1 < BACKGROUND_COUNT)
+        selecting_background = advance & (background_slot + 1 < background_count)
     background_index = tl.where(
         weighted != 0, background_slot, uniform_background
     )
     background = tl.load(background_styles + background_index, mask=active, other=0)
     foreground_index = (
         _draw(identity, sampling_seed, tl.full(identity.shape, 6, tl.int64))
-        % FOREGROUND_COUNT
+        % foreground_count
     ).to(tl.int64)
     red = tl.load(foreground_rgb + foreground_index * 3, mask=active, other=0)
     green = tl.load(foreground_rgb + foreground_index * 3 + 1, mask=active, other=0)
@@ -287,26 +302,29 @@ def prepare_text_documents_out(
 
     shift_x = tl.zeros(document.shape, tl.float32)
     shift_y = tl.zeros(document.shape, tl.float32)
-    if CHROMATIC_DELAY_COUNT > 0:
-        probability = tl.load(chromatic_probability)
-        apply_chromatic = active & (
-            _uniform(identity, sampling_seed, tl.full(identity.shape, 15, tl.int64))
-            < probability
-        )
-        delay_index = (
-            _draw(identity, sampling_seed, tl.full(identity.shape, 11, tl.int64))
-            % CHROMATIC_DELAY_COUNT
-        ).to(tl.int64)
-        delay = tl.load(
-            chromatic_delays + delay_index,
-            mask=apply_chromatic,
-            other=0.0,
-        )
-        angle = _uniform(
-            identity, sampling_seed, tl.full(identity.shape, 12, tl.int64)
-        ) * 6.283185307179586
-        shift_x = tl.where(apply_chromatic, delay * tl.cos(angle), 0.0)
-        shift_y = tl.where(apply_chromatic, delay * tl.sin(angle), 0.0)
+    probability = tl.load(
+        chromatic_probability,
+        mask=chromatic_delay_count > 0,
+        other=0.0,
+    )
+    apply_chromatic = active & (chromatic_delay_count > 0) & (
+        _uniform(identity, sampling_seed, tl.full(identity.shape, 15, tl.int64))
+        < probability
+    )
+    delay_index = (
+        _draw(identity, sampling_seed, tl.full(identity.shape, 11, tl.int64))
+        % tl.maximum(chromatic_delay_count, 1)
+    ).to(tl.int64)
+    delay = tl.load(
+        chromatic_delays + delay_index,
+        mask=apply_chromatic,
+        other=0.0,
+    )
+    angle = _uniform(
+        identity, sampling_seed, tl.full(identity.shape, 12, tl.int64)
+    ) * 6.283185307179586
+    shift_x = tl.where(apply_chromatic, delay * tl.cos(angle), 0.0)
+    shift_y = tl.where(apply_chromatic, delay * tl.sin(angle), 0.0)
 
     record_start = tl.load(source_offsets + document, mask=active, other=0).to(
         tl.int64
@@ -366,7 +384,7 @@ def prepare_text_documents_out(
     )
     size_index = _font_size_index(
         font_sizes,
-        SIZE_COUNT,
+        size_count,
         candidate_size,
         active & (candidate_size > 0),
     )
@@ -380,8 +398,8 @@ def prepare_text_documents_out(
             mask=selecting,
             other=1,
         ).to(tl.int64)
-        trial_index = _font_size_index(font_sizes, SIZE_COUNT, trial_size, selecting)
-        trial_style = face * SIZE_COUNT + trial_index
+        trial_index = _font_size_index(font_sizes, size_count, trial_size, selecting)
+        trial_style = face * size_count + trial_index
         trial_height = tl.maximum(
             trial_size + 2,
             tl.floor(trial_size.to(tl.float32) * line_spacing + 0.5).to(tl.int64),
@@ -413,7 +431,7 @@ def prepare_text_documents_out(
             & ~selected
             & (candidate_rank < candidate_count)
         )
-    style = face * SIZE_COUNT + size_index
+    style = face * size_count + size_index
     font_size = tl.load(font_sizes + size_index, mask=active, other=1).to(tl.int64)
     line_height = tl.maximum(
         font_size + 2,
@@ -582,7 +600,9 @@ def pack_text_lines_out(
     tl.store(document_word_stops + document, admitted_word_stop, mask=live)
 
 
-@triton.jit(do_not_specialize=["documents", "output_capacity"])
+@triton.jit(
+    do_not_specialize=["documents", "output_capacity", "sampling_seed"]
+)
 def finalize_text_documents_out(
     sample_ids,
     active_documents,
@@ -610,7 +630,7 @@ def finalize_text_documents_out(
     output_integers,
     documents,
     output_capacity,
-    sampling_seed: tl.constexpr,
+    sampling_seed,
     BLOCK: tl.constexpr,
 ):
     document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
