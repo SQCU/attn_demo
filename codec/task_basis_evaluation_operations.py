@@ -15,6 +15,7 @@ from codec.haar_task_basis_artifacts import (
     consume_haar_task_basis_artifacts,
     publish_haar_task_basis_artifacts,
 )
+from codec.metric_figure_rendering import metric_figure_layout_from_mapping
 from src.data.audio_chirplet import (
     AudioChirpletConfig,
     complete_audio_chirplet_frame_roundtrip,
@@ -33,7 +34,7 @@ from src.data.task_metric_relation import TaskMetricRelation
 
 
 class TaskBasisSecondaryRelation(NamedTuple):
-    sample_ids: torch.Tensor
+    source_identities: torch.Tensor
     metric_names: tuple[str, ...]
     metric_columns: torch.Tensor
 
@@ -64,22 +65,22 @@ def model_free_task_basis_relation(
     source,
     source_configuration: Mapping[str, object],
     device: torch.device,
-    sample_id: int,
+    source_identity: int,
 ) -> TaskBasisSecondaryRelation:
     sampled = sample_task_basis_source(
         basis,
         source,
         source_configuration,
         device,
-        (sample_id,),
+        (source_identity,),
     )
     match basis:
         case AudioChirpletConfig():
             measured = complete_audio_chirplet_frame_roundtrip(sampled, basis)
             return TaskBasisSecondaryRelation(
-                sample_ids=torch.full(
+                source_identities=torch.full(
                     (measured.waveform_mse.shape[0],),
-                    sample_id,
+                    source_identity,
                     dtype=torch.int64,
                     device=measured.waveform_mse.device,
                 ),
@@ -120,9 +121,9 @@ def model_free_task_basis_relation(
                 scalar_counts.append(scalar_count)
             error = torch.stack(errors)
             return TaskBasisSecondaryRelation(
-                sample_ids=torch.full(
+                source_identities=torch.full(
                     (error.shape[0],),
-                    sample_id,
+                    source_identity,
                     dtype=torch.int64,
                     device=error.device,
                 ),
@@ -176,7 +177,7 @@ def task_basis_secondary_relation(interpretation):
     match interpretation:
         case AudioTaskBasisInterpretation():
             return TaskBasisSecondaryRelation(
-                sample_ids=interpretation.relation.sample_ids,
+                source_identities=interpretation.relation.sample_ids,
                 metric_names=interpretation.relation.metric_names,
                 metric_columns=interpretation.relation.metric_columns,
             )
@@ -192,7 +193,7 @@ def publish_task_basis_artifacts(
     interpretation,
     relation: TaskMetricRelation,
     policy: BasisRejectionPolicy,
-    representative_sample_ids: tuple[int, ...],
+    representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ):
     match basis:
@@ -212,7 +213,7 @@ def publish_task_basis_artifacts(
                 policy_name=policy.name,
                 critical_epsilon=policy.critical_epsilon,
                 child_logit_tail_mass=policy.child_logit_tail_mass,
-                representative_sample_ids=representative_sample_ids,
+                representative_source_identities=representative_source_identities,
                 coefficient_atlas_frame_count=int(
                     configuration["coefficient_atlas_frame_count"]
                 ),
@@ -221,6 +222,9 @@ def publish_task_basis_artifacts(
                 ),
                 coefficient_error_magnification=float(
                     configuration["coefficient_error_magnification"]
+                ),
+                metric_figure_layout=metric_figure_layout_from_mapping(
+                    configuration["metric_figures"]
                 ),
             )
         case HaarTaskBasisConfig():
@@ -232,7 +236,7 @@ def publish_task_basis_artifacts(
                 policy_name=policy.name,
                 critical_epsilon=policy.critical_epsilon,
                 child_logit_tail_mass=policy.child_logit_tail_mass,
-                representative_sample_ids=representative_sample_ids,
+                representative_source_identities=representative_source_identities,
                 coefficient_atlas_size=int(
                     configuration["coefficient_atlas_size"]
                 ),

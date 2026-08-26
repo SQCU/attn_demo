@@ -46,7 +46,7 @@ def audio_chirplet_task_metric_relation(
             TaskMetricTable(
                 name="document",
                 axis_names=(
-                    "sample_id",
+                    "source_identity",
                     "duration_index",
                     "artifact_id",
                     "media_start_sample",
@@ -66,7 +66,7 @@ def audio_chirplet_task_metric_relation(
             TaskMetricTable(
                 name="coefficient_time",
                 axis_names=(
-                    "sample_id",
+                    "source_identity",
                     "time_bin_24hz",
                 ),
                 axis_coordinates=torch.cat(
@@ -78,7 +78,7 @@ def audio_chirplet_task_metric_relation(
             ),
             TaskMetricTable(
                 name="coefficient_component_histogram",
-                axis_names=("sample_id", "channel", "complex_part"),
+                axis_names=("source_identity", "channel", "complex_part"),
                 axis_coordinates=torch.stack(
                     (
                         component_sample_ids,
@@ -92,7 +92,7 @@ def audio_chirplet_task_metric_relation(
             ),
             TaskMetricTable(
                 name="coefficient_error_covariance",
-                axis_names=("sample_id",),
+                axis_names=("source_identity",),
                 axis_coordinates=target.sample_ids[:, None],
                 metric_names=measured.coordinate_covariance_names,
                 metric_columns=measured.coordinate_error_covariance,
@@ -100,7 +100,7 @@ def audio_chirplet_task_metric_relation(
             TaskMetricTable(
                 name="coefficient_union",
                 axis_names=(
-                    "sample_id",
+                    "source_identity",
                     "scale_index",
                     "time_ordinal",
                     "signed_frequency_index",

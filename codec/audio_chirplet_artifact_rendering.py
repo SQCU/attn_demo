@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
-import math
 import wave
 from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
 
-from PIL import Image, ImageDraw
 import torch
 
-from src.data.video_export import open_video_sink, write_rgb_video
+from codec.metric_figure_rendering import (
+    MetricFigureLayout,
+    MetricSeries,
+    write_metric_grid,
+    write_metric_video,
+)
+from src.data.video_export import write_rgb_video
 
 
 class AudioChirpletArtifactLayout(NamedTuple):
@@ -25,6 +29,47 @@ class AudioChirpletArtifactLayout(NamedTuple):
     coefficient_atlas_frame_count: int
     coefficient_atlas_size: int
     coefficient_atlas_rate: int
+    metric_figure_layout: MetricFigureLayout
+
+
+def _metric_series(
+    names: tuple[str, ...],
+    columns: torch.Tensor,
+    x_values: tuple[float, ...],
+    x_label: str,
+) -> tuple[MetricSeries, ...]:
+    return tuple(
+        MetricSeries(
+            title=name,
+            x_label=x_label,
+            x_values=x_values,
+            center_values=tuple(
+                float(value) for value in columns[:, index].tolist()
+            ),
+            lower_values=None,
+            upper_values=None,
+        )
+        for index, name in enumerate(names)
+    )
+
+
+def _metric_receipts(
+    series: tuple[MetricSeries, ...],
+    figure: Path,
+) -> dict[str, object]:
+    return {
+        item.title: {
+            "values": item.center_values,
+            "mean": float(torch.tensor(item.center_values).mean()),
+            "variance": float(
+                torch.tensor(item.center_values).var(unbiased=False)
+            ),
+            "minimum": min(item.center_values),
+            "maximum": max(item.center_values),
+            "figure": str(figure),
+        }
+        for item in series
+    }
 
 
 def _write_waveform(
@@ -48,78 +93,6 @@ def _write_waveform(
         output.setsampwidth(2)
         output.setframerate(sample_rate)
         output.writeframes(pcm)
-
-
-def _write_metric_plot(
-    path: Path,
-    values: Sequence[float | int],
-    *,
-    title: str,
-) -> None:
-    width, height = 960, 320
-    finite = tuple(float(value) for value in values if math.isfinite(value))
-    minimum = min(finite)
-    maximum = max(finite)
-    span = max(maximum - minimum, 1.0e-12)
-    points = tuple(
-        (
-            36 + index * (width - 56) / max(len(values) - 1, 1),
-            height - 28 - (float(value) - minimum) * (height - 64) / span,
-        )
-        for index, value in enumerate(values)
-    )
-    image = Image.new("RGB", (width, height), (14, 14, 18))
-    draw = ImageDraw.Draw(image)
-    if len(points) > 1:
-        draw.line(points, fill=(100, 190, 255), width=2)
-    draw.text((12, 8), title, fill=(240, 240, 240))
-    draw.text(
-        (12, height - 20),
-        f"min={minimum:.8g} max={maximum:.8g}",
-        fill=(180, 180, 180),
-    )
-    image.save(path)
-
-
-def _write_metric_video(
-    path: Path,
-    values: Sequence[float | int],
-    *,
-    title: str,
-    rate: int,
-) -> None:
-    size = 512
-    finite = tuple(float(value) for value in values if math.isfinite(value))
-    minimum = min(finite)
-    maximum = max(finite)
-    span = max(maximum - minimum, 1.0e-12)
-    points = tuple(
-        (
-            30 + index * (size - 46) / max(len(values) - 1, 1),
-            size - 30 - (float(value) - minimum) * (size - 64) / span,
-        )
-        for index, value in enumerate(values)
-    )
-    sink = open_video_sink(path, size, rate)
-    for terminal in range(len(points)):
-        image = Image.new("RGB", (size, size), (14, 14, 18))
-        draw = ImageDraw.Draw(image)
-        if len(points) > 1:
-            draw.line(points, fill=(55, 75, 88), width=2)
-        if terminal > 0:
-            draw.line(points[: terminal + 1], fill=(100, 190, 255), width=3)
-        draw.line(
-            ((points[terminal][0], 24), (points[terminal][0], size - 26)),
-            fill=(255, 180, 70),
-            width=2,
-        )
-        draw.text((10, 7), title, fill=(240, 240, 240))
-        frame = torch.frombuffer(
-            bytearray(image.tobytes()),
-            dtype=torch.uint8,
-        ).reshape(size, size, 3).to(torch.float32) / 255.0
-        sink.write_frame(frame)
-    sink.close()
 
 
 def _render_representative(
@@ -163,36 +136,50 @@ def _render_representative(
         values["block_metric_columns"][block_begin:block_end],
         dtype=torch.float64,
     ).view(block_count, metric_width)
-    metric_paths = {}
+    block_seconds = tuple(
+        float(value)
+        for value in values["block_seconds"][
+            block_cursor : block_cursor + block_count
+        ]
+    )
+    task_series = _metric_series(
+        layout.metric_names,
+        metrics,
+        block_seconds,
+        "seconds",
+    )
+    task_metric_path = output / f"{prefix}_task_metrics_vs_time.png"
+    write_metric_grid(
+        task_metric_path,
+        task_series,
+        layout.metric_figure_layout,
+        heading=(
+            f"Chirplet task metrics | {layout.policy_name} | "
+            f"epsilon={layout.critical_epsilon:g} "
+            f"tail={layout.child_logit_tail_mass:g}"
+        ),
+    )
+    metric_receipts = _metric_receipts(task_series, task_metric_path)
     metric_video_paths = {}
     for metric_index, metric_name in enumerate(layout.metric_names):
-        metric_path = output / f"{prefix}_{metric_name}_vs_time.png"
-        _write_metric_plot(
-            metric_path,
-            metrics[:, metric_index].tolist(),
-            title=(
-                f"{metric_name} by chirplet time block | "
-                f"{layout.policy_name} | epsilon={layout.critical_epsilon:g} "
-                f"tail={layout.child_logit_tail_mass:g}"
-            ),
-        )
-        metric_paths[metric_name] = str(metric_path)
-        if metric_name in (
-            "autoencoding_coefficient_mse",
-            "coefficient_histogram_kl",
-        ):
-            metric_video_path = output / f"{prefix}_{metric_name}_vs_time.mp4"
-            _write_metric_video(
-                metric_video_path,
-                metrics[:, metric_index].tolist(),
-                title=(
-                    f"{metric_name} | {layout.policy_name} | "
-                    f"epsilon={layout.critical_epsilon:g} "
-                    f"tail={layout.child_logit_tail_mass:g}"
-                ),
-                rate=24,
-            )
-            metric_video_paths[metric_name] = str(metric_video_path)
+        match metric_name:
+            case "autoencoding_coefficient_mse" | "coefficient_histogram_kl":
+                metric_video_path = output / f"{prefix}_{metric_name}_vs_time.mp4"
+                write_metric_video(
+                    metric_video_path,
+                    metrics[:, metric_index].tolist(),
+                    title=(
+                        f"{metric_name} | {layout.policy_name} | "
+                        f"epsilon={layout.critical_epsilon:g} "
+                        f"tail={layout.child_logit_tail_mass:g}"
+                    ),
+                    rate=24,
+                    x_values=block_seconds,
+                    x_label="seconds",
+                )
+                metric_video_paths[metric_name] = str(metric_video_path)
+            case _:
+                pass
     mel_metric_width = len(layout.mel_metric_names)
     mel_begin = mel_block_cursor * mel_metric_width
     mel_end = (mel_block_cursor + mel_block_count) * mel_metric_width
@@ -200,39 +187,50 @@ def _render_representative(
         values["mel_block_metric_columns"][mel_begin:mel_end],
         dtype=torch.float64,
     ).view(mel_block_count, mel_metric_width)
-    mel_metric_receipts = {}
+    mel_seconds = tuple(
+        float(value)
+        for value in values["mel_seconds"][
+            mel_block_cursor : mel_block_cursor + mel_block_count
+        ]
+    )
+    mel_series = _metric_series(
+        layout.mel_metric_names,
+        mel_metrics,
+        mel_seconds,
+        "seconds",
+    )
+    mel_metric_path = output / f"{prefix}_secondary_metrics_vs_time.png"
+    write_metric_grid(
+        mel_metric_path,
+        mel_series,
+        layout.metric_figure_layout,
+        heading=(
+            f"Named synthesis metrics | {layout.policy_name} | "
+            f"epsilon={layout.critical_epsilon:g} "
+            f"tail={layout.child_logit_tail_mass:g}"
+        ),
+    )
+    mel_metric_receipts = _metric_receipts(mel_series, mel_metric_path)
+    mel_metric_videos = {}
     for metric_index, metric_name in enumerate(layout.mel_metric_names):
-        metric_path = output / f"{prefix}_{metric_name}_vs_time.png"
-        _write_metric_plot(
-            metric_path,
-            mel_metrics[:, metric_index].tolist(),
-            title=(
-                f"{metric_name} by mel frame | {layout.policy_name} | "
-                f"epsilon={layout.critical_epsilon:g} "
-                f"tail={layout.child_logit_tail_mass:g}"
-            ),
-        )
-        metric_video_path = output / f"{prefix}_{metric_name}_vs_time.mp4"
-        _write_metric_video(
-            metric_video_path,
-            mel_metrics[:, metric_index].tolist(),
-            title=(
-                f"{metric_name} | {layout.policy_name} | "
-                f"epsilon={layout.critical_epsilon:g} "
-                f"tail={layout.child_logit_tail_mass:g}"
-            ),
-            rate=24,
-        )
-        column = mel_metrics[:, metric_index]
-        mel_metric_receipts[metric_name] = {
-            "values": column.tolist(),
-            "mean": float(column.mean()),
-            "variance": float(column.var(unbiased=False)),
-            "minimum": float(column.min()),
-            "maximum": float(column.max()),
-            "figure": str(metric_path),
-            "video": str(metric_video_path),
-        }
+        match metric_name:
+            case "log_mel_spectrogram_mse" | "mel_energy_symmetric_kl":
+                metric_video_path = output / f"{prefix}_{metric_name}_vs_time.mp4"
+                write_metric_video(
+                    metric_video_path,
+                    mel_metrics[:, metric_index].tolist(),
+                    title=(
+                        f"{metric_name} | {layout.policy_name} | "
+                        f"epsilon={layout.critical_epsilon:g} "
+                        f"tail={layout.child_logit_tail_mass:g}"
+                    ),
+                    rate=24,
+                    x_values=mel_seconds,
+                    x_label="seconds",
+                )
+                mel_metric_videos[metric_name] = str(metric_video_path)
+            case _:
+                pass
     atlas_paths = {}
     atlas_scalar_count = (
         layout.coefficient_atlas_frame_count
@@ -264,9 +262,12 @@ def _render_representative(
         "document_index": int(values["representative_document_indices"][position]),
         "target_audio": str(target_path),
         "reconstruction_audio": str(reconstruction_path),
-        "task_metric_time_series": metric_paths,
+        "task_metric_time_relation": metric_receipts,
+        "task_metric_figure": str(task_metric_path),
         "task_metric_videos": metric_video_paths,
         "secondary_metric_time_relation": mel_metric_receipts,
+        "secondary_metric_figure": str(mel_metric_path),
+        "secondary_metric_videos": mel_metric_videos,
         "coefficient_atlas_videos": atlas_paths,
     }
 

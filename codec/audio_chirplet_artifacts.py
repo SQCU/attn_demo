@@ -13,8 +13,12 @@ from codec.audio_chirplet_artifact_rendering import (
     AudioChirpletArtifactLayout,
     render_audio_chirplet_artifacts,
 )
+from codec.metric_figure_rendering import MetricFigureLayout
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
-from codec.task_basis_artifacts import representative_document_indices
+from codec.task_basis_artifacts import (
+    representative_document_indices,
+    task_metric_table,
+)
 from src.data.audio_media import PackedAudioClips
 from src.data.audio_chirplet_types import PackedAudioChirpletDocuments
 from src.data.audio_chirplet_relation import audio_chirplet_coefficient_union
@@ -60,7 +64,7 @@ def _packed_waveform_positions(
 def _selected_time_blocks(
     relation: TaskMetricTable,
     selected_sample_ids: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     retained = torch.isin(relation.axis_coordinates[:, 0], selected_sample_ids)
     sample_ids = relation.axis_coordinates[retained, 0]
     selected_positions = (
@@ -75,6 +79,7 @@ def _selected_time_blocks(
     order = order[torch.argsort(selected_positions[order], stable=True)]
     return (
         torch.bincount(selected_positions, minlength=selected_sample_ids.shape[0]),
+        coordinates[order, 1].to(torch.float32) / 24.0,
         relation.metric_columns[retained][order],
     )
 
@@ -82,7 +87,7 @@ def _selected_time_blocks(
 def _selected_mel_time_blocks(
     relation: AudioMelTimeRelation,
     selected_sample_ids: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     retained = torch.isin(relation.sample_ids, selected_sample_ids)
     sample_ids = relation.sample_ids[retained]
     selected_positions = (
@@ -93,6 +98,7 @@ def _selected_mel_time_blocks(
     order = order[torch.argsort(selected_positions[order], stable=True)]
     return (
         torch.bincount(selected_positions, minlength=selected_sample_ids.shape[0]),
+        seconds[order],
         relation.metric_columns[retained][order],
     )
 
@@ -258,7 +264,7 @@ def _coefficient_atlases(
                         )
                     ),
                 )
-            ),
+            )
             selected_documents,
             difference_colors,
             **operands,
@@ -278,29 +284,26 @@ def _publish_audio_chirplet_artifacts(
     policy_name: str,
     critical_epsilon: float,
     child_logit_tail_mass: float,
-    representative_sample_ids: tuple[int, ...],
+    representative_source_identities: tuple[int, ...],
     coefficient_atlas_frame_count: int,
     coefficient_atlas_size: int,
     coefficient_error_magnification: float,
+    metric_figure_layout: MetricFigureLayout,
 ) -> AudioChirpletArtifactArrival | None:
     """Publish bounded representative waveforms and retained time columns."""
 
-    document_relation = next(
-        table for table in relation.tables if table.name == "document"
-    )
-    time_relation = next(
-        table for table in relation.tables if table.name == "coefficient_time"
-    )
+    document_relation = task_metric_table(relation, "document")
+    time_relation = task_metric_table(relation, "coefficient_time")
     selected = representative_document_indices(
         document_relation,
-        representative_sample_ids,
+        representative_source_identities,
     )
     counts, source_positions = _packed_waveform_positions(target, selected)
-    block_counts, block_columns = _selected_time_blocks(
+    block_counts, block_seconds, block_columns = _selected_time_blocks(
         time_relation,
         document_relation.axis_coordinates[selected, 0],
     )
-    mel_block_counts, mel_block_columns = _selected_mel_time_blocks(
+    mel_block_counts, mel_seconds, mel_block_columns = _selected_mel_time_blocks(
         secondary_time_relation,
         document_relation.axis_coordinates[selected, 0],
     )
@@ -317,6 +320,7 @@ def _publish_audio_chirplet_artifacts(
             ("representative_document_indices", selected),
             ("sample_counts", counts),
             ("block_counts", block_counts),
+            ("block_seconds", block_seconds),
             ("target_waveforms", target.values.index_select(0, source_positions)),
             (
                 "reconstruction_waveforms",
@@ -324,32 +328,37 @@ def _publish_audio_chirplet_artifacts(
             ),
             ("block_metric_columns", block_columns),
             ("mel_block_counts", mel_block_counts),
+            ("mel_seconds", mel_seconds),
             ("mel_block_metric_columns", mel_block_columns),
             ("target_coefficient_atlas", target_atlas),
             ("reconstruction_coefficient_atlas", reconstruction_atlas),
             ("difference_coefficient_atlas", difference_atlas),
         )
     )
-    if arrival is None:
-        return None
-    return AudioChirpletArtifactArrival(
-        values=arrival,
-        layout=AudioChirpletArtifactLayout(
-            sample_rate=target.sample_rate,
-            channel_count=target.values.shape[1],
-            policy_name=policy_name,
-            critical_epsilon=critical_epsilon,
-            child_logit_tail_mass=child_logit_tail_mass,
-            metric_names=time_relation.metric_names,
-            mel_metric_names=secondary_time_relation.metric_names,
-            representative_names=tuple(
-                f"sample_{sample_id}" for sample_id in representative_sample_ids
-            ),
-            coefficient_atlas_frame_count=coefficient_atlas_frame_count,
-            coefficient_atlas_size=coefficient_atlas_size,
-            coefficient_atlas_rate=24,
-        ),
-    )
+    match arrival:
+        case None:
+            return None
+        case _:
+            return AudioChirpletArtifactArrival(
+                values=arrival,
+                layout=AudioChirpletArtifactLayout(
+                    sample_rate=target.sample_rate,
+                    channel_count=target.values.shape[1],
+                    policy_name=policy_name,
+                    critical_epsilon=critical_epsilon,
+                    child_logit_tail_mass=child_logit_tail_mass,
+                    metric_names=time_relation.metric_names,
+                    mel_metric_names=secondary_time_relation.metric_names,
+                    representative_names=tuple(
+                        f"source_identity_{source_identity}"
+                        for source_identity in representative_source_identities
+                    ),
+                    coefficient_atlas_frame_count=coefficient_atlas_frame_count,
+                    coefficient_atlas_size=coefficient_atlas_size,
+                    coefficient_atlas_rate=24,
+                    metric_figure_layout=metric_figure_layout,
+                ),
+            )
 
 
 def consume_audio_chirplet_artifacts(

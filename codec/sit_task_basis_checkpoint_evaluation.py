@@ -58,7 +58,11 @@ def _autoencoding(model, prepared):
 def _secondary_relation_report(relation) -> dict[str, object]:
     columns = relation.metric_columns.detach().to(torch.float64).cpu()
     return {
-        "axes": {"sample_ids": relation.sample_ids.detach().cpu().tolist()},
+        "axes": {
+            "source_identities": (
+                relation.source_identities.detach().cpu().tolist()
+            )
+        },
         "columns": {
             name: columns[:, index].tolist()
             for index, name in enumerate(relation.metric_names)
@@ -79,7 +83,9 @@ def _concatenate_secondary_relations(
     relations: list[TaskBasisSecondaryRelation],
 ) -> TaskBasisSecondaryRelation:
     return TaskBasisSecondaryRelation(
-        sample_ids=torch.cat(tuple(item.sample_ids for item in relations)),
+        source_identities=torch.cat(
+            tuple(item.source_identities for item in relations)
+        ),
         metric_names=relations[0].metric_names,
         metric_columns=torch.cat(
             tuple(item.metric_columns for item in relations)
@@ -93,10 +99,10 @@ def _evaluate_policy(
     model_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
     device: torch.device,
-    sample_ids: tuple[int, ...],
+    source_identities: tuple[int, ...],
     policy: BasisRejectionPolicy,
     output_directory: Path,
-    representative_sample_ids: tuple[int, ...],
+    representative_source_identities: tuple[int, ...],
     presentation_configuration: Mapping[str, object],
 ) -> dict[str, object]:
     task_relations = []
@@ -104,15 +110,15 @@ def _evaluate_policy(
     secondary_relations = []
     autoembedding_secondary_relations = []
     artifact_receipts = []
-    representative_set = frozenset(representative_sample_ids)
-    for sample_id in sample_ids:
+    representative_set = frozenset(representative_source_identities)
+    for source_identity in source_identities:
         prepared = prepare_task_basis_autoencoding(
             model.basis,
             source,
             model_configuration,
             source_configuration,
             device,
-            (sample_id,),
+            (source_identity,),
             policy,
         )
         autoencoding = _autoencoding(model, prepared)
@@ -162,7 +168,7 @@ def _evaluate_policy(
             prepared,
             autoembedding_rows,
         )
-        match sample_id in representative_set:
+        match source_identity in representative_set:
             case True:
                 arrival = publish_task_basis_artifacts(
                     model.basis,
@@ -172,7 +178,7 @@ def _evaluate_policy(
                     interpretation,
                     task_relation,
                     policy,
-                    (sample_id,),
+                    (source_identity,),
                     presentation_configuration,
                 )
                 match arrival:
@@ -199,7 +205,9 @@ def _evaluate_policy(
             case _:
                 secondary_relations.append(
                     TaskBasisSecondaryRelation(
-                        sample_ids=secondary.sample_ids.detach().to("cpu"),
+                        source_identities=(
+                            secondary.source_identities.detach().to("cpu")
+                        ),
                         metric_names=secondary.metric_names,
                         metric_columns=(
                             secondary.metric_columns.detach().to("cpu")
@@ -215,8 +223,10 @@ def _evaluate_policy(
             case _:
                 autoembedding_secondary_relations.append(
                     TaskBasisSecondaryRelation(
-                        sample_ids=autoembedding_secondary.sample_ids.detach().to(
-                            "cpu"
+                        source_identities=(
+                            autoembedding_secondary.source_identities.detach().to(
+                                "cpu"
+                            )
                         ),
                         metric_names=autoembedding_secondary.metric_names,
                         metric_columns=(
@@ -314,7 +324,9 @@ def evaluate_checkpoint_envelope(
     presentation = configuration["presentation"]
     match configuration["population"]["evaluation"]:
         case {"source_identities": list() as source_identities}:
-            sample_ids = tuple(int(value) for value in source_identities)
+            evaluation_source_identities = tuple(
+                int(value) for value in source_identities
+            )
         case values:
             raise TypeError(f"unsupported evaluation population {values!r}")
     device = torch.device(device_name)
@@ -346,9 +358,9 @@ def evaluate_checkpoint_envelope(
                 source,
                 source_configuration,
                 device,
-                sample_id,
+                source_identity,
             )
-            for sample_id in sample_ids
+            for source_identity in evaluation_source_identities
         )
         reports = []
         for values in evaluation["policies"]:
@@ -382,7 +394,7 @@ def evaluate_checkpoint_envelope(
                             model_values,
                             source_configuration,
                             device,
-                            sample_ids,
+                            evaluation_source_identities,
                             policy,
                             output_directory,
                             artifact_source_identities,
@@ -405,7 +417,7 @@ def evaluate_checkpoint_envelope(
                 "source_data_relation": (
                     task_basis_source_metrics(model.basis, source)
                 ),
-                "sample_ids": list(sample_ids),
+                "source_identities": list(evaluation_source_identities),
                 "model_free_basis_relation": _secondary_relation_report(
                     _concatenate_secondary_relations(list(model_free))
                 ),

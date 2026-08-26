@@ -13,7 +13,10 @@ from de_fault_transformer.arrival import Arrival
 import wavelets
 
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
-from codec.task_basis_artifacts import representative_document_indices
+from codec.task_basis_artifacts import (
+    representative_document_indices,
+    task_metric_table,
+)
 from src.data.basis_rows import PackedBasisRows
 from src.data.haar_task_basis import PackedHaarDocuments
 from src.data.task_metric_relation import (
@@ -88,16 +91,20 @@ def _mallat_atlas(
         addresses = rows.addresses.index_select(0, selected)
         document_colors = colors.index_select(0, selected)
         for scale in range(level_count + 1):
-            orientations = (0,) if scale == 0 else (1, 2, 3)
+            match scale:
+                case 0:
+                    orientations = (0,)
+                case _:
+                    orientations = (1, 2, 3)
             for orientation in orientations:
-                band = (
-                    slices["approx"]
-                    if scale == 0
-                    else slices[(
-                        ("lh", "hl", "hh")[orientation - 1],
-                        scale - 1,
-                    )]
-                )
+                match scale:
+                    case 0:
+                        band = slices["approx"]
+                    case _:
+                        band = slices[(
+                            ("lh", "hl", "hh")[orientation - 1],
+                            scale - 1,
+                        )]
                 active = addresses[:, 0].eq(scale) & addresses[:, 3].eq(
                     orientation
                 )
@@ -211,16 +218,14 @@ def _publish_haar_task_basis_artifacts(
     policy_name: str,
     critical_epsilon: float,
     child_logit_tail_mass: float,
-    representative_sample_ids: tuple[int, ...],
+    representative_source_identities: tuple[int, ...],
     coefficient_atlas_size: int,
     coefficient_error_magnification: float,
 ) -> HaarTaskBasisArtifactArrival | None:
-    document_relation = next(
-        table for table in relation.tables if table.name == "document"
-    )
+    document_relation = task_metric_table(relation, "document")
     selected = representative_document_indices(
         document_relation,
-        representative_sample_ids,
+        representative_source_identities,
     )
     target_atlas, reconstruction_atlas, difference_atlas = _artifact_atlases(
         target,
@@ -237,21 +242,24 @@ def _publish_haar_task_basis_artifacts(
             ("difference_coefficient_plane", difference_atlas),
         )
     )
-    if arrival is None:
-        return None
-    return HaarTaskBasisArtifactArrival(
-        values=arrival,
-        layout=HaarTaskBasisArtifactLayout(
-            policy_name=policy_name,
-            critical_epsilon=critical_epsilon,
-            child_logit_tail_mass=child_logit_tail_mass,
-            representative_names=tuple(
-                f"sample_{value}" for value in representative_sample_ids
-            ),
-            atlas_size=coefficient_atlas_size,
-            error_magnification=coefficient_error_magnification,
-        ),
-    )
+    match arrival:
+        case None:
+            return None
+        case _:
+            return HaarTaskBasisArtifactArrival(
+                values=arrival,
+                layout=HaarTaskBasisArtifactLayout(
+                    policy_name=policy_name,
+                    critical_epsilon=critical_epsilon,
+                    child_logit_tail_mass=child_logit_tail_mass,
+                    representative_names=tuple(
+                        f"source_identity_{value}"
+                        for value in representative_source_identities
+                    ),
+                    atlas_size=coefficient_atlas_size,
+                    error_magnification=coefficient_error_magnification,
+                ),
+            )
 
 
 def _write_rgb_plane(

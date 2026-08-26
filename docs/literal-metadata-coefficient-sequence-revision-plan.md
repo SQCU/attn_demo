@@ -189,6 +189,11 @@ Every retained relation receives a bounded visual reduction under the normal
 declared audio, video, coefficient, and difference artifacts. Logging,
 statistical reduction, and figure generation are shared top-level functions;
 trainers, evaluators, and basis-specific leaves do not reimplement them.
+Metric panels are paginated into presentation-configured grids; a scalar
+column does not acquire its own directory or one-file-per-sample export. The
+overview, complete metric pages, and serialized trajectory are three terminal
+views of the same retained columns, including optimizer loss descent and data
+transport rather than reconstructed after the run by a second evaluator.
 
 ## Policy family
 

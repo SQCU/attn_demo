@@ -253,21 +253,21 @@ def haar_task_metric_relation(
         tables=(
             TaskMetricTable(
                 name="document",
-                axis_names=("sample_id",),
+                axis_names=("source_identity",),
                 axis_coordinates=target.sample_ids[:, None],
                 metric_names=document_names,
                 metric_columns=document_columns,
             ),
             TaskMetricTable(
                 name="coefficient_error_covariance",
-                axis_names=("sample_id",),
+                axis_names=("source_identity",),
                 axis_coordinates=target.sample_ids[:, None],
                 metric_names=covariance_names,
                 metric_columns=covariance,
             ),
             TaskMetricTable(
                 name="coefficient_component_histogram",
-                axis_names=("sample_id", "channel"),
+                axis_names=("source_identity", "channel"),
                 axis_coordinates=torch.stack(
                     (
                         target.sample_ids.index_select(0, histogram_documents),
@@ -281,7 +281,7 @@ def haar_task_metric_relation(
             TaskMetricTable(
                 name="coefficient_union",
                 axis_names=(
-                    "sample_id",
+                    "source_identity",
                     "scale_index",
                     "row_ordinal",
                     "column_ordinal",

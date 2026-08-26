@@ -1,142 +1,180 @@
-"""Training-time figures from retained task-basis means and variances."""
+"""Training evidence from retained evaluation and optimizer relations."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import json
 import math
 from pathlib import Path
-from collections.abc import Sequence
+from typing import NamedTuple
 
-from PIL import Image, ImageDraw
-
+from codec.metric_figure_rendering import (
+    MetricFigureLayout,
+    MetricSeries,
+    metric_figure_layout_from_mapping,
+    write_metric_grid,
+    write_metric_grid_pages,
+)
 from codec.task_basis_formats import (
     TASK_BASIS_EVALUATION_FORMAT,
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
 )
 
 
-def _plot_mean_variance(
-    path: Path,
-    times: list[float],
-    means: list[float],
-    variances: list[float],
-    title: str,
-) -> None:
-    width, height = 960, 360
-    image = Image.new("RGB", (width, height), (14, 14, 18))
-    draw = ImageDraw.Draw(image)
-    deviations = [math.sqrt(max(value, 0.0)) for value in variances]
-    lower = [mean - deviation for mean, deviation in zip(means, deviations)]
-    upper = [mean + deviation for mean, deviation in zip(means, deviations)]
-    minimum = min(lower)
-    maximum = max(upper)
-    span = max(maximum - minimum, 1.0e-12)
-    time_span = max(max(times) - min(times), 1.0e-12)
-
-    def point(time: float, value: float) -> tuple[float, float]:
-        return (
-            42 + (time - min(times)) * (width - 62) / time_span,
-            height - 32 - (value - minimum) * (height - 72) / span,
-        )
-
-    polygon = [
-        *(point(time, value) for time, value in zip(times, upper)),
-        *(point(time, value) for time, value in reversed(tuple(zip(times, lower)))),
-    ]
-    if len(polygon) >= 4:
-        draw.polygon(polygon, fill=(42, 72, 96))
-    mean_points = [point(time, value) for time, value in zip(times, means)]
-    if len(mean_points) > 1:
-        draw.line(mean_points, fill=(110, 205, 255), width=3)
-    for coordinate in mean_points:
-        draw.ellipse(
-            (
-                coordinate[0] - 3,
-                coordinate[1] - 3,
-                coordinate[0] + 3,
-                coordinate[1] + 3,
-            ),
-            fill=(230, 245, 255),
-        )
-    draw.text((12, 8), title, fill=(240, 240, 240))
-    draw.text(
-        (12, height - 20),
-        f"training seconds {min(times):.3f}..{max(times):.3f}; shaded ± population SD",
-        fill=(180, 180, 180),
-    )
-    image.save(path)
+class TrainingMetricSeries(NamedTuple):
+    relation: str
+    table: str
+    policy: str
+    critical_epsilon: float
+    child_logit_tail_mass: float
+    metric: str
+    training_seconds: tuple[float, ...]
+    mean: tuple[float, ...]
+    variance: tuple[float, ...]
 
 
-def _append_metric_series(
-    output: Path,
-    series: list[dict[str, object]],
-    *,
-    relation: str,
-    table: str,
-    policy: str,
-    epsilon: float,
-    tail_mass: float,
-    metric: str,
-    times: list[float],
-    distributions: list[dict[str, object]],
-) -> None:
-    means = [float(item["mean"]) for item in distributions]
-    variances = [float(item["variance"]) for item in distributions]
-    figure = output / (
-        f"{policy}_epsilon_{epsilon:g}_tail_{tail_mass:g}_"
-        f"{relation}_{table}_{metric}_by_training_time.png"
-    )
-    _plot_mean_variance(
-        figure,
-        times,
-        means,
-        variances,
-        (
-            f"{metric} | {relation}/{table} | {policy} | "
-            f"epsilon={epsilon:g} tail={tail_mass:g}"
+class TelemetryMetricSeries(NamedTuple):
+    name: str
+    training_seconds: tuple[float, ...]
+    mean: tuple[float, ...]
+    variance: tuple[float, ...] | None
+
+
+def _distribution_moments(
+    distribution: Mapping[str, object],
+) -> tuple[float, float]:
+    match distribution:
+        case {
+            "mean": float() | int() as mean,
+            "variance": float() | int() as variance,
+        }:
+            return float(mean), float(variance)
+        case {"count": 0}:
+            return math.nan, math.nan
+        case malformed:
+            raise TypeError(f"unsupported metric distribution {malformed!r}")
+
+
+def _training_panel(series: TrainingMetricSeries) -> MetricSeries:
+    deviations = tuple(math.sqrt(max(value, 0.0)) for value in series.variance)
+    return MetricSeries(
+        title=(
+            f"{series.metric} | {series.relation}/{series.table} | "
+            f"eps={series.critical_epsilon:g} tail={series.child_logit_tail_mass:g}"
+        ),
+        x_label="training seconds",
+        x_values=series.training_seconds,
+        center_values=series.mean,
+        lower_values=tuple(
+            mean - deviation
+            for mean, deviation in zip(series.mean, deviations)
+        ),
+        upper_values=tuple(
+            mean + deviation
+            for mean, deviation in zip(series.mean, deviations)
         ),
     )
-    series.append(
-        {
-            "relation": relation,
-            "table": table,
-            "policy": policy,
-            "critical_epsilon": epsilon,
-            "child_logit_tail_mass": tail_mass,
-            "metric": metric,
-            "training_seconds": times,
-            "mean": means,
-            "variance": variances,
-            "figure": str(figure),
-        }
+
+
+def _telemetry_panel(series: TelemetryMetricSeries) -> MetricSeries:
+    match series.variance:
+        case None:
+            lower = None
+            upper = None
+        case tuple() as variances:
+            deviations = tuple(math.sqrt(max(value, 0.0)) for value in variances)
+            lower = tuple(
+                mean - deviation
+                for mean, deviation in zip(series.mean, deviations)
+            )
+            upper = tuple(
+                mean + deviation
+                for mean, deviation in zip(series.mean, deviations)
+            )
+    return MetricSeries(
+        title=series.name,
+        x_label="training seconds",
+        x_values=series.training_seconds,
+        center_values=series.mean,
+        lower_values=lower,
+        upper_values=upper,
     )
 
 
-def write_task_basis_training_trajectory(
-    report_paths: Sequence[str | Path],
-    output_directory: str | Path,
-) -> Path | None:
-    """Write d(task performance)/d(training time) from shared eval receipts."""
-
-    reports = tuple(
-        json.loads(Path(path).read_text()) for path in report_paths
-    )
-    if (
-        not reports
-        or reports[0]["format"] != TASK_BASIS_EVALUATION_FORMAT
-    ):
-        return None
-    output = Path(output_directory)
-    output.mkdir(parents=True, exist_ok=True)
-    series = []
-    times = [
-        float(report["training_state"]["training_seconds"])
+def _append_evaluation_series(
+    retained: list[TrainingMetricSeries],
+    reports: tuple[Mapping[str, object], ...],
+    *,
+    output_index: int,
+    relation_key: str,
+    relation_name: str,
+    table_index: int,
+    metric: str,
+) -> None:
+    first = reports[0]["outputs"][output_index]
+    distributions = tuple(
+        report["outputs"][output_index][relation_key]["tables"][table_index][
+            "distributions"
+        ][metric]
         for report in reports
-    ]
+    )
+    moments = tuple(_distribution_moments(item) for item in distributions)
+    retained.append(
+        TrainingMetricSeries(
+            relation=relation_name,
+            table=first[relation_key]["tables"][table_index]["name"],
+            policy=str(first["policy"]),
+            critical_epsilon=float(first["critical_epsilon"]),
+            child_logit_tail_mass=float(first["child_logit_tail_mass"]),
+            metric=metric,
+            training_seconds=tuple(
+                float(report["training_state"]["training_seconds"])
+                for report in reports
+            ),
+            mean=tuple(mean for mean, _ in moments),
+            variance=tuple(variance for _, variance in moments),
+        )
+    )
+
+
+def _append_secondary_series(
+    retained: list[TrainingMetricSeries],
+    reports: tuple[Mapping[str, object], ...],
+    *,
+    output_index: int,
+    relation_key: str,
+    relation_name: str,
+    metric: str,
+) -> None:
+    first = reports[0]["outputs"][output_index]
+    distributions = tuple(
+        report["outputs"][output_index][relation_key]["distributions"][metric]
+        for report in reports
+    )
+    moments = tuple(_distribution_moments(item) for item in distributions)
+    retained.append(
+        TrainingMetricSeries(
+            relation=relation_name,
+            table="basis_interpretation",
+            policy=str(first["policy"]),
+            critical_epsilon=float(first["critical_epsilon"]),
+            child_logit_tail_mass=float(first["child_logit_tail_mass"]),
+            metric=metric,
+            training_seconds=tuple(
+                float(report["training_state"]["training_seconds"])
+                for report in reports
+            ),
+            mean=tuple(mean for mean, _ in moments),
+            variance=tuple(variance for _, variance in moments),
+        )
+    )
+
+
+def _evaluation_series(
+    reports: tuple[Mapping[str, object], ...],
+) -> tuple[TrainingMetricSeries, ...]:
+    retained = []
     for output_index, first in enumerate(reports[0]["outputs"]):
-        policy = first["policy"]
-        epsilon = first["critical_epsilon"]
-        tail_mass = first["child_logit_tail_mass"]
         for relation_key, relation_name in (
             ("task_relation", "task_autoencoder"),
             (
@@ -148,22 +186,14 @@ def write_task_basis_training_trajectory(
                 first[relation_key]["tables"]
             ):
                 for metric in first_table["distributions"]:
-                    _append_metric_series(
-                        output,
-                        series,
-                        relation=relation_name,
-                        table=first_table["name"],
-                        policy=policy,
-                        epsilon=epsilon,
-                        tail_mass=tail_mass,
+                    _append_evaluation_series(
+                        retained,
+                        reports,
+                        output_index=output_index,
+                        relation_key=relation_key,
+                        relation_name=relation_name,
+                        table_index=table_index,
                         metric=metric,
-                        times=times,
-                        distributions=[
-                            report["outputs"][output_index][relation_key][
-                                "tables"
-                            ][table_index]["distributions"][metric]
-                            for report in reports
-                        ],
                     )
         for secondary_key, relation_name in (
             ("secondary_synthesis_relation", "secondary_synthesis"),
@@ -172,34 +202,232 @@ def write_task_basis_training_trajectory(
                 "coefficient_autoembedding_secondary_synthesis",
             ),
         ):
-            secondary = first[secondary_key]
-            for metric in (
-                () if secondary is None else secondary["distributions"]
-            ):
-                _append_metric_series(
-                    output,
-                    series,
-                    relation=relation_name,
-                    table="basis_interpretation",
-                    policy=policy,
-                    epsilon=epsilon,
-                    tail_mass=tail_mass,
-                    metric=metric,
-                    times=times,
-                    distributions=[
-                        report["outputs"][output_index][secondary_key][
-                            "distributions"
-                        ][metric]
-                        for report in reports
-                    ],
+            match first[secondary_key]:
+                case None:
+                    pass
+                case {"distributions": Mapping() as distributions}:
+                    for metric in distributions:
+                        _append_secondary_series(
+                            retained,
+                            reports,
+                            output_index=output_index,
+                            relation_key=secondary_key,
+                            relation_name=relation_name,
+                            metric=metric,
+                        )
+                case malformed:
+                    raise TypeError(
+                        f"unsupported secondary metric relation {malformed!r}"
+                    )
+    return tuple(retained)
+
+
+def _telemetry_records(path: str | Path) -> tuple[Mapping[str, object], ...]:
+    records = []
+    for line in Path(path).read_text().splitlines():
+        match line.strip():
+            case "":
+                pass
+            case content:
+                records.append(json.loads(content))
+    return tuple(records)
+
+
+def _direct_telemetry_series(
+    records: tuple[Mapping[str, object], ...],
+) -> tuple[TelemetryMetricSeries, ...]:
+    times = tuple(float(record["training_seconds"]) for record in records)
+    return tuple(
+        TelemetryMetricSeries(
+            name,
+            times,
+            tuple(float(record[name]) for record in records),
+            None,
+        )
+        for name in ("objective", "learning_rate", "gradient_norm")
+    )
+
+
+def _mapping_telemetry_series(
+    records: tuple[Mapping[str, object], ...],
+    group: str,
+) -> tuple[TelemetryMetricSeries, ...]:
+    times = tuple(float(record["training_seconds"]) for record in records)
+    retained = []
+    for name, first in records[0][group].items():
+        match first:
+            case {"mean": float() | int(), "variance": float() | int()}:
+                retained.append(
+                    TelemetryMetricSeries(
+                        f"{group}.{name}",
+                        times,
+                        tuple(
+                            float(record[group][name]["mean"])
+                            for record in records
+                        ),
+                        tuple(
+                            float(record[group][name]["variance"])
+                            for record in records
+                        ),
+                    )
                 )
+            case bool():
+                pass
+            case float() | int():
+                retained.append(
+                    TelemetryMetricSeries(
+                        f"{group}.{name}",
+                        times,
+                        tuple(float(record[group][name]) for record in records),
+                        None,
+                    )
+                )
+            case values:
+                raise TypeError(
+                    f"unsupported telemetry column {group}.{name}: {values!r}"
+                )
+    return tuple(retained)
+
+
+def _telemetry_series(
+    records: tuple[Mapping[str, object], ...],
+) -> tuple[TelemetryMetricSeries, ...]:
+    return (
+        *_direct_telemetry_series(records),
+        *(
+            series
+            for group in (
+                "task_columns",
+                "coefficient_autoembedding_task_columns",
+                "sequence_rate_columns",
+                "metadata_sparsity_rvq_columns",
+                "source_data_relation",
+            )
+            for series in _mapping_telemetry_series(records, group)
+        ),
+    )
+
+
+def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
+    return {
+        "relation": series.relation,
+        "table": series.table,
+        "policy": series.policy,
+        "critical_epsilon": series.critical_epsilon,
+        "child_logit_tail_mass": series.child_logit_tail_mass,
+        "metric": series.metric,
+        "training_seconds": series.training_seconds,
+        "mean": series.mean,
+        "variance": series.variance,
+    }
+
+
+def _telemetry_series_mapping(series: TelemetryMetricSeries) -> dict[str, object]:
+    return {
+        "name": series.name,
+        "training_seconds": series.training_seconds,
+        "mean": series.mean,
+        "variance": series.variance,
+    }
+
+
+def _overview_panels(
+    series: tuple[TelemetryMetricSeries, ...],
+    names: Sequence[str],
+) -> tuple[MetricSeries, ...]:
+    by_name = {item.name: item for item in series}
+    return tuple(_telemetry_panel(by_name[str(name)]) for name in names)
+
+
+def write_task_basis_training_trajectory(
+    report_paths: Sequence[str | Path],
+    output_directory: str | Path,
+    presentation: Mapping[str, object],
+    telemetry_path: str | Path,
+) -> Path:
+    """Render compact views from the exact retained training/eval columns."""
+
+    reports = tuple(json.loads(Path(path).read_text()) for path in report_paths)
+    match reports:
+        case ():
+            raise ValueError("training trajectory requires evaluation reports")
+        case (first, *_):
+            match first["format"] == TASK_BASIS_EVALUATION_FORMAT:
+                case True:
+                    pass
+                case False:
+                    raise ValueError(
+                        f"unsupported evaluation format {first['format']!r}"
+                    )
+    match presentation:
+        case {
+            "metric_figures": Mapping() as layout_values,
+            "training_overview_columns": list() as overview_names,
+        }:
+            layout = metric_figure_layout_from_mapping(layout_values)
+        case malformed:
+            raise TypeError(f"unsupported training presentation {malformed!r}")
+    output = Path(output_directory)
+    output.mkdir(parents=True, exist_ok=True)
+    evaluation = _evaluation_series(reports)
+    evaluation_figures = write_metric_grid_pages(
+        output,
+        "evaluation_metric_trajectory",
+        "Task-basis evaluation transport over training",
+        tuple(_training_panel(item) for item in evaluation),
+        layout,
+    )
+    telemetry_records = _telemetry_records(telemetry_path)
+    match telemetry_records:
+        case ():
+            raise ValueError(f"training telemetry is empty at {telemetry_path}")
+        case _:
+            pass
+    telemetry = _telemetry_series(telemetry_records)
+    telemetry_figures = write_metric_grid_pages(
+        output,
+        "training_metric_trajectory",
+        "Optimizer, task, rate, RVQ, and data transport over training",
+        tuple(_telemetry_panel(item) for item in telemetry),
+        layout,
+    )
+    overview_path = write_metric_grid(
+        output / "training_overview.png",
+        _overview_panels(telemetry, overview_names),
+        MetricFigureLayout(
+            columns=layout.columns,
+            rows=(len(overview_names) + layout.columns - 1) // layout.columns,
+            panel_width=layout.panel_width,
+            panel_height=layout.panel_height,
+        ),
+        heading="Training loss, task behavior, and data transport",
+    )
+    telemetry_relation_path = output / "training_telemetry_relation.json"
+    telemetry_relation_path.write_text(
+        json.dumps(
+            {
+                "telemetry": str(telemetry_path),
+                "series": [
+                    _telemetry_series_mapping(item) for item in telemetry
+                ],
+                "figures": [str(path) for path in telemetry_figures],
+                "overview_figure": str(overview_path),
+            },
+            indent=2,
+        )
+        + "\n"
+    )
     path = output / "training_trajectory.json"
     path.write_text(
         json.dumps(
             {
                 "format": TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
                 "reports": [str(path) for path in report_paths],
-                "series": series,
+                "series": [
+                    _training_series_mapping(item) for item in evaluation
+                ],
+                "figures": [str(path) for path in evaluation_figures],
+                "training_telemetry_relation": str(telemetry_relation_path),
             },
             indent=2,
         )

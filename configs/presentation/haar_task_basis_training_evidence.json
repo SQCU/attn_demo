@@ -1,4 +1,7 @@
 {
+  "imports": [
+    {"merge": "configs/presentation/task_basis_metric_figures.json"}
+  ],
   "presentation": {
     "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_10min",
     "coefficient_atlas_size": 512,

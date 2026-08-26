@@ -53,12 +53,18 @@ def main() -> None:
             checkpoint,
             configuration,
             device_name=arguments.device,
-            publish_artifacts=checkpoint == checkpoints[-1],
+            publish_artifacts=True,
         )
         for checkpoint in checkpoints
     )
     manifest = arguments.manifest.expanduser().resolve()
     manifest.parent.mkdir(parents=True, exist_ok=True)
+    trajectory = write_task_basis_training_trajectory(
+        reports,
+        manifest.parent,
+        configuration["presentation"],
+        ROOT / str(configuration["telemetry"]["path"]),
+    )
     pending = manifest.with_name(f"{manifest.name}.pending")
     pending.write_text(
         json.dumps(
@@ -67,6 +73,7 @@ def main() -> None:
                 "checkpoint_directory": str(checkpoint_directory),
                 "checkpoints": [str(path) for path in checkpoints],
                 "reports": [str(path) for path in reports],
+                "training_trajectory": str(trajectory),
             },
             indent=2,
             sort_keys=True,
@@ -74,7 +81,6 @@ def main() -> None:
         + "\n"
     )
     pending.replace(manifest)
-    write_task_basis_training_trajectory(reports, manifest.parent)
     print(manifest)
 
 
