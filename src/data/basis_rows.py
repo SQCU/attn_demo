@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
@@ -63,18 +62,6 @@ class PackedBasisLayout(NamedTuple):
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
     normalization_scales: torch.Tensor
-
-
-GraphFieldQuery = Callable[
-    [torch.Tensor, torch.Tensor, torch.Tensor],
-    torch.Tensor,
-]
-
-
-class BasisLayoutFunctionProduct(NamedTuple):
-    """Configured integer lowering from recovered headers and graph fields."""
-
-    recover: Callable[[object, GraphFieldQuery], PackedBasisLayout]
 
 
 def align_basis_rows(
@@ -141,8 +128,6 @@ __all__ = [
     "PackedBasisLayout",
     "PackedBasisRefinementGraph",
     "PackedBasisRows",
-    "BasisLayoutFunctionProduct",
     "BasisRejectionPolicy",
-    "GraphFieldQuery",
     "align_basis_rows",
 ]

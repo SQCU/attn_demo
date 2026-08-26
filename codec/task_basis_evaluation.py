@@ -8,10 +8,12 @@ from typing import NamedTuple
 import torch
 
 from src.data.task_metric_relation import (
-    TaskMetricFunctional,
     TaskMetricRelation,
     TaskMetricTable,
 )
+from src.data.audio_chirplet_task_relation import audio_chirplet_task_metric_relation
+from src.data.audio_chirplet_types import AudioChirpletConfig
+from src.data.haar_task_basis import HaarTaskBasisConfig, haar_task_metric_relation
 
 
 class TaskPolicyOutput(NamedTuple):
@@ -32,20 +34,34 @@ class TaskCheckpointMeasurement(NamedTuple):
 
 
 def measure_task_policy_outputs(
-    functional: TaskMetricFunctional,
+    basis,
     target: object,
     outputs: Sequence[TaskPolicyOutput],
 ) -> tuple[TaskPolicyMeasurement, ...]:
     """Apply the task metric to every loss-bearing or evaluated output."""
 
-    return tuple(
-        TaskPolicyMeasurement(
-            policy_name=output.policy_name,
-            policy_coordinates=output.policy_coordinates,
-            relation=functional.measure(target, output.reconstruction),
+    measurements = []
+    for output in outputs:
+        match basis:
+            case AudioChirpletConfig():
+                relation = audio_chirplet_task_metric_relation(
+                    basis,
+                    target,
+                    output.reconstruction,
+                )
+            case HaarTaskBasisConfig():
+                relation = haar_task_metric_relation(
+                    target,
+                    output.reconstruction,
+                )
+        measurements.append(
+            TaskPolicyMeasurement(
+                policy_name=output.policy_name,
+                policy_coordinates=output.policy_coordinates,
+                relation=relation,
+            )
         )
-        for output in outputs
-    )
+    return tuple(measurements)
 
 
 def append_task_sequence_rate_relation(
@@ -307,7 +323,6 @@ def serialize_task_training_trajectory(
 
 
 __all__ = [
-    "TaskMetricFunctional",
     "TaskCheckpointMeasurement",
     "TaskMetricRelation",
     "TaskPolicyMeasurement",

@@ -28,19 +28,16 @@ def _window_values(
     *,
     device: torch.device,
 ) -> torch.Tensor:
-    return {
-        "rectangular_v1": lambda: torch.ones(
-            length,
-            dtype=torch.float32,
-            device=device,
-        ),
-        "sqrt_hann_periodic_v1": lambda: torch.hann_window(
-            length,
-            periodic=True,
-            dtype=torch.float32,
-            device=device,
-        ).sqrt(),
-    }[law]()
+    match law:
+        case "rectangular_v1":
+            return torch.ones(length, dtype=torch.float32, device=device)
+        case "sqrt_hann_periodic_v1":
+            return torch.hann_window(
+                length,
+                periodic=True,
+                dtype=torch.float32,
+                device=device,
+            ).sqrt()
 
 
 def _packed_windows(

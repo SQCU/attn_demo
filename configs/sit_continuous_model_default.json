@@ -22,6 +22,21 @@
       "intrinsic_sparsity_field": 1.0,
       "metadata_rvq": 1.0
     },
+    "secondary_metrics": {
+      "audio_synthesis": {
+        "transform": "log_mel_spectrogram_v1",
+        "window": "hann_periodic_v1",
+        "n_fft": 1024,
+        "window_length": 1024,
+        "hop_length": 256,
+        "mel_bin_count": 80,
+        "minimum_hz": 20.0,
+        "maximum_hz": 24000.0,
+        "power": 2.0,
+        "log_floor": 1e-8,
+        "distribution_floor": 1e-8
+      }
+    },
     "basis_row_embedding": {
       "backend": "torch_bf16",
       "bias": true,

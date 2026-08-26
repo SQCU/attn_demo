@@ -20,6 +20,8 @@ from .dataset_service import (
     dataset_discovery_config_from_mapping,
     load_dataset_descriptor,
     open_dataset_client,
+    read_dataset_blob,
+    read_dataset_ranges,
 )
 
 
@@ -81,7 +83,7 @@ def load_audio_media_population(
         ),
     )
     manifest = json.loads(
-        dataset.read_blob(str(dataset_configuration["manifest_blob"]))
+        read_dataset_blob(dataset, str(dataset_configuration["manifest_blob"]))
     )
     if manifest["format"] != "audio_media_population_v1":
         raise ValueError("audio source requires audio_media_population_v1")
@@ -226,7 +228,7 @@ def pack_audio_clips(
         .reshape(-1)
         for document in range(counts.shape[0])
     )
-    population.dataset.read_ranges(ranges, destinations)
+    read_dataset_ranges(population.dataset, ranges, destinations)
     values = packed.to(device=target, non_blocking=target.type == "cuda")
     return PackedAudioClips(
         values=values,

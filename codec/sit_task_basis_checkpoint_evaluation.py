@@ -27,12 +27,22 @@ from codec.task_basis_formats import (
     TASK_BASIS_EVALUATION_FORMAT,
 )
 from src.data.basis_rows import BasisRejectionPolicy
-from codec.task_basis_evaluation_products import (
-    TaskBasisEvaluationFunctionProduct,
+from codec.task_basis_evaluation_operations import (
     TaskBasisSecondaryRelation,
-    open_task_basis_evaluation_function_product,
+    consume_task_basis_artifacts,
+    interpret_task_basis_output,
+    model_free_task_basis_relation,
+    publish_task_basis_artifacts,
+    task_basis_evaluation_context,
+    task_basis_secondary_relation,
 )
-from src.dnn.modules.task_basis_function_products import (
+from src.data.task_basis_autoencoding import (
+    open_task_basis_source,
+    prepare_task_basis_autoencoding,
+    task_basis_source_metrics,
+)
+from src.dnn.modules.task_basis_operations import (
+    autoencode_task_basis,
     autoembed_task_basis_rows,
 )
 
@@ -43,7 +53,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _autoencoding(model, prepared):
-    return model.functionals.autoencoder.autoencode(prepared.encoder)
+    return autoencode_task_basis(model, prepared.encoder)
 
 
 def _secondary_relation_report(relation) -> dict[str, object]:
@@ -80,7 +90,10 @@ def _concatenate_secondary_relations(
 
 def _evaluate_policy(
     model,
-    evaluation_functions: TaskBasisEvaluationFunctionProduct,
+    source,
+    model_configuration: Mapping[str, object],
+    data_configuration: Mapping[str, object],
+    device: torch.device,
     sample_ids: tuple[int, ...],
     policy: BasisRejectionPolicy,
     output_directory: Path,
@@ -94,15 +107,23 @@ def _evaluate_policy(
     artifact_receipts = []
     representative_set = frozenset(representative_sample_ids)
     for sample_id in sample_ids:
-        prepared = evaluation_functions.source.prepare((sample_id,), policy)
+        prepared = prepare_task_basis_autoencoding(
+            model.basis,
+            source,
+            model_configuration,
+            data_configuration,
+            device,
+            (sample_id,),
+            policy,
+        )
         autoencoding = _autoencoding(model, prepared)
         reconstruction_rows = autoencoding.decoder.rows
         autoembedding_rows = autoembed_task_basis_rows(
-            model.functionals.coefficients,
+            model,
             prepared.encoder,
         )
         task_measurement, autoembedding_measurement = measure_task_policy_outputs(
-            evaluation_functions.source.metric,
+            model.basis,
             prepared,
             (
                 TaskPolicyOutput(
@@ -130,11 +151,15 @@ def _evaluate_policy(
             reconstruction_rows,
         )
         autoembedding_relation = autoembedding_measurement.relation
-        interpretation = evaluation_functions.interpret(
+        interpretation = interpret_task_basis_output(
+            model.basis,
+            model_configuration,
             prepared,
             reconstruction_rows,
         )
-        autoembedding_interpretation = evaluation_functions.interpret(
+        autoembedding_interpretation = interpret_task_basis_output(
+            model.basis,
+            model_configuration,
             prepared,
             autoembedding_rows,
         )
@@ -151,7 +176,9 @@ def _evaluate_policy(
                     autoembedding_policy,
                 ),
             ):
-                arrival = evaluation_functions.publish(
+                arrival = publish_task_basis_artifacts(
+                    model.basis,
+                    device,
                     prepared,
                     operands[0],
                     operands[1],
@@ -162,7 +189,8 @@ def _evaluate_policy(
                 )
                 if arrival is not None:
                     artifact_receipts.append(
-                        evaluation_functions.consume(
+                        consume_task_basis_artifacts(
+                            model.basis,
                             arrival,
                             str(output_directory / "artifacts"),
                         )
@@ -171,29 +199,28 @@ def _evaluate_policy(
         autoembedding_relations.append(
             retain_task_metric_relation(autoembedding_relation)
         )
-        if interpretation.secondary_relation is not None:
+        secondary = task_basis_secondary_relation(interpretation)
+        if secondary is not None:
             secondary_relations.append(
-                TaskBasisSecondaryRelation(
-                    sample_ids=(
-                        interpretation.secondary_relation.sample_ids.detach().to(
-                            "cpu"
-                        )
-                    ),
-                    metric_names=interpretation.secondary_relation.metric_names,
-                    metric_columns=(
-                        interpretation.secondary_relation.metric_columns.detach().to(
-                            "cpu"
-                        )
-                    ),
-                )
-            )
-        if autoembedding_interpretation.secondary_relation is not None:
-            secondary = autoembedding_interpretation.secondary_relation
-            autoembedding_secondary_relations.append(
                 TaskBasisSecondaryRelation(
                     sample_ids=secondary.sample_ids.detach().to("cpu"),
                     metric_names=secondary.metric_names,
-                    metric_columns=secondary.metric_columns.detach().to("cpu"),
+                    metric_columns=(
+                        secondary.metric_columns.detach().to("cpu")
+                    ),
+                )
+            )
+        autoembedding_secondary = task_basis_secondary_relation(
+            autoembedding_interpretation
+        )
+        if autoembedding_secondary is not None:
+            autoembedding_secondary_relations.append(
+                TaskBasisSecondaryRelation(
+                    sample_ids=autoembedding_secondary.sample_ids.detach().to("cpu"),
+                    metric_names=autoembedding_secondary.metric_names,
+                    metric_columns=(
+                        autoembedding_secondary.metric_columns.detach().to("cpu")
+                    ),
                 )
             )
     task_relation = concatenate_task_metric_relations(task_relations)
@@ -260,14 +287,15 @@ def evaluate_checkpoint_envelope(
     device = torch.device(device_name)
     torch.cuda.set_device(device)
     dtype = DTYPES[str(model_values["dtype"])]
-    evaluation_functions = open_task_basis_evaluation_function_product(
+    model = build_task_basis_codec(model_values, device=device, dtype=dtype)
+    model.load_state_dict(envelope["model_state"], strict=True)
+    model.eval()
+    source = open_task_basis_source(
+        basis=model.basis,
         model_configuration=model_values,
         data_configuration=data_configuration,
         device=device,
     )
-    model = build_task_basis_codec(model_values, device=device, dtype=dtype)
-    model.load_state_dict(envelope["model_state"], strict=True)
-    model.eval()
     output_name = path.stem if output_suffix is None else f"{path.stem}_{output_suffix}"
     output_directory = (
         ROOT / str(evaluation["output_directory"]) / output_name
@@ -284,13 +312,22 @@ def evaluate_checkpoint_envelope(
     )
     with torch.no_grad():
         model_free = tuple(
-            evaluation_functions.model_free(sample_id)
+            model_free_task_basis_relation(
+                model.basis,
+                source,
+                data_configuration,
+                device,
+                sample_id,
+            )
             for sample_id in sample_ids
         )
         reports = tuple(
             _evaluate_policy(
                 model,
-                evaluation_functions,
+                source,
+                model_values,
+                data_configuration,
+                device,
                 sample_ids,
                 policy,
                 output_directory,
@@ -308,10 +345,10 @@ def evaluate_checkpoint_envelope(
                 "checkpoint": str(path),
                 "training_state": envelope["training_state"],
                 "basis_execution": "literal_metadata_coefficient_autoencoder",
-                "basis": evaluation_functions.source.name,
-                "interpretation": dict(evaluation_functions.context),
+                "basis": str(model_values["task_basis"]["name"]),
+                "interpretation": dict(task_basis_evaluation_context(model.basis)),
                 "source_data_relation": (
-                    evaluation_functions.source.source_metrics()
+                    task_basis_source_metrics(model.basis, source)
                 ),
                 "sample_ids": list(sample_ids),
                 "model_free_basis_relation": _secondary_relation_report(

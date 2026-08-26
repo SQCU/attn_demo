@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -52,20 +52,14 @@ class DatasetByteRange(NamedTuple):
     byte_length: int
 
 
-ReadDatasetRanges = Callable[
-    [Sequence[DatasetByteRange], Sequence[torch.Tensor]],
-    None,
-]
-
-
 class DatasetClient(NamedTuple):
     descriptor: DatasetDescriptor
     replicas: tuple[DatasetReplicaEndpoint, ...]
     desired_replica_count: int
-    read_ranges: ReadDatasetRanges
-    read_blob: Callable[[str], bytes]
-    client_metrics: Callable[[], Mapping[str, float | int]]
-    service_metrics: Callable[[], tuple[Mapping[str, object], ...]]
+    config: DatasetDiscoveryConfig
+    counters: dict[str, float | int]
+    counter_lock: object
+    next_replica: list[int]
 
 
 class LocalDatasetReplica(NamedTuple):
@@ -483,65 +477,85 @@ def open_dataset_client(
     client_counter_lock = threading.Lock()
     next_replica = [0]
 
-    def read_ranges(
-        ranges: Sequence[DatasetByteRange],
-        destinations: Sequence[torch.Tensor],
-    ) -> None:
-        wait_started = time.perf_counter()
-        cpu_started = time.process_time()
-        with client_counter_lock:
-            replica_base = next_replica[0]
-            next_replica[0] = (replica_base + len(ranges)) % len(replicas)
-        with ThreadPoolExecutor(
-            max_workers=config.range_worker_count,
-            thread_name_prefix="dataset-client",
-        ) as workers:
-            futures = tuple(
-                workers.submit(
-                    _read_range,
-                    replicas[(replica_base + index) % len(replicas)],
-                    descriptor,
-                    requested,
-                    destination,
-                    config.timeout_seconds,
-                )
-                for index, (requested, destination) in enumerate(
-                    zip(ranges, destinations)
-                )
-            )
-            for future in futures:
-                future.result()
-        with client_counter_lock:
-            client_counters["range_count"] = int(
-                client_counters["range_count"]
-            ) + len(ranges)
-            client_counters["bytes_received"] = int(
-                client_counters["bytes_received"]
-            ) + sum(item.byte_length for item in ranges)
-            client_counters["range_wait_seconds"] = float(
-                client_counters["range_wait_seconds"]
-            ) + (time.perf_counter() - wait_started)
-            client_counters["range_cpu_seconds"] = float(
-                client_counters["range_cpu_seconds"]
-            ) + (time.process_time() - cpu_started)
-
-    def read_blob(name: str) -> bytes:
-        blob = next(item for item in descriptor.blobs if item.name == name)
-        destination = torch.empty(blob.byte_length, dtype=torch.uint8)
-        read_ranges((DatasetByteRange(name, 0, blob.byte_length),), (destination,))
-        return destination.numpy().tobytes()
-
     return DatasetClient(
         descriptor=descriptor,
         replicas=replicas,
         desired_replica_count=config.desired_replica_count,
-        read_ranges=read_ranges,
-        read_blob=read_blob,
-        client_metrics=lambda: dict(client_counters),
-        service_metrics=lambda: tuple(
-            _service_metrics(endpoint, config.timeout_seconds)
-            for endpoint in replicas
-        ),
+        config=config,
+        counters=client_counters,
+        counter_lock=client_counter_lock,
+        next_replica=next_replica,
+    )
+
+
+def read_dataset_ranges(
+    client: DatasetClient,
+    ranges: Sequence[DatasetByteRange],
+    destinations: Sequence[torch.Tensor],
+) -> None:
+    wait_started = time.perf_counter()
+    cpu_started = time.process_time()
+    with client.counter_lock:
+        replica_base = client.next_replica[0]
+        client.next_replica[0] = (
+            replica_base + len(ranges)
+        ) % len(client.replicas)
+    with ThreadPoolExecutor(
+        max_workers=client.config.range_worker_count,
+        thread_name_prefix="dataset-client",
+    ) as workers:
+        futures = tuple(
+            workers.submit(
+                _read_range,
+                client.replicas[(replica_base + index) % len(client.replicas)],
+                client.descriptor,
+                requested,
+                destination,
+                client.config.timeout_seconds,
+            )
+            for index, (requested, destination) in enumerate(
+                zip(ranges, destinations)
+            )
+        )
+        for future in futures:
+            future.result()
+    with client.counter_lock:
+        client.counters["range_count"] = int(
+            client.counters["range_count"]
+        ) + len(ranges)
+        client.counters["bytes_received"] = int(
+            client.counters["bytes_received"]
+        ) + sum(item.byte_length for item in ranges)
+        client.counters["range_wait_seconds"] = float(
+            client.counters["range_wait_seconds"]
+        ) + (time.perf_counter() - wait_started)
+        client.counters["range_cpu_seconds"] = float(
+            client.counters["range_cpu_seconds"]
+        ) + (time.process_time() - cpu_started)
+
+
+def read_dataset_blob(client: DatasetClient, name: str) -> bytes:
+    blob = next(item for item in client.descriptor.blobs if item.name == name)
+    destination = torch.empty(blob.byte_length, dtype=torch.uint8)
+    read_dataset_ranges(
+        client,
+        (DatasetByteRange(name, 0, blob.byte_length),),
+        (destination,),
+    )
+    return destination.numpy().tobytes()
+
+
+def dataset_client_metrics(client: DatasetClient) -> Mapping[str, float | int]:
+    with client.counter_lock:
+        return dict(client.counters)
+
+
+def dataset_service_metrics(
+    client: DatasetClient,
+) -> tuple[Mapping[str, object], ...]:
+    return tuple(
+        _service_metrics(endpoint, client.config.timeout_seconds)
+        for endpoint in client.replicas
     )
 
 
@@ -558,8 +572,12 @@ __all__ = [
     "dataset_descriptor_from_mapping",
     "dataset_discovery_config_from_mapping",
     "discover_dataset_replicas",
+    "dataset_client_metrics",
+    "dataset_service_metrics",
     "load_dataset_descriptor",
     "open_dataset_client",
     "open_local_dataset_replica",
+    "read_dataset_blob",
+    "read_dataset_ranges",
     "serve_dataset_replicas",
 ]

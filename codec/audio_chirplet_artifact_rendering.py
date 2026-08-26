@@ -20,6 +20,7 @@ class AudioChirpletArtifactLayout(NamedTuple):
     critical_epsilon: float
     child_logit_tail_mass: float
     metric_names: tuple[str, ...]
+    mel_metric_names: tuple[str, ...]
     representative_names: tuple[str, ...]
     coefficient_atlas_frame_count: int
     coefficient_atlas_size: int
@@ -130,8 +131,10 @@ def _render_representative(
     name: str,
     sample_cursor: int,
     block_cursor: int,
+    mel_block_cursor: int,
     sample_count: int,
     block_count: int,
+    mel_block_count: int,
 ) -> dict[str, object]:
     scalar_begin = sample_cursor * layout.channel_count
     scalar_end = scalar_begin + sample_count * layout.channel_count
@@ -190,6 +193,46 @@ def _render_representative(
                 rate=24,
             )
             metric_video_paths[metric_name] = str(metric_video_path)
+    mel_metric_width = len(layout.mel_metric_names)
+    mel_begin = mel_block_cursor * mel_metric_width
+    mel_end = (mel_block_cursor + mel_block_count) * mel_metric_width
+    mel_metrics = torch.tensor(
+        values["mel_block_metric_columns"][mel_begin:mel_end],
+        dtype=torch.float64,
+    ).view(mel_block_count, mel_metric_width)
+    mel_metric_receipts = {}
+    for metric_index, metric_name in enumerate(layout.mel_metric_names):
+        metric_path = output / f"{prefix}_{metric_name}_vs_time.png"
+        _write_metric_plot(
+            metric_path,
+            mel_metrics[:, metric_index].tolist(),
+            title=(
+                f"{metric_name} by mel frame | {layout.policy_name} | "
+                f"epsilon={layout.critical_epsilon:g} "
+                f"tail={layout.child_logit_tail_mass:g}"
+            ),
+        )
+        metric_video_path = output / f"{prefix}_{metric_name}_vs_time.mp4"
+        _write_metric_video(
+            metric_video_path,
+            mel_metrics[:, metric_index].tolist(),
+            title=(
+                f"{metric_name} | {layout.policy_name} | "
+                f"epsilon={layout.critical_epsilon:g} "
+                f"tail={layout.child_logit_tail_mass:g}"
+            ),
+            rate=24,
+        )
+        column = mel_metrics[:, metric_index]
+        mel_metric_receipts[metric_name] = {
+            "values": column.tolist(),
+            "mean": float(column.mean()),
+            "variance": float(column.var(unbiased=False)),
+            "minimum": float(column.min()),
+            "maximum": float(column.max()),
+            "figure": str(metric_path),
+            "video": str(metric_video_path),
+        }
     atlas_paths = {}
     atlas_scalar_count = (
         layout.coefficient_atlas_frame_count
@@ -223,6 +266,7 @@ def _render_representative(
         "reconstruction_audio": str(reconstruction_path),
         "task_metric_time_series": metric_paths,
         "task_metric_videos": metric_video_paths,
+        "secondary_metric_time_relation": mel_metric_receipts,
         "coefficient_atlas_videos": atlas_paths,
     }
 
@@ -238,9 +282,11 @@ def render_audio_chirplet_artifacts(
     output.mkdir(parents=True, exist_ok=True)
     sample_counts = tuple(int(value) for value in values["sample_counts"])
     block_counts = tuple(int(value) for value in values["block_counts"])
+    mel_block_counts = tuple(int(value) for value in values["mel_block_counts"])
     records = []
     sample_cursor = 0
     block_cursor = 0
+    mel_block_cursor = 0
     for position, name in enumerate(layout.representative_names):
         records.append(
             _render_representative(
@@ -251,12 +297,15 @@ def render_audio_chirplet_artifacts(
                 name=name,
                 sample_cursor=sample_cursor,
                 block_cursor=block_cursor,
+                mel_block_cursor=mel_block_cursor,
                 sample_count=sample_counts[position],
                 block_count=block_counts[position],
+                mel_block_count=mel_block_counts[position],
             )
         )
         sample_cursor += sample_counts[position]
         block_cursor += block_counts[position]
+        mel_block_cursor += mel_block_counts[position]
     return {
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,

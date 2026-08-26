@@ -18,7 +18,6 @@ from .basis_refinement_graph import (
     realized_refinement_graph,
 )
 from .basis_rows import (
-    BasisLayoutFunctionProduct,
     BasisRejectionPolicy,
     PackedBasisLayout,
     PackedBasisRefinementGraph,
@@ -27,10 +26,12 @@ from .basis_rows import (
 from .coefficients import CoefficientBatch, unpack_subbands
 from .image_serialization import ImageCoefficientSerialization
 from .model_tensor_packets import BasisEncoderTensorPacket
-from .source import open_source, prepare_batch
+from .sources.dragon import (
+    open_source as open_dragon_source,
+    prepare as prepare_dragon_source,
+)
 from .source_sampling import exclusive_prefix_offsets
 from .task_metric_relation import (
-    TaskMetricFunctional,
     TaskMetricRelation,
     TaskMetricTable,
     basis_coefficient_document_metrics,
@@ -39,10 +40,7 @@ from .task_metric_relation import (
     basis_scalar_histogram_kl,
     sum_by,
 )
-from .task_basis_types import (
-    PreparedTaskBasisAutoencoding,
-    TaskBasisSourceFunctionProduct,
-)
+from .task_basis_types import PreparedTaskBasisAutoencoding
 
 
 class HaarTaskBasisConfig(NamedTuple):
@@ -362,106 +360,67 @@ def haar_encoder_packet(
     )
 
 
-def haar_layout_function_product(
+def haar_layout_from_codes(
     config: HaarTaskBasisConfig,
-) -> BasisLayoutFunctionProduct:
-    """Recover atomic Haar rows from exact geometry and graph-field tokens."""
+    metadata_img,
+    codes: torch.Tensor,
+    depths: torch.Tensor,
+    document_ids: torch.Tensor,
+) -> PackedBasisLayout:
+    """Lower recovered graph leaves to atomic Haar coordinates."""
 
-    coordinate_inverse = {
-        ("scale", "row", "column", "orientation"): morton_leaf_coordinates,
-    }[config.coordinate_order]
-
-    def recover(metadata_img, realized_query) -> PackedBasisLayout:
-        geometry = metadata_img.values
-        codes_by_document = []
-        for document in range(geometry.shape[0]):
-            leaf_count = int(geometry[document, 4].to("cpu"))
-            maximum_depth = int(geometry[document, 5].to("cpu"))
-            frontier = torch.zeros(1, dtype=torch.int64, device=geometry.device)
-            for depth in range(maximum_depth):
-                candidates = (
-                    frontier[:, None] * 2
-                    + torch.arange(2, dtype=torch.int64, device=geometry.device)[
-                        None, :
-                    ]
-                ).reshape(-1)
-                scores = realized_query(
-                    candidates,
-                    torch.full_like(candidates, depth + 1),
-                    torch.full_like(candidates, document),
-                )[:, 0]
-                retained = min(leaf_count, candidates.shape[0])
-                frontier = candidates.index_select(
-                    0,
-                    torch.topk(scores, retained, sorted=False).indices,
+    match config.coordinate_order:
+        case ("scale", "row", "column", "orientation"):
+            coordinate_inverse = morton_leaf_coordinates
+    geometry = metadata_img.values
+    coordinates = coordinate_inverse(
+        codes,
+        geometry[:, 8:12].index_select(0, document_ids),
+    )
+    valid = torch.zeros_like(document_ids, dtype=torch.bool)
+    for document in range(geometry.shape[0]):
+        height = int(geometry[document, 0].to("cpu"))
+        width = int(geometry[document, 1].to("cpu"))
+        level_count = int(geometry[document, 3].to("cpu"))
+        slices = wavelets.band_slices(height, width, level_count)
+        local = torch.nonzero(document_ids.eq(document)).flatten()
+        document_coordinates = coordinates.index_select(0, local)
+        document_valid = torch.zeros_like(local, dtype=torch.bool)
+        for scale in range(level_count + 1):
+            orientations = (0,) if scale == 0 else (1, 2, 3)
+            for orientation in orientations:
+                band = (
+                    slices["approx"]
+                    if scale == 0
+                    else slices[(("lh", "hl", "hh")[orientation - 1], scale - 1)]
                 )
-            codes_by_document.append(torch.sort(frontier).values)
-        counts = torch.tensor(
-            tuple(item.shape[0] for item in codes_by_document),
-            dtype=torch.int64,
-            device=geometry.device,
-        )
-        document_ids = torch.repeat_interleave(
-            torch.arange(
-                geometry.shape[0],
-                dtype=torch.int64,
-                device=geometry.device,
-            ),
-            counts,
-        )
-        codes = torch.cat(codes_by_document)
-        depths = geometry[:, 5].index_select(0, document_ids)
-        coordinates = coordinate_inverse(
-            codes,
-            geometry[:, 8:12].index_select(0, document_ids),
-        )
-        valid = torch.zeros_like(document_ids, dtype=torch.bool)
-        for document in range(geometry.shape[0]):
-            height = int(geometry[document, 0].to("cpu"))
-            width = int(geometry[document, 1].to("cpu"))
-            level_count = int(geometry[document, 3].to("cpu"))
-            slices = wavelets.band_slices(height, width, level_count)
-            selected_document = document_ids.eq(document)
-            local = torch.nonzero(selected_document).flatten()
-            document_coordinates = coordinates.index_select(0, local)
-            document_valid = torch.zeros_like(local, dtype=torch.bool)
-            for scale in range(level_count + 1):
-                orientations = (0,) if scale == 0 else (1, 2, 3)
-                for orientation in orientations:
-                    band = (
-                        slices["approx"]
-                        if scale == 0
-                        else slices[(("lh", "hl", "hh")[orientation - 1], scale - 1)]
-                    )
-                    band_height = band[0].stop - band[0].start
-                    band_width = band[1].stop - band[1].start
-                    document_valid |= (
-                        document_coordinates[:, 0].eq(scale)
-                        & document_coordinates[:, 1].lt(band_height)
-                        & document_coordinates[:, 2].lt(band_width)
-                        & document_coordinates[:, 3].eq(orientation)
-                    )
-            valid[local] = document_valid
-        coordinates = coordinates[valid]
-        codes = codes[valid]
-        depths = depths[valid]
-        document_ids = document_ids[valid]
-        document_offsets = exclusive_prefix_offsets(
-            torch.bincount(document_ids, minlength=geometry.shape[0])
-        )
-        return PackedBasisLayout(
-            addresses=coordinates,
-            morton_codes=codes,
-            morton_depths=depths,
-            valid_counts=geometry[:, 2].index_select(0, document_ids),
-            document_ids=document_ids,
-            document_offsets=document_offsets,
-            normalization_scales=torch.exp2(
-                geometry[:, 7].to(torch.float32) / float(1 << 16)
-            ),
-        )
-
-    return BasisLayoutFunctionProduct(recover=recover)
+                band_height = band[0].stop - band[0].start
+                band_width = band[1].stop - band[1].start
+                document_valid |= (
+                    document_coordinates[:, 0].eq(scale)
+                    & document_coordinates[:, 1].lt(band_height)
+                    & document_coordinates[:, 2].lt(band_width)
+                    & document_coordinates[:, 3].eq(orientation)
+                )
+        valid[local] = document_valid
+    coordinates = coordinates[valid]
+    codes = codes[valid]
+    depths = depths[valid]
+    document_ids = document_ids[valid]
+    document_offsets = exclusive_prefix_offsets(
+        torch.bincount(document_ids, minlength=geometry.shape[0])
+    )
+    return PackedBasisLayout(
+        addresses=coordinates,
+        morton_codes=codes,
+        morton_depths=depths,
+        valid_counts=geometry[:, 2].index_select(0, document_ids),
+        document_ids=document_ids,
+        document_offsets=document_offsets,
+        normalization_scales=torch.exp2(
+            geometry[:, 7].to(torch.float32) / float(1 << 16)
+        ),
+    )
 
 
 def haar_task_metric_relation(
@@ -592,12 +551,12 @@ def haar_task_metric_relation(
     )
 
 
-def open_haar_autoencoding_data_module(
+def open_haar_task_basis_source(
     *,
     model_configuration: Mapping[str, object],
     data_configuration: Mapping[str, object],
     device: torch.device,
-) -> TaskBasisSourceFunctionProduct:
+) :
     data_values = data_configuration
     source_values = data_values["config"]
     task_basis = haar_task_basis_config_from_mapping(
@@ -613,54 +572,56 @@ def open_haar_autoencoding_data_module(
         ordering=task_basis.ordering,
         variable_depth=False,
     )
-    source = open_source(
-        str(data_values["source"]),
-        config=source_values,
-        device=device,
-        serialization=serialization,
+    match str(data_values["source"]):
+        case "src.data.sources.dragon:prepare":
+            source = open_dragon_source(
+                config=source_values,
+                device=device,
+                serialization=serialization,
+            )
+    return source
+
+
+def sample_haar_task_basis_source(source, sample_ids: Sequence[int]) -> CoefficientBatch:
+    return prepare_dragon_source(
+        source,
+        tuple(int(value) for value in sample_ids),
     )
+
+
+def prepare_haar_task_basis_autoencoding(
+    source,
+    task_basis: HaarTaskBasisConfig,
+    model_configuration: Mapping[str, object],
+    device: torch.device,
+    sample_ids: Sequence[int],
+    policy: BasisRejectionPolicy,
+) -> PreparedTaskBasisAutoencoding:
+    identities = tuple(int(value) for value in sample_ids)
+    match task_basis.coordinate_order:
+        case ("scale", "row", "column", "orientation"):
+            target = analyze_haar_basis(
+                sample_haar_task_basis_source(source, identities),
+                torch.tensor(identities, dtype=torch.int64, device=device),
+                policy,
+            )
     metadata = model_configuration["metadata_rvq"]
     sparsity = model_configuration["metadata_sparsity_rvq"]
-
-    def sample(sample_ids: Sequence[int]) -> CoefficientBatch:
-        return prepare_batch(source, tuple(int(value) for value in sample_ids))
-
-    def prepare(
-        sample_ids: Sequence[int],
-        policy: BasisRejectionPolicy,
-    ) -> PreparedTaskBasisAutoencoding:
-        identities = tuple(int(value) for value in sample_ids)
-        target = analysis(
-            sample(identities),
-            torch.tensor(identities, dtype=torch.int64, device=device),
+    return PreparedTaskBasisAutoencoding(
+        source_reference=target.complete_rows,
+        target=target,
+        encoder=haar_encoder_packet(
+            target,
             policy,
-        )
-        return PreparedTaskBasisAutoencoding(
-            source_reference=target.complete_rows,
-            target=target,
-            encoder=haar_encoder_packet(
-                target,
-                policy,
-                descriptor_width=int(metadata["descriptor_width"]),
-                intrinsic_token_count=int(
-                    sparsity["intrinsic_field"]["stage_count"]
-                ),
-                realized_token_count=int(
-                    sparsity["realized_graph"]["stage_count"]
-                ),
+            descriptor_width=int(metadata["descriptor_width"]),
+            intrinsic_token_count=int(
+                sparsity["intrinsic_field"]["stage_count"]
             ),
-            policy=policy,
-        )
-
-    return TaskBasisSourceFunctionProduct(
-        name="orthonormal_haar_2d_v1",
-        metric=TaskMetricFunctional(
-            name="orthonormal_haar_2d_v1",
-            measure=haar_task_metric_relation,
+            realized_token_count=int(
+                sparsity["realized_graph"]["stage_count"]
+            ),
         ),
-        sample=sample,
-        prepare=prepare,
-        source_metrics=lambda: {},
+        policy=policy,
     )
 
 
@@ -669,8 +630,10 @@ __all__ = [
     "PackedHaarDocuments",
     "analyze_haar_basis",
     "haar_encoder_packet",
-    "haar_layout_function_product",
+    "haar_layout_from_codes",
     "haar_task_basis_config_from_mapping",
     "haar_task_metric_relation",
-    "open_haar_autoencoding_data_module",
+    "open_haar_task_basis_source",
+    "prepare_haar_task_basis_autoencoding",
+    "sample_haar_task_basis_source",
 ]

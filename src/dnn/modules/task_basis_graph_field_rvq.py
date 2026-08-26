@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
@@ -28,14 +27,6 @@ class GraphFieldRVQEncoding(NamedTuple):
     code: GraphFieldRVQCode
     reconstructed_values: torch.Tensor
     fit_loss: torch.Tensor
-
-
-class GraphFieldFunctionProduct(NamedTuple):
-    encode: Callable[[PackedBasisGraphField], GraphFieldRVQEncoding]
-    decode: Callable[
-        [GraphFieldRVQCode, torch.Tensor, torch.Tensor, torch.Tensor],
-        torch.Tensor,
-    ]
 
 
 def _path_coordinate_features(
@@ -73,7 +64,7 @@ def _field_atoms(
     return torch.einsum("nh,kfh->nkf", features, weights) + biases[None, :, :]
 
 
-def _decode_graph_field(
+def decode_graph_field(
     module: "GraphFieldResidualVQ",
     code: GraphFieldRVQCode,
     node_codes: torch.Tensor,
@@ -103,23 +94,6 @@ def _decode_graph_field(
         ).index_select(0, node_document_ids)
         output = output + torch.einsum("nh,nfh->nf", features, weights) + biases
     return output
-
-
-def graph_field_function_product(
-    module: "GraphFieldResidualVQ",
-) -> GraphFieldFunctionProduct:
-    """Bind encoding and graph-coordinate unembedding as a paired product."""
-
-    return GraphFieldFunctionProduct(
-        encode=module.forward,
-        decode=lambda code, codes, depths, documents: _decode_graph_field(
-            module,
-            code,
-            codes,
-            depths,
-            documents,
-        ),
-    )
 
 
 class GraphFieldResidualVQ(nn.Module):
@@ -250,10 +224,9 @@ class GraphFieldResidualVQ(nn.Module):
 
 
 __all__ = [
-    "GraphFieldFunctionProduct",
     "GraphFieldRVQCode",
     "GraphFieldRVQConfig",
     "GraphFieldRVQEncoding",
     "GraphFieldResidualVQ",
-    "graph_field_function_product",
+    "decode_graph_field",
 ]

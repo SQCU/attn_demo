@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -20,6 +18,7 @@ from codec.task_basis_artifacts import representative_document_indices
 from src.data.audio_media import PackedAudioClips
 from src.data.audio_chirplet_types import PackedAudioChirpletDocuments
 from src.data.audio_chirplet_relation import audio_chirplet_coefficient_union
+from src.data.audio_waveform_relation import AudioMelTimeRelation
 from src.data.basis_rows import PackedBasisRows
 from src.data.source_sampling import exclusive_prefix_offsets
 from src.data.task_metric_relation import TaskMetricRelation, TaskMetricTable
@@ -30,9 +29,8 @@ class AudioChirpletArtifactArrival(NamedTuple):
     layout: AudioChirpletArtifactLayout
 
 
-class AudioChirpletArtifactFunctionProduct(NamedTuple):
-    publish: Callable[..., AudioChirpletArtifactArrival | None]
-    consume: Callable[[AudioChirpletArtifactArrival, str | Path], dict[str, object]]
+def _retain_arrived_values(values):
+    return values
 
 
 def _packed_waveform_positions(
@@ -74,6 +72,24 @@ def _selected_time_blocks(
         order = order[
             torch.argsort(coordinates[order, axis], stable=True)
         ]
+    order = order[torch.argsort(selected_positions[order], stable=True)]
+    return (
+        torch.bincount(selected_positions, minlength=selected_sample_ids.shape[0]),
+        relation.metric_columns[retained][order],
+    )
+
+
+def _selected_mel_time_blocks(
+    relation: AudioMelTimeRelation,
+    selected_sample_ids: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    retained = torch.isin(relation.sample_ids, selected_sample_ids)
+    sample_ids = relation.sample_ids[retained]
+    selected_positions = (
+        sample_ids[:, None] == selected_sample_ids[None, :]
+    ).to(torch.int64).argmax(1)
+    seconds = relation.seconds[retained]
+    order = torch.argsort(seconds, stable=True)
     order = order[torch.argsort(selected_positions[order], stable=True)]
     return (
         torch.bincount(selected_positions, minlength=selected_sample_ids.shape[0]),
@@ -257,6 +273,7 @@ def _publish_audio_chirplet_artifacts(
     target_coefficients: PackedAudioChirpletDocuments,
     reconstruction_coefficient_rows: PackedBasisRows,
     relation: TaskMetricRelation,
+    secondary_time_relation: AudioMelTimeRelation,
     *,
     policy_name: str,
     critical_epsilon: float,
@@ -283,6 +300,10 @@ def _publish_audio_chirplet_artifacts(
         time_relation,
         document_relation.axis_coordinates[selected, 0],
     )
+    mel_block_counts, mel_block_columns = _selected_mel_time_blocks(
+        secondary_time_relation,
+        document_relation.axis_coordinates[selected, 0],
+    )
     target_atlas, reconstruction_atlas, difference_atlas = _coefficient_atlases(
         target_coefficients,
         reconstruction_coefficient_rows,
@@ -302,6 +323,8 @@ def _publish_audio_chirplet_artifacts(
                 reconstruction.values.index_select(0, source_positions),
             ),
             ("block_metric_columns", block_columns),
+            ("mel_block_counts", mel_block_counts),
+            ("mel_block_metric_columns", mel_block_columns),
             ("target_coefficient_atlas", target_atlas),
             ("reconstruction_coefficient_atlas", reconstruction_atlas),
             ("difference_coefficient_atlas", difference_atlas),
@@ -318,6 +341,7 @@ def _publish_audio_chirplet_artifacts(
             critical_epsilon=critical_epsilon,
             child_logit_tail_mass=child_logit_tail_mass,
             metric_names=time_relation.metric_names,
+            mel_metric_names=secondary_time_relation.metric_names,
             representative_names=tuple(
                 f"sample_{sample_id}" for sample_id in representative_sample_ids
             ),
@@ -328,13 +352,13 @@ def _publish_audio_chirplet_artifacts(
     )
 
 
-def _consume_audio_chirplet_artifacts(
+def consume_audio_chirplet_artifacts(
     arrival: AudioChirpletArtifactArrival,
     output_directory: str | Path,
 ) -> dict[str, object]:
     """Render only the selected tensors after their bounded host arrival."""
 
-    values = arrival.values.wait_consume(lambda item: item)
+    values = arrival.values.wait_consume(_retain_arrived_values)
     return render_audio_chirplet_artifacts(
         values,
         arrival.layout,
@@ -342,20 +366,17 @@ def _consume_audio_chirplet_artifacts(
     )
 
 
-def audio_chirplet_artifact_function_product(
+def publish_audio_chirplet_artifacts(
     device: torch.device,
-) -> AudioChirpletArtifactFunctionProduct:
-    """Bind device publication and bounded host rendering exactly once."""
-
+    *args,
+    **kwargs,
+) -> AudioChirpletArtifactArrival | None:
     publisher = CudaNamedTensorArrivalPublisher(device, torch.float32)
-    return AudioChirpletArtifactFunctionProduct(
-        publish=partial(_publish_audio_chirplet_artifacts, publisher),
-        consume=_consume_audio_chirplet_artifacts,
-    )
+    return _publish_audio_chirplet_artifacts(publisher, *args, **kwargs)
 
 
 __all__ = [
     "AudioChirpletArtifactArrival",
-    "AudioChirpletArtifactFunctionProduct",
-    "audio_chirplet_artifact_function_product",
+    "consume_audio_chirplet_artifacts",
+    "publish_audio_chirplet_artifacts",
 ]

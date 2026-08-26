@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from functools import partial
 import torch
 
 from .audio_chirplet import analyze_audio_chirplets, audio_chirplet_config_from_mapping
@@ -15,90 +14,85 @@ from .audio_media import (
     load_audio_media_population,
     pack_audio_clips,
 )
-from .audio_chirplet_task_relation import audio_chirplet_task_metric_relation
-from .task_metric_relation import TaskMetricFunctional
-from .task_basis_types import (
-    PreparedTaskBasisAutoencoding,
-    TaskBasisSourceFunctionProduct,
-)
+from .task_basis_types import PreparedTaskBasisAutoencoding
 
 
-def open_audio_chirplet_autoencoding_data_module(
+def open_audio_chirplet_source(
     *,
     model_configuration: Mapping[str, object],
     data_configuration: Mapping[str, object],
     device: torch.device,
-) -> TaskBasisSourceFunctionProduct:
-    """Select the audio basis operation before any model call."""
+) :
+    """Open the configured content-addressed audio population."""
 
     values = data_configuration["config"]
-    metadata = model_configuration["metadata_rvq"]
-    chirplet = audio_chirplet_config_from_mapping(
-        model_configuration["task_basis"]["audio_chirplet"]
-    )
-    population = load_audio_media_population(values["dataset"])
-    durations_seconds = tuple(int(value) for value in values["durations_seconds"])
-    sampling_seed = int(values["sampling_seed"])
-    descriptor_width = int(metadata["descriptor_width"])
-    sparsity_metadata = model_configuration["metadata_sparsity_rvq"]
-    intrinsic_token_count = int(
-        sparsity_metadata["intrinsic_field"]["stage_count"]
-    )
-    realized_token_count = int(
-        sparsity_metadata["realized_graph"]["stage_count"]
-    )
-    analysis = {
-        (
-            "zero_extension_v1",
-            ("scale", "time", "signed_frequency", "chirp_rate"),
-        ): analyze_audio_chirplets,
-    }[(chirplet.boundary_law, chirplet.coordinate_order)]
+    return load_audio_media_population(values["dataset"])
 
-    def sample(sample_ids: Sequence[int]) -> PackedAudioClips:
-        identities = torch.tensor(tuple(sample_ids), dtype=torch.int64)
-        schedule = compile_uniform_audio_clip_schedule(
-            identities,
-            population,
-            durations_seconds=durations_seconds,
-            sampling_seed=sampling_seed,
-        )
-        return pack_audio_clips(population, schedule, device=device)
 
-    def prepare(
-        sample_ids: Sequence[int],
-        policy: BasisRejectionPolicy,
-    ) -> PreparedTaskBasisAutoencoding:
-        clips = sample(sample_ids)
-        target = analysis(clips, chirplet, policy)
-        return PreparedTaskBasisAutoencoding(
-            source_reference=clips,
-            target=target,
-            encoder=audio_chirplet_encoder_packet(
-                target,
-                policy,
-                descriptor_width=descriptor_width,
-                intrinsic_token_count=intrinsic_token_count,
-                realized_token_count=realized_token_count,
-            ),
-            policy=policy,
-        )
-
-    return TaskBasisSourceFunctionProduct(
-        name="complete_complex_audio_chirplet_frame_v1",
-        metric=TaskMetricFunctional(
-            name="complete_complex_audio_chirplet_frame_v1",
-            measure=partial(audio_chirplet_task_metric_relation, chirplet),
+def sample_audio_chirplet_source(
+    population,
+    data_configuration: Mapping[str, object],
+    device: torch.device,
+    sample_ids: Sequence[int],
+) -> PackedAudioClips:
+    values = data_configuration["config"]
+    identities = torch.tensor(tuple(sample_ids), dtype=torch.int64)
+    schedule = compile_uniform_audio_clip_schedule(
+        identities,
+        population,
+        durations_seconds=tuple(
+            int(value) for value in values["durations_seconds"]
         ),
-        sample=sample,
-        prepare=prepare,
-        source_metrics=lambda: {
-            "reachable_replica_count": len(population.dataset.replicas),
-            "desired_replica_count": population.dataset.desired_replica_count,
-            **population.dataset.client_metrics(),
-        },
+        sampling_seed=int(values["sampling_seed"]),
+    )
+    return pack_audio_clips(population, schedule, device=device)
+
+
+def prepare_audio_chirplet_autoencoding(
+    population,
+    chirplet,
+    model_configuration: Mapping[str, object],
+    data_configuration: Mapping[str, object],
+    device: torch.device,
+    sample_ids: Sequence[int],
+    policy: BasisRejectionPolicy,
+) -> PreparedTaskBasisAutoencoding:
+    clips = sample_audio_chirplet_source(
+        population,
+        data_configuration,
+        device,
+        sample_ids,
+    )
+    match chirplet.boundary_law, chirplet.coordinate_order:
+        case "zero_extension_v1", (
+            "scale",
+            "time",
+            "signed_frequency",
+            "chirp_rate",
+        ):
+            target = analyze_audio_chirplets(clips, chirplet, policy)
+    metadata = model_configuration["metadata_rvq"]
+    sparsity = model_configuration["metadata_sparsity_rvq"]
+    return PreparedTaskBasisAutoencoding(
+        source_reference=clips,
+        target=target,
+        encoder=audio_chirplet_encoder_packet(
+            target,
+            policy,
+            descriptor_width=int(metadata["descriptor_width"]),
+            intrinsic_token_count=int(
+                sparsity["intrinsic_field"]["stage_count"]
+            ),
+            realized_token_count=int(
+                sparsity["realized_graph"]["stage_count"]
+            ),
+        ),
+        policy=policy,
     )
 
 
 __all__ = [
-    "open_audio_chirplet_autoencoding_data_module",
+    "open_audio_chirplet_source",
+    "prepare_audio_chirplet_autoencoding",
+    "sample_audio_chirplet_source",
 ]

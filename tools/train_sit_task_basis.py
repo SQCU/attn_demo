@@ -29,9 +29,12 @@ from codec.task_basis_evaluation import (
 from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
 from src.data.basis_rows import BasisRejectionPolicy
 from src.data.task_basis_autoencoding import (
-    open_task_basis_autoencoding_data_module,
+    open_task_basis_source,
+    prepare_task_basis_autoencoding,
+    task_basis_source_metrics,
 )
-from src.dnn.modules.task_basis_function_products import (
+from src.dnn.modules.task_basis_operations import (
+    autoencode_task_basis,
     autoembed_task_basis_rows,
 )
 
@@ -91,7 +94,6 @@ def _sample_policy(training, step: int) -> BasisRejectionPolicy:
 
 def _training_pack(
     model,
-    data_module,
     prepared,
     coefficient_value_weight: float,
     coefficient_autoembedding_weight: float,
@@ -99,9 +101,9 @@ def _training_pack(
     intrinsic_sparsity_field_weight: float,
     metadata_rvq_weight: float,
 ):
-    autoencoding = model.functionals.autoencoder.autoencode(prepared.encoder)
+    autoencoding = autoencode_task_basis(model, prepared.encoder)
     measurements = measure_task_policy_outputs(
-        data_module.metric,
+        model.basis,
         prepared,
         (
             TaskPolicyOutput(
@@ -119,7 +121,7 @@ def _training_pack(
                     prepared.policy.child_logit_tail_mass,
                 ),
                 reconstruction=autoembed_task_basis_rows(
-                    model.functionals.coefficients,
+                    model,
                     prepared.encoder,
                 ),
             ),
@@ -262,12 +264,13 @@ def train(configuration_path: str | Path) -> Path:
     data_configuration = load_configuration(
         ROOT / str(configuration["data"]["configuration"])
     )
-    data_module = open_task_basis_autoencoding_data_module(
+    model = build_task_basis_codec(model_values, device=device, dtype=dtype)
+    source = open_task_basis_source(
+        basis=model.basis,
         model_configuration=model_values,
         data_configuration=data_configuration,
         device=device,
     )
-    model = build_task_basis_codec(model_values, device=device, dtype=dtype)
     model.encoder.backbone.enable_layer_recomputation_()
     model.decoder.backbone.enable_layer_recomputation_()
     optimizer_values = training["optimizer"]
@@ -324,11 +327,19 @@ def train(configuration_path: str | Path) -> Path:
             sample_ids = tuple(
                 range(sample_key, sample_key + documents_per_update)
             )
-            source_before = data_module.source_metrics()
+            source_before = task_basis_source_metrics(model.basis, source)
             preparation_started = time.perf_counter()
-            prepared = data_module.prepare(sample_ids, policy)
+            prepared = prepare_task_basis_autoencoding(
+                model.basis,
+                source,
+                model_values,
+                data_configuration,
+                device,
+                sample_ids,
+                policy,
+            )
             preparation_seconds = time.perf_counter() - preparation_started
-            source_after = data_module.source_metrics()
+            source_after = task_basis_source_metrics(model.basis, source)
             sample_key += documents_per_update
             (
                 objective,
@@ -339,7 +350,6 @@ def train(configuration_path: str | Path) -> Path:
                 sequence_rate_columns,
             ) = _training_pack(
                 model,
-                data_module,
                 prepared,
                 coefficient_value_weight,
                 coefficient_autoembedding_weight,

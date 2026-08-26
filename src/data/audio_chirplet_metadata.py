@@ -14,7 +14,6 @@ from .basis_refinement_graph import (
     signed_frequency_coordinates,
 )
 from .basis_rows import (
-    BasisLayoutFunctionProduct,
     BasisRejectionPolicy,
     PackedBasisLayout,
 )
@@ -69,122 +68,72 @@ def audio_chirplet_encoder_packet(
     )
 
 
-def audio_chirplet_layout_function_product(
+def audio_chirplet_layout_from_codes(
     config: AudioChirpletConfig,
-) -> BasisLayoutFunctionProduct:
-    """Bind the configured audio Morton inverse and graph beam exactly once."""
+    metadata_img: PackedIntegerDescriptorRows,
+    codes: torch.Tensor,
+    depths: torch.Tensor,
+    document_ids: torch.Tensor,
+) -> PackedBasisLayout:
+    """Lower recovered graph leaves to the configured chirplet coordinates."""
 
-    coordinate_inverse = {
-        ("scale", "time", "signed_frequency", "chirp_rate"): (
-            signed_frequency_coordinates
+    match config.coordinate_order:
+        case ("scale", "time", "signed_frequency", "chirp_rate"):
+            coordinate_inverse = signed_frequency_coordinates
+    geometry = metadata_img.values
+    document_count = geometry.shape[0]
+    widths = geometry[:, 8:12].index_select(0, document_ids)
+    coordinates = morton_leaf_coordinates(codes, widths)
+    coordinates[:, 2] = coordinate_inverse(coordinates[:, 2])
+    safe_scales = coordinates[:, 0].clamp(
+        0,
+        len(config.window_lengths) - 1,
+    )
+    lengths = torch.tensor(
+        config.window_lengths,
+        dtype=torch.int64,
+        device=geometry.device,
+    ).index_select(0, safe_scales)
+    hops = torch.tensor(
+        config.hop_lengths,
+        dtype=torch.int64,
+        device=geometry.device,
+    ).index_select(0, safe_scales)
+    window_counts = torch.div(
+        geometry[:, 0].index_select(0, document_ids) + hops - 1,
+        hops,
+        rounding_mode="floor",
+    )
+    valid = coordinates[:, 0] < len(config.window_lengths)
+    valid &= coordinates[:, 1] < window_counts
+    valid &= coordinates[:, 2] >= -torch.div(lengths, 2, rounding_mode="floor")
+    valid &= coordinates[:, 2] < torch.div(
+        lengths + 1,
+        2,
+        rounding_mode="floor",
+    )
+    valid &= coordinates[:, 3] < len(config.chirp_rates_hz_per_second)
+    coordinates = coordinates[valid]
+    codes = codes[valid]
+    depths = depths[valid]
+    document_ids = document_ids[valid]
+    document_offsets = exclusive_prefix_offsets(
+        torch.bincount(document_ids, minlength=document_count)
+    )
+    return PackedBasisLayout(
+        addresses=coordinates,
+        morton_codes=codes,
+        morton_depths=depths,
+        valid_counts=geometry[:, 2].index_select(0, document_ids) * 2,
+        document_ids=document_ids,
+        document_offsets=document_offsets,
+        normalization_scales=torch.exp2(
+            geometry[:, 7].to(torch.float32) / float(1 << 16)
         ),
-    }[config.coordinate_order]
-
-    def recover(
-        metadata_img: PackedIntegerDescriptorRows,
-        realized_query,
-    ) -> PackedBasisLayout:
-        geometry = metadata_img.values
-        document_count = geometry.shape[0]
-        codes_by_document: list[torch.Tensor] = []
-        for document in range(document_count):
-            leaf_count = int(geometry[document, 4].to("cpu"))
-            maximum_depth = int(geometry[document, 5].to("cpu"))
-            frontier = torch.zeros(
-                1,
-                dtype=torch.int64,
-                device=geometry.device,
-            )
-            for depth in range(maximum_depth):
-                candidates = (
-                    frontier[:, None] * 2
-                    + torch.arange(2, dtype=torch.int64, device=geometry.device)[
-                        None, :
-                    ]
-                ).reshape(-1)
-                candidate_depths = torch.full_like(candidates, depth + 1)
-                candidate_documents = torch.full_like(candidates, document)
-                scores = realized_query(
-                    candidates,
-                    candidate_depths,
-                    candidate_documents,
-                )[:, 0]
-                retained_count = min(leaf_count, candidates.shape[0])
-                frontier = candidates.index_select(
-                    0,
-                    torch.topk(scores, retained_count, sorted=False).indices,
-                )
-            codes_by_document.append(torch.sort(frontier).values)
-        document_counts = torch.tensor(
-            tuple(codes.shape[0] for codes in codes_by_document),
-            dtype=torch.int64,
-            device=geometry.device,
-        )
-        document_offsets = exclusive_prefix_offsets(document_counts)
-        document_ids = torch.repeat_interleave(
-            torch.arange(document_count, dtype=torch.int64, device=geometry.device),
-            document_counts,
-        )
-        codes = torch.cat(codes_by_document)
-        depths = geometry[:, 5].index_select(0, document_ids)
-        widths = geometry[:, 8:12].index_select(0, document_ids)
-        coordinates = morton_leaf_coordinates(codes, widths)
-        coordinates[:, 2] = coordinate_inverse(coordinates[:, 2])
-        safe_scales = coordinates[:, 0].clamp(
-            0,
-            len(config.window_lengths) - 1,
-        )
-        lengths = torch.tensor(
-            config.window_lengths,
-            dtype=torch.int64,
-            device=geometry.device,
-        ).index_select(0, safe_scales)
-        hops = torch.tensor(
-            config.hop_lengths,
-            dtype=torch.int64,
-            device=geometry.device,
-        ).index_select(0, safe_scales)
-        window_counts = torch.div(
-            geometry[:, 0].index_select(0, document_ids) + hops - 1,
-            hops,
-            rounding_mode="floor",
-        )
-        valid = coordinates[:, 0] < len(config.window_lengths)
-        valid &= coordinates[:, 1] < window_counts
-        valid &= coordinates[:, 2] >= -torch.div(
-            lengths,
-            2,
-            rounding_mode="floor",
-        )
-        valid &= coordinates[:, 2] < torch.div(
-            lengths + 1,
-            2,
-            rounding_mode="floor",
-        )
-        valid &= coordinates[:, 3] < len(config.chirp_rates_hz_per_second)
-        coordinates = coordinates[valid]
-        codes = codes[valid]
-        depths = depths[valid]
-        document_ids = document_ids[valid]
-        document_offsets = exclusive_prefix_offsets(
-            torch.bincount(document_ids, minlength=document_count)
-        )
-        return PackedBasisLayout(
-            addresses=coordinates,
-            morton_codes=codes,
-            morton_depths=depths,
-            valid_counts=geometry[:, 2].index_select(0, document_ids) * 2,
-            document_ids=document_ids,
-            document_offsets=document_offsets,
-            normalization_scales=torch.exp2(
-                geometry[:, 7].to(torch.float32) / float(1 << 16)
-            ),
-        )
-
-    return BasisLayoutFunctionProduct(recover=recover)
+    )
 
 
 __all__ = [
     "audio_chirplet_encoder_packet",
-    "audio_chirplet_layout_function_product",
+    "audio_chirplet_layout_from_codes",
 ]

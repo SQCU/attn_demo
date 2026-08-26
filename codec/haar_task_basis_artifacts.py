@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from functools import partial
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -37,12 +36,8 @@ class HaarTaskBasisArtifactArrival(NamedTuple):
     layout: HaarTaskBasisArtifactLayout
 
 
-class HaarTaskBasisArtifactFunctionProduct(NamedTuple):
-    publish: Callable[..., HaarTaskBasisArtifactArrival | None]
-    consume: Callable[
-        [HaarTaskBasisArtifactArrival, str | Path],
-        dict[str, object],
-    ]
+def _retain_arrived_values(values):
+    return values
 
 
 def _signed_false_color(
@@ -278,11 +273,11 @@ def _write_rgb_plane(
     Image.fromarray(pixels, mode="RGB").save(path)
 
 
-def _consume_haar_task_basis_artifacts(
+def consume_haar_task_basis_artifacts(
     arrival: HaarTaskBasisArtifactArrival,
     output_directory: str | Path,
 ) -> dict[str, object]:
-    values = arrival.values.wait_consume(lambda item: item)
+    values = arrival.values.wait_consume(_retain_arrived_values)
     layout = arrival.layout
     output = Path(output_directory)
     output.mkdir(parents=True, exist_ok=True)
@@ -324,19 +319,18 @@ def _consume_haar_task_basis_artifacts(
     }
 
 
-def haar_task_basis_artifact_function_product(
+def publish_haar_task_basis_artifacts(
     device: torch.device,
-) -> HaarTaskBasisArtifactFunctionProduct:
+    *args,
+    **kwargs,
+) -> HaarTaskBasisArtifactArrival | None:
     publisher = CudaNamedTensorArrivalPublisher(device, torch.float32)
-    return HaarTaskBasisArtifactFunctionProduct(
-        publish=partial(_publish_haar_task_basis_artifacts, publisher),
-        consume=_consume_haar_task_basis_artifacts,
-    )
+    return _publish_haar_task_basis_artifacts(publisher, *args, **kwargs)
 
 
 __all__ = [
     "HaarTaskBasisArtifactArrival",
-    "HaarTaskBasisArtifactFunctionProduct",
     "HaarTaskBasisArtifactLayout",
-    "haar_task_basis_artifact_function_product",
+    "consume_haar_task_basis_artifacts",
+    "publish_haar_task_basis_artifacts",
 ]

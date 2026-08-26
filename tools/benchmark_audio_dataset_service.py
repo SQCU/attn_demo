@@ -21,6 +21,7 @@ from src.data.audio_media import (
     load_audio_media_population,
     pack_audio_clips,
 )
+from src.data.dataset_service import dataset_client_metrics, dataset_service_metrics
 
 
 REPORT_FORMAT = "audio_dataset_service_relation_v1"
@@ -124,16 +125,16 @@ def main() -> None:
             elapsed = time.perf_counter() - started
             return byte_count, elapsed, float(energy)
 
-        client_before = population.dataset.client_metrics()
-        services_before = population.dataset.service_metrics()
+        client_before = dataset_client_metrics(population.dataset)
+        services_before = dataset_service_metrics(population.dataset)
         wall_started = time.perf_counter()
         cpu_started = time.process_time()
         with ThreadPoolExecutor(max_workers=concurrency) as workers:
             received = tuple(workers.map(receive, keys))
         wall = time.perf_counter() - wall_started
         cpu = time.process_time() - cpu_started
-        client_after = population.dataset.client_metrics()
-        services_after = population.dataset.service_metrics()
+        client_after = dataset_client_metrics(population.dataset)
+        services_after = dataset_service_metrics(population.dataset)
         byte_counts = torch.tensor(
             [item[0] for item in received], dtype=torch.float64
         )
@@ -179,7 +180,7 @@ def main() -> None:
         "reachable_replica_count": len(population.dataset.replicas),
         "desired_replica_count": population.dataset.desired_replica_count,
         "replicas": [list(endpoint) for endpoint in population.dataset.replicas],
-        "final_service_metrics": population.dataset.service_metrics(),
+        "final_service_metrics": dataset_service_metrics(population.dataset),
         "relations": relations,
     }
     report_path = output / "dataset_service.json"

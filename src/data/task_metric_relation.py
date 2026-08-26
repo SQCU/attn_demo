@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
@@ -362,16 +361,8 @@ class TaskMetricRelation(NamedTuple):
     tables: tuple[TaskMetricTable, ...]
 
 
-class TaskMetricFunctional(NamedTuple):
-    """Invariant task measure applied to every loss-bearing policy output."""
-
-    name: str
-    measure: Callable[[object, object], TaskMetricRelation]
-
-
 __all__ = [
     "BasisCoefficientUnion",
-    "TaskMetricFunctional",
     "TaskMetricRelation",
     "TaskMetricTable",
     "basis_coefficient_union",
