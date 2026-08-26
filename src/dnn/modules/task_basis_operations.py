@@ -136,8 +136,12 @@ def _concatenate_document_token_products(
         lengths,
     ):
         source_documents = torch.repeat_interleave(documents, product_lengths)
+        source_positions = torch.arange(
+            source_documents.shape[0],
+            device=token_ids.device,
+        )
         local_ordinals = (
-            torch.arange(product.token_ids.shape[0], device=token_ids.device)
+            source_positions
             - product.document_offsets.index_select(0, source_documents)
         )
         destinations = (
@@ -148,7 +152,7 @@ def _concatenate_document_token_products(
         token_ids.index_copy_(
             0,
             destinations,
-            product.token_ids + namespace,
+            product.token_ids.index_select(0, source_positions) + namespace,
         )
         preceding = preceding + product_lengths
     return PackedTokenDocuments(token_ids, document_offsets)
