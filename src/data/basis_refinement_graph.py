@@ -54,6 +54,11 @@ def morton_leaf_coordinates(
     """Invert full-depth Morton prefix codes into nonnegative coordinates."""
 
     coordinates = torch.zeros_like(axis_bit_widths)
+    match codes.shape[0]:
+        case 0:
+            return coordinates
+        case _:
+            pass
     depths = axis_bit_widths.sum(1)
     path_ordinals = torch.zeros_like(depths)
     maximum_width = int(axis_bit_widths.max().to("cpu"))
