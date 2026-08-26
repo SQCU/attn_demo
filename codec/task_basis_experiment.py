@@ -31,12 +31,7 @@ def complete_model_configuration(
 def complete_checkpoint_model_configuration(
     checkpoint_configuration: Mapping[str, object],
 ) -> dict[str, object]:
-    named = load_configuration(
-        ROOT / "configs" / f"{checkpoint_configuration['name']}.json"
-    )
-    return complete_model_configuration(
-        merge_configuration(named["model"], checkpoint_configuration["model"])
-    )
+    return complete_model_configuration(checkpoint_configuration["model"])
 
 
 def _bind_projection_backend(
