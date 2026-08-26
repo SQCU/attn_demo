@@ -122,9 +122,11 @@ shared decoder form is initialized at one tenth of the measured centered field
 spread. Only the residual-FSQ down/up maps and coordinate-conditioned field
 decoder forms use the configured short-run learning-rate multiplier; pooling,
 normalization, base field, token projection, and stage embeddings remain at the
-base optimizer rate. Field fit, latent residual fit, identifier entropy,
-support accuracy, and coefficient-task error remain separate retained
-measurements.
+base optimizer rate. The optimizer begins at one tenth of its configured
+maximum, warms by cosine over the first five percent of 1,050 updates, follows
+the finite cosine descent, and caps the global gradient norm at eight. Field
+fit, latent residual fit, identifier entropy, support accuracy, and
+coefficient-task error remain separate retained measurements.
 
 The realized field is evaluated breadth-first. Positive child logits advance
 the frontier. The recovered leaves define the body coefficient coordinates.

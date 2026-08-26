@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 from pathlib import Path
 import sys
@@ -119,13 +120,48 @@ def _optimizer_parameter_groups(model, optimizer_values):
                 base_parameters.append(parameter)
     learning_rate = float(optimizer_values["learning_rate"])
     return (
-        {"params": base_parameters, "lr": learning_rate},
+        {
+            "params": base_parameters,
+            "lr": learning_rate,
+            "lr_multiplier": 1.0,
+        },
         {
             "params": header_rvq_parameters,
             "lr": learning_rate
             * float(optimizer_values["header_rvq_learning_rate_multiplier"]),
+            "lr_multiplier": float(
+                optimizer_values["header_rvq_learning_rate_multiplier"]
+            ),
         },
     )
+
+
+def _update_learning_rate(optimizer, optimizer_values, step: int) -> float:
+    """Apply the accepted finite one-cycle schedule to every rate group."""
+
+    maximum = float(optimizer_values["learning_rate"])
+    total = int(optimizer_values["onecycle_total_updates"])
+    warmup_fraction = float(optimizer_values["onecycle_pct_start"])
+    initial = maximum / float(optimizer_values["onecycle_div_factor"])
+    final = initial / float(optimizer_values["onecycle_final_div_factor"])
+    coordinate = min(max(step / max(total, 1), 0.0), 1.0)
+    if coordinate < warmup_fraction:
+        progress = coordinate / max(warmup_fraction, 1.0e-12)
+        learning_rate = initial + 0.5 * (maximum - initial) * (
+            1.0 - math.cos(math.pi * progress)
+        )
+    else:
+        progress = min(
+            (coordinate - warmup_fraction)
+            / max(1.0 - warmup_fraction, 1.0e-12),
+            1.0,
+        )
+        learning_rate = final + 0.5 * (maximum - final) * (
+            1.0 + math.cos(math.pi * progress)
+        )
+    for group in optimizer.param_groups:
+        group["lr"] = learning_rate * float(group["lr_multiplier"])
+    return learning_rate
 
 
 def _sample_header_rvq_prefix_counts(
@@ -281,6 +317,8 @@ def _telemetry_record(
     sequence_rate_columns,
     sparsity_rvq_names,
     sparsity_rvq_columns,
+    learning_rate,
+    gradient_norm,
     source_data_relation,
 ):
     columns = metric_columns.float()
@@ -295,6 +333,8 @@ def _telemetry_record(
         "critical_epsilon": policy.critical_epsilon,
         "child_logit_tail_mass": policy.child_logit_tail_mass,
         "objective": float(objective.detach()),
+        "learning_rate": learning_rate,
+        "gradient_norm": float(gradient_norm),
         "task_columns": {
             name: {
                 "mean": float(columns[:, index].mean()),
@@ -411,6 +451,7 @@ def train(configuration_path: str | Path) -> Path:
     optimizer = torch.optim.AdamW(
         _optimizer_parameter_groups(model, optimizer_values),
         betas=tuple(float(value) for value in optimizer_values["betas"]),
+        eps=float(optimizer_values["epsilon"]),
         weight_decay=float(optimizer_values["weight_decay"]),
     )
     documents_per_update = int(training["documents_per_update"])
@@ -507,6 +548,15 @@ def train(configuration_path: str | Path) -> Path:
                 intrinsic_active_stage_counts,
                 realized_active_stage_counts,
             )
+            gradient_norm = torch.nn.utils.clip_grad_norm_(
+                model.parameters(),
+                float(optimizer_values["maximum_gradient_norm"]),
+            )
+            learning_rate = _update_learning_rate(
+                optimizer,
+                optimizer_values,
+                step,
+            )
             optimizer.step()
             update_seconds = time.perf_counter() - update_started
             step += 1
@@ -525,6 +575,8 @@ def train(configuration_path: str | Path) -> Path:
                 sequence_rate_columns,
                 sparsity_rvq_names,
                 sparsity_rvq_columns,
+                learning_rate,
+                gradient_norm,
                 _source_data_relation(
                     source_before,
                     source_after,

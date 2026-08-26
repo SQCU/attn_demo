@@ -1,6 +1,6 @@
 {
   "experiment_configuration": "configs/sit_haar_dragon_task_basis_autoencoding_10min.json",
-  "name": "sit_haar_dragon_task_basis_rvq_exact_decoder_overfit_2min",
+  "name": "sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min",
   "training": {
     "maximum_training_seconds": 120.0,
     "documents_per_update": 3,
@@ -19,13 +19,13 @@
     }
   },
   "checkpoint": {
-    "directory": "runs/sit_haar_dragon_task_basis_rvq_exact_decoder_overfit_2min"
+    "directory": "runs/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min"
   },
   "telemetry": {
-    "path": "runs/sit_haar_dragon_task_basis_rvq_exact_decoder_overfit_2min/training.jsonl"
+    "path": "runs/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min/training.jsonl"
   },
   "evaluation": {
-    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_rvq_exact_decoder_overfit_2min",
+    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min",
     "sample_keys": [5000000],
     "representative_sample_keys": [5000000]
   }

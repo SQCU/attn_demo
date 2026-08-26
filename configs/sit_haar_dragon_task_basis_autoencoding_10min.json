@@ -37,10 +37,16 @@
       "child_logit_tail_mass_maximum": 0.35
     },
     "optimizer": {
-      "learning_rate": 0.0003,
+      "learning_rate": 0.00017,
       "header_rvq_learning_rate_multiplier": 50.0,
       "betas": [0.9, 0.95],
-      "weight_decay": 0.0
+      "epsilon": 1e-8,
+      "weight_decay": 0.0001,
+      "onecycle_total_updates": 1050,
+      "onecycle_pct_start": 0.05,
+      "onecycle_div_factor": 10.0,
+      "onecycle_final_div_factor": 0.5,
+      "maximum_gradient_norm": 8.0
     }
   },
   "checkpoint": {
