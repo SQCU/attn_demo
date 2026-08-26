@@ -72,7 +72,8 @@
         "stage_count": 12,
         "index_bits": 63,
         "rope_theta": 1000000.0,
-        "rope_rotary_dims": 16
+        "rope_rotary_dims": 16,
+        "data_supported_initialization": true
       },
       "realized_graph": {
         "field_width": 1,
@@ -80,7 +81,8 @@
         "stage_count": 12,
         "index_bits": 63,
         "rope_theta": 1000000.0,
-        "rope_rotary_dims": 16
+        "rope_rotary_dims": 16,
+        "data_supported_initialization": true
       }
     },
     "encoder_backbone": {

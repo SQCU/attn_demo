@@ -6,6 +6,10 @@ from typing import NamedTuple
 
 import torch
 from dc_attention.rope import StandardRoPE
+from de_fault_transformer.factorized_projection import (
+    ConfiguredProjection,
+    IndependentProjectionConfig,
+)
 from torch import nn
 
 from src.data.basis_rows import PackedBasisGraphField
@@ -19,6 +23,8 @@ class HeaderRVQConfig(NamedTuple):
     index_bits: int
     rope_theta: float
     rope_rotary_dims: int
+    projection: IndependentProjectionConfig
+    data_supported_initialization: bool
 
 
 class HeaderRVQCode(NamedTuple):
@@ -29,7 +35,10 @@ class HeaderRVQCode(NamedTuple):
 class HeaderRVQEncoding(NamedTuple):
     code: HeaderRVQCode
     reconstructed_values: torch.Tensor
+    field_fit_loss: torch.Tensor
+    latent_fit_loss: torch.Tensor
     fit_loss: torch.Tensor
+    entropy_bits_per_document: torch.Tensor
 
 
 def _dequantize_stage_ids(ids: torch.Tensor, dimensions: int) -> torch.Tensor:
@@ -64,7 +73,14 @@ def _token_stages(
 
 
 class HeaderResidualFSQ(nn.Module):
-    """Encode one complete graph field as a residual-FSQ token series."""
+    """Encode one complete graph field as a residual-FSQ token series.
+
+    The token mechanics are the accepted whole-field RVQ relation: one
+    position-free document moment, twelve residual stages in the admitted
+    configuration, 21 eight-level coordinates in each stage identifier, and
+    one learned H-rank projection of every complete dequantized identifier.
+    Graph coordinates act only on the field decoder.
+    """
 
     def __init__(
         self,
@@ -75,10 +91,11 @@ class HeaderResidualFSQ(nn.Module):
     ) -> None:
         super().__init__()
         dimensions = config.index_bits // 3
-        self.source_projection = nn.Linear(
+        self.source_projection = ConfiguredProjection(
             config.field_width,
             config.document_latent_dim,
-            bias=False,
+            config.projection,
+            seed_offset=22000,
             device=device,
             dtype=dtype,
         )
@@ -87,9 +104,11 @@ class HeaderResidualFSQ(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.document_projection = nn.Linear(
+        self.document_projection = ConfiguredProjection(
             config.document_latent_dim,
             config.document_latent_dim,
+            config.projection,
+            seed_offset=23000,
             device=device,
             dtype=dtype,
         )
@@ -198,7 +217,13 @@ class HeaderResidualFSQ(nn.Module):
             torch.float32
         )
 
-    def _quantize(self, latents: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def _quantize(
+        self,
+        latents: torch.Tensor,
+        active_stage_counts: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Apply the accepted residual-FSQ reduction with STE rounding."""
+
         residual = latents
         ids: list[torch.Tensor] = []
         radix = 8 ** torch.arange(
@@ -211,8 +236,49 @@ class HeaderResidualFSQ(nn.Module):
             hard = ((bounded + 1.0) * 3.5).round().clamp(0, 7)
             values = bounded + (hard * (2.0 / 7.0) - 1.0 - bounded).detach()
             ids.append((hard.detach().to(torch.int64) * radix).sum(1))
-            residual = residual - values @ self.up[stage]
+            active = active_stage_counts.gt(stage).to(values.dtype)[:, None]
+            residual = residual - (values @ self.up[stage]) * active
         return torch.stack(ids, dim=1), residual
+
+    def _initialize_field_decoder_(self, field_scale: torch.Tensor) -> None:
+        """Start the shared decoder form at the measured field scale."""
+
+        with torch.no_grad():
+            sample_digits = torch.randint(
+                0,
+                8,
+                (1024, self.config.stage_count, self.dimensions),
+                device=self.up.device,
+            )
+            sample_values = sample_digits.to(torch.float32) * (2.0 / 7.0) - 1.0
+            latent_table = torch.einsum(
+                "ksf,sfd->ksd",
+                sample_values,
+                self.up.float(),
+            )
+            table_rms = latent_table.square().mean().sqrt().clamp_min(1.0e-6)
+            initialization_scale = (
+                field_scale.to(self.field_decoder_form)
+                * 0.1
+                / (self.config.document_latent_dim * table_rms)
+            )
+            self.field_decoder_form.normal_(
+                mean=0.0,
+                std=float(initialization_scale),
+            )
+            self.field_decoder_bias_form.zero_()
+
+    def initialize_from_field_(self, field: PackedBasisGraphField) -> None:
+        """Calibrate the decoder to the first measured task-field relation."""
+
+        values = field.values.float()
+        location = torch.nanmedian(values, dim=0).values
+        location = torch.nan_to_num(location)
+        centered = values - location
+        spread = centered.square().mean().sqrt().clamp_min(1.0e-3)
+        with torch.no_grad():
+            self.base_field.copy_(location.to(self.base_field))
+        self._initialize_field_decoder_(spread)
 
     def token_rows(self, code: HeaderRVQCode) -> torch.Tensor:
         stages = _token_stages(code, self.config.stage_count)
@@ -252,7 +318,19 @@ class HeaderResidualFSQ(nn.Module):
         node_document_ids: torch.Tensor,
     ) -> torch.Tensor:
         document_count = code.document_token_offsets.shape[0] - 1
-        ids = code.token_ids.reshape(document_count, self.config.stage_count)
+        active_stage_counts = code.document_token_offsets.diff()
+        stages = torch.arange(
+            self.config.stage_count,
+            dtype=torch.int64,
+            device=code.token_ids.device,
+        )
+        token_positions = (
+            code.document_token_offsets[:-1, None] + stages[None, :]
+        ).clamp_max(code.token_ids.shape[0] - 1)
+        ids = code.token_ids.index_select(0, token_positions.reshape(-1)).reshape(
+            document_count,
+            self.config.stage_count,
+        )
         values = _dequantize_stage_ids(ids, self.dimensions)
         latents = torch.einsum("dsf,sfe->dse", values, self.up)
         decoder_rows = torch.einsum(
@@ -272,33 +350,136 @@ class HeaderResidualFSQ(nn.Module):
                 0,
                 node_document_ids,
             )
-            output = output + torch.einsum(
+            contribution = torch.einsum(
                 "re,rce->rc",
                 features,
                 selected,
             ) + biases[:, stage].index_select(0, node_document_ids)
+            active = active_stage_counts.index_select(
+                0,
+                node_document_ids,
+            ).gt(stage)
+            output = output + contribution * active[:, None].to(
+                contribution.dtype
+            )
         return output
 
-    def forward(self, field: PackedBasisGraphField) -> HeaderRVQEncoding:
+    @staticmethod
+    def _scale_balanced_field_fit(
+        reconstruction: torch.Tensor,
+        source: torch.Tensor,
+        document_ids: torch.Tensor,
+        document_offsets: torch.Tensor,
+    ) -> torch.Tensor:
+        """Give every coarse-to-fine octave comparable codec gradient mass."""
+
+        rows = torch.arange(
+            source.shape[0],
+            dtype=torch.int64,
+            device=source.device,
+        )
+        within_document = rows - document_offsets[:-1].index_select(
+            0,
+            document_ids,
+        )
+        weights = 1.0 / (within_document.to(torch.float32) + 1.0)
+        denominator = weights.sum().clamp_min(1.0e-6)
+        source_energy = (
+            weights * source.detach().square().mean(dim=-1)
+        ).sum().div(denominator).clamp_min(1.0)
+        error = (reconstruction - source.detach()).square().mean(dim=-1)
+        commitment = (
+            reconstruction.detach() - source
+        ).square().mean(dim=-1)
+        return (
+            (weights * error).sum()
+            + 0.25 * (weights * commitment).sum()
+        ) / (denominator * source_energy)
+
+    def _entropy_bits_per_document(
+        self,
+        stage_ids: torch.Tensor,
+        active_stage_counts: torch.Tensor,
+    ) -> torch.Tensor:
+        """Measure empirical use of every full 63-bit stage identifier."""
+
+        entropies = []
+        for stage in range(self.config.stage_count):
+            active_ids = stage_ids[:, stage][active_stage_counts.gt(stage)]
+            _, counts = torch.unique(
+                active_ids,
+                return_counts=True,
+            )
+            probability = counts.to(torch.float32) / counts.sum().clamp_min(1)
+            entropies.append(
+                -(probability * probability.clamp_min(1.0e-12).log2()).sum()
+            )
+        return torch.stack(entropies).sum()
+
+    def forward(
+        self,
+        field: PackedBasisGraphField,
+        active_stage_counts: torch.Tensor | None = None,
+    ) -> HeaderRVQEncoding:
         latents = self._document_latents(field)
-        stage_ids, residual = self._quantize(latents)
         document_count = latents.shape[0]
-        offsets = torch.arange(
-            document_count + 1,
+        match active_stage_counts:
+            case None:
+                active_stage_counts = torch.full(
+                    (document_count,),
+                    self.config.stage_count,
+                    dtype=torch.int64,
+                    device=latents.device,
+                )
+            case torch.Tensor():
+                active_stage_counts = active_stage_counts.to(
+                    device=latents.device,
+                    dtype=torch.int64,
+                )
+        stage_ids, residual = self._quantize(latents, active_stage_counts)
+        active = torch.arange(
+            self.config.stage_count,
             dtype=torch.int64,
             device=latents.device,
-        ) * self.config.stage_count
-        code = HeaderRVQCode(stage_ids.reshape(-1), offsets)
-        scale = latents.detach().square().mean().clamp_min(1.0)
+        )[None, :].lt(active_stage_counts[:, None])
+        offsets = torch.cat(
+            (
+                active_stage_counts.new_zeros(1),
+                active_stage_counts.cumsum(0),
+            )
+        )
+        code = HeaderRVQCode(stage_ids[active], offsets)
+        reconstruction = self.decode(
+            code,
+            field.node_codes,
+            field.node_depths,
+            field.node_document_ids,
+        )
+        source = field.values.float()
+        field_scale = source.detach().square().mean().clamp_min(1.0)
+        field_fit_loss = (
+            (reconstruction - source.detach()).square().mean()
+            + 0.25
+            * (reconstruction.detach() - source).square().mean()
+        ) / field_scale
+        field_fit_loss = field_fit_loss + self._scale_balanced_field_fit(
+            reconstruction,
+            source,
+            field.node_document_ids,
+            field.node_document_offsets,
+        )
+        latent_scale = latents.detach().square().mean().clamp_min(1.0)
+        latent_fit_loss = residual.square().mean() / latent_scale
         return HeaderRVQEncoding(
             code=code,
-            reconstructed_values=self.decode(
-                code,
-                field.node_codes,
-                field.node_depths,
-                field.node_document_ids,
+            reconstructed_values=reconstruction,
+            field_fit_loss=field_fit_loss,
+            latent_fit_loss=latent_fit_loss,
+            fit_loss=field_fit_loss + latent_fit_loss,
+            entropy_bits_per_document=self._entropy_bits_per_document(
+                stage_ids,
+                active_stage_counts,
             ),
-            fit_loss=residual.square().mean() / scale,
         )
 
 
@@ -311,8 +492,14 @@ def decode_header_document(
 ) -> torch.Tensor:
     begin = code.document_token_offsets[document]
     end = code.document_token_offsets[document + 1]
+    positions = torch.arange(
+        code.token_ids.shape[0],
+        dtype=torch.int64,
+        device=code.token_ids.device,
+    )
+    selected_ids = code.token_ids[(positions >= begin) & (positions < end)]
     document_code = HeaderRVQCode(
-        token_ids=code.token_ids[begin:end],
+        token_ids=selected_ids,
         document_token_offsets=torch.stack(
             (code.document_token_offsets.new_zeros(()), end - begin)
         ),

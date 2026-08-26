@@ -20,6 +20,15 @@ METADATA_SPARSITY_METRIC_NAMES = (
     "realized_rejection_decoded_positive_fraction",
 )
 
+METADATA_SPARSITY_RVQ_METRIC_NAMES = (
+    "intrinsic_sparsity_rvq_field_fit",
+    "intrinsic_sparsity_rvq_latent_fit",
+    "intrinsic_sparsity_rvq_entropy_bits_per_document",
+    "realized_graph_rvq_field_fit",
+    "realized_graph_rvq_latent_fit",
+    "realized_graph_rvq_entropy_bits_per_document",
+)
+
 
 class PackedTaskBasisMetadataTokens(NamedTuple):
     token_ids: torch.Tensor
@@ -27,6 +36,7 @@ class PackedTaskBasisMetadataTokens(NamedTuple):
     geometry_rvq_fit_loss: torch.Tensor
     sparsity_rvq_fit_loss: torch.Tensor
     sparsity_metric_columns: torch.Tensor
+    sparsity_rvq_metric_columns: torch.Tensor
     sparsity_token_counts: torch.Tensor
 
 
@@ -40,5 +50,6 @@ class DecodedTaskBasisMetadata(NamedTuple):
 __all__ = [
     "DecodedTaskBasisMetadata",
     "METADATA_SPARSITY_METRIC_NAMES",
+    "METADATA_SPARSITY_RVQ_METRIC_NAMES",
     "PackedTaskBasisMetadataTokens",
 ]

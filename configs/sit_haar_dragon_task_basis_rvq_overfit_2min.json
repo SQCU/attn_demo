@@ -1,0 +1,32 @@
+{
+  "experiment_configuration": "configs/sit_haar_dragon_task_basis_autoencoding_10min.json",
+  "name": "sit_haar_dragon_task_basis_rvq_overfit_2min",
+  "training": {
+    "maximum_training_seconds": 120.0,
+    "documents_per_update": 3,
+    "sample_key_start": 5000000,
+    "sample_key_period": 1,
+    "telemetry_every_steps": 1,
+    "policy_distribution": {
+      "name": "critical_epsilon_child_logit_tail_v1",
+      "sampling_seed": 92754,
+      "critical_epsilon_minimum": 1.0,
+      "critical_epsilon_maximum": 1.0,
+      "critical_epsilon_log_mean": 0.0,
+      "critical_epsilon_log_std": 0.0,
+      "child_logit_tail_mass_minimum": 0.1,
+      "child_logit_tail_mass_maximum": 0.1
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_haar_dragon_task_basis_rvq_overfit_2min"
+  },
+  "telemetry": {
+    "path": "runs/sit_haar_dragon_task_basis_rvq_overfit_2min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_rvq_overfit_2min",
+    "sample_keys": [5000000],
+    "representative_sample_keys": [5000000]
+  }
+}

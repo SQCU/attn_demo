@@ -148,6 +148,10 @@ def task_basis_sit_config_from_mapping(
             index_bits=int(intrinsic["index_bits"]),
             rope_theta=float(intrinsic["rope_theta"]),
             rope_rotary_dims=int(intrinsic["rope_rotary_dims"]),
+            projection=_projection(values["encoder_backbone"]["projection"]),
+            data_supported_initialization=bool(
+                intrinsic["data_supported_initialization"]
+            ),
         ),
         realized_sparsity_rvq=HeaderRVQConfig(
             field_width=int(realized["field_width"]),
@@ -157,6 +161,10 @@ def task_basis_sit_config_from_mapping(
             index_bits=int(realized["index_bits"]),
             rope_theta=float(realized["rope_theta"]),
             rope_rotary_dims=int(realized["rope_rotary_dims"]),
+            projection=_projection(values["encoder_backbone"]["projection"]),
+            data_supported_initialization=bool(
+                realized["data_supported_initialization"]
+            ),
         ),
         encoder_backbone=_transformer(values["encoder_backbone"]),
         decoder_backbone=_transformer(values["decoder_backbone"]),

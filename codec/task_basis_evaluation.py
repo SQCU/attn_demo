@@ -16,6 +16,7 @@ from src.data.audio_chirplet_types import AudioChirpletConfig
 from src.data.haar_task_basis import HaarTaskBasisConfig, haar_task_metric_relation
 from src.dnn.modules.task_basis_metadata_types import (
     METADATA_SPARSITY_METRIC_NAMES,
+    METADATA_SPARSITY_RVQ_METRIC_NAMES,
 )
 
 
@@ -144,6 +145,7 @@ def append_task_sequence_rate_relation(
         ),
         dim=1,
     ).to(torch.float32)
+    rvq_columns = metadata.sparsity_rvq_metric_columns[:, None]
     return TaskMetricRelation(
         basis_name=relation.basis_name,
         retained_population_tables=relation.retained_population_tables
@@ -153,6 +155,18 @@ def append_task_sequence_rate_relation(
             for table in relation.tables
         )
         + (
+            TaskMetricTable(
+                name="metadata_sparsity_rvq",
+                axis_names=("measurement",),
+                axis_coordinates=torch.zeros(
+                    1,
+                    1,
+                    dtype=torch.int64,
+                    device=rvq_columns.device,
+                ),
+                metric_names=METADATA_SPARSITY_RVQ_METRIC_NAMES,
+                metric_columns=rvq_columns.T,
+            ),
             TaskMetricTable(
                 name="sequence_rate",
                 axis_names=document_table.axis_names,

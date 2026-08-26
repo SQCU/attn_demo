@@ -380,12 +380,20 @@ def decode_task_basis_metadata(
 def encode_task_basis_metadata(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
+    intrinsic_active_stage_counts: torch.Tensor | None = None,
+    realized_active_stage_counts: torch.Tensor | None = None,
 ) -> PackedTaskBasisMetadataTokens:
     geometry_rvq = model.encoder.metadata_rvq
     intrinsic_rvq = model.encoder.intrinsic_sparsity_rvq
     realized_rvq = model.encoder.realized_sparsity_rvq
-    intrinsic = intrinsic_rvq(packet.intrinsic_sparsity)
-    realized = realized_rvq(packet.realized_sparsity)
+    intrinsic = intrinsic_rvq(
+        packet.intrinsic_sparsity,
+        intrinsic_active_stage_counts,
+    )
+    realized = realized_rvq(
+        packet.realized_sparsity,
+        realized_active_stage_counts,
+    )
     sparsity_token_counts = torch.stack(
         (
             intrinsic.code.document_token_offsets.diff(),
@@ -514,8 +522,40 @@ def encode_task_basis_metadata(
         geometry_rvq_fit_loss=geometry.codebook_fit_loss,
         sparsity_rvq_fit_loss=intrinsic.fit_loss + realized.fit_loss,
         sparsity_metric_columns=sparsity_metrics,
+        sparsity_rvq_metric_columns=torch.stack(
+            (
+                intrinsic.field_fit_loss,
+                intrinsic.latent_fit_loss,
+                intrinsic.entropy_bits_per_document,
+                realized.field_fit_loss,
+                realized.latent_fit_loss,
+                realized.entropy_bits_per_document,
+            )
+        ),
         sparsity_token_counts=sparsity_token_counts,
     )
+
+
+def initialize_task_basis_metadata_(
+    model: "TaskBasisSpectralTokenizer",
+    packet: BasisEncoderTensorPacket,
+) -> None:
+    """Calibrate both header RVQs from one source-selected field pack."""
+
+    match model.encoder.intrinsic_sparsity_rvq.config.data_supported_initialization:
+        case True:
+            model.encoder.intrinsic_sparsity_rvq.initialize_from_field_(
+                packet.intrinsic_sparsity
+            )
+        case False:
+            pass
+    match model.encoder.realized_sparsity_rvq.config.data_supported_initialization:
+        case True:
+            model.encoder.realized_sparsity_rvq.initialize_from_field_(
+                packet.realized_sparsity
+            )
+        case False:
+            pass
 
 
 def _header_rvq_rows(
@@ -657,8 +697,15 @@ def prepare_literal_sequence(
 def prepare_task_basis_encoding(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
+    intrinsic_active_stage_counts: torch.Tensor | None = None,
+    realized_active_stage_counts: torch.Tensor | None = None,
 ) -> PreparedTaskBasisEncoding:
-    metadata = encode_task_basis_metadata(model, packet)
+    metadata = encode_task_basis_metadata(
+        model,
+        packet,
+        intrinsic_active_stage_counts,
+        realized_active_stage_counts,
+    )
     decoded = decode_task_basis_metadata(
         model,
         metadata.token_ids,
@@ -832,8 +879,15 @@ def execute_task_basis_autoencoding(
 def autoencode_task_basis(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
+    intrinsic_active_stage_counts: torch.Tensor | None = None,
+    realized_active_stage_counts: torch.Tensor | None = None,
 ) -> TaskBasisAutoencoding:
-    prepared = prepare_task_basis_encoding(model, packet)
+    prepared = prepare_task_basis_encoding(
+        model,
+        packet,
+        intrinsic_active_stage_counts,
+        realized_active_stage_counts,
+    )
     device = packet.rows.values.device
     required_capacity = prepared.packed.values.shape[0]
     cached = model._workspace_by_device.get(device)
@@ -858,6 +912,7 @@ __all__ = [
     "decode_task_basis_prepared",
     "embed_task_basis_rows",
     "encode_task_basis_metadata",
+    "initialize_task_basis_metadata_",
     "encode_task_basis_prepared",
     "execute_task_basis_autoencoding",
     "prepare_literal_sequence",

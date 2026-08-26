@@ -86,6 +86,12 @@ residual stages. There is no learned table indexed by that identifier. `T_s`
 projects all 21 dequantized coordinates to H, and `stage_s` supplies stage
 identity.
 
+Training exposes each document to full and sampled prefix extents. A sampled
+extent gates residual subtraction, field reconstruction, transport, and the
+literal header length by the same stage count; it never replaces omitted
+stages with identifier zero. Evaluation uses the complete configured prefix
+unless a named rate coordinate supplies another extent.
+
 Latent fit is
 
 ```text
@@ -106,6 +112,13 @@ Coordinates act on the decoder; they are never added to token payload and
 never interpreted as a basis or modality selector. Intrinsic and realized
 fields own separate dense maps because their value distributions differ.
 Their emitted H rows nevertheless enter the same literal header sequence.
+
+Before optimizer construction, each field codec is calibrated from one
+source-selected packed relation: the field median initializes `base`, and the
+shared decoder form is initialized at one tenth of the measured centered field
+spread. Header-RVQ parameter groups then use the configured short-run learning
+rate multiplier. Field fit, latent residual fit, identifier entropy, support
+accuracy, and coefficient-task error remain separate retained measurements.
 
 The realized field is evaluated breadth-first. Positive child logits advance
 the frontier. The recovered leaves define the body coefficient coordinates.

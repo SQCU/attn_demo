@@ -77,6 +77,21 @@ fun autoembedCoefficient affines coefficient =
 fun headerRVQTokens ({image, intrinsicSparsity, realizedGraph} : metadata) =
   image @ intrinsicSparsity @ realizedGraph
 
+fun takePrefix count values =
+  if count <= 0 then []
+  else
+    case values of
+        [] => []
+      | value :: rest => value :: takePrefix (count - 1) rest
+
+fun headerRVQTokensAtRate
+      intrinsicCount
+      realizedCount
+      ({image, intrinsicSparsity, realizedGraph} : metadata) =
+  image
+  @ takePrefix intrinsicCount intrinsicSparsity
+  @ takePrefix realizedCount realizedGraph
+
 fun bodyCoefficientEmbeddings affines coefficients =
   List.map (embedCoefficient affines) coefficients
 
