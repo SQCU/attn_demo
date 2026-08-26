@@ -105,9 +105,14 @@ def _optimizer_parameter_groups(model, optimizer_values):
                 "intrinsic_sparsity_rvq" | "realized_sparsity_rvq",
                 "down"
                 | "up"
-                | "field_query"
                 | "field_decoder_form"
-                | "field_decoder_bias_form",
+                | "field_decoder_bias_form"
+                | "position_embeddings"
+                | "position_input_norm"
+                | "position_hidden_projection"
+                | "position_output_projection"
+                | "position_output_norm",
+                *_,
             ]:
                 header_rvq_parameters.append(parameter)
             case _:

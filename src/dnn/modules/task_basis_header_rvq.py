@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
-from dc_attention.rope import StandardRoPE
 from de_fault_transformer.factorized_projection import (
     ConfiguredProjection,
     IndependentProjectionConfig,
@@ -21,8 +20,6 @@ class HeaderRVQConfig(NamedTuple):
     document_latent_dim: int
     stage_count: int
     index_bits: int
-    rope_theta: float
-    rope_rotary_dims: int
     projection: IndependentProjectionConfig
     data_supported_initialization: bool
 
@@ -156,19 +153,40 @@ class HeaderResidualFSQ(nn.Module):
             )
             * config.hidden_dim**-0.5
         )
-        self.field_query = nn.Parameter(
-            torch.randn(
-                config.document_latent_dim,
-                device=device,
-                dtype=dtype,
-            )
-            * config.document_latent_dim**-0.5
+        self.position_radix_count = (config.index_bits + 7) // 8
+        self.position_embeddings = nn.EmbeddingBag(
+            2 * self.position_radix_count * 256,
+            config.document_latent_dim,
+            mode="sum",
+            device=device,
+            dtype=dtype,
         )
-        self.field_query_rope = StandardRoPE(
-            head_dim=config.document_latent_dim // 2,
-            theta=config.rope_theta,
-            rotary_dims=config.rope_rotary_dims,
-        ).to(device=device)
+        self.position_input_norm = nn.LayerNorm(
+            config.document_latent_dim,
+            device=device,
+            dtype=dtype,
+        )
+        self.position_hidden_projection = ConfiguredProjection(
+            config.document_latent_dim,
+            config.document_latent_dim * 2,
+            config.projection,
+            seed_offset=20000,
+            device=device,
+            dtype=dtype,
+        )
+        self.position_output_projection = ConfiguredProjection(
+            config.document_latent_dim * 2,
+            config.document_latent_dim,
+            config.projection,
+            seed_offset=21000,
+            device=device,
+            dtype=dtype,
+        )
+        self.position_output_norm = nn.LayerNorm(
+            config.document_latent_dim,
+            device=device,
+            dtype=dtype,
+        )
         self.field_decoder_form = nn.Parameter(
             torch.randn(
                 config.document_latent_dim,
@@ -193,6 +211,11 @@ class HeaderResidualFSQ(nn.Module):
                 device=device,
                 dtype=torch.float32,
             )
+        )
+        nn.init.normal_(
+            self.position_embeddings.weight,
+            mean=0.0,
+            std=config.document_latent_dim**-0.5,
         )
         self.config = config
 
@@ -298,17 +321,41 @@ class HeaderResidualFSQ(nn.Module):
         node_codes: torch.Tensor,
         node_depths: torch.Tensor,
     ) -> torch.Tensor:
-        query = self.field_query[None].expand(node_codes.shape[0], -1)
-        depth_query, code_query = query.chunk(2, dim=-1)
-        depth_query = self.field_query_rope.apply(
-            depth_query[None, None],
-            [node_depths],
-        )[0, 0]
-        code_query = self.field_query_rope.apply(
-            code_query[None, None],
-            [node_codes],
-        )[0, 0]
-        return torch.cat((depth_query, code_query), dim=-1).to(torch.float32)
+        positions = torch.stack((node_depths, node_codes), dim=1)
+        shifts = 8 * torch.arange(
+            self.position_radix_count,
+            dtype=torch.int64,
+            device=node_codes.device,
+        )
+        coordinate_offsets = (
+            torch.arange(2, dtype=torch.int64, device=node_codes.device)
+            * self.position_radix_count
+            * 256
+        )
+        radix_offsets = 256 * torch.arange(
+            self.position_radix_count,
+            dtype=torch.int64,
+            device=node_codes.device,
+        )
+        digits = torch.bitwise_and(
+            torch.bitwise_right_shift(
+                positions[:, :, None],
+                shifts[None, None, :],
+            ),
+            255,
+        )
+        digits = (
+            digits
+            + coordinate_offsets[None, :, None]
+            + radix_offsets[None, None, :]
+        ).flatten(1)
+        embedded = self.position_embeddings(digits)
+        normalized = self.position_input_norm(
+            embedded * (2 * self.position_radix_count) ** -0.5
+        )
+        hidden = self.position_hidden_projection(normalized)
+        projected = self.position_output_projection(torch.nn.functional.silu(hidden))
+        return self.position_output_norm(projected).to(torch.float32)
 
     def decode(
         self,

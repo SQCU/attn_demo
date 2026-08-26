@@ -71,8 +71,6 @@
         "document_latent_dim": 128,
         "stage_count": 12,
         "index_bits": 63,
-        "rope_theta": 1000000.0,
-        "rope_rotary_dims": 16,
         "data_supported_initialization": true
       },
       "realized_graph": {
@@ -80,8 +78,6 @@
         "document_latent_dim": 128,
         "stage_count": 12,
         "index_bits": 63,
-        "rope_theta": 1000000.0,
-        "rope_rotary_dims": 16,
         "data_supported_initialization": true
       }
     },

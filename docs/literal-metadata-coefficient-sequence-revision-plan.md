@@ -99,19 +99,22 @@ mean(r_S^2) / max(mean(stop_gradient(m_g)^2), 1)
 ```
 
 The decoded field is evaluated at explicit graph coordinates. Let `phi(v)` be
-the standard RoPE rotation of one learned query by the declared
+the learned full-rank feature of the byte decomposition of the declared
 `(depth(v), Morton-prefix(v))` operands:
 
 ```text
+digits(v) = bytes(depth(v)) ++ bytes(Morton-prefix(v))
+phi(v)    = norm_out(P_out(silu(P_hidden(norm_in(sum(embed(digits(v))))))))
 latent_s  = dequant_s U_s
 decoder_s = contract(latent_s, W_decoder)
 g_hat(v)  = base + sum_s contract(phi(v), decoder_s) + bias_s
 ```
 
-Coordinates act on the decoder; they are never added to token payload and
-never interpreted as a basis or modality selector. Intrinsic and realized
-fields own separate dense maps because their value distributions differ.
-Their emitted H rows nevertheless enter the same literal header sequence.
+This coordinate feature is internal to field reconstruction. It is never
+added to a header or coefficient token payload and is never interpreted as a
+basis or modality selector. Intrinsic and realized fields own separate dense
+maps because their value distributions differ. Their emitted H rows
+nevertheless enter the same literal header sequence.
 
 Before optimizer construction, each field codec is calibrated from one
 source-selected packed relation: the field median initializes `base`, and the

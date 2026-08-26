@@ -146,8 +146,6 @@ def task_basis_sit_config_from_mapping(
             document_latent_dim=int(intrinsic["document_latent_dim"]),
             stage_count=int(intrinsic["stage_count"]),
             index_bits=int(intrinsic["index_bits"]),
-            rope_theta=float(intrinsic["rope_theta"]),
-            rope_rotary_dims=int(intrinsic["rope_rotary_dims"]),
             projection=_projection(values["encoder_backbone"]["projection"]),
             data_supported_initialization=bool(
                 intrinsic["data_supported_initialization"]
@@ -159,8 +157,6 @@ def task_basis_sit_config_from_mapping(
             document_latent_dim=int(realized["document_latent_dim"]),
             stage_count=int(realized["stage_count"]),
             index_bits=int(realized["index_bits"]),
-            rope_theta=float(realized["rope_theta"]),
-            rope_rotary_dims=int(realized["rope_rotary_dims"]),
             projection=_projection(values["encoder_backbone"]["projection"]),
             data_supported_initialization=bool(
                 realized["data_supported_initialization"]
