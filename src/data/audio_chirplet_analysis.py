@@ -403,7 +403,10 @@ def audio_chirplet_values_at_coordinates(
                     frequencies,
                 ],
             )
-    return torch.view_as_real(values).reshape(values.shape[0], -1)
+    return torch.view_as_real(values).reshape(
+        values.shape[0],
+        values.shape[1] * 2,
+    )
 
 
 def analyze_audio_chirplets(
