@@ -5,24 +5,18 @@ import triton
 import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
-from .sparse_haar_addressing import compact_rectangular_morton_rank
-
-
 DRAGON_KIND = 1
 TEXT_KIND = 2
 TEXT_SOLID_RENDERER = 2
 TEXT_CHECKERBOARD_RENDERER = 3
 TEXT_DRAGON_RENDERER = 4
-MIXED_RENDERER = -1
 DESCRIPTOR_WIDTH = 16
 CHANNELS = 3
-FIELD_STACK_SIZE = 32
 DRAGON_KIND_TL = tl.constexpr(DRAGON_KIND)
 TEXT_KIND_TL = tl.constexpr(TEXT_KIND)
 TEXT_SOLID_RENDERER_TL = tl.constexpr(TEXT_SOLID_RENDERER)
 TEXT_CHECKERBOARD_RENDERER_TL = tl.constexpr(TEXT_CHECKERBOARD_RENDERER)
 TEXT_DRAGON_RENDERER_TL = tl.constexpr(TEXT_DRAGON_RENDERER)
-MIXED_RENDERER_TL = tl.constexpr(MIXED_RENDERER)
 DESCRIPTOR_WIDTH_TL = tl.constexpr(DESCRIPTOR_WIDTH)
 CHANNELS_TL = tl.constexpr(CHANNELS)
 
@@ -125,188 +119,6 @@ def text_overlay_value(
         - base[6]
         - base[7],
     )
-
-
-@triton.jit
-def _text_region_alpha(
-    integer_parameter,
-    artifact_integer_values,
-    text_descriptor,
-    top,
-    left,
-    size,
-    image_height,
-    image_width,
-    active,
-):
-    artifact = artifact_integer_values + tl.load(text_descriptor)
-    coverage_offsets = artifact + tl.load(artifact + 9)
-    coverage_y = artifact + tl.load(artifact + 10)
-    coverage_x = artifact + tl.load(artifact + 11)
-    coverage_alpha = artifact + tl.load(artifact + 12)
-    contrast = tl.load(artifact + 20).to(tl.float32) * (1.0 / 65536.0)
-    count = tl.load(integer_parameter + 2, mask=active, other=0).to(tl.int64)
-    shift_x = tl.load(integer_parameter + 3, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
-    shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(tl.float32) * (1.0 / 65536.0)
-    leaf_capacity = tl.load(integer_parameter + 5, mask=active, other=1).to(tl.int64)
-    tree_offset = tl.load(integer_parameter + 6, mask=active, other=15).to(tl.int64)
-    scene_height = tl.load(integer_parameter + 7, mask=active, other=1).to(tl.int64)
-    scene_width = tl.load(integer_parameter + 8, mask=active, other=1).to(tl.int64)
-    glyph_scale = tl.load(integer_parameter + 12, mask=active, other=65536).to(
-        tl.float32
-    ) * (1.0 / 65536.0)
-    glyph_offset_x = tl.load(
-        integer_parameter + 13, mask=active, other=0
-    ).to(tl.float32) * (1.0 / 65536.0)
-    glyph_offset_y = tl.load(
-        integer_parameter + 14, mask=active, other=0
-    ).to(tl.float32) * (1.0 / 65536.0)
-    query_height = tl.maximum(image_height, 1)
-    query_width = tl.maximum(image_width, 1)
-    scene_top = (top * scene_height) // query_height
-    scene_left = (left * scene_width) // query_width
-    scene_bottom = (
-        (top + size) * scene_height + query_height - 1
-    ) // query_height
-    scene_right = (
-        (left + size) * scene_width + query_width - 1
-    ) // query_width
-    query_top = tl.floor(
-        (scene_top.to(tl.float32) - glyph_offset_y) / glyph_scale
-    ).to(tl.int64)
-    query_left = tl.floor(
-        (scene_left.to(tl.float32) - glyph_offset_x) / glyph_scale
-    ).to(tl.int64)
-    query_bottom = tl.ceil(
-        (scene_bottom.to(tl.float32) - glyph_offset_y) / glyph_scale
-    ).to(tl.int64)
-    query_right = tl.ceil(
-        (scene_right.to(tl.float32) - glyph_offset_x) / glyph_scale
-    ).to(tl.int64)
-    node_index = tl.full(top.shape, 1, tl.int64)
-    present = tl.zeros(top.shape, tl.int1)
-    alpha0 = tl.zeros(top.shape, tl.int64)
-    alpha1 = tl.zeros(top.shape, tl.int64)
-    alpha2 = tl.zeros(top.shape, tl.int64)
-    scanning = active & (count > 0)
-    while tl.sum(scanning.to(tl.int32), axis=0) > 0:
-        node = integer_parameter + tree_offset + node_index * 4
-        node_top = tl.load(node, mask=scanning, other=1 << 30).to(tl.int64)
-        node_left = tl.load(node + 1, mask=scanning, other=1 << 30).to(tl.int64)
-        node_bottom = tl.load(node + 2, mask=scanning, other=-(1 << 30)).to(tl.int64)
-        node_right = tl.load(node + 3, mask=scanning, other=-(1 << 30)).to(tl.int64)
-        intersects = scanning & (
-            (node_left < query_right)
-            & (node_right > query_left)
-            & (node_top < query_bottom)
-            & (node_bottom > query_top)
-        )
-        is_leaf = node_index >= leaf_capacity
-        glyph_index = node_index - leaf_capacity
-        valid_leaf = is_leaf & (glyph_index < count)
-        found = intersects & valid_leaf
-        present |= found
-        record = integer_parameter + 15 + glyph_index * 3
-        phase_glyph = tl.load(record, mask=found, other=0).to(tl.int64)
-        glyph_left = tl.load(record + 1, mask=found, other=0).to(tl.int64)
-        glyph_top = tl.load(record + 2, mask=found, other=0).to(tl.int64)
-        leaf_glyph = found & (size == 1)
-        coverage_start = tl.load(
-            coverage_offsets + phase_glyph, mask=leaf_glyph, other=0
-        ).to(tl.int64)
-        coverage_stop = tl.load(
-            coverage_offsets + phase_glyph + 1, mask=leaf_glyph, other=0
-        ).to(tl.int64)
-        sample_scene_row = tl.floor(
-            (top.to(tl.float32) + 0.5) * scene_height.to(tl.float32)
-            / query_height.to(tl.float32)
-        )
-        sample_scene_column = tl.floor(
-            (left.to(tl.float32) + 0.5) * scene_width.to(tl.float32)
-            / query_width.to(tl.float32)
-        )
-        for channel in range(CHANNELS_TL):
-            channel_offset = channel - 1
-            sample_row = tl.floor(
-                (sample_scene_row - glyph_offset_y) / glyph_scale
-                - channel_offset * shift_y
-            ).to(tl.int64)
-            sample_column = tl.floor(
-                (sample_scene_column - glyph_offset_x) / glyph_scale
-                - channel_offset * shift_x
-            ).to(tl.int64)
-            relative_row = sample_row - glyph_top
-            relative_column = sample_column - glyph_left
-            target = (relative_row << 32) | relative_column
-            low = coverage_start
-            high = coverage_stop
-            searching_coverage = leaf_glyph & (low < high)
-            while tl.sum(searching_coverage.to(tl.int32), axis=0) > 0:
-                middle = (low + high) // 2
-                candidate = (
-                    tl.load(
-                        coverage_y + middle,
-                        mask=searching_coverage,
-                        other=0,
-                    ).to(tl.int64)
-                    << 32
-                ) | tl.load(
-                    coverage_x + middle,
-                    mask=searching_coverage,
-                    other=0,
-                ).to(tl.int64)
-                lower = searching_coverage & (candidate < target)
-                low = tl.where(lower, middle + 1, low)
-                high = tl.where(
-                    searching_coverage & ~lower, middle, high
-                )
-                searching_coverage = leaf_glyph & (low < high)
-            selected = leaf_glyph & (low < coverage_stop)
-            selected_key = (
-                tl.load(coverage_y + low, mask=selected, other=-1).to(
-                    tl.int64
-                )
-                << 32
-            ) | tl.load(
-                coverage_x + low, mask=selected, other=-1
-            ).to(tl.int64)
-            selected &= selected_key == target
-            source_alpha = tl.load(
-                coverage_alpha + low, mask=selected, other=0
-            ).to(tl.float32) * contrast
-            contribution = tl.minimum(
-                255, tl.floor(source_alpha + 0.5).to(tl.int64)
-            )
-            selected &= contribution > 0
-            if channel == 0:
-                alpha0 = tl.where(
-                    selected,
-                    _combine_alpha(alpha0, contribution),
-                    alpha0,
-                )
-            elif channel == 1:
-                alpha1 = tl.where(
-                    selected,
-                    _combine_alpha(alpha1, contribution),
-                    alpha1,
-                )
-            else:
-                alpha2 = tl.where(
-                    selected,
-                    _combine_alpha(alpha2, contribution),
-                    alpha2,
-                )
-        descend = intersects & ~is_leaf
-        ascending_node = node_index
-        ascending = scanning & ~descend & ((ascending_node & 1) == 1)
-        while tl.sum(ascending.to(tl.int32), axis=0) > 0:
-            ascending_node = tl.where(ascending, ascending_node >> 1, ascending_node)
-            ascending = scanning & ~descend & (ascending_node > 0) & ((ascending_node & 1) == 1)
-        sibling = tl.where(ascending_node > 0, ascending_node + 1, 0)
-        node_index = tl.where(descend, node_index * 2, sibling)
-        node_index = tl.where(present & (size != 1), 0, node_index)
-        scanning = active & (node_index > 0) & ((size == 1) | ~present)
-    return present, alpha0 | (alpha1 << 8) | (alpha2 << 16)
 
 
 @triton.jit
@@ -766,15 +578,13 @@ def _morton_coordinates(rank, height, width, max_bits):
 
 
 @triton.jit
-def _evaluate_field_node_from_text(
+def _evaluate_background_node(
     artifact_id,
     parameter,
     integer_parameter,
     artifact_float_values,
     artifact_integer_values,
     descriptors,
-    text_present,
-    text_alpha,
     top,
     left,
     size,
@@ -826,30 +636,12 @@ def _evaluate_field_node_from_text(
                 active,
             )
     leaf = size == 1
-    if KIND != DRAGON_KIND_TL:
-        resolved = (
-            outside
-            | leaf
-            | (fully_inside & ~text_present & (classification != 0))
-        )
-    else:
-        resolved = outside | (fully_inside & (classification != 0)) | leaf
-    if KIND != DRAGON_KIND_TL:
-        resolved_class = tl.where(
-            outside,
-            5,
-            tl.where(
-                leaf & ((classification == 0) | text_present),
-                4,
-                classification,
-            ),
-        )
-    else:
-        resolved_class = tl.where(
-            outside,
-            5,
-            tl.where(leaf & (classification == 0), 4, classification),
-        )
+    resolved = outside | leaf | (fully_inside & (classification != 0))
+    resolved_class = tl.where(
+        outside,
+        5,
+        tl.where(leaf & (classification == 0), 4, classification),
+    )
     sum0 = tl.zeros(top.shape, tl.float32)
     sum1 = tl.zeros(top.shape, tl.float32)
     sum2 = tl.zeros(top.shape, tl.float32)
@@ -929,7 +721,6 @@ def _evaluate_field_node_from_text(
             if KIND == TEXT_SOLID_RENDERER_TL:
                 base_sum = solid_value * area
                 base_square = solid_value * solid_value * area
-                base_point = solid_value
             elif KIND == TEXT_CHECKERBOARD_RENDERER_TL:
                 checker_value = tl.where(
                     classification == 2,
@@ -938,7 +729,6 @@ def _evaluate_field_node_from_text(
                 )
                 base_sum = checker_value * area
                 base_square = checker_value * checker_value * area
-                base_point = checker_value
             else:
                 dragon_background_sum, dragon_background_square = (
                     _background_channel_sums(
@@ -985,35 +775,8 @@ def _evaluate_field_node_from_text(
                         dragon_point * dragon_point,
                     ),
                 )
-                base_point = dragon_point
-            alpha = (
-                ((text_alpha >> (channel * 8)) & 255).to(tl.float32)
-                * (1.0 / 255.0)
-            )
-            foreground_rgb = tl.load(
-                integer_parameter + 1,
-                mask=active & text_present,
-                other=0,
-            ).to(tl.int64)
-            foreground = (
-                ((foreground_rgb >> (channel * 8)) & 255).to(tl.float32)
-                * (1.0 / 255.0)
-            )
-            composited = base_point * (1.0 - alpha) + foreground * alpha
-            value_sum = tl.where(
-                outside,
-                0.0,
-                tl.where(text_present & leaf, composited, base_sum),
-            )
-            square_sum = tl.where(
-                outside,
-                0.0,
-                tl.where(
-                    text_present & leaf,
-                    composited * composited,
-                    base_square,
-                ),
-            )
+            value_sum = tl.where(outside, 0.0, base_sum)
+            square_sum = tl.where(outside, 0.0, base_square)
         if channel == 0:
             sum0 = value_sum
             square0 = square_sum
@@ -1036,62 +799,6 @@ def _evaluate_field_node_from_text(
 
 
 @triton.jit
-def _evaluate_field_node(
-    artifact_id,
-    parameter,
-    integer_parameter,
-    artifact_float_values,
-    artifact_integer_values,
-    descriptors,
-    top,
-    left,
-    size,
-    height,
-    width,
-    active,
-    KIND: tl.constexpr,
-    INCLUDE_TEXT: tl.constexpr,
-    max_bits,
-):
-    """Evaluate one background from one shared spatial text relation."""
-
-    if KIND != DRAGON_KIND_TL and INCLUDE_TEXT:
-        text_descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
-        text_present, text_alpha = _text_region_alpha(
-            integer_parameter,
-            artifact_integer_values,
-            text_descriptor,
-            top,
-            left,
-            size,
-            height,
-            width,
-            active,
-        )
-    else:
-        text_present = tl.zeros(top.shape, tl.int1)
-        text_alpha = tl.zeros(top.shape, tl.int64)
-    return _evaluate_field_node_from_text(
-        artifact_id,
-        parameter,
-        integer_parameter,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        text_present,
-        text_alpha,
-        top,
-        left,
-        size,
-        height,
-        width,
-        active,
-        KIND=KIND,
-        max_bits=max_bits,
-    )
-
-
-@triton.jit
 def _evaluate_dragon_field_node(
     artifact_id,
     parameter,
@@ -1109,7 +816,7 @@ def _evaluate_dragon_field_node(
 ):
     """Evaluate the Dragon algebra once for a Dragon document."""
 
-    return _evaluate_field_node(
+    return _evaluate_background_node(
         artifact_id,
         parameter,
         integer_parameter,
@@ -1123,7 +830,6 @@ def _evaluate_dragon_field_node(
         width,
         active,
         KIND=DRAGON_KIND_TL,
-        INCLUDE_TEXT=False,
         max_bits=max_bits,
     )
 
@@ -1144,7 +850,7 @@ def _evaluate_text_solid_background_node(
     active,
     max_bits,
 ):
-    return _evaluate_field_node(
+    return _evaluate_background_node(
         artifact_id,
         parameter,
         integer_parameter,
@@ -1158,7 +864,6 @@ def _evaluate_text_solid_background_node(
         width,
         active,
         KIND=TEXT_SOLID_RENDERER_TL,
-        INCLUDE_TEXT=False,
         max_bits=max_bits,
     )
 
@@ -1179,7 +884,7 @@ def _evaluate_text_checkerboard_background_node(
     active,
     max_bits,
 ):
-    return _evaluate_field_node(
+    return _evaluate_background_node(
         artifact_id,
         parameter,
         integer_parameter,
@@ -1193,7 +898,6 @@ def _evaluate_text_checkerboard_background_node(
         width,
         active,
         KIND=TEXT_CHECKERBOARD_RENDERER_TL,
-        INCLUDE_TEXT=False,
         max_bits=max_bits,
     )
 
@@ -1214,7 +918,7 @@ def _evaluate_text_dragon_background_node(
     active,
     max_bits,
 ):
-    return _evaluate_field_node(
+    return _evaluate_background_node(
         artifact_id,
         parameter,
         integer_parameter,
@@ -1228,45 +932,6 @@ def _evaluate_text_dragon_background_node(
         width,
         active,
         KIND=TEXT_DRAGON_RENDERER_TL,
-        INCLUDE_TEXT=False,
-        max_bits=max_bits,
-    )
-
-
-@triton.jit
-def _evaluate_text_field_node(
-    artifact_id,
-    parameter,
-    integer_parameter,
-    artifact_float_values,
-    artifact_integer_values,
-    descriptors,
-    top,
-    left,
-    size,
-    height,
-    width,
-    active,
-    max_bits,
-    RENDERER_KIND: tl.constexpr,
-):
-    """Evaluate one text renderer without executing the other two algebras."""
-
-    return _evaluate_field_node(
-        artifact_id,
-        parameter,
-        integer_parameter,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        top,
-        left,
-        size,
-        height,
-        width,
-        active,
-        KIND=RENDERER_KIND,
-        INCLUDE_TEXT=True,
         max_bits=max_bits,
     )
 
@@ -1327,7 +992,6 @@ analytic_text_checkerboard_background_node_moments = (
 analytic_text_dragon_background_node_moments = (
     _evaluate_text_dragon_background_node
 )
-analytic_text_field_node_moments = _evaluate_text_field_node
 analytic_background_phase_moments = _background_phase_moments
 analytic_background_channel_sums = _background_channel_sums
 analytic_morton_coordinates = _morton_coordinates
@@ -1341,6 +1005,5 @@ __all__ = [
     "analytic_text_checkerboard_background_node_moments",
     "analytic_text_dragon_background_node_moments",
     "analytic_text_solid_background_node_moments",
-    "analytic_text_field_node_moments",
     "finalize_sparse_analytic_rms",
 ]
