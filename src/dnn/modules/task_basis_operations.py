@@ -575,20 +575,23 @@ def _header_rvq_rows(
         geometry_tokens.document_offsets,
     )
     geometry_lengths = geometry_tokens.document_offsets.diff()
+    graph_token_counts = torch.round(
+        geometry.values[:, 12:14]
+    ).to(torch.int64)
     intrinsic_tokens = _graph_token_documents(
         token_ids,
         document_offsets,
         geometry_lengths,
-        geometry.values[:, 12],
-        geometry.values[:, 13],
+        graph_token_counts[:, 0],
+        graph_token_counts[:, 1],
         second=False,
     )
     realized_tokens = _graph_token_documents(
         token_ids,
         document_offsets,
         geometry_lengths,
-        geometry.values[:, 12],
-        geometry.values[:, 13],
+        graph_token_counts[:, 0],
+        graph_token_counts[:, 1],
         second=True,
     )
     rows = (
