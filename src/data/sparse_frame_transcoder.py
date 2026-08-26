@@ -25,13 +25,13 @@ from .sparse_haar_moment_relation import (
     HaarCoefficientMomentRelation,
     haar_coefficient_relation_from_child_moments,
 )
-from .sparse_haar_functional import (
+from .sparse_haar_keyed_reduction import (
     initialize_sparse_keyed_addresses,
     initialize_sparse_keyed_rows,
     reduce_sparse_haar_candidate_values_out,
-    scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
 )
+from .sparse_haar_ztc import scatter_sparse_ztc_closure
 
 
 class RasterSparseHaarSourceOperands(NamedTuple):

@@ -37,7 +37,7 @@ from src.data.sparse_coefficient_rejection import (
 from src.data.sparse_coefficient_rejection_kernels import (
     allocate_sampled_epsilon_publication_arena,
 )
-from src.data.sparse_haar_functional import (
+from src.data.sparse_haar_coefficients import (
     haar_coefficients_from_child_moments,
     sparse_parseval_rms,
 )

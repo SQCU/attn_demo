@@ -17,12 +17,14 @@ from .analytic_sparse_haar import (
     PackedSparseHaarCoefficients,
     PackedSparseHaarWorkspace,
 )
-from .sparse_haar_functional import (
+from .sparse_haar_keyed_reduction import (
+    initialize_sparse_keyed_rows,
+    stable_reduce_sparse_keyed_sums,
+)
+from .sparse_haar_ztc import (
     epsilon_support_from_sparse_coefficients,
     finalize_sparse_ztc_rows,
-    initialize_sparse_keyed_rows,
     scatter_sparse_ztc_closure,
-    stable_reduce_sparse_keyed_sums,
 )
 from .sparse_ztc_field_statistics import measure_sparse_ztc_critical_edges
 

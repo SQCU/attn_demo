@@ -1,10 +1,9 @@
-"""Root-parallel analytic scene lowering directly into sparse Haar rows.
+"""Adaptive sparse-tree fold from analytic moments to keyed Haar rows.
 
-Each coarsest Morton cell is an independent source fold.  One device launch
-evaluates those roots in parallel, retains only the per-root reduction stack,
-and emits approximation and detail coefficients while each root unwinds.
-Image depth is tensor data; there is no batch-global node relation, host wave
-scheduler, wave-offset publication, or reverse replay.
+The moment, expansion-measure, and expansion-predicate programs are operands
+of one root-parallel fold. Each independent coarsest Morton root retains only
+its local reduction stack and emits keyed Haar rows while unwinding. Image
+depth remains tensor data rather than host scheduling or launch structure.
 """
 
 import torch
@@ -447,7 +446,7 @@ def _lower_analytic_roots_kernel(
         )
 
 
-def execute_analytic_coefficient_tree(
+def fold_sparse_haar_moments(
     document_producer_ids: torch.Tensor,
     moment_functional: object,
     document_artifact_ids: torch.Tensor,
@@ -529,4 +528,4 @@ def execute_analytic_coefficient_tree(
     )
 
 
-__all__ = ["execute_analytic_coefficient_tree"]
+__all__ = ["fold_sparse_haar_moments"]

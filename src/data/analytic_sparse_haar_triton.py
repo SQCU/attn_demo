@@ -13,17 +13,19 @@ import torch
 from .analytic_field_triton import (
     finalize_sparse_analytic_rms,
 )
-from .analytic_coefficient_tree_triton import (
-    execute_analytic_coefficient_tree,
+from .sparse_haar_tree_fold import (
+    fold_sparse_haar_moments,
 )
 from .analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarWorkspace,
 )
 from .image_pattern_synthesis import CompiledImagePatternStream
-from .sparse_haar_functional import (
+from .sparse_haar_keyed_reduction import (
     initialize_sparse_keyed_rows,
     reduce_sparse_haar_candidate_values_out,
+)
+from .sparse_haar_point_scatter import (
     scatter_sparse_point_haar_contributions,
 )
 from .text_sparse_point_compiler import compile_sparse_text_points
@@ -80,7 +82,7 @@ def produce_analytic_sparse_haar_candidates(
         workspace.contribution_count,
     )
     workspace.document_square_sums.zero_()
-    execute_analytic_coefficient_tree(
+    fold_sparse_haar_moments(
         document_producer_ids,
         coefficient_functional,
         document_artifact_ids,

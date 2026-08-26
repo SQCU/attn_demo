@@ -125,7 +125,7 @@ def _document_span_frame(
     for lh, hl, hh in details:
         energy = energy + lh.square().sum() + hl.square().sum() + hh.square().sum()
     # REFERENCE: Parseval document RMS, matching
-    # sparse_haar_functional.sparse_parseval_rms's energy-per-sample law.
+    # sparse_haar_coefficients.sparse_parseval_rms's energy-per-sample law.
     rms = float(torch.sqrt(energy / float(samples)))
     maxima = span_frame_types.descendant_maxima_2d(details)
     masks = span_frame_types.keep_masks_2d(maxima, rms, epsilon)

@@ -11,11 +11,17 @@ from src.data.analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarWorkspace,
     PackedSparseHaarCoefficients,
-    allocate_sparse_haar_workspace,
-    bind_sparse_haar_producer_arena,
     empty_source_metadata_program,
 )
-from src.data.counted_capacity import reserve_counted_capacity
+from src.data.analytic_sparse_source_transaction import (
+    acquire_analytic_sparse_batch,
+    allocate_analytic_sparse_workspace,
+    bind_analytic_sparse_arena,
+    install_analytic_sparse_arena,
+    release_analytic_sparse_batch,
+    retire_analytic_sparse_batch,
+    stage_analytic_sparse_batch,
+)
 from src.data.analytic_field_triton import (
     analytic_dragon_field_node_moments,
     analytic_text_checkerboard_background_node_moments,
@@ -43,16 +49,9 @@ from src.data.source_sampling_aot import (
 from src.data.source_epsilon_sampling_triton import (
     fill_source_epsilon_schedule,
 )
-from src.data.sparse_coefficient_rejection import (
-    ground_truth_epsilon_measure,
-    reject_sparse_coefficients,
-    sampled_epsilon_threshold_predicate,
-)
 from src.data.analytic_sparse_haar_triton import (
     AnalyticSparseHaarTransformOperands,
-    produce_analytic_sparse_haar_candidates,
 )
-from src.data.sparse_haar_ztc_stream import stream_sparse_haar_ground_truth_ztc
 from src.data.sparse_renderers import (
     checkerboard_binding,
     dragon_binding,
@@ -70,17 +69,11 @@ from src.data.triton_function_composition import (
 from src.data.sparse_coefficient_rejection_kernels import (
     RejectionFamilyConfiguration,
     allocate_sampled_epsilon_publication_arena,
-    compact_sampled_epsilon_publication,
     draw_rejection_operands,
-    reserve_sampled_epsilon_publication_arena,
 )
 from src.data.ztc_budget_sampling import (
     LogUniformTotalCount,
     LogUniformTotalCountOperands,
-)
-from src.data.tree_expansion_sampling import (
-    budgeted_rotated_morton_predicate,
-    dyadic_tree_position_measure,
 )
 from src.data.ztc_rejection import LOG_UNIFORM_COUNT_BUDGET
 from quack.sparse_tree_document_budget import (
@@ -274,31 +267,6 @@ def _empty_field_artifact(
     return floats, integers, descriptor
 
 
-def _allocate_workspace(
-    source: AnalyticSparseMultiLODSource,
-    *,
-    row_capacity: int,
-    work_capacity: int,
-    text_tile_capacity: int,
-    text_point_capacity: int,
-    document_capacity: int,
-    scale_capacity: int,
-) -> PackedSparseHaarWorkspace:
-    return allocate_sparse_haar_workspace(
-        source.artifact_float_values,
-        row_capacity=row_capacity,
-        work_capacity=work_capacity,
-        text_tile_capacity=text_tile_capacity,
-        text_point_capacity=text_point_capacity,
-        document_capacity=document_capacity,
-        maximum_scale_count=scale_capacity,
-        physical_row_width=(
-            3 * source.channels * source.cells_per_brick
-        ),
-        cells_per_brick=source.cells_per_brick,
-    )
-
-
 def _empty_slot(
     source: AnalyticSparseMultiLODSource,
     document_capacity: int | None = None,
@@ -310,7 +278,7 @@ def _empty_slot(
         if document_capacity is None
         else document_capacity
     )
-    workspace = _allocate_workspace(
+    workspace = allocate_analytic_sparse_workspace(
         source,
         row_capacity=source.initial_row_capacity,
         work_capacity=source.initial_work_capacity,
@@ -730,66 +698,6 @@ def open_source(
     return source
 
 
-def _reserve_documents(
-    source: AnalyticSparseMultiLODSource,
-    slot_index: int,
-    count: int,
-) -> _SourceSlot:
-    slot = source.slots[slot_index]
-    if count <= slot.document_capacity:
-        return slot
-    capacity = max(count, slot.document_capacity * 2)
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        grown = _empty_slot(source, capacity)
-    slots = list(source.slots)
-    slots[slot_index] = grown
-    source.slots = tuple(slots)
-    source.stages[slot_index].sample_ids = grown.sample_ids
-    return grown
-
-
-def acquire_batch(
-    source: AnalyticSparseMultiLODSource,
-    document_count: int,
-) -> tuple[AnalyticSparseMultiLODSource, StagedAnalyticSparseBatch]:
-    """Acquire a free slot and publish its source-owned sample-id arena."""
-
-    index = source.next_slot
-    slot = source.slots[index]
-    reusing_slot = slot.acquired
-    growing_documents = document_count > slot.document_capacity
-    if reusing_slot:
-        if growing_documents:
-            slot.reuse_event.synchronize()
-        else:
-            source.stream.wait_event(slot.reuse_event)
-    slot = _reserve_documents(source, index, document_count)
-    slot.acquired = True
-    source.next_slot = (index + 1) % len(source.slots)
-    staged = source.stages[index]
-    staged.sample_ids = slot.sample_ids[:document_count]
-    staged.document_count = document_count
-    staged.maximum_scale_count = 0
-    staged.pattern_stream = None
-    staged.pattern_continuation = None
-    staged.haar_operands = None
-    staged.coefficients = None
-    staged.pages = None
-    staged.reusing_slot = reusing_slot
-    return source, staged
-
-
-def _reserve_integer_values(
-    slot: _SourceSlot,
-    capacity: int,
-    device: torch.device,
-) -> None:
-    if capacity <= slot.integer_capacity:
-        return
-    slot.integer_capacity = max(capacity, slot.integer_capacity * 2)
-    slot.device_integer_values = torch.empty(
-        slot.integer_capacity, dtype=torch.int64, device=device
-    )
 
 
 def _reserve_source_bytes(
@@ -1034,30 +942,17 @@ def _stage_operands(
             or staged.coefficient_document_count != count
             or staged.coefficient_scale_count != scale_count
         ):
-            staged.coefficients = bind_sparse_haar_producer_arena(
-                geometry,
-                slot.workspace,
-                rejection_w_own=slot.device_rejection_w_own[:count],
-                rejection_w_sibling_deviation=(
-                    slot.device_rejection_w_sibling_deviation[:count]
-                ),
-                rejection_w_concentration=(
-                    slot.device_rejection_w_concentration[:count]
-                ),
-                rejection_budget=slot.device_rejection_budget[:count],
-                rejection_tiebreak_seed=(
-                    slot.device_rejection_tiebreak_seed[:count]
-                ),
-                rejection_minimum_threshold_scale=(
-                    source.rejection_family.minimum_threshold_scale
-                ),
-                rejection_budget_minimum_scale=(
-                    source.rejection_family.budget_minimum_scale
+            install_analytic_sparse_arena(
+                slot,
+                staged,
+                bind_analytic_sparse_arena(
+                    source,
+                    slot,
+                    staged,
+                    geometry,
+                    slot.workspace,
                 ),
             )
-            staged.coefficient_workspace = slot.workspace
-            staged.coefficient_document_count = count
-            staged.coefficient_scale_count = scale_count
         staged.haar_operands = AnalyticSparseHaarTransformOperands(
             geometry=geometry,
             patterns=authored_scene,
@@ -1069,96 +964,6 @@ def _stage_operands(
             ),
         )
     return True
-
-
-def _launch_production(
-    source: AnalyticSparseMultiLODSource,
-    staged: StagedAnalyticSparseBatch,
-) -> None:
-    slot = source.slots[staged.slot_index]
-    haar_operands = staged.haar_operands
-    produce_candidates = partial(
-        produce_analytic_sparse_haar_candidates,
-        haar_operands,
-        expansion_measure=dyadic_tree_position_measure,
-        expansion_predicate=budgeted_rotated_morton_predicate,
-    )
-    workspace = slot.workspace
-    slot.sampled = reserve_sampled_epsilon_publication_arena(
-        slot.sampled,
-        workspace.values,
-        row_capacity=workspace.row_capacity,
-        scale_capacity=workspace.maximum_scale_count,
-        document_capacity=slot.document_capacity,
-    )
-    signature = (
-        id(workspace),
-        slot.sampled.values.data_ptr(),
-        slot.device_source_bytes.data_ptr(),
-        slot.device_integer_values.data_ptr(),
-        staged.document_count,
-        staged.maximum_scale_count,
-    )
-
-    def execute() -> PackedSparseHaarCoefficients:
-        coefficients = stream_sparse_haar_ground_truth_ztc(
-            produce_candidates,
-            haar_operands.geometry,
-            staged.coefficients,
-            workspace,
-        )
-        selected = reject_sparse_coefficients(
-            coefficients,
-            ground_truth_epsilon_measure,
-            sampled_epsilon_threshold_predicate,
-            slot.sampled,
-            row_count=workspace.row_capacity,
-            document_count=staged.document_count,
-            scale_count=staged.maximum_scale_count,
-            minimum_threshold_scale=(
-                source.rejection_family.minimum_threshold_scale
-            ),
-        )
-        return selected
-
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        if slot.production_graph_signature != signature:
-            # Exercise every lazy CUDA/CuTe/Triton binding before capture.
-            # The synchronization is paid only when a physical arena or the
-            # static batch envelope changes; steady production is one replay.
-            execute()
-            source.stream.synchronize()
-            graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(
-                graph,
-                stream=source.stream,
-                capture_error_mode="thread_local",
-            ):
-                graph_output = execute()
-            slot.production_graph = graph
-            slot.production_graph_output = graph_output
-            slot.production_graph_signature = signature
-        else:
-            slot.production_graph.replay()
-        staged.coefficients = slot.production_graph_output
-        slot.host_status.copy_(workspace.status, non_blocking=True)
-        slot.host_logical_row_count.copy_(
-            staged.coefficients.logical_row_count, non_blocking=True
-        )
-        slot.host_required_row_capacity.copy_(
-            workspace.required_row_capacity, non_blocking=True
-        )
-        slot.host_required_work_capacity.copy_(
-            workspace.required_work_capacity, non_blocking=True
-        )
-        slot.host_required_text_tile_capacity.copy_(
-            workspace.required_text_tile_capacity,
-            non_blocking=True,
-        )
-        slot.host_required_text_point_capacity.copy_(
-            workspace.required_text_point_capacity, non_blocking=True
-        )
-        slot.status_event.record(source.stream)
 
 
 def _grow_page_operands(
@@ -1177,161 +982,23 @@ def _grow_page_operands(
     )
 
 
-def stage_batch(
-    source: AnalyticSparseMultiLODSource,
-    staged: StagedAnalyticSparseBatch,
-    maximum_scale_count: int,
-) -> tuple[AnalyticSparseMultiLODSource, StagedAnalyticSparseBatch]:
-    """Launch exact mixed preparation and sparse production asynchronously.
-
-    The source configuration is authoritative for every sampling dimension
-    (depth-step probability, epsilon anchors, member weights); the boundary
-    cannot express a per-call override.
-    """
-
-    staged.maximum_scale_count = maximum_scale_count
-    slot = source.slots[staged.slot_index]
-    if (
-        maximum_scale_count > slot.workspace.maximum_scale_count
-        or staged.document_count > slot.workspace.document_capacity
-    ):
-        if staged.reusing_slot:
-            slot.reuse_event.synchronize()
-        with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-            slot.workspace = _allocate_workspace(
-                source,
-                row_capacity=slot.workspace.row_capacity,
-                work_capacity=slot.workspace.work_capacity,
-                text_tile_capacity=slot.workspace.text_tile_capacity,
-                text_point_capacity=slot.workspace.text_point_capacity,
-                document_capacity=max(
-                    staged.document_count,
-                    slot.workspace.document_capacity * 2,
-                ),
-                scale_capacity=max(
-                    maximum_scale_count,
-                    slot.workspace.maximum_scale_count * 2,
-                ),
-            )
-    while not _stage_operands(source, staged):
-        _grow_page_operands(source, staged)
-    _launch_production(source, staged)
-    return source, staged
+acquire_batch = partial(
+    acquire_analytic_sparse_batch,
+    empty_slot=_empty_slot,
+)
+stage_batch = partial(
+    stage_analytic_sparse_batch,
+    author_operands=_stage_operands,
+    grow_author_operands=_grow_page_operands,
+)
+retire_batch = partial(
+    retire_analytic_sparse_batch,
+    author_operands=_stage_operands,
+    grow_author_operands=_grow_page_operands,
+)
+release_batch = release_analytic_sparse_batch
 
 
-def retire_batch(
-    source: AnalyticSparseMultiLODSource,
-    staged: StagedAnalyticSparseBatch,
-) -> tuple[AnalyticSparseMultiLODSource, PackedSparseHaarCoefficients]:
-    """Publish success or grow and replay failed capacity without truncation."""
-
-    slot = source.slots[staged.slot_index]
-    while True:
-        slot.status_event.synchronize()
-        status = int(slot.host_status)
-        if status == 0:
-            row_count = int(slot.host_logical_row_count)
-            staged.coefficients = compact_sampled_epsilon_publication(
-                staged.coefficients,
-                row_count,
-            )
-            return source, staged.coefficients
-        if status & 128:
-            with torch.cuda.device(source.device), torch.cuda.stream(
-                source.stream
-            ):
-                _reserve_integer_values(
-                    slot,
-                    max(2, slot.integer_capacity * 2),
-                    source.device,
-                )
-            while not _stage_operands(source, staged):
-                _grow_page_operands(source, staged)
-            _launch_production(source, staged)
-            continue
-        required_rows = int(slot.host_required_row_capacity)
-        required_work = int(slot.host_required_work_capacity)
-        required_text_tiles = int(slot.host_required_text_tile_capacity)
-        required_text_points = int(slot.host_required_text_point_capacity)
-        current = slot.workspace
-        if status & 2:
-            raise RuntimeError("analytic source program contains an unknown kind")
-        if status & 4:
-            raise RuntimeError(
-                "analytic source partition stack is shallower than geometry"
-            )
-        with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-            slot.workspace = _allocate_workspace(
-                source,
-                row_capacity=(
-                    reserve_counted_capacity(required_rows)
-                    if status & 16
-                    else current.row_capacity
-                ),
-                work_capacity=(
-                    reserve_counted_capacity(required_work)
-                    if status & (1 | 32)
-                    else current.work_capacity
-                ),
-                text_tile_capacity=(
-                    reserve_counted_capacity(required_text_tiles)
-                    if status & 8
-                    else current.text_tile_capacity
-                ),
-                text_point_capacity=(
-                    reserve_counted_capacity(required_text_points)
-                    if status & 64
-                    else current.text_point_capacity
-                ),
-                document_capacity=current.document_capacity,
-                scale_capacity=current.maximum_scale_count,
-            )
-        geometry = staged.haar_operands.geometry
-        staged.coefficients = bind_sparse_haar_producer_arena(
-            geometry,
-            slot.workspace,
-            rejection_w_own=slot.device_rejection_w_own[
-                : staged.document_count
-            ],
-            rejection_w_sibling_deviation=(
-                slot.device_rejection_w_sibling_deviation[
-                    : staged.document_count
-                ]
-            ),
-            rejection_w_concentration=(
-                slot.device_rejection_w_concentration[
-                    : staged.document_count
-                ]
-            ),
-            rejection_budget=slot.device_rejection_budget[
-                : staged.document_count
-            ],
-            rejection_tiebreak_seed=slot.device_rejection_tiebreak_seed[
-                : staged.document_count
-            ],
-            rejection_minimum_threshold_scale=(
-                source.rejection_family.minimum_threshold_scale
-            ),
-            rejection_budget_minimum_scale=(
-                source.rejection_family.budget_minimum_scale
-            ),
-        )
-        staged.coefficient_workspace = slot.workspace
-        staged.coefficient_document_count = staged.document_count
-        staged.coefficient_scale_count = staged.maximum_scale_count
-        _launch_production(source, staged)
-
-
-def release_batch(
-    source: AnalyticSparseMultiLODSource,
-    staged: StagedAnalyticSparseBatch,
-    consumer_stream: torch.cuda.Stream,
-) -> AnalyticSparseMultiLODSource:
-    """Transfer slot-reuse authority only after all consumers have completed."""
-
-    slot = source.slots[staged.slot_index]
-    slot.reuse_event.record(consumer_stream)
-    return source
 
 
 __all__ = [

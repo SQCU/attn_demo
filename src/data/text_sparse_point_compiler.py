@@ -4,7 +4,7 @@ Glyph samples are a relation, not an open-addressed image cache.  This module
 counts and emits candidate samples in parallel, radix-reduces equal spatial
 keys, and evaluates the composed text-over-background value once per surviving
 point.  Haar addressing and coefficient publication remain source-neutral
-operations owned by :mod:`sparse_haar_functional`.
+operations owned by :mod:`sparse_haar_point_scatter`.
 """
 
 import torch

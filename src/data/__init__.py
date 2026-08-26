@@ -93,14 +93,18 @@ from .analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarCoefficients,
 )
-from .sparse_haar_functional import (
-    epsilon_support_from_sparse_coefficients,
-    finalize_sparse_ztc_rows,
+from .sparse_haar_coefficients import (
     haar_coefficients_from_child_moments,
+)
+from .sparse_haar_keyed_reduction import (
     initialize_sparse_keyed_rows,
-    scatter_sparse_ztc_closure,
     sparse_keyed_segmented_reduction_workspace,
     stable_reduce_sparse_keyed_sums,
+)
+from .sparse_haar_ztc import (
+    epsilon_support_from_sparse_coefficients,
+    finalize_sparse_ztc_rows,
+    scatter_sparse_ztc_closure,
 )
 from .sparse_multilod_autoencoding import (
     SparseCoefficientAutoencodingBatch,
