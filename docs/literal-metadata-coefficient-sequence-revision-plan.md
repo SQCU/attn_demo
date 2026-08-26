@@ -116,9 +116,12 @@ Their emitted H rows nevertheless enter the same literal header sequence.
 Before optimizer construction, each field codec is calibrated from one
 source-selected packed relation: the field median initializes `base`, and the
 shared decoder form is initialized at one tenth of the measured centered field
-spread. Header-RVQ parameter groups then use the configured short-run learning
-rate multiplier. Field fit, latent residual fit, identifier entropy, support
-accuracy, and coefficient-task error remain separate retained measurements.
+spread. Only the residual-FSQ down/up maps and coordinate-conditioned field
+decoder forms use the configured short-run learning-rate multiplier; pooling,
+normalization, base field, token projection, and stage embeddings remain at the
+base optimizer rate. Field fit, latent residual fit, identifier entropy,
+support accuracy, and coefficient-task error remain separate retained
+measurements.
 
 The realized field is evaluated breadth-first. Positive child logits advance
 the frontier. The recovered leaves define the body coefficient coordinates.

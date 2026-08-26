@@ -94,7 +94,7 @@ def _sample_policy(training, step: int) -> BasisRejectionPolicy:
 
 
 def _optimizer_parameter_groups(model, optimizer_values):
-    """Apply the endorsed short-run rate to both header-RVQ modules."""
+    """Apply the endorsed short-run rate only to FSQ and field decode forms."""
 
     base_parameters = []
     header_rvq_parameters = []
@@ -103,7 +103,11 @@ def _optimizer_parameter_groups(model, optimizer_values):
             case [
                 "encoder",
                 "intrinsic_sparsity_rvq" | "realized_sparsity_rvq",
-                *_,
+                "down"
+                | "up"
+                | "field_query"
+                | "field_decoder_form"
+                | "field_decoder_bias_form",
             ]:
                 header_rvq_parameters.append(parameter)
             case _:
