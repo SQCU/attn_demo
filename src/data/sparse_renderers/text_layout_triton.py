@@ -210,8 +210,11 @@ def prepare_text_documents_out(
     identity = tl.load(sample_ids + document, mask=active, other=0).to(tl.uint64)
     stride = output_capacity // documents
     tl.store(output_offsets + document, document * stride, mask=live)
-    leader = (tl.program_id(0) == 0) & (tl.arange(0, BLOCK) == 0)
-    tl.store(output_offsets + documents, documents * stride, mask=leader)
+    tl.store(
+        output_offsets + document + 1,
+        (document + 1) * stride,
+        mask=live,
+    )
 
     policy_uniform = _uniform(
         identity, sampling_seed, tl.full(identity.shape, 13, tl.int64)
