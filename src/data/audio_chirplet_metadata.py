@@ -44,8 +44,6 @@ def audio_chirplet_encoder_packet(
     )
     return BasisEncoderTensorPacket(
         values=rows.values,
-        addresses=rows.addresses,
-        valid_counts=rows.valid_counts,
         content_document_offsets=rows.document_offsets,
         metadata_img_values=values,
         metadata_img_document_row_offsets=exclusive_prefix_offsets(

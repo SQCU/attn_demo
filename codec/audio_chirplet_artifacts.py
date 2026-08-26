@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -23,6 +25,11 @@ from src.data.task_metric_relation import TaskMetricRelation, TaskMetricTable
 class AudioChirpletArtifactArrival(NamedTuple):
     values: Arrival[dict[str, tuple[float | int, ...]]]
     layout: AudioChirpletArtifactLayout
+
+
+class AudioChirpletArtifactFunctionProduct(NamedTuple):
+    publish: Callable[..., AudioChirpletArtifactArrival | None]
+    consume: Callable[[AudioChirpletArtifactArrival, str | Path], dict[str, object]]
 
 
 def _representative_indices(
@@ -219,96 +226,85 @@ def _coefficient_atlases(
     )
 
 
-class CudaAudioChirpletArtifactPublisher:
+def _publish_audio_chirplet_artifacts(
+    publisher: CudaNamedTensorArrivalPublisher,
+    target: PackedAudioClips,
+    reconstruction: PackedAudioClips,
+    target_coefficients: PackedAudioChirpletDocuments,
+    reconstruction_coefficient_values: torch.Tensor,
+    relation: TaskMetricRelation,
+    *,
+    policy_name: str,
+    critical_epsilon: float,
+    child_logit_tail_mass: float,
+    representative_sample_ids: tuple[int, ...],
+    coefficient_atlas_frame_count: int,
+    coefficient_atlas_size: int,
+    coefficient_error_magnification: float,
+) -> AudioChirpletArtifactArrival | None:
     """Publish bounded representative waveforms and retained time columns."""
 
-    __slots__ = ("_publisher",)
-
-    def __init__(self, device: torch.device) -> None:
-        self._publisher = CudaNamedTensorArrivalPublisher(device, torch.float32)
-
-    def publish(
-        self,
-        target: PackedAudioClips,
-        reconstruction: PackedAudioClips,
-        target_coefficients: PackedAudioChirpletDocuments,
-        reconstruction_coefficient_values: torch.Tensor,
-        relation: TaskMetricRelation,
-        *,
-        policy_name: str,
-        critical_epsilon: float,
-        child_logit_tail_mass: float,
-        representative_sample_ids: tuple[int, ...],
-        coefficient_atlas_frame_count: int,
-        coefficient_atlas_size: int,
-        coefficient_error_magnification: float,
-    ) -> AudioChirpletArtifactArrival | None:
-        document_relation = next(
-            table for table in relation.tables if table.name == "document"
-        )
-        time_relation = next(
-            table
-            for table in relation.tables
-            if table.name == "coefficient_time"
-        )
-        selected = _representative_indices(
-            document_relation,
-            representative_sample_ids,
-        )
-        counts, source_positions = _packed_waveform_positions(target, selected)
-        block_counts, block_columns = _selected_time_blocks(
-            time_relation,
-            document_relation.axis_coordinates[selected, 0],
-        )
-        target_atlas, reconstruction_atlas, difference_atlas = (
-            _coefficient_atlases(
-                target_coefficients,
-                reconstruction_coefficient_values,
-                selected,
-                frame_count=coefficient_atlas_frame_count,
-                size=coefficient_atlas_size,
-                magnification=coefficient_error_magnification,
-            )
-        )
-        arrival = self._publisher.publish(
+    document_relation = next(
+        table for table in relation.tables if table.name == "document"
+    )
+    time_relation = next(
+        table for table in relation.tables if table.name == "coefficient_time"
+    )
+    selected = _representative_indices(
+        document_relation,
+        representative_sample_ids,
+    )
+    counts, source_positions = _packed_waveform_positions(target, selected)
+    block_counts, block_columns = _selected_time_blocks(
+        time_relation,
+        document_relation.axis_coordinates[selected, 0],
+    )
+    target_atlas, reconstruction_atlas, difference_atlas = _coefficient_atlases(
+        target_coefficients,
+        reconstruction_coefficient_values,
+        selected,
+        frame_count=coefficient_atlas_frame_count,
+        size=coefficient_atlas_size,
+        magnification=coefficient_error_magnification,
+    )
+    arrival = publisher.publish(
+        (
+            ("representative_document_indices", selected),
+            ("sample_counts", counts),
+            ("block_counts", block_counts),
+            ("target_waveforms", target.values.index_select(0, source_positions)),
             (
-                ("representative_document_indices", selected),
-                ("sample_counts", counts),
-                ("block_counts", block_counts),
-                ("target_waveforms", target.values.index_select(0, source_positions)),
-                (
-                    "reconstruction_waveforms",
-                    reconstruction.values.index_select(0, source_positions),
-                ),
-                ("block_metric_columns", block_columns),
-                ("target_coefficient_atlas", target_atlas),
-                ("reconstruction_coefficient_atlas", reconstruction_atlas),
-                ("difference_coefficient_atlas", difference_atlas),
-            )
-        )
-        if arrival is None:
-            return None
-        return AudioChirpletArtifactArrival(
-            values=arrival,
-            layout=AudioChirpletArtifactLayout(
-                sample_rate=target.sample_rate,
-                channel_count=target.values.shape[1],
-                policy_name=policy_name,
-                critical_epsilon=critical_epsilon,
-                child_logit_tail_mass=child_logit_tail_mass,
-                metric_names=time_relation.metric_names,
-                representative_names=tuple(
-                    f"sample_{sample_id}"
-                    for sample_id in representative_sample_ids
-                ),
-                coefficient_atlas_frame_count=coefficient_atlas_frame_count,
-                coefficient_atlas_size=coefficient_atlas_size,
-                coefficient_atlas_rate=24,
+                "reconstruction_waveforms",
+                reconstruction.values.index_select(0, source_positions),
             ),
+            ("block_metric_columns", block_columns),
+            ("target_coefficient_atlas", target_atlas),
+            ("reconstruction_coefficient_atlas", reconstruction_atlas),
+            ("difference_coefficient_atlas", difference_atlas),
         )
+    )
+    if arrival is None:
+        return None
+    return AudioChirpletArtifactArrival(
+        values=arrival,
+        layout=AudioChirpletArtifactLayout(
+            sample_rate=target.sample_rate,
+            channel_count=target.values.shape[1],
+            policy_name=policy_name,
+            critical_epsilon=critical_epsilon,
+            child_logit_tail_mass=child_logit_tail_mass,
+            metric_names=time_relation.metric_names,
+            representative_names=tuple(
+                f"sample_{sample_id}" for sample_id in representative_sample_ids
+            ),
+            coefficient_atlas_frame_count=coefficient_atlas_frame_count,
+            coefficient_atlas_size=coefficient_atlas_size,
+            coefficient_atlas_rate=24,
+        ),
+    )
 
 
-def consume_audio_chirplet_artifacts(
+def _consume_audio_chirplet_artifacts(
     arrival: AudioChirpletArtifactArrival,
     output_directory: str | Path,
 ) -> dict[str, object]:
@@ -322,8 +318,20 @@ def consume_audio_chirplet_artifacts(
     )
 
 
+def audio_chirplet_artifact_function_product(
+    device: torch.device,
+) -> AudioChirpletArtifactFunctionProduct:
+    """Bind device publication and bounded host rendering exactly once."""
+
+    publisher = CudaNamedTensorArrivalPublisher(device, torch.float32)
+    return AudioChirpletArtifactFunctionProduct(
+        publish=partial(_publish_audio_chirplet_artifacts, publisher),
+        consume=_consume_audio_chirplet_artifacts,
+    )
+
+
 __all__ = [
     "AudioChirpletArtifactArrival",
-    "CudaAudioChirpletArtifactPublisher",
-    "consume_audio_chirplet_artifacts",
+    "AudioChirpletArtifactFunctionProduct",
+    "audio_chirplet_artifact_function_product",
 ]

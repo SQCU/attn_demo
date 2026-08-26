@@ -13,10 +13,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 )
 from torch.nn.attention.flex_attention import BlockMask
 
-from src.data.model_tensor_packets import (
-    BasisDecoderTensorPacket,
-    BasisEncoderTensorPacket,
-)
+from src.data.model_tensor_packets import BasisEncoderTensorPacket
 
 from .counted_document_ids import counted_document_ids
 from .packed_causal_transformer import PackedCausalTransformerWorkspace
@@ -71,10 +68,34 @@ class LiteralSequenceFunctionProduct(NamedTuple):
     ]
 
 
+class TaskBasisExecutionWorkspace(NamedTuple):
+    encoder: PackedCausalTransformerWorkspace
+    decoder: PackedCausalTransformerWorkspace
+
+
+class TaskBasisAutoencoding(NamedTuple):
+    encoder: TaskBasisEncoderOutput
+    decoder: TaskBasisDecoding
+
+
+class TaskBasisAutoencoderFunctionProduct(NamedTuple):
+    prepare: Callable[[BasisEncoderTensorPacket], PreparedTaskBasisEncoding]
+    allocate: Callable[
+        [PreparedTaskBasisEncoding, torch.device | str],
+        TaskBasisExecutionWorkspace,
+    ]
+    execute: Callable[
+        [PreparedTaskBasisEncoding, TaskBasisExecutionWorkspace],
+        TaskBasisAutoencoding,
+    ]
+    autoencode: Callable[[BasisEncoderTensorPacket], TaskBasisAutoencoding]
+
+
 class TaskBasisFunctionProducts(NamedTuple):
     coefficients: CoefficientRowFunctionProduct
     metadata: MetadataFunctionProduct
     literal_sequences: LiteralSequenceFunctionProduct
+    autoencoder: TaskBasisAutoencoderFunctionProduct
 
 
 def coefficient_row_function_product(
@@ -214,13 +235,15 @@ def literal_sequence_function_product(
 
 
 def prepare_task_basis_encoding(
-    functions: TaskBasisFunctionProducts,
+    coefficients: CoefficientRowFunctionProduct,
+    metadata_function: MetadataFunctionProduct,
+    literal_sequences: LiteralSequenceFunctionProduct,
     packet: BasisEncoderTensorPacket,
 ) -> PreparedTaskBasisEncoding:
-    metadata = functions.metadata.encode(packet)
-    literal = functions.literal_sequences.encode(
+    metadata = metadata_function.encode(packet)
+    literal = literal_sequences.encode(
         metadata,
-        functions.coefficients.embed(packet.values),
+        coefficients.embed(packet.values),
         packet.content_document_offsets,
     )
     return PreparedTaskBasisEncoding(
@@ -266,17 +289,16 @@ def encode_task_basis_prepared(
 
 def prepare_task_basis_decoding(
     decoder: TaskBasisDecoder,
-    functions: TaskBasisFunctionProducts,
+    literal_sequences: LiteralSequenceFunctionProduct,
     encoding: TaskBasisEncoding,
-    packet: BasisDecoderTensorPacket,
 ) -> PreparedTaskBasisDecoding:
-    literal = functions.literal_sequences.decode(
+    literal = literal_sequences.decode(
         encoding,
         decoder.latent_embedding(encoding.content_latents),
-        packet.content_document_offsets,
+        encoding.content_document_offsets,
     )
     return PreparedTaskBasisDecoding(
-        packet=packet,
+        content_document_offsets=encoding.content_document_offsets,
         packed=literal.packed,
         block_mask=literal.block_mask,
     )
@@ -284,7 +306,7 @@ def prepare_task_basis_decoding(
 
 def decode_task_basis_prepared(
     decoder: TaskBasisDecoder,
-    functions: TaskBasisFunctionProducts,
+    coefficients: CoefficientRowFunctionProduct,
     prepared: PreparedTaskBasisDecoding,
     workspace: PackedCausalTransformerWorkspace,
 ) -> TaskBasisDecoding:
@@ -295,16 +317,98 @@ def decode_task_basis_prepared(
         prepared.packed.document_offsets[-1].to(torch.int32),
         workspace,
     )
-    values = functions.coefficients.unembed(
+    values = coefficients.unembed(
         hidden.index_select(0, prepared.packed.continuous_positions)
     )
     return TaskBasisDecoding(
         values=values,
-        addresses=prepared.packet.addresses,
-        valid_counts=prepared.packet.valid_counts,
-        document_offsets=prepared.packet.content_document_offsets,
+        document_offsets=prepared.content_document_offsets,
         states=hidden,
         block_mask=prepared.block_mask,
+    )
+
+
+def task_basis_autoencoder_function_product(
+    encoder: TaskBasisEncoder,
+    decoder: TaskBasisDecoder,
+    coefficients: CoefficientRowFunctionProduct,
+    metadata: MetadataFunctionProduct,
+    literal_sequences: LiteralSequenceFunctionProduct,
+) -> TaskBasisAutoencoderFunctionProduct:
+    """Compose the literal metadata, SiT trunks, latent, and coefficient pair."""
+
+    workspace_by_device: dict[
+        torch.device,
+        tuple[int, TaskBasisExecutionWorkspace],
+    ] = {}
+
+    def prepare(
+        packet: BasisEncoderTensorPacket,
+    ) -> PreparedTaskBasisEncoding:
+        return prepare_task_basis_encoding(
+            coefficients,
+            metadata,
+            literal_sequences,
+            packet,
+        )
+
+    def allocate(
+        prepared: PreparedTaskBasisEncoding,
+        device: torch.device | str,
+    ) -> TaskBasisExecutionWorkspace:
+        row_capacity = prepared.packed.values.shape[0]
+        return TaskBasisExecutionWorkspace(
+            encoder=encoder.backbone.allocate_execution_workspace(
+                row_capacity=row_capacity,
+                device=device,
+            ),
+            decoder=decoder.backbone.allocate_execution_workspace(
+                row_capacity=row_capacity,
+                device=device,
+            ),
+        )
+
+    def execute(
+        prepared: PreparedTaskBasisEncoding,
+        workspace: TaskBasisExecutionWorkspace,
+    ) -> TaskBasisAutoencoding:
+        encoded = encode_task_basis_prepared(
+            encoder,
+            prepared,
+            workspace.encoder,
+        )
+        decoding = prepare_task_basis_decoding(
+            decoder,
+            literal_sequences,
+            encoded.encoding,
+        )
+        return TaskBasisAutoencoding(
+            encoder=encoded,
+            decoder=decode_task_basis_prepared(
+                decoder,
+                coefficients,
+                decoding,
+                workspace.decoder,
+            ),
+        )
+
+    def autoencode(packet: BasisEncoderTensorPacket) -> TaskBasisAutoencoding:
+        prepared = prepare(packet)
+        device = packet.values.device
+        required_capacity = prepared.packed.values.shape[0]
+        cached = workspace_by_device.get(device)
+        if cached is None or required_capacity > cached[0]:
+            workspace = allocate(prepared, device)
+            workspace_by_device[device] = (required_capacity, workspace)
+        else:
+            workspace = cached[1]
+        return execute(prepared, workspace)
+
+    return TaskBasisAutoencoderFunctionProduct(
+        prepare,
+        allocate,
+        execute,
+        autoencode,
     )
 
 
@@ -313,6 +417,9 @@ __all__ = [
     "LiteralSequenceFunctionProduct",
     "MetadataFunctionProduct",
     "PreparedLiteralSequence",
+    "TaskBasisAutoencoderFunctionProduct",
+    "TaskBasisAutoencoding",
+    "TaskBasisExecutionWorkspace",
     "TaskBasisFunctionProducts",
     "coefficient_row_function_product",
     "decode_task_basis_prepared",
@@ -321,4 +428,5 @@ __all__ = [
     "metadata_function_product",
     "prepare_task_basis_decoding",
     "prepare_task_basis_encoding",
+    "task_basis_autoencoder_function_product",
 ]

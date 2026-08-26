@@ -9,6 +9,11 @@ from collections.abc import Sequence
 
 from PIL import Image, ImageDraw
 
+from codec.task_basis_formats import (
+    TASK_BASIS_EVALUATION_FORMAT,
+    TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
+)
+
 
 def _plot_mean_variance(
     path: Path,
@@ -118,8 +123,7 @@ def write_task_basis_training_trajectory(
     )
     if (
         not reports
-        or reports[0]["format"]
-        != "sit_task_basis_evaluation_v5_compact_distribution_relation"
+        or reports[0]["format"] != TASK_BASIS_EVALUATION_FORMAT
     ):
         return None
     output = Path(output_directory)
@@ -176,7 +180,7 @@ def write_task_basis_training_trajectory(
     path.write_text(
         json.dumps(
             {
-                "format": "task_basis_training_trajectory_v5_compact_distribution_relation",
+                "format": TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
                 "reports": [str(path) for path in report_paths],
                 "series": series,
             },

@@ -11,8 +11,6 @@ from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQTokenLay
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 
-from src.data.model_tensor_packets import BasisDecoderTensorPacket
-
 from .packed_causal_transformer import PackedCausalTransformer
 from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
@@ -22,15 +20,13 @@ from .task_basis_tokenizer_config import TaskBasisSITConfig
 
 
 class PreparedTaskBasisDecoding(NamedTuple):
-    packet: BasisDecoderTensorPacket
+    content_document_offsets: torch.Tensor
     packed: PackedLiteralPrefixEmbeddingResult
     block_mask: BlockMask
 
 
 class TaskBasisDecoding(NamedTuple):
     values: torch.Tensor
-    addresses: torch.Tensor
-    valid_counts: torch.Tensor
     document_offsets: torch.Tensor
     states: torch.Tensor
     block_mask: BlockMask

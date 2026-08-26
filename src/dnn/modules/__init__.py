@@ -114,6 +114,9 @@ _MODULE_EXPORTS = {
         "LiteralSequenceFunctionProduct",
         "MetadataFunctionProduct",
         "PreparedLiteralSequence",
+        "TaskBasisAutoencoderFunctionProduct",
+        "TaskBasisAutoencoding",
+        "TaskBasisExecutionWorkspace",
         "TaskBasisFunctionProducts",
         "coefficient_row_function_product",
         "decode_task_basis_prepared",
@@ -122,9 +125,9 @@ _MODULE_EXPORTS = {
         "metadata_function_product",
         "prepare_task_basis_decoding",
         "prepare_task_basis_encoding",
+        "task_basis_autoencoder_function_product",
     ),
     "task_basis_tokenizer": (
-        "TaskBasisExecutionWorkspace",
         "TaskBasisSpectralTokenizer",
     ),
     "task_basis_tokenizer_config": (

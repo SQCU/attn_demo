@@ -12,10 +12,10 @@ from .audio_chirplet import (
     AudioChirpletPolicy,
     PackedAudioChirpletDocuments,
     analyze_audio_chirplets,
+    audio_chirplet_config_from_mapping,
 )
 from .audio_chirplet_metadata import audio_chirplet_encoder_packet
 from .audio_media import (
-    AudioMediaPopulation,
     PackedAudioClips,
     compile_uniform_audio_clip_schedule,
     load_audio_media_population,
@@ -36,53 +36,14 @@ class PreparedAudioChirpletAutoencoding(NamedTuple):
 
 
 class AudioChirpletAutoencodingDataModule(NamedTuple):
-    population: AudioMediaPopulation
     durations_seconds: tuple[int, ...]
-    sampling_seed: int
     chirplet: AudioChirpletConfig
-    analysis: Callable[..., PackedAudioChirpletDocuments]
     metric_functional: TaskMetricFunctional
-    metadata_descriptor_width: int
-    device: torch.device
-
-    def sample_waveforms(
-        self,
-        sample_ids: Sequence[int],
-    ) -> PackedAudioClips:
-        identities = torch.tensor(tuple(sample_ids), dtype=torch.int64)
-        schedule = compile_uniform_audio_clip_schedule(
-            identities,
-            self.population,
-            durations_seconds=self.durations_seconds,
-            sampling_seed=self.sampling_seed,
-        )
-        return pack_audio_clips(
-            self.population,
-            schedule,
-            device=self.device,
-        )
-
-    def prepare(
-        self,
-        sample_ids: Sequence[int],
-        policy: AudioChirpletPolicy,
-    ) -> PreparedAudioChirpletAutoencoding:
-        clips = self.sample_waveforms(sample_ids)
-        target = self.analysis(
-            clips,
-            self.chirplet,
-            policy,
-        )
-        encoder = audio_chirplet_encoder_packet(
-            target,
-            descriptor_width=self.metadata_descriptor_width,
-        )
-        return PreparedAudioChirpletAutoencoding(
-            waveforms=clips,
-            target=target,
-            encoder=encoder,
-            policy=policy,
-        )
+    sample: Callable[[Sequence[int]], PackedAudioClips]
+    prepare: Callable[
+        [Sequence[int], AudioChirpletPolicy],
+        PreparedAudioChirpletAutoencoding,
+    ]
 
 
 def open_audio_chirplet_autoencoding_data_module(
@@ -95,26 +56,52 @@ def open_audio_chirplet_autoencoding_data_module(
 
     values = data_configuration["config"]
     metadata = model_configuration["metadata_rvq"]
-    chirplet = AudioChirpletConfig.from_mapping(
+    chirplet = audio_chirplet_config_from_mapping(
         model_configuration["task_basis"]["audio_chirplet"]
     )
+    population = load_audio_media_population(str(values["manifest"]))
+    durations_seconds = tuple(int(value) for value in values["durations_seconds"])
+    sampling_seed = int(values["sampling_seed"])
+    descriptor_width = int(metadata["descriptor_width"])
     analysis = {
         "zero_extension_v1": analyze_audio_chirplets,
     }[chirplet.boundary_law]
+
+    def sample(sample_ids: Sequence[int]) -> PackedAudioClips:
+        identities = torch.tensor(tuple(sample_ids), dtype=torch.int64)
+        schedule = compile_uniform_audio_clip_schedule(
+            identities,
+            population,
+            durations_seconds=durations_seconds,
+            sampling_seed=sampling_seed,
+        )
+        return pack_audio_clips(population, schedule, device=device)
+
+    def prepare(
+        sample_ids: Sequence[int],
+        policy: AudioChirpletPolicy,
+    ) -> PreparedAudioChirpletAutoencoding:
+        clips = sample(sample_ids)
+        target = analysis(clips, chirplet, policy)
+        return PreparedAudioChirpletAutoencoding(
+            waveforms=clips,
+            target=target,
+            encoder=audio_chirplet_encoder_packet(
+                target,
+                descriptor_width=descriptor_width,
+            ),
+            policy=policy,
+        )
+
     return AudioChirpletAutoencodingDataModule(
-        population=load_audio_media_population(str(values["manifest"])),
-        durations_seconds=tuple(
-            int(value) for value in values["durations_seconds"]
-        ),
-        sampling_seed=int(values["sampling_seed"]),
+        durations_seconds=durations_seconds,
         chirplet=chirplet,
-        analysis=analysis,
         metric_functional=TaskMetricFunctional(
             name="complete_complex_audio_chirplet_frame_v1",
             measure=audio_chirplet_task_metric_relation,
         ),
-        metadata_descriptor_width=int(metadata["descriptor_width"]),
-        device=device,
+        sample=sample,
+        prepare=prepare,
     )
 
 

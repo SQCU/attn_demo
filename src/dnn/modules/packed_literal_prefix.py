@@ -6,13 +6,6 @@ import torch
 from torch import nn
 
 
-class PackedLiteralPrefixInput(NamedTuple):
-    literal_token_ids: torch.Tensor
-    literal_document_offsets: torch.Tensor
-    continuous_rows: torch.Tensor
-    continuous_document_offsets: torch.Tensor
-
-
 class PackedLiteralPrefixLayout(NamedTuple):
     document_offsets: torch.Tensor
     local_ordinals: torch.Tensor
@@ -127,25 +120,10 @@ class PackedLiteralPrefixEmbedding(nn.Module):
             continuous_positions=layout.continuous_positions,
         )
 
-    def forward(
-        self,
-        packed: PackedLiteralPrefixInput,
-    ) -> PackedLiteralPrefixEmbeddingResult:
-        layout = prepare_packed_literal_prefix_layout(
-            packed.literal_document_offsets,
-            packed.continuous_document_offsets,
-        )
-        return self.forward_prepared(
-            packed.literal_token_ids,
-            packed.continuous_rows,
-            layout,
-        )
-
 
 __all__ = [
     "PackedLiteralPrefixEmbedding",
     "PackedLiteralPrefixEmbeddingResult",
-    "PackedLiteralPrefixInput",
     "PackedLiteralPrefixLayout",
     "prepare_packed_literal_prefix_layout",
 ]

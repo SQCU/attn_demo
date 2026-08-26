@@ -17,8 +17,6 @@
     },
     "task_basis_loss": {
       "coefficient_value": 1.0,
-      "support": 1.0,
-      "intrinsic_field": 1.0,
       "metadata_rvq": 1.0
     },
     "basis_row_embedding": {

@@ -18,21 +18,20 @@ class AudioChirpletConfig(NamedTuple):
     boundary_law: str
     coordinate_order: tuple[str, ...]
 
-    @classmethod
-    def from_mapping(
-        cls,
-        values: Mapping[str, object],
-    ) -> "AudioChirpletConfig":
-        return cls(
-            window_lengths=tuple(int(value) for value in values["window_lengths"]),
-            hop_lengths=tuple(int(value) for value in values["hop_lengths"]),
-            chirp_rates_hz_per_second=tuple(
-                float(value) for value in values["chirp_rates_hz_per_second"]
-            ),
-            window_law=str(values["window_law"]),
-            boundary_law=str(values["boundary_law"]),
-            coordinate_order=tuple(str(value) for value in values["coordinate_order"]),
-        )
+
+def audio_chirplet_config_from_mapping(
+    values: Mapping[str, object],
+) -> AudioChirpletConfig:
+    return AudioChirpletConfig(
+        window_lengths=tuple(int(value) for value in values["window_lengths"]),
+        hop_lengths=tuple(int(value) for value in values["hop_lengths"]),
+        chirp_rates_hz_per_second=tuple(
+            float(value) for value in values["chirp_rates_hz_per_second"]
+        ),
+        window_law=str(values["window_law"]),
+        boundary_law=str(values["boundary_law"]),
+        coordinate_order=tuple(str(value) for value in values["coordinate_order"]),
+    )
 
 
 class AudioChirpletPolicy(NamedTuple):
@@ -71,4 +70,5 @@ __all__ = [
     "AudioChirpletConfig",
     "AudioChirpletPolicy",
     "PackedAudioChirpletDocuments",
+    "audio_chirplet_config_from_mapping",
 ]

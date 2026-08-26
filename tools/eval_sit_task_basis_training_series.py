@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.sit_task_basis_checkpoint_evaluation import evaluate_checkpoint
+from codec.task_basis_formats import TASK_BASIS_EVALUATION_SERIES_FORMAT
 from codec.task_basis_training_trajectory import (
     write_task_basis_training_trajectory,
 )
@@ -44,7 +45,7 @@ def main() -> None:
     pending.write_text(
         json.dumps(
             {
-                "format": "sit_task_basis_evaluation_series_v5_compact_distribution_relation",
+                "format": TASK_BASIS_EVALUATION_SERIES_FORMAT,
                 "checkpoint_directory": str(checkpoint_directory),
                 "checkpoints": [str(path) for path in checkpoints],
                 "reports": [str(path) for path in reports],
