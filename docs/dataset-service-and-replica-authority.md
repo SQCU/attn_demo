@@ -21,6 +21,9 @@ Discovery is multicast within the data fabric, with optional stable fabric
 seed endpoints for routed deployments. Discovery latency and byte-range I/O
 timeouts are separate configuration operands: a short discovery interval must
 not become the deadline for transferring a multi-megabyte training document.
+Each range restarts from its declared byte offset after a transport failure and
+rotates through the discovered replica relation; retry counts are retained as
+source-data metrics rather than hidden by the trainer.
 Dataset configuration and sampling remain unchanged across clients. A trainer
 starts when at least one verified replica is reachable. Falling below the
 configured desired replica count emits one warning containing the dataset

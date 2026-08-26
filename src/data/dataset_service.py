@@ -37,6 +37,7 @@ class DatasetDiscoveryConfig(NamedTuple):
     multicast_port: int
     discovery_timeout_seconds: float
     range_timeout_seconds: float
+    range_retry_count: int
     desired_replica_count: int
     range_worker_count: int
     seed_endpoints: tuple[str, ...]
@@ -120,6 +121,7 @@ def dataset_discovery_config_from_mapping(
         multicast_port=int(values["multicast_port"]),
         discovery_timeout_seconds=float(values["discovery_timeout_seconds"]),
         range_timeout_seconds=float(values["range_timeout_seconds"]),
+        range_retry_count=int(values["range_retry_count"]),
         desired_replica_count=int(values["desired_replica_count"]),
         range_worker_count=int(values["range_worker_count"]),
         seed_endpoints=tuple(str(value) for value in values["seed_endpoints"]),
@@ -428,6 +430,43 @@ def _read_range(
             received += count
 
 
+def _read_range_from_replicas(
+    client: DatasetClient,
+    replica_start: int,
+    requested: DatasetByteRange,
+    destination: torch.Tensor,
+) -> int:
+    """Read one complete range, rotating replicas after transport failures."""
+
+    last_failure = None
+    for attempt in range(client.config.range_retry_count + 1):
+        endpoint = client.replicas[
+            (replica_start + attempt) % len(client.replicas)
+        ]
+        try:
+            _read_range(
+                endpoint,
+                client.descriptor,
+                requested,
+                destination,
+                client.config.range_timeout_seconds,
+            )
+            return attempt
+        except (OSError, EOFError, json.JSONDecodeError) as failure:
+            last_failure = failure
+    raise RuntimeError(
+        " ".join(
+            (
+                f"dataset={client.descriptor.identity}",
+                f"blob={requested.blob_name}",
+                f"offset={requested.byte_offset}",
+                f"length={requested.byte_length}",
+                "exhausted every configured range retry",
+            )
+        )
+    ) from last_failure
+
+
 def _service_metrics(
     endpoint: DatasetReplicaEndpoint,
     timeout: float,
@@ -472,6 +511,7 @@ def open_dataset_client(
         )
     client_counters: dict[str, float | int] = {
         "range_count": 0,
+        "range_retry_count": 0,
         "bytes_received": 0,
         "range_wait_seconds": 0.0,
         "range_cpu_seconds": 0.0,
@@ -508,23 +548,24 @@ def read_dataset_ranges(
     ) as workers:
         futures = tuple(
             workers.submit(
-                _read_range,
-                client.replicas[(replica_base + index) % len(client.replicas)],
-                client.descriptor,
+                _read_range_from_replicas,
+                client,
+                replica_base + index,
                 requested,
                 destination,
-                client.config.range_timeout_seconds,
             )
             for index, (requested, destination) in enumerate(
                 zip(ranges, destinations)
             )
         )
-        for future in futures:
-            future.result()
+        range_retry_count = sum(future.result() for future in futures)
     with client.counter_lock:
         client.counters["range_count"] = int(
             client.counters["range_count"]
         ) + len(ranges)
+        client.counters["range_retry_count"] = int(
+            client.counters["range_retry_count"]
+        ) + range_retry_count
         client.counters["bytes_received"] = int(
             client.counters["bytes_received"]
         ) + sum(item.byte_length for item in ranges)

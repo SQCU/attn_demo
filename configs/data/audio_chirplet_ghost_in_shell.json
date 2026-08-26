@@ -7,7 +7,8 @@
         "multicast_group": "239.77.12.1",
         "multicast_port": 49750,
         "discovery_timeout_seconds": 2.0,
-        "range_timeout_seconds": 30.0,
+        "range_timeout_seconds": 10.0,
+        "range_retry_count": 5,
         "desired_replica_count": 2,
         "range_worker_count": 2,
         "seed_endpoints": ["100.102.120.16:49751"]

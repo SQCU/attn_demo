@@ -230,6 +230,7 @@ def _telemetry_record(
 def _source_data_relation(before, after, preparation_seconds, update_seconds):
     cumulative_names = (
         "range_count",
+        "range_retry_count",
         "bytes_received",
         "range_wait_seconds",
         "range_cpu_seconds",
