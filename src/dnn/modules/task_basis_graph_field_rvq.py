@@ -75,7 +75,7 @@ def decode_graph_field(
         module.path_digit_embeddings,
         node_codes,
         node_depths,
-    )
+    ).to(module.atom_weights.dtype)
     document_count = code.document_token_offsets.shape[0] - 1
     selected_ids = code.token_ids.reshape(document_count, module.config.stage_count)
     output = module.base_field[None, :].expand(
