@@ -10,20 +10,18 @@ import torch
 import wavelets
 
 from .basis_refinement_graph import (
-    child_logit_tail_selection,
     intrinsic_refinement_field,
     morton_leaf_coordinates,
-    morton_prefix_codes,
     realized_refinement_field,
-    realized_refinement_graph,
 )
 from .basis_rows import (
     BasisRejectionPolicy,
     PackedBasisLayout,
-    PackedBasisRefinementGraph,
     PackedBasisRows,
 )
-from .coefficients import CoefficientBatch, unpack_subbands
+from .haar_coefficient_policy import reject_haar_coefficients
+from .haar_coefficient_source import coefficient_batch_haar_relation
+from .haar_coefficient_types import PackedHaarDocuments
 from .image_serialization import ImageCoefficientSerialization
 from .model_tensor_packets import BasisEncoderTensorPacket
 from .sources.dragon import (
@@ -51,23 +49,6 @@ class HaarTaskBasisConfig(NamedTuple):
     coordinate_order: tuple[str, ...]
 
 
-class PackedHaarDocuments(NamedTuple):
-    rows: PackedBasisRows
-    complete_rows: PackedBasisRows
-    intrinsic_graph: PackedBasisRefinementGraph
-    realized_graph: PackedBasisRefinementGraph
-    heights: torch.Tensor
-    widths: torch.Tensor
-    channel_counts: torch.Tensor
-    channel_capacity: int
-    levels: torch.Tensor
-    complete_coefficient_counts: torch.Tensor
-    complete_coefficient_energy: torch.Tensor
-    retained_coefficient_energy: torch.Tensor
-    coefficient_rms: torch.Tensor
-    sample_ids: torch.Tensor
-
-
 def haar_task_basis_config_from_mapping(
     values: Mapping[str, object],
 ) -> HaarTaskBasisConfig:
@@ -82,224 +63,6 @@ def haar_task_basis_config_from_mapping(
 
 def _integer_width(maximum: int) -> int:
     return max(maximum, 0).bit_length()
-
-
-def _document_atomic_rows(
-    coefficients: CoefficientBatch,
-    document: int,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    source = coefficients.document(document)
-    bands = unpack_subbands(source.bricks, source.layout)
-    values = []
-    addresses = []
-
-    def append_band(tensor: torch.Tensor, scale: int, orientation: int) -> None:
-        height, width = tensor.shape[-2:]
-        rows = torch.arange(height, dtype=torch.int64, device=tensor.device)
-        columns = torch.arange(width, dtype=torch.int64, device=tensor.device)
-        yy, xx = torch.meshgrid(rows, columns, indexing="ij")
-        count = height * width
-        values.append(tensor.movedim(-3, -1).reshape(count, source.layout.channels))
-        addresses.append(
-            torch.stack(
-                (
-                    torch.full((count,), scale, dtype=torch.int64, device=tensor.device),
-                    yy.reshape(-1),
-                    xx.reshape(-1),
-                    torch.full(
-                        (count,),
-                        orientation,
-                        dtype=torch.int64,
-                        device=tensor.device,
-                    ),
-                ),
-                dim=1,
-            )
-        )
-
-    append_band(bands.approx, 0, 0)
-    for scale, detail in enumerate(bands.details, 1):
-        for orientation, tensor in enumerate(detail, 1):
-            append_band(tensor, scale, orientation)
-    return torch.cat(values), torch.cat(addresses)
-
-
-def analyze_haar_basis(
-    coefficients: CoefficientBatch,
-    sample_ids: torch.Tensor,
-    policy: BasisRejectionPolicy,
-) -> PackedHaarDocuments:
-    """Select atomic Haar coordinates with the shared epsilon/tail family."""
-
-    selected_values = []
-    selected_addresses = []
-    selected_codes = []
-    selected_depths = []
-    selected_documents = []
-    selected_epsilon = []
-    intrinsic_codes = []
-    intrinsic_depths = []
-    intrinsic_documents = []
-    intrinsic_epsilon = []
-    complete_values = []
-    complete_addresses = []
-    complete_codes = []
-    complete_depths = []
-    complete_documents = []
-    heights = []
-    widths = []
-    channels = []
-    levels = []
-    complete_counts = []
-    complete_energy = []
-    retained_energy = []
-    coefficient_rms = []
-    log_threshold = math.log(policy.critical_epsilon)
-    log_intrinsic_minimum = math.log(
-        policy.intrinsic_critical_epsilon_minimum
-    )
-    for document in range(coefficients.document_count):
-        layout = coefficients.layouts[document]
-        values, addresses = _document_atomic_rows(coefficients, document)
-        energy = values.to(torch.float32).square().sum()
-        rms = torch.sqrt(
-            energy / (values.shape[0] * layout.channels)
-        ).clamp_min(torch.finfo(torch.float32).tiny)
-        widths_for_document = torch.tensor(
-            (
-                _integer_width(layout.levels),
-                _integer_width(layout.height - 1),
-                _integer_width(layout.width - 1),
-                2,
-            ),
-            dtype=torch.int64,
-            device=values.device,
-        )
-        repeated_widths = widths_for_document[None, :].expand(
-            values.shape[0],
-            -1,
-        )
-        codes, depths = morton_prefix_codes(addresses, repeated_widths)
-        complete_order = torch.argsort(codes, stable=True)
-        complete_values.append(values[complete_order])
-        complete_addresses.append(addresses[complete_order])
-        complete_codes.append(codes[complete_order])
-        complete_depths.append(depths[complete_order])
-        complete_documents.append(
-            torch.full_like(codes, document)[complete_order]
-        )
-        log_epsilon = torch.log(
-            values.to(torch.float32).square().sum(1).sqrt() / rms
-        )
-        document_ids = torch.full_like(codes, document)
-        intrinsic = log_epsilon >= log_intrinsic_minimum
-        intrinsic_codes.append(codes[intrinsic])
-        intrinsic_depths.append(depths[intrinsic])
-        intrinsic_documents.append(document_ids[intrinsic])
-        intrinsic_epsilon.append(log_epsilon[intrinsic])
-        threshold_positions = torch.nonzero(
-            log_epsilon >= log_threshold
-        ).flatten()
-        keep = torch.zeros_like(log_epsilon, dtype=torch.bool)
-        keep[threshold_positions] = child_logit_tail_selection(
-            document_ids.index_select(0, threshold_positions),
-            codes.index_select(0, threshold_positions),
-            depths.index_select(0, threshold_positions),
-            log_epsilon.index_select(0, threshold_positions),
-            policy.child_logit_tail_mass,
-        )
-        order = torch.argsort(codes[keep], stable=True)
-        selected_values.append(values[keep][order])
-        selected_addresses.append(addresses[keep][order])
-        selected_codes.append(codes[keep][order])
-        selected_depths.append(depths[keep][order])
-        selected_documents.append(document_ids[keep][order])
-        selected_epsilon.append(log_epsilon[keep][order])
-        heights.append(layout.height)
-        widths.append(layout.width)
-        channels.append(layout.channels)
-        levels.append(layout.levels)
-        complete_counts.append(values.shape[0])
-        complete_energy.append(energy)
-        retained_energy.append(values[keep].to(torch.float32).square().sum())
-        coefficient_rms.append(rms)
-    values = torch.cat(selected_values)
-    addresses = torch.cat(selected_addresses)
-    codes = torch.cat(selected_codes)
-    depths = torch.cat(selected_depths)
-    document_ids = torch.cat(selected_documents)
-    epsilon = torch.cat(selected_epsilon)
-    document_count = coefficients.document_count
-    device = values.device
-    all_complete_values = torch.cat(complete_values)
-    all_complete_addresses = torch.cat(complete_addresses)
-    all_complete_codes = torch.cat(complete_codes)
-    all_complete_depths = torch.cat(complete_depths)
-    all_complete_documents = torch.cat(complete_documents)
-    channel_counts = torch.tensor(channels, dtype=torch.int64, device=device)
-    return PackedHaarDocuments(
-        rows=PackedBasisRows(
-            values=values,
-            addresses=addresses,
-            morton_codes=codes,
-            morton_depths=depths,
-            valid_counts=torch.tensor(
-                channels,
-                dtype=torch.int64,
-                device=device,
-            ).index_select(0, document_ids),
-            document_ids=document_ids,
-            document_offsets=exclusive_prefix_offsets(
-                torch.bincount(document_ids, minlength=document_count)
-            ),
-        ),
-        complete_rows=PackedBasisRows(
-            values=all_complete_values,
-            addresses=all_complete_addresses,
-            morton_codes=all_complete_codes,
-            morton_depths=all_complete_depths,
-            valid_counts=channel_counts.index_select(
-                0,
-                all_complete_documents,
-            ),
-            document_ids=all_complete_documents,
-            document_offsets=exclusive_prefix_offsets(
-                torch.tensor(
-                    complete_counts,
-                    dtype=torch.int64,
-                    device=device,
-                )
-            ),
-        ),
-        intrinsic_graph=realized_refinement_graph(
-            document_ids=torch.cat(intrinsic_documents),
-            leaf_codes=torch.cat(intrinsic_codes),
-            leaf_depths=torch.cat(intrinsic_depths),
-            leaf_log_epsilon=torch.cat(intrinsic_epsilon),
-            document_count=document_count,
-        ),
-        realized_graph=realized_refinement_graph(
-            document_ids=document_ids,
-            leaf_codes=codes,
-            leaf_depths=depths,
-            leaf_log_epsilon=epsilon,
-            document_count=document_count,
-        ),
-        heights=torch.tensor(heights, dtype=torch.int64, device=device),
-        widths=torch.tensor(widths, dtype=torch.int64, device=device),
-        channel_counts=channel_counts,
-        channel_capacity=max(channels),
-        levels=torch.tensor(levels, dtype=torch.int64, device=device),
-        complete_coefficient_counts=torch.tensor(
-            complete_counts,
-            dtype=torch.int64,
-            device=device,
-        ),
-        complete_coefficient_energy=torch.stack(complete_energy),
-        retained_coefficient_energy=torch.stack(retained_energy),
-        coefficient_rms=torch.stack(coefficient_rms),
-        sample_ids=sample_ids.to(device=device),
-    )
 
 
 def haar_encoder_packet(
@@ -600,9 +363,11 @@ def prepare_haar_task_basis_autoencoding(
     identities = tuple(int(value) for value in sample_ids)
     match task_basis.coordinate_order:
         case ("scale", "row", "column", "orientation"):
-            target = analyze_haar_basis(
-                sample_haar_task_basis_source(source, identities),
-                torch.tensor(identities, dtype=torch.int64, device=device),
+            target = reject_haar_coefficients(
+                coefficient_batch_haar_relation(
+                    sample_haar_task_basis_source(source, identities),
+                    identities,
+                ),
                 policy,
             )
     metadata = model_configuration["metadata_rvq"]
@@ -628,7 +393,6 @@ def prepare_haar_task_basis_autoencoding(
 __all__ = [
     "HaarTaskBasisConfig",
     "PackedHaarDocuments",
-    "analyze_haar_basis",
     "haar_encoder_packet",
     "haar_layout_from_codes",
     "haar_task_basis_config_from_mapping",
