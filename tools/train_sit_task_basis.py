@@ -87,14 +87,12 @@ def _training_document(
     data_module,
     prepared,
     coefficient_value_weight: float,
+    realized_support_weight: float,
+    intrinsic_sparsity_field_weight: float,
     metadata_rvq_weight: float,
     objective_scale: float,
 ):
-    scalar_capacity = prepared.target.channel_capacity * 2
     autoencoding = model.functionals.autoencoder.autoencode(prepared.encoder)
-    reconstruction_values = autoencoding.decoder.values[
-        :, :scalar_capacity
-    ].to(torch.float32)
     measurement = measure_task_policy_outputs(
         data_module.metric_functional,
         prepared.target,
@@ -105,7 +103,7 @@ def _training_document(
                     prepared.policy.critical_epsilon,
                     prepared.policy.child_logit_tail_mass,
                 ),
-                reconstruction=reconstruction_values,
+                reconstruction=autoencoding.decoder.rows,
             ),
         ),
     )[0]
@@ -116,9 +114,14 @@ def _training_document(
     )
     objective = (
         coefficient_value_weight * coefficient_objective
+        + realized_support_weight
+        * autoencoding.encoder.encoding.realized_support_loss
+        + intrinsic_sparsity_field_weight
+        * autoencoding.encoder.encoding.intrinsic_sparsity_field_loss
         + metadata_rvq_weight
-        * autoencoding.encoder.encoding.metadata_rvq_fit_loss.to(
-            coefficient_objective.dtype
+        * (
+            autoencoding.encoder.encoding.geometry_rvq_fit_loss
+            + autoencoding.encoder.encoding.sparsity_rvq_fit_loss
         )
     )
     (objective * objective_scale).backward()
@@ -180,6 +183,12 @@ def train(configuration_path: str | Path) -> Path:
     coefficient_value_weight = float(
         model_values["task_basis_loss"]["coefficient_value"]
     )
+    realized_support_weight = float(
+        model_values["task_basis_loss"]["realized_support"]
+    )
+    intrinsic_sparsity_field_weight = float(
+        model_values["task_basis_loss"]["intrinsic_sparsity_field"]
+    )
     metadata_rvq_weight = float(
         model_values["task_basis_loss"]["metadata_rvq"]
     )
@@ -228,6 +237,8 @@ def train(configuration_path: str | Path) -> Path:
                     data_module,
                     prepared,
                     coefficient_value_weight,
+                    realized_support_weight,
+                    intrinsic_sparsity_field_weight,
                     metadata_rvq_weight,
                     1.0 / documents_per_update,
                 )

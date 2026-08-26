@@ -5,6 +5,7 @@ from typing import NamedTuple
 import torch
 
 from .audio_chirplet_types import PackedAudioChirpletDocuments
+from .basis_rows import PackedBasisRows
 
 
 class AudioChirpletMeasurementRelation(NamedTuple):
@@ -28,7 +29,7 @@ class AudioChirpletMeasurementRelation(NamedTuple):
     union_squared_error: torch.Tensor
 
 
-class _CoefficientUnion(NamedTuple):
+class AudioChirpletCoefficientUnion(NamedTuple):
     document_ids: torch.Tensor
     addresses: torch.Tensor
     target_values: torch.Tensor
@@ -43,26 +44,84 @@ def _sum_by(values: torch.Tensor, groups: torch.Tensor, count: int) -> torch.Ten
     return values.new_zeros(count).index_add(0, groups, values)
 
 
-def _coefficient_union(
+def audio_chirplet_coefficient_union(
     target: PackedAudioChirpletDocuments,
-    reconstruction_values: torch.Tensor,
-) -> _CoefficientUnion:
+    reconstruction: PackedBasisRows,
+) -> AudioChirpletCoefficientUnion:
     scalar_capacity = target.channel_capacity * 2
-    target_values = target.rows.values[:, :scalar_capacity]
-    reconstruction_values = reconstruction_values[:, :scalar_capacity]
-    scalar_counts = target.rows.valid_counts
+    target_rows = target.rows
+    relation = torch.cat(
+        (
+            torch.cat(
+                (target_rows.document_ids[:, None], target_rows.addresses),
+                dim=1,
+            ),
+            torch.cat(
+                (reconstruction.document_ids[:, None], reconstruction.addresses),
+                dim=1,
+            ),
+        )
+    )
+    coordinates, inverse = torch.unique(
+        relation,
+        dim=0,
+        sorted=True,
+        return_inverse=True,
+    )
+    union_count = coordinates.shape[0]
+    target_positions = inverse[: target_rows.values.shape[0]]
+    reconstruction_positions = inverse[target_rows.values.shape[0] :]
+    target_values = target_rows.values.new_zeros(
+        union_count,
+        scalar_capacity,
+    )
+    target_values.index_copy_(
+        0,
+        target_positions,
+        target_rows.values[:, :scalar_capacity],
+    )
+    reconstruction_values = reconstruction.values.new_zeros(
+        union_count,
+        scalar_capacity,
+    )
+    reconstruction_values.index_copy_(
+        0,
+        reconstruction_positions,
+        reconstruction.values[:, :scalar_capacity],
+    )
+    target_present = torch.zeros(
+        union_count,
+        dtype=torch.bool,
+        device=coordinates.device,
+    )
+    target_present[target_positions] = True
+    reconstruction_present = torch.zeros_like(target_present)
+    reconstruction_present[reconstruction_positions] = True
+    target_counts = torch.zeros(
+        union_count,
+        dtype=torch.int64,
+        device=coordinates.device,
+    )
+    target_counts.index_copy_(0, target_positions, target_rows.valid_counts)
+    reconstruction_counts = torch.zeros_like(target_counts)
+    reconstruction_counts.index_copy_(
+        0,
+        reconstruction_positions,
+        reconstruction.valid_counts,
+    )
+    scalar_counts = torch.maximum(target_counts, reconstruction_counts)
     live = (
         torch.arange(scalar_capacity, device=target_values.device)[None, :]
         < scalar_counts[:, None]
     )
-    return _CoefficientUnion(
-        document_ids=target.rows.document_ids,
-        addresses=target.rows.addresses,
+    return AudioChirpletCoefficientUnion(
+        document_ids=coordinates[:, 0],
+        addresses=coordinates[:, 1:],
         target_values=target_values,
         reconstruction_values=reconstruction_values,
         scalar_counts=scalar_counts,
-        target_present=torch.ones_like(scalar_counts, dtype=torch.bool),
-        reconstruction_present=torch.ones_like(scalar_counts, dtype=torch.bool),
+        target_present=target_present,
+        reconstruction_present=reconstruction_present,
         squared_error=(
             (target_values - reconstruction_values).square() * live
         ).sum(1),
@@ -71,7 +130,7 @@ def _coefficient_union(
 
 def _document_columns(
     target: PackedAudioChirpletDocuments,
-    union: _CoefficientUnion,
+    union: AudioChirpletCoefficientUnion,
 ) -> torch.Tensor:
     document_count = target.sample_counts.shape[0]
     target_present = union.target_present.to(torch.float32)
@@ -154,7 +213,7 @@ def _document_columns(
 
 def _frame_relation(
     target: PackedAudioChirpletDocuments,
-    union: _CoefficientUnion,
+    union: AudioChirpletCoefficientUnion,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     scale = union.addresses[:, 0]
     hop_lengths = torch.tensor(
@@ -243,7 +302,7 @@ def _frame_relation(
 
 def _component_histogram_relation(
     target: PackedAudioChirpletDocuments,
-    union: _CoefficientUnion,
+    union: AudioChirpletCoefficientUnion,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     bin_count = 64
     channel_capacity = target.channel_capacity
@@ -301,7 +360,7 @@ def _component_histogram_relation(
 
 def _coordinate_error_covariance(
     target: PackedAudioChirpletDocuments,
-    union: _CoefficientUnion,
+    union: AudioChirpletCoefficientUnion,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
     scale = union.addresses[:, 0]
     window_lengths = torch.tensor(
@@ -385,11 +444,11 @@ def _coordinate_error_covariance(
 
 def measure_audio_chirplet_relation(
     target: PackedAudioChirpletDocuments,
-    reconstruction_values: torch.Tensor,
+    reconstruction: PackedBasisRows,
 ) -> AudioChirpletMeasurementRelation:
     """Measure support and values in the declared chirplet coordinate frame."""
 
-    union = _coefficient_union(target, reconstruction_values)
+    union = audio_chirplet_coefficient_union(target, reconstruction)
     frame_coordinates, frame_columns = _frame_relation(target, union)
     component_documents, channels, complex_parts, histogram_kl = (
         _component_histogram_relation(target, union)
@@ -442,6 +501,8 @@ def measure_audio_chirplet_relation(
 
 
 __all__ = [
+    "AudioChirpletCoefficientUnion",
     "AudioChirpletMeasurementRelation",
+    "audio_chirplet_coefficient_union",
     "measure_audio_chirplet_relation",
 ]

@@ -4,6 +4,8 @@ import torch
 from de_fault_transformer.model_execution import bind_model_execution_
 from torch import nn
 
+from src.data.basis_rows import BasisLayoutFunctionProduct
+
 from .task_basis_decoder import TaskBasisDecoder
 from .task_basis_encoder import TaskBasisEncoder
 from .task_basis_function_products import (
@@ -13,6 +15,7 @@ from .task_basis_function_products import (
     metadata_function_product,
     task_basis_autoencoder_function_product,
 )
+from .task_basis_graph_field_rvq import graph_field_function_product
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 
 
@@ -22,6 +25,7 @@ class TaskBasisSpectralTokenizer(nn.Module):
     def __init__(
         self,
         config: TaskBasisSITConfig,
+        layout: BasisLayoutFunctionProduct,
         *,
         device: torch.device | str,
         dtype: torch.dtype,
@@ -34,10 +38,22 @@ class TaskBasisSpectralTokenizer(nn.Module):
             self.decoder.basis_row_unembedding,
             config.hidden_dim,
         )
+        intrinsic_namespace = self.encoder.metadata_rvq.token_layout.vocabulary_limit
+        realized_namespace = (
+            intrinsic_namespace
+            + self.encoder.intrinsic_sparsity_rvq.vocabulary_size
+        )
         metadata = metadata_function_product(
             self.encoder.metadata_rvq,
-            stage_count=config.metadata_rvq_stage_count,
-            emit_exact_residual=config.metadata_rvq_emit_exact_residual,
+            graph_field_function_product(self.encoder.intrinsic_sparsity_rvq),
+            graph_field_function_product(self.encoder.realized_sparsity_rvq),
+            layout,
+            geometry_stage_count=config.metadata_rvq_stage_count,
+            emit_exact_geometry_residual=(
+                config.metadata_rvq_emit_exact_residual
+            ),
+            intrinsic_namespace=intrinsic_namespace,
+            realized_namespace=realized_namespace,
         )
         literal_sequences = literal_sequence_function_product(
             self.encoder.metadata_embedding,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
@@ -20,9 +21,89 @@ class PackedBasisRows(NamedTuple):
 
     values: torch.Tensor
     addresses: torch.Tensor
+    morton_codes: torch.Tensor
+    morton_depths: torch.Tensor
     valid_counts: torch.Tensor
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
+
+
+class PackedBasisGraphField(NamedTuple):
+    """One ragged scalar field evaluated on binary refinement coordinates.
+
+    A field row is identified only by ``(document, depth, Morton-prefix
+    code)``.  The learned sparsity codecs consume these tensor relations; they
+    do not receive basis tags, source objects, coefficient widths, or literal
+    coefficient addresses.
+    """
+
+    values: torch.Tensor
+    node_codes: torch.Tensor
+    node_depths: torch.Tensor
+    node_document_ids: torch.Tensor
+    node_document_offsets: torch.Tensor
+
+
+class PackedBasisLayout(NamedTuple):
+    """Coefficient rows enumerated solely from recovered metadata tokens."""
+
+    addresses: torch.Tensor
+    morton_codes: torch.Tensor
+    morton_depths: torch.Tensor
+    valid_counts: torch.Tensor
+    document_ids: torch.Tensor
+    document_offsets: torch.Tensor
+    normalization_scales: torch.Tensor
+
+
+GraphFieldQuery = Callable[
+    [torch.Tensor, torch.Tensor, torch.Tensor],
+    torch.Tensor,
+]
+
+
+class BasisLayoutFunctionProduct(NamedTuple):
+    """Configured integer lowering from recovered headers and graph fields."""
+
+    recover: Callable[[object, GraphFieldQuery], PackedBasisLayout]
+
+
+def align_basis_rows(
+    source: PackedBasisRows,
+    layout: PackedBasisLayout,
+) -> PackedBasisRows:
+    """Join coefficient values to recovered Morton leaves by exact relation."""
+
+    values = source.values.new_zeros(
+        layout.morton_codes.shape[0],
+        source.values.shape[1],
+    )
+    document_count = layout.document_offsets.shape[0] - 1
+    for document in range(document_count):
+        source_begin = source.document_offsets[document]
+        source_end = source.document_offsets[document + 1]
+        output_begin = layout.document_offsets[document]
+        output_end = layout.document_offsets[document + 1]
+        source_codes = source.morton_codes[source_begin:source_end]
+        output_codes = layout.morton_codes[output_begin:output_end]
+        positions = torch.searchsorted(source_codes, output_codes)
+        bounded = positions.clamp_max(max(source_codes.shape[0] - 1, 0))
+        present = source_codes.index_select(0, bounded).eq(output_codes)
+        gathered = source.values[source_begin:source_end].index_select(0, bounded)
+        values[output_begin:output_end] = torch.where(
+            present[:, None],
+            gathered,
+            torch.zeros_like(gathered),
+        )
+    return PackedBasisRows(
+        values=values,
+        addresses=layout.addresses,
+        morton_codes=layout.morton_codes,
+        morton_depths=layout.morton_depths,
+        valid_counts=layout.valid_counts,
+        document_ids=layout.document_ids,
+        document_offsets=layout.document_offsets,
+    )
 
 
 class PackedBasisRefinementGraph(NamedTuple):
@@ -46,4 +127,12 @@ class PackedBasisRefinementGraph(NamedTuple):
     critical_log_epsilon: torch.Tensor
 
 
-__all__ = ["PackedBasisRefinementGraph", "PackedBasisRows"]
+__all__ = [
+    "PackedBasisGraphField",
+    "PackedBasisLayout",
+    "PackedBasisRefinementGraph",
+    "PackedBasisRows",
+    "BasisLayoutFunctionProduct",
+    "GraphFieldQuery",
+    "align_basis_rows",
+]

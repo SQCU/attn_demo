@@ -4,6 +4,8 @@ from typing import NamedTuple
 
 import torch
 
+from .basis_rows import PackedBasisGraphField, PackedBasisRows
+
 
 class BasisEncoderTensorPacket(NamedTuple):
     """Literal metadata-img prefix followed by compact coefficient rows.
@@ -13,10 +15,11 @@ class BasisEncoderTensorPacket(NamedTuple):
     source storage scale with model hidden rank.
     """
 
-    values: torch.Tensor
-    content_document_offsets: torch.Tensor
+    rows: PackedBasisRows
     metadata_img_values: torch.Tensor
     metadata_img_document_row_offsets: torch.Tensor
+    intrinsic_sparsity: PackedBasisGraphField
+    realized_sparsity: PackedBasisGraphField
 
 
 __all__ = [

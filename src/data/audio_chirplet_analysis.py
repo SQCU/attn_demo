@@ -321,6 +321,8 @@ def analyze_audio_chirplets(
         rows=PackedBasisRows(
             values=scalar_values,
             addresses=addresses,
+            morton_codes=codes,
+            morton_depths=leaf_depths,
             valid_counts=clips.channel_counts.index_select(0, document_ids) * 2,
             document_ids=document_ids,
             document_offsets=exclusive_prefix_offsets(

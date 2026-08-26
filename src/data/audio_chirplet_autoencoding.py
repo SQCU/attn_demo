@@ -63,6 +63,13 @@ def open_audio_chirplet_autoencoding_data_module(
     durations_seconds = tuple(int(value) for value in values["durations_seconds"])
     sampling_seed = int(values["sampling_seed"])
     descriptor_width = int(metadata["descriptor_width"])
+    sparsity_metadata = model_configuration["metadata_sparsity_rvq"]
+    intrinsic_token_count = int(
+        sparsity_metadata["intrinsic_field"]["stage_count"]
+    )
+    realized_token_count = int(
+        sparsity_metadata["realized_graph"]["stage_count"]
+    )
     analysis = {
         "zero_extension_v1": analyze_audio_chirplets,
     }[chirplet.boundary_law]
@@ -89,6 +96,8 @@ def open_audio_chirplet_autoencoding_data_module(
             encoder=audio_chirplet_encoder_packet(
                 target,
                 descriptor_width=descriptor_width,
+                intrinsic_token_count=intrinsic_token_count,
+                realized_token_count=realized_token_count,
             ),
             policy=policy,
         )

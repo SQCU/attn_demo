@@ -17,6 +17,8 @@
     },
     "task_basis_loss": {
       "coefficient_value": 1.0,
+      "realized_support": 1.0,
+      "intrinsic_sparsity_field": 1.0,
       "metadata_rvq": 1.0
     },
     "basis_row_embedding": {
@@ -45,6 +47,20 @@
       "token_id_base": 0,
       "codebook_initial_span": 8.0,
       "data_supported_initialization": false
+    },
+    "metadata_sparsity_rvq": {
+      "coordinate_dim": 64,
+      "maximum_path_depth": 63,
+      "intrinsic_field": {
+        "field_width": 1,
+        "stage_count": 4,
+        "codebook_size": 256
+      },
+      "realized_graph": {
+        "field_width": 1,
+        "stage_count": 4,
+        "codebook_size": 256
+      }
     },
     "encoder_backbone": {
       "num_layers": 8,

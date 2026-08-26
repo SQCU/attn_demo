@@ -7,6 +7,8 @@ from de_fault_transformer.config import FFNConfig
 from de_fault_transformer.factorized_projection import IndependentProjectionConfig
 from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQConfig
 
+from .task_basis_graph_field_rvq import GraphFieldRVQConfig
+
 
 class TaskBasisTransformerConfig(NamedTuple):
     num_layers: int
@@ -36,6 +38,8 @@ class TaskBasisSITConfig(NamedTuple):
     metadata_rvq_stage_count: int
     metadata_rvq_emit_exact_residual: bool
     metadata_rvq_data_supported_initialization: bool
+    intrinsic_sparsity_rvq: GraphFieldRVQConfig
+    realized_sparsity_rvq: GraphFieldRVQConfig
     encoder_backbone: TaskBasisTransformerConfig
     decoder_backbone: TaskBasisTransformerConfig
 

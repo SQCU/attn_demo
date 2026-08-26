@@ -11,6 +11,8 @@ from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQTokenLay
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 
+from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
+
 from .packed_causal_transformer import PackedCausalTransformer
 from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
@@ -20,14 +22,13 @@ from .task_basis_tokenizer_config import TaskBasisSITConfig
 
 
 class PreparedTaskBasisDecoding(NamedTuple):
-    content_document_offsets: torch.Tensor
+    layout: PackedBasisLayout
     packed: PackedLiteralPrefixEmbeddingResult
     block_mask: BlockMask
 
 
 class TaskBasisDecoding(NamedTuple):
-    values: torch.Tensor
-    document_offsets: torch.Tensor
+    rows: PackedBasisRows
     states: torch.Tensor
     block_mask: BlockMask
 
@@ -55,7 +56,11 @@ class TaskBasisDecoder(nn.Module):
             config.metadata_rvq
         )
         self.metadata_embedding = PackedLiteralPrefixEmbedding(
-            metadata_layout.vocabulary_limit,
+            metadata_layout.vocabulary_limit
+            + config.intrinsic_sparsity_rvq.stage_count
+            * config.intrinsic_sparsity_rvq.codebook_size
+            + config.realized_sparsity_rvq.stage_count
+            * config.realized_sparsity_rvq.codebook_size,
             config.hidden_dim,
             device=device,
             dtype=dtype,

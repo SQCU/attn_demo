@@ -4,14 +4,15 @@ import torch
 
 from .audio_chirplet_relation import measure_audio_chirplet_relation
 from .audio_chirplet_types import PackedAudioChirpletDocuments
+from .basis_rows import PackedBasisRows
 from .task_metric_relation import TaskMetricRelation, TaskMetricTable
 
 
 def audio_chirplet_task_metric_relation(
     target: PackedAudioChirpletDocuments,
-    reconstruction_values: torch.Tensor,
+    reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
-    measured = measure_audio_chirplet_relation(target, reconstruction_values)
+    measured = measure_audio_chirplet_relation(target, reconstruction)
     frame_sample_ids = target.sample_ids[measured.frame_document_ids]
     component_sample_ids = target.sample_ids[measured.component_document_ids]
     return TaskMetricRelation(

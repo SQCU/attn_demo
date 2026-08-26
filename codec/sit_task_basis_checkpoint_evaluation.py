@@ -48,11 +48,8 @@ REPORT_FORMAT = TASK_BASIS_EVALUATION_FORMAT
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _reconstructed_values(model, prepared):
-    scalar_capacity = prepared.target.channel_capacity * 2
-    return model.functionals.autoencoder.autoencode(prepared.encoder).decoder.values[
-        :, :scalar_capacity
-    ].to(torch.float32)
+def _reconstructed_rows(model, prepared):
+    return model.functionals.autoencoder.autoencode(prepared.encoder).decoder.rows
 
 
 def _waveform_relation_report(relation) -> dict[str, object]:
@@ -102,7 +99,7 @@ def _evaluate_policy(
     representative_set = frozenset(representative_sample_ids)
     for sample_id in sample_ids:
         prepared = data_module.prepare((sample_id,), policy)
-        reconstruction_values = _reconstructed_values(model, prepared)
+        reconstruction_rows = _reconstructed_rows(model, prepared)
         task_relation = measure_task_policy_outputs(
             data_module.metric_functional,
             prepared.target,
@@ -113,13 +110,14 @@ def _evaluate_policy(
                         policy.critical_epsilon,
                         policy.child_logit_tail_mass,
                     ),
-                    reconstruction=reconstruction_values,
+                    reconstruction=reconstruction_rows,
                 ),
             ),
         )[0].relation
+        reconstructed_documents = prepared.target._replace(rows=reconstruction_rows)
         reconstructed_waveforms = synthesize_audio_chirplets(
-            prepared.target,
-            reconstruction_values,
+            reconstructed_documents,
+            reconstruction_rows.values,
             window_law=data_module.chirplet.window_law,
         )
         waveform_relation = measure_audio_waveform_synthesis_relation(
@@ -131,7 +129,7 @@ def _evaluate_policy(
                 prepared.waveforms,
                 reconstructed_waveforms,
                 prepared.target,
-                reconstruction_values,
+                reconstruction_rows,
                 task_relation,
                 policy_name=policy.name,
                 critical_epsilon=policy.critical_epsilon,

@@ -4,10 +4,7 @@ from typing import NamedTuple
 
 import torch
 from de_fault_transformer.factorized_projection import ConfiguredProjection
-from de_fault_transformer.integer_metadata_rvq import (
-    IntegerMetadataRVQ,
-    PackedIntegerMetadataTokens,
-)
+from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQ
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 
@@ -17,20 +14,28 @@ from .packed_literal_prefix import (
     PackedLiteralPrefixEmbeddingResult,
 )
 from .task_basis_tokenizer_config import TaskBasisSITConfig
+from .task_basis_graph_field_rvq import GraphFieldResidualVQ
+from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
 
 
 class TaskBasisEncoding(NamedTuple):
     metadata_token_ids: torch.Tensor
     metadata_document_offsets: torch.Tensor
     content_latents: torch.Tensor
-    content_document_offsets: torch.Tensor
-    metadata_rvq_fit_loss: torch.Tensor
+    geometry_rvq_fit_loss: torch.Tensor
+    sparsity_rvq_fit_loss: torch.Tensor
+    intrinsic_sparsity_field_loss: torch.Tensor
+    realized_support_loss: torch.Tensor
 
 
 class PreparedTaskBasisEncoding(NamedTuple):
-    metadata_tokens: PackedIntegerMetadataTokens
+    metadata_tokens: PackedTaskBasisMetadataTokens
     packed: PackedLiteralPrefixEmbeddingResult
     content_document_offsets: torch.Tensor
+    geometry_rvq_fit_loss: torch.Tensor
+    sparsity_rvq_fit_loss: torch.Tensor
+    intrinsic_sparsity_field_loss: torch.Tensor
+    realized_support_loss: torch.Tensor
     block_mask: BlockMask
 
 
@@ -56,8 +61,20 @@ class TaskBasisEncoder(nn.Module):
             device=device,
             dtype=config.metadata_rvq_dtype,
         )
+        self.intrinsic_sparsity_rvq = GraphFieldResidualVQ(
+            config.intrinsic_sparsity_rvq,
+            device=device,
+            dtype=dtype,
+        )
+        self.realized_sparsity_rvq = GraphFieldResidualVQ(
+            config.realized_sparsity_rvq,
+            device=device,
+            dtype=dtype,
+        )
         self.metadata_embedding = PackedLiteralPrefixEmbedding(
-            self.metadata_rvq.token_layout.vocabulary_limit,
+            self.metadata_rvq.token_layout.vocabulary_limit
+            + self.intrinsic_sparsity_rvq.vocabulary_size
+            + self.realized_sparsity_rvq.vocabulary_size,
             config.hidden_dim,
             device=device,
             dtype=dtype,

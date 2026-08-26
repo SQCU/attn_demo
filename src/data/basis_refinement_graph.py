@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import torch
 
-from .basis_rows import PackedBasisRefinementGraph
+from .basis_rows import PackedBasisGraphField, PackedBasisRefinementGraph
 from .source_sampling import exclusive_prefix_offsets
 
 
@@ -45,6 +45,43 @@ def morton_prefix_codes(
             )
             codes = torch.where(active, codes * 2 + digit, codes)
     return codes, depths
+
+
+def morton_leaf_coordinates(
+    codes: torch.Tensor,
+    axis_bit_widths: torch.Tensor,
+) -> torch.Tensor:
+    """Invert full-depth Morton prefix codes into nonnegative coordinates."""
+
+    coordinates = torch.zeros_like(axis_bit_widths)
+    depths = axis_bit_widths.sum(1)
+    path_ordinals = torch.zeros_like(depths)
+    maximum_width = int(axis_bit_widths.max().to("cpu"))
+    for bit in range(maximum_width):
+        for axis in range(axis_bit_widths.shape[1]):
+            active = bit < axis_bit_widths[:, axis]
+            shifts = depths - path_ordinals - 1
+            digits = torch.bitwise_and(
+                torch.bitwise_right_shift(codes, shifts.clamp_min(0)),
+                1,
+            )
+            coordinates[:, axis] = torch.where(
+                active,
+                coordinates[:, axis] + torch.bitwise_left_shift(digits, bit),
+                coordinates[:, axis],
+            )
+            path_ordinals = path_ordinals + active.to(torch.int64)
+    return coordinates
+
+
+def signed_frequency_coordinates(ordinals: torch.Tensor) -> torch.Tensor:
+    """Invert ``signed_frequency_ordinals`` without a lookup table."""
+
+    return torch.where(
+        torch.remainder(ordinals, 2).eq(0),
+        torch.div(ordinals, 2, rounding_mode="floor"),
+        -torch.div(ordinals + 1, 2, rounding_mode="floor"),
+    )
 
 
 def child_logit_tail_selection(
@@ -203,9 +240,109 @@ def realized_refinement_graph(
     )
 
 
+def intrinsic_refinement_field(
+    graph: PackedBasisRefinementGraph,
+) -> PackedBasisGraphField:
+    """Expose the intrinsic critical-epsilon field on visited graph nodes."""
+
+    return PackedBasisGraphField(
+        values=graph.critical_log_epsilon[:, None],
+        node_codes=graph.node_codes,
+        node_depths=graph.node_depths,
+        node_document_ids=graph.node_document_ids,
+        node_document_offsets=graph.node_document_offsets,
+    )
+
+
+def realized_refinement_field(
+    graph: PackedBasisRefinementGraph,
+) -> PackedBasisGraphField:
+    """Enumerate the bounded child relation with literal keep logits.
+
+    Every visited non-leaf node contributes its two possible successors.
+    Present children receive ``+1`` and absent siblings receive ``-1``.  This
+    is at most twice the visited non-leaf population and never enumerates the
+    unused virtual address space.
+    """
+
+    document_count = graph.node_document_offsets.shape[0] - 1
+    maximum_depths = torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=graph.node_codes.device,
+    ).scatter_reduce(
+        0,
+        graph.node_document_ids,
+        graph.node_depths,
+        reduce="amax",
+        include_self=True,
+    )
+    parents = torch.nonzero(
+        graph.node_depths
+        < maximum_depths.index_select(0, graph.node_document_ids)
+    ).flatten()
+    parent_codes = graph.node_codes.index_select(0, parents)
+    parent_depths = graph.node_depths.index_select(0, parents)
+    parent_documents = graph.node_document_ids.index_select(0, parents)
+    child_bits = torch.arange(
+        2,
+        dtype=torch.int64,
+        device=graph.node_codes.device,
+    )
+    child_codes = (
+        parent_codes[:, None] * 2 + child_bits[None, :]
+    ).reshape(-1)
+    child_depths = (parent_depths[:, None] + 1).expand(-1, 2).reshape(-1)
+    child_documents = parent_documents[:, None].expand(-1, 2).reshape(-1)
+    nodes = torch.stack(
+        (graph.node_document_ids, graph.node_depths, graph.node_codes),
+        dim=1,
+    )
+    candidates = torch.stack(
+        (child_documents, child_depths, child_codes),
+        dim=1,
+    )
+    _, inverse = torch.unique(
+        torch.cat((nodes, candidates), dim=0),
+        dim=0,
+        sorted=True,
+        return_inverse=True,
+    )
+    group_count = int(inverse.max().to("cpu")) + 1
+    present = torch.zeros(
+        group_count,
+        dtype=torch.int64,
+        device=graph.node_codes.device,
+    ).scatter_reduce(
+        0,
+        inverse[: nodes.shape[0]],
+        torch.ones(
+            nodes.shape[0],
+            dtype=torch.int64,
+            device=graph.node_codes.device,
+        ),
+        reduce="amax",
+        include_self=True,
+    )
+    labels = present.index_select(0, inverse[nodes.shape[0] :]) * 2 - 1
+    return PackedBasisGraphField(
+        values=labels[:, None].to(torch.float32),
+        node_codes=child_codes,
+        node_depths=child_depths,
+        node_document_ids=child_documents,
+        node_document_offsets=exclusive_prefix_offsets(
+            torch.bincount(child_documents, minlength=document_count)
+        ),
+    )
+
+
 __all__ = [
     "child_logit_tail_selection",
+    "intrinsic_refinement_field",
+    "morton_leaf_coordinates",
     "morton_prefix_codes",
+    "realized_refinement_field",
     "realized_refinement_graph",
+    "signed_frequency_coordinates",
     "signed_frequency_ordinals",
 ]

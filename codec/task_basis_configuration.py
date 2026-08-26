@@ -11,6 +11,7 @@ from src.dnn.modules.task_basis_tokenizer_config import (
     TaskBasisSITConfig,
     TaskBasisTransformerConfig,
 )
+from src.dnn.modules.task_basis_graph_field_rvq import GraphFieldRVQConfig
 
 
 DTYPES = {
@@ -117,6 +118,9 @@ def task_basis_sit_config_from_mapping(
     values: Mapping[str, object],
 ) -> TaskBasisSITConfig:
     metadata = values["metadata_rvq"]
+    sparsity = values["metadata_sparsity_rvq"]
+    intrinsic = sparsity["intrinsic_field"]
+    realized = sparsity["realized_graph"]
     return TaskBasisSITConfig(
         hidden_dim=int(values["hidden_dim"]),
         latent_dim=int(values["latent_dim"]),
@@ -135,6 +139,20 @@ def task_basis_sit_config_from_mapping(
         metadata_rvq_emit_exact_residual=bool(metadata["emit_exact_residual"]),
         metadata_rvq_data_supported_initialization=bool(
             metadata["data_supported_initialization"]
+        ),
+        intrinsic_sparsity_rvq=GraphFieldRVQConfig(
+            field_width=int(intrinsic["field_width"]),
+            coordinate_dim=int(sparsity["coordinate_dim"]),
+            maximum_path_depth=int(sparsity["maximum_path_depth"]),
+            stage_count=int(intrinsic["stage_count"]),
+            codebook_size=int(intrinsic["codebook_size"]),
+        ),
+        realized_sparsity_rvq=GraphFieldRVQConfig(
+            field_width=int(realized["field_width"]),
+            coordinate_dim=int(sparsity["coordinate_dim"]),
+            maximum_path_depth=int(sparsity["maximum_path_depth"]),
+            stage_count=int(realized["stage_count"]),
+            codebook_size=int(realized["codebook_size"]),
         ),
         encoder_backbone=_transformer(values["encoder_backbone"]),
         decoder_backbone=_transformer(values["decoder_backbone"]),
