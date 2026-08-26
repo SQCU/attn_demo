@@ -14,6 +14,7 @@ from codec.metric_figure_rendering import (
     write_metric_grid,
     write_metric_video,
 )
+from codec.repository_paths import repository_reference
 from src.data.video_export import write_rgb_video
 
 
@@ -66,7 +67,7 @@ def _metric_receipts(
             ),
             "minimum": min(item.center_values),
             "maximum": max(item.center_values),
-            "figure": str(figure),
+            "figure": repository_reference(figure),
         }
         for item in series
     }
@@ -177,7 +178,9 @@ def _render_representative(
                     x_values=block_seconds,
                     x_label="seconds",
                 )
-                metric_video_paths[metric_name] = str(metric_video_path)
+                metric_video_paths[metric_name] = repository_reference(
+                    metric_video_path
+                )
             case _:
                 pass
     mel_metric_width = len(layout.mel_metric_names)
@@ -228,7 +231,9 @@ def _render_representative(
                     x_values=mel_seconds,
                     x_label="seconds",
                 )
-                mel_metric_videos[metric_name] = str(metric_video_path)
+                mel_metric_videos[metric_name] = repository_reference(
+                    metric_video_path
+                )
             case _:
                 pass
     atlas_paths = {}
@@ -256,17 +261,17 @@ def _render_representative(
             atlas,
             rate=layout.coefficient_atlas_rate,
         )
-        atlas_paths[variant] = str(atlas_path)
+        atlas_paths[variant] = repository_reference(atlas_path)
     return {
         "representative": name,
         "document_index": int(values["representative_document_indices"][position]),
-        "target_audio": str(target_path),
-        "reconstruction_audio": str(reconstruction_path),
+        "target_audio": repository_reference(target_path),
+        "reconstruction_audio": repository_reference(reconstruction_path),
         "task_metric_time_relation": metric_receipts,
-        "task_metric_figure": str(task_metric_path),
+        "task_metric_figure": repository_reference(task_metric_path),
         "task_metric_videos": metric_video_paths,
         "secondary_metric_time_relation": mel_metric_receipts,
-        "secondary_metric_figure": str(mel_metric_path),
+        "secondary_metric_figure": repository_reference(mel_metric_path),
         "secondary_metric_videos": mel_metric_videos,
         "coefficient_atlas_videos": atlas_paths,
     }

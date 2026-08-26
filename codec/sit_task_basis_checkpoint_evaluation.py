@@ -25,6 +25,7 @@ from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_EVALUATION_FORMAT,
 )
+from codec.repository_paths import repository_reference
 from src.data.basis_rows import BasisRejectionPolicy
 from codec.task_basis_evaluation_operations import (
     TaskBasisSecondaryRelation,
@@ -409,7 +410,7 @@ def evaluate_checkpoint_envelope(
             {
                 "format": REPORT_FORMAT,
                 "checkpoint_format": envelope["format"],
-                "checkpoint": str(path),
+                "checkpoint": repository_reference(path),
                 "training_state": envelope["training_state"],
                 "basis_execution": "literal_metadata_coefficient_autoencoder",
                 "basis": str(model_values["task_basis"]["name"]),

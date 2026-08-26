@@ -19,6 +19,7 @@ from codec.task_basis_formats import (
     TASK_BASIS_EVALUATION_FORMAT,
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
 )
+from codec.repository_paths import repository_reference
 
 
 class TrainingMetricSeries(NamedTuple):
@@ -406,12 +407,14 @@ def write_task_basis_training_trajectory(
     telemetry_relation_path.write_text(
         json.dumps(
             {
-                "telemetry": str(telemetry_path),
+                "telemetry": repository_reference(telemetry_path),
                 "series": [
                     _telemetry_series_mapping(item) for item in telemetry
                 ],
-                "figures": [str(path) for path in telemetry_figures],
-                "overview_figure": str(overview_path),
+                "figures": [
+                    repository_reference(path) for path in telemetry_figures
+                ],
+                "overview_figure": repository_reference(overview_path),
             },
             indent=2,
         )
@@ -422,12 +425,18 @@ def write_task_basis_training_trajectory(
         json.dumps(
             {
                 "format": TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
-                "reports": [str(path) for path in report_paths],
+                "reports": [
+                    repository_reference(path) for path in report_paths
+                ],
                 "series": [
                     _training_series_mapping(item) for item in evaluation
                 ],
-                "figures": [str(path) for path in evaluation_figures],
-                "training_telemetry_relation": str(telemetry_relation_path),
+                "figures": [
+                    repository_reference(path) for path in evaluation_figures
+                ],
+                "training_telemetry_relation": repository_reference(
+                    telemetry_relation_path
+                ),
             },
             indent=2,
         )

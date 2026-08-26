@@ -17,6 +17,7 @@ from codec.task_basis_artifacts import (
     representative_document_indices,
     task_metric_table,
 )
+from codec.repository_paths import repository_reference
 from src.data.basis_rows import PackedBasisRows
 from src.data.haar_task_basis import PackedHaarDocuments
 from src.data.task_metric_relation import (
@@ -306,7 +307,7 @@ def consume_haar_task_basis_artifacts(
                 values[f"{variant}_coefficient_plane"][begin:end],
                 size=layout.atlas_size,
             )
-            paths[variant] = str(path)
+            paths[variant] = repository_reference(path)
         representatives.append(
             {
                 "representative": name,

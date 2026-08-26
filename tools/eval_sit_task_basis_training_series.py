@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 from codec.sit_task_basis_checkpoint_evaluation import evaluate_checkpoint
 from codec.sit_configuration_io import load_configuration
 from codec.task_basis_formats import TASK_BASIS_EVALUATION_SERIES_FORMAT
+from codec.repository_paths import repository_reference
 from codec.task_basis_training_trajectory import (
     write_task_basis_training_trajectory,
 )
@@ -70,10 +71,14 @@ def main() -> None:
         json.dumps(
             {
                 "format": TASK_BASIS_EVALUATION_SERIES_FORMAT,
-                "checkpoint_directory": str(checkpoint_directory),
-                "checkpoints": [str(path) for path in checkpoints],
-                "reports": [str(path) for path in reports],
-                "training_trajectory": str(trajectory),
+                "checkpoint_directory": repository_reference(
+                    checkpoint_directory
+                ),
+                "checkpoints": [
+                    repository_reference(path) for path in checkpoints
+                ],
+                "reports": [repository_reference(path) for path in reports],
+                "training_trajectory": repository_reference(trajectory),
             },
             indent=2,
             sort_keys=True,
