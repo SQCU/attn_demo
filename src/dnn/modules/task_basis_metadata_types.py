@@ -1,4 +1,4 @@
-"""Tensor products for the literal task-basis metadata prefix."""
+"""Tensor relations for the literal task-basis metadata prefix."""
 
 from typing import NamedTuple
 
@@ -27,6 +27,7 @@ class PackedTaskBasisMetadataTokens(NamedTuple):
     geometry_rvq_fit_loss: torch.Tensor
     sparsity_rvq_fit_loss: torch.Tensor
     sparsity_metric_columns: torch.Tensor
+    sparsity_token_counts: torch.Tensor
 
 
 class DecodedTaskBasisMetadata(NamedTuple):

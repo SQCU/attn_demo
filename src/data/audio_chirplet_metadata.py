@@ -26,8 +26,6 @@ def audio_chirplet_encoder_packet(
     policy: BasisRejectionPolicy,
     *,
     descriptor_width: int,
-    intrinsic_token_count: int,
-    realized_token_count: int,
 ) -> BasisEncoderTensorPacket:
     """Lower geometry and both graph fields before coefficient rows."""
 
@@ -51,8 +49,6 @@ def audio_chirplet_encoder_packet(
         torch.log2(documents.coefficient_rms) * (1 << 16)
     ).to(torch.int64)
     geometry[:, 8:12] = documents.morton_axis_bit_widths
-    geometry[:, 12] = intrinsic_token_count
-    geometry[:, 13] = realized_token_count
     geometry[:, 14] = round(
         math.log2(policy.critical_epsilon) * (1 << 16)
     )

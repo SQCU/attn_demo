@@ -1,7 +1,7 @@
 """One format authority for complete task-basis training and evaluation."""
 
 TASK_BASIS_CHECKPOINT_FORMAT = (
-    "sit_task_basis_training_v9_measured_graph_field_relation"
+    "sit_task_basis_training_v10_variable_block_graph_rvq"
 )
 TASK_BASIS_EVALUATION_FORMAT = (
     "sit_task_basis_evaluation_v11_graph_field_relation"

@@ -74,7 +74,6 @@ def prepare_audio_chirplet_autoencoding(
                 ):
                     target = analyze_audio_chirplets(clips, chirplet, policy)
     metadata = model_configuration["metadata_rvq"]
-    sparsity = model_configuration["metadata_sparsity_rvq"]
     return PreparedTaskBasisAutoencoding(
         source_reference=clips,
         target=target,
@@ -82,12 +81,6 @@ def prepare_audio_chirplet_autoencoding(
             target,
             policy,
             descriptor_width=int(metadata["descriptor_width"]),
-            intrinsic_token_count=int(
-                sparsity["intrinsic_field"]["stage_count"]
-            ),
-            realized_token_count=int(
-                sparsity["realized_graph"]["stage_count"]
-            ),
         ),
         policy=policy,
     )

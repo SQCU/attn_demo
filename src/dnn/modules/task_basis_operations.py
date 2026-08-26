@@ -34,7 +34,7 @@ from .task_basis_encoder import (
 )
 from .task_basis_graph_field_rvq import (
     GraphFieldRVQCode,
-    decode_graph_field,
+    decode_graph_field_document,
 )
 from .task_basis_metadata_types import (
     DecodedTaskBasisMetadata,
@@ -129,15 +129,15 @@ def autoembed_task_basis_rows(
     )
 
 
-def _concatenate_document_token_products(
-    products: tuple[PackedTokenDocuments, ...],
+def _concatenate_document_token_sequences(
+    sequences: tuple[PackedTokenDocuments, ...],
     namespaces: tuple[int, ...],
 ) -> PackedTokenDocuments:
-    """Concatenate token systems per document in literal product order."""
+    """Concatenate the declared token spans in literal sequence order."""
 
-    document_count = products[0].document_offsets.shape[0] - 1
+    document_count = sequences[0].document_offsets.shape[0] - 1
     lengths = torch.stack(
-        tuple(product.document_offsets.diff() for product in products)
+        tuple(sequence.document_offsets.diff() for sequence in sequences)
     )
     total_lengths = lengths.sum(0)
     document_offsets = torch.cat(
@@ -146,26 +146,26 @@ def _concatenate_document_token_products(
             total_lengths.cumsum(0),
         )
     )
-    token_ids = products[0].token_ids.new_empty(document_offsets[-1])
+    token_ids = sequences[0].token_ids.new_empty(document_offsets[-1])
     documents = torch.arange(
         document_count,
         dtype=torch.int64,
         device=token_ids.device,
     )
     preceding = torch.zeros_like(total_lengths)
-    for product, namespace, product_lengths in zip(
-        products,
+    for sequence, namespace, sequence_lengths in zip(
+        sequences,
         namespaces,
         lengths,
     ):
-        source_documents = torch.repeat_interleave(documents, product_lengths)
+        source_documents = torch.repeat_interleave(documents, sequence_lengths)
         source_positions = torch.arange(
             source_documents.shape[0],
             device=token_ids.device,
         )
         local_ordinals = (
             source_positions
-            - product.document_offsets.index_select(0, source_documents)
+            - sequence.document_offsets.index_select(0, source_documents)
         )
         destinations = (
             document_offsets.index_select(0, source_documents)
@@ -175,9 +175,9 @@ def _concatenate_document_token_products(
         token_ids.index_copy_(
             0,
             destinations,
-            product.token_ids.index_select(0, source_positions) + namespace,
+            sequence.token_ids.index_select(0, source_positions) + namespace,
         )
-        preceding = preceding + product_lengths
+        preceding = preceding + sequence_lengths
     return PackedTokenDocuments(token_ids, document_offsets)
 
 
@@ -251,21 +251,32 @@ def _recover_basis_leaf_codes(
     for document in range(values.shape[0]):
         leaf_count = int(values[document, 4].to("cpu"))
         maximum_depth = int(values[document, 5].to("cpu"))
+        field = decode_graph_field_document(
+            model.encoder.realized_sparsity_rvq,
+            realized_code,
+            document,
+        )[:, 0]
+        cursor = 0
         frontier = torch.zeros(1, dtype=torch.int64, device=values.device)
         for depth in range(maximum_depth):
             candidates = (
                 frontier[:, None] * 2
                 + torch.arange(2, dtype=torch.int64, device=values.device)[
                     None, :
-                ]
-            ).reshape(-1)
-            scores = decode_graph_field(
-                model.encoder.realized_sparsity_rvq,
-                realized_code,
-                candidates,
-                torch.full_like(candidates, depth + 1),
-                torch.full_like(candidates, document),
-            )[:, 0]
+                    ]
+                ).reshape(-1)
+            candidate_count = candidates.shape[0]
+            available_count = max(
+                0,
+                min(candidate_count, field.shape[0] - cursor),
+            )
+            scores = torch.cat(
+                (
+                    field[cursor : cursor + available_count],
+                    field.new_full((candidate_count - available_count,), -torch.inf),
+                )
+            )
+            cursor += candidate_count
             present = scores > 0
             present_candidates = candidates[present]
             present_scores = scores[present]
@@ -275,14 +286,16 @@ def _recover_basis_leaf_codes(
                     frontier = candidates.new_empty(0)
                     break
                 case _:
-                    frontier = present_candidates.index_select(
-                        0,
-                        torch.topk(
-                            present_scores,
-                            retained_count,
-                            sorted=False,
-                        ).indices,
-                    )
+                    frontier = torch.sort(
+                        present_candidates.index_select(
+                            0,
+                            torch.topk(
+                                present_scores,
+                                retained_count,
+                                sorted=False,
+                            ).indices,
+                        )
+                    ).values
         codes_by_document.append(torch.sort(frontier).values)
     counts = torch.tensor(
         tuple(item.shape[0] for item in codes_by_document),
@@ -388,8 +401,19 @@ def encode_task_basis_metadata(
     realized_rvq = model.encoder.realized_sparsity_rvq
     intrinsic_namespace = geometry_rvq.token_layout.vocabulary_limit
     realized_namespace = intrinsic_namespace + intrinsic_rvq.vocabulary_size
+    intrinsic = intrinsic_rvq(packet.intrinsic_sparsity)
+    realized = realized_rvq(packet.realized_sparsity)
+    sparsity_token_counts = torch.stack(
+        (
+            intrinsic.code.document_token_offsets.diff(),
+            realized.code.document_token_offsets.diff(),
+        ),
+        dim=1,
+    )
+    geometry_values = packet.metadata_img_values.clone()
+    geometry_values[:, 12:14] = sparsity_token_counts
     rows = PackedIntegerDescriptorRows(
-        values=packet.metadata_img_values,
+        values=geometry_values,
         document_row_offsets=packet.metadata_img_document_row_offsets,
     )
     row_count = rows.values.shape[0]
@@ -408,9 +432,7 @@ def encode_task_basis_metadata(
             device=rows.values.device,
         ),
     )
-    intrinsic = intrinsic_rvq(packet.intrinsic_sparsity)
-    realized = realized_rvq(packet.realized_sparsity)
-    literal = _concatenate_document_token_products(
+    literal = _concatenate_document_token_sequences(
         (
             PackedTokenDocuments(
                 geometry.token_ids,
@@ -510,6 +532,7 @@ def encode_task_basis_metadata(
         geometry_rvq_fit_loss=geometry.codebook_fit_loss,
         sparsity_rvq_fit_loss=intrinsic.fit_loss + realized.fit_loss,
         sparsity_metric_columns=sparsity_metrics,
+        sparsity_token_counts=sparsity_token_counts,
     )
 
 

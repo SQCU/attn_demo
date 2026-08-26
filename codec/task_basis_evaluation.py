@@ -78,8 +78,8 @@ def append_task_sequence_rate_relation(
     The transmitted sequence is counted from its actual ragged operands:
     geometry/header RVQ tokens, intrinsic sparsity-field RVQ tokens, realized
     rejection-graph RVQ tokens, and recovered coefficient rows. Graph-node
-    populations measure how much coordinate structure each fixed-size RVQ
-    product summarizes; they are not attention positions.
+    populations measure how much coordinate structure each literal block-RVQ
+    prefix summarizes; they are not themselves attention positions.
     """
 
     document_table = next(item for item in relation.tables if item.name == "document")
@@ -100,10 +100,9 @@ def append_task_sequence_rate_relation(
             dim=1,
         ),
     )
-    geometry = packet.metadata_img_values
     metadata_tokens = encoding.metadata_document_offsets.diff()
-    intrinsic_tokens = geometry[:, 12]
-    realized_tokens = geometry[:, 13]
+    intrinsic_tokens = metadata.sparsity_token_counts[:, 0]
+    realized_tokens = metadata.sparsity_token_counts[:, 1]
     metadata_img_tokens = metadata_tokens - intrinsic_tokens - realized_tokens
     source_rows = packet.rows.document_offsets.diff()
     recovered_rows = reconstruction.document_offsets.diff()

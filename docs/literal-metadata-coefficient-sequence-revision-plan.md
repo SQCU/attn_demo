@@ -730,56 +730,48 @@ There are two learned graph values, not a new sequence grammar:
    not a literal address list.
 
 Let ``G=(V,E)`` be the basis graph recovered from ``metadata_img`` and let
-``g(v)`` be either graph value above in canonical coarse-to-fine order.  The
-learned metadata codec is a document-level residual field quantizer:
+``g(v)`` be either graph value above in canonical breadth-first order.  Split
+that literal field into blocks of ``W`` consecutive values and pad only the
+last block inside the quantizer.  The learned metadata codec is a shared
+block-residual quantizer:
 
 ```text
-r_0(v) = g(v)
-k_s    = argmin_k sum_{v in V} w(v) ||r_(s-1)(v) - q_s,k(v ; G)||^2
-r_s(v) = r_(s-1)(v) - q_s,k_s(v ; G)
+b_j            = g[jW : min((j+1)W, |g|)]
+r_j,0          = b_j - b_base
+k_j,s          = argmin_k mean_live ||r_j,s - q_s,k||^2
+r_j,s+1        = r_j,s - q_s,k_j,s
+b_hat_j        = b_base + sum_s q_s,k_j,s
 
-g_hat(v) = g_base(v ; G) + sum_s q_s,k_s(v ; G)
+tokens(g)      = concat_j [k_j,0, ..., k_j,S-1]
+g_hat          = concat_j b_hat_j
 ```
 
-The baseline weight is uniform per live graph node within each document,
-``w(v)=1/|V|``.  A depth-, scale-, or source-weighted field fit is a named
-ablation rather than an unreported change to graph meaning.
+The live-value mean makes a partial final block commensurate with a complete
+block without treating padding as graph data.  A depth-, scale-, or
+source-weighted fit is a named ablation rather than an unreported change to
+graph meaning.  Every selected ``(block j, stage s, code k_j,s)`` occupies one
+ordinary full-H metadata token through the shared token embedding.  Thus a
+document with more graph structure has a longer literal sequence; no fixed
+four-token summary is asked to identify an unbounded number of edges.
 
-Each learned atom ``q_s,k`` is the same graph-coordinate-conditioned field
-functional for every basis span; ``G`` is an explicit operand recovered from
-the preceding geometry/order metadata, not a tag used to select Python or
-model code.  Concretely, decoded graph extents determine a canonical path
-coordinate for each ``v``.  One shared graph-position map forms
+The decoder reads blocks in their sequence order and reconstructs the flat
+field with the same codebooks.  The realized field is then consumed as a
+breadth-first binary-tree decision stream.  Thresholded child logits determine
+the next frontier, so a wrong decision may change the interpretation of later
+decisions; edge error and recovered-support error both measure this causal
+failure rather than hiding it behind coordinate-conditioned lookup.  No path
+embedding, address token, basis tag, type inference, or model-side modality
+branch participates in this codec.
 
-```text
-phi_G(v)     = GELU(sum_(axis,digit) E_axis,digit[path_digit(v)])
-q_s,k(v ; G) = A_s,k phi_G(v) + b_s,k
-```
-
-where each digit embedding and ``phi_G(v)`` is H-rank, ``A_s,k`` maps H to the
-fixed graph-feature width, and no term is added to a coefficient embedding.
-The nonlinearity is required: omitting it collapses every sum of residual
-stages into one affine threshold over path digits and cannot represent a
-general retained subtree.  This is the learned field unembedding used by both
-graph values.  Greedy residual selection in the equations above is the learned
-encoding algorithm.  Each selected
-``(stage s, code k_s)`` occupies exactly one full-H metadata token
-``T_s[k_s]`` through an ordinary learned token embedding.  An active RVQ prefix
-therefore gives a variable number of honest context positions.  The decoder
-uses the same selected atom IDs and declared graph to reconstruct ``g_hat``;
-thresholded realized-graph logits followed by the declared closure operation
-enumerate coefficient rows.
-
-The intrinsic field and realized graph may use separate codebooks because
+The intrinsic field and realized graph use separate codebooks because
 their statistics differ, but both token sequences remain members of the one
 metadata header and both use the algebra above.  The first header extent
 delimits their token prefixes.  There is no per-node token, coefficient
 address token, exact-residual row escape hatch, or modality-specific graph
 decoder in the baseline.
 
-Training jointly measures graph reconstruction and RVQ fit, and applies token
-prefix dropout over the real metadata token sequence.  Evidence retains exact
-support error, omitted and invented coordinates, metadata token/count-code
+Training jointly measures graph reconstruction and RVQ fit.  Evidence retains
+exact support error, omitted and invented coordinates, metadata token/count-code
 mean and variance, graph-value error by RVQ prefix, and resolved graph
 decisions per token.  This stage is incomplete unless metadata length is
 materially sublinear in the described virtual support.  Packing several

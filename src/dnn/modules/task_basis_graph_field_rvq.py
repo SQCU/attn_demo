@@ -1,4 +1,4 @@
-"""Document-level RVQ atoms evaluated over binary refinement coordinates."""
+"""Variable-rate residual VQ over canonical refinement-graph blocks."""
 
 from __future__ import annotations
 
@@ -6,14 +6,13 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
-from torch.nn import functional as F
 
 from src.data.basis_rows import PackedBasisGraphField
 
 
 class GraphFieldRVQConfig(NamedTuple):
     field_width: int
-    maximum_path_depth: int
+    block_width: int
     stage_count: int
     codebook_size: int
 
@@ -29,133 +28,127 @@ class GraphFieldRVQEncoding(NamedTuple):
     fit_loss: torch.Tensor
 
 
-def _path_coordinate_features(
-    digit_embeddings: torch.Tensor,
-    codes: torch.Tensor,
-    depths: torch.Tensor,
-) -> torch.Tensor:
-    """Reduce one flat ragged path-digit relation into H-rank coordinates."""
+class _GraphFieldBlocks(NamedTuple):
+    values: torch.Tensor
+    document_offsets: torch.Tensor
+    row_block_ids: torch.Tensor
+    row_block_ordinals: torch.Tensor
+    valid_counts: torch.Tensor
 
-    node_offsets = torch.cat(
+
+def _graph_field_blocks(
+    field: PackedBasisGraphField,
+    block_width: int,
+) -> _GraphFieldBlocks:
+    """Lower one ragged field into fixed-width token operands."""
+
+    document_lengths = field.node_document_offsets.diff()
+    document_block_counts = torch.div(
+        document_lengths + block_width - 1,
+        block_width,
+        rounding_mode="floor",
+    )
+    document_block_offsets = torch.cat(
         (
-            depths.new_zeros(1),
-            torch.cumsum(depths, dim=0),
+            document_block_counts.new_zeros(1),
+            document_block_counts.cumsum(0),
         )
     )
-    node_ids = torch.repeat_interleave(
-        torch.arange(depths.shape[0], dtype=torch.int64, device=codes.device),
-        depths,
-    )
-    path_positions = torch.arange(
-        node_ids.shape[0],
+    row_ordinals = torch.arange(
+        field.values.shape[0],
         dtype=torch.int64,
-        device=codes.device,
-    ) - node_offsets[:-1].index_select(0, node_ids)
-    shifts = depths.index_select(0, node_ids) - path_positions - 1
-    digits = torch.bitwise_and(
-        torch.bitwise_right_shift(codes.index_select(0, node_ids), shifts),
-        1,
+        device=field.values.device,
+    ) - field.node_document_offsets.index_select(
+        0,
+        field.node_document_ids,
     )
-    embedding_ids = path_positions * 2 + digits
-    coordinates = F.embedding_bag(
-        embedding_ids,
-        digit_embeddings.flatten(0, 1),
-        node_offsets,
-        mode="sum",
-        include_last_offset=True,
+    block_ids = document_block_offsets.index_select(
+        0,
+        field.node_document_ids,
+    ) + torch.div(row_ordinals, block_width, rounding_mode="floor")
+    block_ordinals = torch.remainder(row_ordinals, block_width)
+    block_count = int(document_block_offsets[-1].to("cpu"))
+    blocks = field.values.new_zeros(
+        block_count,
+        block_width,
+        field.values.shape[1],
     )
-    return F.gelu(coordinates)
+    blocks.flatten(0, 1).index_copy_(
+        0,
+        block_ids * block_width + block_ordinals,
+        field.values,
+    )
+    block_valid_counts = torch.zeros(
+        block_count,
+        dtype=torch.int64,
+        device=field.values.device,
+    ).scatter_reduce(
+        0,
+        block_ids,
+        block_ordinals + 1,
+        reduce="amax",
+        include_self=True,
+    )
+    return _GraphFieldBlocks(
+        values=blocks,
+        document_offsets=document_block_offsets,
+        row_block_ids=block_ids,
+        row_block_ordinals=block_ordinals,
+        valid_counts=block_valid_counts,
+    )
 
 
-def _field_atoms(
-    features: torch.Tensor,
-    weights: torch.Tensor,
-    biases: torch.Tensor,
-) -> torch.Tensor:
-    """Evaluate every candidate field atom at one coordinate relation."""
-
-    return torch.einsum("nh,kfh->nkf", features, weights) + biases[None, :, :]
-
-
-def decode_graph_field(
+def decode_graph_field_document(
     module: "GraphFieldResidualVQ",
     code: GraphFieldRVQCode,
-    node_codes: torch.Tensor,
-    node_depths: torch.Tensor,
-    node_document_ids: torch.Tensor,
+    document: int,
 ) -> torch.Tensor:
-    features = _path_coordinate_features(
-        module.path_digit_embeddings,
-        node_codes,
-        node_depths,
-    ).to(module.atom_weights.dtype)
-    document_count = code.document_token_offsets.shape[0] - 1
-    selected_ids = code.token_ids.reshape(document_count, module.config.stage_count)
-    output = module.base_field[None, :].expand(
-        node_codes.shape[0],
-        -1,
-    )
-    for stage in range(module.config.stage_count):
-        local_ids = selected_ids[:, stage] - stage * module.config.codebook_size
-        weights = module.atom_weights[stage].index_select(
-            0,
-            local_ids,
-        ).index_select(0, node_document_ids)
-        biases = module.atom_biases[stage].index_select(
-            0,
-            local_ids,
-        ).index_select(0, node_document_ids)
-        output = output + torch.einsum("nh,nfh->nf", features, weights) + biases
-    return output
+    """Decode one document's literal block sequence into a flat field."""
+
+    begin = code.document_token_offsets[document]
+    end = code.document_token_offsets[document + 1]
+    token_ids = code.token_ids[begin:end]
+    match token_ids.shape[0]:
+        case 0:
+            return module.codebook.new_empty(0, module.config.field_width)
+        case _:
+            selected = token_ids.reshape(-1, module.config.stage_count)
+            output = module.base_field.expand(
+                selected.shape[0],
+                module.config.block_width,
+                -1,
+            )
+            for stage in range(module.config.stage_count):
+                local_ids = selected[:, stage] - (
+                    stage * module.config.codebook_size
+                )
+                output = output + module.codebook[stage].index_select(
+                    0,
+                    local_ids,
+                )
+            return output.flatten(0, 1)
 
 
 class GraphFieldResidualVQ(nn.Module):
-    """Quantize a complete ragged graph field into O(stage-count) tokens.
-
-    A codebook entry is not a node embedding.  It is a field functional whose
-    value is evaluated at every supplied path coordinate.  Greedy selection
-    minimizes uniform mean square field error per document and each selected
-    stage ID occupies one literal metadata position.
-    """
+    """Quantize canonical graph-field blocks into a variable token prefix."""
 
     def __init__(
         self,
         config: GraphFieldRVQConfig,
-        hidden_dim: int,
         *,
         device: torch.device | str,
-        dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        self.path_digit_embeddings = nn.Parameter(
-            torch.randn(
-                config.maximum_path_depth,
-                2,
-                hidden_dim,
-                device=device,
-                dtype=dtype,
-            )
-            * hidden_dim**-0.5
-        )
-        self.atom_weights = nn.Parameter(
+        self.codebook = nn.Parameter(
             torch.randn(
                 config.stage_count,
                 config.codebook_size,
-                config.field_width,
-                hidden_dim,
-                device=device,
-                dtype=torch.float32,
-            )
-            * hidden_dim**-0.5
-        )
-        self.atom_biases = nn.Parameter(
-            torch.zeros(
-                config.stage_count,
-                config.codebook_size,
+                config.block_width,
                 config.field_width,
                 device=device,
                 dtype=torch.float32,
             )
+            * (config.block_width * config.field_width) ** -0.5
         )
         self.base_field = nn.Parameter(
             torch.zeros(
@@ -175,39 +168,50 @@ class GraphFieldResidualVQ(nn.Module):
         field: PackedBasisGraphField,
     ) -> GraphFieldRVQEncoding:
         source = field.values.to(torch.float32)
-        features = _path_coordinate_features(
-            self.path_digit_embeddings,
-            field.node_codes,
-            field.node_depths,
-        ).to(torch.float32)
-        reconstructed = self.base_field[None, :].expand_as(source)
-        residual = source - reconstructed
+        blocks = _graph_field_blocks(field, self.config.block_width)
+        match blocks.values.shape[0]:
+            case 0:
+                return GraphFieldRVQEncoding(
+                    code=GraphFieldRVQCode(
+                        token_ids=field.node_codes.new_empty(0),
+                        document_token_offsets=blocks.document_offsets,
+                    ),
+                    reconstructed_values=source.new_empty(source.shape),
+                    fit_loss=source.new_zeros(()),
+                )
+            case _:
+                pass
+        live = (
+            torch.arange(
+                self.config.block_width,
+                device=source.device,
+            )[None, :]
+            < blocks.valid_counts[:, None]
+        )
+        live = live[..., None].expand_as(blocks.values).to(torch.float32)
+        reconstructed = self.base_field.expand_as(blocks.values)
         selected_by_stage: list[torch.Tensor] = []
-        document_count = field.node_document_offsets.shape[0] - 1
         for stage in range(self.config.stage_count):
-            document_ids: list[torch.Tensor] = []
-            selected_values = torch.zeros_like(source)
-            for document in range(document_count):
-                begin = field.node_document_offsets[document]
-                end = field.node_document_offsets[document + 1]
-                document_features = features[begin:end]
-                candidates = _field_atoms(
-                    document_features,
-                    self.atom_weights[stage],
-                    self.atom_biases[stage],
-                )
-                errors = (
-                    candidates - residual[begin:end, None, :].detach()
-                ).square().sum((0, 2)) / max(
-                    candidates.shape[0] * self.config.field_width,
-                    1,
-                )
-                selected_id = torch.argmin(errors)
-                document_ids.append(selected_id)
-                selected_values[begin:end] = candidates[:, selected_id, :]
-            selected_by_stage.append(torch.stack(document_ids))
-            reconstructed = reconstructed + selected_values
-            residual = source - reconstructed
+            residual = (blocks.values - reconstructed).detach()
+            flattened_residual = (residual * live).flatten(1)
+            flattened_codebook = self.codebook[stage].flatten(1)
+            errors = (
+                flattened_residual.square().sum(1, keepdim=True)
+                + live.flatten(1)
+                @ flattened_codebook.square().transpose(0, 1)
+                - 2.0
+                * flattened_residual
+                @ flattened_codebook.transpose(0, 1)
+            ) / (
+                blocks.valid_counts.clamp_min(1).to(torch.float32)[:, None]
+                * self.config.field_width
+            )
+            selected = torch.argmin(errors, dim=1)
+            selected_by_stage.append(selected)
+            reconstructed = reconstructed + self.codebook[stage].index_select(
+                0,
+                selected,
+            )
         selected = torch.stack(selected_by_stage, dim=1)
         stage_offsets = self.config.codebook_size * torch.arange(
             self.config.stage_count,
@@ -215,23 +219,22 @@ class GraphFieldResidualVQ(nn.Module):
             device=source.device,
         )
         token_ids = (selected + stage_offsets[None, :]).reshape(-1)
-        token_offsets = torch.arange(
-            document_count + 1,
-            dtype=torch.int64,
-            device=source.device,
-        ) * self.config.stage_count
+        token_offsets = blocks.document_offsets * self.config.stage_count
+        reconstructed_values = reconstructed[
+            blocks.row_block_ids,
+            blocks.row_block_ordinals,
+        ]
         source_scale = (
             source.detach().square().sum() / max(source.numel(), 1)
         ).clamp_min(1.0)
         fit_loss = (
-            (reconstructed - source.detach()).square().sum()
-            + 0.25 * (reconstructed.detach() - source).square().sum()
-        ) / (
-            max(source.numel(), 1) * source_scale
-        )
+            (reconstructed_values - source.detach()).square().sum()
+            + 0.25
+            * (reconstructed_values.detach() - source).square().sum()
+        ) / (max(source.numel(), 1) * source_scale)
         return GraphFieldRVQEncoding(
             code=GraphFieldRVQCode(token_ids, token_offsets),
-            reconstructed_values=reconstructed,
+            reconstructed_values=reconstructed_values,
             fit_loss=fit_loss,
         )
 
@@ -241,5 +244,5 @@ __all__ = [
     "GraphFieldRVQConfig",
     "GraphFieldRVQEncoding",
     "GraphFieldResidualVQ",
-    "decode_graph_field",
+    "decode_graph_field_document",
 ]

@@ -70,8 +70,6 @@ def haar_encoder_packet(
     policy: BasisRejectionPolicy,
     *,
     descriptor_width: int,
-    intrinsic_token_count: int,
-    realized_token_count: int,
 ) -> BasisEncoderTensorPacket:
     document_count = documents.heights.shape[0]
     geometry = torch.zeros(
@@ -106,8 +104,6 @@ def haar_encoder_packet(
     )
     geometry[:, 11] = 2
     geometry[:, 5] = geometry[:, 8:12].sum(1)
-    geometry[:, 12] = intrinsic_token_count
-    geometry[:, 13] = realized_token_count
     geometry[:, 14] = round(
         math.log2(policy.critical_epsilon) * (1 << 16)
     )
@@ -371,7 +367,6 @@ def prepare_haar_task_basis_autoencoding(
                 policy,
             )
     metadata = model_configuration["metadata_rvq"]
-    sparsity = model_configuration["metadata_sparsity_rvq"]
     return PreparedTaskBasisAutoencoding(
         source_reference=target.complete_rows,
         target=target,
@@ -379,12 +374,6 @@ def prepare_haar_task_basis_autoencoding(
             target,
             policy,
             descriptor_width=int(metadata["descriptor_width"]),
-            intrinsic_token_count=int(
-                sparsity["intrinsic_field"]["stage_count"]
-            ),
-            realized_token_count=int(
-                sparsity["realized_graph"]["stage_count"]
-            ),
         ),
         policy=policy,
     )
