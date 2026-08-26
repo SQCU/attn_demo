@@ -54,7 +54,7 @@ def _reconstructed_values(model, prepared, rows_per_chunk: int):
             ),
         )
         + tuple(
-            model.autoembed_basis_row_values(
+            model.functionals.coefficients.autoembed(
                 prepared.encoder.values[begin : begin + rows_per_chunk]
             )[:, :scalar_capacity]
             for begin in range(

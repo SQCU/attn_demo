@@ -116,7 +116,7 @@ def _training_document(
         rows_per_backward,
     ):
         stop = begin + rows_per_backward
-        output = model.autoembed_basis_row_values(
+        output = model.functionals.coefficients.autoembed(
             prepared.encoder.values[begin:stop]
         )
         target_values = prepared.encoder.values[

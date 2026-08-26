@@ -6,19 +6,16 @@ import torch
 from de_fault_transformer.model_execution import bind_model_execution_
 from torch import nn
 
-from src.data.model_tensor_packets import BasisEncoderTensorPacket
-
 from .task_basis_decoder import TaskBasisDecoder
 from .task_basis_encoder import TaskBasisEncoder
+from .task_basis_function_products import (
+    TaskBasisFunctionProducts,
+    coefficient_row_function_product,
+    literal_sequence_function_product,
+    metadata_function_product,
+)
 from .packed_causal_transformer import PackedCausalTransformerWorkspace
 from .task_basis_tokenizer_config import TaskBasisSITConfig
-
-
-class TaskBasisAutoembedding(NamedTuple):
-    values: torch.Tensor
-    addresses: torch.Tensor
-    valid_counts: torch.Tensor
-    document_offsets: torch.Tensor
 
 
 class TaskBasisExecutionWorkspace(NamedTuple):
@@ -39,29 +36,30 @@ class TaskBasisSpectralTokenizer(nn.Module):
         super().__init__()
         self.encoder = TaskBasisEncoder(config, device=device, dtype=dtype)
         self.decoder = TaskBasisDecoder(config, device=device, dtype=dtype)
+        self.functionals = TaskBasisFunctionProducts(
+            coefficients=coefficient_row_function_product(
+                self.encoder.basis_row_embedding,
+                self.decoder.basis_row_unembedding,
+                config.hidden_dim,
+            ),
+            metadata=metadata_function_product(
+                self.encoder.metadata_rvq,
+                stage_count=config.metadata_rvq_stage_count,
+                emit_exact_residual=config.metadata_rvq_emit_exact_residual,
+            ),
+            literal_sequences=literal_sequence_function_product(
+                self.encoder.metadata_embedding,
+                self.decoder.metadata_embedding,
+                encoder_local_window=(
+                    self.encoder.backbone.config.context_length
+                ),
+                decoder_local_window=(
+                    self.decoder.backbone.config.context_length
+                ),
+            ),
+        )
         self.config = config
         bind_model_execution_(self)
-
-    def autoembed_basis_rows(
-        self,
-        packet: BasisEncoderTensorPacket,
-    ) -> TaskBasisAutoembedding:
-        """Exercise the exact production coefficient boundary in isolation."""
-
-        values = self.autoembed_basis_row_values(packet.values)
-        return TaskBasisAutoembedding(
-            values=values,
-            addresses=packet.addresses,
-            valid_counts=packet.valid_counts,
-            document_offsets=packet.content_document_offsets,
-        )
-
-    def autoembed_basis_row_values(self, values: torch.Tensor) -> torch.Tensor:
-        """Apply the one production H-to-H embedding/unembedding relation."""
-
-        return self.decoder.unembed_rows(
-            self.encoder.embed_row_values(values)
-        )
 
     def allocate_execution_workspace(
         self,
@@ -85,7 +83,6 @@ class TaskBasisSpectralTokenizer(nn.Module):
 
 
 __all__ = [
-    "TaskBasisAutoembedding",
     "TaskBasisExecutionWorkspace",
     "TaskBasisSpectralTokenizer",
 ]
