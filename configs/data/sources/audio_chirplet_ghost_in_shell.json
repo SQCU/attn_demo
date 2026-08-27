@@ -1,6 +1,7 @@
 {
   "imports": [
-    {"merge": "configs/data/datasets/ghost_in_the_shell_audio_v1.json"}
+    {"merge": "configs/data/datasets/ghost_in_the_shell_audio_v1.json"},
+    {"merge": "configs/data/datasets/ghost_in_the_shell_audio_opus_donor_v1.json"}
   ],
   "task_basis_source_members": {
     "audio_chirplet": {
@@ -15,7 +16,7 @@
         }
       },
       "source": {
-        "case": "audio_chirplet_media_v1",
+        "case": "audio_chirplet_codec_rate_authority_v1",
         "manifest_blob": "manifest.json",
         "discovery": {
           "multicast_group": "239.77.12.1",
@@ -27,8 +28,31 @@
           "range_worker_count": 2,
           "seed_endpoints": ["100.102.120.16:49751"]
         },
-        "durations_seconds": [2, 8, 16],
-        "sampling_seed": 72517
+        "rate_authority": {
+          "case": "opus_packet_reanalysis_v1",
+          "packet_manifest_blob": "opus_donor_manifest.json",
+          "packet_blob": "opus_donor_packets.bin",
+          "donor_discovery": {
+            "multicast_group": "239.77.12.1",
+            "multicast_port": 49750,
+            "discovery_timeout_seconds": 2.0,
+            "range_timeout_seconds": 10.0,
+            "range_retry_count": 5,
+            "desired_replica_count": 2,
+            "range_worker_count": 2,
+            "seed_endpoints": []
+          },
+          "duration_classes_seconds": [2, 8, 16],
+          "configured_bitrates_bits_per_second": [16000, 32000, 64000, 128000],
+          "sampling_seed": 72517,
+          "decoder_timeout_seconds": 120.0,
+          "conditioning_budget": {
+            "case": "log_uniform_coefficient_rows_v1",
+            "minimum_rows": 128,
+            "maximum_rows": 8192,
+            "sampling_seed": 81173
+          }
+        }
       }
     }
   }

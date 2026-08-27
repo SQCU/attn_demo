@@ -122,3 +122,14 @@ The builder writes the real `dataset_descriptor.json` last. Its printed digest
 and exact blob records are then imported into a separately authored donor
 dataset fragment and advertised by the normal dataset service. No digest or
 experiment configuration is authored before this construction completes.
+
+The completed artifact is advertised without reopening an experiment or
+source configuration:
+
+```sh
+python3 tools/serve_dataset_replicas.py \
+  --dataset-descriptor <fresh-durable-replica-directory>/dataset_descriptor.json \
+  --replica-root <fresh-durable-replica-directory> \
+  --port 49752 \
+  --workers 2
+```

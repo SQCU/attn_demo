@@ -159,19 +159,22 @@ def main() -> None:
     match (member.dataset_configuration, member.source_configuration):
         case (
             {
-                "case": "content_addressed_blobs_v1",
-                "descriptor": dict(),
-            } as dataset,
+                "case": "audio_chirplet_rate_authority_datasets_v1",
+                "media": dict() as media_dataset,
+                "donor": dict(),
+            },
             {
-                "case": "audio_chirplet_media_v1",
-                "durations_seconds": list() as durations_seconds,
-                "sampling_seed": int() as sampling_seed,
+                "case": "audio_chirplet_codec_rate_authority_v1",
+                "rate_authority": {
+                    "duration_classes_seconds": list() as durations_seconds,
+                    "sampling_seed": int() as sampling_seed,
+                },
             } as source,
         ):
             pass
         case values:
             raise TypeError(f"unsupported benchmark configuration {values!r}")
-    population = load_audio_media_population(dataset, source)
+    population = load_audio_media_population(media_dataset, source)
     device = torch.device(arguments.device)
     durations = tuple(int(value) for value in durations_seconds)
     relations = []

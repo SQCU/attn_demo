@@ -1,0 +1,28 @@
+{
+  "task_basis_source_members": {
+    "audio_chirplet": {
+      "dataset": {
+        "donor": {
+          "case": "content_addressed_blobs_v1",
+          "descriptor": {
+            "format": "attn_demo_dataset_v1",
+            "identity": "ghost_in_the_shell_audio_opus_donor_v1",
+            "digest": "02d795833dadad03bbe6d68c74fe07c853cfc8c94df4785d5f0d2374765e3786",
+            "blobs": [
+              {
+                "name": "opus_donor_manifest.json",
+                "sha256": "73bf97bfb58eca42a394a1e925d67805522be12e28af24b4db155c458e6d0ed0",
+                "byte_length": 484045
+              },
+              {
+                "name": "opus_donor_packets.bin",
+                "sha256": "e9f1bf2dde44a2c3c54d73fcff82720b57c35fc2317bdce638f45d7acffe45c4",
+                "byte_length": 49462937
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

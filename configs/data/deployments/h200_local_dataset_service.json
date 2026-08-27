@@ -4,6 +4,11 @@
       "source": {
         "discovery": {
           "seed_endpoints": ["127.0.0.1:49751"]
+        },
+        "rate_authority": {
+          "donor_discovery": {
+            "seed_endpoints": ["127.0.0.1:49752"]
+          }
         }
       }
     }

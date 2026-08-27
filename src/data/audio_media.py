@@ -82,10 +82,7 @@ def load_audio_media_population(
             raise TypeError(f"unsupported audio dataset configuration {values!r}")
     match source_configuration:
         case {
-            "case": (
-                "audio_chirplet_media_v1"
-                | "audio_chirplet_codec_rate_authority_v1"
-            ),
+            "case": "audio_chirplet_codec_rate_authority_v1",
             "manifest_blob": str() as manifest_blob,
             "discovery": Mapping() as discovery,
         }:

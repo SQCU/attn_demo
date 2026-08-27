@@ -47,6 +47,22 @@ client distributes concurrent range requests across the reachable replicas.
 Audio schedules therefore transmit contiguous intervals of the normalized
 sample corpus rather than a tensor-sized Python index relation.
 
+A service is launched from the replica's own immutable descriptor, not from
+an experiment or model configuration. For example:
+
+```sh
+python3 tools/serve_dataset_replicas.py \
+  --dataset-descriptor <durable-replica>/dataset_descriptor.json \
+  --replica-root <durable-replica> \
+  --port 49751 \
+  --workers 2
+```
+
+The descriptor supplies dataset identity, digest, blob names, byte counts,
+and blob digests. The deployment supplies only the replica root and network
+listener operands; it has no source member, modality, sampling law, or model
+dependency.
+
 `tools/benchmark_audio_dataset_service.py` is the deployment metric path. It
 uses the real duration scheduler, range client, pinned destinations, and device
 transfer at configured client concurrency. Its retained relation includes

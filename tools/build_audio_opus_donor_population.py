@@ -66,17 +66,18 @@ def main() -> None:
     match (member.dataset_configuration, member.source_configuration):
         case (
             {
-                "case": "content_addressed_blobs_v1",
-                "descriptor": Mapping(),
-            } as dataset_configuration,
+                "case": "audio_chirplet_rate_authority_datasets_v1",
+                "media": Mapping() as media_dataset_configuration,
+                "donor": Mapping(),
+            },
             {
-                "case": "audio_chirplet_media_v1",
+                "case": "audio_chirplet_codec_rate_authority_v1",
                 "manifest_blob": str(),
                 "discovery": Mapping(),
             } as source_configuration,
         ):
             population = load_audio_media_population(
-                dataset_configuration,
+                media_dataset_configuration,
                 source_configuration,
             )
         case unsupported:
