@@ -590,7 +590,7 @@ def _slice_packed_basis_rows(
         summary_positions,
         geometry_schema.SUMMARY_ADDRESS_COLUMN_COUNT_COLUMN,
     ]
-    value_width = int(layout.valid_counts.max().to("cpu"))
+    value_width = packet.rows.values.shape[1]
     address_width = int(address_column_counts.max().to("cpu"))
     return PackedBasisRows(
         values=rows.values[row_begin:row_end, :value_width],

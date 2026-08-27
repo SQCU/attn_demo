@@ -721,6 +721,8 @@ def task_basis_cover_contribution_selected_autoembedding_mse(
             cover_sse.dtype
         )
     )
+
+
 def task_basis_cover_receipt_relation(
     outputs: tuple[TaskBasisCoverOutput, ...],
     complete_layout: PackedBasisLayout,
