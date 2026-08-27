@@ -38,10 +38,38 @@ def _sparse_packed_local_causal_block_tensor_program(
         dtype=torch.int64,
         device=document_ids.device,
     )
+    document_count = document_offsets.shape[0] - 1
+    position_extents = (
+        positions.new_zeros(document_count)
+        .scatter_reduce(
+            0,
+            document_ids,
+            positions,
+            reduce="amax",
+            include_self=True,
+        )
+        .add(1)
+    )
+    position_bases = torch.cat(
+        (
+            position_extents.new_zeros(1),
+            position_extents.cumsum(0),
+        )
+    )
+    global_positions = positions + position_bases.index_select(
+        0,
+        document_ids,
+    )
     query_starts = query_blocks * block_size
-    query_start_positions = positions.index_select(0, query_starts)
-    first_key_rows = query_starts - query_start_positions.clamp_max(
-        local_window - 1
+    query_start_documents = document_ids.index_select(0, query_starts)
+    query_start_positions = global_positions.index_select(0, query_starts)
+    first_visible_positions = torch.maximum(
+        position_bases.index_select(0, query_start_documents),
+        query_start_positions - local_window + 1,
+    )
+    first_key_rows = torch.searchsorted(
+        global_positions,
+        first_visible_positions,
     )
     first_key_blocks = torch.div(
         first_key_rows,
@@ -67,14 +95,21 @@ def _sparse_packed_local_causal_block_tensor_program(
     key_end_documents = document_ids.index_select(0, key_end_rows).to(
         torch.int64
     )
-    document_end_rows = document_offsets.to(torch.int64).index_select(
-        0,
-        key_end_documents + 1,
-    ) - 1
-    last_query_rows = torch.minimum(
-        document_end_rows,
-        key_end_rows + local_window - 1,
+    key_end_positions = global_positions.index_select(0, key_end_rows)
+    document_end_positions = (
+        position_bases.index_select(0, key_end_documents)
+        + position_extents.index_select(0, key_end_documents)
+        - 1
     )
+    last_visible_positions = torch.minimum(
+        document_end_positions,
+        key_end_positions + local_window - 1,
+    )
+    last_query_rows = torch.searchsorted(
+        global_positions,
+        last_visible_positions,
+        right=True,
+    ) - 1
     last_query_blocks = torch.div(
         last_query_rows,
         block_size,

@@ -379,6 +379,51 @@ type censoredEdgeQuery =
 
 type epsilonZTCEstimator = censoredEdgeQuery list -> edgeField
 
+(** Physical packing and induced causal position are different coordinates.
+ * Candidate events omitted from the censored K/V stream leave holes in the
+ * latter.  A finite local-attention envelope therefore searches same-document
+ * physical rows by induced position; it never subtracts an induced ordinal
+ * from a physical row index. *)
+type censoredKeyRow =
+  { documentPosition : int
+  , physicalPosition : int
+  , inducedPosition : ordinal
+  }
+
+fun firstVisiblePhysicalRow
+      window
+      (rows : censoredKeyRow list)
+      ({documentPosition, physicalPosition, inducedPosition} : censoredKeyRow) =
+  let
+    val threshold = inducedPosition - window + 1
+    fun select [] selected = selected
+      | select ((row : censoredKeyRow) :: remaining) selected =
+          case #documentPosition row = documentPosition
+               andalso #inducedPosition row >= threshold
+               andalso #inducedPosition row <= inducedPosition of
+              true => select remaining (Int.min (selected, #physicalPosition row))
+            | false => select remaining selected
+  in
+    select rows physicalPosition
+  end
+
+fun lastVisiblePhysicalRow
+      window
+      (rows : censoredKeyRow list)
+      ({documentPosition, physicalPosition, inducedPosition} : censoredKeyRow) =
+  let
+    val threshold = inducedPosition + window - 1
+    fun select [] selected = selected
+      | select ((row : censoredKeyRow) :: remaining) selected =
+          case #documentPosition row = documentPosition
+               andalso #inducedPosition row >= inducedPosition
+               andalso #inducedPosition row <= threshold of
+              true => select remaining (Int.max (selected, #physicalPosition row))
+            | false => select remaining selected
+  in
+    select rows physicalPosition
+  end
+
 fun estimatePresentEdges
       estimator
       candidateQueries =

@@ -451,6 +451,21 @@ visibility. This extra view is part of one model invocation, objective, and
 backward pass; its rows, attention work, and wallclock are retained rather
 than hidden.
 
+The censored view has two distinct coordinates which may never be mixed.
+Physical row position indexes the packed tensor; induced event position is
+the causal/RoPE coordinate and may contain holes where candidate events were
+withheld from K/V.  Sparse local-attention block envelopes are lowered by
+searching the ordered physical rows of the same document.  For the first
+physical query row of a block, the first physical key row is the lower bound
+of `query_induced_position - context + 1`.  For the last physical key row of
+a block, the last physical query row is the upper bound of
+`key_induced_position + context - 1`.  Document position bases make these
+searches globally monotone, while the element mask still applies the exact
+same-document and induced-distance relation.  Subtracting an induced ordinal
+from a physical row index is forbidden: omitted events would otherwise
+produce negative or incomplete live block identifiers even though the exact
+element relation contains a self key.
+
 Its learning is unsupervised with respect to human labels. Complete source
 coefficients provide exact descendant critical-epsilon fields. A
 configuration-selected codec donor provides randomly swept, rate-sorted
