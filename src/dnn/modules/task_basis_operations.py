@@ -594,6 +594,11 @@ def encode_task_basis_metadata(
             dtype=torch.int64,
             device=rows.values.device,
         ),
+        torch.ones(
+            (row_count,),
+            dtype=torch.bool,
+            device=rows.values.device,
+        ),
     )
     literal = _concatenate_document_token_sequences(
         (
