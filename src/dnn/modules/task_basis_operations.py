@@ -495,6 +495,23 @@ def _metadata_field_token_documents(
     return PackedTokenDocuments(token_ids[active] - namespace, offsets)
 
 
+def _owned_graph_field_rvq_fit_contribution(
+    row_fit_numerators: torch.Tensor,
+    owned_positions: torch.Tensor,
+    owned_documents: torch.Tensor,
+    document_count: int,
+    full_document_denominators: torch.Tensor,
+) -> torch.Tensor:
+    """Sum disjoint row numerators over fixed full-document denominators."""
+
+    numerators = _document_sum(
+        row_fit_numerators.index_select(0, owned_positions),
+        owned_documents,
+        document_count,
+    )
+    return (numerators / full_document_denominators).sum()
+
+
 def decode_task_basis_metadata(
     model: "TaskBasisSpectralTokenizer",
     token_ids: torch.Tensor,
@@ -632,6 +649,22 @@ def encode_task_basis_metadata(
         ownership.edge_owned_document_offsets.diff(),
     )
     owned_edge_counts = ownership.edge_owned_document_offsets.diff()
+    graph_field_rvq_owned_fit_contribution = (
+        _owned_graph_field_rvq_fit_contribution(
+            intrinsic.row_fit_numerators,
+            owned_positions,
+            owned_documents,
+            document_count,
+            ownership.original_complete_intrinsic_field_fit_denominators,
+        )
+        + _owned_graph_field_rvq_fit_contribution(
+            realized.row_fit_numerators,
+            owned_positions,
+            owned_documents,
+            document_count,
+            ownership.original_complete_realized_field_fit_denominators,
+        )
+    )
     edge_normalization = (
         ownership.cover_counts.to(torch.float32)
         / ownership.original_complete_edge_counts.clamp_min(1).to(
@@ -687,13 +720,6 @@ def encode_task_basis_metadata(
             torch.float32
         )
     ).mean()
-    sparsity_weight = (
-        ownership.cover_counts.to(torch.float32)
-        * owned_edge_counts.to(torch.float32)
-        / ownership.original_complete_edge_counts.clamp_min(1).to(
-            torch.float32
-        )
-    ).mean()
     sparsity_metrics = torch.stack(
         (
             intrinsic_loss,
@@ -733,8 +759,8 @@ def encode_task_basis_metadata(
         geometry_rvq_fit_contribution=(
             geometry.codebook_fit_loss * geometry_weight
         ),
-        sparsity_rvq_fit_contribution=(
-            (intrinsic.fit_loss + realized.fit_loss) * sparsity_weight
+        graph_field_rvq_owned_fit_contribution=(
+            graph_field_rvq_owned_fit_contribution
         ),
         sparsity_metric_columns=sparsity_metrics,
         sparsity_token_counts=sparsity_token_counts,

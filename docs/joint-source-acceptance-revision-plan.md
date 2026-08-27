@@ -96,6 +96,33 @@ geometry — declared, never inferred from tensor width, and never embedded.
 Task addresses remain source-side operands for alignment, synthesis, and
 metrics only.
 
+Logical-document authority is retained across physical cover execution. At
+the start of one optimizer update, every configured cursor lane samples and
+prepares its logical document exactly once, and the coefficient-node cover
+relation is grouped exactly once from that complete target. Cover ordinals
+are then interleaved across the retained documents and partitioned into
+bounded execution tranches. Every cover in a tranche is an independent
+ragged physical document passed to `pack_basis_encoder_packets`; no
+same-shape stacking, source branch, row deletion, or target truncation is
+introduced by this physical schedule.
+
+The bound is the pure-data execution operand
+`execution.task_basis_covers.maximum_physical_documents_per_model_call`.
+It limits only the number of physical cover documents in one differentiable
+model call. Every retained cover contributes its exact coefficient and
+selected-production-autoembedding receipt, all tranches accumulate gradients
+under the one shared objective, exhaustive receipts reconstruct each complete
+logical document, and only then does the sole optimizer step occur.
+The current task-basis execution defaults used by the H200 run declare one
+physical cover document per differentiable model call, a grouped-cover target
+row capacity of 65,536, and `backbone_activation_recomputation: false`. These
+are explicit physical execution operands selected below the measured
+131,072-row failure point; none licenses a Python fallback or any change to the
+logical target. Exhaustive ownership makes the cover objective and complete-row
+receipts exact. It does not claim that one cover has the activations of a
+monolithic full-prefix forward: its model context is the cover's transmitted
+conditioning and ancestor closure.
+
 ### 3. One objective, per-member metric dispatch
 
 The primary objective is already source-generic: the shared
@@ -152,6 +179,10 @@ relations plus the iso-wallclock baseline comparison of item 5 of the gate.
 - No per-source model parameters, embedders, unembedders, heads, or
   codebooks. The joint run uses exactly the parameters the single-source
   runs use.
+- No physical-cover call may resample or reprepare its logical source
+  document. `documents_per_update > 1` denotes independent ragged logical
+  documents, never repeated covers of one preparation and never a
+  same-shape tensor stack.
 - The test embargo stands. Acceptance is training and evaluation runs with
   retained metric relations and figures — not test files. Nothing in this
   plan authorizes creating a test.

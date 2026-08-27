@@ -53,6 +53,8 @@ class BasisPacketCoverOwnership(NamedTuple):
     edge_owned_document_offsets: torch.Tensor
     original_complete_metadata_counts: torch.Tensor
     original_complete_edge_counts: torch.Tensor
+    original_complete_intrinsic_field_fit_denominators: torch.Tensor
+    original_complete_realized_field_fit_denominators: torch.Tensor
     complete_row_namespace_size: int
     complete_node_namespace_size: int
     complete_edge_namespace_size: int
@@ -85,6 +87,22 @@ def _document_scalar_counts(rows: PackedBasisRows) -> torch.Tensor:
         rows.document_ids,
         rows.valid_counts,
     )
+
+
+def graph_field_fit_denominators(
+    field: PackedBasisGraphField,
+) -> torch.Tensor:
+    """Return context-invariant full-document RVQ fit denominators."""
+
+    documents, offsets = basis_graph_field_document_relation(field)
+    source = field.values.detach().to(torch.float32)
+    square_sums = source.new_zeros(offsets.shape[0] - 1).index_add(
+        0,
+        documents,
+        source.square().sum(1),
+    )
+    scalar_counts = offsets.diff().to(torch.float32) * source.shape[1]
+    return torch.maximum(square_sums, scalar_counts).clamp_min(1.0)
 
 
 def task_basis_encoder_packet(
@@ -157,6 +175,12 @@ def task_basis_encoder_packet(
                 documents.geometry.document_row_offsets.diff()
             ),
             original_complete_edge_counts=edge_document_offsets.diff(),
+            original_complete_intrinsic_field_fit_denominators=(
+                graph_field_fit_denominators(intrinsic)
+            ),
+            original_complete_realized_field_fit_denominators=(
+                graph_field_fit_denominators(realized)
+            ),
             complete_row_namespace_size=(
                 documents.complete_rows.values.shape[0]
             ),
@@ -427,6 +451,18 @@ def _pack_cover_ownership(
         original_complete_edge_counts=torch.cat(
             tuple(item.original_complete_edge_counts for item in ownership)
         ),
+        original_complete_intrinsic_field_fit_denominators=torch.cat(
+            tuple(
+                item.original_complete_intrinsic_field_fit_denominators
+                for item in ownership
+            )
+        ),
+        original_complete_realized_field_fit_denominators=torch.cat(
+            tuple(
+                item.original_complete_realized_field_fit_denominators
+                for item in ownership
+            )
+        ),
         complete_row_namespace_size=sum(
             item.complete_row_namespace_size for item in ownership
         ),
@@ -611,6 +647,7 @@ __all__ = [
     "PackedBasisRateObservations",
     "empty_basis_rate_observations",
     "explicit_basis_layout",
+    "graph_field_fit_denominators",
     "pack_basis_encoder_packets",
     "slice_complete_packed_basis_rows",
     "slice_selected_packed_basis_rows",

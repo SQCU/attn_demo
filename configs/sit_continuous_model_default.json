@@ -2,7 +2,9 @@
   "name": "sit_continuous_model_default",
   "execution": {
     "task_basis_covers": {
-      "physical_row_capacity": 2048
+      "physical_row_capacity": 65536,
+      "maximum_physical_documents_per_model_call": 1,
+      "backbone_activation_recomputation": false
     }
   },
   "model": {

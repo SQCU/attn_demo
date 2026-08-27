@@ -31,7 +31,7 @@ class PackedTaskBasisMetadataTokens(NamedTuple):
     document_token_offsets: torch.Tensor
     geometry_token_counts: torch.Tensor
     geometry_rvq_fit_contribution: torch.Tensor
-    sparsity_rvq_fit_contribution: torch.Tensor
+    graph_field_rvq_owned_fit_contribution: torch.Tensor
     sparsity_metric_columns: torch.Tensor
     sparsity_token_counts: torch.Tensor
 

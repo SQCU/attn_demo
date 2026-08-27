@@ -501,6 +501,7 @@ def task_basis_cover_encoder_packet(
     """
 
     full = prepared.full.encoder
+    full_ownership = full.cover_ownership
     full_index = full.intrinsic_sparsity.index
     owned_children = full_index.child_positions.index_select(
         0,
@@ -615,6 +616,12 @@ def task_basis_cover_encoder_packet(
             original_complete_edge_counts=(
                 complete_edge_document_offsets.diff()
             ),
+            original_complete_intrinsic_field_fit_denominators=(
+                full_ownership.original_complete_intrinsic_field_fit_denominators
+            ),
+            original_complete_realized_field_fit_denominators=(
+                full_ownership.original_complete_realized_field_fit_denominators
+            ),
             complete_row_namespace_size=(
                 prepared.full.encoder.complete_layout.addresses.shape[0]
             ),
@@ -635,6 +642,8 @@ def task_basis_cover_encoder_packet(
             ),
         ),
     )
+
+
 def task_basis_cover_contribution_coefficient_mse(
     target: PackedBasisRows,
     reconstruction: PackedBasisRows,

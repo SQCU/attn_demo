@@ -26,9 +26,11 @@ class GraphFieldRVQCode(NamedTuple):
 
 
 class GraphFieldRVQEncoding(NamedTuple):
+    """Codes plus one unreduced fit numerator per source field row."""
+
     code: GraphFieldRVQCode
     reconstructed_values: torch.Tensor
-    fit_loss: torch.Tensor
+    row_fit_numerators: torch.Tensor
 
 
 class GraphFieldBlocks(NamedTuple):
@@ -179,7 +181,7 @@ class GraphFieldResidualVQ(nn.Module):
                         document_token_offsets=blocks.document_offsets,
                     ),
                     reconstructed_values=source.new_empty(source.shape),
-                    fit_loss=source.new_zeros(()),
+                    row_fit_numerators=source.new_empty(0),
                 )
             case _:
                 pass
@@ -226,18 +228,14 @@ class GraphFieldResidualVQ(nn.Module):
             blocks.row_block_ids,
             blocks.row_block_ordinals,
         ]
-        source_scale = (
-            source.detach().square().sum() / max(source.numel(), 1)
-        ).clamp_min(1.0)
-        fit_loss = (
-            (reconstructed_values - source.detach()).square().sum()
-            + 0.25
-            * (reconstructed_values.detach() - source).square().sum()
-        ) / (max(source.numel(), 1) * source_scale)
+        row_fit_numerators = (
+            (reconstructed_values - source.detach()).square()
+            + 0.25 * (reconstructed_values.detach() - source).square()
+        ).sum(1)
         return GraphFieldRVQEncoding(
             code=GraphFieldRVQCode(token_ids, token_offsets),
             reconstructed_values=reconstructed_values,
-            fit_loss=fit_loss,
+            row_fit_numerators=row_fit_numerators,
         )
 
 

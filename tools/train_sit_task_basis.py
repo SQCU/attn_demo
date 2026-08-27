@@ -26,6 +26,7 @@ from codec.task_basis_experiment import (
 )
 from codec.task_basis_evaluation import (
     append_exhaustive_task_basis_cover_metric_receipts,
+    concatenate_task_metric_relations,
     reindex_task_basis_cover_metric_receipt,
     retain_task_basis_cover_metric_receipt,
     task_basis_cover_metric_receipt,
@@ -34,7 +35,9 @@ from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
 from codec.task_basis_source_operations import (
     complete_task_basis_metric_relation,
     open_task_basis_source,
-    prepare_joint_task_basis_autoencoding,
+    prepare_joint_task_basis_cover_tranche,
+    retain_joint_task_basis_documents,
+    task_basis_retained_cover_visits,
     task_basis_source_metrics,
 )
 from src.data.basis_rows import BasisRejectionPolicy
@@ -46,8 +49,6 @@ from src.data.task_basis_cover_execution import (
     task_basis_cover_contribution_selected_autoembedding_mse,
 )
 from src.data.task_basis_cover_schedule import (
-    BasisDocumentCoverCursor,
-    TaskBasisMemberCoverAllocation,
     TaskBasisMemberPreparedCoverCounts,
     advance_task_basis_cover_cursors,
     initial_task_basis_cover_cursors,
@@ -217,40 +218,50 @@ def _update_learning_rate(optimizer, optimizer_values, step: int) -> float:
     return learning_rate
 
 
-class _RoundMemberVisits(NamedTuple):
+class _CoverTrainingResult(NamedTuple):
+    document_ordinal: int
     member_ordinal: int
-    member_name: str
-    lane_ordinals: tuple[int, ...]
-    allocation: TaskBasisMemberCoverAllocation
-
-
-class _MemberCoverTrainingResult(NamedTuple):
-    member_ordinal: int
-    lane_ordinals: tuple[int, ...]
+    lane_ordinal: int
     output: TaskBasisCoverOutput
     metric_receipt: object
     selected_autoembedding_mse: torch.Tensor
-    requested_row_capacities: tuple[int, ...]
-    achieved_row_high_water: tuple[int, ...]
+    requested_row_capacity: int
+    achieved_row_high_water: int
 
 
 class _MixedCoverTrainingResult(NamedTuple):
     objective: torch.Tensor
-    members: tuple[_MemberCoverTrainingResult, ...]
+    covers: tuple[_CoverTrainingResult, ...]
 
 
-class _PendingMemberSweep(NamedTuple):
+class _PendingDocumentSweep(NamedTuple):
+    document_ordinal: int
     member_ordinal: int
     member_name: str
-    source_identities: tuple[int, ...]
+    lane_ordinal: int
+    source_identity: int
     source_case: object
     full_prepared: object
-    cover_counts: tuple[int, ...]
+    cover_count: int
     outputs: tuple[TaskBasisCoverOutput, ...]
     metric_receipts: tuple[object, ...]
     autoembedding_parts: tuple[torch.Tensor, ...]
-    requested_row_capacities: tuple[tuple[int, ...], ...]
-    achieved_row_high_water: tuple[tuple[int, ...], ...]
+    requested_row_capacities: tuple[int, ...]
+    achieved_row_high_water: tuple[int, ...]
+
+
+class _DocumentSweepResult(NamedTuple):
+    document_ordinal: int
+    member_ordinal: int
+    member_name: str
+    lane_ordinal: int
+    source_identity: int
+    cover_count: int
+    complete_row_count: int
+    relation: TaskMetricRelation
+    selected_autoembedding_mse: torch.Tensor
+    requested_row_capacities: tuple[int, ...]
+    achieved_row_high_water: tuple[int, ...]
 
 
 class _MemberSweepResult(NamedTuple):
@@ -271,7 +282,7 @@ class _LogicalTrainingUpdate(NamedTuple):
     member_autoembedding_tables: tuple[TaskMetricTable, ...]
     member_sweeps: tuple[_MemberSweepResult, ...]
     prepared_cover_counts: tuple[TaskBasisMemberPreparedCoverCounts, ...]
-    physical_cover_round_count: int
+    physical_model_call_count: int
     preparation_seconds: float
 
 
@@ -308,7 +319,7 @@ def _epsilon_ztc_cover_objective(
 
 
 def _metadata_rvq_owned_objective(metadata, packet) -> torch.Tensor:
-    """Remove cover-estimator scaling, then sum exactly-owned fractions."""
+    """Sum geometry estimation and exact owned graph-field fit terms."""
 
     ownership = packet.cover_ownership
     cover_counts = ownership.cover_counts.to(torch.float32)
@@ -318,94 +329,22 @@ def _metadata_rvq_owned_objective(metadata, packet) -> torch.Tensor:
             torch.float32
         )
     )
-    sparsity_fractions = (
-        ownership.edge_owned_document_offsets.diff().to(torch.float32)
-        / ownership.original_complete_edge_counts.clamp_min(1).to(
-            torch.float32
-        )
-    )
     geometry_estimator_weight = (cover_counts * geometry_fractions).mean()
-    sparsity_estimator_weight = (cover_counts * sparsity_fractions).mean()
     tiny = torch.finfo(torch.float32).tiny
     geometry_fit = (
         metadata.geometry_rvq_fit_contribution
         / geometry_estimator_weight.clamp_min(tiny)
         * geometry_estimator_weight.gt(0).to(torch.float32)
     )
-    sparsity_fit = (
-        metadata.sparsity_rvq_fit_contribution
-        / sparsity_estimator_weight.clamp_min(tiny)
-        * sparsity_estimator_weight.gt(0).to(torch.float32)
-    )
     return (
         geometry_fit * geometry_fractions.sum()
-        + sparsity_fit * sparsity_fractions.sum()
-    )
-
-
-def _place_document_values(
-    values: torch.Tensor,
-    destination_positions: torch.Tensor,
-    document_count: int,
-) -> torch.Tensor:
-    return values.new_zeros((document_count,) + values.shape[1:]).index_copy(
-        0,
-        destination_positions,
-        values,
-    )
-
-
-def _rebase_member_cover_output(
-    targets,
-    reconstruction,
-    lane_positions: torch.Tensor,
-    fixed_complete_layout,
-) -> TaskBasisCoverOutput:
-    source_layout = targets.full.encoder.complete_layout
-    source_row_documents = targets.covered_complete_rows.document_ids
-    fixed_row_documents = lane_positions.index_select(
-        0,
-        source_row_documents,
-    )
-    local_row_positions = (
-        targets.selection.covered_complete_row_positions
-        - source_layout.document_offsets.index_select(
-            0,
-            source_row_documents,
-        )
-    )
-    fixed_row_positions = (
-        fixed_complete_layout.document_offsets.index_select(
-            0,
-            fixed_row_documents,
-        )
-        + local_row_positions
-    )
-    selection = targets.selection._replace(
-        original_document_ids=lane_positions.index_select(
-            0,
-            targets.selection.original_document_ids,
-        ),
-        covered_complete_row_positions=fixed_row_positions,
-        covered_complete_row_identities=(
-            fixed_complete_layout.complete_row_positions.index_select(
-                0,
-                fixed_row_positions,
-            )
-        ),
-    )
-    return TaskBasisCoverOutput(
-        selection=selection,
-        rows=reconstruction._replace(values=reconstruction.values.detach()),
+        + metadata.graph_field_rvq_owned_fit_contribution
     )
 
 
 def _mixed_cover_training_round(
     model,
     prepared,
-    round_members: tuple[_RoundMemberVisits, ...],
-    fixed_complete_layouts,
-    document_counts_by_member: tuple[int, ...],
     logical_document_count: int,
     coefficient_value_weight: float,
     coefficient_autoembedding_weight: float,
@@ -414,49 +353,49 @@ def _mixed_cover_training_round(
     epsilon_ztc_estimator_weight: float,
     metadata_rvq_weight: float,
 ) -> _MixedCoverTrainingResult:
-    """Backpropagate one maximally mixed physical cover round."""
+    """Backpropagate one bounded tranche of independent ragged covers."""
 
-    packets = tuple(member.prepared.encoder for member in prepared.members)
+    packets = tuple(cover.encoder for cover in prepared.covers)
     autoencoding = autoencode_task_basis(model, prepared.encoder)
     autoembedding = autoembed_task_basis_rows(model, prepared.encoder)
     reconstruction_parts = tuple(
         slice_complete_packed_basis_rows(
             autoencoding.decoder.rows,
             packets,
-            local_member_ordinal,
+            local_cover_ordinal,
         )
-        for local_member_ordinal, _ in enumerate(prepared.members)
+        for local_cover_ordinal, _ in enumerate(prepared.covers)
     )
     autoembedding_parts = tuple(
         slice_selected_packed_basis_rows(
             autoembedding,
             packets,
-            local_member_ordinal,
+            local_cover_ordinal,
         )
-        for local_member_ordinal, _ in enumerate(prepared.members)
+        for local_cover_ordinal, _ in enumerate(prepared.covers)
     )
     coefficient_parts = tuple(
         task_basis_cover_contribution_coefficient_mse(
-            member.cover_targets.covered_complete_rows,
+            cover.cover_targets.covered_complete_rows,
             reconstruction,
-            member.cover_targets.selection,
+            cover.cover_targets.selection,
         )
-        / member.cover_targets.selection.cover_counts.to(torch.float32)
-        for member, reconstruction in zip(
-            prepared.members,
+        / cover.cover_targets.selection.cover_counts.to(torch.float32)
+        for cover, reconstruction in zip(
+            prepared.covers,
             reconstruction_parts,
             strict=True,
         )
     )
     selected_autoembedding_parts = tuple(
         task_basis_cover_contribution_selected_autoembedding_mse(
-            member.cover_targets.covered_complete_rows,
+            cover.cover_targets.covered_complete_rows,
             selected_rows,
-            member.cover_targets.selection,
+            cover.cover_targets.selection,
         )
-        / member.cover_targets.selection.cover_counts.to(torch.float32)
-        for member, selected_rows in zip(
-            prepared.members,
+        / cover.cover_targets.selection.cover_counts.to(torch.float32)
+        for cover, selected_rows in zip(
+            prepared.covers,
             autoembedding_parts,
             strict=True,
         )
@@ -470,8 +409,8 @@ def _mixed_cover_training_round(
         / cover_counts[:, None]
     ).sum(0).unbind(0)
     full_epsilon_ztc_counts = tuple(
-        epsilon_ztc_document_counts(member.cover_targets.full.encoder)
-        for member in prepared.members
+        epsilon_ztc_document_counts(cover.full_prepared.encoder)
+        for cover in prepared.covers
     )
     epsilon_ztc_objective = _epsilon_ztc_cover_objective(
         autoencoding.encoder.epsilon_ztc.training,
@@ -498,255 +437,135 @@ def _mixed_cover_training_round(
         autoencoding.decoder.metadata.geometry,
     )
     objective.backward()
-    packet_document_counts = tuple(
-        packet.rows.document_offsets.shape[0] - 1 for packet in packets
-    )
-    joint_document_bases = tuple(
-        sum(packet_document_counts[:position])
-        for position in range(len(packet_document_counts))
-    )
     ownership = prepared.encoder.cover_ownership
     results = []
-    for local_member_ordinal, (
-        member,
-        round_member,
+    for local_cover_ordinal, (
+        cover,
         reconstruction,
         selected_autoembedding,
     ) in enumerate(
         zip(
-            prepared.members,
-            round_members,
+            prepared.covers,
             reconstruction_parts,
             selected_autoembedding_parts,
             strict=True,
         )
     ):
-        lane_positions = ownership.cover_counts.new_tensor(
-            round_member.lane_ordinals,
+        joint_document_position = ownership.cover_counts.new_tensor(
+            (local_cover_ordinal,)
         )
-        active_document_count = len(round_member.lane_ordinals)
-        joint_document_positions = torch.arange(
-            joint_document_bases[local_member_ordinal],
-            joint_document_bases[local_member_ordinal] + active_document_count,
-            dtype=torch.int64,
-            device=lane_positions.device,
-        )
-        match fixed_complete_layouts:
-            case None:
-                fixed_complete_layout = (
-                    member.cover_targets.full.encoder.complete_layout
-                )
-            case tuple() as layouts:
-                fixed_complete_layout = layouts[member.ordinal]
-        fixed_document_count = document_counts_by_member[member.ordinal]
+        local_document_position = ownership.cover_counts.new_zeros(1)
         results.append(
-            _MemberCoverTrainingResult(
-                member_ordinal=member.ordinal,
-                lane_ordinals=round_member.lane_ordinals,
-                output=_rebase_member_cover_output(
-                    member.cover_targets,
-                    reconstruction,
-                    lane_positions,
-                    fixed_complete_layout,
+            _CoverTrainingResult(
+                document_ordinal=cover.document_ordinal,
+                member_ordinal=cover.member_ordinal,
+                lane_ordinal=cover.lane_ordinal,
+                output=TaskBasisCoverOutput(
+                    selection=cover.cover_targets.selection,
+                    rows=reconstruction._replace(
+                        values=reconstruction.values.detach()
+                    ),
                 ),
                 metric_receipt=retain_task_basis_cover_metric_receipt(
                     reindex_task_basis_cover_metric_receipt(
                         joint_metric_receipt,
-                        joint_document_positions,
-                        lane_positions,
-                        fixed_document_count,
+                        joint_document_position,
+                        local_document_position,
+                        1,
                     )
                 ),
-                selected_autoembedding_mse=_place_document_values(
-                    selected_autoembedding.detach(),
-                    lane_positions,
-                    fixed_document_count,
+                selected_autoembedding_mse=(
+                    selected_autoembedding.detach()
                 ),
-                requested_row_capacities=tuple(
-                    int(value.detach().to("cpu"))
-                    for value in ownership.requested_row_capacities.index_select(
-                        0,
-                        joint_document_positions,
-                    )
+                requested_row_capacity=int(
+                    ownership.requested_row_capacities[
+                        local_cover_ordinal
+                    ]
+                    .detach()
+                    .to("cpu")
                 ),
-                achieved_row_high_water=tuple(
-                    int(value.detach().to("cpu"))
-                    for value in ownership.achieved_row_high_water.index_select(
-                        0,
-                        joint_document_positions,
-                    )
+                achieved_row_high_water=int(
+                    ownership.achieved_row_high_water[
+                        local_cover_ordinal
+                    ]
+                    .detach()
+                    .to("cpu")
                 ),
             )
         )
     return _MixedCoverTrainingResult(
         objective=objective.detach(),
-        members=tuple(results),
+        covers=tuple(results),
     )
 
 
-def _cover_visit(
-    cursor: BasisDocumentCoverCursor,
-    cover_ordinal: int,
-) -> BasisDocumentCoverCursor:
-    return BasisDocumentCoverCursor(
-        source_identity=cursor.source_identity,
-        visit_ordinal=cursor.visit_ordinal + cover_ordinal,
-        cover_ordinal=cover_ordinal,
-    )
+def _cover_visit_tranches(
+    visits,
+    maximum_physical_documents_per_model_call: int,
+) -> tuple[tuple[object, ...], ...]:
+    """Partition execution only; every retained cover remains present."""
 
-
-def _initial_round_members(cover_cursors) -> tuple[_RoundMemberVisits, ...]:
     return tuple(
-        _RoundMemberVisits(
-            member_ordinal=member.member_ordinal,
-            member_name=member.member_name,
-            lane_ordinals=tuple(range(len(member.cursors))),
-            allocation=TaskBasisMemberCoverAllocation(
-                member_ordinal=member.member_ordinal,
-                member_name=member.member_name,
-                visits=tuple(_cover_visit(cursor, 0) for cursor in member.cursors),
-            ),
+        tuple(
+            visits[
+                start : start + maximum_physical_documents_per_model_call
+            ]
         )
-        for member in cover_cursors
+        for start in range(
+            0,
+            len(visits),
+            maximum_physical_documents_per_model_call,
+        )
     )
 
 
-def _active_round_members(
-    cover_cursors,
-    cover_counts_by_member: tuple[tuple[int, ...], ...],
-    cover_ordinal: int,
-) -> tuple[_RoundMemberVisits, ...]:
-    active_members = []
-    for member, cover_counts in zip(
-        cover_cursors,
-        cover_counts_by_member,
-        strict=True,
-    ):
-        lane_ordinals = []
-        visits = []
-        for lane_ordinal, (cursor, cover_count) in enumerate(
-            zip(member.cursors, cover_counts, strict=True)
-        ):
-            match cover_ordinal < cover_count:
-                case True:
-                    lane_ordinals.append(lane_ordinal)
-                    visits.append(_cover_visit(cursor, cover_ordinal))
-                case False:
-                    pass
-        match tuple(visits):
-            case ():
-                pass
-            case active_visits:
-                active_members.append(
-                    _RoundMemberVisits(
-                        member_ordinal=member.member_ordinal,
-                        member_name=member.member_name,
-                        lane_ordinals=tuple(lane_ordinals),
-                        allocation=TaskBasisMemberCoverAllocation(
-                            member_ordinal=member.member_ordinal,
-                            member_name=member.member_name,
-                            visits=active_visits,
-                        ),
-                    )
-                )
-    return tuple(active_members)
-
-
-def _prepare_mixed_cover_round(
-    source_members,
-    sources,
-    model_values,
-    device,
-    round_members: tuple[_RoundMemberVisits, ...],
-    policy,
-    physical_cover_row_capacity: int,
-):
-    return prepare_joint_task_basis_autoencoding(
-        source_members,
-        sources,
-        model_values,
-        device,
-        tuple(member.allocation for member in round_members),
-        policy,
-        physical_cover_row_capacity,
+def _initialize_pending_document_sweeps(
+    documents,
+) -> tuple[_PendingDocumentSweep, ...]:
+    return tuple(
+        _PendingDocumentSweep(
+            document_ordinal=document.document_ordinal,
+            member_ordinal=document.member_ordinal,
+            member_name=document.member_name,
+            lane_ordinal=document.lane_ordinal,
+            source_identity=document.source_identity,
+            source_case=document.source_case,
+            full_prepared=document.prepared,
+            cover_count=document.cover_count,
+            outputs=(),
+            metric_receipts=(),
+            autoembedding_parts=(),
+            requested_row_capacities=(),
+            achieved_row_high_water=(),
+        )
+        for document in documents
     )
 
 
-def _initialize_pending_member_sweeps(
-    prepared,
-    round_members: tuple[_RoundMemberVisits, ...],
-    results: tuple[_MemberCoverTrainingResult, ...],
-) -> tuple[_PendingMemberSweep, ...]:
-    pending = []
-    for member, round_member, result in zip(
-        prepared.members,
-        round_members,
-        results,
-        strict=True,
-    ):
-        cover_counts = tuple(
-            int(value.detach().to("cpu"))
-            for value in member.cover_targets.selection.cover_counts
-        )
-        pending.append(
-            _PendingMemberSweep(
-                member_ordinal=member.ordinal,
-                member_name=member.name,
-                source_identities=member.source_identities,
-                source_case=member.source_case,
-                full_prepared=member.cover_targets.full,
-                cover_counts=cover_counts,
-                outputs=(result.output,),
-                metric_receipts=(result.metric_receipt,),
-                autoembedding_parts=(result.selected_autoembedding_mse,),
-                requested_row_capacities=tuple(
-                    (value,) for value in result.requested_row_capacities
-                ),
-                achieved_row_high_water=tuple(
-                    (value,) for value in result.achieved_row_high_water
-                ),
-            )
-        )
-    return tuple(pending)
-
-
-def _append_document_execution_values(
-    existing: tuple[tuple[int, ...], ...],
-    lane_ordinals: tuple[int, ...],
-    values: tuple[int, ...],
-) -> tuple[tuple[int, ...], ...]:
-    updated = list(existing)
-    for lane_ordinal, value in zip(lane_ordinals, values, strict=True):
-        updated[lane_ordinal] = updated[lane_ordinal] + (value,)
-    return tuple(updated)
-
-
-def _append_member_cover_result(
-    pending: _PendingMemberSweep,
-    result: _MemberCoverTrainingResult,
-) -> _PendingMemberSweep:
+def _append_document_cover_result(
+    pending: _PendingDocumentSweep,
+    result: _CoverTrainingResult,
+) -> _PendingDocumentSweep:
     return pending._replace(
         outputs=pending.outputs + (result.output,),
         metric_receipts=pending.metric_receipts + (result.metric_receipt,),
         autoembedding_parts=(
             pending.autoembedding_parts + (result.selected_autoembedding_mse,)
         ),
-        requested_row_capacities=_append_document_execution_values(
-            pending.requested_row_capacities,
-            result.lane_ordinals,
-            result.requested_row_capacities,
+        requested_row_capacities=(
+            pending.requested_row_capacities
+            + (result.requested_row_capacity,)
         ),
-        achieved_row_high_water=_append_document_execution_values(
-            pending.achieved_row_high_water,
-            result.lane_ordinals,
-            result.achieved_row_high_water,
+        achieved_row_high_water=(
+            pending.achieved_row_high_water
+            + (result.achieved_row_high_water,)
         ),
     )
 
 
-def _finalize_member_sweep(
-    pending: _PendingMemberSweep,
-) -> _MemberSweepResult:
+def _finalize_document_sweep(
+    pending: _PendingDocumentSweep,
+) -> _DocumentSweepResult:
     complete_layout = pending.full_prepared.encoder.complete_layout
     receipts = task_basis_cover_receipt_relation(
         pending.outputs,
@@ -776,22 +595,87 @@ def _finalize_member_sweep(
         retained_population_tables=("document", "sequence_rate"),
         tables=tuple(retained_tables),
     )
-    return _MemberSweepResult(
+    return _DocumentSweepResult(
+        document_ordinal=pending.document_ordinal,
         member_ordinal=pending.member_ordinal,
         member_name=pending.member_name,
-        source_identities=pending.source_identities,
-        cover_counts=pending.cover_counts,
-        complete_row_counts=tuple(
-            int(value.detach().to("cpu"))
-            for value in complete_layout.document_offsets.diff()
+        lane_ordinal=pending.lane_ordinal,
+        source_identity=pending.source_identity,
+        cover_count=pending.cover_count,
+        complete_row_count=int(
+            complete_layout.document_offsets.diff()[0]
+            .detach()
+            .to("cpu")
         ),
         relation=relation,
         selected_autoembedding_mse=torch.stack(
             pending.autoembedding_parts
         ).sum(0),
-        requested_row_capacities=pending.requested_row_capacities,
-        achieved_row_high_water=pending.achieved_row_high_water,
+        requested_row_capacities=(pending.requested_row_capacities),
+        achieved_row_high_water=(pending.achieved_row_high_water),
     )
+
+
+def _document_sweeps_for_member(
+    documents: tuple[_DocumentSweepResult, ...],
+    member_ordinal: int,
+) -> tuple[_DocumentSweepResult, ...]:
+    selected = []
+    for document in documents:
+        match document.member_ordinal == member_ordinal:
+            case True:
+                selected.append(document)
+            case False:
+                pass
+    return tuple(selected)
+
+
+def _aggregate_member_sweeps(
+    source_members,
+    documents: tuple[_DocumentSweepResult, ...],
+) -> tuple[_MemberSweepResult, ...]:
+    sweeps = []
+    for member_ordinal, member in enumerate(source_members):
+        member_documents = _document_sweeps_for_member(
+            documents,
+            member_ordinal,
+        )
+        sweeps.append(
+            _MemberSweepResult(
+                member_ordinal=member_ordinal,
+                member_name=member.name,
+                source_identities=tuple(
+                    document.source_identity for document in member_documents
+                ),
+                cover_counts=tuple(
+                    document.cover_count for document in member_documents
+                ),
+                complete_row_counts=tuple(
+                    document.complete_row_count
+                    for document in member_documents
+                ),
+                relation=concatenate_task_metric_relations(
+                    tuple(
+                        document.relation for document in member_documents
+                    )
+                ),
+                selected_autoembedding_mse=torch.cat(
+                    tuple(
+                        document.selected_autoembedding_mse
+                        for document in member_documents
+                    )
+                ),
+                requested_row_capacities=tuple(
+                    document.requested_row_capacities
+                    for document in member_documents
+                ),
+                achieved_row_high_water=tuple(
+                    document.achieved_row_high_water
+                    for document in member_documents
+                ),
+            )
+        )
+    return tuple(sweeps)
 
 
 def _member_autoembedding_tables(
@@ -835,6 +719,7 @@ def _logical_training_update(
     cover_cursors,
     policy,
     physical_cover_row_capacity: int,
+    maximum_physical_documents_per_model_call: int,
     coefficient_value_weight: float,
     coefficient_autoembedding_weight: float,
     realized_support_weight: float,
@@ -842,68 +727,31 @@ def _logical_training_update(
     epsilon_ztc_estimator_weight: float,
     metadata_rvq_weight: float,
 ) -> _LogicalTrainingUpdate:
-    """Run every fixed identity cover in mixed rounds before one step."""
+    """Run retained same-identity covers before one shared optimizer step."""
 
-    document_counts_by_member = tuple(
-        len(member.cursors) for member in cover_cursors
-    )
-    logical_document_count = sum(document_counts_by_member)
-    preparation_seconds = 0.0
-    initial_round = _initial_round_members(cover_cursors)
     preparation_started = time.perf_counter()
-    prepared = _prepare_mixed_cover_round(
+    documents = retain_joint_task_basis_documents(
         source_members,
         sources,
         model_values,
         device,
-        initial_round,
+        cover_cursors,
         policy,
         physical_cover_row_capacity,
     )
-    preparation_seconds += time.perf_counter() - preparation_started
-    initial_result = _mixed_cover_training_round(
-        model,
-        prepared,
-        initial_round,
-        None,
-        document_counts_by_member,
-        logical_document_count,
-        coefficient_value_weight,
-        coefficient_autoembedding_weight,
-        realized_support_weight,
-        intrinsic_sparsity_field_weight,
-        epsilon_ztc_estimator_weight,
-        metadata_rvq_weight,
+    preparation_seconds = time.perf_counter() - preparation_started
+    logical_document_count = len(documents)
+    pending_sweeps = _initialize_pending_document_sweeps(documents)
+    visit_tranches = _cover_visit_tranches(
+        task_basis_retained_cover_visits(documents),
+        maximum_physical_documents_per_model_call,
     )
-    pending_sweeps = _initialize_pending_member_sweeps(
-        prepared,
-        initial_round,
-        initial_result.members,
-    )
-    objective_parts = [initial_result.objective]
-    cover_counts_by_member = tuple(
-        pending.cover_counts for pending in pending_sweeps
-    )
-    fixed_complete_layouts = tuple(
-        pending.full_prepared.encoder.complete_layout
-        for pending in pending_sweeps
-    )
-    maximum_cover_count = max(
-        max(cover_counts) for cover_counts in cover_counts_by_member
-    )
-    for cover_ordinal in range(1, maximum_cover_count):
-        round_members = _active_round_members(
-            cover_cursors,
-            cover_counts_by_member,
-            cover_ordinal,
-        )
+    objective_parts = []
+    for visits in visit_tranches:
         preparation_started = time.perf_counter()
-        prepared = _prepare_mixed_cover_round(
-            source_members,
-            sources,
-            model_values,
-            device,
-            round_members,
+        prepared = prepare_joint_task_basis_cover_tranche(
+            documents,
+            visits,
             policy,
             physical_cover_row_capacity,
         )
@@ -911,9 +759,6 @@ def _logical_training_update(
         result = _mixed_cover_training_round(
             model,
             prepared,
-            round_members,
-            fixed_complete_layouts,
-            document_counts_by_member,
             logical_document_count,
             coefficient_value_weight,
             coefficient_autoembedding_weight,
@@ -924,27 +769,33 @@ def _logical_training_update(
         )
         objective_parts.append(result.objective)
         next_pending_sweeps = list(pending_sweeps)
-        for member_result in result.members:
-            next_pending_sweeps[member_result.member_ordinal] = (
-                _append_member_cover_result(
-                    pending_sweeps[member_result.member_ordinal],
-                    member_result,
+        for cover_result in result.covers:
+            next_pending_sweeps[cover_result.document_ordinal] = (
+                _append_document_cover_result(
+                    next_pending_sweeps[cover_result.document_ordinal],
+                    cover_result,
                 )
             )
         pending_sweeps = tuple(next_pending_sweeps)
-    sweeps = tuple(
-        _finalize_member_sweep(pending) for pending in pending_sweeps
+    document_sweeps = tuple(
+        _finalize_document_sweep(pending) for pending in pending_sweeps
+    )
+    member_sweeps = _aggregate_member_sweeps(
+        source_members,
+        document_sweeps,
     )
     return _LogicalTrainingUpdate(
         objective=torch.stack(tuple(objective_parts)).sum(),
-        member_relations=tuple(sweep.relation for sweep in sweeps),
+        member_relations=tuple(
+            sweep.relation for sweep in member_sweeps
+        ),
         member_autoembedding_tables=_member_autoembedding_tables(
             source_members,
-            sweeps,
+            member_sweeps,
         ),
-        member_sweeps=sweeps,
-        prepared_cover_counts=_prepared_cover_counts(sweeps),
-        physical_cover_round_count=len(objective_parts),
+        member_sweeps=member_sweeps,
+        prepared_cover_counts=_prepared_cover_counts(member_sweeps),
+        physical_model_call_count=len(visit_tranches),
         preparation_seconds=preparation_seconds,
     )
 
@@ -1080,6 +931,9 @@ def _telemetry_record(
                 "metadata_header_execution": (
                     "complete_header_repeated_per_physical_cover"
                 ),
+                "logical_source_preparation": (
+                    "once_per_retained_document_per_optimizer_update"
+                ),
                 "cover_counts": list(sweep.cover_counts),
                 "complete_row_counts": list(sweep.complete_row_counts),
                 "full_document_receipts": "exactly_once",
@@ -1100,7 +954,7 @@ def _telemetry_record(
         "training_seconds": time.perf_counter() - started,
         "presented_documents": presented,
         "training_objective_semantics": (
-            "exact_full_document_objective_from_exhaustive_owned_covers"
+            "exhaustive_owned_cover_objective_over_complete_document_rows"
         ),
         "complete_document_metric_materialization": (
             "exactly_once_full_document_receipts_before_optimizer_step"
@@ -1115,11 +969,11 @@ def _telemetry_record(
                 sum(sweep.cover_counts)
                 for sweep in logical_update.member_sweeps
             ),
-            "mixed_physical_cover_round_count": (
-                logical_update.physical_cover_round_count
+            "physical_model_call_count": (
+                logical_update.physical_model_call_count
             ),
             "physical_forward_semantics": (
-                "one_ragged_packet_of_every_currently_active_member_lane"
+                "bounded_independent_ragged_covers_from_retained_documents"
             ),
             "optimizer_step_count": 1,
             "shared_policy_count": 1,
@@ -1231,8 +1085,13 @@ def train(configuration_path: str | Path) -> Path:
         )
         for member in source_members
     )
-    model.encoder.backbone.enable_layer_recomputation_()
-    model.decoder.backbone.enable_layer_recomputation_()
+    cover_execution = configuration["execution"]["task_basis_covers"]
+    match cover_execution["backbone_activation_recomputation"]:
+        case True:
+            model.encoder.backbone.enable_layer_recomputation_()
+            model.decoder.backbone.enable_layer_recomputation_()
+        case False:
+            pass
     optimizer_values = training["optimizer"]
     coefficient_value_weight = float(
         model_values["task_basis_loss"]["coefficient_value"]
@@ -1261,9 +1120,10 @@ def train(configuration_path: str | Path) -> Path:
     maximum_seconds = float(training["maximum_training_seconds"])
     telemetry_every_steps = int(training["telemetry_every_steps"])
     physical_cover_row_capacity = int(
-        configuration["execution"]["task_basis_covers"][
-            "physical_row_capacity"
-        ]
+        cover_execution["physical_row_capacity"]
+    )
+    maximum_physical_documents_per_model_call = int(
+        cover_execution["maximum_physical_documents_per_model_call"]
     )
     checkpoint_directory = ROOT / str(configuration["checkpoint"]["directory"])
     telemetry_path = ROOT / str(configuration["telemetry"]["path"])
@@ -1324,6 +1184,7 @@ def train(configuration_path: str | Path) -> Path:
                 cover_cursors,
                 policy,
                 physical_cover_row_capacity,
+                maximum_physical_documents_per_model_call,
                 coefficient_value_weight,
                 coefficient_autoembedding_weight,
                 realized_support_weight,

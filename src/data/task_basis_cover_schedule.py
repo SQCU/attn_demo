@@ -24,14 +24,6 @@ class TaskBasisMemberCoverCursors(NamedTuple):
     cursors: tuple[BasisDocumentCoverCursor, ...]
 
 
-class TaskBasisMemberCoverAllocation(NamedTuple):
-    """The cover visits physically presented by one member in one update."""
-
-    member_ordinal: int
-    member_name: str
-    visits: tuple[BasisDocumentCoverCursor, ...]
-
-
 class TaskBasisMemberPreparedCoverCounts(NamedTuple):
     """Source-declared cover counts aligned with one member allocation."""
 
@@ -113,21 +105,6 @@ def initial_task_basis_cover_cursors(
             raise TypeError(
                 f"unsupported task-basis cover population {unsupported!r}"
             )
-
-
-def task_basis_cover_allocations(
-    cursors: tuple[TaskBasisMemberCoverCursors, ...],
-) -> tuple[TaskBasisMemberCoverAllocation, ...]:
-    """Expose the current physical visit from every member cursor lane."""
-
-    return tuple(
-        TaskBasisMemberCoverAllocation(
-            member_ordinal=member.member_ordinal,
-            member_name=member.member_name,
-            visits=member.cursors,
-        )
-        for member in cursors
-    )
 
 
 def _next_source_identity(
@@ -224,10 +201,8 @@ def advance_task_basis_cover_cursors(
 
 __all__ = [
     "BasisDocumentCoverCursor",
-    "TaskBasisMemberCoverAllocation",
     "TaskBasisMemberCoverCursors",
     "TaskBasisMemberPreparedCoverCounts",
     "advance_task_basis_cover_cursors",
     "initial_task_basis_cover_cursors",
-    "task_basis_cover_allocations",
 ]

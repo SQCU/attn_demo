@@ -692,7 +692,13 @@ This lowering retains the exact complete-frame coefficient population before
 any rate policy. Critical-epsilon and child-tail decisions operate only on the
 resulting present-edge forest. A context or storage limit may split execution
 into ragged covers, but it may not delete complete coefficients or redefine
-the target before this relation exists.
+the target before this relation exists. One logical optimizer update prepares
+each sampled document and constructs its grouped cover relation once. Bounded
+model calls lower cover ordinals from that retained authority, pack every
+cover as an independent ragged physical document, and accumulate exact row
+and selected-autoembedding receipts before the one shared optimizer step.
+The execution bound never changes coefficient membership, source identity,
+or the scientific complete-document objective.
 
 ## Pre-execution configuration closure
 
