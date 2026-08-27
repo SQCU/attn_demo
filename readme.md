@@ -81,8 +81,8 @@ The executable boundary is deliberately small:
 - `tools/train_sit_task_basis.py`
 - `tools/eval_sit_task_basis_checkpoint.py`
 - `tools/eval_sit_task_basis_training_series.py`
-- `configs/sit_audio_chirplet_autoencoding_10min.json`
-- `configs/sit_haar_dragon_task_basis_autoencoding_10min.json`
+- `configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_h200.json`
+- `configs/training/sit_task_basis_10min_h200.json`
 - `configs/sit_continuous_model_default.json`
 
 Each run configuration is a shallow composition root. The same ordered
@@ -101,6 +101,7 @@ See:
 
 - `docs/representation-ontology-and-metric-authority.md`
 - `docs/literal-metadata-coefficient-sequence-revision-plan.md`
+- `docs/joint-source-acceptance-revision-plan.md`
 - `docs/evaluator-statistical-dataflow.md`
 - `docs/dataset-service-and-replica-authority.md`
 

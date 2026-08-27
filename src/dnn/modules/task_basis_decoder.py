@@ -26,6 +26,7 @@ class PreparedTaskBasisDecoding(NamedTuple):
     metadata: DecodedTaskBasisMetadata
     layout: PackedBasisLayout
     packed: PackedLiteralPrefixEmbeddingResult
+    target_continuous_positions: torch.Tensor
     block_mask: BlockMask
 
 
@@ -37,7 +38,7 @@ class TaskBasisDecoding(NamedTuple):
 
 
 class TaskBasisDecoder(nn.Module):
-    """Recover source-width coefficient rows from the shared H-rank sequence."""
+    """Recover every source-declared row from selected H-rank conditioning."""
 
     def __init__(
         self,

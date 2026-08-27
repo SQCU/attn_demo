@@ -1,0 +1,35 @@
+{
+  "evaluation": {
+    "members": {
+      "pulse_echo": {
+        "policies": [
+          {
+            "name": "critical_epsilon_child_logit_tail_v1",
+            "critical_epsilon": 0.25,
+            "child_logit_tail_mass": 0.1
+          },
+          {
+            "name": "critical_epsilon_child_logit_tail_v1",
+            "critical_epsilon": 1.0,
+            "child_logit_tail_mass": 0.1
+          },
+          {
+            "name": "critical_epsilon_child_logit_tail_v1",
+            "critical_epsilon": 4.0,
+            "child_logit_tail_mass": 0.1
+          },
+          {
+            "name": "critical_epsilon_child_logit_tail_v1",
+            "critical_epsilon": 1.0,
+            "child_logit_tail_mass": 0.0
+          },
+          {
+            "name": "critical_epsilon_child_logit_tail_v1",
+            "critical_epsilon": 1.0,
+            "child_logit_tail_mass": 0.25
+          }
+        ]
+      }
+    }
+  }
+}

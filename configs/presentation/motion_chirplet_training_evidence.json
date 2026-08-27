@@ -1,0 +1,47 @@
+{
+  "imports": [
+    {"merge": "configs/presentation/task_basis_metric_figures.json"}
+  ],
+  "presentation": {
+    "members": {
+      "motion_chirplet": {
+        "output_directory": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_10min_h200/motion_chirplet",
+        "training_trajectory_policy": {
+          "name": "critical_epsilon_child_logit_tail_v1",
+          "critical_epsilon": 1.0,
+          "child_logit_tail_mass": 0.1
+        },
+        "coefficient_atlas_size": 256,
+        "coefficient_error_magnification": 32.0,
+        "video_size": 256,
+        "video_frame_rate": 12,
+        "cases": [
+          {
+            "policy": {
+              "name": "critical_epsilon_child_logit_tail_v1",
+              "critical_epsilon": 1.0,
+              "child_logit_tail_mass": 0.1
+            },
+            "source_identities": [10000000]
+          },
+          {
+            "policy": {
+              "name": "critical_epsilon_child_logit_tail_v1",
+              "critical_epsilon": 4.0,
+              "child_logit_tail_mass": 0.1
+            },
+            "source_identities": [10000000]
+          },
+          {
+            "policy": {
+              "name": "critical_epsilon_child_logit_tail_v1",
+              "critical_epsilon": 1.0,
+              "child_logit_tail_mass": 0.25
+            },
+            "source_identities": [10000000]
+          }
+        ]
+      }
+    }
+  }
+}

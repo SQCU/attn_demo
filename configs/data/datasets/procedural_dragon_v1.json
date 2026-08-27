@@ -1,6 +1,10 @@
 {
-  "dataset": {
-    "case": "procedural_source_v1",
-    "identity": "procedural_dragon_v1"
+  "task_basis_source_members": {
+    "haar_dragon": {
+      "dataset": {
+        "case": "procedural_source_v1",
+        "identity": "procedural_dragon_v1"
+      }
+    }
   }
 }

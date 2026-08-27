@@ -6,21 +6,24 @@ import wave
 from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
 
+from PIL import Image, ImageDraw
 import torch
 
 from codec.metric_figure_rendering import (
     MetricFigureLayout,
     MetricSeries,
     write_metric_grid,
-    write_metric_video,
+    write_metric_grid_video,
 )
 from codec.repository_paths import repository_reference
-from src.data.video_export import write_rgb_video
+from src.data.video_export import open_video_sink
 
 
 class AudioChirpletArtifactLayout(NamedTuple):
-    sample_rate: int
-    channel_count: int
+    target_sample_rate: int
+    reconstruction_sample_rate: int
+    target_channel_count: int
+    reconstruction_channel_count: int
     policy_name: str
     critical_epsilon: float
     child_logit_tail_mass: float
@@ -30,6 +33,7 @@ class AudioChirpletArtifactLayout(NamedTuple):
     coefficient_atlas_frame_count: int
     coefficient_atlas_size: int
     coefficient_atlas_rate: int
+    coefficient_error_magnification: float
     metric_figure_layout: MetricFigureLayout
 
 
@@ -96,6 +100,97 @@ def _write_waveform(
         output.writeframes(pcm)
 
 
+def _complete_metric_layout(
+    series: tuple[MetricSeries, ...],
+    layout: MetricFigureLayout,
+) -> MetricFigureLayout:
+    return layout._replace(
+        rows=(len(series) + layout.columns - 1) // layout.columns
+    )
+
+
+def _coefficient_atlas_tensor(
+    values: Mapping[str, Sequence[float | int]],
+    layout: AudioChirpletArtifactLayout,
+    variant: str,
+    atlas_begin: int,
+    atlas_end: int,
+) -> torch.Tensor:
+    return torch.tensor(
+        values[f"{variant}_coefficient_atlas"][atlas_begin:atlas_end],
+        dtype=torch.float32,
+    ).view(
+        layout.coefficient_atlas_frame_count,
+        3,
+        layout.coefficient_atlas_size,
+        layout.coefficient_atlas_size,
+    ).permute(0, 2, 3, 1)
+
+
+def _write_coefficient_atlas_comparison(
+    path: Path,
+    target: torch.Tensor,
+    reconstruction: torch.Tensor,
+    difference: torch.Tensor,
+    layout: AudioChirpletArtifactLayout,
+) -> None:
+    size = layout.coefficient_atlas_size
+    output_size = size * 2
+    sink = open_video_sink(path, output_size, layout.coefficient_atlas_rate)
+    for target_frame, reconstruction_frame, difference_frame in zip(
+        target,
+        reconstruction,
+        difference,
+        strict=True,
+    ):
+        canvas = torch.zeros(output_size, output_size, 3, dtype=torch.float32)
+        canvas[:size, :size] = target_frame
+        canvas[:size, size:] = reconstruction_frame
+        canvas[size:, :size] = difference_frame
+        image = Image.fromarray(
+            canvas.clamp(0.0, 1.0).mul(255.0).round().to(torch.uint8).numpy(),
+            mode="RGB",
+        )
+        draw = ImageDraw.Draw(image)
+        for origin, label in (
+            ((0, 0), "TARGET COEFFICIENT ATLAS"),
+            ((size, 0), "RECONSTRUCTION COEFFICIENT ATLAS"),
+            ((0, size), "MAGNIFIED FALSE-COLOR DIFFERENCE"),
+        ):
+            draw.rectangle(
+                (
+                    origin[0],
+                    origin[1],
+                    origin[0] + size,
+                    origin[1] + 20,
+                ),
+                fill=(0, 0, 0),
+            )
+            draw.text(
+                (origin[0] + 6, origin[1] + 5),
+                label,
+                fill=(255, 255, 255),
+            )
+        draw.multiline_text(
+            (size + 12, size + 16),
+            (
+                "SIGNED COMPLEX CHIRPLET COEFFICIENTS\n\n"
+                "red: positive real\n"
+                "green: negative real\n"
+                "blue: imaginary magnitude\n\n"
+                f"difference magnification: {layout.coefficient_error_magnification:g}x"
+            ),
+            fill=(230, 230, 230),
+            spacing=6,
+        )
+        frame = torch.frombuffer(
+            bytearray(image.tobytes()),
+            dtype=torch.uint8,
+        ).reshape(output_size, output_size, 3).to(torch.float32) / 255.0
+        sink.write_frame(frame)
+    sink.close()
+
+
 def _render_representative(
     values: Mapping[str, Sequence[float | int]],
     layout: AudioChirpletArtifactLayout,
@@ -103,15 +198,26 @@ def _render_representative(
     *,
     position: int,
     name: str,
-    sample_cursor: int,
+    target_sample_cursor: int,
+    reconstruction_sample_cursor: int,
     block_cursor: int,
     mel_block_cursor: int,
-    sample_count: int,
+    target_sample_count: int,
+    reconstruction_sample_count: int,
     block_count: int,
     mel_block_count: int,
 ) -> dict[str, object]:
-    scalar_begin = sample_cursor * layout.channel_count
-    scalar_end = scalar_begin + sample_count * layout.channel_count
+    target_scalar_begin = target_sample_cursor * layout.target_channel_count
+    target_scalar_end = (
+        target_scalar_begin + target_sample_count * layout.target_channel_count
+    )
+    reconstruction_scalar_begin = (
+        reconstruction_sample_cursor * layout.reconstruction_channel_count
+    )
+    reconstruction_scalar_end = (
+        reconstruction_scalar_begin
+        + reconstruction_sample_count * layout.reconstruction_channel_count
+    )
     prefix = (
         f"{name}_{layout.policy_name}_epsilon_{layout.critical_epsilon:g}"
         f"_tail_{layout.child_logit_tail_mass:g}"
@@ -120,15 +226,17 @@ def _render_representative(
     reconstruction_path = output / f"{prefix}_reconstruction.wav"
     _write_waveform(
         target_path,
-        values["target_waveforms"][scalar_begin:scalar_end],
-        channel_count=layout.channel_count,
-        sample_rate=layout.sample_rate,
+        values["target_waveforms"][target_scalar_begin:target_scalar_end],
+        channel_count=layout.target_channel_count,
+        sample_rate=layout.target_sample_rate,
     )
     _write_waveform(
         reconstruction_path,
-        values["reconstruction_waveforms"][scalar_begin:scalar_end],
-        channel_count=layout.channel_count,
-        sample_rate=layout.sample_rate,
+        values["reconstruction_waveforms"][
+            reconstruction_scalar_begin:reconstruction_scalar_end
+        ],
+        channel_count=layout.reconstruction_channel_count,
+        sample_rate=layout.reconstruction_sample_rate,
     )
     metric_width = len(layout.metric_names)
     block_begin = block_cursor * metric_width
@@ -149,40 +257,6 @@ def _render_representative(
         block_seconds,
         "seconds",
     )
-    task_metric_path = output / f"{prefix}_task_metrics_vs_time.png"
-    write_metric_grid(
-        task_metric_path,
-        task_series,
-        layout.metric_figure_layout,
-        heading=(
-            f"Chirplet task metrics | {layout.policy_name} | "
-            f"epsilon={layout.critical_epsilon:g} "
-            f"tail={layout.child_logit_tail_mass:g}"
-        ),
-    )
-    metric_receipts = _metric_receipts(task_series, task_metric_path)
-    metric_video_paths = {}
-    for metric_index, metric_name in enumerate(layout.metric_names):
-        match metric_name:
-            case "autoencoding_coefficient_mse" | "coefficient_histogram_kl":
-                metric_video_path = output / f"{prefix}_{metric_name}_vs_time.mp4"
-                write_metric_video(
-                    metric_video_path,
-                    metrics[:, metric_index].tolist(),
-                    title=(
-                        f"{metric_name} | {layout.policy_name} | "
-                        f"epsilon={layout.critical_epsilon:g} "
-                        f"tail={layout.child_logit_tail_mass:g}"
-                    ),
-                    rate=24,
-                    x_values=block_seconds,
-                    x_label="seconds",
-                )
-                metric_video_paths[metric_name] = repository_reference(
-                    metric_video_path
-                )
-            case _:
-                pass
     mel_metric_width = len(layout.mel_metric_names)
     mel_begin = mel_block_cursor * mel_metric_width
     mel_end = (mel_block_cursor + mel_block_count) * mel_metric_width
@@ -202,41 +276,33 @@ def _render_representative(
         mel_seconds,
         "seconds",
     )
-    mel_metric_path = output / f"{prefix}_secondary_metrics_vs_time.png"
-    write_metric_grid(
-        mel_metric_path,
-        mel_series,
+    combined_series = task_series + mel_series
+    metric_layout = _complete_metric_layout(
+        combined_series,
         layout.metric_figure_layout,
-        heading=(
-            f"Named synthesis metrics | {layout.policy_name} | "
-            f"epsilon={layout.critical_epsilon:g} "
-            f"tail={layout.child_logit_tail_mass:g}"
-        ),
     )
-    mel_metric_receipts = _metric_receipts(mel_series, mel_metric_path)
-    mel_metric_videos = {}
-    for metric_index, metric_name in enumerate(layout.mel_metric_names):
-        match metric_name:
-            case "log_mel_spectrogram_mse" | "mel_energy_symmetric_kl":
-                metric_video_path = output / f"{prefix}_{metric_name}_vs_time.mp4"
-                write_metric_video(
-                    metric_video_path,
-                    mel_metrics[:, metric_index].tolist(),
-                    title=(
-                        f"{metric_name} | {layout.policy_name} | "
-                        f"epsilon={layout.critical_epsilon:g} "
-                        f"tail={layout.child_logit_tail_mass:g}"
-                    ),
-                    rate=24,
-                    x_values=mel_seconds,
-                    x_label="seconds",
-                )
-                mel_metric_videos[metric_name] = repository_reference(
-                    metric_video_path
-                )
-            case _:
-                pass
-    atlas_paths = {}
+    metric_path = output / f"{prefix}_metrics_vs_time.png"
+    metric_video_path = output / f"{prefix}_metrics_vs_time.mp4"
+    metric_heading = (
+        f"Chirplet task and named synthesis metrics | {layout.policy_name} | "
+        f"epsilon={layout.critical_epsilon:g} "
+        f"tail={layout.child_logit_tail_mass:g}"
+    )
+    write_metric_grid(
+        metric_path,
+        combined_series,
+        metric_layout,
+        heading=metric_heading,
+    )
+    write_metric_grid_video(
+        metric_video_path,
+        combined_series,
+        metric_layout,
+        heading=metric_heading,
+        rate=24,
+    )
+    metric_receipts = _metric_receipts(task_series, metric_path)
+    mel_metric_receipts = _metric_receipts(mel_series, metric_path)
     atlas_scalar_count = (
         layout.coefficient_atlas_frame_count
         * 3
@@ -245,35 +311,53 @@ def _render_representative(
     )
     atlas_begin = position * atlas_scalar_count
     atlas_end = atlas_begin + atlas_scalar_count
-    for variant in ("target", "reconstruction", "difference"):
-        atlas = torch.tensor(
-            values[f"{variant}_coefficient_atlas"][atlas_begin:atlas_end],
-            dtype=torch.float32,
-        ).view(
-            layout.coefficient_atlas_frame_count,
-            3,
-            layout.coefficient_atlas_size,
-            layout.coefficient_atlas_size,
-        ).permute(0, 2, 3, 1)
-        atlas_path = output / f"{prefix}_{variant}_coefficient_atlas.mp4"
-        write_rgb_video(
-            atlas_path,
-            atlas,
-            rate=layout.coefficient_atlas_rate,
-        )
-        atlas_paths[variant] = repository_reference(atlas_path)
+    target_atlas = _coefficient_atlas_tensor(
+        values,
+        layout,
+        "target",
+        atlas_begin,
+        atlas_end,
+    )
+    reconstruction_atlas = _coefficient_atlas_tensor(
+        values,
+        layout,
+        "reconstruction",
+        atlas_begin,
+        atlas_end,
+    )
+    difference_atlas = _coefficient_atlas_tensor(
+        values,
+        layout,
+        "difference",
+        atlas_begin,
+        atlas_end,
+    )
+    atlas_path = output / f"{prefix}_coefficient_atlas_comparison.mp4"
+    _write_coefficient_atlas_comparison(
+        atlas_path,
+        target_atlas,
+        reconstruction_atlas,
+        difference_atlas,
+        layout,
+    )
     return {
         "representative": name,
         "document_index": int(values["representative_document_indices"][position]),
         "target_audio": repository_reference(target_path),
         "reconstruction_audio": repository_reference(reconstruction_path),
+        "target_sample_count": target_sample_count,
+        "reconstruction_sample_count": reconstruction_sample_count,
         "task_metric_time_relation": metric_receipts,
-        "task_metric_figure": repository_reference(task_metric_path),
-        "task_metric_videos": metric_video_paths,
         "secondary_metric_time_relation": mel_metric_receipts,
-        "secondary_metric_figure": repository_reference(mel_metric_path),
-        "secondary_metric_videos": mel_metric_videos,
-        "coefficient_atlas_videos": atlas_paths,
+        "metric_time_figure": repository_reference(metric_path),
+        "metric_time_video": repository_reference(metric_video_path),
+        "coefficient_atlas_comparison_video": repository_reference(atlas_path),
+        "coefficient_atlas_panel_order": {
+            "top_left": "target",
+            "top_right": "reconstruction",
+            "bottom_left": "magnified_false_color_difference",
+            "bottom_right": "signed_complex_color_legend",
+        },
     }
 
 
@@ -286,11 +370,17 @@ def render_audio_chirplet_artifacts(
 
     output = Path(output_directory)
     output.mkdir(parents=True, exist_ok=True)
-    sample_counts = tuple(int(value) for value in values["sample_counts"])
+    target_sample_counts = tuple(
+        int(value) for value in values["target_sample_counts"]
+    )
+    reconstruction_sample_counts = tuple(
+        int(value) for value in values["reconstruction_sample_counts"]
+    )
     block_counts = tuple(int(value) for value in values["block_counts"])
     mel_block_counts = tuple(int(value) for value in values["mel_block_counts"])
     records = []
-    sample_cursor = 0
+    target_sample_cursor = 0
+    reconstruction_sample_cursor = 0
     block_cursor = 0
     mel_block_cursor = 0
     for position, name in enumerate(layout.representative_names):
@@ -301,23 +391,30 @@ def render_audio_chirplet_artifacts(
                 output,
                 position=position,
                 name=name,
-                sample_cursor=sample_cursor,
+                target_sample_cursor=target_sample_cursor,
+                reconstruction_sample_cursor=reconstruction_sample_cursor,
                 block_cursor=block_cursor,
                 mel_block_cursor=mel_block_cursor,
-                sample_count=sample_counts[position],
+                target_sample_count=target_sample_counts[position],
+                reconstruction_sample_count=(
+                    reconstruction_sample_counts[position]
+                ),
                 block_count=block_counts[position],
                 mel_block_count=mel_block_counts[position],
             )
         )
-        sample_cursor += sample_counts[position]
+        target_sample_cursor += target_sample_counts[position]
+        reconstruction_sample_cursor += reconstruction_sample_counts[position]
         block_cursor += block_counts[position]
         mel_block_cursor += mel_block_counts[position]
     return {
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,
-        "sample_rate": layout.sample_rate,
-        "channel_count": layout.channel_count,
+        "target_sample_rate": layout.target_sample_rate,
+        "reconstruction_sample_rate": layout.reconstruction_sample_rate,
+        "target_channel_count": layout.target_channel_count,
+        "reconstruction_channel_count": layout.reconstruction_channel_count,
         "representatives": records,
     }
 

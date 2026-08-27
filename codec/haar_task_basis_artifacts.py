@@ -68,7 +68,9 @@ def _signed_false_color(
 
 
 def _mallat_atlas(
-    documents: PackedHaarDocuments,
+    heights: torch.Tensor,
+    widths: torch.Tensor,
+    levels: torch.Tensor,
     addresses: torch.Tensor,
     document_ids: torch.Tensor,
     colors: torch.Tensor,
@@ -79,9 +81,9 @@ def _mallat_atlas(
 ) -> torch.Tensor:
     atlases = []
     for document in selected_documents.tolist():
-        height = int(documents.heights[document].to("cpu"))
-        width = int(documents.widths[document].to("cpu"))
-        level_count = int(documents.levels[document].to("cpu"))
+        height = int(heights[document].to("cpu"))
+        width = int(widths[document].to("cpu"))
+        level_count = int(levels[document].to("cpu"))
         slices = wavelets.band_slices(height, width, level_count)
         plane = torch.zeros(
             height * width,
@@ -139,22 +141,24 @@ def _mallat_atlas(
 def _artifact_atlases(
     target: PackedHaarDocuments,
     reconstruction: PackedBasisRows,
+    reconstruction_geometry,
     selected_documents: torch.Tensor,
     *,
     size: int,
     magnification: float,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    target_rows = target.complete_rows
     target_normalization = target.coefficient_rms.index_select(
         0,
-        target.rows.document_ids,
+        target_rows.document_ids,
     )
     reconstruction_normalization = target.coefficient_rms.index_select(
         0,
         reconstruction.document_ids,
     )
     target_colors = _signed_false_color(
-        target.rows.values,
-        target.rows.valid_counts,
+        target_rows.values,
+        target_rows.valid_counts,
         target_normalization,
     )
     reconstruction_colors = _signed_false_color(
@@ -163,7 +167,7 @@ def _artifact_atlases(
         reconstruction_normalization,
     )
     union = basis_coefficient_union(
-        target.rows,
+        target_rows,
         reconstruction,
         scalar_capacity=target.channel_capacity,
     )
@@ -180,21 +184,27 @@ def _artifact_atlases(
     }
     return (
         _mallat_atlas(
-            target,
-            target.rows.addresses,
-            target.rows.document_ids,
+            target.heights,
+            target.widths,
+            target.levels,
+            target_rows.addresses,
+            target_rows.document_ids,
             target_colors,
             **operands,
         ),
         _mallat_atlas(
-            target,
+            reconstruction_geometry.heights,
+            reconstruction_geometry.widths,
+            reconstruction_geometry.levels,
             reconstruction.addresses,
             reconstruction.document_ids,
             reconstruction_colors,
             **operands,
         ),
         _mallat_atlas(
-            target,
+            reconstruction_geometry.heights,
+            reconstruction_geometry.widths,
+            reconstruction_geometry.levels,
             union.addresses,
             union.document_ids,
             difference_colors,
@@ -207,6 +217,7 @@ def _publish_haar_task_basis_artifacts(
     publisher: CudaNamedTensorArrivalPublisher,
     target: PackedHaarDocuments,
     reconstruction: PackedBasisRows,
+    reconstruction_geometry,
     relation: TaskMetricRelation,
     *,
     policy_name: str,
@@ -224,6 +235,7 @@ def _publish_haar_task_basis_artifacts(
     target_atlas, reconstruction_atlas, difference_atlas = _artifact_atlases(
         target,
         reconstruction,
+        reconstruction_geometry,
         selected,
         size=coefficient_atlas_size,
         magnification=coefficient_error_magnification,

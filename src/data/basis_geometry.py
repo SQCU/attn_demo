@@ -34,7 +34,8 @@ SUMMARY_REFINEMENT_STAGE_COUNT_COLUMN = 10
 SUMMARY_REFINEMENT_STAGE_EVENT_COUNT_COLUMN = 11
 SUMMARY_TEMPORAL_KEY_DIGIT_COUNT_COLUMN = 12
 SUMMARY_SOURCE_RECORD_COUNT_COLUMN = 13
-SUMMARY_RECORD_USED_COLUMN_COUNT = 14
+SUMMARY_ADDRESS_COLUMN_COUNT_COLUMN = 14
+SUMMARY_RECORD_USED_COLUMN_COUNT = 15
 
 SUMMARY_VALUE_BODY_ROW_COUNT = 0
 SUMMARY_VALUE_COMPLETE_ROW_COUNT = 1
@@ -132,6 +133,7 @@ def _packed_local_positions(document_offsets: torch.Tensor) -> torch.Tensor:
 
 def pack_basis_geometry(
     summary_rows: torch.Tensor,
+    address_column_counts: torch.Tensor,
     temporal_axis_counts: torch.Tensor,
     refinement_stage_counts: torch.Tensor,
     axis_rows: torch.Tensor,
@@ -206,6 +208,9 @@ def pack_basis_geometry(
         temporal_key_digit_counts
     )
     output[summaries, SUMMARY_SOURCE_RECORD_COUNT_COLUMN] = source_counts
+    output[summaries, SUMMARY_ADDRESS_COLUMN_COUNT_COLUMN] = (
+        address_column_counts
+    )
 
     axis_begins = torch.ones_like(axis_counts)
     axis_ends = axis_begins + axis_counts
@@ -403,6 +408,23 @@ def source_record_rows(geometry: PackedIntegerDescriptorRows) -> torch.Tensor:
     return record_rows(geometry, BASIS_GEOMETRY_SOURCE_RECORD)[:, 1:]
 
 
+def basis_geometry_with_body_row_counts(
+    geometry: PackedIntegerDescriptorRows,
+    document_row_counts: torch.Tensor,
+) -> PackedIntegerDescriptorRows:
+    """Retain literal geometry while changing only the realized body extent."""
+
+    values = geometry.values.clone()
+    values[
+        geometry.document_row_offsets[:-1],
+        SUMMARY_BODY_ROW_COUNT_COLUMN,
+    ] = document_row_counts
+    return PackedIntegerDescriptorRows(
+        values=values,
+        document_row_offsets=geometry.document_row_offsets,
+    )
+
+
 __all__ = [
     "AXIS_BOUNDARY_IDENTIFIER_COLUMN",
     "AXIS_DIGIT_COUNT_COLUMN",
@@ -432,6 +454,7 @@ __all__ = [
     "BASIS_GEOMETRY_SOURCE_RECORD",
     "BASIS_GEOMETRY_SUMMARY_RECORD",
     "BASIS_GEOMETRY_TEMPORAL_KEY_DIGIT_RECORD",
+    "SUMMARY_ADDRESS_COLUMN_COUNT_COLUMN",
     "REFINEMENT_STAGE_EVENT_AXIS_ORDINAL_COLUMN",
     "REFINEMENT_STAGE_EVENT_AXIS_DIGIT_ORDINAL_COLUMN",
     "REFINEMENT_STAGE_EVENT_ORDINAL_COLUMN",
@@ -483,6 +506,7 @@ __all__ = [
     "TEMPORAL_KEY_DIGIT_VALUE_VALUE",
     "SUMMARY_VALUE_ROOT_SPAN_COUNT",
     "axis_record_rows",
+    "basis_geometry_with_body_row_counts",
     "pack_basis_geometry",
     "record_positions",
     "record_rows",

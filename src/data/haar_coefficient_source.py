@@ -1,4 +1,4 @@
-"""Exact Haar rows over one causal product-refinement relation."""
+"""Exact spatial Haar rows lowered through the shared declared-document path."""
 
 from __future__ import annotations
 
@@ -8,28 +8,38 @@ from typing import NamedTuple
 import torch
 
 from .basis_refinement_graph import refinement_graph
-from .basis_rows import PackedBasisRows
+from .chirplet_source_documents import (
+    ExplicitChirpletCoefficientDocuments,
+    PackedGeometryPayloadRows,
+    lower_declared_chirplet_documents,
+)
 from .coefficients import CoefficientBatch, unpack_subbands
 from .haar_coefficient_types import HaarCoefficientRelation
 from .morton import plane_order
 from .product_refinement import (
     PackedCausalRootSpans,
-    ProductRefinementIndex,
-    construct_product_refinement_index,
     dyadic_product_schedule,
-    pack_product_refinement_indices,
+    refinement_schedule_event_rows,
 )
 from .source_sampling import exclusive_prefix_offsets
 
 
+HAAR_SUPPORT_AXIS_COUNT = 2
+HAAR_TEMPORAL_AXIS_COUNT = 0
+
+
 class _HaarDocumentReduction(NamedTuple):
-    """One document before document-major product-index packing."""
+    """One complete source document before shared causal serialization."""
 
     values: torch.Tensor
     addresses: torch.Tensor
-    mandatory: torch.Tensor
-    own_log_epsilon: torch.Tensor
-    index: ProductRefinementIndex
+    refinement_coordinates: torch.Tensor
+    root_span_positions: torch.Tensor
+    refinement_stages: torch.Tensor
+    root_span_count: int
+    axis_rows: torch.Tensor
+    event_rows: torch.Tensor
+    stage_count: int
     coefficient_energy: torch.Tensor
     coefficient_rms: torch.Tensor
 
@@ -73,10 +83,9 @@ def _document_reduction(
             dim=1,
         )
     ]
-    coefficient_root_span_positions = [root_positions]
+    coefficient_root_spans = [root_positions]
     refinement_coordinates = [root_positions.new_zeros((root_count, 2))]
     refinement_stages = [torch.zeros_like(root_positions)]
-    mandatory = [torch.ones_like(root_positions, dtype=torch.bool)]
 
     for stage, detail in enumerate(bands.details):
         height, width = detail[0].shape[-2:]
@@ -99,11 +108,6 @@ def _document_reduction(
             ),
             dim=1,
         )
-        match stage:
-            case 0:
-                stage_mandatory = torch.ones_like(flat_rows, dtype=torch.bool)
-            case _:
-                stage_mandatory = torch.zeros_like(flat_rows, dtype=torch.bool)
         for orientation, tensor in enumerate(detail, 1):
             point_count = flat_rows.shape[0]
             values.append(tensor.movedim(-3, -1).reshape(point_count, channels))
@@ -118,129 +122,250 @@ def _document_reduction(
                     dim=1,
                 )
             )
-            coefficient_root_span_positions.append(
+            coefficient_root_spans.append(
                 root_count + root_rank * 3 + orientation - 1
             )
             refinement_coordinates.append(local_coordinates)
             refinement_stages.append(torch.full_like(flat_rows, stage))
-            mandatory.append(stage_mandatory)
 
     match bands.details:
         case ():
             detail_root_count = 0
             refinement_extent = 1
+            stage_count = 0
         case details:
             detail_root_count = root_count * 3
-            refinement_extent = 1 << (len(details) - 1)
+            stage_count = len(details) - 1
+            refinement_extent = 1 << stage_count
     root_span_count = root_count + detail_root_count
-    root_spans = PackedCausalRootSpans(
-        temporal_precedence_key_values=root_positions.new_empty(0),
-        temporal_precedence_key_offsets=root_positions.new_zeros(
-            root_span_count + 1
-        ),
-        source_root_ordinals=torch.arange(
-            root_span_count,
-            dtype=torch.int64,
-            device=root_order.device,
-        ),
-        document_ids=root_positions.new_zeros(root_span_count),
-        document_offsets=root_positions.new_tensor((0, root_span_count)),
-    )
     packed_values = torch.cat(values)
+    packed_addresses = torch.cat(addresses)
+    packed_roots = torch.cat(coefficient_root_spans)
+    packed_stages = torch.cat(refinement_stages)
     energy = packed_values.to(torch.float32).square().sum()
+    # One epsilon coordinate compares a coefficient row's L2 norm with the
+    # document RMS of those row norms.  Runtime scalar lanes must not shift the
+    # shared policy by sqrt(C).
     rms = torch.sqrt(
-        energy / (packed_values.shape[0] * channels)
+        energy / packed_values.shape[0]
     ).clamp_min(torch.finfo(torch.float32).tiny)
+    axis_ordinals = root_positions.new_tensor((0, 1))
+    axis_extents = root_positions.new_tensor(
+        (source.layout.height, source.layout.width)
+    )
     return _HaarDocumentReduction(
         values=packed_values,
-        addresses=torch.cat(addresses),
-        mandatory=torch.cat(mandatory),
-        own_log_epsilon=torch.log(
+        addresses=packed_addresses,
+        refinement_coordinates=torch.cat(refinement_coordinates),
+        root_span_positions=packed_roots,
+        refinement_stages=packed_stages,
+        root_span_count=root_span_count,
+        axis_rows=torch.stack(
             (
-                packed_values.to(torch.float32).square().sum(1).sqrt() / rms
-            ).clamp_min(torch.finfo(torch.float32).tiny)
+                axis_ordinals,
+                axis_extents,
+                torch.full_like(axis_ordinals, refinement_extent),
+                torch.zeros_like(axis_ordinals),
+                torch.ones_like(axis_ordinals),
+                torch.ones_like(axis_ordinals),
+                torch.ones_like(axis_ordinals),
+                torch.zeros_like(axis_ordinals),
+                torch.full_like(axis_ordinals, stage_count),
+            ),
+            dim=1,
         ),
-        index=construct_product_refinement_index(
-            torch.cat(coefficient_root_span_positions),
-            root_spans,
-            torch.cat(refinement_coordinates),
-            torch.cat(refinement_stages),
+        event_rows=refinement_schedule_event_rows(
             dyadic_product_schedule(
                 root_positions.new_tensor(
                     (refinement_extent, refinement_extent)
                 ),
-                temporal_axis_count=0,
-            ),
+                temporal_axis_count=HAAR_TEMPORAL_AXIS_COUNT,
+            )
         ),
+        stage_count=stage_count,
         coefficient_energy=energy,
         coefficient_rms=rms,
+    )
+
+
+def _source_order_values(
+    serialized_values: torch.Tensor,
+    serialized_source_positions: torch.Tensor,
+) -> torch.Tensor:
+    source_values = torch.empty_like(serialized_values)
+    source_values.index_copy_(
+        0,
+        serialized_source_positions,
+        serialized_values,
+    )
+    return source_values
+
+
+def _pad_scalar_lanes(values: torch.Tensor, capacity: int) -> torch.Tensor:
+    return torch.cat(
+        (
+            values,
+            values.new_zeros(values.shape[0], capacity - values.shape[1]),
+        ),
+        dim=1,
     )
 
 
 def coefficient_batch_haar_relation(
     coefficients: CoefficientBatch,
     sample_ids: Sequence[int] | torch.Tensor,
+    *,
+    descriptor_width: int,
 ) -> HaarCoefficientRelation:
-    """Publish explicit orientations over spatial-only Haar containment."""
+    """Publish ``R=2,T=0`` Haar rows through the common source lowerer."""
 
     documents = tuple(
         _document_reduction(coefficients, document)
         for document in range(coefficients.document_count)
     )
-    raw_values = torch.cat(tuple(document.values for document in documents))
-    raw_addresses = torch.cat(
-        tuple(document.addresses for document in documents)
+    device = coefficients.bricks.device
+    document_counts = torch.tensor(
+        tuple(document.values.shape[0] for document in documents),
+        dtype=torch.int64,
+        device=device,
     )
-    raw_mandatory = torch.cat(
-        tuple(document.mandatory for document in documents)
+    root_counts = torch.tensor(
+        tuple(document.root_span_count for document in documents),
+        dtype=torch.int64,
+        device=device,
     )
-    raw_log_epsilon = torch.cat(
-        tuple(document.own_log_epsilon for document in documents)
+    root_offsets = exclusive_prefix_offsets(root_counts)
+    root_document_ids = torch.repeat_interleave(
+        torch.arange(coefficients.document_count, device=device),
+        root_counts,
     )
-    packed_index = pack_product_refinement_indices(
-        tuple(document.index for document in documents)
+    root_span_positions = torch.cat(
+        tuple(
+            document.root_span_positions + root_offsets[position]
+            for position, document in enumerate(documents)
+        )
     )
-    graph = refinement_graph(
-        index=packed_index,
-        coefficient_mandatory=raw_mandatory,
-        coefficient_own_log_epsilon=raw_log_epsilon,
-    )
-    serialization = graph.index.coefficient_row_positions
-    node_positions = graph.index.coefficient_node_positions
-    root_span_positions = graph.index.node_root_span_positions.index_select(
-        0,
-        node_positions,
-    )
-    document_ids = graph.index.root_spans.document_ids.index_select(
-        0,
-        root_span_positions,
-    )
-    device = raw_values.device
     channel_counts = torch.tensor(
         tuple(layout.channels for layout in coefficients.layouts),
         dtype=torch.int64,
         device=device,
     )
-    document_counts = torch.bincount(
-        document_ids,
-        minlength=coefficients.document_count,
+    coefficient_rms = torch.stack(
+        tuple(document.coefficient_rms for document in documents)
     )
-    rows = PackedBasisRows(
-        values=raw_values.index_select(0, serialization),
-        addresses=raw_addresses.index_select(0, serialization),
-        root_span_positions=root_span_positions,
-        refinement_stages=graph.index.node_stages.index_select(
-            0,
-            node_positions,
+    channel_capacity = max(layout.channels for layout in coefficients.layouts)
+    normalization_log2_q16 = torch.round(
+        torch.log2(coefficient_rms) * (1 << 16)
+    ).to(torch.int64)
+    explicit = ExplicitChirpletCoefficientDocuments(
+        values=torch.cat(
+            tuple(
+                _pad_scalar_lanes(document.values, channel_capacity)
+                for document in documents
+            )
         ),
-        refinement_node_positions=node_positions,
-        valid_counts=channel_counts.index_select(0, document_ids),
-        document_ids=document_ids,
+        addresses=torch.cat(tuple(document.addresses for document in documents)),
+        refinement_coordinate_values=torch.cat(
+            tuple(document.refinement_coordinates.reshape(-1) for document in documents)
+        ),
+        refinement_coordinate_offsets=torch.arange(
+            0,
+            int(document_counts.sum()) * HAAR_SUPPORT_AXIS_COUNT + 1,
+            HAAR_SUPPORT_AXIS_COUNT,
+            dtype=torch.int64,
+            device=device,
+        ),
+        root_span_positions=root_span_positions,
+        refinement_stages=torch.cat(
+            tuple(document.refinement_stages for document in documents)
+        ),
         document_offsets=exclusive_prefix_offsets(document_counts),
+        runtime_scalar_counts=channel_counts,
+        address_column_counts=torch.full_like(document_counts, 4),
+        normalization_log2_q16=normalization_log2_q16,
+    )
+    prepared = lower_declared_chirplet_documents(
+        explicit,
+        PackedCausalRootSpans(
+            temporal_precedence_key_values=root_offsets.new_empty(0),
+            temporal_precedence_key_offsets=root_offsets.new_zeros(
+                int(root_offsets[-1]) + 1
+            ),
+            source_root_ordinals=torch.cat(
+                tuple(
+                    torch.arange(
+                        document.root_span_count,
+                        dtype=torch.int64,
+                        device=device,
+                    )
+                    for document in documents
+                )
+            ),
+            document_ids=root_document_ids,
+            document_offsets=root_offsets,
+        ),
+        torch.full_like(document_counts, HAAR_TEMPORAL_AXIS_COUNT),
+        PackedGeometryPayloadRows(
+            values=torch.cat(tuple(document.axis_rows for document in documents)),
+            document_offsets=torch.arange(
+                0,
+                coefficients.document_count * HAAR_SUPPORT_AXIS_COUNT + 1,
+                HAAR_SUPPORT_AXIS_COUNT,
+                dtype=torch.int64,
+                device=device,
+            ),
+        ),
+        torch.tensor(
+            tuple(document.stage_count for document in documents),
+            dtype=torch.int64,
+            device=device,
+        ),
+        PackedGeometryPayloadRows(
+            values=torch.cat(tuple(document.event_rows for document in documents)),
+            document_offsets=exclusive_prefix_offsets(
+                torch.tensor(
+                    tuple(document.event_rows.shape[0] for document in documents),
+                    dtype=torch.int64,
+                    device=device,
+                )
+            ),
+        ),
+        PackedGeometryPayloadRows(
+            values=coefficients.bricks.new_empty((0, 1), dtype=torch.int64),
+            document_offsets=root_offsets.new_zeros(
+                coefficients.document_count + 1
+            ),
+        ),
+        descriptor_width=descriptor_width,
+    )
+    rows = prepared.rows
+    row_energy = rows.values.to(torch.float32).square().sum(1)
+    serialized_log_epsilon = torch.log(
+        (
+            row_energy.sqrt()
+            / coefficient_rms.index_select(0, rows.document_ids)
+        ).clamp_min(torch.finfo(torch.float32).tiny)
+    )
+    graph = refinement_graph(
+        index=prepared.refinement_index,
+        coefficient_mandatory=_source_order_values(
+            rows.refinement_stages.eq(0),
+            prepared.refinement_index.coefficient_row_positions,
+        ),
+        coefficient_own_log_epsilon=_source_order_values(
+            serialized_log_epsilon,
+            prepared.refinement_index.coefficient_row_positions,
+        ),
+        coefficient_child_log_priority=_source_order_values(
+            serialized_log_epsilon,
+            prepared.refinement_index.coefficient_row_positions,
+        ),
     )
     return HaarCoefficientRelation(
         rows=rows,
         graph=graph,
+        geometry=prepared.geometry,
+        address_column_counts=explicit.address_column_counts,
         heights=torch.tensor(
             tuple(layout.height for layout in coefficients.layouts),
             dtype=torch.int64,
@@ -252,7 +377,7 @@ def coefficient_batch_haar_relation(
             device=device,
         ),
         channel_counts=channel_counts,
-        channel_capacity=max(layout.channels for layout in coefficients.layouts),
+        channel_capacity=channel_capacity,
         levels=torch.tensor(
             tuple(layout.levels for layout in coefficients.layouts),
             dtype=torch.int64,
@@ -261,9 +386,7 @@ def coefficient_batch_haar_relation(
         coefficient_energy=torch.stack(
             tuple(document.coefficient_energy for document in documents)
         ),
-        coefficient_rms=torch.stack(
-            tuple(document.coefficient_rms for document in documents)
-        ),
+        coefficient_rms=coefficient_rms,
         sample_ids=torch.as_tensor(sample_ids, dtype=torch.int64, device=device),
     )
 

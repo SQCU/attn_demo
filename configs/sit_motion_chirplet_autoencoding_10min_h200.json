@@ -1,0 +1,26 @@
+{
+  "imports": [
+    {"merge": "configs/sit_continuous_model_default.json"},
+    {"merge": "configs/data/sources/parametric_scene_motion_chirplet.json"},
+    {"merge": "configs/data/populations/motion_chirplet_uniform_v1.json"},
+    {"merge": "configs/evaluation/motion_chirplet_task_basis.json"},
+    {"merge": "configs/presentation/motion_chirplet_training_evidence.json"},
+    {"merge": "configs/training/sit_task_basis_10min_h200.json"},
+    {"apply_execution_recipe": "configs/execution/sit_bf16_portable.json"}
+  ],
+  "name": "sit_motion_chirplet_autoencoding_10min_h200",
+  "checkpoint": {
+    "directory": "runs/sit_motion_chirplet_autoencoding_10min_h200"
+  },
+  "telemetry": {
+    "path": "runs/sit_motion_chirplet_autoencoding_10min_h200/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_motion_chirplet_autoencoding_10min_h200",
+    "members": {
+      "motion_chirplet": {
+        "output_directory": "figures/training_evidence/sit_motion_chirplet_autoencoding_10min_h200/motion_chirplet"
+      }
+    }
+  }
+}

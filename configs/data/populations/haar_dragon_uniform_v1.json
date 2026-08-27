@@ -1,18 +1,28 @@
 {
   "population": {
     "training": {
-      "first_source_identity": 5000000,
-      "source_identity_period": null
+      "case": "joint_task_basis_sources_v1",
+      "members": {
+        "haar_dragon": {
+          "documents_per_update": 1,
+          "first_source_identity": 5000000,
+          "source_identity_period": null
+        }
+      }
     },
     "evaluation": {
-      "source_identities": [
-        5000000,
-        5000001,
-        5000002,
-        5000003,
-        5000004,
-        5000005
-      ]
+      "members": {
+        "haar_dragon": {
+          "source_identities": [
+            5000000,
+            5000001,
+            5000002,
+            5000003,
+            5000004,
+            5000005
+          ]
+        }
+      }
     }
   }
 }

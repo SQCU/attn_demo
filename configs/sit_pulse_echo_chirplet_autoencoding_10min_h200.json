@@ -1,0 +1,26 @@
+{
+  "imports": [
+    {"merge": "configs/sit_continuous_model_default.json"},
+    {"merge": "configs/data/sources/pulse_echo_wiggling_amongus.json"},
+    {"merge": "configs/data/populations/pulse_echo_wiggling_amongus_uniform_v1.json"},
+    {"merge": "configs/evaluation/pulse_echo_task_basis.json"},
+    {"merge": "configs/presentation/pulse_echo_training_evidence.json"},
+    {"merge": "configs/training/sit_task_basis_10min_h200.json"},
+    {"apply_execution_recipe": "configs/execution/sit_bf16_portable.json"}
+  ],
+  "name": "sit_pulse_echo_chirplet_autoencoding_10min_h200",
+  "checkpoint": {
+    "directory": "runs/sit_pulse_echo_chirplet_autoencoding_10min_h200"
+  },
+  "telemetry": {
+    "path": "runs/sit_pulse_echo_chirplet_autoencoding_10min_h200/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_pulse_echo_chirplet_autoencoding_10min_h200",
+    "members": {
+      "pulse_echo": {
+        "output_directory": "figures/training_evidence/sit_pulse_echo_chirplet_autoencoding_10min_h200/pulse_echo"
+      }
+    }
+  }
+}

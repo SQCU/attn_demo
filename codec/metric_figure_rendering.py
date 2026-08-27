@@ -240,31 +240,6 @@ def write_metric_grid(
     return output
 
 
-def write_metric_grid_pages(
-    output_directory: str | Path,
-    stem: str,
-    heading: str,
-    series: Sequence[MetricSeries],
-    layout: MetricFigureLayout,
-) -> tuple[Path, ...]:
-    output = Path(output_directory)
-    output.mkdir(parents=True, exist_ok=True)
-    page_capacity = layout.columns * layout.rows
-    paths = []
-    for begin in range(0, len(series), page_capacity):
-        page_index = begin // page_capacity + 1
-        path = output / f"{stem}_{page_index:03d}.png"
-        paths.append(
-            write_metric_grid(
-                path,
-                series[begin : begin + page_capacity],
-                layout,
-                heading=f"{heading} | page {page_index}",
-            )
-        )
-    return tuple(paths)
-
-
 def write_metric_plot(
     path: str | Path,
     values: Sequence[float | int],
@@ -283,41 +258,75 @@ def write_metric_plot(
     return write_metric_grid(path, (series,), layout, heading=title)
 
 
-def write_metric_video(
-    path: str | Path,
-    values: Sequence[float | int],
-    *,
-    title: str,
-    rate: int,
-    x_values: Sequence[float | int] | None = None,
-    x_label: str = "index",
-) -> Path:
-    output = Path(path)
-    size = 512
-    match x_values:
-        case None:
-            coordinates = tuple(float(index) for index in range(len(values)))
+def _metric_video_coordinates(
+    series: Sequence[MetricSeries],
+) -> tuple[float, ...]:
+    match tuple(series):
+        case ():
+            raise ValueError("a metric-grid video requires at least one series")
+        case retained:
+            frame_count = max(len(item.x_values) for item in retained)
+            x_minimum = min(min(item.x_values) for item in retained)
+            x_maximum = max(max(item.x_values) for item in retained)
+    match frame_count:
+        case 0:
+            raise ValueError("a metric-grid video requires nonempty coordinates")
+        case 1:
+            return (x_maximum,)
         case _:
-            coordinates = tuple(float(value) for value in x_values)
-    series = MetricSeries(
-        title,
-        x_label,
-        coordinates,
-        tuple(float(value) for value in values),
-        None,
-        None,
-    )
+            return tuple(
+                x_minimum
+                + frame * (x_maximum - x_minimum) / (frame_count - 1)
+                for frame in range(frame_count)
+            )
+
+
+def _metric_terminal_index(series: MetricSeries, coordinate: float) -> int:
+    preceding = []
+    for index, value in enumerate(series.x_values):
+        match value <= coordinate:
+            case True:
+                preceding.append(index)
+            case False:
+                pass
+    match tuple(preceding):
+        case ():
+            return 0
+        case (*_, terminal):
+            return terminal
+
+
+def write_metric_grid_video(
+    path: str | Path,
+    series: Sequence[MetricSeries],
+    layout: MetricFigureLayout,
+    *,
+    heading: str,
+    rate: int,
+) -> Path:
+    """Animate one cursor through every series in one bounded metric grid."""
+
+    output = Path(path)
+    width = layout.columns * layout.panel_width
+    height = 42 + layout.rows * layout.panel_height
+    size = max(width, height)
     sink = open_video_sink(output, size, rate)
-    for terminal in range(len(values)):
+    for coordinate in _metric_video_coordinates(series):
         image = Image.new("RGB", (size, size), (14, 14, 18))
         draw = ImageDraw.Draw(image)
-        _draw_metric_panel(
-            draw,
-            series,
-            (0, 0),
-            (size, size),
-            terminal_index=terminal,
-        )
+        draw.text((12, 12), heading, fill=(255, 255, 255))
+        for index, item in enumerate(series):
+            row, column = divmod(index, layout.columns)
+            _draw_metric_panel(
+                draw,
+                item,
+                (
+                    column * layout.panel_width,
+                    42 + row * layout.panel_height,
+                ),
+                (layout.panel_width, layout.panel_height),
+                terminal_index=_metric_terminal_index(item, coordinate),
+            )
         frame = torch.frombuffer(
             bytearray(image.tobytes()),
             dtype=torch.uint8,
@@ -332,7 +341,6 @@ __all__ = [
     "MetricSeries",
     "metric_figure_layout_from_mapping",
     "write_metric_grid",
-    "write_metric_grid_pages",
+    "write_metric_grid_video",
     "write_metric_plot",
-    "write_metric_video",
 ]

@@ -14,6 +14,8 @@ class HaarCoefficientRelation(NamedTuple):
 
     rows: PackedBasisRows
     graph: PackedBasisRefinementGraph
+    geometry: object
+    address_column_counts: torch.Tensor
     heights: torch.Tensor
     widths: torch.Tensor
     channel_counts: torch.Tensor
@@ -31,6 +33,8 @@ class PackedHaarDocuments(NamedTuple):
     complete_rows: PackedBasisRows
     intrinsic_graph: PackedBasisRefinementGraph
     realized_graph: PackedBasisRefinementGraph
+    geometry: object
+    address_column_counts: torch.Tensor
     heights: torch.Tensor
     widths: torch.Tensor
     channel_counts: torch.Tensor

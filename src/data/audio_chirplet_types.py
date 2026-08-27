@@ -64,12 +64,14 @@ class PackedAudioChirpletDocuments(NamedTuple):
     geometry: PackedIntegerDescriptorRows
     intrinsic_graph: PackedBasisRefinementGraph
     realized_graph: PackedBasisRefinementGraph
+    address_column_counts: torch.Tensor
     sample_counts: torch.Tensor
     channel_counts: torch.Tensor
     channel_capacity: int
     sample_rate: int
     window_lengths: tuple[int, ...]
     hop_lengths: tuple[int, ...]
+    window_start_samples: tuple[int, ...]
     chirp_rates_hz_per_second: tuple[float, ...]
     window_law: str
     boundary_law: str

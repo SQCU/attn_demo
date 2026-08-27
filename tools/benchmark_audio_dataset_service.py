@@ -25,6 +25,10 @@ from src.data.audio_media import (
 )
 from src.data.dataset_service import dataset_client_metrics, dataset_service_metrics
 from codec.sit_configuration_io import load_configuration
+from src.data.task_basis_source_case import (
+    task_basis_source_member_by_name,
+    task_basis_source_members_from_mapping,
+)
 
 
 REPORT_FORMAT = "audio_dataset_service_relation_v1"
@@ -140,6 +144,7 @@ def _receive_audio_clip(
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--configuration", type=Path, required=True)
+    parser.add_argument("--source-member", default="audio_chirplet")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--concurrency", type=int, nargs="+", default=[1, 2, 4])
     parser.add_argument("--rounds", type=int, default=4)
@@ -147,7 +152,11 @@ def main() -> None:
     parser.add_argument("--output-directory", type=Path, required=True)
     arguments = parser.parse_args()
     configuration = load_configuration(arguments.configuration)
-    match (configuration["dataset"], configuration["source"]):
+    member = task_basis_source_member_by_name(
+        task_basis_source_members_from_mapping(configuration),
+        arguments.source_member,
+    )
+    match (member.dataset_configuration, member.source_configuration):
         case (
             {
                 "case": "content_addressed_blobs_v1",

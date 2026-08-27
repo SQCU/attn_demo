@@ -35,6 +35,8 @@ class AudioMediaRecord(NamedTuple):
 class AudioMediaPopulation(NamedTuple):
     records: tuple[AudioMediaRecord, ...]
     dataset: DatasetClient
+    manifest_blob: str
+    corpus_blob: str
     sample_rate: int
     channel_count: int
     corpus_sample_count: int
@@ -80,7 +82,10 @@ def load_audio_media_population(
             raise TypeError(f"unsupported audio dataset configuration {values!r}")
     match source_configuration:
         case {
-            "case": "audio_chirplet_media_v1",
+            "case": (
+                "audio_chirplet_media_v1"
+                | "audio_chirplet_codec_rate_authority_v1"
+            ),
             "manifest_blob": str() as manifest_blob,
             "discovery": Mapping() as discovery,
         }:
@@ -112,6 +117,8 @@ def load_audio_media_population(
     return AudioMediaPopulation(
         records=records,
         dataset=dataset,
+        manifest_blob=manifest_blob,
+        corpus_blob=str(manifest["corpus"]),
         sample_rate=int(manifest["sample_rate"]),
         channel_count=int(manifest["channel_count"]),
         corpus_sample_count=int(manifest["corpus_sample_count"]),
@@ -221,7 +228,7 @@ def pack_audio_clips(
     )
     ranges = tuple(
         DatasetByteRange(
-            blob_name="audio_population.f32le",
+            blob_name=population.corpus_blob,
             byte_offset=(
                 int(schedule.corpus_start_samples[document])
                 * population.channel_count

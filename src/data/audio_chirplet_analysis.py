@@ -30,6 +30,7 @@ CHIRPLET_WINDOW_FAMILY_RECORD = 2
 CHIRPLET_RATE_RECORD = 3
 CHIRPLET_BOUNDARY_RECORD = 4
 CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD = 5
+COMPLETE_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT = 4
 
 RECTANGULAR_WINDOW_IDENTIFIER = 1
 SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER = 2
@@ -87,15 +88,35 @@ def _window_law_identifier(law: str) -> int:
             raise TypeError(f"unsupported chirplet window law {unsupported!r}")
 
 
+def _first_window_start(length: int, law: str) -> int:
+    """Declare the zero-extension origin needed by the selected frame law.
+
+    A periodic square-root Hann window vanishes at local sample zero.  Starting
+    that lattice at zero would therefore annihilate global sample zero in every
+    atom.  The pre-roll origin makes every source sample lie under the interior
+    of at least one overlapping window while leaving the established
+    rectangular frame unchanged.
+    """
+
+    match law:
+        case "rectangular_v1":
+            return 0
+        case "sqrt_hann_periodic_v1":
+            return 1 - length
+        case unsupported:
+            raise TypeError(f"unsupported chirplet window law {unsupported!r}")
+
+
 def _packed_windows(
     clips: PackedAudioClips,
     *,
     length: int,
     hop: int,
+    first_window_start: int,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     sample_counts = clips.document_offsets.diff()
     window_counts = torch.div(
-        sample_counts + hop - 1,
+        sample_counts - first_window_start + hop - 1,
         hop,
         rounding_mode="floor",
     )
@@ -117,13 +138,16 @@ def _packed_windows(
         - window_offsets.index_select(0, documents)
     )
     local_samples = (
-        ordinals[:, None] * hop
+        first_window_start
+        + ordinals[:, None] * hop
         + torch.arange(length, device=clips.values.device)[None, :]
     )
-    live = local_samples < sample_counts.index_select(0, documents)[:, None]
+    live = (local_samples >= 0) & (
+        local_samples < sample_counts.index_select(0, documents)[:, None]
+    )
     source_positions = (
         clips.document_offsets.index_select(0, documents)[:, None]
-        + local_samples.clamp_max(
+        + local_samples.clamp_min(0).minimum(
             sample_counts.index_select(0, documents)[:, None] - 1
         )
     )
@@ -199,10 +223,12 @@ def _analyzed_complete_frame(
     for window_family, (length, hop) in enumerate(
         zip(config.window_lengths, config.hop_lengths)
     ):
+        first_window_start = _first_window_start(length, config.window_law)
         windows, window_documents, window_ordinals, _ = _packed_windows(
             clips,
             length=length,
             hop=hop,
+            first_window_start=first_window_start,
         )
         window = _window_values(length, config.window_law, device=clips.values.device)
         signed_frequencies = _signed_frequencies(length, device=clips.values.device)
@@ -212,7 +238,7 @@ def _analyzed_complete_frame(
             length,
             rounding_mode="floor",
         )
-        availability_samples = window_ordinals * hop + length
+        availability_samples = first_window_start + window_ordinals * hop + length
         root_epochs = torch.div(
             availability_samples - 1,
             root_epoch_samples,
@@ -409,13 +435,14 @@ def _axis_geometry(
 
 
 def _source_geometry(
-    document_count: int,
+    sample_counts: torch.Tensor,
     sample_rate: int,
     root_epoch_samples: int,
     common_time_quantum: int,
     config: AudioChirpletConfig,
     device: torch.device,
 ) -> PackedGeometryPayloadRows:
+    document_count = sample_counts.shape[0]
     row_width = 7
     header = torch.zeros(row_width, dtype=torch.int64, device=device)
     header[:] = header.new_tensor(
@@ -441,7 +468,7 @@ def _source_geometry(
                     length,
                     hop,
                     _window_law_identifier(config.window_law),
-                    0,
+                    _first_window_start(length, config.window_law),
                     0,
                 )
             )
@@ -485,12 +512,20 @@ def _source_geometry(
             0,
         )
     )
-    one_document = torch.stack(
-        (header, *family_parts, *rate_parts, boundary, epoch_buffer)
+    common_rows = torch.stack(
+        (*family_parts, *rate_parts, boundary, epoch_buffer)
     )
-    row_count = one_document.shape[0]
+    row_count = common_rows.shape[0] + 1
+    document_headers = header[None].repeat(document_count, 1)
+    document_headers[:, 6] = sample_counts
+    values = torch.cat(
+        tuple(
+            torch.cat((document_headers[document : document + 1], common_rows))
+            for document in range(document_count)
+        )
+    )
     return PackedGeometryPayloadRows(
-        values=one_document.repeat(document_count, 1),
+        values=values,
         document_offsets=torch.arange(
             0,
             document_count * row_count + 1,
@@ -624,6 +659,12 @@ def analyze_audio_chirplets(
             refinement_stages=rooted.refinement_stages,
             document_offsets=rooted.document_offsets,
             runtime_scalar_counts=runtime_scalar_counts,
+            address_column_counts=torch.full(
+                (document_count,),
+                COMPLETE_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
+                dtype=torch.int64,
+                device=rooted.values.device,
+            ),
             normalization_log2_q16=normalization_log2_q16,
         ),
         rooted.root_spans,
@@ -643,7 +684,7 @@ def analyze_audio_chirplets(
         refinement_stage_counts,
         refinement_schedule,
         _source_geometry(
-            document_count,
+            sample_counts,
             clips.sample_rate,
             root_epoch_samples,
             common_time_quantum,
@@ -683,6 +724,7 @@ def analyze_audio_chirplets(
             dtype=torch.bool,
         ),
         coefficient_own_log_epsilon=source_log_epsilon,
+        coefficient_child_log_priority=source_log_epsilon,
     )
     return PackedAudioChirpletDocuments(
         rows=rows,
@@ -690,12 +732,22 @@ def analyze_audio_chirplets(
         geometry=prepared.geometry,
         intrinsic_graph=intrinsic_graph,
         realized_graph=intrinsic_graph,
+        address_column_counts=torch.full(
+            (document_count,),
+            COMPLETE_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
+            dtype=torch.int64,
+            device=rows.values.device,
+        ),
         sample_counts=sample_counts,
         channel_counts=clips.channel_counts.to(torch.int64),
         channel_capacity=clips.values.shape[1],
         sample_rate=clips.sample_rate,
         window_lengths=config.window_lengths,
         hop_lengths=config.hop_lengths,
+        window_start_samples=tuple(
+            _first_window_start(length, config.window_law)
+            for length in config.window_lengths
+        ),
         chirp_rates_hz_per_second=config.chirp_rates_hz_per_second,
         window_law=config.window_law,
         boundary_law=config.boundary_law,

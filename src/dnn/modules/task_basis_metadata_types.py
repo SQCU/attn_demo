@@ -11,20 +11,27 @@ from .task_basis_graph_field_rvq import GraphFieldRVQCode
 
 
 METADATA_SPARSITY_METRIC_NAMES = (
-    "intrinsic_sparsity_field_mse",
-    "realized_rejection_edge_bce",
-    "realized_rejection_edge_accuracy",
-    "realized_rejection_edge_recall",
-    "realized_rejection_edge_precision",
-    "realized_rejection_target_positive_fraction",
-    "realized_rejection_decoded_positive_fraction",
+    "intrinsic_sparsity_field_mse_cover_contribution",
+    "realized_rejection_edge_bce_cover_contribution",
+    "owned_rejection_edge_accuracy",
+    "owned_rejection_edge_recall",
+    "owned_rejection_edge_precision",
+    "owned_rejection_target_positive_fraction",
+    "owned_rejection_decoded_positive_fraction",
 )
+
+METADATA_GEOMETRY_METRIC_NAMES = (
+    "metadata_img_integer_mismatch_fraction",
+    "metadata_img_integer_mse",
+)
+
 
 class PackedTaskBasisMetadataTokens(NamedTuple):
     token_ids: torch.Tensor
     document_token_offsets: torch.Tensor
-    geometry_rvq_fit_loss: torch.Tensor
-    sparsity_rvq_fit_loss: torch.Tensor
+    geometry_token_counts: torch.Tensor
+    geometry_rvq_fit_contribution: torch.Tensor
+    sparsity_rvq_fit_contribution: torch.Tensor
     sparsity_metric_columns: torch.Tensor
     sparsity_token_counts: torch.Tensor
 
@@ -39,6 +46,7 @@ class DecodedTaskBasisMetadata(NamedTuple):
 
 __all__ = [
     "DecodedTaskBasisMetadata",
+    "METADATA_GEOMETRY_METRIC_NAMES",
     "METADATA_SPARSITY_METRIC_NAMES",
     "PackedTaskBasisMetadataTokens",
 ]

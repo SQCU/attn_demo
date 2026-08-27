@@ -18,6 +18,9 @@ class PackedBasisRows(NamedTuple):
     shared coefficient embedding; it is not source storage, a learned type,
     channel table, orientation pack, or task axis.  Addresses remain explicit
     and are never inferred by the model from values or width.
+    ``complete_row_positions`` retains each selected row's ordinal in its
+    source-authored complete relation. It is alignment storage, not a token,
+    task address, refinement coordinate, or neural input.
     """
 
     values: torch.Tensor
@@ -25,6 +28,7 @@ class PackedBasisRows(NamedTuple):
     root_span_positions: torch.Tensor
     refinement_stages: torch.Tensor
     refinement_node_positions: torch.Tensor
+    complete_row_positions: torch.Tensor
     valid_counts: torch.Tensor
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
@@ -77,10 +81,125 @@ class PackedBasisLayout(NamedTuple):
     root_span_positions: torch.Tensor
     refinement_stages: torch.Tensor
     refinement_node_positions: torch.Tensor
+    complete_row_positions: torch.Tensor
     valid_counts: torch.Tensor
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
     normalization_scales: torch.Tensor
+
+
+class BasisLayoutValueJoin(NamedTuple):
+    """Target-aligned values beside source rows outside that target."""
+
+    target_values: torch.Tensor
+    unmatched_source_positions: torch.Tensor
+
+
+def align_basis_values_by_complete_row_identity(
+    source_values: torch.Tensor,
+    source_complete_row_positions: torch.Tensor,
+    target_complete_row_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Join values through stable source-authored complete-row identities."""
+
+    values = source_values.new_zeros(
+        target_complete_row_positions.shape[0],
+        source_values.shape[1],
+    )
+    target_identities, target_order = torch.sort(
+        target_complete_row_positions
+    )
+    target_positions = target_order.index_select(
+        0,
+        torch.searchsorted(
+            target_identities,
+            source_complete_row_positions,
+        ),
+    )
+    values.index_copy_(0, target_positions, source_values)
+    return values
+
+
+def align_basis_layout_values(
+    source_values: torch.Tensor,
+    source_layout: PackedBasisLayout,
+    target_layout: PackedBasisLayout,
+) -> torch.Tensor:
+    """Align one covered subset through its stable complete-row identity."""
+
+    return align_basis_values_by_complete_row_identity(
+        source_values,
+        source_layout.complete_row_positions,
+        target_layout.complete_row_positions,
+    )
+
+
+def join_basis_layout_values(
+    source_values: torch.Tensor,
+    source_layout: PackedBasisLayout,
+    target_layout: PackedBasisLayout,
+) -> BasisLayoutValueJoin:
+    """Join a bounded target subset while retaining context-only source rows.
+
+    Complete-row identities are stable source authority.  A source row absent
+    from the physical target is decoder context, not a request to index a
+    nonexistent target position and not an all-zero target row.
+    """
+
+    target_identities, target_order = torch.sort(
+        target_layout.complete_row_positions
+    )
+    insertion = torch.searchsorted(
+        target_identities,
+        source_layout.complete_row_positions,
+    )
+    safe_insertion = insertion.clamp_max(target_identities.shape[0])
+    searchable = torch.cat(
+        (
+            target_identities,
+            target_identities.new_full((1,), -1),
+        )
+    )
+    matched = searchable.index_select(0, safe_insertion).eq(
+        source_layout.complete_row_positions
+    )
+    matched_source_positions = torch.nonzero(matched).flatten()
+    matched_target_positions = target_order.index_select(
+        0,
+        insertion.index_select(0, matched_source_positions),
+    )
+    target_values = source_values.new_zeros(
+        target_layout.addresses.shape[0],
+        source_values.shape[1],
+    )
+    target_values.index_copy_(
+        0,
+        matched_target_positions,
+        source_values.index_select(0, matched_source_positions),
+    )
+    return BasisLayoutValueJoin(
+        target_values=target_values,
+        unmatched_source_positions=torch.nonzero(~matched).flatten(),
+    )
+
+
+def expand_basis_layout_values(
+    source_values: torch.Tensor,
+    source_layout: PackedBasisLayout,
+    complete_layout: PackedBasisLayout,
+) -> torch.Tensor:
+    """Scatter a selected subset directly into its complete row relation."""
+
+    values = source_values.new_zeros(
+        complete_layout.addresses.shape[0],
+        source_values.shape[1],
+    )
+    values.index_copy_(
+        0,
+        source_layout.complete_row_positions,
+        source_values,
+    )
+    return values
 
 
 def align_basis_rows(
@@ -89,73 +208,51 @@ def align_basis_rows(
 ) -> PackedBasisRows:
     """Join coefficient values to recovered basis coordinates by exact relation."""
 
-    values = source.values.new_zeros(
-        layout.addresses.shape[0],
-        source.values.shape[1],
+    source_layout = PackedBasisLayout(
+        addresses=source.addresses,
+        root_span_positions=source.root_span_positions,
+        refinement_stages=source.refinement_stages,
+        refinement_node_positions=source.refinement_node_positions,
+        complete_row_positions=source.complete_row_positions,
+        valid_counts=source.valid_counts,
+        document_ids=source.document_ids,
+        document_offsets=source.document_offsets,
+        normalization_scales=layout.normalization_scales,
     )
-    document_count = layout.document_offsets.shape[0] - 1
-    for document in range(document_count):
-        source_begin = source.document_offsets[document]
-        source_end = source.document_offsets[document + 1]
-        output_begin = layout.document_offsets[document]
-        output_end = layout.document_offsets[document + 1]
-        source_addresses = torch.cat(
-            (
-                source.root_span_positions[source_begin:source_end, None],
-                source.addresses[source_begin:source_end],
-            ),
-            dim=1,
-        )
-        output_addresses = torch.cat(
-            (
-                layout.root_span_positions[output_begin:output_end, None],
-                layout.addresses[output_begin:output_end],
-            ),
-            dim=1,
-        )
-        combined = torch.cat((source_addresses, output_addresses), dim=0)
-        _, groups = torch.unique(
-            combined,
-            dim=0,
-            sorted=True,
-            return_inverse=True,
-        )
-        source_groups = groups[: source_addresses.shape[0]]
-        output_groups = groups[source_addresses.shape[0] :]
-        group_count = int(
-            torch.cat((groups, groups.new_zeros(1))).max().to("cpu")
-        ) + 1
-        source_positions = torch.full(
-            (group_count,),
-            -1,
-            dtype=torch.int64,
-            device=source.values.device,
-        )
-        source_positions.scatter_(
-            0,
-            source_groups,
-            torch.arange(source_groups.shape[0], device=source.values.device),
-        )
-        positions = source_positions.index_select(0, output_groups)
-        present = positions >= 0
-        gathered = source.values[source_begin:source_end].index_select(
-            0,
-            positions.clamp_min(0),
-        )
-        values[output_begin:output_end] = torch.where(
-            present[:, None],
-            gathered,
-            torch.zeros_like(gathered),
-        )
+    values = align_basis_layout_values(source.values, source_layout, layout)
     return PackedBasisRows(
         values=values,
         addresses=layout.addresses,
         root_span_positions=layout.root_span_positions,
         refinement_stages=layout.refinement_stages,
         refinement_node_positions=layout.refinement_node_positions,
+        complete_row_positions=layout.complete_row_positions,
         valid_counts=layout.valid_counts,
         document_ids=layout.document_ids,
         document_offsets=layout.document_offsets,
+    )
+
+
+def align_basis_rows_to_target(
+    source: PackedBasisRows,
+    target: PackedBasisRows,
+) -> PackedBasisRows:
+    """Join reanalyzed values onto one exact target coordinate authority."""
+
+    return PackedBasisRows(
+        values=align_basis_values_by_complete_row_identity(
+            source.values,
+            source.complete_row_positions,
+            target.complete_row_positions,
+        ),
+        addresses=target.addresses,
+        root_span_positions=target.root_span_positions,
+        refinement_stages=target.refinement_stages,
+        refinement_node_positions=target.refinement_node_positions,
+        complete_row_positions=target.complete_row_positions,
+        valid_counts=target.valid_counts,
+        document_ids=target.document_ids,
+        document_offsets=target.document_offsets,
     )
 
 
@@ -191,15 +288,22 @@ class PackedBasisRefinementGraph(NamedTuple):
     index: ProductRefinementIndex
     node_mandatory: torch.Tensor
     critical_log_epsilon: torch.Tensor
+    child_log_priority: torch.Tensor
 
 
 __all__ = [
+    "BasisLayoutValueJoin",
     "PackedBasisGraphField",
     "PackedBasisLayout",
     "PackedBasisRefinementGraph",
     "PackedBasisRows",
     "BasisRejectionPolicy",
     "BasisRefinementSelection",
+    "align_basis_layout_values",
+    "align_basis_values_by_complete_row_identity",
     "align_basis_rows",
+    "align_basis_rows_to_target",
     "basis_graph_field_document_relation",
+    "expand_basis_layout_values",
+    "join_basis_layout_values",
 ]

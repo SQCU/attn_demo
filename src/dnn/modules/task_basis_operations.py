@@ -13,12 +13,17 @@ from src.data import basis_geometry as basis_geometry_schema
 from src.data.basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
+    align_basis_layout_values,
     align_basis_rows,
     basis_graph_field_document_relation,
+    join_basis_layout_values,
 )
 from src.data.model_tensor_packets import (
     BasisEncoderTensorPacket,
     explicit_basis_layout,
+)
+from src.data.epsilon_ztc_estimator_relation import (
+    prepare_epsilon_ztc_relation,
 )
 
 from .counted_document_ids import counted_document_ids
@@ -26,11 +31,18 @@ from .packed_causal_transformer import PackedCausalTransformerWorkspace
 from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixEmbeddingResult,
+    PackedLiteralPrefixLayout,
     prepare_packed_literal_prefix_layout,
+)
+from .epsilon_ztc_estimator import (
+    EpsilonZTCEstimatorPair,
+    build_epsilon_ztc_cross_attention_mask,
+    epsilon_ztc_training_relation,
 )
 from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 from .task_basis_decoder import PreparedTaskBasisDecoding, TaskBasisDecoding
 from .task_basis_encoder import (
+    PreparedEpsilonZTCEncoding,
     PreparedTaskBasisEncoding,
     TaskBasisEncoderOutput,
     TaskBasisEncoding,
@@ -41,11 +53,14 @@ from .task_basis_metadata_types import (
     PackedTaskBasisMetadataTokens,
 )
 
-if TYPE_CHECKING:
-    from de_fault_transformer.factorized_projection import ConfiguredProjection
+match TYPE_CHECKING:
+    case True:
+        from de_fault_transformer.factorized_projection import ConfiguredProjection
 
-    from .task_basis_encoder import TaskBasisEncoder
-    from .task_basis_tokenizer import TaskBasisSpectralTokenizer
+        from .task_basis_encoder import TaskBasisEncoder
+        from .task_basis_tokenizer import TaskBasisSpectralTokenizer
+    case False:
+        pass
 
 
 class PackedTokenDocuments(NamedTuple):
@@ -60,6 +75,7 @@ class PreparedLiteralSequence(NamedTuple):
 
 class TaskBasisExecutionWorkspace(NamedTuple):
     encoder: PackedCausalTransformerWorkspace
+    epsilon_ztc_encoder: PackedCausalTransformerWorkspace
     decoder: PackedCausalTransformerWorkspace
 
 
@@ -89,6 +105,177 @@ def _document_mean(
     sums = _document_sum(values, document_ids, counts.shape[0])
     denominator = counts.clamp_min(1).to(values.dtype)
     return sums / denominator.reshape((-1,) + (1,) * (values.ndim - 1))
+
+
+def _activation_projection_flop_factor(activation: str) -> int:
+    """Return multiply-add FLOPs per H-by-intermediate projection pair."""
+
+    match activation:
+        case "gelu":
+            return 4
+        case "swiglu" | "gelu_mul" | "gelu_pytorch_tanh":
+            return 6
+        case unsupported:
+            raise KeyError(f"unsupported FFN activation {unsupported!r}")
+
+
+def _ffn_projection_flops_per_row(encoder: "TaskBasisEncoder") -> int:
+    """Count configured FFN/router matrix multiplies for one trunk row."""
+
+    ffn = encoder.config.encoder_backbone.ffn
+    hidden = int(ffn.hidden_dim)
+    dense = (
+        _activation_projection_flop_factor(ffn.activation)
+        * hidden
+        * int(ffn.ffn_dim)
+    )
+    match int(ffn.num_experts):
+        case 1:
+            return dense
+        case expert_count:
+            expert = (
+                _activation_projection_flop_factor(ffn.moe_activation)
+                * hidden
+                * int(ffn.moe_intermediate_size)
+            )
+            router = 2 * hidden * expert_count
+            routed = expert * int(ffn.top_k)
+            shared = expert * int(ffn.num_shared_experts)
+            parallel_dense = dense * int(bool(ffn.parallel_dense_moe))
+            residual_dense = (
+                4
+                * hidden
+                * int(ffn.ffn_dim)
+                * int(bool(ffn.residual_dense_gelu))
+            )
+            return (
+                router
+                + routed
+                + shared
+                + parallel_dense
+                + residual_dense
+            )
+
+
+def _geometry_integer_metric_columns(
+    target: PackedIntegerDescriptorRows,
+    recovered: PackedIntegerDescriptorRows,
+) -> torch.Tensor:
+    """Measure the decoded header in its declared integer representation."""
+
+    document_count = target.document_row_offsets.shape[0] - 1
+    target_counts = target.document_row_offsets.diff()
+    recovered_counts = recovered.document_row_offsets.diff()
+    target_document_ids = counted_document_ids(
+        target.document_row_offsets,
+        target.values.shape[0],
+    )
+    recovered_document_ids = counted_document_ids(
+        recovered.document_row_offsets,
+        recovered.values.shape[0],
+    )
+    recovered_local_rows = (
+        torch.arange(recovered.values.shape[0], device=recovered.values.device)
+        - recovered.document_row_offsets.index_select(0, recovered_document_ids)
+    )
+    recovered_in_target = recovered_local_rows < target_counts.index_select(
+        0,
+        recovered_document_ids,
+    )
+    recovered_positions = torch.nonzero(recovered_in_target).flatten()
+    recovered_destinations = (
+        target.document_row_offsets.index_select(
+            0,
+            recovered_document_ids.index_select(0, recovered_positions),
+        )
+        + recovered_local_rows.index_select(0, recovered_positions)
+    )
+    recovered_values = torch.zeros(
+        target.values.shape,
+        dtype=torch.int64,
+        device=target.values.device,
+    )
+    recovered_values.index_copy_(
+        0,
+        recovered_destinations,
+        torch.round(
+            recovered.values.index_select(0, recovered_positions)
+        ).to(torch.int64),
+    )
+    recovered_present = torch.zeros(
+        target.values.shape[0],
+        dtype=torch.bool,
+        device=target.values.device,
+    )
+    recovered_present.index_fill_(0, recovered_destinations, True)
+    integer_error = torch.where(
+        recovered_present[:, None],
+        target.values.to(torch.int64) - recovered_values,
+        torch.ones_like(recovered_values),
+    )
+    aligned_mismatch_counts = _document_sum(
+        (
+            target.values.to(torch.int64).ne(recovered_values)
+            | ~recovered_present[:, None]
+        ).to(torch.float32).sum(1),
+        target_document_ids,
+        document_count,
+    )
+    aligned_squared_error = _document_sum(
+        integer_error.to(torch.float64).square().sum(1),
+        target_document_ids,
+        document_count,
+    )
+    extra_scalar_counts = (
+        recovered_counts - target_counts
+    ).clamp_min(0) * target.values.shape[1]
+    mismatch_counts = aligned_mismatch_counts + extra_scalar_counts
+    squared_error = aligned_squared_error + extra_scalar_counts
+    scalar_counts = (
+        torch.maximum(target_counts, recovered_counts) * target.values.shape[1]
+    ).clamp_min(1).to(torch.float64)
+    return torch.stack(
+        (
+            mismatch_counts.to(torch.float64) / scalar_counts,
+            squared_error / scalar_counts,
+        ),
+        dim=1,
+    ).to(torch.float32)
+
+
+def _task_basis_geometry_target(
+    packet: BasisEncoderTensorPacket,
+    sparsity_token_counts: torch.Tensor,
+) -> PackedIntegerDescriptorRows:
+    """Form the exact integer header transmitted by this packet."""
+
+    geometry_values = packet.metadata_img_values.clone()
+    summary_positions = packet.metadata_img_document_row_offsets[:-1]
+    geometry_values[
+        summary_positions,
+        basis_geometry_schema.SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
+    ] = sparsity_token_counts[:, 0]
+    geometry_values[
+        summary_positions,
+        basis_geometry_schema.SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
+    ] = sparsity_token_counts[:, 1]
+    return PackedIntegerDescriptorRows(
+        values=geometry_values,
+        document_row_offsets=packet.metadata_img_document_row_offsets,
+    )
+
+
+def task_basis_decoded_geometry_metric_columns(
+    packet: BasisEncoderTensorPacket,
+    metadata: PackedTaskBasisMetadataTokens,
+    decoded_geometry: PackedIntegerDescriptorRows,
+) -> torch.Tensor:
+    """Measure the final framed-and-decoded metadata relation per document."""
+
+    return _geometry_integer_metric_columns(
+        _task_basis_geometry_target(packet, metadata.sparsity_token_counts),
+        decoded_geometry,
+    )
 
 
 def _project_refinement_rows(
@@ -174,15 +361,10 @@ def autoembed_task_basis_rows(
     """Apply the production affine pair without either transformer trunk."""
 
     rows = packet.rows
-    summary_positions = packet.metadata_img_document_row_offsets[:-1]
-    document_scales = torch.exp2(
-        packet.metadata_img_values[
-            summary_positions,
-            basis_geometry_schema.SUMMARY_NORMALIZATION_LOG2_Q16_COLUMN,
-        ].to(torch.float32)
-        / float(1 << 16)
+    scales = packet.complete_layout.normalization_scales.index_select(
+        0,
+        rows.document_ids,
     )
-    scales = document_scales.index_select(0, rows.document_ids)
     normalized = _unembed_task_basis_rows(
         model,
         embed_task_basis_rows(
@@ -399,19 +581,9 @@ def encode_task_basis_metadata(
         ),
         dim=1,
     )
-    geometry_values = packet.metadata_img_values.clone()
-    summary_positions = packet.metadata_img_document_row_offsets[:-1]
-    geometry_values[
-        summary_positions,
-        basis_geometry_schema.SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
-    ] = sparsity_token_counts[:, 0]
-    geometry_values[
-        summary_positions,
-        basis_geometry_schema.SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
-    ] = sparsity_token_counts[:, 1]
-    rows = PackedIntegerDescriptorRows(
-        values=geometry_values,
-        document_row_offsets=packet.metadata_img_document_row_offsets,
+    rows = _task_basis_geometry_target(
+        packet,
+        sparsity_token_counts,
     )
     row_count = rows.values.shape[0]
     geometry = geometry_rvq(
@@ -420,12 +592,6 @@ def encode_task_basis_metadata(
             (row_count,),
             model.config.metadata_rvq_stage_count,
             dtype=torch.int64,
-            device=rows.values.device,
-        ),
-        torch.full(
-            (row_count,),
-            model.config.metadata_rvq_emit_exact_residual,
-            dtype=torch.bool,
             device=rows.values.device,
         ),
     )
@@ -446,55 +612,83 @@ def encode_task_basis_metadata(
         ),
         (0, intrinsic_namespace, realized_namespace),
     )
-    intrinsic_documents, intrinsic_offsets = (
-        basis_graph_field_document_relation(packet.intrinsic_sparsity)
-    )
     intrinsic_residual = (
         intrinsic.reconstructed_values - packet.intrinsic_sparsity.values.detach()
     )
-    intrinsic_loss = _document_mean(
-        intrinsic_residual.square().mean(1),
-        intrinsic_documents,
-        intrinsic_offsets,
+    ownership = packet.cover_ownership
+    owned_positions = ownership.edge_owned_field_positions
+    document_count = ownership.cover_counts.shape[0]
+    owned_documents = torch.repeat_interleave(
+        torch.arange(
+            document_count,
+            dtype=torch.int64,
+            device=owned_positions.device,
+        ),
+        ownership.edge_owned_document_offsets.diff(),
     )
+    owned_edge_counts = ownership.edge_owned_document_offsets.diff()
+    edge_normalization = (
+        ownership.cover_counts.to(torch.float32)
+        / ownership.original_complete_edge_counts.clamp_min(1).to(
+            torch.float32
+        )
+    )
+    intrinsic_loss = _document_sum(
+        intrinsic_residual.square().mean(1).index_select(0, owned_positions),
+        owned_documents,
+        document_count,
+    ) * edge_normalization
     realized_targets = (packet.realized_sparsity.values + 1.0) * 0.5
     realized_row_loss = F.binary_cross_entropy_with_logits(
         realized.reconstructed_values,
         realized_targets,
         reduction="none",
     ).mean(1)
-    realized_documents, realized_offsets = basis_graph_field_document_relation(
-        packet.realized_sparsity
-    )
-    document_count = realized_offsets.shape[0] - 1
-    target_present = realized_targets[:, 0] > 0.5
-    decoded_present = realized.reconstructed_values[:, 0] > 0
+    target_present = realized_targets.index_select(0, owned_positions)[:, 0] > 0.5
+    decoded_present = realized.reconstructed_values.index_select(
+        0,
+        owned_positions,
+    )[:, 0] > 0
     target_count = _document_sum(
         target_present.to(torch.float32),
-        realized_documents,
+        owned_documents,
         document_count,
     )
     decoded_count = _document_sum(
         decoded_present.to(torch.float32),
-        realized_documents,
+        owned_documents,
         document_count,
     )
     matched_count = _document_sum(
         (target_present & decoded_present).to(torch.float32),
-        realized_documents,
+        owned_documents,
         document_count,
     )
-    edge_count = realized_offsets.diff().to(torch.float32)
+    edge_count = owned_edge_counts.to(torch.float32)
     correct_count = _document_sum(
         target_present.eq(decoded_present).to(torch.float32),
-        realized_documents,
+        owned_documents,
         document_count,
     )
-    realized_loss = _document_mean(
-        realized_row_loss,
-        realized_documents,
-        realized_offsets,
-    )
+    realized_loss = _document_sum(
+        realized_row_loss.index_select(0, owned_positions),
+        owned_documents,
+        document_count,
+    ) * edge_normalization
+    geometry_weight = (
+        ownership.cover_counts.to(torch.float32)
+        * ownership.metadata_owned_document_offsets.diff().to(torch.float32)
+        / ownership.original_complete_metadata_counts.clamp_min(1).to(
+            torch.float32
+        )
+    ).mean()
+    sparsity_weight = (
+        ownership.cover_counts.to(torch.float32)
+        * owned_edge_counts.to(torch.float32)
+        / ownership.original_complete_edge_counts.clamp_min(1).to(
+            torch.float32
+        )
+    ).mean()
     sparsity_metrics = torch.stack(
         (
             intrinsic_loss,
@@ -530,8 +724,13 @@ def encode_task_basis_metadata(
     return PackedTaskBasisMetadataTokens(
         token_ids=literal.token_ids,
         document_token_offsets=literal.document_offsets,
-        geometry_rvq_fit_loss=geometry.codebook_fit_loss,
-        sparsity_rvq_fit_loss=intrinsic.fit_loss + realized.fit_loss,
+        geometry_token_counts=geometry.document_token_offsets.diff(),
+        geometry_rvq_fit_contribution=(
+            geometry.codebook_fit_loss * geometry_weight
+        ),
+        sparsity_rvq_fit_contribution=(
+            (intrinsic.fit_loss + realized.fit_loss) * sparsity_weight
+        ),
         sparsity_metric_columns=sparsity_metrics,
         sparsity_token_counts=sparsity_token_counts,
     )
@@ -569,6 +768,80 @@ def prepare_literal_sequence(
     )
 
 
+def _literal_token_document_prefix(
+    token_ids: torch.Tensor,
+    document_offsets: torch.Tensor,
+    prefix_counts: torch.Tensor,
+) -> PackedTokenDocuments:
+    documents = counted_document_ids(document_offsets, token_ids.shape[0])
+    local_ordinals = (
+        torch.arange(token_ids.shape[0], device=token_ids.device)
+        - document_offsets.index_select(0, documents)
+    )
+    retained = local_ordinals < prefix_counts.index_select(0, documents)
+    return PackedTokenDocuments(
+        token_ids=token_ids[retained],
+        document_offsets=torch.cat(
+            (prefix_counts.new_zeros(1), prefix_counts.cumsum(0))
+        ),
+    )
+
+
+def _prepare_epsilon_ztc_encoding(
+    model: "TaskBasisSpectralTokenizer",
+    packet: BasisEncoderTensorPacket,
+    metadata: PackedTaskBasisMetadataTokens,
+    coefficient_embeddings: torch.Tensor,
+) -> PreparedEpsilonZTCEncoding:
+    """Build the geometry/body-only view shared by shallow A and deep B."""
+
+    rate = packet.rate_observations
+    relation = prepare_epsilon_ztc_relation(
+        packet,
+        metadata.geometry_token_counts,
+        rate.document_ids,
+        rate.sampled_log_epsilon,
+    )
+    sequence = relation.sequence
+    geometry_tokens = _literal_token_document_prefix(
+        metadata.token_ids,
+        metadata.document_token_offsets,
+        metadata.geometry_token_counts,
+    )
+    packed = model.encoder.metadata_embedding.forward_prepared(
+        geometry_tokens.token_ids,
+        coefficient_embeddings,
+        PackedLiteralPrefixLayout(
+            document_offsets=sequence.document_offsets,
+            local_ordinals=sequence.sequence_positions,
+            literal_positions=sequence.geometry_key_positions,
+            continuous_positions=sequence.coefficient_key_positions,
+        ),
+    )
+    return PreparedEpsilonZTCEncoding(
+        relation=relation,
+        packed=packed,
+        encoder_block_mask=build_sparse_packed_local_causal_block_mask(
+            document_offsets=sequence.document_offsets,
+            document_ids=sequence.document_ids,
+            positions=sequence.sequence_positions,
+            local_window=model.encoder.backbone.config.context_length,
+        ),
+        estimator_block_mask=build_epsilon_ztc_cross_attention_mask(
+            sequence,
+            context_length=(
+                model.config.epsilon_ztc_estimator.context_length
+            ),
+            query_block_size=(
+                model.config.epsilon_ztc_estimator.query_block_size
+            ),
+            key_block_size=(
+                model.config.epsilon_ztc_estimator.key_block_size
+            ),
+        ),
+    )
+
+
 def prepare_task_basis_encoding(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
@@ -591,16 +864,17 @@ def prepare_task_basis_encoding(
         aligned.document_ids,
     )
     normalized = aligned.values / scales[:, None]
+    coefficient_embeddings = embed_task_basis_rows(
+        model,
+        normalized,
+        aligned.refinement_stages,
+        aligned.valid_counts,
+    )
     literal = prepare_literal_sequence(
         model.encoder.metadata_embedding,
         metadata.token_ids,
         metadata.document_token_offsets,
-        embed_task_basis_rows(
-            model,
-            normalized,
-            aligned.refinement_stages,
-            aligned.valid_counts,
-        ),
+        coefficient_embeddings,
         aligned.document_offsets,
         model.encoder.backbone.config.context_length,
     )
@@ -611,6 +885,12 @@ def prepare_task_basis_encoding(
         content_layout=content_layout,
         complete_layout=packet.complete_layout,
         block_mask=literal.block_mask,
+        epsilon_ztc=_prepare_epsilon_ztc_encoding(
+            model,
+            packet,
+            metadata,
+            coefficient_embeddings,
+        ),
     )
 
 
@@ -618,13 +898,32 @@ def encode_task_basis_prepared(
     encoder: TaskBasisEncoder,
     prepared: PreparedTaskBasisEncoding,
     workspace: PackedCausalTransformerWorkspace,
+    epsilon_ztc_workspace: PackedCausalTransformerWorkspace,
 ) -> TaskBasisEncoderOutput:
+    estimator = prepared.epsilon_ztc
+    shallow = encoder.epsilon_ztc_shallow(
+        estimator.packed.values,
+        estimator.relation.sequence,
+        estimator.estimator_block_mask,
+    )
     hidden = encoder.backbone(
         prepared.packed.values,
         prepared.packed.local_ordinals,
         prepared.block_mask,
         prepared.packed.document_offsets[-1].to(torch.int32),
         workspace,
+    )
+    censored_hidden = encoder.backbone(
+        estimator.packed.values,
+        estimator.packed.local_ordinals,
+        estimator.encoder_block_mask,
+        estimator.packed.document_offsets[-1].to(torch.int32),
+        epsilon_ztc_workspace,
+    )
+    deep = encoder.epsilon_ztc_deep(
+        censored_hidden,
+        estimator.relation.sequence,
+        estimator.estimator_block_mask,
     )
     content_states = hidden.index_select(0, prepared.packed.continuous_positions)
     return TaskBasisEncoderOutput(
@@ -640,6 +939,28 @@ def encode_task_basis_prepared(
         metadata_tokens=prepared.metadata_tokens,
         states=hidden,
         block_mask=prepared.block_mask,
+        epsilon_ztc=EpsilonZTCEstimatorPair(
+            shallow=shallow,
+            deep=deep,
+            training=epsilon_ztc_training_relation(
+                shallow,
+                deep,
+                estimator.relation,
+                hidden_dim=encoder.config.hidden_dim,
+                encoder_layer_count=(
+                    encoder.config.encoder_backbone.num_layers
+                ),
+                encoder_context_length=(
+                    encoder.config.encoder_backbone.context_length
+                ),
+                encoder_ffn_projection_flops_per_row=(
+                    _ffn_projection_flops_per_row(encoder)
+                ),
+                estimator_context_length=(
+                    encoder.config.epsilon_ztc_estimator.context_length
+                ),
+            ),
+        ),
     )
 
 
@@ -655,18 +976,88 @@ def prepare_task_basis_decoding(
         encoding.content_layout,
         encoding.complete_layout,
     )
+    joined = join_basis_layout_values(
+        encoding.content_latents,
+        encoding.content_layout,
+        decoded.complete_layout,
+    )
+    context_positions = joined.unmatched_source_positions
+    context_latents = encoding.content_latents.index_select(
+        0,
+        context_positions,
+    )
+    context_documents = encoding.content_layout.document_ids.index_select(
+        0,
+        context_positions,
+    )
+    document_count = decoded.complete_layout.document_offsets.shape[0] - 1
+    context_counts = torch.bincount(
+        context_documents,
+        minlength=document_count,
+    )
+    target_counts = decoded.complete_layout.document_offsets.diff()
+    continuous_counts = context_counts + target_counts
+    continuous_offsets = torch.cat(
+        (continuous_counts.new_zeros(1), continuous_counts.cumsum(0))
+    )
+    continuous_latents = encoding.content_latents.new_empty(
+        continuous_offsets[-1],
+        encoding.content_latents.shape[1],
+    )
+    context_local_ordinals = (
+        torch.arange(
+            context_positions.shape[0],
+            dtype=torch.int64,
+            device=context_positions.device,
+        )
+        - torch.cat(
+            (context_counts.new_zeros(1), context_counts.cumsum(0))
+        ).index_select(0, context_documents)
+    )
+    context_destinations = (
+        continuous_offsets.index_select(0, context_documents)
+        + context_local_ordinals
+    )
+    continuous_latents.index_copy_(
+        0,
+        context_destinations,
+        context_latents,
+    )
+    target_documents = decoded.complete_layout.document_ids
+    target_local_ordinals = (
+        torch.arange(
+            joined.target_values.shape[0],
+            dtype=torch.int64,
+            device=joined.target_values.device,
+        )
+        - decoded.complete_layout.document_offsets.index_select(
+            0,
+            target_documents,
+        )
+    )
+    target_continuous_positions = (
+        continuous_offsets.index_select(0, target_documents)
+        + context_counts.index_select(0, target_documents)
+        + target_local_ordinals
+    )
+    continuous_latents.index_copy_(
+        0,
+        target_continuous_positions,
+        joined.target_values,
+    )
     literal = prepare_literal_sequence(
         decoder.metadata_embedding,
         encoding.metadata_token_ids,
         encoding.metadata_document_offsets,
-        decoder.latent_embedding(encoding.content_latents),
-        decoded.layout.document_offsets,
+        decoder.latent_embedding(continuous_latents),
+        continuous_offsets,
         decoder.backbone.config.context_length,
     )
     return PreparedTaskBasisDecoding(
         metadata=decoded,
-        layout=decoded.layout,
+        layout=decoded.complete_layout,
         packed=literal.packed,
+        target_continuous_positions=target_continuous_positions,
         block_mask=literal.block_mask,
     )
 
@@ -687,7 +1078,13 @@ def decode_task_basis_prepared(
     layout = prepared.layout
     normalized = _unembed_task_basis_rows(
         model,
-        hidden.index_select(0, prepared.packed.continuous_positions),
+        hidden.index_select(
+            0,
+            prepared.packed.continuous_positions.index_select(
+                0,
+                prepared.target_continuous_positions,
+            ),
+        ),
         layout.refinement_stages,
     )
     scales = layout.normalization_scales.index_select(0, layout.document_ids)
@@ -714,6 +1111,7 @@ def decode_task_basis_prepared(
             root_span_positions=layout.root_span_positions,
             refinement_stages=layout.refinement_stages,
             refinement_node_positions=layout.refinement_node_positions,
+            complete_row_positions=layout.complete_row_positions,
             valid_counts=layout.valid_counts,
             document_ids=layout.document_ids,
             document_offsets=layout.document_offsets,
@@ -729,14 +1127,28 @@ def allocate_task_basis_workspace(
     prepared: PreparedTaskBasisEncoding,
     device: torch.device | str,
 ) -> TaskBasisExecutionWorkspace:
-    row_capacity = prepared.packed.values.shape[0]
+    encoder_row_capacity = prepared.packed.values.shape[0]
+    epsilon_ztc_encoder_row_capacity = (
+        prepared.epsilon_ztc.packed.values.shape[0]
+    )
+    decoder_row_capacity = (
+        prepared.metadata_tokens.token_ids.shape[0]
+        + prepared.content_layout.addresses.shape[0]
+        + prepared.complete_layout.addresses.shape[0]
+    )
     return TaskBasisExecutionWorkspace(
         encoder=model.encoder.backbone.allocate_execution_workspace(
-            row_capacity=row_capacity,
+            row_capacity=encoder_row_capacity,
             device=device,
         ),
+        epsilon_ztc_encoder=(
+            model.encoder.backbone.allocate_execution_workspace(
+                row_capacity=epsilon_ztc_encoder_row_capacity,
+                device=device,
+            )
+        ),
         decoder=model.decoder.backbone.allocate_execution_workspace(
-            row_capacity=row_capacity,
+            row_capacity=decoder_row_capacity,
             device=device,
         ),
     )
@@ -751,6 +1163,7 @@ def execute_task_basis_autoencoding(
         model.encoder,
         prepared,
         workspace.encoder,
+        workspace.epsilon_ztc_encoder,
     )
     decoding = prepare_task_basis_decoding(model, encoded.encoding)
     return TaskBasisAutoencoding(
@@ -769,26 +1182,51 @@ def autoencode_task_basis(
 ) -> TaskBasisAutoencoding:
     prepared = prepare_task_basis_encoding(model, packet)
     device = packet.rows.values.device
-    required_capacity = prepared.packed.values.shape[0]
+    required_encoder_capacity = prepared.packed.values.shape[0]
+    required_epsilon_ztc_encoder_capacity = (
+        prepared.epsilon_ztc.packed.values.shape[0]
+    )
+    required_decoder_capacity = (
+        prepared.metadata_tokens.token_ids.shape[0]
+        + prepared.content_layout.addresses.shape[0]
+        + prepared.complete_layout.addresses.shape[0]
+    )
     cached = model._workspace_by_device.get(device)
     match cached:
         case None:
             workspace = allocate_task_basis_workspace(model, prepared, device)
-            model._workspace_by_device[device] = (required_capacity, workspace)
-        case (cached_capacity, cached_workspace):
-            match required_capacity > cached_capacity:
-                case True:
+            model._workspace_by_device[device] = (
+                required_encoder_capacity,
+                required_epsilon_ztc_encoder_capacity,
+                required_decoder_capacity,
+                workspace,
+            )
+        case (
+            cached_encoder_capacity,
+            cached_epsilon_ztc_encoder_capacity,
+            cached_decoder_capacity,
+            cached_workspace,
+        ):
+            match (
+                required_encoder_capacity > cached_encoder_capacity,
+                required_epsilon_ztc_encoder_capacity
+                > cached_epsilon_ztc_encoder_capacity,
+                required_decoder_capacity > cached_decoder_capacity,
+            ):
+                case (False, False, False):
+                    workspace = cached_workspace
+                case _:
                     workspace = allocate_task_basis_workspace(
                         model,
                         prepared,
                         device,
                     )
                     model._workspace_by_device[device] = (
-                        required_capacity,
+                        required_encoder_capacity,
+                        required_epsilon_ztc_encoder_capacity,
+                        required_decoder_capacity,
                         workspace,
                     )
-                case False:
-                    workspace = cached_workspace
     return execute_task_basis_autoencoding(model, prepared, workspace)
 
 
@@ -809,4 +1247,5 @@ __all__ = [
     "prepare_literal_sequence",
     "prepare_task_basis_decoding",
     "prepare_task_basis_encoding",
+    "task_basis_decoded_geometry_metric_columns",
 ]

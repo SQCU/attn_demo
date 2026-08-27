@@ -1,14 +1,10 @@
 {
   "imports": [
     {"merge": "configs/sit_audio_chirplet_autoencoding_10min.json"},
+    {"merge": "configs/training/sit_task_basis_10min_h200.json"},
     {"apply_execution_recipe": "configs/execution/sit_bf16_portable.json"}
   ],
   "name": "sit_audio_chirplet_autoencoding_10min_h200",
-  "source": {
-    "discovery": {
-      "seed_endpoints": ["127.0.0.1:49751"]
-    }
-  },
   "checkpoint": {
     "directory": "runs/sit_audio_chirplet_autoencoding_10min_h200"
   },
@@ -16,6 +12,11 @@
     "path": "runs/sit_audio_chirplet_autoencoding_10min_h200/training.jsonl"
   },
   "presentation": {
-    "output_directory": "figures/training_evidence/sit_audio_chirplet_autoencoding_10min_h200"
+    "output_directory": "figures/training_evidence/sit_audio_chirplet_autoencoding_10min_h200",
+    "members": {
+      "audio_chirplet": {
+        "output_directory": "figures/training_evidence/sit_audio_chirplet_autoencoding_10min_h200/audio_chirplet"
+      }
+    }
   }
 }

@@ -1,0 +1,28 @@
+{
+  "population": {
+    "training": {
+      "case": "joint_task_basis_sources_v1",
+      "members": {
+        "motion_chirplet": {
+          "first_source_identity": 9000000,
+          "source_identity_period": null,
+          "documents_per_update": 1
+        }
+      }
+    },
+    "evaluation": {
+      "members": {
+        "motion_chirplet": {
+          "source_identities": [
+            10000000,
+            10000001,
+            10000002,
+            10000003,
+            10000004,
+            10000005
+          ]
+        }
+      }
+    }
+  }
+}

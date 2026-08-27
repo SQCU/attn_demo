@@ -7,21 +7,8 @@
     {"merge": "configs/presentation/haar_task_basis_training_evidence.json"}
   ],
   "name": "sit_haar_dragon_task_basis_autoencoding_10min",
-  "model": {
-    "task_basis": {
-      "name": "orthonormal_haar_2d_v1",
-      "audio_chirplet": null,
-      "image_haar": {
-        "transform": "haar",
-        "levels": 3,
-        "cells_per_brick": 16,
-        "ordering": "refinement_stage_major_morton_minor"
-      }
-    }
-  },
   "training": {
     "maximum_training_seconds": 600.0,
-    "documents_per_update": 3,
     "telemetry_every_steps": 4,
     "policy_distribution": {
       "name": "critical_epsilon_child_logit_tail_v1",
@@ -51,5 +38,8 @@
   },
   "telemetry": {
     "path": "runs/sit_haar_dragon_task_basis_autoencoding_10min/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_10min"
   }
 }

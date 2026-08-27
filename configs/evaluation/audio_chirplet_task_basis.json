@@ -1,21 +1,50 @@
 {
   "evaluation": {
-    "policies": [
-      {
-        "name": "critical_epsilon_child_logit_tail_v1",
-        "critical_epsilon": 0.25,
-        "child_logit_tail_mass": 0.0
-      },
-      {
-        "name": "critical_epsilon_child_logit_tail_v1",
-        "critical_epsilon": 1.0,
-        "child_logit_tail_mass": 0.1
-      },
-      {
-        "name": "critical_epsilon_child_logit_tail_v1",
-        "critical_epsilon": 4.0,
-        "child_logit_tail_mass": 0.25
+    "members": {
+      "audio_chirplet": {
+        "secondary_metrics": {
+          "audio_synthesis": {
+            "transform": "log_mel_spectrogram_v1",
+            "window": "hann_periodic_v1",
+            "n_fft": 1024,
+            "window_length": 1024,
+            "hop_length": 256,
+            "mel_bin_count": 80,
+            "minimum_hz": 20.0,
+            "maximum_hz": 24000.0,
+            "power": 2.0,
+            "log_floor": 0.00000001,
+            "distribution_floor": 0.00000001
+          }
+        },
+        "policies": [
+          {
+            "name": "critical_epsilon_child_logit_tail_v1",
+            "critical_epsilon": 0.25,
+            "child_logit_tail_mass": 0.1
+          },
+          {
+            "name": "critical_epsilon_child_logit_tail_v1",
+            "critical_epsilon": 1.0,
+            "child_logit_tail_mass": 0.1
+          },
+          {
+            "name": "critical_epsilon_child_logit_tail_v1",
+            "critical_epsilon": 4.0,
+            "child_logit_tail_mass": 0.1
+          },
+          {
+            "name": "critical_epsilon_child_logit_tail_v1",
+            "critical_epsilon": 1.0,
+            "child_logit_tail_mass": 0.0
+          },
+          {
+            "name": "critical_epsilon_child_logit_tail_v1",
+            "critical_epsilon": 1.0,
+            "child_logit_tail_mass": 0.25
+          }
+        ]
       }
-    ]
+    }
   }
 }

@@ -627,16 +627,18 @@ def reindex_product_refinement(
 
 def pack_product_refinement_indices(
     indices: tuple[ProductRefinementIndex, ...],
+    *,
+    original_node_namespace_sizes: tuple[int, ...],
 ) -> ProductRefinementIndex:
     """Concatenate local document indices and translate every position relation.
 
-    Input order is output document order.  Inputs are complete locally
-    constructed indices and are packed before any causal restriction, so their
-    node and coefficient identity namespaces are contiguous.  Root, document,
-    node, edge, coefficient-row, ragged digit, and descendant-frontier offsets
-    are translated as one reduction.  Packing independently restricted indices
-    would require their original namespace extents, which this relation does not
-    duplicate.
+    Input order is output document order.  Local structural node positions use
+    the packed restricted sizes, while stable ``original_node_positions`` use
+    the explicit complete namespace sizes.  This is what permits independently
+    restricted physical covers to pack without colliding or renumbering their
+    source identities.  Root, document, local node, original node,
+    coefficient-row, ragged digit, and descendant-frontier relations are
+    translated together.
     """
 
     root_sizes = tuple(
@@ -652,6 +654,7 @@ def pack_product_refinement_indices(
     root_bases = _leading_bases(root_sizes)
     document_bases = _leading_bases(document_sizes)
     node_bases = _leading_bases(node_sizes)
+    original_node_bases = _leading_bases(original_node_namespace_sizes)
     coefficient_bases = _leading_bases(coefficient_sizes)
     root_spans = PackedCausalRootSpans(
         temporal_precedence_key_values=torch.cat(
@@ -713,8 +716,12 @@ def pack_product_refinement_indices(
         schedules=schedules,
         original_node_positions=torch.cat(
             tuple(
-                index.original_node_positions + node_base
-                for index, node_base in zip(indices, node_bases)
+                index.original_node_positions + original_node_base
+                for index, original_node_base in zip(
+                    indices,
+                    original_node_bases,
+                    strict=True,
+                )
             )
         ),
         node_root_span_positions=torch.cat(

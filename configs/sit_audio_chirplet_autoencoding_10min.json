@@ -9,7 +9,6 @@
   "name": "sit_audio_chirplet_autoencoding_10min",
   "training": {
     "maximum_training_seconds": 600.0,
-    "documents_per_update": 3,
     "telemetry_every_steps": 4,
     "policy_distribution": {
       "name": "critical_epsilon_child_logit_tail_v1",
@@ -39,5 +38,8 @@
   },
   "telemetry": {
     "path": "runs/sit_audio_chirplet_autoencoding_10min/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_audio_chirplet_autoencoding_10min"
   }
 }

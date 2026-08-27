@@ -41,6 +41,65 @@ class PackedGeometryPayloadRows(NamedTuple):
     document_offsets: torch.Tensor
 
 
+def empty_geometry_payload_rows(
+    document_count: int,
+    device: torch.device,
+) -> PackedGeometryPayloadRows:
+    """Return the ordinary empty ragged product for every document."""
+
+    return PackedGeometryPayloadRows(
+        values=torch.empty((0, 1), dtype=torch.int64, device=device),
+        document_offsets=torch.zeros(
+            document_count + 1,
+            dtype=torch.int64,
+            device=device,
+        ),
+    )
+
+
+def concatenate_geometry_payload_rows(
+    relations: tuple[PackedGeometryPayloadRows, ...],
+) -> PackedGeometryPayloadRows:
+    """Concatenate ragged geometry relations inside every document."""
+
+    document_count = relations[0].document_offsets.shape[0] - 1
+    relation_counts = tuple(
+        relation.document_offsets.diff() for relation in relations
+    )
+    total_counts = torch.stack(relation_counts).sum(0)
+    document_offsets = torch.cat(
+        (total_counts.new_zeros(1), total_counts.cumsum(0))
+    )
+    width = max(relation.values.shape[1] for relation in relations)
+    values = relations[0].values.new_zeros(
+        (int(document_offsets[-1]), width)
+    )
+    preceding = torch.zeros_like(total_counts)
+    documents = torch.arange(
+        document_count,
+        dtype=torch.int64,
+        device=document_offsets.device,
+    )
+    for relation, counts in zip(relations, relation_counts, strict=True):
+        row_documents = torch.repeat_interleave(documents, counts)
+        local_positions = (
+            torch.arange(
+                relation.values.shape[0],
+                dtype=torch.int64,
+                device=document_offsets.device,
+            )
+            - relation.document_offsets.index_select(0, row_documents)
+        )
+        destinations = (
+            document_offsets.index_select(0, row_documents)
+            + preceding.index_select(0, row_documents)
+            + local_positions
+        )
+        values[destinations, : relation.values.shape[1]] = relation.values
+        preceding = preceding + counts
+    return PackedGeometryPayloadRows(values, document_offsets)
+
+
 class ExplicitChirpletCoefficientDocuments(NamedTuple):
     """Complete source coefficients before causal product serialization.
 
@@ -62,6 +121,7 @@ class ExplicitChirpletCoefficientDocuments(NamedTuple):
     refinement_stages: torch.Tensor
     document_offsets: torch.Tensor
     runtime_scalar_counts: torch.Tensor
+    address_column_counts: torch.Tensor
     normalization_log2_q16: torch.Tensor
 
 
@@ -333,7 +393,13 @@ def lower_declared_chirplet_documents(
 
     canonical_values = torch.cat(canonical_value_parts)
     canonical_addresses = torch.cat(canonical_address_parts)
-    packed_index = pack_product_refinement_indices(tuple(indices))
+    packed_indices = tuple(indices)
+    packed_index = pack_product_refinement_indices(
+        packed_indices,
+        original_node_namespace_sizes=tuple(
+            index.node_stages.shape[0] for index in packed_indices
+        ),
+    )
     serialized_positions = packed_index.coefficient_row_positions
     serialized_nodes = packed_index.coefficient_node_positions
     serialized_roots = packed_index.node_root_span_positions.index_select(
@@ -357,6 +423,11 @@ def lower_declared_chirplet_documents(
             serialized_nodes,
         ),
         refinement_node_positions=serialized_nodes,
+        complete_row_positions=torch.arange(
+            serialized_positions.shape[0],
+            dtype=torch.int64,
+            device=serialized_positions.device,
+        ),
         valid_counts=coefficients.runtime_scalar_counts.index_select(
             0,
             serialized_documents,
@@ -383,6 +454,7 @@ def lower_declared_chirplet_documents(
     )
     geometry = geometry_schema.pack_basis_geometry(
         summary,
+        coefficients.address_column_counts,
         temporal_counts,
         declared_stage_counts,
         torch.cat(canonical_axis_parts),
@@ -405,6 +477,7 @@ def lower_declared_chirplet_documents(
 
 
 __all__ = [
+    "concatenate_geometry_payload_rows",
     "ExplicitChirpletCoefficientDocuments",
     "PackedCausalRootSpans",
     "PackedGeometryPayloadRows",

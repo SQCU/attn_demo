@@ -1,0 +1,10 @@
+{
+  "task_basis_source_members": {
+    "motion_chirplet": {
+      "dataset": {
+        "case": "procedural_source_v1",
+        "identity": "parametric_scene_motion_v1"
+      }
+    }
+  }
+}

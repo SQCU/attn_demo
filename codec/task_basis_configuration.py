@@ -11,6 +11,7 @@ from src.dnn.modules.task_basis_tokenizer_config import (
     TaskBasisSITConfig,
     TaskBasisTransformerConfig,
 )
+from src.dnn.modules.epsilon_ztc_estimator import EpsilonZTCEstimatorConfig
 from src.dnn.modules.task_basis_graph_field_rvq import GraphFieldRVQConfig
 
 
@@ -19,6 +20,16 @@ DTYPES = {
     "float16": torch.float16,
     "bfloat16": torch.bfloat16,
 }
+
+
+def _optional_string(value: object) -> str | None:
+    match value:
+        case None:
+            return None
+        case str() as text:
+            return text
+        case unsupported:
+            raise TypeError(f"unsupported optional string {unsupported!r}")
 
 
 def _projection(values: Mapping[str, object]) -> IndependentProjectionConfig:
@@ -50,15 +61,11 @@ def _ffn(values: Mapping[str, object], hidden_dim: int) -> FFNConfig:
         parallel_dense_moe=bool(values["parallel_dense_moe"]),
         residual_dense_gelu=bool(values["residual_dense_gelu"]),
         model_execution_mode=str(values["model_execution_mode"]),
-        portable_expert_kernel=(
-            None
-            if values["portable_expert_kernel"] is None
-            else str(values["portable_expert_kernel"])
+        portable_expert_kernel=_optional_string(
+            values["portable_expert_kernel"]
         ),
-        portable_expert_precision=(
-            None
-            if values["portable_expert_precision"] is None
-            else str(values["portable_expert_precision"])
+        portable_expert_precision=_optional_string(
+            values["portable_expert_precision"]
         ),
         sm120_weight_gradient_policy=str(
             values["sm120_weight_gradient_policy"]
@@ -90,20 +97,14 @@ def _transformer(values: Mapping[str, object]) -> TaskBasisTransformerConfig:
         normalization_eps=float(values["normalization_eps"]),
         context_length=int(values["context_length"]),
         attention_backend=str(values["attention_backend"]),
-        attention_native_kernel_target=(
-            None
-            if values["attention_native_kernel_target"] is None
-            else str(values["attention_native_kernel_target"])
+        attention_native_kernel_target=_optional_string(
+            values["attention_native_kernel_target"]
         ),
-        rope_native_kernel_target=(
-            None
-            if values["rope_native_kernel_target"] is None
-            else str(values["rope_native_kernel_target"])
+        rope_native_kernel_target=_optional_string(
+            values["rope_native_kernel_target"]
         ),
-        ffn_native_kernel_target=(
-            None
-            if values["ffn_native_kernel_target"] is None
-            else str(values["ffn_native_kernel_target"])
+        ffn_native_kernel_target=_optional_string(
+            values["ffn_native_kernel_target"]
         ),
         rope_dims=tuple(int(value) for value in values["rope_dims"]),
         rope_kind=str(values["rope_kind"]),
@@ -121,6 +122,7 @@ def task_basis_sit_config_from_mapping(
     sparsity = values["metadata_sparsity_rvq"]
     intrinsic = sparsity["intrinsic_field"]
     realized = sparsity["realized_graph"]
+    estimator = values["epsilon_ztc_estimator"]
     return TaskBasisSITConfig(
         hidden_dim=int(values["hidden_dim"]),
         latent_dim=int(values["latent_dim"]),
@@ -132,11 +134,9 @@ def task_basis_sit_config_from_mapping(
             exact_residual_radix=int(metadata["exact_residual_radix"]),
             token_id_base=int(metadata["token_id_base"]),
             codebook_initial_span=float(metadata["codebook_initial_span"]),
-            emit_exact_residual=bool(metadata["emit_exact_residual"]),
         ),
         metadata_rvq_dtype=DTYPES[str(metadata["dtype"])],
         metadata_rvq_stage_count=int(metadata["active_stage_count"]),
-        metadata_rvq_emit_exact_residual=bool(metadata["emit_exact_residual"]),
         metadata_rvq_data_supported_initialization=bool(
             metadata["data_supported_initialization"]
         ),
@@ -151,6 +151,26 @@ def task_basis_sit_config_from_mapping(
             block_width=int(realized["block_width"]),
             stage_count=int(realized["stage_count"]),
             codebook_size=int(realized["codebook_size"]),
+        ),
+        epsilon_ztc_estimator=EpsilonZTCEstimatorConfig(
+            num_heads=int(estimator["num_heads"]),
+            normalization_eps=float(estimator["normalization_eps"]),
+            context_length=int(estimator["context_length"]),
+            attention_backend=str(estimator["attention_backend"]),
+            attention_native_kernel_target=_optional_string(
+                estimator["attention_native_kernel_target"]
+            ),
+            rope_native_kernel_target=_optional_string(
+                estimator["rope_native_kernel_target"]
+            ),
+            rope_dims=tuple(int(value) for value in estimator["rope_dims"]),
+            rope_kind=str(estimator["rope_kind"]),
+            rope_theta=float(estimator["rope_theta"]),
+            rotary_dims=int(estimator["rotary_dims"]),
+            projection=_projection(estimator["projection"]),
+            minimum_precision=float(estimator["minimum_precision"]),
+            query_block_size=int(estimator["query_block_size"]),
+            key_block_size=int(estimator["key_block_size"]),
         ),
         encoder_backbone=_transformer(values["encoder_backbone"]),
         decoder_backbone=_transformer(values["decoder_backbone"]),

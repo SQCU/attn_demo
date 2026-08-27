@@ -47,10 +47,11 @@ class AudioChirpletMeasurementRelation(NamedTuple):
 
 def audio_chirplet_coefficient_union(
     target: PackedAudioChirpletDocuments,
+    metric_target_rows: PackedBasisRows,
     reconstruction: PackedBasisRows,
 ) -> BasisCoefficientUnion:
     return basis_coefficient_union(
-        target.rows,
+        metric_target_rows,
         reconstruction,
         scalar_capacity=target.channel_capacity * 2,
     )
@@ -59,6 +60,7 @@ def audio_chirplet_coefficient_union(
 def _document_columns(
     target: PackedAudioChirpletDocuments,
     union: BasisCoefficientUnion,
+    metric_target_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
     document_count = target.sample_counts.shape[0]
@@ -76,7 +78,7 @@ def _document_columns(
         target.complete_coefficient_counts * target.channel_counts * 2
     ).to(torch.float32)
     rejected_error = (
-        target.complete_coefficient_energy - target.retained_coefficient_energy
+        target.complete_coefficient_energy - metric_target_energy
     )
     names, columns, autoencoding_error = basis_coefficient_document_metrics(
         union,
@@ -100,7 +102,7 @@ def _document_columns(
     extra = torch.stack(
         (
             autoencoding_error
-            / target.retained_coefficient_energy.clamp_min(
+            / metric_target_energy.clamp_min(
                 torch.finfo(torch.float32).tiny
             ),
             target_rows / duration_seconds,
@@ -112,8 +114,8 @@ def _document_columns(
         names
         + (
             "autoencoding_relative_squared_error",
-            "retained_coefficient_rows_per_second",
-            "retained_coefficient_scalars_per_second",
+            "target_coefficient_rows_per_second",
+            "target_coefficient_scalars_per_second",
         ),
         torch.cat((columns, extra), dim=1),
     )
@@ -134,10 +136,15 @@ def _presentation_time_samples(
         dtype=torch.int64,
         device=addresses.device,
     ).index_select(0, window_families)
-    return addresses[:, WINDOW_ORDINAL_ADDRESS_COLUMN] * hop_lengths + torch.div(
-        window_lengths,
-        2,
-        rounding_mode="floor",
+    window_starts = torch.tensor(
+        target.window_start_samples,
+        dtype=torch.int64,
+        device=addresses.device,
+    ).index_select(0, window_families)
+    return (
+        window_starts
+        + addresses[:, WINDOW_ORDINAL_ADDRESS_COLUMN] * hop_lengths
+        + torch.div(window_lengths, 2, rounding_mode="floor")
     )
 
 
@@ -255,11 +262,17 @@ def _coordinate_error_covariance(
 
 def measure_audio_chirplet_relation(
     target: PackedAudioChirpletDocuments,
+    metric_target_rows: PackedBasisRows,
+    metric_target_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
 ) -> AudioChirpletMeasurementRelation:
     """Measure support, values, and rate in the declared chirplet frame."""
 
-    union = audio_chirplet_coefficient_union(target, reconstruction)
+    union = audio_chirplet_coefficient_union(
+        target,
+        metric_target_rows,
+        reconstruction,
+    )
     frame_coordinates, frame_columns = _frame_relation(target, union)
     component_documents, channels, complex_parts, histogram_kl = (
         _component_histogram_relation(target, union)
@@ -268,6 +281,7 @@ def measure_audio_chirplet_relation(
     document_names, document_columns = _document_columns(
         target,
         union,
+        metric_target_energy,
         reconstruction,
     )
     return AudioChirpletMeasurementRelation(

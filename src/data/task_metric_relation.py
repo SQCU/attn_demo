@@ -9,6 +9,23 @@ import torch
 from .basis_rows import PackedBasisRows
 
 
+BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES = (
+    "complete_coefficient_rows",
+    "retained_coefficient_rows",
+    "reconstruction_coefficient_rows",
+    "matched_coefficient_rows",
+    "missed_coefficient_rows",
+    "invented_coefficient_rows",
+    "support_recall",
+    "support_precision",
+    "policy_rejection_coefficient_mse",
+    "selected_autoencoding_coefficient_mse",
+    "autoencoding_coefficient_mse",
+    "total_coefficient_mse",
+    "policy_autoencoding_error_cross_term",
+)
+
+
 class BasisCoefficientUnion(NamedTuple):
     document_ids: torch.Tensor
     root_span_positions: torch.Tensor
@@ -87,71 +104,69 @@ def basis_coefficient_union(
     *,
     scalar_capacity: int,
 ) -> BasisCoefficientUnion:
-    """Zero-extend two coefficient relations onto their coordinate union."""
+    """Align decoder values on source-authored complete-row identity.
 
-    relation = torch.cat(
-        (
-            torch.cat(
-                (
-                    target.document_ids[:, None],
-                    target.root_span_positions[:, None],
-                    target.addresses,
-                ),
-                dim=1,
-            ),
-            torch.cat(
-                (
-                    reconstruction.document_ids[:, None],
-                    reconstruction.root_span_positions[:, None],
-                    reconstruction.addresses,
-                ),
-                dim=1,
-            ),
-        )
+    The model never emits a new task address: its output layout is a declared
+    subset of the source coefficient relation.  ``complete_row_positions`` is
+    the stable join key carried for exactly this operation.  Reconstructing
+    identity by sorting the full ``(document, root, address...)`` product is
+    both a second serialization authority and an avoidable whole-document
+    allocation.
+    """
+
+    target_identities = target.complete_row_positions
+    reconstruction_identities = reconstruction.complete_row_positions
+    insertions = torch.searchsorted(
+        target_identities,
+        reconstruction_identities,
     )
-    coordinates, inverse = torch.unique(
-        relation,
-        dim=0,
-        sorted=True,
-        return_inverse=True,
+    searchable = torch.cat(
+        (target_identities, target_identities.new_full((1,), -1))
     )
-    union_count = coordinates.shape[0]
-    target_positions = inverse[: target.values.shape[0]]
-    reconstruction_positions = inverse[target.values.shape[0] :]
-    target_values = target.values.new_zeros(union_count, scalar_capacity)
-    target_values.index_copy_(
+    matched = searchable.index_select(
         0,
-        target_positions,
-        target.values[:, :scalar_capacity],
+        insertions.clamp_max(target_identities.shape[0]),
+    ).eq(reconstruction_identities)
+    reconstruction_source_positions = torch.nonzero(matched).flatten()
+    reconstruction_target_positions = insertions.index_select(
+        0,
+        reconstruction_source_positions,
     )
+    target_values = target.values[:, :scalar_capacity]
     reconstruction_values = reconstruction.values.new_zeros(
-        union_count,
+        target.values.shape[0],
         scalar_capacity,
     )
     reconstruction_values.index_copy_(
         0,
-        reconstruction_positions,
-        reconstruction.values[:, :scalar_capacity],
+        reconstruction_target_positions,
+        reconstruction.values.index_select(
+            0,
+            reconstruction_source_positions,
+        )[:, :scalar_capacity],
     )
-    target_present = torch.zeros(
-        union_count,
+    target_present = torch.ones(
+        target.values.shape[0],
         dtype=torch.bool,
-        device=coordinates.device,
+        device=target.values.device,
     )
-    target_present[target_positions] = True
     reconstruction_present = torch.zeros_like(target_present)
-    reconstruction_present[reconstruction_positions] = True
-    target_counts = torch.zeros(
-        union_count,
-        dtype=torch.int64,
-        device=coordinates.device,
+    reconstruction_present.index_fill_(
+        0,
+        reconstruction_target_positions,
+        True,
     )
-    target_counts.index_copy_(0, target_positions, target.valid_counts)
-    reconstruction_counts = torch.zeros_like(target_counts)
+    target_counts = target.valid_counts
+    reconstruction_counts = target.valid_counts.new_zeros(
+        target.values.shape[0]
+    )
     reconstruction_counts.index_copy_(
         0,
-        reconstruction_positions,
-        reconstruction.valid_counts,
+        reconstruction_target_positions,
+        reconstruction.valid_counts.index_select(
+            0,
+            reconstruction_source_positions,
+        ),
     )
     scalar_counts = torch.maximum(target_counts, reconstruction_counts)
     live = (
@@ -159,9 +174,9 @@ def basis_coefficient_union(
         < scalar_counts[:, None]
     )
     return BasisCoefficientUnion(
-        document_ids=coordinates[:, 0],
-        root_span_positions=coordinates[:, 1],
-        addresses=coordinates[:, 2:],
+        document_ids=target.document_ids,
+        root_span_positions=target.root_span_positions,
+        addresses=target.addresses,
         target_values=target_values,
         reconstruction_values=reconstruction_values,
         scalar_counts=scalar_counts,
@@ -251,21 +266,7 @@ def basis_coefficient_document_metrics(
         - policy_rejection_squared_error
         - selected_squared_error
     )
-    names = (
-        "complete_coefficient_rows",
-        "retained_coefficient_rows",
-        "reconstruction_coefficient_rows",
-        "matched_coefficient_rows",
-        "missed_coefficient_rows",
-        "invented_coefficient_rows",
-        "support_recall",
-        "support_precision",
-        "policy_rejection_coefficient_mse",
-        "selected_autoencoding_coefficient_mse",
-        "autoencoding_coefficient_mse",
-        "total_coefficient_mse",
-        "policy_autoencoding_error_cross_term",
-    )
+    names = BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES
     columns = torch.stack(
         (
             complete_coefficient_rows.to(torch.float32),
@@ -376,6 +377,7 @@ class TaskMetricRelation(NamedTuple):
 
 __all__ = [
     "BasisCoefficientUnion",
+    "BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES",
     "TaskMetricRelation",
     "TaskMetricTable",
     "basis_coefficient_union",

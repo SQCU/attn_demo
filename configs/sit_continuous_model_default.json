@@ -1,41 +1,22 @@
 {
   "name": "sit_continuous_model_default",
+  "execution": {
+    "task_basis_covers": {
+      "physical_row_capacity": 2048
+    }
+  },
   "model": {
     "dtype": "bfloat16",
     "initialization_seed": 73471,
     "hidden_dim": 512,
     "latent_dim": 512,
-    "task_basis": {
-      "name": "complete_complex_audio_chirplet_frame_v1",
-      "audio_chirplet": {
-        "window_lengths": [256, 1024, 4096],
-        "hop_lengths": [128, 512, 2048],
-        "chirp_rates_hz_per_second": [-2048, -512, -128, -32, 0, 32, 128, 512, 2048],
-        "window_law": "rectangular_v1",
-        "boundary_law": "zero_extension_v1"
-      }
-    },
     "task_basis_loss": {
       "coefficient_value": 1.0,
       "coefficient_autoembedding": 1.0,
       "realized_support": 1.0,
       "intrinsic_sparsity_field": 1.0,
+      "epsilon_ztc_estimator": 1.0,
       "metadata_rvq": 1.0
-    },
-    "secondary_metrics": {
-      "audio_synthesis": {
-        "transform": "log_mel_spectrogram_v1",
-        "window": "hann_periodic_v1",
-        "n_fft": 1024,
-        "window_length": 1024,
-        "hop_length": 256,
-        "mel_bin_count": 80,
-        "minimum_hz": 20.0,
-        "maximum_hz": 24000.0,
-        "power": 2.0,
-        "log_floor": 1e-8,
-        "distribution_floor": 1e-8
-      }
     },
     "basis_row_embedding": {
       "backend": "torch_bf16",
@@ -58,7 +39,6 @@
       "descriptor_width": 16,
       "codebook_sizes": [2048, 2048],
       "active_stage_count": 2,
-      "emit_exact_residual": true,
       "exact_residual_radix": 16,
       "token_id_base": 0,
       "codebook_initial_span": 8.0,
@@ -76,6 +56,29 @@
         "block_width": 512,
         "stage_count": 4,
         "codebook_size": 256
+      }
+    },
+    "epsilon_ztc_estimator": {
+      "num_heads": 8,
+      "normalization_eps": 0.000001,
+      "context_length": 4096,
+      "attention_backend": "flex",
+      "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
+      "rope_dims": [8],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "minimum_precision": 0.03125,
+      "query_block_size": 128,
+      "key_block_size": 128,
+      "projection": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 85401,
+        "rht_seed": 85402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
       }
     },
     "encoder_backbone": {

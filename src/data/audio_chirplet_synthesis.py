@@ -1,80 +1,192 @@
-"""Canonical-dual overlap-add synthesis for the complete chirplet frame."""
+"""Canonical-dual synthesis driven by the recovered audio header."""
 
 from __future__ import annotations
 
-import torch
+from typing import NamedTuple
 
-from .audio_chirplet_analysis import _chirp_demodulation, _window_values
+import torch
+from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
+
+from . import basis_geometry as geometry_schema
+from .audio_chirplet_analysis import (
+    CHIRPLET_BOUNDARY_RECORD,
+    CHIRPLET_RATE_RECORD,
+    CHIRPLET_WINDOW_FAMILY_RECORD,
+    COMPLETE_COMPLEX_CHIRPLET_FRAME_RECORD,
+    _chirp_demodulation,
+)
 from .audio_chirplet_types import (
     CHIRP_RATE_ADDRESS_COLUMN,
     SIGNED_FREQUENCY_ADDRESS_COLUMN,
     WINDOW_FAMILY_ADDRESS_COLUMN,
     WINDOW_ORDINAL_ADDRESS_COLUMN,
-    PackedAudioChirpletDocuments,
 )
-from .audio_media import PackedAudioClips
 from .basis_rows import PackedBasisRows
 from .source_sampling import exclusive_prefix_offsets
 
 
+class RecoveredAudioChirpletFunctional(NamedTuple):
+    """Canonical-dual operands decoded from transmitted header RVQ tokens."""
+
+    sample_counts: torch.Tensor
+    sample_rates: torch.Tensor
+    channel_counts: torch.Tensor
+    root_epoch_samples: torch.Tensor
+    common_time_quantum_samples: torch.Tensor
+    window_family_ordinals: torch.Tensor
+    window_lengths: torch.Tensor
+    hop_lengths: torch.Tensor
+    window_law_identifiers: torch.Tensor
+    first_window_start_samples: torch.Tensor
+    window_document_offsets: torch.Tensor
+    chirp_rate_ordinals: torch.Tensor
+    chirp_rates_q16: torch.Tensor
+    chirp_rate_document_offsets: torch.Tensor
+    time_boundary_identifiers: torch.Tensor
+    frequency_boundary_identifiers: torch.Tensor
+
+
+class PackedAudioChirpletSynthesis(NamedTuple):
+    """Ragged sampled audio recovered only from transmitted model output."""
+
+    values: torch.Tensor
+    document_offsets: torch.Tensor
+    channel_counts: torch.Tensor
+    sample_rate: int
+
+
+def _record_documents(records: PackedIntegerDescriptorRows) -> torch.Tensor:
+    return torch.repeat_interleave(
+        torch.arange(
+            records.document_row_offsets.shape[0] - 1,
+            dtype=torch.int64,
+            device=records.values.device,
+        ),
+        records.document_row_offsets.diff(),
+    )
+
+
+def recovered_audio_chirplet_functional(
+    geometry: PackedIntegerDescriptorRows,
+) -> RecoveredAudioChirpletFunctional:
+    """Decode every audio synthesis operand without target/config fallback."""
+
+    sources = geometry_schema.select_records(
+        geometry,
+        geometry_schema.BASIS_GEOMETRY_SOURCE_RECORD,
+    )
+    documents = _record_documents(sources)
+    tags = sources.values[
+        :,
+        geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN,
+    ]
+    header_positions = torch.nonzero(
+        tags.eq(COMPLETE_COMPLEX_CHIRPLET_FRAME_RECORD)
+    ).flatten()
+    window_positions = torch.nonzero(
+        tags.eq(CHIRPLET_WINDOW_FAMILY_RECORD)
+    ).flatten()
+    rate_positions = torch.nonzero(tags.eq(CHIRPLET_RATE_RECORD)).flatten()
+    boundary_positions = torch.nonzero(
+        tags.eq(CHIRPLET_BOUNDARY_RECORD)
+    ).flatten()
+    document_count = geometry.document_row_offsets.shape[0] - 1
+    window_documents = documents.index_select(0, window_positions)
+    rate_documents = documents.index_select(0, rate_positions)
+    headers = sources.values.index_select(0, header_positions)
+    windows = sources.values.index_select(0, window_positions)
+    rates = sources.values.index_select(0, rate_positions)
+    boundaries = sources.values.index_select(0, boundary_positions)
+    summaries = geometry_schema.summary_rows(geometry)
+    return RecoveredAudioChirpletFunctional(
+        sample_counts=headers[:, 7],
+        sample_rates=headers[:, 4],
+        channel_counts=torch.div(
+            summaries[:, geometry_schema.SUMMARY_RUNTIME_SCALAR_COUNT_COLUMN],
+            2,
+            rounding_mode="floor",
+        ),
+        root_epoch_samples=headers[:, 2],
+        common_time_quantum_samples=headers[:, 3],
+        window_family_ordinals=windows[:, 2],
+        window_lengths=windows[:, 3],
+        hop_lengths=windows[:, 4],
+        window_law_identifiers=windows[:, 5],
+        first_window_start_samples=windows[:, 6],
+        window_document_offsets=exclusive_prefix_offsets(
+            torch.bincount(window_documents, minlength=document_count)
+        ),
+        chirp_rate_ordinals=rates[:, 2],
+        chirp_rates_q16=rates[:, 3],
+        chirp_rate_document_offsets=exclusive_prefix_offsets(
+            torch.bincount(rate_documents, minlength=document_count)
+        ),
+        time_boundary_identifiers=boundaries[:, 2],
+        frequency_boundary_identifiers=boundaries[:, 3],
+    )
+
+
+def _window_values_from_identifier(
+    length: int,
+    identifier: int,
+    *,
+    device: torch.device,
+) -> torch.Tensor:
+    match identifier:
+        case 1:
+            return torch.ones(length, dtype=torch.float32, device=device)
+        case 2:
+            return torch.hann_window(
+                length,
+                periodic=True,
+                dtype=torch.float32,
+                device=device,
+            ).sqrt()
+        case unsupported:
+            raise TypeError(
+                f"unsupported recovered chirplet window law {unsupported!r}"
+            )
+
+
 def _window_relation(
-    documents: PackedAudioChirpletDocuments,
+    sample_count: torch.Tensor,
     *,
     length: int,
     hop: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    window_counts = torch.div(
-        documents.sample_counts + hop - 1,
+    first_window_start: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    window_count = torch.div(
+        sample_count - first_window_start + hop - 1,
         hop,
         rounding_mode="floor",
     )
-    window_offsets = exclusive_prefix_offsets(window_counts)
-    window_documents = torch.repeat_interleave(
-        torch.arange(
-            documents.sample_counts.shape[0],
-            dtype=torch.int64,
-            device=documents.sample_counts.device,
-        ),
-        window_counts,
-    )
-    window_ordinals = (
-        torch.arange(
-            int(window_offsets[-1]),
-            dtype=torch.int64,
-            device=documents.sample_counts.device,
-        )
-        - window_offsets.index_select(0, window_documents)
+    window_ordinals = torch.arange(
+        int(window_count),
+        dtype=torch.int64,
+        device=sample_count.device,
     )
     local_samples = (
-        window_ordinals[:, None] * hop
-        + torch.arange(length, device=documents.sample_counts.device)[None, :]
+        first_window_start
+        + window_ordinals[:, None] * hop
+        + torch.arange(length, device=sample_count.device)[None, :]
     )
-    live = local_samples < documents.sample_counts.index_select(
-        0,
-        window_documents,
-    )[:, None]
-    return window_offsets, window_documents, local_samples, live
+    live = (local_samples >= 0) & (local_samples < sample_count)
+    return window_ordinals, local_samples, live
 
 
 def synthesize_audio_chirplets(
-    documents: PackedAudioChirpletDocuments,
     coefficient_rows: PackedBasisRows,
-) -> PackedAudioClips:
-    """Zero-fill absent rows and apply the declared frame's canonical dual."""
-
-    match documents.boundary_law:
-        case "zero_extension_v1":
-            pass
-        case unsupported:
-            raise TypeError(
-                f"unsupported chirplet synthesis boundary {unsupported!r}"
-            )
+    recovered_geometry: PackedIntegerDescriptorRows,
+) -> PackedAudioChirpletSynthesis:
+    """Apply the canonical dual using only decoded synthesis operands."""
 
     rows = coefficient_rows
-    output_offsets = exclusive_prefix_offsets(documents.sample_counts)
+    functional = recovered_audio_chirplet_functional(recovered_geometry)
+    output_offsets = exclusive_prefix_offsets(functional.sample_counts)
+    channel_capacity = int(functional.channel_counts.max())
     output = torch.zeros(
         int(output_offsets[-1]),
-        documents.channel_capacity,
+        channel_capacity,
         dtype=torch.float32,
         device=rows.values.device,
     )
@@ -83,99 +195,130 @@ def synthesize_audio_chirplets(
         dtype=torch.float32,
         device=rows.values.device,
     )
-    scalar_values = rows.values[:, : 2 * documents.channel_capacity].to(
+    scalar_values = rows.values[:, : 2 * channel_capacity].to(
         torch.float32
-    ).view(rows.values.shape[0], documents.channel_capacity, 2)
+    ).view(rows.values.shape[0], channel_capacity, 2)
     complex_values = torch.view_as_complex(scalar_values.contiguous())
-    rate_count = len(documents.chirp_rates_hz_per_second)
+    document_count = functional.sample_counts.shape[0]
 
-    for window_family, (length, hop) in enumerate(
-        zip(documents.window_lengths, documents.hop_lengths)
-    ):
-        window_offsets, window_documents, local_samples, live = _window_relation(
-            documents,
-            length=length,
-            hop=hop,
-        )
-        window = _window_values(
-            length,
-            documents.window_law,
-            device=rows.values.device,
-        )
-        output_positions = (
-            output_offsets.index_select(0, window_documents)[:, None]
-            + local_samples.clamp_max(
-                documents.sample_counts.index_select(0, window_documents)[:, None]
-                - 1
-            )
-        )
-        denominator.index_add_(
-            0,
-            output_positions[live],
-            window.square()[None, :].expand_as(live)[live] * rate_count,
-        )
-
-        for rate_index, chirp_rate in enumerate(
-            documents.chirp_rates_hz_per_second
+    for document in range(document_count):
+        match (
+            int(functional.time_boundary_identifiers[document]),
+            int(functional.frequency_boundary_identifiers[document]),
         ):
-            selected = torch.nonzero(
-                rows.addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].eq(window_family)
-                & rows.addresses[:, CHIRP_RATE_ADDRESS_COLUMN].eq(rate_index)
-            ).flatten()
-            dense = torch.zeros(
-                window_documents.shape[0],
+            case (1, 2):
+                pass
+            case unsupported:
+                raise TypeError(
+                    f"unsupported recovered chirplet boundary {unsupported!r}"
+                )
+        row_begin = int(rows.document_offsets[document])
+        row_end = int(rows.document_offsets[document + 1])
+        local_addresses = rows.addresses[row_begin:row_end]
+        local_coefficients = complex_values[row_begin:row_end]
+        window_begin = int(functional.window_document_offsets[document])
+        window_end = int(functional.window_document_offsets[document + 1])
+        rate_begin = int(functional.chirp_rate_document_offsets[document])
+        rate_end = int(functional.chirp_rate_document_offsets[document + 1])
+        rate_count = rate_end - rate_begin
+
+        for window_position in range(window_begin, window_end):
+            window_family = int(
+                functional.window_family_ordinals[window_position]
+            )
+            length = int(functional.window_lengths[window_position])
+            hop = int(functional.hop_lengths[window_position])
+            first_window_start = int(
+                functional.first_window_start_samples[window_position]
+            )
+            window_ordinals, local_samples, live = _window_relation(
+                functional.sample_counts[document],
+                length=length,
+                hop=hop,
+                first_window_start=first_window_start,
+            )
+            window = _window_values_from_identifier(
                 length,
-                documents.channel_capacity,
-                dtype=torch.complex64,
+                int(functional.window_law_identifiers[window_position]),
                 device=rows.values.device,
             )
-            selected_documents = rows.document_ids.index_select(0, selected)
-            global_windows = (
-                window_offsets.index_select(0, selected_documents)
-                + rows.addresses.index_select(0, selected)[
-                    :, WINDOW_ORDINAL_ADDRESS_COLUMN
-                ]
+            output_positions = (
+                output_offsets[document]
+                + local_samples.clamp_min(0).minimum(
+                    functional.sample_counts[document] - 1
+                )
             )
-            frequency_indices = torch.remainder(
-                rows.addresses.index_select(0, selected)[
-                    :, SIGNED_FREQUENCY_ADDRESS_COLUMN
-                ],
-                length,
-            )
-            dense.view(-1, documents.channel_capacity).index_add_(
-                0,
-                global_windows * length + frequency_indices,
-                complex_values.index_select(0, selected),
-            )
-            remodulation = _chirp_demodulation(
-                length,
-                chirp_rate,
-                documents.sample_rate,
-                device=rows.values.device,
-            ).conj()
-            synthesized = (
-                torch.fft.ifft(dense, dim=1, norm="ortho")
-                * remodulation[None, :, None]
-                * window[None, :, None]
-            ).real
-            output.index_add_(
+            denominator.index_add_(
                 0,
                 output_positions[live],
-                synthesized[live],
+                window.square()[None, :].expand_as(live)[live] * rate_count,
             )
 
+            for rate_position in range(rate_begin, rate_end):
+                rate_ordinal = int(
+                    functional.chirp_rate_ordinals[rate_position]
+                )
+                chirp_rate = (
+                    functional.chirp_rates_q16[rate_position].to(torch.float32)
+                    / float(1 << 16)
+                )
+                selected = torch.nonzero(
+                    local_addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].eq(
+                        window_family
+                    )
+                    & local_addresses[:, CHIRP_RATE_ADDRESS_COLUMN].eq(
+                        rate_ordinal
+                    )
+                ).flatten()
+                dense = torch.zeros(
+                    window_ordinals.shape[0],
+                    length,
+                    channel_capacity,
+                    dtype=torch.complex64,
+                    device=rows.values.device,
+                )
+                selected_addresses = local_addresses.index_select(0, selected)
+                selected_windows = selected_addresses[
+                    :, WINDOW_ORDINAL_ADDRESS_COLUMN
+                ]
+                frequency_indices = torch.remainder(
+                    selected_addresses[:, SIGNED_FREQUENCY_ADDRESS_COLUMN],
+                    length,
+                )
+                dense.view(-1, channel_capacity).index_add_(
+                    0,
+                    selected_windows * length + frequency_indices,
+                    local_coefficients.index_select(0, selected),
+                )
+                remodulation = _chirp_demodulation(
+                    length,
+                    chirp_rate,
+                    functional.sample_rates[document],
+                    device=rows.values.device,
+                ).conj()
+                synthesized = (
+                    torch.fft.ifft(dense, dim=1, norm="ortho")
+                    * remodulation[None, :, None]
+                    * window[None, :, None]
+                ).real
+                output.index_add_(
+                    0,
+                    output_positions[live],
+                    synthesized[live],
+                )
+
     output = output / denominator[:, None]
-    return PackedAudioClips(
+    return PackedAudioChirpletSynthesis(
         values=output,
         document_offsets=output_offsets,
-        channel_counts=documents.channel_counts,
-        sample_rate=documents.sample_rate,
-        sample_ids=documents.sample_ids,
-        duration_indices=documents.duration_indices,
-        media_indices=documents.media_indices,
-        media_start_samples=documents.media_start_samples,
-        artifact_ids=documents.artifact_ids,
+        channel_counts=functional.channel_counts,
+        sample_rate=int(functional.sample_rates[0]),
     )
 
 
-__all__ = ["synthesize_audio_chirplets"]
+__all__ = [
+    "PackedAudioChirpletSynthesis",
+    "RecoveredAudioChirpletFunctional",
+    "recovered_audio_chirplet_functional",
+    "synthesize_audio_chirplets",
+]

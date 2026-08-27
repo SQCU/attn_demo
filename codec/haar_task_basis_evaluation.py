@@ -12,6 +12,7 @@ from codec.haar_task_basis_artifacts import (
     publish_haar_task_basis_artifacts,
 )
 from codec.task_basis_metric_types import TaskBasisSecondaryRelation
+from src.data import basis_geometry as geometry_schema
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.coefficients import pack_subbands, unpack_subbands
 from src.data.haar_task_basis import (
@@ -21,8 +22,14 @@ from src.data.haar_task_basis import (
 from src.data.task_metric_relation import TaskMetricRelation
 
 
+class RecoveredHaarPresentationGeometry(NamedTuple):
+    heights: torch.Tensor
+    widths: torch.Tensor
+    levels: torch.Tensor
+
+
 class HaarTaskBasisInterpretation(NamedTuple):
-    pass
+    reconstruction_geometry: RecoveredHaarPresentationGeometry
 
 
 def haar_task_basis_evaluation_context(
@@ -89,12 +96,37 @@ def model_free_haar_task_basis_relation(
 
 
 def interpret_haar_task_basis_output(
-    model_configuration: Mapping[str, object],
+    evaluation_configuration: Mapping[str, object],
     prepared,
     rows: PackedBasisRows,
-    complete_layout,
+    decoded_metadata,
 ) -> HaarTaskBasisInterpretation:
-    return HaarTaskBasisInterpretation()
+    axes = geometry_schema.select_records(
+        decoded_metadata.geometry,
+        geometry_schema.BASIS_GEOMETRY_AXIS_RECORD,
+    )
+    extents = axes.values[
+        :, geometry_schema.AXIS_EXTENT_COLUMN
+    ].reshape(-1, 2)
+    document_count = decoded_metadata.geometry.document_row_offsets.shape[0] - 1
+    levels = torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=rows.addresses.device,
+    ).scatter_reduce(
+        0,
+        rows.document_ids,
+        rows.addresses[:, 0],
+        reduce="amax",
+        include_self=True,
+    )
+    return HaarTaskBasisInterpretation(
+        reconstruction_geometry=RecoveredHaarPresentationGeometry(
+            heights=extents[:, 0],
+            widths=extents[:, 1],
+            levels=levels,
+        )
+    )
 
 
 def haar_task_basis_secondary_relation(
@@ -117,6 +149,7 @@ def publish_haar_task_basis_evaluation_artifacts(
         device,
         prepared.target,
         rows,
+        interpretation.reconstruction_geometry,
         relation,
         policy_name=policy.name,
         critical_epsilon=policy.critical_epsilon,
@@ -133,6 +166,7 @@ def publish_haar_task_basis_evaluation_artifacts(
 
 __all__ = [
     "HaarTaskBasisInterpretation",
+    "RecoveredHaarPresentationGeometry",
     "consume_haar_task_basis_artifacts",
     "haar_task_basis_evaluation_context",
     "haar_task_basis_secondary_relation",

@@ -2,20 +2,34 @@
   "imports": [
     {"merge": "configs/data/datasets/ghost_in_the_shell_audio_v1.json"}
   ],
-  "source": {
-    "case": "audio_chirplet_media_v1",
-    "manifest_blob": "manifest.json",
-    "discovery": {
-      "multicast_group": "239.77.12.1",
-      "multicast_port": 49750,
-      "discovery_timeout_seconds": 2.0,
-      "range_timeout_seconds": 10.0,
-      "range_retry_count": 5,
-      "desired_replica_count": 2,
-      "range_worker_count": 2,
-      "seed_endpoints": ["100.102.120.16:49751"]
-    },
-    "durations_seconds": [2, 8, 16],
-    "sampling_seed": 72517
+  "task_basis_source_members": {
+    "audio_chirplet": {
+      "task_basis_source": {
+        "name": "complete_complex_audio_chirplet_frame_v1",
+        "audio_chirplet": {
+          "window_lengths": [256, 1024, 4096],
+          "hop_lengths": [128, 512, 2048],
+          "chirp_rates_hz_per_second": [-2048, -512, -128, -32, 0, 32, 128, 512, 2048],
+          "window_law": "rectangular_v1",
+          "boundary_law": "zero_extension_v1"
+        }
+      },
+      "source": {
+        "case": "audio_chirplet_media_v1",
+        "manifest_blob": "manifest.json",
+        "discovery": {
+          "multicast_group": "239.77.12.1",
+          "multicast_port": 49750,
+          "discovery_timeout_seconds": 2.0,
+          "range_timeout_seconds": 10.0,
+          "range_retry_count": 5,
+          "desired_replica_count": 2,
+          "range_worker_count": 2,
+          "seed_endpoints": ["100.102.120.16:49751"]
+        },
+        "durations_seconds": [2, 8, 16],
+        "sampling_seed": 72517
+      }
+    }
   }
 }

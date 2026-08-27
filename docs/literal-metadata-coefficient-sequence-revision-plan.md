@@ -36,11 +36,14 @@ integer relation inside the existing first header span, not a new basis
 coordinate header. It begins with a small exact prologue containing the axis
 record count, temporal-axis count, refinement-stage count,
 refinement-schedule event count, selected and complete coefficient row counts,
-runtime scalar count, root-span count, one declared normalization operand,
-and the two following header extents.
-The prologue is followed by source-declared axis records and refinement-stage
-records. A 231-axis document therefore has more geometry records than a
-two-axis document without changing the outer sequence grammar.
+runtime scalar count, root-span count, source-synthesis row count, one declared
+normalization operand, and the two following header extents. The prologue is
+followed by source-declared axis records, refinement-stage records, root-span
+and temporal-key records, and exact integer source-synthesis operand rows.
+Their local record tags parse the grammar of the source-selected synthesis
+functional; they cannot select that functional or any model path. A 231-axis
+document therefore has more geometry records than a two-axis document without
+changing the outer sequence grammar.
 
 Let total support rank be `R = axis record count` and temporal support rank be
 `T = temporal-axis count`. Every document declares `R > 0` and
@@ -160,7 +163,15 @@ index := product_refinement(
   declared_schedule,
   declared_root_precedence_keys)
 body := coefficient_rows[canonical][index.coefficient_row_positions]
+complete_row_position := arange(length(body))
 ```
+
+A policy-selected body retains the corresponding `complete_row_position` for
+each surviving row. Joint packet concatenation rebases that one-dimensional
+relation by the preceding members' complete row counts. It exists only to
+scatter selected H-rank latents back into the source-authored complete decoder
+layout without reconstructing or sorting task addresses; it is not serialized
+as a metadata token, Morton object, refinement axis, or model feature.
 
 No arm in this reduction asks whether a document is audio, motion,
 pulse-echo, or a static field. `T = 0` supplies ordinary empty precedence-key
@@ -385,10 +396,15 @@ fill beyond `n_d`. It neither sorts rows nor reconstructs coordinates.
 Generalized-Morton paths, root ordinals, refinement stages, schedule records,
 CSR edge positions, and descendant intervals remain source-side integer
 control relations for ordering, causal visibility, epsilon-ZTC targets, and
-subtree skipping. They never become byte strings, neural byte embeddings,
-coordinate-conditioned decoder features, or a separately materialized Morton
-object. The only neural sparsity-field operands are the already ordered float
-field blocks and their stage-namespaced RVQ token identifiers.
+subtree skipping. They never become byte strings, neural tokens or
+embeddings, coordinate-conditioned decoder features, or a separately
+materialized Morton object. Their induced linear causal extension is still
+the position relation for attention, exactly as Morton-induced coefficient
+order supplies body positions to the encoder. The epsilon-ZTC estimator uses
+that linear extension only as RoPE and mask geometry: it does not embed or
+decode the underlying integer graph relations. The only neural
+sparsity-field operands are the already ordered float field blocks and their
+stage-namespaced RVQ token identifiers.
 
 Field-row document ownership and offsets are derived through the shared root
 table before blocking. They are not inferred from field values, rank,
@@ -416,6 +432,22 @@ precision for each present candidate edge. A four-edge or eight-edge tensor is
 only a vectorized frontier, never a fixed model arity. Candidate edges are a
 ragged relation and no source kind selects another head.
 
+The literal input sequence carries transmitted intrinsic and realized
+sparsity-header RVQ identifiers before the coefficient body. Those identifiers
+encode the very fields scored against the estimator, so neither placement may
+read the header-complete autoencoder residual stream. A and B instead share
+one additional label-censored view, with the same encoder trunk weights, over
+exactly `[geometry literal rows][accepted coefficient rows]`. A consumes that
+view before the trunk and B consumes its final encoder residuals. For each
+accepted parent, its present candidate edges receive distinct query positions
+in CSR order after the parent's accepted coefficient rows. K/V contains only
+the censored literal/body view and is capped at the accepted parent's last
+available row. Consequently the candidate child, descendants, later roots,
+intrinsic/realized header codes, and held-out edge outcome are all absent from
+visibility. This extra view is part of one model invocation, objective, and
+backward pass; its rows, attention work, and wallclock are retained rather
+than hidden.
+
 Its learning is unsupervised with respect to human labels. Complete source
 coefficients provide exact descendant critical-epsilon fields. A
 configuration-selected codec donor provides randomly swept, rate-sorted
@@ -427,6 +459,23 @@ video, or modality sentinel. Training samples rates above and below donor
 operating points and fits the same causal epsilon-ZTC edge estimator. The donor
 supplies source-side allocation evidence; it never becomes the model target,
 task ontology, or inference branch.
+
+The estimator's two parameters are a continuous field and do not depend on
+the sampled rate. A swept rate is used only afterward to evaluate
+`tau * (ell - rho)` against its retained/rejected observation. In particular,
+the joint trainer may not relabel a donor-selected support with the unrelated
+run-policy epsilon or reinterpret a coefficient-row budget as epsilon. The
+source inverts the complete intrinsic epsilon-selection rate curve under the
+same mandatory closure, ancestor closure, and indivisible node-row costs. An
+interior discrete rate interval uses the midpoint of its adjacent distinct
+finite critical values; the exclusive upper extreme uses the next
+representable value above its maximum and the inclusive lower extreme uses
+its minimum. The donor's support chosen at that same row budget remains the
+observed `y_rho`. This produces a sparse, source-owned per-document
+`sampled_log_epsilon` relation. Only its rows contribute swept-outcome
+likelihood; every source still contributes its exact intrinsic-field error.
+Deep B fits the exact field and observed swept outcomes. Shallow A fits the
+exact field and detached agreement with B.
 
 ## Coefficient body
 
@@ -457,6 +506,60 @@ Refinement support extent follows from the schedule and path. It is not a
 separate source-side `scale` object. The admitted coarsest-versus-other
 embedding distinction is selected only by scatter/gather on refinement stage
 zero at the production embedding and unembedding boundaries.
+
+### Decoded-header execution authority
+
+The literal header RVQ tokens are part of the transmitted autoencoder code;
+they are not labels for the decoder to predict and they are not an
+architectural side channel. The required dataflow is literally
+
+```text
+source-owned analysis operands
+  -> metadata_img integer rows
+  -> header RVQ tokens
+  -> decoded metadata_img integer rows
+  -> source-selected synthesis operands
+  -> synthesis from decoded coefficient rows
+```
+
+The last two arrows are causal. A source-owned synthesis or presentation
+functional may receive the decoded metadata relation and the decoded
+coefficient relation. It may not recover its window, gauge, chirp, boundary,
+sampled-domain extent, runtime codomain width, or normalization operands by
+reopening the source configuration or by reading the target document's
+pre-tokenization fields. Source identities and compact provenance may join
+the synthesized field for reporting, but they do not supply analysis or
+synthesis operands.
+Procedural scene colours, target poses, trajectories, random seeds, background
+scatterers, noise parameters, and dropout parameters are generator provenance,
+not basis geometry. They remain source-side and never enter `metadata_img` as a
+shortcut from a generating scene to the coefficient reconstruction.
+
+The complete coefficient layout remains the explicit task-coordinate
+relation supplied to the decoder. This is not permission to infer basis
+operands from its tensor width or coefficient statistics. A finite-product
+chirplet header therefore carries the block geometry and boundary law; its
+coefficient addresses carry the declared block, frequency, and chirp
+coordinates. The decoded header fixes the sampled domain and block
+functional, and those explicit decoded row coordinates fix each coefficient's
+atom. Synthesis consumes both relations without a modality branch.
+
+For the complete audio frame, each decoded document header carries its exact
+sample count, sample rate, runtime channel count, causal epoch law, window
+family records (including the declared first zero-extended window origin),
+chirp-rate records, and boundary record. A coefficient's
+window-family and chirp-rate ordinals index those decoded records. Canonical
+dual overlap-add must use the resulting recovered window and modulation
+operands. Passing `prepared.target.window_lengths`,
+`prepared.target.chirp_rates_hz_per_second`, or any equivalent source-side
+configuration into post-model synthesis is a header bypass and is forbidden.
+
+Evaluation retains, per document, the decoded integer-row mismatch fraction
+and reconstruction error for `metadata_img`. These are secondary metadata
+transport measurements; the primary task loss remains the declared complete
+coefficient relation. An exact residual RVQ is expected to make the integer
+metadata relation exact, but that expectation never licenses bypassing its
+decoded value.
 
 ## Source boundary
 
@@ -645,10 +748,15 @@ coefficient vectors `C_A`, `C_B`, the primary relation retains:
 - covariance of coefficient error over declared basis coordinates;
 - geometry, intrinsic-header, realized-header, and coefficient-body rates.
 
+Production autoembedding uses the exact source-owned normalization tensor in
+`complete_layout`, shared verbatim with encoder normalization and decoder
+unembedding. A quantized normalization summary carried in metadata is not an
+alternate scale authority for that diagnostic.
+
 Training combines ordinary task-space terms:
 
 ```text
-L = alpha_value * selected_coefficient_error
+L = alpha_value * complete_document_coefficient_error
   + alpha_autoembed * production_autoembedding_error
   + alpha_support * realized_graph_error
   + alpha_intrinsic * intrinsic_field_error

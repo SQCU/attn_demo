@@ -1,84 +1,43 @@
-"""One semantic-forest rejection functional for Haar coefficients."""
+"""Shared semantic-forest rejection for complete Haar documents."""
 
 from __future__ import annotations
 
-import torch
-
-from .basis_refinement_graph import (
-    induced_refinement_graph,
-    select_refinement_nodes,
-)
-from .basis_rows import BasisRejectionPolicy, PackedBasisRows
+from . import basis_geometry as geometry_schema
+from .basis_rejection import realize_basis_rejection
+from .basis_rows import BasisRejectionPolicy
 from .haar_coefficient_types import HaarCoefficientRelation, PackedHaarDocuments
-from .source_sampling import exclusive_prefix_offsets
 
 
 def reject_haar_coefficients(
     relation: HaarCoefficientRelation,
     policy: BasisRejectionPolicy,
 ) -> PackedHaarDocuments:
-    """Select semantic subtrees without censoring the intrinsic field."""
+    """Select Haar subtrees with the basis-generic rejection reduction."""
 
-    complete = relation.rows
-    selected = select_refinement_nodes(
+    selected = realize_basis_rejection(
+        relation.rows,
         relation.graph,
-        critical_epsilon=policy.critical_epsilon,
-        child_logit_tail_mass=policy.child_logit_tail_mass,
-    )
-    coefficient_positions = selected.coefficient_positions
-    realized_graph = induced_refinement_graph(relation.graph, selected)
-    document_count = relation.heights.shape[0]
-    selected_documents = complete.document_ids.index_select(
-        0,
-        coefficient_positions,
-    )
-    retained_energy = relation.coefficient_energy.new_zeros(document_count)
-    retained_energy.index_add_(
-        0,
-        selected_documents,
-        complete.values.index_select(0, coefficient_positions)
-        .to(torch.float32)
-        .square()
-        .sum(1),
-    )
-    rows = PackedBasisRows(
-        values=complete.values.index_select(0, coefficient_positions),
-        addresses=complete.addresses.index_select(0, coefficient_positions),
-        root_span_positions=(
-            realized_graph.index.node_root_span_positions.index_select(
-                0,
-                realized_graph.index.coefficient_node_positions,
-            )
-        ),
-        refinement_stages=realized_graph.index.node_stages.index_select(
-            0,
-            realized_graph.index.coefficient_node_positions,
-        ),
-        refinement_node_positions=(
-            realized_graph.index.coefficient_node_positions
-        ),
-        valid_counts=complete.valid_counts.index_select(
-            0,
-            coefficient_positions,
-        ),
-        document_ids=selected_documents,
-        document_offsets=exclusive_prefix_offsets(
-            torch.bincount(selected_documents, minlength=document_count)
-        ),
+        relation.coefficient_energy,
+        policy,
     )
     return PackedHaarDocuments(
-        rows=rows,
-        complete_rows=complete,
+        rows=selected.rows,
+        complete_rows=relation.rows,
         intrinsic_graph=relation.graph,
-        realized_graph=realized_graph,
+        realized_graph=selected.graph,
+        geometry=geometry_schema.basis_geometry_with_body_row_counts(
+            relation.geometry,
+            selected.document_row_counts,
+        ),
+        address_column_counts=relation.address_column_counts,
         heights=relation.heights,
         widths=relation.widths,
         channel_counts=relation.channel_counts,
         channel_capacity=relation.channel_capacity,
         levels=relation.levels,
-        complete_coefficient_counts=complete.document_offsets.diff(),
+        complete_coefficient_counts=relation.rows.document_offsets.diff(),
         complete_coefficient_energy=relation.coefficient_energy,
-        retained_coefficient_energy=retained_energy,
+        retained_coefficient_energy=selected.retained_coefficient_energy,
         coefficient_rms=relation.coefficient_rms,
         sample_ids=relation.sample_ids,
     )

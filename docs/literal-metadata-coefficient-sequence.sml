@@ -26,6 +26,7 @@ type geometryPrologue =
   , completeCoefficientRowCount : int
   , runtimeScalarCount : int
   , rootSpanCount : int
+  , sourceSynthesisRowCount : int
   , intrinsicTokenCount : int
   , realizedTokenCount : int
   , normalizationLog2Q16 : int
@@ -69,12 +70,27 @@ type causalRootTable =
   , temporalKeyDigits : temporalKeyDigit list
   }
 
+(** These are exact integer operands inside metadata_img.  The source-selected
+ * synthesis functional assigns their meaning before lowering; localRecordTag
+ * only parses that already selected grammar and may not select a source,
+ * model path, basis, projection, metric, or evaluator. *)
+type sourceSynthesisOperandRow =
+  { localRecordTag : int
+  , integerOperands : int vector
+  }
+
 type geometry =
   { prologue : geometryPrologue
   , axes : refinementAxis list
   , schedule : refinementSchedule
   , rootSpans : causalRootTable
+  , sourceSynthesisRows : sourceSynthesisOperandRow list
   }
+
+(** This is the exact integer metadata_img relation recovered from its RVQ
+ * identifiers.  Production stores the fields above as ragged integer rows;
+ * the structured record is their literal parse, not another authority. *)
+type decodedMetadataImage = geometry
 
 type supportAxisPartition =
   { temporal : refinementAxis list
@@ -293,7 +309,8 @@ type edgeField =
   }
 
 type codecRateExample =
-  { sampledLogEpsilon : scalar
+  { sampledCoefficientRowBudget : int
+  , sampledLogEpsilon : scalar
   , completeGraph : refinementGraph
   , mandatoryNodePositions : int list
   , retainedCoefficientNodePositions : int list
@@ -346,20 +363,41 @@ fun presentEdgeTargets
     Vector.map (fn child => containsInt child closed) childPositions
   end
 
-(** The production implementation supplies the complete graph record above;
- * this curried signature records exact causal visibility without a modality
- * tag or a callable bundle.  The prefix ends at the accepted parent and never
- * contains the candidate child, a descendant, a later root, or its label. *)
-type epsilonZTCEstimator =
-  hidden list -> scalar -> refinementGraph -> int vector -> edgeField
+(** Source integer graph relations induce these execution rows but never enter
+ * the neural operation.  querySequencePosition is used only by RoPE/mask
+ * geometry. visibleKeyStates is the geometry/body prefix ending at the
+ * accepted parent; it contains no sparsity-field token, candidate child,
+ * descendant, later root, or edge label. *)
+type censoredEdgeQuery =
+  { edgePosition : int
+  , querySequencePosition : ordinal
+  , parentState : hidden
+  , visibleKeyStates : hidden list
+  }
+
+type epsilonZTCEstimator = censoredEdgeQuery list -> edgeField
 
 fun estimatePresentEdges
       estimator
-      causalPrefix
-      sampledLogEpsilon
-      graph
-      candidateEdgePositions =
-  estimator causalPrefix sampledLogEpsilon graph candidateEdgePositions
+      candidateQueries =
+  estimator candidateQueries
+
+(** The predicted continuous field is independent of the sampled rate.  A
+ * sparse source-owned observation evaluates it afterward; documents without
+ * an explicit same-unit rate coordinate have no observation row. *)
+type epsilonZTCRateObservation =
+  { candidateFieldPosition : int
+  , sampledLogEpsilon : scalar
+  , realizedPresent : bool
+  }
+
+fun epsilonZTCObservationLogit
+      ({logCriticalEpsilon, positiveTransitionPrecision, ...} : edgeField)
+      ({candidateFieldPosition, sampledLogEpsilon, ...}
+        : epsilonZTCRateObservation) =
+  Vector.sub (positiveTransitionPrecision, candidateFieldPosition)
+  * (Vector.sub (logCriticalEpsilon, candidateFieldPosition)
+     - sampledLogEpsilon)
 
 type realizedEdgeSelection =
   { acceptedNodePositions : int list
@@ -758,9 +796,9 @@ fun namespaceGraphFieldTokens namespace tokenIds =
   Vector.map (fn token => namespace + token) tokenIds
 
 type metadata =
-  { image : hidden list
-  , intrinsicSparsity : hidden list
-  , realizedGraph : hidden list
+  { metadataImageTokens : int list
+  , intrinsicSparsityTokens : int list
+  , realizedGraphTokens : int list
   }
 
 type rootedCoefficient =
@@ -908,8 +946,26 @@ fun autoembedCoefficient affines coefficient =
   unembedCoefficient affines coefficient
     (embedCoefficient affines coefficient)
 
-fun headerRVQTokens ({image, intrinsicSparsity, realizedGraph} : metadata) =
-  image @ intrinsicSparsity @ realizedGraph
+fun headerRVQTokens
+      ({ metadataImageTokens
+       , intrinsicSparsityTokens
+       , realizedGraphTokens
+       } : metadata) =
+  metadataImageTokens @ intrinsicSparsityTokens @ realizedGraphTokens
+
+(** Header tokens are transmitted autoencoder code.  Source-selected
+ * synthesis consumes metadata recovered from those tokens; it may not close
+ * over the pre-tokenization source descriptor.  Coefficient layout remains
+ * the explicit task-coordinate relation and is supplied separately. *)
+type loweredDocument =
+  { headerRVQTokens : int list
+  , bodyCoefficientEmbeddings : hidden list
+  }
+
+type transmittedDocumentCode =
+  { headerRVQTokens : int list
+  , bodyLatents : hidden list
+  }
 
 fun takePrefix count values =
   if count <= 0 then []
@@ -921,10 +977,13 @@ fun takePrefix count values =
 fun headerRVQTokensAtRate
       intrinsicCount
       realizedCount
-      ({image, intrinsicSparsity, realizedGraph} : metadata) =
-  image
-  @ takePrefix intrinsicCount intrinsicSparsity
-  @ takePrefix realizedCount realizedGraph
+      ({ metadataImageTokens
+       , intrinsicSparsityTokens
+       , realizedGraphTokens
+       } : metadata) =
+  metadataImageTokens
+  @ takePrefix intrinsicCount intrinsicSparsityTokens
+  @ takePrefix realizedCount realizedGraphTokens
 
 fun bodyCoefficientEmbeddings affines rootedCoefficients =
   List.map
@@ -940,10 +999,12 @@ fun lowerDocument
       affines
       ({schedule, ...} : geometry)
       ({metadata, coefficients, ...} : basisDocument) =
-  headerRVQTokens metadata
-  @ bodyCoefficientEmbeddings
-      affines
-      (stableSortBy (compareRootedCoefficients schedule) coefficients)
+  { headerRVQTokens = headerRVQTokens metadata
+  , bodyCoefficientEmbeddings =
+      bodyCoefficientEmbeddings
+        affines
+        (stableSortBy (compareRootedCoefficients schedule) coefficients)
+  }
 
 fun ordinaryLowerTriangularVisibility queryPosition keyPosition =
   case Int.compare (keyPosition, queryPosition) of
@@ -960,8 +1021,32 @@ fun ordinaryLowerTriangularVisibility queryPosition keyPosition =
  * before this reduction is called.  No source-kind or modality sentinel is a
  * geometry field, span field, sequence token, or model dispatch operand. *)
 
-fun autoencodeDocument affines encode decode geometry document =
-  decode (encode (lowerDocument affines geometry document))
+fun autoencodeDocument
+      affines
+      encode
+      decodeMetadataImage
+      decodeCoefficientRows
+      synthesis
+      completeCoefficientLayout
+      geometry
+      document =
+  let
+    val transmitted : transmittedDocumentCode =
+      encode (lowerDocument affines geometry document)
+    val decodedMetadataImage : decodedMetadataImage =
+      decodeMetadataImage (#headerRVQTokens transmitted)
+    val decodedCoefficientRows : rootedCoefficient list =
+      decodeCoefficientRows
+        completeCoefficientLayout
+        (#bodyLatents transmitted)
+    val synthesized =
+      synthesis (decodedMetadataImage, decodedCoefficientRows)
+  in
+    { decodedMetadataImage = decodedMetadataImage
+    , decodedCoefficientRows = decodedCoefficientRows
+    , synthesized = synthesized
+    }
+  end
 
 fun autoembedDocument
       affines

@@ -20,23 +20,33 @@ def main() -> None:
     parser.add_argument("--configuration", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--output-suffix")
+    parser.add_argument("--source-member")
     parser.add_argument("--source-identity", action="append", type=int)
     parser.add_argument("--omit-artifacts", action="store_true")
     arguments = parser.parse_args()
     configuration = load_configuration(arguments.configuration)
-    match arguments.source_identity:
-        case None:
+    match (arguments.source_member, arguments.source_identity):
+        case (None, None):
             pass
-        case list() as source_identities:
+        case (str() as source_member, list() as source_identities):
             configuration = merge_configuration(
                 configuration,
                 {
                     "population": {
                         "evaluation": {
-                            "source_identities": source_identities,
+                            "members": {
+                                source_member: {
+                                    "source_identities": source_identities,
+                                }
+                            },
                         }
                     }
                 },
+            )
+        case malformed:
+            raise ValueError(
+                "--source-member and --source-identity must be supplied together: "
+                f"{malformed!r}"
             )
     match arguments.omit_artifacts:
         case True:

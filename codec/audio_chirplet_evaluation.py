@@ -19,6 +19,9 @@ from src.data.audio_chirplet import (
     synthesize_audio_chirplets,
 )
 from src.data.audio_chirplet_autoencoding import sample_audio_chirplet_source
+from src.data.audio_chirplet_rate_authority import (
+    audio_chirplet_reference_clips,
+)
 from src.data.audio_waveform_relation import (
     AudioWaveformSynthesisRelation,
     audio_mel_relation_config_from_mapping,
@@ -78,20 +81,20 @@ def model_free_audio_chirplet_relation(
 
 
 def interpret_audio_chirplet_output(
-    model_configuration: Mapping[str, object],
+    evaluation_configuration: Mapping[str, object],
     prepared,
     rows: PackedBasisRows,
-    complete_layout,
+    decoded_metadata,
 ) -> AudioTaskBasisInterpretation:
     reconstruction = synthesize_audio_chirplets(
-        prepared.target,
         rows,
+        decoded_metadata.geometry,
     )
     relation = measure_audio_waveform_synthesis_relation(
-        prepared.source_reference,
+        audio_chirplet_reference_clips(prepared.source_reference),
         reconstruction,
         audio_mel_relation_config_from_mapping(
-            model_configuration["secondary_metrics"]["audio_synthesis"]
+            evaluation_configuration["secondary_metrics"]["audio_synthesis"]
         ),
     )
     return AudioTaskBasisInterpretation(
@@ -122,7 +125,7 @@ def publish_audio_chirplet_evaluation_artifacts(
 ):
     return publish_audio_chirplet_artifacts(
         device,
-        prepared.source_reference,
+        audio_chirplet_reference_clips(prepared.source_reference),
         interpretation.reconstruction,
         prepared.target,
         rows,

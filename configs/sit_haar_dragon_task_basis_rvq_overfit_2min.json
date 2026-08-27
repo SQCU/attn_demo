@@ -6,7 +6,6 @@
   "name": "sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min",
   "training": {
     "maximum_training_seconds": 120.0,
-    "documents_per_update": 3,
     "telemetry_every_steps": 1,
     "policy_distribution": {
       "name": "critical_epsilon_child_logit_tail_v1",
@@ -26,6 +25,11 @@
     "path": "runs/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min/training.jsonl"
   },
   "presentation": {
-    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min"
+    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min",
+    "members": {
+      "haar_dragon": {
+        "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min/haar_dragon"
+      }
+    }
   }
 }

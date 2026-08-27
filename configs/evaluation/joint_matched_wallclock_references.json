@@ -1,0 +1,24 @@
+{
+  "evaluation": {
+    "matched_wallclock": {
+      "required_joint_members": [
+        "haar_dragon",
+        "audio_chirplet",
+        "motion_chirplet",
+        "pulse_echo"
+      ],
+      "standalone_configurations": {
+        "haar_dragon": "configs/sit_haar_dragon_task_basis_autoencoding_10min_h200.json",
+        "audio_chirplet": "configs/sit_audio_chirplet_autoencoding_10min_h200.json",
+        "motion_chirplet": "configs/sit_motion_chirplet_autoencoding_10min_h200.json",
+        "pulse_echo": "configs/sit_pulse_echo_chirplet_autoencoding_10min_h200.json"
+      },
+      "standalone_evaluation_series": {
+        "haar_dragon": null,
+        "audio_chirplet": null,
+        "motion_chirplet": null,
+        "pulse_echo": null
+      }
+    }
+  }
+}

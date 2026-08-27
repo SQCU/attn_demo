@@ -5,19 +5,21 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 import torch
 
+from src.data import basis_geometry as basis_geometry_schema
 from codec.task_basis_experiment import (
     DTYPES,
     build_task_basis_codec,
     complete_checkpoint_model_configuration,
+    task_basis_training_contract,
+    task_basis_training_contract_sha256,
 )
 from codec.task_basis_evaluation import (
-    TaskPolicyOutput,
-    append_task_sequence_rate_relation,
+    append_exhaustive_cover_sequence_rate_relation,
     concatenate_task_metric_relations,
-    measure_task_policy_outputs,
     retain_task_metric_relation,
     serialize_task_metric_relation,
 )
@@ -28,18 +30,37 @@ from codec.task_basis_formats import (
 )
 from codec.repository_paths import repository_reference
 from codec.task_basis_source_operations import (
+    complete_task_basis_metric_relation,
     consume_task_basis_artifacts,
     interpret_task_basis_output,
     model_free_task_basis_relation,
     open_task_basis_source,
     prepare_task_basis_source_autoencoding,
     publish_task_basis_evaluation_artifacts,
+    selected_task_basis_metric_relation,
     task_basis_evaluation_context,
     task_basis_secondary_relation,
     task_basis_source_metrics,
 )
 from src.data.basis_rows import BasisRejectionPolicy
-from src.data.task_basis_source_case import task_basis_source_case_from_mapping
+from src.data.basis_document_covers import (
+    coefficient_node_basis_document_covers,
+    group_basis_document_covers,
+)
+from src.data.task_basis_cover_execution import (
+    TaskBasisCoverOutput,
+    materialize_exhaustive_task_basis_cover_rows,
+    prepare_task_basis_cover_targets,
+    task_basis_cover_encoder_packet,
+    task_basis_cover_receipt_relation,
+)
+from src.data.task_basis_cover_schedule import BasisDocumentCoverCursor
+from src.data.model_tensor_packets import explicit_basis_layout
+from src.data.task_basis_source_case import (
+    TaskBasisSourceMember,
+    task_basis_source_case_name,
+    task_basis_source_members_from_mapping,
+)
 from src.dnn.modules.task_basis_operations import (
     autoencode_task_basis,
     autoembed_task_basis_rows,
@@ -51,8 +72,311 @@ REPORT_FORMAT = TASK_BASIS_EVALUATION_FORMAT
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _bound_checkpoint_training_contract(
+    envelope: Mapping[str, object],
+    evaluation_configuration: Mapping[str, object],
+) -> Mapping[str, object]:
+    """Refuse evaluation under a training identity not bound by the checkpoint."""
+
+    match envelope:
+        case {
+            "training_contract": Mapping() as retained,
+            "training_contract_sha256": str() as retained_digest,
+        }:
+            retained_computed_digest = task_basis_training_contract_sha256(
+                retained
+            )
+        case malformed:
+            raise TypeError(
+                f"checkpoint has no resolved training contract {malformed!r}"
+            )
+    requested = task_basis_training_contract(evaluation_configuration)
+    requested_digest = task_basis_training_contract_sha256(requested)
+    match (
+        retained_computed_digest == retained_digest,
+        requested_digest == retained_digest,
+    ):
+        case True, True:
+            return retained
+        case False, _:
+            raise ValueError(
+                "checkpoint training contract digest does not match its "
+                f"retained contract: {retained_digest!r} != "
+                f"{retained_computed_digest!r}"
+            )
+        case True, False:
+            raise ValueError(
+                "evaluation configuration does not match the checkpoint's "
+                f"resolved training contract: {requested_digest!r} != "
+                f"{retained_digest!r}"
+            )
+
+
 def _autoencoding(model, prepared):
     return autoencode_task_basis(model, prepared.encoder)
+
+
+class ExhaustiveTaskBasisCoverEvaluation(NamedTuple):
+    prepared: object
+    reconstruction_rows: object
+    autoembedding_rows: object
+    decoded_metadata: object
+    packets: tuple[object, ...]
+    encoder_outputs: tuple[object, ...]
+    cover_reconstruction_rows: tuple[object, ...]
+    cover_count: int
+    achieved_row_high_water: int
+    metadata_header_copy_count: int
+    metadata_header_integer_scalars_per_copy: int
+    metadata_header_target_mismatch_count: int
+    metadata_header_copy_disagreement_count: int
+
+
+class RepeatedMetadataHeaderReceipt(NamedTuple):
+    copy_count: int
+    integer_scalars_per_copy: int
+    target_mismatch_count: int
+    copy_disagreement_count: int
+
+
+def _metadata_header_target_values(packet, metadata_tokens) -> torch.Tensor:
+    values = packet.metadata_img_values.clone()
+    summary_positions = packet.metadata_img_document_row_offsets[:-1]
+    values[
+        summary_positions,
+        basis_geometry_schema.SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
+    ] = metadata_tokens.sparsity_token_counts[:, 0]
+    values[
+        summary_positions,
+        basis_geometry_schema.SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
+    ] = metadata_tokens.sparsity_token_counts[:, 1]
+    return values
+
+
+def _repeated_metadata_header_receipt(
+    packets: tuple[object, ...],
+    encoder_outputs: tuple[object, ...],
+    decoded_metadata: tuple[object, ...],
+) -> RepeatedMetadataHeaderReceipt:
+    """Recover one header only after every transmitted copy agrees exactly."""
+
+    match decoded_metadata:
+        case (first, *rest):
+            del rest
+            reference = first.geometry
+        case ():
+            raise ValueError("an exhaustive cover sweep has no metadata header")
+    target_mismatch_count = 0
+    copy_disagreement_count = 0
+    for packet, encoder_output, decoded in zip(
+        packets,
+        encoder_outputs,
+        decoded_metadata,
+        strict=True,
+    ):
+        target_values = _metadata_header_target_values(
+            packet,
+            encoder_output.metadata_tokens,
+        )
+        recovered = decoded.geometry
+        match (
+            recovered.values.shape == target_values.shape,
+            recovered.document_row_offsets.shape
+            == packet.metadata_img_document_row_offsets.shape,
+            recovered.values.shape == reference.values.shape,
+            recovered.document_row_offsets.shape
+            == reference.document_row_offsets.shape,
+        ):
+            case (True, True, True, True):
+                pass
+            case malformed:
+                raise ValueError(
+                    "repeated metadata-img header shape disagreement: "
+                    f"{malformed!r}"
+                )
+        match (
+            bool(
+                recovered.document_row_offsets.eq(
+                    packet.metadata_img_document_row_offsets
+                ).all().to("cpu")
+            ),
+            bool(
+                recovered.document_row_offsets.eq(
+                    reference.document_row_offsets
+                ).all().to("cpu")
+            ),
+        ):
+            case (True, True):
+                pass
+            case malformed:
+                raise ValueError(
+                    "repeated metadata-img header offset disagreement: "
+                    f"{malformed!r}"
+                )
+        target_mismatch_count += int(
+            recovered.values.ne(target_values).count_nonzero().to("cpu")
+        )
+        copy_disagreement_count += int(
+            recovered.values.ne(reference.values).count_nonzero().to("cpu")
+        )
+    receipt = RepeatedMetadataHeaderReceipt(
+        copy_count=len(decoded_metadata),
+        integer_scalars_per_copy=reference.values.numel(),
+        target_mismatch_count=target_mismatch_count,
+        copy_disagreement_count=copy_disagreement_count,
+    )
+    match (
+        receipt.target_mismatch_count,
+        receipt.copy_disagreement_count,
+    ):
+        case (0, 0):
+            return receipt
+        case malformed:
+            raise ValueError(
+                "metadata-img header copies are not exact recoveries: "
+                f"{malformed!r}"
+            )
+
+
+def _evaluate_complete_cover_sweep(
+    model,
+    prepared,
+    source_identity: int,
+    physical_row_capacity: int,
+) -> ExhaustiveTaskBasisCoverEvaluation:
+    atomic_covers = coefficient_node_basis_document_covers(
+        prepared.target.complete_rows,
+        prepared.target.intrinsic_graph,
+        prepared.target.geometry,
+    )
+    covers = group_basis_document_covers(
+        atomic_covers,
+        physical_row_capacity,
+    )
+    cover_count = int(covers.document_cover_offsets.diff()[0].to("cpu"))
+    outputs = []
+    packets = []
+    encoder_outputs = []
+    cover_reconstructions = []
+    decoded_metadata = []
+    selected_values = prepared.encoder.rows.values.new_zeros(
+        prepared.encoder.rows.values.shape
+    )
+    selected_receipts = prepared.encoder.rows.complete_row_positions.new_zeros(
+        prepared.encoder.rows.values.shape[0]
+    )
+    selected_identities = prepared.encoder.rows.complete_row_positions
+    for cover_ordinal in range(cover_count):
+        visit = BasisDocumentCoverCursor(
+            source_identity=source_identity,
+            visit_ordinal=cover_ordinal,
+            cover_ordinal=cover_ordinal,
+        )
+        targets = prepare_task_basis_cover_targets(
+            prepared,
+            prepared.target.complete_rows,
+            covers,
+            (visit,),
+        )
+        packet = task_basis_cover_encoder_packet(
+            targets,
+            physical_row_capacity,
+        )
+        autoencoding = autoencode_task_basis(model, packet)
+        reconstruction = autoencoding.decoder.rows
+        outputs.append(
+            TaskBasisCoverOutput(
+                selection=targets.selection,
+                rows=reconstruction,
+            )
+        )
+        packets.append(packet)
+        encoder_outputs.append(autoencoding.encoder)
+        cover_reconstructions.append(reconstruction)
+        decoded_metadata.append(autoencoding.decoder.metadata)
+        autoembedding = autoembed_task_basis_rows(model, packet)
+        target_identities = targets.covered_complete_rows.complete_row_positions
+        target_insertion = torch.searchsorted(
+            target_identities,
+            autoembedding.complete_row_positions,
+        )
+        searchable_targets = torch.cat(
+            (target_identities, target_identities.new_full((1,), -1))
+        )
+        in_cover = searchable_targets.index_select(
+            0,
+            target_insertion.clamp_max(target_identities.shape[0]),
+        ).eq(autoembedding.complete_row_positions)
+        autoembedding_positions = torch.nonzero(in_cover).flatten()
+        complete_identities = autoembedding.complete_row_positions.index_select(
+            0,
+            autoembedding_positions,
+        )
+        selected_positions = torch.searchsorted(
+            selected_identities,
+            complete_identities,
+        )
+        selected_values.index_add_(
+            0,
+            selected_positions,
+            autoembedding.values.index_select(0, autoembedding_positions),
+        )
+        selected_receipts.index_add_(
+            0,
+            selected_positions,
+            torch.ones_like(selected_positions),
+        )
+    receipts = task_basis_cover_receipt_relation(
+        tuple(outputs),
+        prepared.encoder.complete_layout,
+    )
+    reconstruction_rows = materialize_exhaustive_task_basis_cover_rows(
+        receipts,
+        prepared.encoder.complete_layout,
+    )
+    match bool(selected_receipts.eq(1).all().to("cpu")):
+        case True:
+            autoembedding_rows = prepared.encoder.rows._replace(
+                values=selected_values
+            )
+        case False:
+            raise ValueError(
+                "selected autoembedding cover sweep is not exactly once"
+            )
+    header_receipt = _repeated_metadata_header_receipt(
+        tuple(packets),
+        tuple(encoder_outputs),
+        tuple(decoded_metadata),
+    )
+    first_metadata = decoded_metadata[0]
+    complete_metadata = first_metadata._replace(
+        complete_layout=prepared.encoder.complete_layout,
+        layout=explicit_basis_layout(
+            prepared.encoder.rows,
+            prepared.encoder.complete_layout.normalization_scales,
+        ),
+    )
+    return ExhaustiveTaskBasisCoverEvaluation(
+        prepared=prepared,
+        reconstruction_rows=reconstruction_rows,
+        autoembedding_rows=autoembedding_rows,
+        decoded_metadata=complete_metadata,
+        packets=tuple(packets),
+        encoder_outputs=tuple(encoder_outputs),
+        cover_reconstruction_rows=tuple(cover_reconstructions),
+        cover_count=cover_count,
+        achieved_row_high_water=int(covers.cover_offsets.diff().max().to("cpu")),
+        metadata_header_copy_count=header_receipt.copy_count,
+        metadata_header_integer_scalars_per_copy=(
+            header_receipt.integer_scalars_per_copy
+        ),
+        metadata_header_target_mismatch_count=(
+            header_receipt.target_mismatch_count
+        ),
+        metadata_header_copy_disagreement_count=(
+            header_receipt.copy_disagreement_count
+        ),
+    )
 
 
 def _secondary_relation_report(relation) -> dict[str, object]:
@@ -99,18 +423,21 @@ def _evaluate_policy(
     source,
     model_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
+    evaluation_configuration: Mapping[str, object],
     device: torch.device,
     source_identities: tuple[int, ...],
     policy: BasisRejectionPolicy,
     output_directory: Path,
     representative_source_identities: tuple[int, ...],
     presentation_configuration: Mapping[str, object],
+    physical_row_capacity: int,
 ) -> dict[str, object]:
     task_relations = []
     autoembedding_relations = []
     secondary_relations = []
     autoembedding_secondary_relations = []
     artifact_receipts = []
+    cover_execution_receipts = []
     representative_set = frozenset(representative_source_identities)
     for source_identity in source_identities:
         prepared = prepare_task_basis_source_autoencoding(
@@ -122,54 +449,62 @@ def _evaluate_policy(
             (source_identity,),
             policy,
         )
-        autoencoding = _autoencoding(model, prepared)
-        reconstruction_rows = autoencoding.decoder.rows
-        autoembedding_rows = autoembed_task_basis_rows(
+        sweep = _evaluate_complete_cover_sweep(
             model,
-            prepared.encoder,
+            prepared,
+            source_identity,
+            physical_row_capacity,
         )
-        task_measurement, autoembedding_measurement = measure_task_policy_outputs(
+        reconstruction_rows = sweep.reconstruction_rows
+        autoembedding_rows = sweep.autoembedding_rows
+        cover_execution_receipts.append(
+            {
+                "source_identity": source_identity,
+                "cover_count": sweep.cover_count,
+                "achieved_row_high_water": sweep.achieved_row_high_water,
+                "metadata_header_copy_count": (
+                    sweep.metadata_header_copy_count
+                ),
+                "metadata_header_integer_scalars_per_copy": (
+                    sweep.metadata_header_integer_scalars_per_copy
+                ),
+                "metadata_header_target_mismatch_count": (
+                    sweep.metadata_header_target_mismatch_count
+                ),
+                "metadata_header_copy_disagreement_count": (
+                    sweep.metadata_header_copy_disagreement_count
+                ),
+            }
+        )
+        task_relation = append_exhaustive_cover_sequence_rate_relation(
+            complete_task_basis_metric_relation(
+                source_case,
+                prepared,
+                reconstruction_rows,
+            ),
+            sweep.packets,
+            sweep.encoder_outputs,
+            sweep.cover_reconstruction_rows,
+            sweep.decoded_metadata.geometry,
+        )
+        autoembedding_relation = selected_task_basis_metric_relation(
             source_case,
             prepared,
-            (
-                TaskPolicyOutput(
-                    policy_name=policy.name,
-                    policy_coordinates=(
-                        policy.critical_epsilon,
-                        policy.child_logit_tail_mass,
-                    ),
-                    reconstruction=reconstruction_rows,
-                ),
-                TaskPolicyOutput(
-                    policy_name=f"{policy.name}_coefficient_autoembedding",
-                    policy_coordinates=(
-                        policy.critical_epsilon,
-                        policy.child_logit_tail_mass,
-                    ),
-                    reconstruction=autoembedding_rows,
-                ),
-            ),
+            autoembedding_rows,
         )
-        task_relation = append_task_sequence_rate_relation(
-            task_measurement.relation,
-            prepared.encoder,
-            autoencoding.encoder,
-            reconstruction_rows,
-        )
-        autoembedding_relation = autoembedding_measurement.relation
         interpretation = interpret_task_basis_output(
             source_case,
-            model_configuration,
+            evaluation_configuration,
             prepared,
             reconstruction_rows,
-            autoencoding.decoder.metadata.complete_layout,
+            sweep.decoded_metadata,
         )
         autoembedding_interpretation = interpret_task_basis_output(
             source_case,
-            model_configuration,
+            evaluation_configuration,
             prepared,
             autoembedding_rows,
-            prepared.target.complete_rows,
+            sweep.decoded_metadata,
         )
         match source_identity in representative_set:
             case True:
@@ -248,6 +583,20 @@ def _evaluate_policy(
         "policy": policy.name,
         "critical_epsilon": policy.critical_epsilon,
         "child_logit_tail_mass": policy.child_logit_tail_mass,
+        "cover_execution": {
+            "physical_row_capacity": physical_row_capacity,
+            "metadata_header_execution": (
+                "complete_header_repeated_per_cover"
+            ),
+            "metadata_header_recovery": (
+                "first_copy_after_exact_integer_agreement"
+            ),
+            "metric_materialization": "exactly_once_exhaustive_receipts",
+            "complete_document_metric_materialization": (
+                "stitch_exactly_once_receipts_before_total_coefficient_mse"
+            ),
+            "source_identity_receipts": cover_execution_receipts,
+        },
         "task_relation": serialize_task_metric_relation(task_relation),
         "coefficient_autoembedding_relation": serialize_task_metric_relation(
             autoembedding_relation
@@ -305,6 +654,209 @@ def _presentation_source_identities(
     return tuple(identities)
 
 
+def _named_member_mapping(
+    values: object,
+    member_name: str,
+    scope: str,
+) -> Mapping[str, object]:
+    match values:
+        case {"members": Mapping() as members}:
+            match members[member_name]:
+                case Mapping() as member:
+                    return member
+                case malformed:
+                    raise TypeError(
+                        f"unsupported {scope} member {member_name!r}: {malformed!r}"
+                    )
+        case malformed:
+            raise TypeError(f"unsupported {scope} configuration {malformed!r}")
+
+
+def _member_presentation(
+    presentation: Mapping[str, object],
+    member_name: str,
+) -> Mapping[str, object]:
+    match presentation:
+        case {"members": Mapping() as members}:
+            common = dict(presentation)
+            common.pop("members")
+            match members[member_name]:
+                case Mapping() as member:
+                    return common | dict(member)
+                case malformed:
+                    raise TypeError(
+                        f"unsupported presentation member {member_name!r}: "
+                        f"{malformed!r}"
+                    )
+        case malformed:
+            raise TypeError(f"unsupported presentation configuration {malformed!r}")
+
+
+def _checkpoint_output_name(path: Path, output_suffix: str | None) -> str:
+    match output_suffix:
+        case None:
+            return path.stem
+        case str() as suffix:
+            return f"{path.stem}_{suffix}"
+
+
+def _evaluate_member(
+    path: Path,
+    envelope: Mapping[str, object],
+    model,
+    model_values: Mapping[str, object],
+    member: TaskBasisSourceMember,
+    configuration: Mapping[str, object],
+    device: torch.device,
+    output_name: str,
+    publish_artifacts: bool,
+) -> Path:
+    match configuration:
+        case {
+            "task_basis_source_members": Mapping() as source_members,
+        }:
+            match source_members[member.name]:
+                case Mapping() as source_contract:
+                    pass
+                case malformed:
+                    raise TypeError(
+                        f"unsupported source contract for {member.name!r}: "
+                        f"{malformed!r}"
+                    )
+        case malformed:
+            raise TypeError(
+                f"unsupported task-basis source configuration: {malformed!r}"
+            )
+    evaluation = _named_member_mapping(
+        configuration["evaluation"],
+        member.name,
+        "evaluation",
+    )
+    population = _named_member_mapping(
+        configuration["population"]["evaluation"],
+        member.name,
+        "evaluation population",
+    )
+    presentation = _member_presentation(
+        configuration["presentation"],
+        member.name,
+    )
+    match population:
+        case {"source_identities": list() as source_identities}:
+            evaluation_source_identities = tuple(
+                int(value) for value in source_identities
+            )
+        case malformed:
+            raise TypeError(
+                f"unsupported evaluation population member {member.name!r}: "
+                f"{malformed!r}"
+            )
+    output_directory = (
+        ROOT / str(presentation["output_directory"]) / output_name
+    )
+    output_directory.mkdir(parents=True, exist_ok=True)
+    source = open_task_basis_source(
+        member.source_case,
+        model_configuration=model_values,
+        dataset_configuration=member.dataset_configuration,
+        source_configuration=member.source_configuration,
+        device=device,
+    )
+    model_free = tuple(
+        model_free_task_basis_relation(
+            member.source_case,
+            source,
+            member.source_configuration,
+            device,
+            source_identity,
+        )
+        for source_identity in evaluation_source_identities
+    )
+    reports = []
+    physical_row_capacity = int(
+        configuration["execution"]["task_basis_covers"][
+            "physical_row_capacity"
+        ]
+    )
+    for values in evaluation["policies"]:
+        match values:
+            case {
+                "name": name,
+                "critical_epsilon": critical_epsilon,
+                "child_logit_tail_mass": child_logit_tail_mass,
+            }:
+                policy = BasisRejectionPolicy(
+                    str(name),
+                    float(critical_epsilon),
+                    float(child_logit_tail_mass),
+                )
+                match publish_artifacts:
+                    case True:
+                        artifact_source_identities = (
+                            _presentation_source_identities(
+                                presentation,
+                                policy,
+                            )
+                        )
+                    case False:
+                        artifact_source_identities = ()
+                reports.append(
+                    _evaluate_policy(
+                        model,
+                        member.source_case,
+                        source,
+                        model_values,
+                        member.source_configuration,
+                        evaluation,
+                        device,
+                        evaluation_source_identities,
+                        policy,
+                        output_directory,
+                        artifact_source_identities,
+                        presentation,
+                        physical_row_capacity,
+                    )
+                )
+            case malformed:
+                raise TypeError(f"unsupported evaluation policy {malformed!r}")
+    report_path = output_directory / "eval.json"
+    report_path.write_text(
+        json.dumps(
+            {
+                "format": REPORT_FORMAT,
+                "checkpoint_format": envelope["format"],
+                "checkpoint": repository_reference(path),
+                "checkpoint_configuration_reference": envelope[
+                    "configuration_reference"
+                ],
+                "training_contract_sha256": envelope[
+                    "training_contract_sha256"
+                ],
+                "training_state": envelope["training_state"],
+                "basis_execution": "literal_metadata_coefficient_autoencoder",
+                "source_member": member.name,
+                "basis": task_basis_source_case_name(member.source_case),
+                "source_contract": source_contract,
+                "interpretation": dict(
+                    task_basis_evaluation_context(member.source_case)
+                ),
+                "source_data_relation": task_basis_source_metrics(
+                    member.source_case,
+                    source,
+                ),
+                "source_identities": list(evaluation_source_identities),
+                "model_free_basis_relation": _secondary_relation_report(
+                    _concatenate_secondary_relations(list(model_free))
+                ),
+                "outputs": reports,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    return report_path
+
+
 def evaluate_checkpoint_envelope(
     path: Path,
     envelope: Mapping[str, object],
@@ -314,118 +866,84 @@ def evaluate_checkpoint_envelope(
     output_suffix: str | None = None,
     publish_artifacts: bool = True,
 ) -> Path:
-    """Measure every configured on-policy rate in its declared basis."""
+    """Evaluate every configured source member against one checkpoint."""
 
-    model_values = complete_checkpoint_model_configuration(
-        envelope["configuration"]
+    retained_training_contract = _bound_checkpoint_training_contract(
+        envelope,
+        configuration,
     )
-    evaluation = configuration["evaluation"]
-    dataset_configuration = configuration["dataset"]
-    source_configuration = configuration["source"]
-    presentation = configuration["presentation"]
-    match configuration["population"]["evaluation"]:
-        case {"source_identities": list() as source_identities}:
-            evaluation_source_identities = tuple(
-                int(value) for value in source_identities
-            )
-        case values:
-            raise TypeError(f"unsupported evaluation population {values!r}")
+    model_values = complete_checkpoint_model_configuration(
+        retained_training_contract
+    )
     device = torch.device(device_name)
     torch.cuda.set_device(device)
-    dtype = DTYPES[str(model_values["dtype"])]
-    model = build_task_basis_codec(model_values, device=device, dtype=dtype)
+    model = build_task_basis_codec(
+        model_values,
+        device=device,
+        dtype=DTYPES[str(model_values["dtype"])],
+    )
     model.load_state_dict(envelope["model_state"], strict=True)
     model.eval()
-    source_case = task_basis_source_case_from_mapping(model_values["task_basis"])
-    source = open_task_basis_source(
-        source_case,
-        model_configuration=model_values,
-        dataset_configuration=dataset_configuration,
-        source_configuration=source_configuration,
-        device=device,
-    )
-    match output_suffix:
-        case None:
-            output_name = path.stem
-        case str() as suffix:
-            output_name = f"{path.stem}_{suffix}"
-    output_directory = (
-        ROOT / str(presentation["output_directory"]) / output_name
-    )
-    output_directory.mkdir(parents=True, exist_ok=True)
+    members = task_basis_source_members_from_mapping(configuration)
+    member_names = tuple(member.name for member in members)
+    match member_names:
+        case (_single_member,):
+            evaluation_scope = "single_source"
+        case (_first_member, _second_member, *_remaining_members):
+            evaluation_scope = "joint_source"
+        case ():
+            raise ValueError("checkpoint evaluation has no source members")
+    output_name = _checkpoint_output_name(path, output_suffix)
     with torch.no_grad():
-        model_free = tuple(
-            model_free_task_basis_relation(
-                source_case,
-                source,
-                source_configuration,
-                device,
-                source_identity,
+        member_reports = tuple(
+            (
+                member.name,
+                _evaluate_member(
+                    path,
+                    envelope,
+                    model,
+                    model_values,
+                    member,
+                    configuration,
+                    device,
+                    output_name,
+                    publish_artifacts,
+                ),
             )
-            for source_identity in evaluation_source_identities
+            for member in members
         )
-        reports = []
-        for values in evaluation["policies"]:
-            match values:
-                case {
-                    "name": name,
-                    "critical_epsilon": critical_epsilon,
-                    "child_logit_tail_mass": child_logit_tail_mass,
-                }:
-                    policy = BasisRejectionPolicy(
-                        str(name),
-                        float(critical_epsilon),
-                        float(child_logit_tail_mass),
-                    )
-                    match publish_artifacts:
-                        case True:
-                            artifact_source_identities = (
-                                _presentation_source_identities(
-                                    presentation,
-                                    policy,
-                                )
-                            )
-                        case False:
-                            artifact_source_identities = ()
-                    reports.append(
-                        _evaluate_policy(
-                            model,
-                            source_case,
-                            source,
-                            model_values,
-                            source_configuration,
-                            device,
-                            evaluation_source_identities,
-                            policy,
-                            output_directory,
-                            artifact_source_identities,
-                            presentation,
-                        )
-                    )
-                case malformed:
-                    raise TypeError(f"unsupported evaluation policy {malformed!r}")
-    report_path = output_directory / "eval.json"
+    aggregate_directory = (
+        ROOT
+        / str(configuration["presentation"]["output_directory"])
+        / output_name
+    )
+    aggregate_directory.mkdir(parents=True, exist_ok=True)
+    report_path = aggregate_directory / "eval.json"
     report_path.write_text(
         json.dumps(
             {
                 "format": REPORT_FORMAT,
                 "checkpoint_format": envelope["format"],
                 "checkpoint": repository_reference(path),
+                "checkpoint_configuration_reference": envelope[
+                    "configuration_reference"
+                ],
+                "training_contract_sha256": envelope[
+                    "training_contract_sha256"
+                ],
                 "training_state": envelope["training_state"],
                 "basis_execution": "literal_metadata_coefficient_autoencoder",
-                "basis": str(model_values["task_basis"]["name"]),
-                "interpretation": dict(
-                    task_basis_evaluation_context(source_case)
-                ),
-                "source_data_relation": task_basis_source_metrics(
-                    source_case,
-                    source,
-                ),
-                "source_identities": list(evaluation_source_identities),
-                "model_free_basis_relation": _secondary_relation_report(
-                    _concatenate_secondary_relations(list(model_free))
-                ),
-                "outputs": reports,
+                "basis": "task_basis_source_set_v1",
+                "evaluation_scope": evaluation_scope,
+                "source_member_names": list(member_names),
+                "source_member_count": len(member_names),
+                "model_contract": retained_training_contract["model"],
+                "training_contract": retained_training_contract["training"],
+                "resolved_training_contract": retained_training_contract,
+                "member_reports": {
+                    name: repository_reference(member_report)
+                    for name, member_report in member_reports
+                },
             },
             indent=2,
         )

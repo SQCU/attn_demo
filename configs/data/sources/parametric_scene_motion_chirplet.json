@@ -1,0 +1,43 @@
+{
+  "imports": [
+    {"merge": "configs/data/datasets/procedural_parametric_scene_motion_v1.json"}
+  ],
+  "task_basis_source_members": {
+    "motion_chirplet": {
+      "task_basis_source": {
+        "name": "finite_product_motion_chirplet_r3_t1_v1",
+        "motion_chirplet": {
+          "block_extents": [4, 8, 8],
+          "chirp_rates_cycles_per_block": [0.125, 0.0, 0.0],
+          "boundary_law": "periodic_block_zero_extended_terminal_v1"
+        }
+      },
+      "source": {
+        "case": "parametric_scene_motion_chirplet_v1",
+        "scene": {
+          "volume_identities": ["opus_a_v1", "opus_b_v1"],
+          "volume_extent_ranges": [[12, 20], [20, 32], [20, 32]],
+          "target_translation_ranges": [[-0.20, 0.20], [-0.12, 0.12], [-0.20, 0.20]],
+          "target_rotation_ranges": [[-0.35, 0.35], [-0.35, 0.35], [-0.55, 0.55]],
+          "target_scale_ranges": [[0.78, 1.22], [0.78, 1.22], [0.78, 1.22]],
+          "trajectory_amplitude_ranges": [[0.04, 0.18], [0.03, 0.12], [0.04, 0.18]],
+          "trajectory_period_ranges": [[6.0, 16.0], [5.0, 14.0], [7.0, 18.0]],
+          "pivot_y_range": [-0.20, 0.20],
+          "emitter_translation_ranges": [[-0.08, 0.08], [-0.05, 0.05], [-0.08, 0.08]],
+          "receiver_translation_ranges": [[-0.08, 0.08], [-0.05, 0.05], [-0.08, 0.08]],
+          "target_gain_range": [0.65, 1.35],
+          "target_rgb_ranges": [[0.55, 1.0], [0.08, 0.72], [0.16, 0.90]],
+          "background_scatterer_count_range": [0, 12],
+          "background_reflectivity_range": [0.0, 0.16],
+          "background_rgb_ranges": [[0.08, 0.78], [0.12, 0.88], [0.18, 0.96]],
+          "background_scale_ranges": [[0.02, 0.12], [0.02, 0.12], [0.02, 0.12]],
+          "noise_standard_deviation_range": [0.0, 0.025],
+          "receiver_dropout_probability_range": [0.0, 0.15],
+          "sampling_seed": 314159
+        },
+        "support_extent_ranges": [[8, 16], [16, 32], [16, 32]],
+        "frame_rate": 12
+      }
+    }
+  }
+}

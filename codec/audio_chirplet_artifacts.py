@@ -20,6 +20,7 @@ from codec.task_basis_artifacts import (
     task_metric_table,
 )
 from src.data.audio_media import PackedAudioClips
+from src.data.audio_chirplet_synthesis import PackedAudioChirpletSynthesis
 from src.data.audio_chirplet_types import PackedAudioChirpletDocuments
 from src.data.audio_chirplet_relation import audio_chirplet_coefficient_union
 from src.data.audio_waveform_relation import AudioMelTimeRelation
@@ -38,7 +39,7 @@ def _retain_arrived_values(values):
 
 
 def _packed_waveform_positions(
-    clips: PackedAudioClips,
+    clips: PackedAudioClips | PackedAudioChirpletSynthesis,
     selected: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     counts = clips.document_offsets.diff().index_select(0, selected)
@@ -144,10 +145,18 @@ def _coefficient_atlas(
         dtype=torch.int64,
         device=addresses.device,
     )
+    window_start_samples = torch.tensor(
+        documents.window_start_samples,
+        dtype=torch.int64,
+        device=addresses.device,
+    )
     row_window_lengths = window_lengths.index_select(0, window_families)
     frame = torch.div(
-        row_addresses[:, 1]
-        * hop_lengths.index_select(0, window_families)
+        (
+            window_start_samples.index_select(0, window_families)
+            + row_addresses[:, 1]
+            * hop_lengths.index_select(0, window_families)
+        ).clamp_min(0)
         * frame_count,
         documents.sample_counts.index_select(0, row_document_ids),
         rounding_mode="floor",
@@ -201,15 +210,16 @@ def _coefficient_atlases(
     magnification: float,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     scalar_capacity = target.channel_capacity * 2
-    target_values = target.rows.values[:, :scalar_capacity].to(torch.float32).view(
-        target.rows.values.shape[0], target.channel_capacity, 2
-    )
+    target_rows = target.complete_rows
+    target_values = target_rows.values[:, :scalar_capacity].to(
+        torch.float32
+    ).view(target_rows.values.shape[0], target.channel_capacity, 2)
     reconstruction_values = reconstruction.values[:, :scalar_capacity].to(
         torch.float32
     ).view(reconstruction.values.shape[0], target.channel_capacity, 2)
     target_scale = target.coefficient_rms.index_select(
         0,
-        target.rows.document_ids,
+        target_rows.document_ids,
     )
     reconstruction_scale = target.coefficient_rms.index_select(
         0,
@@ -221,7 +231,11 @@ def _coefficient_atlases(
     reconstruction_colors = _coefficient_colors(
         reconstruction_values / reconstruction_scale[:, None, None]
     )
-    union = audio_chirplet_coefficient_union(target, reconstruction)
+    union = audio_chirplet_coefficient_union(
+        target,
+        target_rows,
+        reconstruction,
+    )
     union_target = union.target_values.view(
         union.target_values.shape[0],
         target.channel_capacity,
@@ -244,8 +258,8 @@ def _coefficient_atlases(
     return (
         _coefficient_atlas(
             target,
-            target.rows.addresses,
-            target.rows.document_ids,
+            target_rows.addresses,
+            target_rows.document_ids,
             selected_documents,
             target_colors,
             **operands,
@@ -272,7 +286,7 @@ def _coefficient_atlases(
 def _publish_audio_chirplet_artifacts(
     publisher: CudaNamedTensorArrivalPublisher,
     target: PackedAudioClips,
-    reconstruction: PackedAudioClips,
+    reconstruction: PackedAudioChirpletSynthesis,
     target_coefficients: PackedAudioChirpletDocuments,
     reconstruction_coefficient_rows: PackedBasisRows,
     relation: TaskMetricRelation,
@@ -295,7 +309,11 @@ def _publish_audio_chirplet_artifacts(
         document_relation,
         representative_source_identities,
     )
-    counts, source_positions = _packed_waveform_positions(target, selected)
+    target_counts, target_positions = _packed_waveform_positions(target, selected)
+    reconstruction_counts, reconstruction_positions = _packed_waveform_positions(
+        reconstruction,
+        selected,
+    )
     block_counts, block_seconds, block_columns = _selected_time_blocks(
         time_relation,
         document_relation.axis_coordinates[selected, 0],
@@ -315,13 +333,14 @@ def _publish_audio_chirplet_artifacts(
     arrival = publisher.publish(
         (
             ("representative_document_indices", selected),
-            ("sample_counts", counts),
+            ("target_sample_counts", target_counts),
+            ("reconstruction_sample_counts", reconstruction_counts),
             ("block_counts", block_counts),
             ("block_seconds", block_seconds),
-            ("target_waveforms", target.values.index_select(0, source_positions)),
+            ("target_waveforms", target.values.index_select(0, target_positions)),
             (
                 "reconstruction_waveforms",
-                reconstruction.values.index_select(0, source_positions),
+                reconstruction.values.index_select(0, reconstruction_positions),
             ),
             ("block_metric_columns", block_columns),
             ("mel_block_counts", mel_block_counts),
@@ -339,8 +358,10 @@ def _publish_audio_chirplet_artifacts(
             return AudioChirpletArtifactArrival(
                 values=arrival,
                 layout=AudioChirpletArtifactLayout(
-                    sample_rate=target.sample_rate,
-                    channel_count=target.values.shape[1],
+                    target_sample_rate=target.sample_rate,
+                    reconstruction_sample_rate=reconstruction.sample_rate,
+                    target_channel_count=target.values.shape[1],
+                    reconstruction_channel_count=reconstruction.values.shape[1],
                     policy_name=policy_name,
                     critical_epsilon=critical_epsilon,
                     child_logit_tail_mass=child_logit_tail_mass,
@@ -353,6 +374,9 @@ def _publish_audio_chirplet_artifacts(
                     coefficient_atlas_frame_count=coefficient_atlas_frame_count,
                     coefficient_atlas_size=coefficient_atlas_size,
                     coefficient_atlas_rate=24,
+                    coefficient_error_magnification=(
+                        coefficient_error_magnification
+                    ),
                     metric_figure_layout=metric_figure_layout,
                 ),
             )

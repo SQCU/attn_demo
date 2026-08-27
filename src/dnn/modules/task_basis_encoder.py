@@ -9,8 +9,10 @@ from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 
 from src.data.basis_rows import PackedBasisLayout
+from src.data.epsilon_ztc_estimator_relation import PreparedEpsilonZTCRelation
 
 from .packed_causal_transformer import PackedCausalTransformer
+from .epsilon_ztc_estimator import EpsilonZTCEstimator, EpsilonZTCEstimatorPair
 from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixEmbeddingResult,
@@ -39,6 +41,16 @@ class PreparedTaskBasisEncoding(NamedTuple):
     content_layout: PackedBasisLayout
     complete_layout: PackedBasisLayout
     block_mask: BlockMask
+    epsilon_ztc: "PreparedEpsilonZTCEncoding"
+
+
+class PreparedEpsilonZTCEncoding(NamedTuple):
+    """Label-censored view and masks for both estimator placements."""
+
+    relation: PreparedEpsilonZTCRelation
+    packed: PackedLiteralPrefixEmbeddingResult
+    encoder_block_mask: BlockMask
+    estimator_block_mask: BlockMask | None
 
 
 class TaskBasisEncoderOutput(NamedTuple):
@@ -46,6 +58,7 @@ class TaskBasisEncoderOutput(NamedTuple):
     metadata_tokens: PackedTaskBasisMetadataTokens
     states: torch.Tensor
     block_mask: BlockMask
+    epsilon_ztc: EpsilonZTCEstimatorPair
 
 
 class TaskBasisEncoder(nn.Module):
@@ -101,6 +114,20 @@ class TaskBasisEncoder(nn.Module):
             device=device,
             dtype=dtype,
         )
+        self.epsilon_ztc_shallow = EpsilonZTCEstimator(
+            config.epsilon_ztc_estimator,
+            hidden_dim=config.hidden_dim,
+            seed_offset=30000,
+            device=device,
+            dtype=dtype,
+        )
+        self.epsilon_ztc_deep = EpsilonZTCEstimator(
+            config.epsilon_ztc_estimator,
+            hidden_dim=config.hidden_dim,
+            seed_offset=40000,
+            device=device,
+            dtype=dtype,
+        )
         self.latent_projection = ConfiguredProjection(
             config.hidden_dim,
             config.latent_dim,
@@ -113,6 +140,7 @@ class TaskBasisEncoder(nn.Module):
 
 
 __all__ = [
+    "PreparedEpsilonZTCEncoding",
     "PreparedTaskBasisEncoding",
     "TaskBasisEncoder",
     "TaskBasisEncoderOutput",

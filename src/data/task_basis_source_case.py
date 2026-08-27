@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TypeAlias
+from typing import NamedTuple, TypeAlias
 
 from .audio_chirplet_types import (
     AudioChirpletConfig,
@@ -13,9 +13,31 @@ from .haar_task_basis import (
     HaarTaskBasisConfig,
     haar_task_basis_config_from_mapping,
 )
+from .motion_chirplet_source_documents import (
+    MotionChirpletConfig,
+    motion_chirplet_config_from_mapping,
+)
+from .pulse_echo_source_documents import (
+    PulseEchoConfig,
+    pulse_echo_config_from_mapping,
+)
 
 
-TaskBasisSourceCase: TypeAlias = AudioChirpletConfig | HaarTaskBasisConfig
+TaskBasisSourceCase: TypeAlias = (
+    AudioChirpletConfig
+    | HaarTaskBasisConfig
+    | MotionChirpletConfig
+    | PulseEchoConfig
+)
+
+
+class TaskBasisSourceMember(NamedTuple):
+    """One configuration-selected source outside the shared model."""
+
+    name: str
+    source_case: TaskBasisSourceCase
+    dataset_configuration: Mapping[str, object]
+    source_configuration: Mapping[str, object]
 
 
 def task_basis_source_case_from_mapping(
@@ -34,11 +56,100 @@ def task_basis_source_case_from_mapping(
             "image_haar": Mapping() as configuration,
         }:
             return haar_task_basis_config_from_mapping(configuration)
+        case {
+            "name": "finite_product_motion_chirplet_r3_t1_v1",
+            "motion_chirplet": Mapping() as configuration,
+        }:
+            return motion_chirplet_config_from_mapping(configuration)
+        case {
+            "name": "finite_product_pulse_echo_chirplet_v1",
+            "pulse_echo": Mapping() as configuration,
+        }:
+            return pulse_echo_config_from_mapping(configuration)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
 
+def task_basis_source_members_from_mapping(
+    configuration: Mapping[str, object],
+) -> tuple[TaskBasisSourceMember, ...]:
+    """Resolve named imported members without copying their source semantics."""
+
+    match configuration:
+        case {"task_basis_source_members": Mapping() as member_values}:
+            return tuple(
+                _task_basis_source_member(str(name), values)
+                for name, values in member_values.items()
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported task-basis source population {unsupported!r}"
+            )
+
+
+def task_basis_source_case_name(source_case: TaskBasisSourceCase) -> str:
+    """Return the literal configuration discriminator for reporting only."""
+
+    match source_case:
+        case AudioChirpletConfig():
+            return "complete_complex_audio_chirplet_frame_v1"
+        case HaarTaskBasisConfig():
+            return "orthonormal_haar_2d_v1"
+        case MotionChirpletConfig():
+            return "finite_product_motion_chirplet_r3_t1_v1"
+        case PulseEchoConfig():
+            return "finite_product_pulse_echo_chirplet_v1"
+
+
+def _task_basis_source_member(
+    name: str,
+    values: object,
+) -> TaskBasisSourceMember:
+    match values:
+        case {
+            "task_basis_source": Mapping() as source_case,
+            "dataset": Mapping() as dataset,
+            "source": Mapping() as source,
+        }:
+            return TaskBasisSourceMember(
+                name,
+                task_basis_source_case_from_mapping(source_case),
+                dataset,
+                source,
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported task-basis source member {name!r}: {unsupported!r}"
+            )
+
+
+def task_basis_source_member_by_name(
+    members: tuple[TaskBasisSourceMember, ...],
+    name: str,
+) -> TaskBasisSourceMember:
+    selected = []
+    for member in members:
+        match member.name == name:
+            case True:
+                selected.append(member)
+            case False:
+                pass
+    match tuple(selected):
+        case (member,):
+            return member
+        case ():
+            raise KeyError(f"unknown task-basis source member {name!r}")
+        case duplicates:
+            raise ValueError(
+                f"duplicate task-basis source member {name!r}: {duplicates!r}"
+            )
+
+
 __all__ = [
     "TaskBasisSourceCase",
+    "TaskBasisSourceMember",
     "task_basis_source_case_from_mapping",
+    "task_basis_source_case_name",
+    "task_basis_source_member_by_name",
+    "task_basis_source_members_from_mapping",
 ]

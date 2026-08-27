@@ -1,22 +1,26 @@
 {
-  "dataset": {
-    "case": "content_addressed_blobs_v1",
-    "descriptor": {
-      "format": "attn_demo_dataset_v1",
-      "identity": "ghost_in_the_shell_audio_v1",
-      "digest": "885f270b57bb60616596e5b1142b748e046417a0315f112e76987ee0b98fbd67",
-      "blobs": [
-        {
-          "name": "manifest.json",
-          "sha256": "ab72ede79291ba0fc1f142c16f072c13c75e604c8de181a06c29108061235995",
-          "byte_length": 1701
-        },
-        {
-          "name": "audio_population.f32le",
-          "sha256": "ceca4dedcb1334a0b795fdfe8a18c36733813bab6e04df9140010e78a7998419",
-          "byte_length": 3387211776
+  "task_basis_source_members": {
+    "audio_chirplet": {
+      "dataset": {
+        "case": "content_addressed_blobs_v1",
+        "descriptor": {
+          "format": "attn_demo_dataset_v1",
+          "identity": "ghost_in_the_shell_audio_v1",
+          "digest": "885f270b57bb60616596e5b1142b748e046417a0315f112e76987ee0b98fbd67",
+          "blobs": [
+            {
+              "name": "manifest.json",
+              "sha256": "ab72ede79291ba0fc1f142c16f072c13c75e604c8de181a06c29108061235995",
+              "byte_length": 1701
+            },
+            {
+              "name": "audio_population.f32le",
+              "sha256": "ceca4dedcb1334a0b795fdfe8a18c36733813bab6e04df9140010e78a7998419",
+              "byte_length": 3387211776
+            }
+          ]
         }
-      ]
+      }
     }
   }
 }

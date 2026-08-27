@@ -172,6 +172,30 @@ feature into the baseline: baseline admission remains closed until the project
 has completed three test series on three data distributions of increasing
 complexity and passed all three user acceptance gates.
 
+## Joint-source acceptance
+
+Acceptance for the arbitrary-support-rank unification is defined by
+`docs/joint-source-acceptance-revision-plan.md` and is ONE training run
+whose every update batch mixes documents from all four declared sources
+(image Haar, audio chirplet, motion, pulse-echo) through one model, one
+optimizer, and one policy distribution, reducing loss and improving
+evaluation on all four inside that single run. Per-source runs — including
+the existing sibling `sit_*_10min` configurations — are development
+scaffolding, not acceptance, and a report of "N passing runs, one per field
+kind" must be refused as not testing the claim:
+
+> "insetad of using a representational scheme so non-redundant and so
+> un-duplicated that training on all 4 in the same batch samplings and
+> training runs is possible and reduces loss on all 4, improves eval on all
+> 4, etc."
+>
+> — User, 2026-08-26
+
+Per-source loss weights, learning rates, parameters, or codebooks convert
+the joint run back into independent policies sharing a process and are
+forbidden; allocation counts and declared per-document normalization are the
+only admitted balance operands.
+
 ## Test embargo
 
 > “also delete every single test in the repository and update your agentfiles and memoryfiles and so on to articulate that you do not get to add any test to the repository without a specific block quoted user originated citation giving that one test permission to exist.”
@@ -209,8 +233,8 @@ and inherited branches do not bypass the rule.
 ## Coefficient data authority
 
 `src.data.CoefficientBatch` is source-side storage for the Haar basis, not an
-alternate model API. Audio chirplets, motion chirplets, and Haar all lower to the one
-`PackedBasisRows` relation before model execution. Each row names one explicit
+alternate model API. Audio chirplets, motion chirplets, pulse-echo chirplets,
+and Haar all lower to the one `PackedBasisRows` relation before model execution. Each row names one explicit
 basis coordinate and carries one H-rank value vector through the shared
 embedding/unembedding. Cells, orientations, basis kinds, and scales may not be
 inferred, packed together, or promoted into alternate model paths. Runtime

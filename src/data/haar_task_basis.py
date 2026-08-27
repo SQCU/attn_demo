@@ -2,18 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 import torch
 import wavelets
 
-from . import basis_geometry as geometry_schema
-from .basis_refinement_graph import (
-    intrinsic_refinement_field,
-    realized_refinement_field,
-)
 from .basis_rows import (
     BasisRejectionPolicy,
     PackedBasisRows,
@@ -22,12 +16,14 @@ from .haar_coefficient_policy import reject_haar_coefficients
 from .haar_coefficient_source import coefficient_batch_haar_relation
 from .haar_coefficient_types import PackedHaarDocuments
 from .image_serialization import ImageCoefficientSerialization
-from .model_tensor_packets import BasisEncoderTensorPacket, explicit_basis_layout
+from .model_tensor_packets import (
+    empty_basis_rate_observations,
+    task_basis_encoder_packet,
+)
 from .sources.dragon import (
     open_source as open_dragon_source,
     prepare as prepare_dragon_source,
 )
-from .source_sampling import exclusive_prefix_offsets
 from .task_metric_relation import (
     TaskMetricRelation,
     TaskMetricTable,
@@ -58,199 +54,15 @@ def haar_task_basis_config_from_mapping(
     )
 
 
-_HAAR_SOURCE_POLICY_RECORD = 1
-_HAAR_SOURCE_ROOT_ADDRESS_RECORD = 2
-
-
-def _haar_geometry(
-    documents: PackedHaarDocuments,
-    policy: BasisRejectionPolicy,
-    *,
-    descriptor_width: int,
-):
-    """Lower Haar geometry through the dimension-generic record grammar."""
-
-    complete = documents.complete_rows
-    root_spans = documents.intrinsic_graph.index.root_spans
-    device = complete.values.device
-    document_count = documents.heights.shape[0]
-    document_ids = torch.arange(
-        document_count,
-        dtype=torch.int64,
-        device=device,
-    )
-    temporal_axis_counts = torch.zeros_like(document_ids)
-    refinement_stage_counts = (documents.levels - 1).clamp_min(0)
-    root_counts = root_spans.document_offsets.diff()
-    normalization_log2_q16 = torch.round(
-        torch.log2(documents.coefficient_rms) * (1 << 16)
-    ).to(torch.int64)
-    summary_rows = torch.stack(
-        (
-            documents.rows.document_offsets.diff(),
-            documents.complete_coefficient_counts,
-            documents.channel_counts,
-            root_counts,
-            normalization_log2_q16,
-            torch.zeros_like(document_ids),
-            torch.zeros_like(document_ids),
-        ),
-        dim=1,
-    )
-
-    axis_counts = torch.full_like(document_ids, 2)
-    axis_document_offsets = exclusive_prefix_offsets(axis_counts)
-    axis_documents = torch.repeat_interleave(document_ids, axis_counts)
-    axis_ordinals = torch.arange(
-        axis_documents.shape[0],
-        dtype=torch.int64,
-        device=device,
-    ) - axis_document_offsets.index_select(0, axis_documents)
-    axis_extents = torch.stack(
-        (documents.heights, documents.widths),
-        dim=1,
-    ).reshape(-1)
-    root_extents = torch.bitwise_left_shift(
-        torch.ones_like(refinement_stage_counts),
-        refinement_stage_counts,
-    ).repeat_interleave(2)
-    digit_counts = refinement_stage_counts.repeat_interleave(2)
-    axis_rows = torch.stack(
-        (
-            axis_ordinals,
-            axis_extents,
-            root_extents,
-            torch.zeros_like(axis_ordinals),
-            torch.ones_like(axis_ordinals),
-            torch.ones_like(axis_ordinals),
-            torch.ones_like(axis_ordinals),
-            torch.zeros_like(axis_ordinals),
-            digit_counts,
-        ),
-        dim=1,
-    )
-
-    event_counts = refinement_stage_counts * 2
-    event_document_offsets = exclusive_prefix_offsets(event_counts)
-    event_documents = torch.repeat_interleave(document_ids, event_counts)
-    local_event_positions = torch.arange(
-        event_documents.shape[0],
-        dtype=torch.int64,
-        device=device,
-    ) - event_document_offsets.index_select(0, event_documents)
-    event_ordinals = torch.remainder(local_event_positions, 2)
-    event_rows = torch.stack(
-        (
-            torch.div(local_event_positions, 2, rounding_mode="floor"),
-            event_ordinals,
-            event_ordinals,
-            torch.div(local_event_positions, 2, rounding_mode="floor"),
-            torch.full_like(event_ordinals, 2),
-        ),
-        dim=1,
-    )
-
-    root_documents = root_spans.document_ids
-    root_positions = torch.arange(
-        root_documents.shape[0],
-        dtype=torch.int64,
-        device=device,
-    )
-    local_root_positions = root_positions - root_spans.document_offsets.index_select(
-        0,
-        root_documents,
-    )
-    root_rows = torch.stack(
-        (local_root_positions, root_spans.source_root_ordinals),
-        dim=1,
-    )
-    temporal_key_rows = root_positions.new_empty((0, 3))
-    temporal_key_document_offsets = root_spans.document_offsets.new_zeros(
-        document_count + 1
-    )
-
-    stage_zero_rows = torch.nonzero(complete.refinement_stages.eq(0)).flatten()
-    root_addresses = complete.addresses.new_zeros((root_positions.shape[0], 4))
-    root_addresses.index_copy_(
-        0,
-        complete.root_span_positions.index_select(0, stage_zero_rows),
-        complete.addresses.index_select(0, stage_zero_rows),
-    )
-    source_counts = root_counts + 1
-    source_document_offsets = exclusive_prefix_offsets(source_counts)
-    source_rows = root_positions.new_zeros(
-        (int(source_document_offsets[-1]), 7)
-    )
-    policy_positions = source_document_offsets[:-1]
-    source_rows[policy_positions, 0] = _HAAR_SOURCE_POLICY_RECORD
-    source_rows[policy_positions, 1] = round(
-        math.log2(policy.critical_epsilon) * (1 << 16)
-    )
-    source_rows[policy_positions, 2] = round(
-        policy.child_logit_tail_mass * (1 << 16)
-    )
-    root_source_positions = (
-        source_document_offsets.index_select(0, root_documents)
-        + 1
-        + local_root_positions
-    )
-    source_rows[root_source_positions, 0] = _HAAR_SOURCE_ROOT_ADDRESS_RECORD
-    source_rows[root_source_positions, 1] = local_root_positions
-    source_rows[root_source_positions, 2:6] = root_addresses
-
-    return geometry_schema.pack_basis_geometry(
-        summary_rows,
-        temporal_axis_counts,
-        refinement_stage_counts,
-        axis_rows,
-        axis_document_offsets,
-        event_rows,
-        event_document_offsets,
-        root_rows,
-        root_spans.document_offsets,
-        temporal_key_rows,
-        temporal_key_document_offsets,
-        source_rows,
-        source_document_offsets,
-        descriptor_width=descriptor_width,
-    )
-
-
-def haar_encoder_packet(
-    documents: PackedHaarDocuments,
-    policy: BasisRejectionPolicy,
-    *,
-    descriptor_width: int,
-) -> BasisEncoderTensorPacket:
-    geometry = _haar_geometry(
-        documents,
-        policy,
-        descriptor_width=descriptor_width,
-    )
-    intrinsic = intrinsic_refinement_field(documents.intrinsic_graph)
-    return BasisEncoderTensorPacket(
-        rows=documents.rows,
-        complete_layout=explicit_basis_layout(
-            documents.complete_rows,
-            documents.coefficient_rms,
-        ),
-        metadata_img_values=geometry.values,
-        metadata_img_document_row_offsets=geometry.document_row_offsets,
-        intrinsic_sparsity=intrinsic,
-        realized_sparsity=realized_refinement_field(
-            documents.intrinsic_graph,
-            documents.realized_graph,
-        ),
-    )
-
-
 def haar_task_metric_relation(
     prepared: PreparedTaskBasisAutoencoding,
+    metric_target_rows: PackedBasisRows,
+    metric_target_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     target = prepared.target
     union = basis_coefficient_union(
-        target.rows,
+        metric_target_rows,
         reconstruction,
         scalar_capacity=target.channel_capacity,
     )
@@ -265,7 +77,7 @@ def haar_task_metric_relation(
         complete_union.document_ids,
         document_count,
     )
-    rejected = target.complete_coefficient_energy - target.retained_coefficient_energy
+    rejected = target.complete_coefficient_energy - metric_target_energy
     complete_scalars = (
         target.complete_coefficient_counts * target.channel_counts
     ).to(torch.float32)
@@ -426,21 +238,23 @@ def prepare_haar_task_basis_autoencoding(
     policy: BasisRejectionPolicy,
 ) -> PreparedTaskBasisAutoencoding:
     identities = tuple(int(value) for value in sample_ids)
+    metadata = model_configuration["metadata_rvq"]
     target = reject_haar_coefficients(
         coefficient_batch_haar_relation(
             sample_haar_task_basis_source(source, identities),
             identities,
+            descriptor_width=int(metadata["descriptor_width"]),
         ),
         policy,
     )
-    metadata = model_configuration["metadata_rvq"]
     return PreparedTaskBasisAutoencoding(
         source_reference=target.complete_rows,
         target=target,
-        encoder=haar_encoder_packet(
+        encoder=task_basis_encoder_packet(
             target,
-            policy,
-            descriptor_width=int(metadata["descriptor_width"]),
+            empty_basis_rate_observations(
+                target.intrinsic_graph.critical_log_epsilon
+            ),
         ),
         policy=policy,
     )
@@ -460,7 +274,6 @@ def haar_task_basis_source_metrics(source) -> Mapping[str, float | int]:
 __all__ = [
     "HaarTaskBasisConfig",
     "PackedHaarDocuments",
-    "haar_encoder_packet",
     "haar_task_basis_config_from_mapping",
     "haar_task_basis_source_metrics",
     "haar_task_metric_relation",

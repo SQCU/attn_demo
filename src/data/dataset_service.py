@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+import ctypes
 import hashlib
 import json
 from pathlib import Path
@@ -89,6 +90,16 @@ def _dataset_digest(blobs: Sequence[DatasetBlobDescriptor]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def make_dataset_descriptor(
+    identity: str,
+    blobs: Sequence[DatasetBlobDescriptor],
+) -> DatasetDescriptor:
+    """Construct one descriptor whose digest is derived from exact blobs."""
+
+    declared = tuple(blobs)
+    return DatasetDescriptor(identity, _dataset_digest(declared), declared)
+
+
 def dataset_descriptor_from_mapping(
     values: Mapping[str, object],
 ) -> DatasetDescriptor:
@@ -164,6 +175,28 @@ def _descriptor_mapping(descriptor: DatasetDescriptor) -> dict[str, object]:
         "digest": descriptor.digest,
         "blobs": _blob_payload(descriptor.blobs),
     }
+
+
+def dataset_descriptor_mapping(
+    descriptor: DatasetDescriptor,
+) -> dict[str, object]:
+    """Publish the canonical JSON relation for a computed descriptor."""
+
+    return _descriptor_mapping(descriptor)
+
+
+def cpu_tensor_byte_view(values: torch.Tensor) -> memoryview:
+    """Expose one contiguous CPU tensor as bytes without a NumPy adapter."""
+
+    byte_count = values.numel() * values.element_size()
+    match byte_count:
+        case 0:
+            return memoryview(bytearray())
+        case _:
+            storage = (ctypes.c_ubyte * byte_count).from_address(
+                values.data_ptr()
+            )
+            return memoryview(storage).cast("B")
 
 
 def _serve_connection(
@@ -419,7 +452,7 @@ def _read_range(
         response = _read_json_line(stream)
         if int(response["byte_length"]) != requested.byte_length:
             raise ValueError("dataset service returned a different byte count")
-        target = memoryview(destination.numpy()).cast("B")
+        target = cpu_tensor_byte_view(destination)
         received = 0
         while received < len(target):
             count = stream.readinto(target[received:])
@@ -583,7 +616,7 @@ def read_dataset_blob(client: DatasetClient, name: str) -> bytes:
         (DatasetByteRange(name, 0, blob.byte_length),),
         (destination,),
     )
-    return destination.numpy().tobytes()
+    return bytes(cpu_tensor_byte_view(destination))
 
 
 def dataset_client_metrics(client: DatasetClient) -> Mapping[str, float | int]:
@@ -610,11 +643,14 @@ __all__ = [
     "DatasetDiscoveryConfig",
     "DatasetReplicaEndpoint",
     "LocalDatasetReplica",
+    "cpu_tensor_byte_view",
     "dataset_descriptor_from_mapping",
+    "dataset_descriptor_mapping",
     "dataset_discovery_config_from_mapping",
     "discover_dataset_replicas",
     "dataset_client_metrics",
     "dataset_service_metrics",
+    "make_dataset_descriptor",
     "open_dataset_client",
     "open_local_dataset_replica",
     "read_dataset_blob",

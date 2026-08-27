@@ -3,34 +3,43 @@
     {"merge": "configs/presentation/task_basis_metric_figures.json"}
   ],
   "presentation": {
-    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_10min",
-    "coefficient_atlas_size": 512,
-    "coefficient_error_magnification": 32.0,
-    "cases": [
-      {
-        "policy": {
-          "name": "critical_epsilon_child_logit_tail_v1",
-          "critical_epsilon": 0.25,
-          "child_logit_tail_mass": 0.0
-        },
-        "source_identities": [5000000]
-      },
-      {
-        "policy": {
+    "members": {
+      "haar_dragon": {
+        "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_10min/haar_dragon",
+        "training_trajectory_policy": {
           "name": "critical_epsilon_child_logit_tail_v1",
           "critical_epsilon": 1.0,
           "child_logit_tail_mass": 0.1
         },
-        "source_identities": [5000000, 5000001]
-      },
-      {
-        "policy": {
-          "name": "critical_epsilon_child_logit_tail_v1",
-          "critical_epsilon": 4.0,
-          "child_logit_tail_mass": 0.25
-        },
-        "source_identities": [5000000]
+        "coefficient_atlas_size": 512,
+        "coefficient_error_magnification": 32.0,
+        "cases": [
+          {
+            "policy": {
+              "name": "critical_epsilon_child_logit_tail_v1",
+              "critical_epsilon": 1.0,
+              "child_logit_tail_mass": 0.1
+            },
+            "source_identities": [5000000]
+          },
+          {
+            "policy": {
+              "name": "critical_epsilon_child_logit_tail_v1",
+              "critical_epsilon": 4.0,
+              "child_logit_tail_mass": 0.1
+            },
+            "source_identities": [5000000]
+          },
+          {
+            "policy": {
+              "name": "critical_epsilon_child_logit_tail_v1",
+              "critical_epsilon": 1.0,
+              "child_logit_tail_mass": 0.25
+            },
+            "source_identities": [5000000]
+          }
+        ]
       }
-    ]
+    }
   }
 }

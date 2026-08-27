@@ -1,0 +1,28 @@
+{
+  "population": {
+    "training": {
+      "case": "joint_task_basis_sources_v1",
+      "members": {
+        "pulse_echo": {
+          "documents_per_update": 1,
+          "first_source_identity": 7000000,
+          "source_identity_period": null
+        }
+      }
+    },
+    "evaluation": {
+      "members": {
+        "pulse_echo": {
+          "source_identities": [
+            8000000,
+            8000001,
+            8000002,
+            8000003,
+            8000004,
+            8000005
+          ]
+        }
+      }
+    }
+  }
+}

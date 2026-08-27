@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 import json
 from pathlib import Path
 import sys
@@ -14,6 +15,9 @@ sys.path.insert(0, str(ROOT))
 from codec.sit_task_basis_checkpoint_evaluation import evaluate_checkpoint
 from codec.sit_configuration_io import load_configuration
 from codec.task_basis_formats import TASK_BASIS_EVALUATION_SERIES_FORMAT
+from codec.task_basis_matched_wallclock import (
+    write_task_basis_matched_wallclock_relation,
+)
 from codec.repository_paths import repository_reference
 from codec.task_basis_training_trajectory import (
     write_task_basis_training_trajectory,
@@ -25,30 +29,46 @@ def main() -> None:
     parser.add_argument("--checkpoint-directory", type=Path, required=True)
     parser.add_argument("--configuration", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
-    parser.add_argument("--manifest", type=Path, required=True)
     arguments = parser.parse_args()
 
     configuration = load_configuration(arguments.configuration)
     checkpoint_directory = arguments.checkpoint_directory.expanduser().resolve()
-    checkpoint_paths = []
-    for path in (
+    output_directory = (
+        ROOT / str(configuration["presentation"]["output_directory"])
+    )
+    output_directory.mkdir(parents=True, exist_ok=True)
+    manifest = output_directory / "evaluation_series.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "format": TASK_BASIS_EVALUATION_SERIES_FORMAT,
+                "status": "incomplete",
+                "checkpoint_directory": repository_reference(
+                    checkpoint_directory
+                ),
+                "configuration": repository_reference(
+                    arguments.configuration.expanduser().resolve()
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    checkpoint_candidates = (
         checkpoint_directory / "initial.pt",
         checkpoint_directory / "middle.pt",
         checkpoint_directory / "final.pt",
-    ):
-        match path.exists():
-            case True:
-                checkpoint_paths.append(path)
-            case False:
-                pass
-    checkpoints = tuple(checkpoint_paths)
-    match checkpoints:
-        case ():
+    )
+    match tuple(path.exists() for path in checkpoint_candidates):
+        case (True, True, True):
+            checkpoints = checkpoint_candidates
+        case availability:
             raise FileNotFoundError(
-                f"no initial, middle, or final checkpoints in {checkpoint_directory}"
+                "training-series evaluation requires initial, middle, and "
+                f"final checkpoints in {checkpoint_directory}; retained "
+                f"availability is {availability!r}"
             )
-        case _:
-            pass
     reports = tuple(
         evaluate_checkpoint(
             checkpoint,
@@ -58,27 +78,48 @@ def main() -> None:
         )
         for checkpoint in checkpoints
     )
-    manifest = arguments.manifest.expanduser().resolve()
-    manifest.parent.mkdir(parents=True, exist_ok=True)
     trajectory = write_task_basis_training_trajectory(
         reports,
-        manifest.parent,
+        output_directory,
         configuration["presentation"],
         ROOT / str(configuration["telemetry"]["path"]),
     )
+    match configuration["evaluation"]:
+        case {"matched_wallclock": Mapping()}:
+            matched_wallclock = write_task_basis_matched_wallclock_relation(
+                reports,
+                output_directory,
+                configuration["evaluation"],
+                float(configuration["training"]["maximum_training_seconds"]),
+            )
+        case _:
+            matched_wallclock = None
+    match matched_wallclock:
+        case None:
+            matched_wallclock_reference = None
+        case Path() as relation_path:
+            matched_wallclock_reference = repository_reference(relation_path)
     pending = manifest.with_name(f"{manifest.name}.pending")
     pending.write_text(
         json.dumps(
             {
                 "format": TASK_BASIS_EVALUATION_SERIES_FORMAT,
+                "status": "complete",
                 "checkpoint_directory": repository_reference(
                     checkpoint_directory
+                ),
+                "configuration": repository_reference(
+                    arguments.configuration.expanduser().resolve()
                 ),
                 "checkpoints": [
                     repository_reference(path) for path in checkpoints
                 ],
                 "reports": [repository_reference(path) for path in reports],
                 "training_trajectory": repository_reference(trajectory),
+                "maximum_training_seconds": float(
+                    configuration["training"]["maximum_training_seconds"]
+                ),
+                "matched_wallclock_relation": matched_wallclock_reference,
             },
             indent=2,
             sort_keys=True,

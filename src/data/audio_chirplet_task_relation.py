@@ -14,11 +14,15 @@ from .task_basis_types import PreparedTaskBasisAutoencoding
 def audio_chirplet_task_metric_relation(
     basis: AudioChirpletConfig,
     prepared: PreparedTaskBasisAutoencoding,
+    metric_target_rows: PackedBasisRows,
+    metric_target_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     target = prepared.target
     measured = measure_audio_chirplet_relation(
         target,
+        metric_target_rows,
+        metric_target_energy,
         reconstruction,
     )
     frame_sample_ids = target.sample_ids[measured.frame_document_ids]

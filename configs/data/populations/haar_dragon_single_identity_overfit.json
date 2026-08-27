@@ -4,10 +4,18 @@
   ],
   "population": {
     "training": {
-      "source_identity_period": 1
+      "members": {
+        "haar_dragon": {
+          "source_identity_period": 1
+        }
+      }
     },
     "evaluation": {
-      "source_identities": [5000000]
+      "members": {
+        "haar_dragon": {
+          "source_identities": [5000000]
+        }
+      }
     }
   }
 }

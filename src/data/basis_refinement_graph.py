@@ -13,6 +13,7 @@ bitmasks, or independent sparsification orderings.
 from __future__ import annotations
 
 import math
+from typing import NamedTuple
 
 import torch
 
@@ -28,6 +29,19 @@ from .product_refinement import (
     reindex_product_refinement,
 )
 from .source_sampling import exclusive_prefix_offsets
+
+
+class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
+    """Sparse document observations obtained by inverting the intrinsic rate curve.
+
+    Documents without a finite coefficient-bearing transition have no row in
+    this relation.  ``achieved_coefficient_rows`` records the indivisible-node
+    floor-side rate represented by each returned log-epsilon coordinate.
+    """
+
+    document_ids: torch.Tensor
+    sampled_log_epsilon: torch.Tensor
+    achieved_coefficient_rows: torch.Tensor
 
 
 def _edge_parent_positions(index: ProductRefinementIndex) -> torch.Tensor:
@@ -91,8 +105,9 @@ def refinement_graph(
     index: ProductRefinementIndex,
     coefficient_mandatory: torch.Tensor,
     coefficient_own_log_epsilon: torch.Tensor,
+    coefficient_child_log_priority: torch.Tensor,
 ) -> PackedBasisRefinementGraph:
-    """Publish one document/root-span/stage/Morton ordered forest."""
+    """Publish one ordered forest with distinct threshold and priority fields."""
 
     node_order = causal_product_order(index)
     ordered_index = reindex_product_refinement(index, node_order)
@@ -101,6 +116,10 @@ def refinement_graph(
         ordered_index.coefficient_row_positions,
     )
     epsilon_values = coefficient_own_log_epsilon.index_select(
+        0,
+        ordered_index.coefficient_row_positions,
+    )
+    priority_values = coefficient_child_log_priority.index_select(
         0,
         ordered_index.coefficient_row_positions,
     )
@@ -127,6 +146,19 @@ def refinement_graph(
         reduce="amax",
         include_self=True,
     )
+    own_log_priority = torch.full(
+        (node_count,),
+        -torch.inf,
+        dtype=priority_values.dtype,
+        device=priority_values.device,
+    )
+    own_log_priority.scatter_reduce_(
+        0,
+        ordered_index.coefficient_node_positions,
+        priority_values,
+        reduce="amax",
+        include_self=True,
+    )
     return PackedBasisRefinementGraph(
         index=ordered_index,
         node_mandatory=mandatory_count > 0,
@@ -135,82 +167,71 @@ def refinement_graph(
             ordered_index.parent_positions,
             ordered_index.node_stages,
         ),
+        child_log_priority=critical_refinement_field(
+            own_log_priority,
+            ordered_index.parent_positions,
+            ordered_index.node_stages,
+        ),
     )
 
 
-def select_refinement_nodes(
+def refinement_graph_with_coefficient_child_log_priority(
     graph: PackedBasisRefinementGraph,
-    *,
-    critical_epsilon: float,
-    child_logit_tail_mass: float,
-) -> BasisRefinementSelection:
-    """Accept causal edges and suppress rejected descendant intervals."""
+    coefficient_child_log_priority: torch.Tensor,
+) -> PackedBasisRefinementGraph:
+    """Replace allocation logits from rows already in graph coefficient order."""
 
     index = graph.index
-    node_count = index.node_stages.shape[0]
-    edge_positions = torch.arange(
-        index.child_positions.shape[0],
-        dtype=torch.int64,
-        device=index.child_positions.device,
-    )
-    edge_parents = _edge_parent_positions(index)
-    children = index.child_positions
-    child_logits = graph.critical_log_epsilon.index_select(0, children)
-    parent_maximum = torch.full(
-        (node_count,),
+    own_log_priority = torch.full(
+        (index.node_stages.shape[0],),
         -torch.inf,
-        dtype=child_logits.dtype,
-        device=child_logits.device,
-    ).scatter_reduce(
+        dtype=coefficient_child_log_priority.dtype,
+        device=coefficient_child_log_priority.device,
+    )
+    own_log_priority.scatter_reduce_(
         0,
-        edge_parents,
-        child_logits,
+        index.coefficient_node_positions,
+        coefficient_child_log_priority,
         reduce="amax",
         include_self=True,
     )
-    exponentials = torch.exp(
-        child_logits - parent_maximum.index_select(0, edge_parents)
+    return PackedBasisRefinementGraph(
+        index=index,
+        node_mandatory=graph.node_mandatory,
+        critical_log_epsilon=graph.critical_log_epsilon,
+        child_log_priority=critical_refinement_field(
+            own_log_priority,
+            index.parent_positions,
+            index.node_stages,
+        ),
     )
-    parent_mass = torch.zeros_like(parent_maximum).index_add(
-        0,
-        edge_parents,
-        exponentials,
-    )
-    probability = exponentials / parent_mass.index_select(
-        0,
-        edge_parents,
-    ).clamp_min(torch.finfo(exponentials.dtype).tiny)
 
-    raw_retained = graph.critical_log_epsilon >= math.log(critical_epsilon)
-    raw_retained[children] &= probability >= child_logit_tail_mass
-    mandatory_closure = graph.node_mandatory.clone()
+
+def _realize_refinement_node_mask(
+    graph: PackedBasisRefinementGraph,
+    raw_retained: torch.Tensor,
+) -> BasisRefinementSelection:
+    """Apply one ancestor-aware node proposal to the present CSR frontier."""
+
+    index = graph.index
+    node_count = index.node_stages.shape[0]
+    edge_parents = _edge_parent_positions(index)
+    children = index.child_positions
     maximum_stage = int(
         torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
         .max()
         .to("cpu")
     )
-    for stage in reversed(range(1, maximum_stage + 1)):
-        mandatory_nodes = torch.nonzero(
-            index.node_stages.eq(stage) & mandatory_closure
-        ).flatten()
-        mandatory_closure[
-            index.parent_positions.index_select(0, mandatory_nodes)
-        ] = True
-    raw_retained |= mandatory_closure
-
     retained = torch.zeros(
         node_count,
         dtype=torch.bool,
         device=index.node_stages.device,
     )
     roots = torch.nonzero(index.parent_positions < 0).flatten()
-    # Roots are structural availability records, not candidate edges.  Every
-    # root enters the causal frontier; epsilon-ZTC rejection begins at its
-    # explicit outgoing CSR edges.
     retained[roots] = True
     suppressed = torch.zeros_like(retained)
-    accepted_parts = [edge_positions.new_empty(0)]
-    rejected_parts = [edge_positions.new_empty(0)]
+    accepted_parts = [children.new_empty(0)]
+    rejected_parts = [children.new_empty(0)]
     child_stages = index.node_stages.index_select(0, children)
     for stage in range(1, maximum_stage + 1):
         stage_edges = torch.nonzero(child_stages.eq(stage)).flatten()
@@ -269,6 +290,334 @@ def select_refinement_nodes(
     )
 
 
+def select_refinement_nodes(
+    graph: PackedBasisRefinementGraph,
+    *,
+    critical_epsilon: float,
+    child_logit_tail_mass: float,
+) -> BasisRefinementSelection:
+    """Accept causal edges and suppress rejected descendant intervals."""
+
+    index = graph.index
+    node_count = index.node_stages.shape[0]
+    edge_positions = torch.arange(
+        index.child_positions.shape[0],
+        dtype=torch.int64,
+        device=index.child_positions.device,
+    )
+    edge_parents = _edge_parent_positions(index)
+    children = index.child_positions
+    child_logits = graph.child_log_priority.index_select(0, children)
+    parent_maximum = torch.full(
+        (node_count,),
+        -torch.inf,
+        dtype=child_logits.dtype,
+        device=child_logits.device,
+    ).scatter_reduce(
+        0,
+        edge_parents,
+        child_logits,
+        reduce="amax",
+        include_self=True,
+    )
+    exponentials = torch.exp(
+        child_logits - parent_maximum.index_select(0, edge_parents)
+    )
+    parent_mass = torch.zeros_like(parent_maximum).index_add(
+        0,
+        edge_parents,
+        exponentials,
+    )
+    probability = exponentials / parent_mass.index_select(
+        0,
+        edge_parents,
+    ).clamp_min(torch.finfo(exponentials.dtype).tiny)
+
+    raw_retained = graph.critical_log_epsilon >= math.log(critical_epsilon)
+    raw_retained[children] &= probability >= child_logit_tail_mass
+    mandatory_closure = graph.node_mandatory.clone()
+    maximum_stage = int(
+        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
+        .max()
+        .to("cpu")
+    )
+    for stage in reversed(range(1, maximum_stage + 1)):
+        mandatory_nodes = torch.nonzero(
+            index.node_stages.eq(stage) & mandatory_closure
+        ).flatten()
+        mandatory_closure[
+            index.parent_positions.index_select(0, mandatory_nodes)
+        ] = True
+    raw_retained |= mandatory_closure
+
+    return _realize_refinement_node_mask(graph, raw_retained)
+
+
+def _minimum_retained_node_mask(
+    graph: PackedBasisRefinementGraph,
+) -> torch.Tensor:
+    """Return roots plus the ancestor closure of source-mandatory nodes."""
+
+    index = graph.index
+    retained = graph.node_mandatory.clone()
+    retained[index.parent_positions < 0] = True
+    maximum_stage = int(
+        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
+        .max()
+        .to("cpu")
+    )
+    for stage in reversed(range(1, maximum_stage + 1)):
+        selected = torch.nonzero(
+            index.node_stages.eq(stage) & retained
+        ).flatten()
+        retained[
+            index.parent_positions.index_select(0, selected)
+        ] = True
+    return retained
+
+
+def select_refinement_nodes_from_coefficient_mask(
+    graph: PackedBasisRefinementGraph,
+    coefficient_retained: torch.Tensor,
+) -> BasisRefinementSelection:
+    """Close one source-declared coefficient support through graph ancestry."""
+
+    index = graph.index
+    raw_retained = _minimum_retained_node_mask(graph)
+    selected_count = torch.zeros(
+        index.node_stages.shape[0],
+        dtype=torch.int64,
+        device=coefficient_retained.device,
+    ).index_add(
+        0,
+        index.coefficient_node_positions,
+        coefficient_retained.to(torch.int64),
+    )
+    raw_retained |= selected_count > 0
+    maximum_stage = int(
+        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
+        .max()
+        .to("cpu")
+    )
+    for stage in reversed(range(1, maximum_stage + 1)):
+        selected = torch.nonzero(
+            index.node_stages.eq(stage) & raw_retained
+        ).flatten()
+        raw_retained[
+            index.parent_positions.index_select(0, selected)
+        ] = True
+    return _realize_refinement_node_mask(graph, raw_retained)
+
+
+def minimum_refinement_coefficient_row_floor(
+    graph: PackedBasisRefinementGraph,
+) -> torch.Tensor:
+    """Count unavoidable root/mandatory coefficient rows per document."""
+
+    index = graph.index
+    retained = _minimum_retained_node_mask(graph)
+    node_documents = index.root_spans.document_ids.index_select(
+        0,
+        index.node_root_span_positions,
+    )
+    document_count = index.root_spans.document_offsets.shape[0] - 1
+    floor = index.node_coefficient_offsets.new_zeros(document_count)
+    floor.index_add_(
+        0,
+        node_documents[retained],
+        index.node_coefficient_offsets.diff()[retained],
+    )
+    return floor
+
+
+def refinement_log_epsilon_rate_coordinates(
+    graph: PackedBasisRefinementGraph,
+    row_budgets: torch.Tensor,
+) -> PackedRefinementLogEpsilonRateCoordinates:
+    """Invert the complete intrinsic epsilon-selection row curve by document.
+
+    Roots and the ancestor closure of mandatory nodes form the unavoidable
+    floor.  Every other graph node is an indivisible transition whose cost is
+    its number of coefficient rows; connector-only nodes cost zero.  The
+    returned threshold represents the largest attainable coefficient-row
+    count no greater than the sampled budget, except when the mandatory floor
+    itself exceeds that budget.
+
+    Adjacent distinct finite critical values are represented by their
+    midpoint.  The no-discretionary-row extreme uses ``nextafter(max, +inf)``
+    because epsilon selection is inclusive; the all-finite-rows extreme uses
+    the minimum finite critical value itself.  This is only a same-rate
+    coordinate.  It does not replace a codec donor's realized support target.
+    """
+
+    index = graph.index
+    minimum_retained = _minimum_retained_node_mask(graph)
+    node_counts = index.node_coefficient_offsets.diff()
+    node_documents = index.root_spans.document_ids.index_select(
+        0,
+        index.node_root_span_positions,
+    )
+    observed_document_parts = []
+    sampled_log_epsilon_parts = []
+    achieved_row_parts = []
+    valid_parts = []
+
+    for document in range(row_budgets.shape[0]):
+        document_nodes = node_documents.eq(document)
+        floor = node_counts[document_nodes & minimum_retained].sum().reshape(1)
+        discretionary = (
+            document_nodes
+            & ~minimum_retained
+            & torch.isfinite(graph.critical_log_epsilon)
+        )
+        critical = graph.critical_log_epsilon[discretionary]
+        costs = node_counts[discretionary]
+        finite_levels = torch.unique(critical, sorted=True)
+        match finite_levels.shape[0]:
+            case 0:
+                continue
+            case _:
+                level_positions = torch.searchsorted(finite_levels, critical)
+                level_costs = costs.new_zeros(finite_levels.shape[0])
+                level_costs.index_add_(0, level_positions, costs)
+                descending_levels = finite_levels.flip(0)
+                descending_costs = level_costs.flip(0)
+                achieved_candidates = torch.cat(
+                    (
+                        floor,
+                        floor + descending_costs.cumsum(0),
+                    )
+                )
+                upper_extreme = torch.nextafter(
+                    descending_levels[:1],
+                    torch.full_like(descending_levels[:1], torch.inf),
+                )
+                interior = descending_levels[1:] + (
+                    descending_levels[:-1] - descending_levels[1:]
+                ) * 0.5
+                threshold_candidates = torch.cat(
+                    (
+                        upper_extreme,
+                        interior,
+                        descending_levels[-1:],
+                    )
+                )
+                candidate_positions = torch.arange(
+                    achieved_candidates.shape[0],
+                    dtype=torch.int64,
+                    device=achieved_candidates.device,
+                )
+                feasible = (
+                    achieved_candidates <= row_budgets[document]
+                ) | candidate_positions.eq(0)
+                attained = torch.where(
+                    feasible,
+                    achieved_candidates,
+                    torch.full_like(achieved_candidates, -1),
+                ).max()
+                selected_position = torch.where(
+                    feasible & achieved_candidates.eq(attained),
+                    candidate_positions,
+                    torch.full_like(candidate_positions, -1),
+                ).max().reshape(1)
+                observed_document_parts.append(
+                    torch.full_like(selected_position, document)
+                )
+                sampled_log_epsilon_parts.append(
+                    threshold_candidates.index_select(0, selected_position)
+                )
+                achieved_row_parts.append(
+                    achieved_candidates.index_select(0, selected_position)
+                )
+                valid_parts.append(level_costs.sum().gt(0).reshape(1))
+
+    match observed_document_parts:
+        case []:
+            return PackedRefinementLogEpsilonRateCoordinates(
+                document_ids=row_budgets.new_empty(0),
+                sampled_log_epsilon=graph.critical_log_epsilon.new_empty(0),
+                achieved_coefficient_rows=row_budgets.new_empty(0),
+            )
+        case _:
+            documents = torch.cat(observed_document_parts)
+            sampled = torch.cat(sampled_log_epsilon_parts)
+            achieved = torch.cat(achieved_row_parts)
+            valid = torch.cat(valid_parts)
+            return PackedRefinementLogEpsilonRateCoordinates(
+                document_ids=documents[valid],
+                sampled_log_epsilon=sampled[valid],
+                achieved_coefficient_rows=achieved[valid],
+            )
+
+
+def select_refinement_nodes_by_coefficient_row_budget(
+    graph: PackedBasisRefinementGraph,
+    row_budgets: torch.Tensor,
+) -> BasisRefinementSelection:
+    """Select a prioritized ancestor-closed support at swept source rates.
+
+    Budgets count coefficient rows, not graph connectors or attention
+    positions.  They are source-rate coordinates and have no relation to a
+    model context length.  Rows sharing one graph node remain one indivisible
+    support decision, so a document may finish below its sampled budget.
+    """
+
+    index = graph.index
+    node_counts = index.node_coefficient_offsets.diff()
+    node_documents = index.root_spans.document_ids.index_select(
+        0,
+        index.node_root_span_positions,
+    )
+    raw_retained = _minimum_retained_node_mask(graph)
+    maximum_stage = int(
+        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
+        .max()
+        .to("cpu")
+    )
+    retained_rows = row_budgets.new_zeros(row_budgets.shape[0])
+    retained_rows.index_add_(
+        0,
+        node_documents[raw_retained],
+        node_counts[raw_retained],
+    )
+
+    for stage in range(1, maximum_stage + 1):
+        stage_children = torch.nonzero(
+            index.node_stages.eq(stage) & ~raw_retained
+        ).flatten()
+        stage_parents = index.parent_positions.index_select(
+            0,
+            stage_children,
+        )
+        exposed = raw_retained.index_select(0, stage_parents)
+        exposed_children = stage_children[exposed]
+        for document in range(row_budgets.shape[0]):
+            candidates = exposed_children[
+                node_documents.index_select(0, exposed_children).eq(document)
+            ]
+            costs = node_counts.index_select(0, candidates)
+            score = torch.where(
+                costs.eq(0),
+                torch.full_like(
+                    graph.child_log_priority.index_select(0, candidates),
+                    torch.inf,
+                ),
+                graph.child_log_priority.index_select(0, candidates)
+                - torch.log(costs.to(torch.float32).clamp_min(1.0)),
+            )
+            order = torch.argsort(score, descending=True, stable=True)
+            ordered_children = candidates.index_select(0, order)
+            ordered_costs = costs.index_select(0, order)
+            remaining = (
+                row_budgets[document] - retained_rows[document]
+            ).clamp_min(0)
+            accepted = ordered_costs.cumsum(0) <= remaining
+            accepted_children = ordered_children[accepted]
+            raw_retained[accepted_children] = True
+            retained_rows[document] += ordered_costs[accepted].sum()
+    return _realize_refinement_node_mask(graph, raw_retained)
+
+
 def induced_refinement_graph(
     graph: PackedBasisRefinementGraph,
     selection: BasisRefinementSelection,
@@ -286,6 +635,10 @@ def induced_refinement_graph(
             selection.node_positions,
         ),
         critical_log_epsilon=graph.critical_log_epsilon.index_select(
+            0,
+            selection.node_positions,
+        ),
+        child_log_priority=graph.child_log_priority.index_select(
             0,
             selection.node_positions,
         ),
@@ -338,10 +691,16 @@ def realized_refinement_field(
 
 
 __all__ = [
+    "PackedRefinementLogEpsilonRateCoordinates",
     "critical_refinement_field",
     "induced_refinement_graph",
     "intrinsic_refinement_field",
+    "minimum_refinement_coefficient_row_floor",
+    "refinement_log_epsilon_rate_coordinates",
     "realized_refinement_field",
     "refinement_graph",
+    "refinement_graph_with_coefficient_child_log_priority",
+    "select_refinement_nodes_by_coefficient_row_budget",
+    "select_refinement_nodes_from_coefficient_mask",
     "select_refinement_nodes",
 ]

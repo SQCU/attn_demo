@@ -6,6 +6,7 @@ from typing import NamedTuple
 import torch
 
 from .audio_media import PackedAudioClips
+from .audio_chirplet_synthesis import PackedAudioChirpletSynthesis
 
 
 class AudioMelRelationConfig(NamedTuple):
@@ -119,7 +120,7 @@ def _mel_spectrogram(
 
 def measure_audio_waveform_synthesis_relation(
     target: PackedAudioClips,
-    reconstruction: PackedAudioClips,
+    reconstruction: PackedAudioChirpletSynthesis,
     mel: AudioMelRelationConfig,
 ) -> AudioWaveformSynthesisRelation:
     document_count = target.document_offsets.shape[0] - 1
