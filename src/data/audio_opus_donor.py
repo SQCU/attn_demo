@@ -457,6 +457,17 @@ def audio_opus_donor_manifest_mapping(
     }
 
 
+def _require_derivative_relation(name: str, holds: bool) -> None:
+    match holds:
+        case True:
+            return
+        case False:
+            raise ValueError(
+                "Opus donor manifest violates its declared PCM derivative "
+                f"relation: {name}"
+            )
+
+
 def _validate_opus_donor_manifest(
     manifest: AudioOpusDonorManifest,
     media: AudioMediaPopulation,
@@ -509,60 +520,89 @@ def _validate_opus_donor_manifest(
         dtype=torch.int64,
     )
     expected_offsets = exclusive_prefix_offsets(byte_lengths)[:-1]
-    compatibility = (
+    _require_derivative_relation(
+        "source_dataset_identity",
         manifest.source_dataset_identity == media.dataset.descriptor.identity,
+    )
+    _require_derivative_relation(
+        "source_dataset_digest",
         manifest.source_dataset_digest == media.dataset.descriptor.digest,
+    )
+    _require_derivative_relation(
+        "source_manifest_blob",
         manifest.source_manifest_blob == media.manifest_blob,
+    )
+    _require_derivative_relation(
+        "source_pcm_blob",
         manifest.source_pcm_blob == media.corpus_blob,
+    )
+    _require_derivative_relation(
+        "sample_rate",
         manifest.sample_rate == media.sample_rate,
+    )
+    _require_derivative_relation(
+        "channel_count",
         manifest.channel_count == media.channel_count,
+    )
+    _require_derivative_relation(
+        "packet_blob_sha256",
         manifest.packet_blob_sha256 == packet_descriptor.sha256,
+    )
+    _require_derivative_relation(
+        "packet_blob_byte_length",
         manifest.packet_blob_byte_length == packet_descriptor.byte_length,
+    )
+    _require_derivative_relation(
+        "container_byte_offsets",
         bool(byte_offsets.eq(expected_offsets).all()),
+    )
+    _require_derivative_relation(
+        "container_byte_lengths",
         int(byte_lengths.sum()) == packet_descriptor.byte_length,
+    )
+    _require_derivative_relation(
+        "source_artifact_ids",
         bool(
-            artifact_ids.eq(media.artifact_ids.index_select(0, media_indices)).all()
+            artifact_ids.eq(
+                media.artifact_ids.index_select(0, media_indices)
+            ).all()
         ),
+    )
+    _require_derivative_relation(
+        "source_corpus_starts",
         bool(
             corpus_starts.eq(
                 media.media_sample_offsets.index_select(0, media_indices)
                 + media_starts
             ).all()
         ),
+    )
+    _require_derivative_relation(
+        "source_media_bounds",
         bool(
             (media_starts + sample_counts).le(
                 media.media_sample_counts.index_select(0, media_indices)
             ).all()
         ),
-        bool(sample_counts.eq(decoded_counts).all()),
-        bool(sample_counts.eq(torch.tensor(
-            tuple(tile.duration_class_samples for tile in manifest.tiles),
-            dtype=torch.int64,
-        )).all()),
     )
-    match compatibility:
-        case (
-            True,
-            True,
-            True,
-            True,
-            True,
-            True,
-            True,
-            True,
-            True,
-            True,
-            True,
-            True,
-            True,
-            True,
-        ):
-            return
-        case _:
-            raise ValueError(
-                "Opus donor manifest is not an exact derivative of its "
-                "declared PCM population"
-            )
+    _require_derivative_relation(
+        "decoded_sample_counts",
+        bool(sample_counts.eq(decoded_counts).all()),
+    )
+    _require_derivative_relation(
+        "duration_class_samples",
+        bool(
+            sample_counts.eq(
+                torch.tensor(
+                    tuple(
+                        tile.duration_class_samples
+                        for tile in manifest.tiles
+                    ),
+                    dtype=torch.int64,
+                )
+            ).all()
+        ),
+    )
 
 
 def open_audio_opus_donor_population(
