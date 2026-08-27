@@ -1,13 +1,4 @@
-"""Audio-chirplet-owned secondary evaluation functionals.
-
-CLEANUP NOTE (2026-08-26): these implementations previously lived as the
-``case AudioChirpletConfig():`` arms of five ``match basis`` statements in
-the shared ``codec/task_basis_evaluation_operations.py`` (deleted).  The
-bodies are unchanged; only the dispatch moved.  They are reached exclusively
-through this source's ``TaskBasisSourceBinding`` resolved at configuration
-time (``codec/task_basis_source_bindings.py``), so shared train/evaluation
-code no longer names an audio class anywhere.
-"""
+"""Audio-chirplet-owned secondary evaluation operations."""
 
 from __future__ import annotations
 
@@ -21,7 +12,7 @@ from codec.audio_chirplet_artifacts import (
     publish_audio_chirplet_artifacts,
 )
 from codec.metric_figure_rendering import metric_figure_layout_from_mapping
-from codec.task_basis_evaluation import TaskBasisSecondaryRelation
+from codec.task_basis_metric_types import TaskBasisSecondaryRelation
 from src.data.audio_chirplet import (
     AudioChirpletConfig,
     complete_audio_chirplet_frame_roundtrip,

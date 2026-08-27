@@ -100,14 +100,7 @@ def prepare_audio_chirplet_autoencoding(
 
 
 def audio_chirplet_source_metrics(source) -> Mapping[str, float | int]:
-    """Report this source's dataset transport counters.
-
-    Moved here (2026-08-26) from the deleted shared dispatcher
-    ``src/data/task_basis_autoencoding.py``: which counters a source can
-    report is source-owned knowledge, so it belongs beside the source's
-    open/sample/prepare functionals and is reached through its
-    ``TaskBasisSourceBinding`` rather than a shared ``match basis`` case.
-    """
+    """Report this source's dataset transport counters."""
 
     return {
         "reachable_replica_count": len(source.dataset.replicas),

@@ -232,16 +232,12 @@ Cartesian products of selectable behaviors remain forbidden. No caller may
 reopen the source, infer a serialization, patchify coefficients independently,
 or adapt a removed sparse/public/program representation into the model.
 
-Cross-source selection is one configuration-resolved
-`TaskBasisSourceBinding` (`codec/task_basis_source_bindings.py`): the
-declared `task_basis["name"]` resolves every source functional exactly once
-before execution, and shared train, model, and evaluation code calls those
-functionals without matching on a basis config class. Per-basis `match`
-statements in shared modules and basis configs stored on the shared model
-are forbidden. This revises the earlier blanket ban on callable bundles for
-this one boundary — the ban had produced ten parallel
-`case AudioChirpletConfig() / case HaarTaskBasisConfig()` sites in shared
-code, which is the special-casing the user rejected:
+Cross-source selection is the pure-data `TaskBasisSourceCase` constructed at
+the configuration boundary. Named top-level source operations select its case
+with Python 3.10 structural pattern matching in the one integration module.
+Function-valued records, captured configuration closures, `partial` dispatch,
+dictionary registries, and model-side basis branches are forbidden. The shared
+model consumes only literal geometry and coefficient rows:
 
 > "without any rampant excesses in allocation, performance, flops, runtime
 > complexity, or multiplicity of specially named and string-typed special
@@ -252,8 +248,8 @@ code, which is the special-casing the user rejected:
 >
 > — User, 2026-08-26
 
-A new chirplet-consuming source registers one binding and edits no shared
-code.
+A new source extends the pure-data case and its named integration operations;
+it does not add a model path.
 Physical high-water storage is never task semantics; only the device logical
 row relation and its offsets are observed by the model and evaluator.
 

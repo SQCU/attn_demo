@@ -28,11 +28,13 @@ from codec.task_basis_evaluation import (
     task_metric_loss,
 )
 from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
-# CLEANUP NOTE (2026-08-26): the per-basis dispatchers in the deleted
-# src/data/task_basis_autoencoding.py are replaced by the configured
-# source binding; this tool never names a basis class.
-from codec.task_basis_source_bindings import resolve_task_basis_source_binding
+from codec.task_basis_source_operations import (
+    open_task_basis_source,
+    prepare_task_basis_source_autoencoding,
+    task_basis_source_metrics,
+)
 from src.data.basis_rows import BasisRejectionPolicy
+from src.data.task_basis_source_case import task_basis_source_case_from_mapping
 from src.dnn.modules.task_basis_operations import (
     autoencode_task_basis,
     autoembed_task_basis_rows,
@@ -187,7 +189,7 @@ def _source_identities(
 
 def _training_pack(
     model,
-    binding,
+    source_case,
     prepared,
     coefficient_value_weight: float,
     coefficient_autoembedding_weight: float,
@@ -197,7 +199,7 @@ def _training_pack(
 ):
     autoencoding = autoencode_task_basis(model, prepared.encoder)
     measurements = measure_task_policy_outputs(
-        binding.task_metric_relation,
+        source_case,
         prepared,
         (
             TaskPolicyOutput(
@@ -368,8 +370,9 @@ def train(configuration_path: str | Path) -> Path:
     dataset_configuration = configuration["dataset"]
     source_configuration = configuration["source"]
     model = build_task_basis_codec(model_values, device=device, dtype=dtype)
-    binding = resolve_task_basis_source_binding(model_values["task_basis"])
-    source = binding.open_source(
+    source_case = task_basis_source_case_from_mapping(model_values["task_basis"])
+    source = open_task_basis_source(
+        source_case,
         model_configuration=model_values,
         dataset_configuration=dataset_configuration,
         source_configuration=source_configuration,
@@ -383,7 +386,8 @@ def train(configuration_path: str | Path) -> Path:
         0,
         int(training["documents_per_update"]),
     )
-    initialization = binding.prepare_autoencoding(
+    initialization = prepare_task_basis_source_autoencoding(
+        source_case,
         source,
         model_values,
         source_configuration,
@@ -447,9 +451,10 @@ def train(configuration_path: str | Path) -> Path:
                 presented,
                 documents_per_update,
             )
-            source_before = binding.source_metrics(source)
+            source_before = task_basis_source_metrics(source_case, source)
             preparation_started = time.perf_counter()
-            prepared = binding.prepare_autoencoding(
+            prepared = prepare_task_basis_source_autoencoding(
+                source_case,
                 source,
                 model_values,
                 source_configuration,
@@ -458,7 +463,7 @@ def train(configuration_path: str | Path) -> Path:
                 policy,
             )
             preparation_seconds = time.perf_counter() - preparation_started
-            source_after = binding.source_metrics(source)
+            source_after = task_basis_source_metrics(source_case, source)
             (
                 objective,
                 metric_names,
@@ -469,7 +474,7 @@ def train(configuration_path: str | Path) -> Path:
                 sequence_rate_columns,
             ) = _training_pack(
                 model,
-                binding,
+                source_case,
                 prepared,
                 coefficient_value_weight,
                 coefficient_autoembedding_weight,

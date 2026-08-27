@@ -106,19 +106,13 @@ def _declared_schedule(
 ) -> tuple[torch.Tensor, torch.Tensor, ProductRefinementSchedule]:
     """Lower one literal source schedule without inventing its stages."""
 
-    canonical_axes = axis_rows.to(torch.int64).clone()
+    canonical_axes = axis_rows.to(torch.int64)
     event_order = lexicographic_relation_order(event_rows[:, :2])
     canonical_events = event_rows.to(torch.int64).index_select(0, event_order)
     stage_count = int(refinement_stage_count.to("cpu"))
     event_counts = torch.bincount(
         canonical_events[:, geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_STAGE],
         minlength=stage_count,
-    )
-    canonical_axes[:, geometry_schema.AXIS_VALUE_DIGIT_COUNT] = torch.bincount(
-        canonical_events[
-            :, geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_AXIS_ORDINAL
-        ],
-        minlength=canonical_axes.shape[0],
     )
     return (
         canonical_axes,

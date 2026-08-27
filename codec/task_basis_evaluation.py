@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import torch
 
@@ -15,6 +15,10 @@ from src.data.task_metric_relation import (
 from src.dnn.modules.task_basis_metadata_types import (
     METADATA_SPARSITY_METRIC_NAMES,
 )
+from codec.task_basis_source_operations import task_basis_metric_relation
+
+if TYPE_CHECKING:
+    from src.data.task_basis_source_case import TaskBasisSourceCase
 
 
 class TaskPolicyOutput(NamedTuple):
@@ -34,36 +38,12 @@ class TaskCheckpointMeasurement(NamedTuple):
     outputs: tuple[TaskPolicyMeasurement, ...]
 
 
-class TaskBasisSecondaryRelation(NamedTuple):
-    """One named secondary measurement table shared by every source.
-
-    Moved here (2026-08-26) from the deleted
-    ``codec/task_basis_evaluation_operations.py``: the table shape is part
-    of the shared metric grammar, while its producers are source-owned and
-    reached through ``TaskBasisSourceBinding``.
-    """
-
-    source_identities: torch.Tensor
-    metric_names: tuple[str, ...]
-    metric_columns: torch.Tensor
-
-
 def measure_task_policy_outputs(
-    task_metric_relation,
+    source_case: "TaskBasisSourceCase",
     prepared: object,
     outputs: Sequence[TaskPolicyOutput],
 ) -> tuple[TaskPolicyMeasurement, ...]:
-    """Apply the task metric to every loss-bearing or evaluated output.
-
-    CLEANUP NOTE (2026-08-26): this previously took a basis config and
-    dispatched ``match basis: case AudioChirpletConfig() / case
-    HaarTaskBasisConfig()`` — one of ten such shared-code matches left by
-    the arbitrary-support-rank unification.  The metric functional is now
-    supplied by the configured source's ``TaskBasisSourceBinding``
-    (``binding.task_metric_relation``), so a new chirplet-consuming field
-    kind adds a binding, not an arm here.  The former ``target`` parameter
-    is renamed ``prepared``: every caller passed the prepared autoencoding.
-    """
+    """Apply the selected source case's task metric to every policy output."""
 
     measurements = []
     for output in outputs:
@@ -71,7 +51,8 @@ def measure_task_policy_outputs(
             TaskPolicyMeasurement(
                 policy_name=output.policy_name,
                 policy_coordinates=output.policy_coordinates,
-                relation=task_metric_relation(
+                relation=task_basis_metric_relation(
+                    source_case,
                     prepared,
                     output.reconstruction,
                 ),
@@ -364,7 +345,6 @@ def serialize_task_training_trajectory(
 
 
 __all__ = [
-    "TaskBasisSecondaryRelation",
     "TaskCheckpointMeasurement",
     "TaskMetricRelation",
     "TaskPolicyMeasurement",

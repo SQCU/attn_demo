@@ -373,6 +373,7 @@ def haar_task_metric_relation(
 
 
 def open_haar_task_basis_source(
+    task_basis: HaarTaskBasisConfig,
     *,
     model_configuration: Mapping[str, object],
     dataset_configuration: Mapping[str, object],
@@ -387,9 +388,6 @@ def open_haar_task_basis_source(
             pass
         case values:
             raise TypeError(f"unsupported Haar dataset configuration {values!r}")
-    task_basis = haar_task_basis_config_from_mapping(
-        model_configuration["task_basis"]["image_haar"]
-    )
     serialization = ImageCoefficientSerialization(
         transform=task_basis.transform,
         levels=task_basis.levels,

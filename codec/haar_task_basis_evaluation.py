@@ -1,12 +1,4 @@
-"""Haar-source-owned secondary evaluation functionals.
-
-CLEANUP NOTE (2026-08-26): these implementations previously lived as the
-``case HaarTaskBasisConfig():`` arms of five ``match basis`` statements in
-the shared ``codec/task_basis_evaluation_operations.py`` (deleted).  The
-bodies are unchanged; only the dispatch moved.  They are reached exclusively
-through this source's ``TaskBasisSourceBinding`` resolved at configuration
-time (``codec/task_basis_source_bindings.py``).
-"""
+"""Haar-source-owned secondary evaluation operations."""
 
 from __future__ import annotations
 
@@ -19,7 +11,7 @@ from codec.haar_task_basis_artifacts import (
     consume_haar_task_basis_artifacts,
     publish_haar_task_basis_artifacts,
 )
-from codec.task_basis_evaluation import TaskBasisSecondaryRelation
+from codec.task_basis_metric_types import TaskBasisSecondaryRelation
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.coefficients import pack_subbands, unpack_subbands
 from src.data.haar_task_basis import (

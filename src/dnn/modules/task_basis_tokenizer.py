@@ -12,14 +12,7 @@ from .task_basis_tokenizer_config import TaskBasisSITConfig
 class TaskBasisSpectralTokenizer(nn.Module):
     """Own one standard H-rank embedding/unembedding and one SiT trunk pair.
 
-    CLEANUP NOTE (2026-08-26): the former ``basis`` constructor parameter
-    and attribute are removed.  After the arbitrary-support-rank
-    unification the model never computed with it — it was only a ferry that
-    carried a source config (an audio or Haar class) into shared dispatch
-    sites, which contradicted the rule that the shared model knows no
-    source kind.  Source selection now lives entirely in
-    ``TaskBasisSourceBinding`` resolved by configuration
-    (``codec/task_basis_source_bindings.py``); the model consumes only the
+    Source selection remains outside the model. The model consumes only the
     declared geometry records and packed coefficient rows.
     """
 

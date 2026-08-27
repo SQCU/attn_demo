@@ -55,12 +55,7 @@ def build_task_basis_codec(
         values["decoder_backbone"]["projection"],
     ):
         _bind_projection_backend(projection, device)
-    # CLEANUP NOTE (2026-08-26): the shared model is constructed without any
-    # source basis config.  Source selection is resolved separately from the
-    # same ``task_basis`` mapping by
-    # ``codec.task_basis_source_bindings.resolve_task_basis_source_binding``;
-    # the former name-match here duplicated that selection and stored a
-    # source class on the shared nn.Module.
+    # The pure-data source case is resolved outside the shared model.
     return TaskBasisSpectralTokenizer(
         task_basis_sit_config_from_mapping(values),
         device=device,

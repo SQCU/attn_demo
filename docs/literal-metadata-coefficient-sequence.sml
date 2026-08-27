@@ -181,6 +181,36 @@ val twoTimeTwoSpaceTemporalAxisCount = 2
 val twoTimeTwoSpaceBranchCount =
   branchCount (synchronizedDyadicStage twoTimeTwoSpaceAxisCount 0)
 
+(** These four values are the immediate axis-signature coverage.  They are
+ * data supplied to the same reduction, never modality constructors. *)
+type axisSignature =
+  { temporalAxisCount : int
+  , nonTemporalSupportAxisCount : int
+  }
+
+fun totalAxisCount
+      ({temporalAxisCount, nonTemporalSupportAxisCount} : axisSignature) =
+  temporalAxisCount + nonTemporalSupportAxisCount
+
+fun synchronizedSignatureBranchCount signature =
+  branchCount (synchronizedDyadicStage (totalAxisCount signature) 0)
+
+val twoTimeTwoSupport : axisSignature =
+  { temporalAxisCount = 2, nonTemporalSupportAxisCount = 2 }
+val oneTimeTwoSupport : axisSignature =
+  { temporalAxisCount = 1, nonTemporalSupportAxisCount = 2 }
+val oneTime : axisSignature =
+  { temporalAxisCount = 1, nonTemporalSupportAxisCount = 0 }
+val oneSupport : axisSignature =
+  { temporalAxisCount = 0, nonTemporalSupportAxisCount = 1 }
+
+val twoTimeTwoSupportBranchCount =
+  synchronizedSignatureBranchCount twoTimeTwoSupport
+val oneTimeTwoSupportBranchCount =
+  synchronizedSignatureBranchCount oneTimeTwoSupport
+val oneTimeBranchCount = synchronizedSignatureBranchCount oneTime
+val oneSupportBranchCount = synchronizedSignatureBranchCount oneSupport
+
 fun digitTupleRank (stage, digits) =
   let
     fun rank ([], [], value) = value

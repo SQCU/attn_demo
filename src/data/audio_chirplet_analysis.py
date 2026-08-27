@@ -356,6 +356,7 @@ def _axis_geometry(
     maximum_window_length: int,
     common_time_quantum: int,
     root_time_extent: int,
+    axis_digit_counts: torch.Tensor,
 ) -> PackedGeometryPayloadRows:
     document_count = sample_counts.shape[0]
     time_extents = torch.div(
@@ -373,7 +374,7 @@ def _axis_geometry(
             torch.full_like(sample_counts, common_time_quantum),
             torch.full_like(sample_counts, sample_rate),
             torch.full_like(sample_counts, ZERO_EXTENSION_BOUNDARY_IDENTIFIER),
-            torch.zeros_like(sample_counts),
+            axis_digit_counts[0].expand_as(sample_counts),
         ),
         dim=1,
     )
@@ -390,7 +391,7 @@ def _axis_geometry(
                 sample_counts,
                 PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER,
             ),
-            torch.zeros_like(sample_counts),
+            axis_digit_counts[1].expand_as(sample_counts),
         ),
         dim=1,
     )
@@ -500,43 +501,6 @@ def _source_geometry(
     )
 
 
-def _refinement_schedule(
-    document_count: int,
-    root_time_extent: int,
-    root_frequency_extent: int,
-    device: torch.device,
-) -> tuple[torch.Tensor, PackedGeometryPayloadRows]:
-    selected = dyadic_product_schedule(
-        torch.tensor(
-            (root_time_extent, root_frequency_extent),
-            dtype=torch.int64,
-            device=device,
-        ),
-        1,
-    )
-    event_rows = refinement_schedule_event_rows(selected)
-    event_count = event_rows.shape[0]
-    stage_count = selected.stage_event_offsets.shape[0] - 1
-    return (
-        torch.full(
-            (document_count,),
-            stage_count,
-            dtype=torch.int64,
-            device=device,
-        ),
-        PackedGeometryPayloadRows(
-            values=event_rows.repeat(document_count, 1),
-            document_offsets=torch.arange(
-                0,
-                document_count * event_count + 1,
-                event_count,
-                dtype=torch.int64,
-                device=device,
-            ),
-        ),
-    )
-
-
 def _source_order_values(
     serialized_values: torch.Tensor,
     serialized_source_positions: torch.Tensor,
@@ -610,11 +574,36 @@ def analyze_audio_chirplets(
     normalization_log2_q16 = torch.round(
         torch.log2(coefficient_rms) * (1 << 16)
     ).to(torch.int64)
-    refinement_stage_counts, refinement_schedule = _refinement_schedule(
-        document_count,
-        root_time_extent,
-        root_epoch_samples,
-        rooted.values.device,
+    selected_schedule = dyadic_product_schedule(
+        torch.tensor(
+            (root_time_extent, root_epoch_samples),
+            dtype=torch.int64,
+            device=rooted.values.device,
+        ),
+        1,
+    )
+    refinement_event_rows = refinement_schedule_event_rows(selected_schedule)
+    refinement_event_count = refinement_event_rows.shape[0]
+    refinement_stage_count = selected_schedule.stage_event_offsets.shape[0] - 1
+    refinement_stage_counts = torch.full(
+        (document_count,),
+        refinement_stage_count,
+        dtype=torch.int64,
+        device=rooted.values.device,
+    )
+    axis_digit_counts = torch.bincount(
+        selected_schedule.stage_event_axis_ids,
+        minlength=2,
+    )
+    refinement_schedule = PackedGeometryPayloadRows(
+        values=refinement_event_rows.repeat(document_count, 1),
+        document_offsets=torch.arange(
+            0,
+            document_count * refinement_event_count + 1,
+            refinement_event_count,
+            dtype=torch.int64,
+            device=rooted.values.device,
+        ),
     )
 
     prepared = lower_declared_chirplet_documents(
@@ -649,6 +638,7 @@ def analyze_audio_chirplets(
             root_epoch_samples,
             common_time_quantum,
             root_time_extent,
+            axis_digit_counts,
         ),
         refinement_stage_counts,
         refinement_schedule,

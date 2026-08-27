@@ -132,6 +132,43 @@ to one time coordinate, or interpreted through an audio/video case. Its
 synchronized dyadic stages are ordinary 16-child logical stages, stored as a
 ragged present-edge relation when some children are absent.
 
+The four immediately required signatures are applications of this one
+construction, not four source or model cases. Let `S` be the number of
+non-temporal support axes. Then `R = T + S`, temporal axes occupy `[0,T)`, and
+non-temporal support axes occupy `[T,R)`:
+
+| requested field | `R` | `T` | synchronized dyadic logical branch count |
+| --- | ---: | ---: | ---: |
+| two temporal + two non-temporal support | 4 | 2 | 16 |
+| one temporal + two non-temporal support | 3 | 1 | 8 |
+| one temporal | 1 | 1 | 2 |
+| one non-temporal support | 1 | 0 | 2 |
+
+For all four, the source emits coefficient values, exact task addresses,
+ragged refinement-coordinate rows, refinement stages, root-span positions,
+root precedence keys, axis records, and the stage/event schedule. The shared
+lowering is literally
+
+```text
+R := number of this document's axis records
+T := this document's declared temporal-axis count
+canonical := stable_lexicographic_order(task_address_rows)
+index := product_refinement(
+  root_span_positions[canonical],
+  refinement_coordinates[canonical, 0:R],
+  refinement_stages[canonical],
+  declared_schedule,
+  declared_root_precedence_keys)
+body := coefficient_rows[canonical][index.coefficient_row_positions]
+```
+
+No arm in this reduction asks whether a document is audio, motion,
+pulse-echo, or a static field. `T = 0` supplies ordinary empty precedence-key
+rows. `T > 0` supplies exactly `T` key values per root. Morton digits remain
+source-side ordering/ancestry operands: the neural sequence receives the
+resulting gathered float coefficient rows and float graph-field RVQ blocks,
+not byte-expanded coordinate objects.
+
 Graph storage is a ragged present-edge relation. For `N` nodes and `E` present
 edges it carries node paths and depths, `child_offsets[N+1]`,
 `child_positions[E]`, and packed edge digit tuples with `edge_digit_offsets`.

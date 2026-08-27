@@ -14,7 +14,6 @@ from codec.task_basis_experiment import (
     complete_checkpoint_model_configuration,
 )
 from codec.task_basis_evaluation import (
-    TaskBasisSecondaryRelation,
     TaskPolicyOutput,
     append_task_sequence_rate_relation,
     concatenate_task_metric_relations,
@@ -22,17 +21,25 @@ from codec.task_basis_evaluation import (
     retain_task_metric_relation,
     serialize_task_metric_relation,
 )
+from codec.task_basis_metric_types import TaskBasisSecondaryRelation
 from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_EVALUATION_FORMAT,
 )
 from codec.repository_paths import repository_reference
-# CLEANUP NOTE (2026-08-26): the per-basis matches in the deleted
-# codec/task_basis_evaluation_operations.py and
-# src/data/task_basis_autoencoding.py are replaced by the configured
-# source binding; this module never names a basis class.
-from codec.task_basis_source_bindings import resolve_task_basis_source_binding
+from codec.task_basis_source_operations import (
+    consume_task_basis_artifacts,
+    interpret_task_basis_output,
+    model_free_task_basis_relation,
+    open_task_basis_source,
+    prepare_task_basis_source_autoencoding,
+    publish_task_basis_evaluation_artifacts,
+    task_basis_evaluation_context,
+    task_basis_secondary_relation,
+    task_basis_source_metrics,
+)
 from src.data.basis_rows import BasisRejectionPolicy
+from src.data.task_basis_source_case import task_basis_source_case_from_mapping
 from src.dnn.modules.task_basis_operations import (
     autoencode_task_basis,
     autoembed_task_basis_rows,
@@ -88,7 +95,7 @@ def _concatenate_secondary_relations(
 
 def _evaluate_policy(
     model,
-    binding,
+    source_case,
     source,
     model_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
@@ -106,7 +113,8 @@ def _evaluate_policy(
     artifact_receipts = []
     representative_set = frozenset(representative_source_identities)
     for source_identity in source_identities:
-        prepared = binding.prepare_autoencoding(
+        prepared = prepare_task_basis_source_autoencoding(
+            source_case,
             source,
             model_configuration,
             source_configuration,
@@ -121,7 +129,7 @@ def _evaluate_policy(
             prepared.encoder,
         )
         task_measurement, autoembedding_measurement = measure_task_policy_outputs(
-            binding.task_metric_relation,
+            source_case,
             prepared,
             (
                 TaskPolicyOutput(
@@ -149,13 +157,15 @@ def _evaluate_policy(
             reconstruction_rows,
         )
         autoembedding_relation = autoembedding_measurement.relation
-        interpretation = binding.interpret_output(
+        interpretation = interpret_task_basis_output(
+            source_case,
             model_configuration,
             prepared,
             reconstruction_rows,
             autoencoding.decoder.metadata.complete_layout,
         )
-        autoembedding_interpretation = binding.interpret_output(
+        autoembedding_interpretation = interpret_task_basis_output(
+            source_case,
             model_configuration,
             prepared,
             autoembedding_rows,
@@ -163,7 +173,8 @@ def _evaluate_policy(
         )
         match source_identity in representative_set:
             case True:
-                arrival = binding.publish_artifacts(
+                arrival = publish_task_basis_evaluation_artifacts(
+                    source_case,
                     device,
                     prepared,
                     reconstruction_rows,
@@ -178,7 +189,8 @@ def _evaluate_policy(
                         pass
                     case _:
                         artifact_receipts.append(
-                            binding.consume_artifacts(
+                            consume_task_basis_artifacts(
+                                source_case,
                                 arrival,
                                 str(output_directory / "artifacts"),
                             )
@@ -189,7 +201,7 @@ def _evaluate_policy(
         autoembedding_relations.append(
             retain_task_metric_relation(autoembedding_relation)
         )
-        secondary = binding.secondary_relation(interpretation)
+        secondary = task_basis_secondary_relation(source_case, interpretation)
         match secondary:
             case None:
                 pass
@@ -205,7 +217,8 @@ def _evaluate_policy(
                         ),
                     )
                 )
-        autoembedding_secondary = binding.secondary_relation(
+        autoembedding_secondary = task_basis_secondary_relation(
+            source_case,
             autoembedding_interpretation
         )
         match autoembedding_secondary:
@@ -323,8 +336,9 @@ def evaluate_checkpoint_envelope(
     model = build_task_basis_codec(model_values, device=device, dtype=dtype)
     model.load_state_dict(envelope["model_state"], strict=True)
     model.eval()
-    binding = resolve_task_basis_source_binding(model_values["task_basis"])
-    source = binding.open_source(
+    source_case = task_basis_source_case_from_mapping(model_values["task_basis"])
+    source = open_task_basis_source(
+        source_case,
         model_configuration=model_values,
         dataset_configuration=dataset_configuration,
         source_configuration=source_configuration,
@@ -341,7 +355,8 @@ def evaluate_checkpoint_envelope(
     output_directory.mkdir(parents=True, exist_ok=True)
     with torch.no_grad():
         model_free = tuple(
-            binding.model_free_relation(
+            model_free_task_basis_relation(
+                source_case,
                 source,
                 source_configuration,
                 device,
@@ -375,7 +390,7 @@ def evaluate_checkpoint_envelope(
                     reports.append(
                         _evaluate_policy(
                             model,
-                            binding,
+                            source_case,
                             source,
                             model_values,
                             source_configuration,
@@ -399,8 +414,13 @@ def evaluate_checkpoint_envelope(
                 "training_state": envelope["training_state"],
                 "basis_execution": "literal_metadata_coefficient_autoencoder",
                 "basis": str(model_values["task_basis"]["name"]),
-                "interpretation": dict(binding.evaluation_context()),
-                "source_data_relation": binding.source_metrics(source),
+                "interpretation": dict(
+                    task_basis_evaluation_context(source_case)
+                ),
+                "source_data_relation": task_basis_source_metrics(
+                    source_case,
+                    source,
+                ),
                 "source_identities": list(evaluation_source_identities),
                 "model_free_basis_relation": _secondary_relation_report(
                     _concatenate_secondary_relations(list(model_free))

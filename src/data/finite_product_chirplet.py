@@ -1,0 +1,546 @@
+"""Exact finite-product chirplet analysis over finite sampled fields.
+
+For one rectangular source block with domain coordinate ``n`` and declared
+chirp-rate vector ``r``, analysis is the unitary finite Fourier transform
+
+``C[k] = FFT_ortho(x[n] * exp(-2 pi i sum_j r[j] u[j]^2))[k]``
+
+where ``u[j] = (n[j] + 1/2) / block_extent[j] - 1/2``.  The exact dual is
+the orthonormal inverse transform followed by the conjugate modulation.  The
+finite transform is periodic inside a block.  A terminal partial block is
+zero-extended before analysis and synthesis is cropped back to the declared
+source extent.  Blocks do not overlap, so no unstated window or overlap-add
+law participates in reconstruction.
+
+The implementation is one tensor functional for every finite domain rank.
+Channels are its codomain: a field over ``R`` support axes with runtime width
+``C`` emits coefficient rows with ``2C`` interleaved real/imaginary scalar
+lanes. Complex quadrature therefore never doubles attention length and never
+becomes a refinement axis.
+
+The same analysis therefore serves sampled domains later declared as two-time
+plus two-support, one-time plus two-support, one-time, or one-support.  Time
+and support roles do not branch this numerical functional.  The selected
+source declares those roles in its axis records and causal-root keys before
+calling the shared product-refinement lowering.
+
+Frequency, chirp, causal-root, and refinement coordinates remain explicit
+relations. The real/imaginary lane convention is part of the declared
+analysis/synthesis functional. The source supplies address columns and
+geometry; this module never infers a source kind from rank, values, or
+metadata. No coefficient is removed during analysis.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import NamedTuple
+
+import torch
+
+from .basis_rows import PackedBasisRows
+from .chirplet_source_documents import ExplicitChirpletCoefficientDocuments
+
+
+FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD = 7200
+PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY = 7201
+CHIRP_RATE_Q16_DENOMINATOR = 1 << 16
+FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN = 0
+
+
+class PackedFiniteProductFields(NamedTuple):
+    """Ragged sampled fields with support axes followed by codomain width C."""
+
+    values: torch.Tensor
+    document_offsets: torch.Tensor
+    domain_extents: torch.Tensor
+    runtime_scalar_counts: torch.Tensor
+
+
+class PackedFiniteProductBlockCoordinates(NamedTuple):
+    """Source-declared coordinates in dense block-major analysis order.
+
+    ``root_span_positions`` indexes the explicit source-owned causal-root
+    relation.  ``support_coordinates`` are local coordinates inside those
+    roots.  ``chirp_rates_q16`` has one column per analyzed domain axis and
+    stores cycles per block.  None of these operands is inferred from
+    coefficient values.
+    """
+
+    root_span_positions: torch.Tensor
+    support_coordinates: torch.Tensor
+    chirp_rates_q16: torch.Tensor
+    document_offsets: torch.Tensor
+
+
+class PackedFiniteProductChirpletRows(NamedTuple):
+    """Complete real coefficient rows before source-specific addressing."""
+
+    values: torch.Tensor
+    support_coordinates: torch.Tensor
+    frequency_coordinates: torch.Tensor
+    chirp_rates_q16: torch.Tensor
+    block_ordinals: torch.Tensor
+    root_span_positions: torch.Tensor
+    document_offsets: torch.Tensor
+    padded_domain_extents: torch.Tensor
+    normalization_log2_q16: torch.Tensor
+
+
+def _exclusive_offsets(counts: torch.Tensor) -> torch.Tensor:
+    return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
+
+
+def _products(extents: torch.Tensor) -> torch.Tensor:
+    return torch.prod(extents, dim=1)
+
+
+def _padded_extents(
+    domain_extents: torch.Tensor,
+    block_extents: torch.Tensor,
+) -> torch.Tensor:
+    return torch.div(
+        domain_extents + block_extents[None, :] - 1,
+        block_extents[None, :],
+        rounding_mode="floor",
+    ) * block_extents[None, :]
+
+
+def _mixed_radix_coordinates(
+    ordinals: torch.Tensor,
+    extents: torch.Tensor,
+) -> torch.Tensor:
+    remaining = ordinals
+    coordinate_columns: list[torch.Tensor] = []
+    for axis in reversed(range(extents.shape[0])):
+        extent = extents[axis]
+        coordinate_columns.append(torch.remainder(remaining, extent))
+        remaining = torch.div(remaining, extent, rounding_mode="floor")
+    return torch.stack(tuple(reversed(coordinate_columns)), dim=1)
+
+
+def _mixed_radix_ordinals(
+    coordinates: torch.Tensor,
+    extents: torch.Tensor,
+) -> torch.Tensor:
+    ordinals = coordinates.new_zeros(coordinates.shape[0])
+    for axis in range(extents.shape[0]):
+        ordinals = ordinals * extents[axis] + coordinates[:, axis]
+    return ordinals
+
+
+def _block_tensor(
+    field: torch.Tensor,
+    domain_extents: torch.Tensor,
+    padded_extents: torch.Tensor,
+    block_extents: torch.Tensor,
+) -> torch.Tensor:
+    domain_rank = block_extents.shape[0]
+    channel_capacity = field.shape[1]
+    padded = field.new_zeros(
+        tuple(int(value) for value in padded_extents)
+        + (channel_capacity,)
+    )
+    destination = tuple(slice(0, int(value)) for value in domain_extents)
+    padded[destination] = field.reshape(
+        tuple(int(value) for value in domain_extents)
+        + (channel_capacity,)
+    )
+    grid_extents = torch.div(
+        padded_extents,
+        block_extents,
+        rounding_mode="floor",
+    )
+    alternating_shape = tuple(
+        value
+        for axis in range(domain_rank)
+        for value in (
+            int(grid_extents[axis]),
+            int(block_extents[axis]),
+        )
+    ) + (channel_capacity,)
+    grid_axes = tuple(range(0, 2 * domain_rank, 2))
+    local_axes = tuple(range(1, 2 * domain_rank, 2))
+    return padded.reshape(alternating_shape).permute(
+        grid_axes + local_axes + (2 * domain_rank,)
+    ).reshape(
+        int(torch.prod(grid_extents)),
+        *(int(value) for value in block_extents),
+        channel_capacity,
+    )
+
+
+def _chirp_phase(
+    block_count: int,
+    block_extents: torch.Tensor,
+    chirp_rates_q16: torch.Tensor,
+    dtype: torch.dtype,
+    device: torch.device,
+) -> torch.Tensor:
+    domain_rank = block_extents.shape[0]
+    phase = torch.zeros(
+        (block_count,) + tuple(int(value) for value in block_extents),
+        dtype=dtype,
+        device=device,
+    )
+    rates = chirp_rates_q16.to(dtype) / float(CHIRP_RATE_Q16_DENOMINATOR)
+    for axis in range(domain_rank):
+        extent = int(block_extents[axis])
+        local = (
+            torch.arange(extent, dtype=dtype, device=device) + 0.5
+        ) / float(extent) - 0.5
+        local_shape = [1] * (domain_rank + 1)
+        local_shape[axis + 1] = extent
+        rate_shape = [block_count] + [1] * domain_rank
+        phase = phase + rates[:, axis].reshape(rate_shape) * local.square().reshape(
+            local_shape
+        )
+    return phase
+
+
+def _analyze_document(
+    field: torch.Tensor,
+    domain_extents: torch.Tensor,
+    padded_extents: torch.Tensor,
+    block_extents: torch.Tensor,
+    chirp_rates_q16: torch.Tensor,
+) -> torch.Tensor:
+    blocks = _block_tensor(
+        field,
+        domain_extents,
+        padded_extents,
+        block_extents,
+    )
+    phase = _chirp_phase(
+        blocks.shape[0],
+        block_extents,
+        chirp_rates_q16,
+        field.dtype,
+        field.device,
+    )
+    modulation = torch.polar(torch.ones_like(phase), -2.0 * math.pi * phase)
+    transform_axes = tuple(range(1, block_extents.shape[0] + 1))
+    coefficients = torch.fft.fftn(
+        blocks.to(modulation.dtype) * modulation[..., None],
+        dim=transform_axes,
+        norm="ortho",
+    )
+    return torch.fft.fftshift(coefficients, dim=transform_axes)
+
+
+def _normalization_log2_q16(
+    field: torch.Tensor,
+    runtime_scalar_count: torch.Tensor,
+) -> torch.Tensor:
+    values = field[:, : int(runtime_scalar_count)].to(torch.float32)
+    rms = torch.sqrt(values.square().mean()).clamp_min(
+        torch.finfo(torch.float32).tiny
+    )
+    return torch.round(torch.log2(rms) * CHIRP_RATE_Q16_DENOMINATOR).to(
+        torch.int64
+    )
+
+
+def analyze_finite_product_chirplets(
+    fields: PackedFiniteProductFields,
+    blocks: PackedFiniteProductBlockCoordinates,
+    block_extents: torch.Tensor,
+) -> PackedFiniteProductChirpletRows:
+    """Apply the complete chirplet functional at arbitrary finite domain rank."""
+
+    extents = block_extents.to(
+        dtype=torch.int64,
+        device=fields.domain_extents.device,
+    )
+    padded_extents = _padded_extents(fields.domain_extents, extents)
+    frequency_count = int(torch.prod(extents))
+    frequency_coordinates = _mixed_radix_coordinates(
+        torch.arange(
+            frequency_count,
+            dtype=torch.int64,
+            device=fields.values.device,
+        ),
+        extents,
+    )
+    value_parts: list[torch.Tensor] = []
+    support_parts: list[torch.Tensor] = []
+    frequency_parts: list[torch.Tensor] = []
+    chirp_parts: list[torch.Tensor] = []
+    block_ordinal_parts: list[torch.Tensor] = []
+    root_span_parts: list[torch.Tensor] = []
+    normalization_parts: list[torch.Tensor] = []
+    row_counts: list[int] = []
+    document_count = fields.document_offsets.shape[0] - 1
+    for document in range(document_count):
+        field_begin = int(fields.document_offsets[document])
+        field_end = int(fields.document_offsets[document + 1])
+        block_begin = int(blocks.document_offsets[document])
+        block_end = int(blocks.document_offsets[document + 1])
+        local_blocks = block_end - block_begin
+        coefficients = _analyze_document(
+            fields.values[field_begin:field_end],
+            fields.domain_extents[document],
+            padded_extents[document],
+            extents,
+            blocks.chirp_rates_q16[block_begin:block_end],
+        ).reshape(local_blocks * frequency_count, fields.values.shape[1])
+        coefficient_count = coefficients.shape[0]
+        scalar_values = torch.view_as_real(coefficients).reshape(
+            coefficient_count,
+            fields.values.shape[1] * 2,
+        )
+        base_blocks = torch.arange(
+            local_blocks,
+            dtype=torch.int64,
+            device=fields.values.device,
+        ).repeat_interleave(frequency_count)
+        base_support = blocks.support_coordinates[
+            block_begin:block_end
+        ].repeat_interleave(frequency_count, dim=0)
+        base_rates = blocks.chirp_rates_q16[
+            block_begin:block_end
+        ].repeat_interleave(frequency_count, dim=0)
+        base_root_spans = blocks.root_span_positions[
+            block_begin:block_end
+        ].repeat_interleave(frequency_count)
+        base_frequencies = frequency_coordinates.repeat(local_blocks, 1)
+        value_parts.append(scalar_values)
+        support_parts.append(base_support)
+        frequency_parts.append(base_frequencies)
+        chirp_parts.append(base_rates)
+        block_ordinal_parts.append(base_blocks)
+        root_span_parts.append(base_root_spans)
+        normalization_parts.append(
+            _normalization_log2_q16(
+                fields.values[field_begin:field_end],
+                fields.runtime_scalar_counts[document],
+            )
+        )
+        row_counts.append(coefficient_count)
+    return PackedFiniteProductChirpletRows(
+        values=torch.cat(value_parts),
+        support_coordinates=torch.cat(support_parts),
+        frequency_coordinates=torch.cat(frequency_parts),
+        chirp_rates_q16=torch.cat(chirp_parts),
+        block_ordinals=torch.cat(block_ordinal_parts),
+        root_span_positions=torch.cat(root_span_parts),
+        document_offsets=_exclusive_offsets(
+            torch.tensor(
+                row_counts,
+                dtype=torch.int64,
+                device=fields.values.device,
+            )
+        ),
+        padded_domain_extents=padded_extents,
+        normalization_log2_q16=torch.stack(normalization_parts),
+    )
+
+
+def finite_product_chirplet_addresses(
+    rows: PackedFiniteProductChirpletRows,
+) -> torch.Tensor:
+    """Return the one rank-generic task address used by synthesis and metrics.
+
+    Support coordinates are deliberately absent: they belong to the separate
+    refinement relation.  The address is block ordinal, the ``R`` frequency
+    coordinates, then the ``R`` declared chirp rates. Changing ``R`` changes
+    only the number of columns in those two ragged products. Real/imaginary
+    values occupy the row's interleaved scalar lanes exactly as in the
+    complete audio chirplet frame.
+    """
+
+    return torch.cat(
+        (
+            rows.block_ordinals[:, None],
+            rows.frequency_coordinates,
+            rows.chirp_rates_q16,
+        ),
+        dim=1,
+    )
+
+
+def explicit_finite_product_chirplet_documents(
+    rows: PackedFiniteProductChirpletRows,
+    runtime_scalar_counts: torch.Tensor,
+    refinement_stages: torch.Tensor,
+) -> ExplicitChirpletCoefficientDocuments:
+    """Expose analyzed rows to the shared arbitrary-``R`` source lowerer.
+
+    The row's ``R`` support coordinates are copied once into the explicit
+    ragged refinement relation.  They are not packed into Morton integers,
+    bytes, coefficient lanes, or model tokens.  Source-declared refinement
+    stages determine how many leading schedule events each coordinate owns.
+    ``runtime_scalar_counts`` is the analyzed ``2C`` lane count per document.
+    """
+
+    rank = rows.support_coordinates.shape[1]
+    return ExplicitChirpletCoefficientDocuments(
+        values=rows.values,
+        addresses=finite_product_chirplet_addresses(rows),
+        refinement_coordinate_values=rows.support_coordinates.reshape(-1),
+        refinement_coordinate_offsets=torch.arange(
+            0,
+            rows.support_coordinates.numel() + 1,
+            rank,
+            dtype=torch.int64,
+            device=rows.support_coordinates.device,
+        ),
+        root_span_positions=rows.root_span_positions,
+        refinement_stages=refinement_stages,
+        document_offsets=rows.document_offsets,
+        runtime_scalar_counts=runtime_scalar_counts,
+        normalization_log2_q16=rows.normalization_log2_q16,
+    )
+
+
+def _unblock_tensor(
+    blocks: torch.Tensor,
+    padded_extents: torch.Tensor,
+    block_extents: torch.Tensor,
+) -> torch.Tensor:
+    domain_rank = block_extents.shape[0]
+    grid_extents = torch.div(
+        padded_extents,
+        block_extents,
+        rounding_mode="floor",
+    )
+    separated = blocks.reshape(
+        *(int(value) for value in grid_extents),
+        *(int(value) for value in block_extents),
+        blocks.shape[-1],
+    )
+    alternating_axes = tuple(
+        value
+        for axis in range(domain_rank)
+        for value in (axis, domain_rank + axis)
+    )
+    return separated.permute(
+        alternating_axes + (2 * domain_rank,)
+    ).reshape(
+        *(int(value) for value in padded_extents),
+        blocks.shape[-1],
+    )
+
+
+def _synthesize_document(
+    coefficients: torch.Tensor,
+    padded_extents: torch.Tensor,
+    domain_extents: torch.Tensor,
+    block_extents: torch.Tensor,
+    chirp_rates_q16: torch.Tensor,
+) -> torch.Tensor:
+    transform_axes = tuple(range(1, block_extents.shape[0] + 1))
+    ordered = torch.fft.ifftshift(coefficients, dim=transform_axes)
+    blocks = torch.fft.ifftn(ordered, dim=transform_axes, norm="ortho")
+    phase = _chirp_phase(
+        blocks.shape[0],
+        block_extents,
+        chirp_rates_q16,
+        blocks.real.dtype,
+        blocks.device,
+    )
+    modulation = torch.polar(torch.ones_like(phase), 2.0 * math.pi * phase)
+    padded = _unblock_tensor(
+        (blocks * modulation[..., None]).real,
+        padded_extents,
+        block_extents,
+    )
+    source = padded[
+        tuple(slice(0, int(value)) for value in domain_extents)
+    ]
+    return source.reshape(-1, coefficients.shape[-1])
+
+
+def synthesize_finite_product_chirplets(
+    blocks: PackedFiniteProductBlockCoordinates,
+    block_extents: torch.Tensor,
+    domain_extents: torch.Tensor,
+    padded_domain_extents: torch.Tensor,
+    runtime_scalar_counts: torch.Tensor,
+    rows: PackedBasisRows,
+) -> PackedFiniteProductFields:
+    """Apply the exact dual of the canonical finite-product task address.
+
+    Block, frequency, and chirp coordinates are explicit address operands.
+    Chirp rates also arrive with the source-owned block relation. Interleaved
+    real/imaginary values remain coefficient scalar lanes, so synthesis neither
+    identifies temporal axes nor infers a source kind from the domain rank.
+    """
+
+    rank = block_extents.shape[0]
+    frequency_count = int(torch.prod(block_extents))
+    frequency_columns = torch.arange(
+        1,
+        rank + 1,
+        dtype=torch.int64,
+        device=rows.addresses.device,
+    )
+    output_parts: list[torch.Tensor] = []
+    document_count = rows.document_offsets.shape[0] - 1
+    for document in range(document_count):
+        row_begin = int(rows.document_offsets[document])
+        row_end = int(rows.document_offsets[document + 1])
+        block_begin = int(blocks.document_offsets[document])
+        block_end = int(blocks.document_offsets[document + 1])
+        local_rows = rows.values[row_begin:row_end]
+        addresses = rows.addresses[row_begin:row_end]
+        frequencies = addresses.index_select(1, frequency_columns)
+        destinations = (
+            addresses[:, FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN]
+            * frequency_count
+            + _mixed_radix_ordinals(frequencies, block_extents)
+        )
+        scalar_capacity = rows.values.shape[1] // 2
+        coefficient_count = (block_end - block_begin) * frequency_count
+        dense = torch.zeros(
+            coefficient_count,
+            scalar_capacity,
+            dtype=torch.complex64,
+            device=local_rows.device,
+        )
+        dense.index_add_(
+            0,
+            destinations,
+            torch.view_as_complex(
+                local_rows.to(torch.float32).reshape(
+                    local_rows.shape[0],
+                    scalar_capacity,
+                    2,
+                ).contiguous()
+            ),
+        )
+        coefficients = dense.reshape(
+            block_end - block_begin,
+            *(int(value) for value in block_extents),
+            scalar_capacity,
+        )
+        output_parts.append(
+            _synthesize_document(
+                coefficients,
+                padded_domain_extents[document],
+                domain_extents[document],
+                block_extents,
+                blocks.chirp_rates_q16[block_begin:block_end],
+            )
+        )
+    return PackedFiniteProductFields(
+        values=torch.cat(output_parts),
+        document_offsets=_exclusive_offsets(_products(domain_extents)),
+        domain_extents=domain_extents,
+        runtime_scalar_counts=runtime_scalar_counts,
+    )
+
+
+__all__ = [
+    "CHIRP_RATE_Q16_DENOMINATOR",
+    "FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD",
+    "FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN",
+    "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
+    "PackedFiniteProductBlockCoordinates",
+    "PackedFiniteProductChirpletRows",
+    "PackedFiniteProductFields",
+    "analyze_finite_product_chirplets",
+    "explicit_finite_product_chirplet_documents",
+    "finite_product_chirplet_addresses",
+    "synthesize_finite_product_chirplets",
+]
