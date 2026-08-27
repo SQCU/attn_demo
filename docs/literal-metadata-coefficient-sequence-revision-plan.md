@@ -442,7 +442,10 @@ view before the trunk and B consumes its final encoder residuals. For each
 accepted parent, its present candidate edges receive distinct query positions
 in CSR order after the parent's accepted coefficient rows. K/V contains only
 the censored literal/body view and is capped at the accepted parent's last
-available row. Consequently the candidate child, descendants, later roots,
+available row. A finite estimator context is the last configured number of
+physical visible K/V rows ending at that parent. Candidate-only query ordinals
+remain RoPE geometry; they cannot evict the parent prefix or create an empty
+attention row. Consequently the candidate child, descendants, later roots,
 intrinsic/realized header codes, and held-out edge outcome are all absent from
 visibility. This extra view is part of one model invocation, objective, and
 backward pass; its rows, attention work, and wallclock are retained rather

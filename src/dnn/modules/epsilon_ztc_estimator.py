@@ -259,14 +259,13 @@ def build_epsilon_ztc_cross_attention_mask(
         )
         key_position = sequence.sequence_positions[safe_key]
         parent_position = parent_sequence_positions[safe_query]
-        query_position = candidates.query_sequence_positions[safe_query]
         return (
             query_live
             & key_live
             & same_document
             & key_index.le(candidates.parent_key_positions[safe_query])
+            & key_index.ge(first_keys[safe_query])
             & key_position.le(parent_position)
-            & key_position.ge(query_position - context_length + 1)
         )
 
     block_mask = BlockMask(
@@ -496,20 +495,13 @@ def _causal_attention_pair_counts(
         document_count
     ).index_add(0, sequence.document_ids, encoder_pairs)
 
-    global_query_positions = (
-        candidates.query_sequence_positions
-        + event_offsets.index_select(0, candidates.document_ids)
-    )
     estimator_first_positions = torch.maximum(
-        torch.searchsorted(
-            global_sequence_positions,
-            global_query_positions - estimator_context_length + 1,
-        ),
+        candidates.parent_key_positions - estimator_context_length + 1,
         sequence.document_offsets.index_select(0, candidates.document_ids),
     )
     estimator_pairs = (
         candidates.parent_key_positions - estimator_first_positions + 1
-    ).clamp_min(0)
+    )
     estimator_pairs_by_document = estimator_pairs.new_zeros(
         document_count
     ).index_add(0, candidates.document_ids, estimator_pairs)

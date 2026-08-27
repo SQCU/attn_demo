@@ -366,8 +366,10 @@ fun presentEdgeTargets
 (** Source integer graph relations induce these execution rows but never enter
  * the neural operation.  querySequencePosition is used only by RoPE/mask
  * geometry. visibleKeyStates is the geometry/body prefix ending at the
- * accepted parent; it contains no sparsity-field token, candidate child,
- * descendant, later root, or edge label. *)
+ * accepted parent; a finite physical context takes the suffix of this list,
+ * never a query-ordinal-relative slice which can exclude the parent.  It
+ * contains no sparsity-field token, candidate child, descendant, later root,
+ * or edge label. *)
 type censoredEdgeQuery =
   { edgePosition : int
   , querySequencePosition : ordinal
