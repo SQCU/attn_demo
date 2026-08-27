@@ -365,8 +365,11 @@ def group_basis_document_covers(
     """Combine consecutive node atoms without changing target or ownership.
 
     The capacity is a physical execution operand.  Normal atoms are grouped
-    conservatively by a per-document atom-count bound derived from that
-    document's largest non-oversize atom.  An indivisible atom larger than the
+    by cumulative row count.  For one document whose largest non-oversize
+    atom has ``M`` rows, cumulative endpoints are partitioned into intervals
+    of width ``capacity - M + 1``.  An interval can begin inside at most one
+    atom, so every resulting normal cover contains at most ``capacity`` rows
+    without a host-side greedy loop.  An indivisible atom larger than the
     requested capacity remains one cover and therefore reports its actual
     high-water row count rather than losing coefficient rows.
     """
@@ -391,16 +394,6 @@ def group_basis_document_covers(
         reduce="amax",
         include_self=True,
     )
-    atoms_per_group = torch.div(
-        capacity,
-        document_normal_high_water.clamp_min(1),
-        rounding_mode="floor",
-    ).clamp_min(1)
-    atom_positions = torch.arange(
-        atomic_count,
-        dtype=torch.int64,
-        device=atomic_row_counts.device,
-    )
     document_starts = torch.cat(
         (
             torch.ones_like(atomic_documents[:1], dtype=torch.bool),
@@ -411,15 +404,19 @@ def group_basis_document_covers(
         (oversize.new_zeros(1), oversize[:-1])
     )
     segment_starts = document_starts | oversize | preceding_oversize
-    segment_start_positions = torch.where(
+    cumulative_rows = atomic_row_counts.cumsum(0)
+    preceding_rows_at_segment_start = torch.where(
         segment_starts,
-        atom_positions,
-        torch.zeros_like(atom_positions),
+        cumulative_rows - atomic_row_counts,
+        torch.zeros_like(cumulative_rows),
     ).cummax(0).values
-    atom_ordinals_in_segment = atom_positions - segment_start_positions
+    segment_cumulative_rows = cumulative_rows - preceding_rows_at_segment_start
+    guaranteed_interval_width = (
+        capacity - document_normal_high_water.clamp_min(1) + 1
+    )
     local_group_ordinals = torch.div(
-        atom_ordinals_in_segment,
-        atoms_per_group.index_select(0, atomic_documents),
+        segment_cumulative_rows.clamp_min(1) - 1,
+        guaranteed_interval_width.index_select(0, atomic_documents),
         rounding_mode="floor",
     )
     group_starts_mask = segment_starts | torch.cat(
