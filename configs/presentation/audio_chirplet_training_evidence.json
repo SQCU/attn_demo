@@ -5,7 +5,6 @@
   "presentation": {
     "members": {
       "audio_chirplet": {
-        "output_directory": "figures/training_evidence/sit_audio_chirplet_autoencoding_10min/audio_chirplet",
         "training_trajectory_policy": {
           "name": "critical_epsilon_child_logit_tail_v1",
           "critical_epsilon": 1.0,

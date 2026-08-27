@@ -35,6 +35,7 @@ from .finite_product_chirplet_documents import (
 )
 from .finite_product_chirplet_relation import (
     finite_product_chirplet_task_metric_relation,
+    finite_product_chirplet_temporal_metric_table,
 )
 from .model_tensor_packets import (
     empty_basis_rate_observations,
@@ -47,15 +48,9 @@ from .parametric_scenegraph import (
     render_parametric_volume_sequence,
     sample_parametric_scene,
 )
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import exclusive_prefix_offsets, mixed_stream_seed
 from .task_basis_types import PreparedTaskBasisAutoencoding
-from .task_metric_relation import (
-    TaskMetricRelation,
-    TaskMetricTable,
-    basis_coefficient_union,
-    normalized_group_histogram_kl,
-    sum_by,
-)
+from .task_metric_relation import TaskMetricRelation
 
 
 PULSE_ECHO_TEMPORAL_AXIS_COUNT = 2
@@ -69,6 +64,7 @@ class PulseEchoConfig(NamedTuple):
     block_extents: tuple[int, int, int, int]
     chirp_rates_cycles_per_block: tuple[float, float, float, float]
     boundary_law: str
+    normalization: str
 
 
 class PulseEchoSource(NamedTuple):
@@ -81,6 +77,7 @@ class PulseEchoSource(NamedTuple):
         tuple[int, int],
         tuple[int, int],
     ]
+    temporal_root_block_extents: tuple[int, int]
     pulse_interval_seconds_range: tuple[float, float]
     fast_time_sample_interval_seconds_range: tuple[float, float]
     elevation_pitch_range: tuple[float, float]
@@ -137,6 +134,11 @@ class PackedPulseEchoDocuments(NamedTuple):
     source_identities: torch.Tensor
 
 
+class AnalyzedPulseEchoSource(NamedTuple):
+    fields: PackedPulseEchoFields
+    complete: PackedPulseEchoDocuments
+
+
 def _integer_range(values: object) -> tuple[int, int]:
     match values:
         case [int() as minimum, int() as maximum]:
@@ -161,8 +163,17 @@ def pulse_echo_config_from_mapping(
             "block_extents": list() as block_extents,
             "chirp_rates_cycles_per_block": list() as chirp_rates,
             "boundary_law": str() as boundary_law,
+            "normalization": "coefficient_row_l2_rms_v1" as normalization,
+            **remaining,
         }:
-            pass
+            match tuple(remaining):
+                case ():
+                    pass
+                case unsupported:
+                    raise TypeError(
+                        "unsupported pulse chirplet operands "
+                        f"{unsupported!r}"
+                    )
         case unsupported:
             raise TypeError(f"unsupported pulse chirplet configuration {unsupported!r}")
     match tuple(int(value) for value in block_extents):
@@ -177,7 +188,12 @@ def pulse_echo_config_from_mapping(
             raise TypeError(f"pulse chirp rates must have rank four: {unsupported!r}")
     match boundary_law:
         case "periodic_block_zero_extended_terminal_v1":
-            return PulseEchoConfig(selected_extents, selected_rates, boundary_law)
+            return PulseEchoConfig(
+                block_extents=selected_extents,
+                chirp_rates_cycles_per_block=selected_rates,
+                boundary_law=boundary_law,
+                normalization=normalization,
+            )
         case unsupported:
             raise TypeError(f"unsupported pulse boundary law {unsupported!r}")
 
@@ -191,6 +207,7 @@ def _pulse_source_from_mapping(
             "case": "pulse_echo_amongus_v1",
             "scene": Mapping() as scene,
             "support_extent_ranges": list() as support_extent_ranges,
+            "temporal_root_block_extents": list() as temporal_root_extents,
             "pulse_interval_seconds_range": list() as pulse_interval_range,
             "fast_time_sample_interval_seconds_range": list() as fast_interval_range,
             "elevation_pitch_range": list() as elevation_pitch_range,
@@ -215,9 +232,18 @@ def _pulse_source_from_mapping(
             selected_response = red, green, blue
         case unsupported:
             raise TypeError(f"pulse sensor RGB response must have width three: {unsupported!r}")
+    match tuple(int(value) for value in temporal_root_extents):
+        case (int() as slow_root_extent, int() as fast_root_extent):
+            selected_root_extents = slow_root_extent, fast_root_extent
+        case unsupported:
+            raise TypeError(
+                "pulse temporal root extents must have rank two: "
+                f"{unsupported!r}"
+            )
     return PulseEchoSource(
         scene=parametric_scene_config_from_mapping(scene),
         support_extent_ranges=selected_extents,
+        temporal_root_block_extents=selected_root_extents,
         pulse_interval_seconds_range=_float_range(pulse_interval_range),
         fast_time_sample_interval_seconds_range=_float_range(fast_interval_range),
         elevation_pitch_range=_float_range(elevation_pitch_range),
@@ -269,7 +295,13 @@ def _pulse_sample(
         source.device,
     )
     generator = torch.Generator(device=source.device)
-    generator.manual_seed(scene.sampling_seed + 104729)
+    generator.manual_seed(
+        mixed_stream_seed(
+            scene.source_identity,
+            scene.sampling_seed,
+            104729,
+        )
+    )
     return PulseEchoSample(
         scene=scene,
         pulse_interval_seconds=_sample_float(
@@ -413,7 +445,13 @@ def _scan_pulse_field(
         n=transform_count,
     )[..., :fast_count]
     generator = torch.Generator(device=source.device)
-    generator.manual_seed(sample.scene.sampling_seed + 130363)
+    generator.manual_seed(
+        mixed_stream_seed(
+            sample.scene.source_identity,
+            sample.scene.sampling_seed,
+            130363,
+        )
+    )
     noise = torch.randn(
         response.shape,
         generator=generator,
@@ -507,6 +545,7 @@ def sample_pulse_echo_source(
 
 def analyze_pulse_echo_chirplets(
     fields: PackedPulseEchoFields,
+    source: PulseEchoSource,
     basis: PulseEchoConfig,
     descriptor_width: int,
 ) -> PackedPulseEchoDocuments:
@@ -530,6 +569,11 @@ def analyze_pulse_echo_chirplets(
             * CHIRP_RATE_Q16_DENOMINATOR
         ).to(torch.int64),
         PULSE_ECHO_TEMPORAL_AXIS_COUNT,
+        torch.tensor(
+            source.temporal_root_block_extents,
+            dtype=torch.int64,
+            device=fields.values.device,
+        ),
         PULSE_ECHO_ADDRESS_COLUMN_COUNT,
         fields.axis_spacing_numerators,
         fields.axis_spacing_denominators,
@@ -537,7 +581,8 @@ def analyze_pulse_echo_chirplets(
             fields.source_identities.shape[0],
             fields.values.device,
         ),
-        descriptor_width,
+        normalization=basis.normalization,
+        descriptor_width=descriptor_width,
     )
     return PackedPulseEchoDocuments(
         rows=generic.rows,
@@ -592,6 +637,50 @@ def _selected_pulse_documents(
     )
 
 
+def analyze_pulse_echo_source(
+    source: PulseEchoSource,
+    basis: PulseEchoConfig,
+    model_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
+    device: torch.device,
+    sample_ids: Sequence[int],
+) -> AnalyzedPulseEchoSource:
+    fields = sample_pulse_echo_source(
+        source,
+        source_configuration,
+        device,
+        sample_ids,
+    )
+    return AnalyzedPulseEchoSource(
+        fields,
+        analyze_pulse_echo_chirplets(
+            fields,
+            source,
+            basis,
+            int(model_configuration["metadata_rvq"]["descriptor_width"]),
+        ),
+    )
+
+
+def prepare_analyzed_pulse_echo_autoencoding(
+    analyzed: AnalyzedPulseEchoSource,
+    policy: BasisRejectionPolicy,
+) -> PreparedTaskBasisAutoencoding:
+    target = _selected_pulse_documents(analyzed.complete, policy)
+    return PreparedTaskBasisAutoencoding(
+        source_reference=analyzed.fields,
+        target=target,
+        encoder=task_basis_encoder_packet(
+            target,
+            empty_basis_rate_observations(
+                target.rows.document_offsets,
+                target.intrinsic_graph.critical_log_epsilon
+            ),
+        ),
+        policy=policy,
+    )
+
+
 def prepare_pulse_echo_autoencoding(
     source: PulseEchoSource,
     basis: PulseEchoConfig,
@@ -601,30 +690,16 @@ def prepare_pulse_echo_autoencoding(
     sample_ids: Sequence[int],
     policy: BasisRejectionPolicy,
 ) -> PreparedTaskBasisAutoencoding:
-    fields = sample_pulse_echo_source(
-        source,
-        source_configuration,
-        device,
-        sample_ids,
-    )
-    target = _selected_pulse_documents(
-        analyze_pulse_echo_chirplets(
-            fields,
+    return prepare_analyzed_pulse_echo_autoencoding(
+        analyze_pulse_echo_source(
+            source,
             basis,
-            int(model_configuration["metadata_rvq"]["descriptor_width"]),
+            model_configuration,
+            source_configuration,
+            device,
+            sample_ids,
         ),
         policy,
-    )
-    return PreparedTaskBasisAutoencoding(
-        source_reference=fields,
-        target=target,
-        encoder=task_basis_encoder_packet(
-            target,
-            empty_basis_rate_observations(
-                target.intrinsic_graph.critical_log_epsilon
-            ),
-        ),
-        policy=policy,
     )
 
 
@@ -640,110 +715,20 @@ def synthesize_pulse_echo_chirplets(
     )
 
 
-def _slow_time_table(
-    target: PackedPulseEchoDocuments,
-    metric_target_rows: PackedBasisRows,
-    reconstruction: PackedBasisRows,
-) -> TaskMetricTable:
-    scalar_capacity = metric_target_rows.values.shape[1]
-    union = basis_coefficient_union(
-        metric_target_rows,
-        reconstruction,
-        scalar_capacity=scalar_capacity,
-    )
-    grid_extents = torch.div(
-        target.domain_extents + target.block_extents[None] - 1,
-        target.block_extents[None],
-        rounding_mode="floor",
-    )
-    trailing_block_counts = torch.prod(grid_extents[:, 1:], dim=1)
-    slow_blocks = torch.div(
-        union.addresses[:, 0],
-        trailing_block_counts.index_select(0, union.document_ids),
-        rounding_mode="floor",
-    )
-    slow_samples = slow_blocks * target.block_extents[0]
-    coordinates, groups = torch.unique(
-        torch.stack((union.document_ids, slow_samples), dim=1),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    group_count = coordinates.shape[0]
-    target_rows = sum_by(
-        union.target_present.to(torch.float32),
-        groups,
-        group_count,
-    )
-    reconstruction_rows = sum_by(
-        union.reconstruction_present.to(torch.float32),
-        groups,
-        group_count,
-    )
-    matched_rows = sum_by(
-        (union.target_present & union.reconstruction_present).to(torch.float32),
-        groups,
-        group_count,
-    )
-    scalar_counts = sum_by(
-        union.scalar_counts.to(torch.float32),
-        groups,
-        group_count,
-    )
-    squared_error = sum_by(union.squared_error, groups, group_count)
-    lanes = torch.arange(scalar_capacity, device=union.target_values.device)
-    live = lanes[None] < union.scalar_counts[:, None]
-    scalar_groups = groups[:, None].expand_as(live)[live]
-    scalar_documents = union.document_ids[:, None].expand_as(live)[live]
-    histogram_kl = normalized_group_histogram_kl(
-        union.target_values[:, :scalar_capacity][live],
-        union.reconstruction_values[:, :scalar_capacity][live],
-        scalar_groups,
-        target.coefficient_rms.index_select(0, scalar_documents),
-        group_count=group_count,
-    )
-    return TaskMetricTable(
-        name="coefficient_slow_time",
-        axis_names=("source_identity", "slow_time_sample"),
-        axis_coordinates=torch.stack(
-            (
-                target.source_identities.index_select(0, coordinates[:, 0]),
-                coordinates[:, 1],
-            ),
-            dim=1,
-        ),
-        metric_names=(
-            "autoencoding_coefficient_mse",
-            "support_recall",
-            "support_precision",
-            "coefficient_histogram_kl",
-        ),
-        metric_columns=torch.stack(
-            (
-                squared_error / scalar_counts.clamp_min(1.0),
-                matched_rows / target_rows.clamp_min(1.0),
-                matched_rows / reconstruction_rows.clamp_min(1.0),
-                histogram_kl,
-            ),
-            dim=1,
-        ),
-    )
-
-
 def pulse_echo_task_metric_relation(
     basis: PulseEchoConfig,
     prepared: PreparedTaskBasisAutoencoding,
-    metric_target_rows: PackedBasisRows,
-    metric_target_energy: torch.Tensor,
+    conditioning_rows: PackedBasisRows,
+    conditioning_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     target = prepared.target
     return finite_product_chirplet_task_metric_relation(
         target,
-        metric_target_rows,
-        metric_target_energy,
+        conditioning_rows,
+        conditioning_energy,
         reconstruction,
-        basis_name="finite_product_pulse_echo_chirplet_r4_t2_v1",
+        basis_name="finite_product_pulse_echo_chirplet_v1",
         address_names=(
             "block_ordinal",
             "slow_frequency",
@@ -757,15 +742,19 @@ def pulse_echo_task_metric_relation(
         ),
         retained_population_tables=(
             "document",
-            "coefficient_slow_time",
+            "coefficient_time",
             "coefficient_error_covariance",
             "coefficient_component_histogram",
         ),
         additional_tables=(
-            _slow_time_table(
+            finite_product_chirplet_temporal_metric_table(
                 target,
-                metric_target_rows,
+                target.complete_rows,
                 reconstruction,
+                temporal_axis_names=(
+                    "slow_time_sample",
+                    "fast_time_sample",
+                ),
             ),
         ),
     )
@@ -778,13 +767,16 @@ def pulse_echo_source_metrics(
 
 
 __all__ = [
+    "AnalyzedPulseEchoSource",
     "PULSE_ECHO_RUNTIME_SCALAR_COUNT",
     "PackedPulseEchoDocuments",
     "PackedPulseEchoFields",
     "PulseEchoConfig",
     "PulseEchoSource",
     "analyze_pulse_echo_chirplets",
+    "analyze_pulse_echo_source",
     "open_pulse_echo_source",
+    "prepare_analyzed_pulse_echo_autoencoding",
     "prepare_pulse_echo_autoencoding",
     "pulse_echo_config_from_mapping",
     "pulse_echo_source_metrics",

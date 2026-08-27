@@ -37,7 +37,11 @@ coordinate header. It begins with a small exact prologue containing the axis
 record count, temporal-axis count, refinement-stage count,
 refinement-schedule event count, selected and complete coefficient row counts,
 runtime scalar count, root-span count, source-synthesis row count, one declared
-normalization operand, and the two following header extents. The prologue is
+normalization summary, and the two following header extents. Every imported
+source configuration names the versioned law
+`coefficient_row_l2_rms_v1`; the resolved mapping is retained in the checkpoint
+training contract. The prologue's summary is Q16 `log2` of the exact scale
+computed under that law, not a second normalization authority. The prologue is
 followed by source-declared axis records, refinement-stage records, root-span
 and temporal-key records, and exact integer source-synthesis operand rows.
 Their local record tags parse the grammar of the source-selected synthesis
@@ -77,7 +81,25 @@ rate; parser correctness does not depend on their fit.
 
 The decoded geometry contains the intrinsic-field and realized-graph token
 counts. Reading these exact extents is literal parsing. It does not authorize
-semantic dispatch.
+semantic dispatch. During an exhaustive physical-cover execution, these two
+extents are cover-local because each cover encodes its own intrinsic and
+realized graph fields. Evaluation compares every recovered header with that
+cover's exact target, including both extents. Copy-to-copy agreement compares
+the source-invariant projection that excludes only those two summary cells;
+all remaining metadata integers and row offsets must agree across covers.
+
+For the Haar source, the source-synthesis suffix contains two declared record
+forms. Local tag 1 is a single policy record carrying Q16
+`log2(critical_epsilon)` and Q16 `child_logit_tail_mass`. Local tag 2 gives
+each causal root one root-address record containing its stable local root
+position and exact `(basis_round, row, column, orientation)` task address.
+These records are part of the transmitted `metadata_img` rate;
+metadata decoding recovers both records independently of the source-owned
+`complete_layout` row relation, and exhaustive evaluation refuses any integer
+mismatch in the recovered header. `complete_layout` remains the exact row
+allocation and normalization relation; it cannot substitute for, waive, or
+remove the transmitted policy and root-placement records. Their local tags
+parse only this source-selected grammar and never select a basis or model path.
 
 ## Single causal product-refinement reduction
 
@@ -199,6 +221,39 @@ code. Equal keys name roots deliberately made simultaneously available and are
 ordered only by the stable source ordinal. A raw multidimensional temporal
 coordinate is not such a key until the source declares the acquisition or
 buffering order that makes this totalization true.
+
+For a finite-product block analysis, causal availability and Morton ancestry
+are coupled by one explicit source buffering operand. Let `G_d` be the
+rank-`R` block-grid extent of document `d`, and let the source declare the
+positive rank-`T` temporal buffering extent `E` in block coordinates. For a
+global block coordinate `b`, the lowering is literally
+
+```text
+temporal_epoch        = floor(b[0:T] / E)
+local_temporal        = b[0:T] - temporal_epoch * E
+root_grid             = ceil(G_d[0:T] / E)
+root_ordinal          = mixed_radix_rank(temporal_epoch, root_grid)
+refinement_coordinate = local_temporal ++ b[T:R]
+root_extent           = min(E, G_d[0:T]) ++ G_d[T:R]
+root_key[j]           = min(
+                          (temporal_epoch[j] + 1)
+                          * E[j]
+                          * analysis_block_extent[j],
+                          document_sample_extent[j])
+```
+
+The root key is therefore the exclusive source-sample availability endpoint
+declared by buffering, while the same temporal axes remain literal leading
+columns of the local refinement coordinate. A terminal partial epoch has
+ordinary absent children under the document schedule. The global block
+ordinal remains an explicit task address used by synthesis and metrics; it is
+not substituted for the local refinement coordinate. `T = 0` is the ordinary
+one-root empty-key product. For `T > 0`, choosing `E[j] = 1` while
+`G_d[j] > 1` would place every distinct temporal coordinate in its own root and
+collapse that temporal axis to unary connector edges, so it cannot demonstrate
+temporal refinement. The source configurations used for the joint run declare
+buffering extents, and their sampled populations include documents with at
+least two coordinates on every temporal axis.
 
 This relation is literal metadata, not an address inference. `metadata_img`
 contains one root-span record `(local root position, stable source ordinal)`
@@ -481,19 +536,24 @@ task ontology, or inference branch.
 The estimator's two parameters are a continuous field and do not depend on
 the sampled rate. A swept rate is used only afterward to evaluate
 `tau * (ell - rho)` against its retained/rejected observation. In particular,
-the joint trainer may not relabel a donor-selected support with the unrelated
-run-policy epsilon or reinterpret a coefficient-row budget as epsilon. The
-source inverts the complete intrinsic epsilon-selection rate curve under the
-same mandatory closure, ancestor closure, and indivisible node-row costs. An
-interior discrete rate interval uses the midpoint of its adjacent distinct
-finite critical values; the exclusive upper extreme uses the next
-representable value above its maximum and the inclusive lower extreme uses
-its minimum. The donor's support chosen at that same row budget remains the
-observed `y_rho`. This produces a sparse, source-owned per-document
-`sampled_log_epsilon` relation. Only its rows contribute swept-outcome
-likelihood; every source still contributes its exact intrinsic-field error.
-Deep B fits the exact field and observed swept outcomes. Shallow A fits the
-exact field and detached agreement with B.
+the joint trainer lowers its supplied
+`(critical_epsilon, child_logit_tail_mass)` policy through the complete
+intrinsic graph and retains the resulting attainable coefficient-row count as
+the audio policy budget. It may not attach that policy as a label to an
+identity-seeded budget. The donor priority allocates support at the policy
+budget; the source then inverts the complete intrinsic epsilon-selection rate
+curve under the same mandatory closure, ancestor closure, and indivisible
+node-row costs. An interior discrete rate interval uses the midpoint of its
+adjacent distinct finite critical values; the exclusive upper extreme uses
+the next representable value above its maximum and the inclusive lower
+extreme uses its minimum. The donor's support chosen at that same row budget
+remains the observed `y_rho`. This produces one source-owned document slot
+`(observed, sampled_log_epsilon)` per packet document. Documents lacking a
+finite coefficient-bearing transition set `observed = false`; only candidates
+owned by `observed = true` document slots contribute swept-outcome likelihood;
+every source still contributes its exact
+intrinsic-field error. Deep B fits the exact field and observed swept
+outcomes. Shallow A fits the exact field and detached agreement with B.
 
 ## Coefficient body
 
@@ -741,6 +801,19 @@ column does not acquire its own directory or one-file-per-sample export. The
 overview, complete metric pages, and serialized trajectory are three terminal
 views of the same retained columns, including optimizer loss descent and data
 transport rather than reconstructed after the run by a second evaluator.
+Primary coefficient measures and named secondary synthesis measures use the
+same `TaskMetricRelation` table grammar. There is no report-only secondary
+metric carrier. Audio retains its document and mel-time tables; chromatic
+motion retains exact-dual field error, channel-histogram KL, and spatial-error
+covariance at every frame. Pulse echo retains exact-dual receiver-field error,
+channel-histogram KL, and elevation/azimuth error covariance over the full
+`(slow_time_sample, fast_time_sample)` temporal product. Its bounded line
+figures are the explicitly named arithmetic mean over fast time at each slow
+time. The separately named slow-time/range/beam phase-false-color functional
+is an interpretive video artifact, not the field on which those retained raw
+receiver statistics are claimed to have been measured. Metric figures select
+and explicitly reduce retained rows; they may not recompute an unnamed visual
+substitute.
 
 ## Policy family
 
@@ -759,23 +832,79 @@ create a model output type or evaluator branch.
 ## Loss and metric relation
 
 Every loss-bearing output passes through the same task-basis metric
-functional. For target support `A`, reconstructed support `B`, and basis
-coefficient vectors `C_A`, `C_B`, the primary relation retains:
+functional. Let `C` be the complete source coefficient document, `C_R` the
+zero-extended coefficient document retained by the supplied rejection policy,
+and `C_hat` the decoder reconstruction. The primary task relation is the true
+coordinate union of `C` and `C_hat`; `C_R` is a separate conditioning operand,
+not the task target and not an output mask. The relation retains:
 
 - support intersection, union, precision, recall, omissions, and inventions;
-- coefficient value error on `A ∩ B`;
+- `matched_coefficient_mse` on the support intersection of `C` and `C_hat`;
 - policy rejection error between the complete intrinsic document and the
-  selected target;
+  selected conditioning document;
+- zero-extended conditioning/reconstruction error `||C_R - C_hat||^2`, both
+  per retained scalar and per complete scalar;
 - total output error between the complete intrinsic document and the
   reconstruction;
 - channel/component histogram KL divergence;
 - covariance of coefficient error over declared basis coordinates;
 - geometry, intrinsic-header, realized-header, and coefficient-body rates.
 
+The retained decomposition is literal:
+
+```text
+total_squared_error
+  = policy_rejection_squared_error
+  + conditioning_reconstruction_squared_error
+  + policy_conditioning_reconstruction_error_cross_term
+```
+
+Support precision/recall, inventions/omissions, coefficient histograms,
+coordinate-error covariance, and time-indexed quality tables all use the
+complete `C` versus `C_hat` task union. Consequently a coefficient recovered
+outside `C_R` is not called an invention merely because the encoder did not
+receive it. Only the explicitly named conditioning/reconstruction columns use
+`C_R` versus `C_hat`. The production autoembedding diagnostic is a separate
+selected-to-selected relation and retains its own
+`selected_autoembedding_coefficient_mse` name.
+
 Production autoembedding uses the exact source-owned normalization tensor in
 `complete_layout`, shared verbatim with encoder normalization and decoder
 unembedding. A quantized normalization summary carried in metadata is not an
 alternate scale authority for that diagnostic.
+
+Every imported Haar, audio, motion, and pulse-echo source configuration and
+checkpoint training contract names the normalization literal
+`coefficient_row_l2_rms_v1`. If complete rows are `v_0, ..., v_(N-1)`, with
+each `v_r` restricted to its declared live scalar prefix, the law is
+
+```text
+rms = sqrt((1 / N) * sum_r ||v_r||_2^2)
+serialized_log_epsilon(r) = log(max(||v_r||_2 / rms, tiny))
+```
+
+This is deliberately per-row L2 RMS rather than per-scalar RMS. A real row has
+`C` live lanes and a complex chirplet row has `2C` interleaved real/imaginary
+live lanes; capacity padding beyond the live prefix contributes neither
+energy nor denominator. The denominator remains `N`, never `N*C` or `N*2C`.
+The geometry prologue carries Q16 `log2(rms)` computed from the same exact
+source-owned tensor used by epsilon preparation, encoder normalization, and
+decoder unembedding. The quantized summary is not another scale authority. A
+finite-product source computes that tensor only after complete zero-extended
+block analysis, over the resulting complex coefficient rows; RMS of its
+pre-analysis real source field is a different quantity and may not populate
+the prologue. A normalization-law change invalidates checkpoint reuse and
+starts a new comparison series: epsilon coordinates are recalibrated, and
+joint and standalone matched-wallclock operands are retrained under the same
+versioned law. An evaluator may neither rescale an old checkpoint nor present
+pre-change and post-change measurements as one curve.
+
+The support relation used by these metrics is the true coordinate union. For
+target support `A` and reconstruction support `B`, it contains `A ∪ B` with
+zero extension only on the absent side. Consequently reconstruction-only rows
+in `B \ A` contribute to inventions, support precision, and total coefficient
+error. A target-side left join is not a coefficient union and may not retain
+union metric names.
 
 Training combines ordinary task-space terms:
 
@@ -804,6 +933,12 @@ and reconstructed audio, coefficient atlases over time, false-color magnified
 coefficient differences, and metric trajectories. Image evaluations use the
 corresponding declared field synthesis and never establish raster amplitudes
 as a canonical task space.
+
+Representative motion and pulse-echo artifacts are videos, not dense lists of
+frames. Each selected video is accompanied by a coefficient-task trajectory
+and a separate named-synthesis trajectory containing channel-histogram KL and
+spatial-error covariance over presentation time. Both figures are views of
+the population relations serialized by checkpoint evaluation.
 
 Execution evidence belongs under the configuration's normal
 `figures/training_evidence/<experiment-name>` mapping. Artifact count follows

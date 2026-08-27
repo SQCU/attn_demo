@@ -1,0 +1,580 @@
+<title>Joint Chirplet Review</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600;700&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --ground: #F4F6F8;
+    --panel: #EBEFF2;
+    --ink: #1B2430;
+    --ink-soft: #4A5666;
+    --ink-faint: #7C8896;
+    --line: #C9D2DB;
+    --steel: #2E5771;
+    --confirmed: #B3382E;
+    --confirmed-ink: #FFFFFF;
+    --plausible: #8F6400;
+    --plausible-ink: #FFFFFF;
+    --refuted: #5B6773;
+    --refuted-ink: #FFFFFF;
+    --mono-bg: #E7ECF0;
+    --quote-bg: #EDF1F4;
+  }
+  :root:not([data-theme="light"]) { }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #141920;
+      --panel: #1B222C;
+      --ink: #D9DFE6;
+      --ink-soft: #A2ACB8;
+      --ink-faint: #78838F;
+      --line: #313C48;
+      --steel: #7FA8C4;
+      --confirmed: #D66A5D;
+      --confirmed-ink: #20130F;
+      --plausible: #CBA13C;
+      --plausible-ink: #201908;
+      --refuted: #8593A1;
+      --refuted-ink: #161B21;
+      --mono-bg: #1D2530;
+      --quote-bg: #1A2129;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #141920;
+    --panel: #1B222C;
+    --ink: #D9DFE6;
+    --ink-soft: #A2ACB8;
+    --ink-faint: #78838F;
+    --line: #313C48;
+    --steel: #7FA8C4;
+    --confirmed: #D66A5D;
+    --confirmed-ink: #20130F;
+    --plausible: #CBA13C;
+    --plausible-ink: #201908;
+    --refuted: #8593A1;
+    --refuted-ink: #161B21;
+    --mono-bg: #1D2530;
+    --quote-bg: #1A2129;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "Public Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.62;
+    margin: 0;
+    padding: 0 20px 96px;
+  }
+  .sheet { max-width: 74ch; margin: 0 auto; }
+
+  h1, h2, h3 { font-family: "Spectral", Georgia, serif; text-wrap: balance; }
+  h1 { font-size: 2.5rem; font-weight: 700; line-height: 1.12; margin: 0; }
+  h2 { font-size: 1.5rem; font-weight: 600; margin: 3.2rem 0 0.9rem; }
+  h3 { font-size: 1.12rem; font-weight: 600; margin: 0 0 .35rem; }
+  p { margin: 0 0 1rem; }
+  a { color: var(--steel); }
+
+  .kicker {
+    font-size: .74rem; font-weight: 600; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--ink-faint); margin: 0 0 .6rem;
+  }
+  header { padding: 64px 0 0; }
+  .subtitle { color: var(--ink-soft); margin-top: .8rem; max-width: 58ch; }
+
+  dl.meta {
+    display: grid; grid-template-columns: max-content 1fr;
+    gap: .3rem 1.6rem; margin: 2.2rem 0 0; padding: 1.2rem 1.4rem;
+    background: var(--panel); border-radius: 6px;
+    font-size: .92rem;
+  }
+  dl.meta dt {
+    font-weight: 600; color: var(--ink-faint); text-transform: uppercase;
+    font-size: .72rem; letter-spacing: .1em; align-self: baseline; padding-top: .18rem;
+  }
+  dl.meta dd { margin: 0; }
+  code, .mono {
+    font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    font-size: .86em;
+    background: var(--mono-bg);
+    padding: .08em .35em;
+    border-radius: 3px;
+  }
+
+  .chip {
+    display: inline-block; font-family: "Public Sans", sans-serif;
+    font-size: .68rem; font-weight: 700; letter-spacing: .09em;
+    padding: .18em .6em; border-radius: 3px; vertical-align: .12em;
+  }
+  .chip.confirmed { background: var(--confirmed); color: var(--confirmed-ink); }
+  .chip.plausible { background: var(--plausible); color: var(--plausible-ink); }
+  .chip.refuted   { background: var(--refuted);   color: var(--refuted-ink); }
+
+  .verdict {
+    margin: 2.4rem 0 0; padding: 1.3rem 1.5rem;
+    border-left: 4px solid var(--confirmed);
+    background: var(--quote-bg); border-radius: 0 6px 6px 0;
+  }
+  .verdict p { margin: 0; }
+  .verdict strong { color: var(--confirmed); }
+
+  table.index {
+    width: 100%; border-collapse: collapse; margin: 1rem 0 0;
+    font-size: .9rem;
+  }
+  .index-wrap { overflow-x: auto; }
+  table.index th {
+    text-align: left; font-size: .7rem; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--ink-faint);
+    padding: .4rem .7rem .4rem 0; border-bottom: 1px solid var(--line);
+    font-weight: 600;
+  }
+  table.index td {
+    padding: .52rem .7rem .52rem 0; border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  table.index td.fnum { font-family: "IBM Plex Mono", monospace; font-size: .82rem; white-space: nowrap; }
+  table.index a { text-decoration: none; color: inherit; }
+  table.index a:hover { color: var(--steel); text-decoration: underline; }
+
+  .finding {
+    display: grid; grid-template-columns: 3.4rem 1fr; gap: 0 .6rem;
+    margin: 2.5rem 0 0;
+  }
+  .finding .gutter {
+    font-family: "IBM Plex Mono", monospace; font-size: 1rem; font-weight: 500;
+    color: var(--ink-faint); padding-top: .18rem;
+  }
+  .finding .body { min-width: 0; }
+  .finding .tags { margin: 0 0 .55rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  .finding .eref {
+    font-family: "IBM Plex Mono", monospace; font-size: .74rem; color: var(--ink-faint);
+  }
+  .finding .eref a { color: var(--ink-faint); }
+  .fix { margin-top: .35rem; }
+  .fix b { color: var(--steel); }
+
+  blockquote {
+    margin: 1.1rem 0; padding: .85rem 1.2rem;
+    background: var(--quote-bg); border-left: 3px solid var(--ink-faint);
+    border-radius: 0 5px 5px 0; color: var(--ink-soft); font-size: .95rem;
+  }
+  blockquote p { margin: 0; }
+
+  ol.seq { padding-left: 1.3rem; }
+  ol.seq li { margin-bottom: .55rem; }
+
+  .cite {
+    margin: 1.6rem 0 0; padding: 1rem 1.2rem;
+    background: var(--panel); border-radius: 6px; font-size: .88rem;
+  }
+  .cite h3 { font-family: "IBM Plex Mono", monospace; font-size: .84rem; font-weight: 500; color: var(--steel); margin-bottom: .5rem; }
+  .cite ul { margin: 0; padding-left: 1.15rem; }
+  .cite li { margin-bottom: .32rem; }
+  .cite li::marker { color: var(--ink-faint); }
+
+  pre {
+    background: var(--mono-bg); padding: .8rem 1rem; border-radius: 5px;
+    overflow-x: auto; font-family: "IBM Plex Mono", monospace; font-size: .82rem;
+    line-height: 1.5;
+  }
+  pre code { background: none; padding: 0; }
+
+  footer {
+    margin-top: 4.5rem; padding-top: 1.4rem; border-top: 1px solid var(--line);
+    color: var(--ink-faint); font-size: .84rem;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--steel); outline-offset: 2px; }
+  @media (prefers-reduced-motion: no-preference) {
+    a { transition: color .12s ease; }
+  }
+</style>
+
+<div class="sheet">
+<header>
+  <p class="kicker">Code review · attn_demo · 2026-08-27</p>
+  <h1>Joint Chirplet Review</h1>
+  <p class="subtitle">Review of the joint four-source acceptance build-out —
+  range <code>7188601d..e8817aca</code> — with verified findings and a
+  pinned citation chain. Repo copies: <code>reports/2026-08-27-joint-chirplet-code-review/</code>.</p>
+
+  <dl class="meta">
+    <dt>Reviewed range</dt><dd><code>7188601d..e8817aca</code> — 14 commits, worktree clean at review time</dd>
+    <dt>Subject</dt><dd>Joint task-basis training/evaluation: joint four-source run config, motion chirplet source, pulse-echo source, Opus rate authority for audio, matched-wallclock comparison, physical cover execution</dd>
+    <dt>Method</dt><dd>Targeted manual verification of the admitted audio policy defect + multi-agent adversarial review at high effort (independent finders, per-finding refutation verifiers)</dd>
+    <dt>Findings</dt><dd class="num">11 reported — 8 <span class="chip confirmed">confirmed</span> 3 <span class="chip plausible">plausible</span> · 3 candidates <span class="chip refuted">refuted</span></dd>
+    <dt>Doctrine</dt><dd><code>docs/joint-source-acceptance-revision-plan.md</code> · <code>AGENTS.md</code> · <code>docs/literal-metadata-coefficient-sequence-revision-plan.md</code></dd>
+  </dl>
+</header>
+
+<div class="verdict">
+<p>The joint-run machinery the acceptance plan demands is genuinely being
+built — one joint config composing all four sources, a motion source,
+matched-wallclock comparison, provenance-bound evidence. But the tree holds
+<strong>four independent defects that each bias acceptance evidence
+optimistically</strong> (F1, F3, F4, F5) <strong>plus one hard
+blocker</strong> (F2: the audio evaluation path raises
+<code>TypeError</code>). No figures should be admitted from this tree until
+F1–F5 are resolved.</p>
+</div>
+
+<h2 id="index">Findings index</h2>
+<div class="index-wrap">
+<table class="index">
+  <tr><th>#</th><th>Verdict</th><th>Finding</th></tr>
+  <tr><td class="fnum"><a href="#f1">F1</a></td><td><span class="chip confirmed">confirmed</span></td><td><a href="#f1">Audio policy sweep is fabricated — preparation ignores the supplied policy</a></td></tr>
+  <tr><td class="fnum"><a href="#f2">F2</a></td><td><span class="chip confirmed">confirmed</span></td><td><a href="#f2">Audio eval path TypeError: missing <code>first_window_start</code></a></td></tr>
+  <tr><td class="fnum"><a href="#f3">F3</a></td><td><span class="chip confirmed">confirmed</span></td><td><a href="#f3">Union metric rewritten to a left join — inventions uncountable</a></td></tr>
+  <tr><td class="fnum"><a href="#f4">F4</a></td><td><span class="chip confirmed">confirmed</span></td><td><a href="#f4">Haar RMS redefinition uncalibrated — retention shifts by √C</a></td></tr>
+  <tr><td class="fnum"><a href="#f5">F5</a></td><td><span class="chip confirmed">confirmed</span></td><td><a href="#f5">Haar header lost policy and root-address records</a></td></tr>
+  <tr><td class="fnum"><a href="#f6">F6</a></td><td><span class="chip confirmed">confirmed</span></td><td><a href="#f6">Additive seeds collide across identities and streams</a></td></tr>
+  <tr><td class="fnum"><a href="#f7">F7</a></td><td><span class="chip confirmed">confirmed</span></td><td><a href="#f7">Unguarded searchsorted join corrupts Opus donor evidence</a></td></tr>
+  <tr><td class="fnum"><a href="#f8">F8</a></td><td><span class="chip confirmed">confirmed</span></td><td><a href="#f8">Pulse-echo receipt <code>basis_name</code> drifted from case name</a></td></tr>
+  <tr><td class="fnum"><a href="#f9">F9</a></td><td><span class="chip plausible">plausible</span></td><td><a href="#f9">Rate-observation join uses only the first row per document</a></td></tr>
+  <tr><td class="fnum"><a href="#f10">F10</a></td><td><span class="chip plausible">plausible</span></td><td><a href="#f10">Member eval.json clobbered by aggregate report path</a></td></tr>
+  <tr><td class="fnum"><a href="#f11">F11</a></td><td><span class="chip plausible">plausible</span></td><td><a href="#f11">Tensor byte view risks use-after-free</a></td></tr>
+</table>
+</div>
+
+<h2>Findings</h2>
+
+<div class="finding" id="f1">
+  <div class="gutter">F1</div>
+  <div class="body">
+    <div class="tags"><span class="chip confirmed">confirmed</span><span class="eref"><a href="#e1">evidence E-1</a></span></div>
+    <h3>The audio policy sweep is fabricated: preparation ignores the supplied policy</h3>
+    <p><code>prepare_audio_chirplet_autoencoding</code> receives the swept
+    (ε, tail-mass) policy and uses it exactly once — as the
+    <code>policy=policy</code> label on the returned tuple. Conditioning is
+    selected entirely by the Opus rate authority's budget,
+    <code>mix_uint64(sample_ids ^ sampling_seed)</code> — a pure function of
+    source identity and configuration. The five configured audio policy
+    coordinates (ε ∈ {0.25, 1, 4} × tail ∈ {0, 0.1, 0.25}) produce
+    bit-identical preparations five times, each stamped with a different
+    policy name in the report.</p>
+    <p>Deeper than report labeling: the joint trainer draws one shared
+    policy per update; haar, motion, and pulse-echo honor it through the
+    shared <code>realize_basis_rejection</code>, audio discards it. The
+    joint gate's "one policy distribution" is hollow for the audio member —
+    a per-source policy family in disguise, inside the run meant to prove
+    there isn't one. The reviewee admitted the defect in their own run
+    report before figures; the admission is accurate but undersells this
+    joint-run consequence. No corrective commit exists at
+    <code>e8817aca</code>.</p>
+    <p class="fix"><b>Fix.</b> Drive selection from the evaluated policy
+    coordinate through the shared realization (the budget→log-ε bridge
+    already exists; invert it). Keep the identity-seeded Opus budget as
+    training-time rate augmentation only. Gate clause 6 (policy-response
+    validity) now makes any recurrence detectable.</p>
+  </div>
+</div>
+
+<div class="finding" id="f2">
+  <div class="gutter">F2</div>
+  <div class="body">
+    <div class="tags"><span class="chip confirmed">confirmed</span><span class="eref"><a href="#e2">evidence E-2</a></span></div>
+    <h3>Audio evaluation raises TypeError: <code>_packed_windows</code> missing <code>first_window_start</code></h3>
+    <p>The range added a required keyword-only parameter to
+    <code>_packed_windows</code> but never updated the three call sites in
+    <code>audio_chirplet_frame.py</code>. Any audio member checkpoint
+    evaluation raises. Even with the kwarg threaded through, the frame
+    module's overlap-add math (<code>ordinals * hop</code>) ignores the new
+    window offset, so <code>sqrt_hann_periodic_v1</code> would silently
+    misalign roundtrip metrics. The audio member of the joint evaluation
+    does not currently run at all.</p>
+  </div>
+</div>
+
+<div class="finding" id="f3">
+  <div class="gutter">F3</div>
+  <div class="body">
+    <div class="tags"><span class="chip confirmed">confirmed</span><span class="eref"><a href="#e3">evidence E-3</a></span></div>
+    <h3><code>basis_coefficient_union</code> rewritten from a union to a target-side left join</h3>
+    <p><code>target_present</code> is all-ones and
+    <code>reconstruction_present</code> is set only at matched target
+    positions, so <code>invented_coefficient_rows</code> is structurally
+    always 0, <code>support_precision</code> saturates at 1, and
+    reconstruction energy outside target support vanishes from
+    <code>squared_error</code>/<code>total_coefficient_mse</code> — under
+    unchanged metric names. The join also silently requires globally
+    ascending <code>target.complete_row_positions</code>, unvalidated.
+    A model that hallucinates support is now invisible to precision and
+    understates MSE; cross-run comparisons against pre-change series are
+    silently non-comparable.</p>
+    <p class="fix"><b>Fix.</b> Restore true union semantics (or rename to
+    declare the left join and add a separate invention relation); validate
+    or sort the target-position precondition.</p>
+  </div>
+</div>
+
+<div class="finding" id="f4">
+  <div class="gutter">F4</div>
+  <div class="body">
+    <div class="tags"><span class="chip confirmed">confirmed</span><span class="eref"><a href="#e4">evidence E-4</a></span></div>
+    <h3>Haar <code>coefficient_rms</code> redefinition is uncalibrated: retention shifts by √C</h3>
+    <p>Changed from per-scalar <code>sqrt(E/(N·C))</code> to per-row
+    <code>sqrt(E/N)</code> — deliberately, per the adjacent comment — but
+    the configured ε values (0.25/1.0/4.0) and pre-change checkpoint
+    normalization were not recalibrated. For 3-channel dragon images RMS
+    grows by √3, lowering serialized log-ε ≈0.55 nats before the retention
+    test; the same config now retains a materially different coefficient
+    set, and pre-change checkpoints decode with a √3-wrong scale while
+    telemetry stays plausible-looking. This poisons exactly the
+    iso-wallclock baseline comparisons the acceptance gate requires.</p>
+  </div>
+</div>
+
+<div class="finding" id="f5">
+  <div class="gutter">F5</div>
+  <div class="body">
+    <div class="tags"><span class="chip confirmed">confirmed</span><span class="eref"><a href="#e5">evidence E-5</a></span></div>
+    <h3>Haar header lost its policy and root-address records</h3>
+    <p>The rewritten Haar lowering emits an empty source-geometry payload,
+    dropping the transmitted policy record (Q16 ε, tail mass) and root
+    spatial-address record with no replacement. A decoder holding only the
+    transmitted header can no longer place Haar roots spatially or recover
+    the rejection policy; evaluation works only via an encoder-side
+    side-band. Header rate accounting undercounts — the image member's
+    retained rate columns are understated, in the optimistic direction —
+    and the self-describing-header property is silently lost for
+    <code>image_haar</code>.</p>
+  </div>
+</div>
+
+<div class="finding" id="f6">
+  <div class="gutter">F6</div>
+  <div class="body">
+    <div class="tags"><span class="chip confirmed">confirmed</span><span class="eref"><a href="#e6">evidence E-6</a></span></div>
+    <h3>Additive seed derivation collides across identities and streams</h3>
+    <p>The parametric scenegraph derives per-document seeds as
+    <code>sampling_seed + source_identity</code> and per-stream seeds by
+    adding constants (+7407 motion; +104729/+130363 pulse-echo, mutual
+    delta 25634) instead of the repo's <code>mix_uint64</code> splitmix.
+    With <code>source_identity_period: null</code>, document i's chirp-noise
+    stream is bit-identical to document (i+7407)'s scene-parameter stream —
+    correlated randomness across supposedly independent training documents,
+    silently biasing population statistics for motion and pulse-echo.</p>
+  </div>
+</div>
+
+<div class="finding" id="f7">
+  <div class="gutter">F7</div>
+  <div class="body">
+    <div class="tags"><span class="chip confirmed">confirmed</span><span class="eref"><a href="#e7">evidence E-7</a></span></div>
+    <h3>Unguarded searchsorted join can corrupt or crash Opus donor evidence</h3>
+    <p><code>align_basis_values_by_complete_row_identity</code> replaced
+    the tolerant per-document join with an unguarded
+    <code>torch.searchsorted</code> — no membership mask, no clamp (unlike
+    sibling <code>join_basis_layout_values</code>). An identity absent from
+    the target either indexes out of range (CUDA device-side assert) or
+    silently writes values onto the wrong rows, corrupting the Opus donor
+    distortion evidence with no error. Reachable when a donor tile's
+    decoded sample count differs from the sampled clip; only an export-time
+    guard protects it, and older/foreign manifests bypass that.</p>
+  </div>
+</div>
+
+<div class="finding" id="f8">
+  <div class="gutter">F8</div>
+  <div class="body">
+    <div class="tags"><span class="chip confirmed">confirmed</span><span class="eref"><a href="#e8">evidence E-8</a></span></div>
+    <h3>Pulse-echo receipt <code>basis_name</code> drifted from its case name</h3>
+    <p>The metric-relation literal
+    <code>finite_product_pulse_echo_chirplet_r4_t2_v1</code> does not match
+    the configured discriminator
+    <code>finite_product_pulse_echo_chirplet_v1</code>; audio, haar, and
+    motion keep receipt and case names identical. Tooling joining
+    pulse-echo evaluation receipts back to their source case by basis name
+    fails for exactly this one source.</p>
+  </div>
+</div>
+
+<div class="finding" id="f9">
+  <div class="gutter">F9</div>
+  <div class="body">
+    <div class="tags"><span class="chip plausible">plausible</span><span class="eref"><a href="#e9">evidence E-9</a></span></div>
+    <h3>Rate-observation join silently uses only the first observation per document</h3>
+    <p>The join gathers <code>sampled_log_epsilon</code> through
+    <code>searchsorted(side='left')</code> insertion points on document
+    ids; multiple swept observations for one document would have every
+    candidate evaluated at the first ε only, while the document still
+    counts as observed. Latent today (the sole producer emits one row per
+    document) but unvalidated at the interface.</p>
+  </div>
+</div>
+
+<div class="finding" id="f10">
+  <div class="gutter">F10</div>
+  <div class="body">
+    <div class="tags"><span class="chip plausible">plausible</span><span class="eref"><a href="#e10">evidence E-10</a></span></div>
+    <h3>Member evaluation report can be clobbered by the aggregate report</h3>
+    <p>A member entry omitting <code>presentation.output_directory</code>
+    inherits the aggregate's via the <code>common | member</code> merge;
+    the aggregate is written last and silently overwrites the member's
+    <code>eval.json</code>, after which matched-wallclock tooling fails on
+    the aggregate's shape with a confusing <code>TypeError</code>. All
+    checked-in configs currently override the directory; nothing validates
+    distinctness.</p>
+  </div>
+</div>
+
+<div class="finding" id="f11">
+  <div class="gutter">F11</div>
+  <div class="body">
+    <div class="tags"><span class="chip plausible">plausible</span><span class="eref"><a href="#e11">evidence E-11</a></span></div>
+    <h3><code>cpu_tensor_byte_view</code> risks use-after-free and silent scatter</h3>
+    <p>The exported helper builds a <code>memoryview</code> over
+    <code>tensor.data_ptr()</code> without keeping the tensor alive or
+    checking contiguity/device. Safe today only because current callers
+    pass already-contiguous tensors; a non-contiguous input drops the
+    <code>.contiguous()</code> temporary before <code>bytes()</code> copies
+    (reading freed memory into the donor export), and a non-contiguous
+    <code>_read_range</code> destination scatters downloaded bytes into
+    wrong elements.</p>
+  </div>
+</div>
+
+<h2>Refuted claims</h2>
+<p>Recorded for symmetry: three candidate findings were killed by
+adversarial verification and are <em>not</em> defects — an alleged
+epsilon-ZTC underflow, an alleged geometry-guard mismatch, and an alleged
+<code>_document_mean</code> reuse hazard. Confirmed efficiency/duplication
+items (per-step telemetry syncs; the pulse/motion clone family;
+<code>_exclusive_offsets</code>/sha256/range-parser reuse) were cut by the
+severity cap and remain valid cleanup candidates.</p>
+
+<h2>Acceptance-gate implications</h2>
+<p>Findings F1, F3, F4, F5 each bias acceptance evidence in the optimistic
+direction; F2 blocks the audio member outright. Recommended sequencing:</p>
+<ol class="seq">
+  <li><b>F2</b> (unblock the audio evaluation path), then <b>F1</b> (make
+  the policy coordinate real) — before any figures, per the reviewee's own
+  admission.</li>
+  <li><b>F3</b> and <b>F4</b> before any cross-run or baseline comparison
+  is reported; pre-change series must be re-based or declared
+  non-comparable.</li>
+  <li><b>F5–F8</b> before the acceptance run itself; <b>F9–F11</b> as
+  validated interfaces or documented preconditions.</li>
+</ol>
+<p>Gate clause 6 (policy-response validity) already covers F1's recurrence.
+Proposed additions, pending user approval: clause 7 — union metrics must
+count inventions; a left join may not retain union metric names; clause 8 —
+normalization/ε recalibration is required when a retained metric's
+definition changes, with explicit re-basing of comparison series.</p>
+
+<h2 id="citations">Citation chain</h2>
+<p>All citations pinned to commit <code>e8817aca</code> ("Lower sparse
+causal bands in physical row space"). Verify any line independently of
+later edits:</p>
+<pre><code>git show e8817aca:&lt;path&gt; | sed -n '&lt;line&gt;p'</code></pre>
+
+<div class="cite" id="e1">
+  <h3>E-1 · Fabricated audio policy sweep (F1)</h3>
+  <ul>
+    <li><code>src/data/audio_chirplet_autoencoding.py:80-137</code> — policy received :87, used only as label :134; conditioning at :116-121 via <code>authority.conditioning_budget</code></li>
+    <li><code>src/data/audio_chirplet_rate_authority.py:209</code> — <code>mix_uint64(sample_ids ^ sampling_seed)</code>: deterministic in (identity, config); no policy operand; <code>:360-400</code> — rate example consumes only the budget</li>
+    <li><code>configs/evaluation/audio_chirplet_task_basis.json</code> — the five swept coordinates mapping to identical preparations</li>
+    <li><code>tools/train_sit_task_basis.py:979</code> — <code>"shared_policy_count": 1</code>; :1167 samples, :1185 passes to preparation</li>
+    <li>Contrast: <code>src/data/pulse_echo_source_documents.py:564,602-627</code>, <code>src/data/basis_rejection.py:86-98</code> — members that honor the policy via <code>realize_basis_rejection</code></li>
+    <li>Introducing commits: <code>78fb368f</code>, <code>4a7c8207</code>, <code>799fa929</code></li>
+    <li>Reviewee admission (run report, 2026-08-27): "the current audio 'policy sweep' is false and will be corrected before any figures are admitted"</li>
+    <li>Doctrine: <code>docs/joint-source-acceptance-revision-plan.md</code> gate clause 6; <code>docs/literal-metadata-coefficient-sequence-revision-plan.md</code> "Policy family"</li>
+  </ul>
+</div>
+
+<div class="cite" id="e2">
+  <h3>E-2 · Audio evaluation TypeError (F2)</h3>
+  <ul>
+    <li><code>src/data/audio_chirplet_frame.py:37,145,150</code> — call sites without <code>first_window_start</code>; :43 — overlap-add ignores the offset</li>
+    <li><code>src/data/audio_chirplet_analysis.py:110</code> — the parameter added, keyword-only, no default</li>
+    <li>Path: <code>codec/sit_task_basis_checkpoint_evaluation.py:908</code> → <code>codec/audio_chirplet_evaluation.py:55</code> → <code>_scatter_complete_frame</code></li>
+  </ul>
+</div>
+
+<div class="cite" id="e3">
+  <h3>E-3 · Union metric became a left join (F3)</h3>
+  <ul>
+    <li><code>src/data/task_metric_relation.py:149</code> — rewritten <code>basis_coefficient_union</code>; :120 — unvalidated ascending-positions precondition</li>
+    <li>Consumer seam: <code>codec/task_basis_evaluation.py:90</code>; affected columns: <code>invented_coefficient_rows</code>, <code>support_precision</code>, <code>squared_error</code>, <code>total_coefficient_mse</code></li>
+    <li>Doctrine: literal-metadata plan, "Loss and metric relation" (omissions AND inventions retained)</li>
+  </ul>
+</div>
+
+<div class="cite" id="e4">
+  <h3>E-4 · Uncalibrated Haar RMS redefinition (F4)</h3>
+  <ul>
+    <li><code>src/data/haar_coefficient_source.py:147-151</code> — per-row RMS with the deliberate-change comment</li>
+    <li><code>src/data/basis_refinement_graph.py:336</code> — retention test consuming shifted log-ε</li>
+    <li><code>configs/evaluation/haar_task_basis.json</code> — ε 0.25/1.0/4.0 unchanged across the redefinition</li>
+  </ul>
+</div>
+
+<div class="cite" id="e5">
+  <h3>E-5 · Haar header no longer self-describing (F5)</h3>
+  <ul>
+    <li><code>src/data/haar_coefficient_source.py:333</code> — empty source-geometry payload; policy + root-address records emitted nowhere</li>
+    <li><code>codec/sit_task_basis_checkpoint_evaluation.py:410-414</code> — encoder-side <code>complete_layout</code> side-band masks the loss</li>
+  </ul>
+</div>
+
+<div class="cite" id="e6">
+  <h3>E-6 · Additive seed collisions (F6)</h3>
+  <ul>
+    <li><code>src/data/parametric_scenegraph.py:224</code> — <code>sampling_seed + source_identity</code>; :345 — stored; stream constants +7407, +104729, +130363</li>
+    <li><code>configs/data/populations/motion_chirplet_uniform_v1.json</code>, <code>configs/data/populations/pulse_echo_wiggling_amongus_uniform_v1.json</code> — <code>source_identity_period: null</code></li>
+    <li>Repo-standard mixing the code bypasses: <code>mix_uint64</code> (as used at <code>audio_chirplet_rate_authority.py:209</code>)</li>
+  </ul>
+</div>
+
+<div class="cite" id="e7">
+  <h3>E-7 · Unguarded identity join (F7)</h3>
+  <ul>
+    <li><code>src/data/basis_rows.py:112</code> — unguarded <code>searchsorted</code>; contrast clamped, sentinel-masked <code>join_basis_layout_values</code> in the same file</li>
+    <li><code>src/data/audio_chirplet_rate_authority.py:241</code> — the live caller joining refit rows onto complete rows</li>
+    <li><code>codec/audio_opus_donor_export.py:~283</code> — sole (export-time) guard; older/foreign manifests bypass it</li>
+  </ul>
+</div>
+
+<div class="cite" id="e8">
+  <h3>E-8 · Pulse-echo receipt name drift (F8)</h3>
+  <ul>
+    <li><code>src/data/pulse_echo_source_documents.py:746</code> — <code>..._r4_t2_v1</code> literal</li>
+    <li><code>src/data/task_basis_source_case.py:65,101</code>, <code>configs/data/sources/pulse_echo_wiggling_amongus.json</code> — configured <code>..._v1</code> discriminator</li>
+    <li><code>codec/task_basis_evaluation.py:753</code>, <code>codec/sit_task_basis_checkpoint_evaluation.py:981</code> — the two divergent serializations</li>
+  </ul>
+</div>
+
+<div class="cite" id="e9">
+  <h3>E-9 · First-observation-only rate join (F9)</h3>
+  <ul>
+    <li><code>src/data/epsilon_ztc_estimator_relation.py:444</code> — <code>searchsorted(side='left')</code> on document ids; no arity validation at <code>PackedBasisRateObservations</code></li>
+  </ul>
+</div>
+
+<div class="cite" id="e10">
+  <h3>E-10 · Member report clobbered by aggregate (F10)</h3>
+  <ul>
+    <li><code>codec/sit_task_basis_checkpoint_evaluation.py:1068</code> — <code>common | dict(member)</code> merge inherits the aggregate output directory</li>
+    <li><code>codec/task_basis_matched_wallclock.py:312</code> — <code>_member_report</code> pattern-match that then fails</li>
+  </ul>
+</div>
+
+<div class="cite" id="e11">
+  <h3>E-11 · Tensor byte view lifetime (F11)</h3>
+  <ul>
+    <li><code>src/data/dataset_service.py:196</code> — <code>memoryview</code> over <code>data_ptr()</code>, no liveness anchor or contiguity check; exported in <code>__all__</code></li>
+    <li><code>codec/audio_opus_donor_export.py:244</code> — <code>bytes(cpu_tensor_byte_view(clips.values.contiguous()))</code>: safe only while already contiguous</li>
+  </ul>
+</div>
+
+<footer>
+  <p>Review performed 2026-08-27 against <code>e8817aca</code>.
+  Targeted manual verification (F1) with all quoted code re-read at cited
+  lines; findings F2–F11 from independent finders over
+  <code>7188601d..HEAD</code> with per-finding adversarial refutation
+  verifiers. Repo package:
+  <code>reports/2026-08-27-joint-chirplet-code-review/</code>
+  (<code>cover.md</code>, <code>review.md</code>, <code>evidence.md</code>).</p>
+</footer>
+</div>

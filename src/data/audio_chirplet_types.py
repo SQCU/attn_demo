@@ -27,6 +27,7 @@ class AudioChirpletConfig(NamedTuple):
     chirp_rates_hz_per_second: tuple[float, ...]
     window_law: str
     boundary_law: str
+    normalization: str
 
 
 def audio_chirplet_config_from_mapping(
@@ -39,16 +40,28 @@ def audio_chirplet_config_from_mapping(
             "chirp_rates_hz_per_second": list() as chirp_rates,
             "window_law": str() as window_law,
             "boundary_law": str() as boundary_law,
+            "normalization": "coefficient_row_l2_rms_v1" as normalization,
+            **remaining,
         }:
-            return AudioChirpletConfig(
-                window_lengths=tuple(int(value) for value in window_lengths),
-                hop_lengths=tuple(int(value) for value in hop_lengths),
-                chirp_rates_hz_per_second=tuple(
-                    float(value) for value in chirp_rates
-                ),
-                window_law=window_law,
-                boundary_law=boundary_law,
-            )
+            match tuple(remaining):
+                case ():
+                    return AudioChirpletConfig(
+                        window_lengths=tuple(
+                            int(value) for value in window_lengths
+                        ),
+                        hop_lengths=tuple(int(value) for value in hop_lengths),
+                        chirp_rates_hz_per_second=tuple(
+                            float(value) for value in chirp_rates
+                        ),
+                        window_law=window_law,
+                        boundary_law=boundary_law,
+                        normalization=normalization,
+                    )
+                case unsupported:
+                    raise TypeError(
+                        "unsupported complete chirplet-frame operands "
+                        f"{unsupported!r}"
+                    )
         case unsupported:
             raise TypeError(
                 f"unsupported complete chirplet-frame configuration "

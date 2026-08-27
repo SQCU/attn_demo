@@ -557,10 +557,11 @@ def analyze_audio_chirplets(
 ) -> PackedAudioChirpletDocuments:
     """Emit the exact complete frame and its shared 2D causal refinement forest."""
 
-    match (config.window_law, config.boundary_law):
+    match (config.window_law, config.boundary_law, config.normalization):
         case (
             ("rectangular_v1" | "sqrt_hann_periodic_v1"),
             "zero_extension_v1",
+            "coefficient_row_l2_rms_v1",
         ):
             pass
         case unsupported:

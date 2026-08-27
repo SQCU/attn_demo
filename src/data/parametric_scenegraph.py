@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as torch_functional
 
 from data.amongus_volumes import opus_a_volume, opus_b_volume
+from .source_sampling import mixed_stream_seed
 
 
 class ParametricSceneConfig(NamedTuple):
@@ -221,7 +222,11 @@ def sample_parametric_scene(
 ) -> ParametricSceneSample:
     """Select one fully explicit scene from one reproducible source identity."""
 
-    seed = config.sampling_seed + int(source_identity)
+    seed = mixed_stream_seed(
+        int(source_identity),
+        config.sampling_seed,
+        0,
+    )
     generator = torch.Generator(device=device)
     generator.manual_seed(seed)
     volume_ordinal = _sample_integer(

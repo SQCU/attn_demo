@@ -70,6 +70,13 @@ class LocalDatasetReplica(NamedTuple):
     blob_paths: Mapping[str, Path]
 
 
+class CpuTensorByteView(NamedTuple):
+    """A byte view whose owner keeps the referenced tensor storage alive."""
+
+    owner: torch.Tensor
+    view: memoryview
+
+
 def _blob_payload(blobs: Sequence[DatasetBlobDescriptor]) -> list[dict[str, object]]:
     return [
         {
@@ -185,18 +192,25 @@ def dataset_descriptor_mapping(
     return _descriptor_mapping(descriptor)
 
 
-def cpu_tensor_byte_view(values: torch.Tensor) -> memoryview:
-    """Expose one contiguous CPU tensor as bytes without a NumPy adapter."""
+def cpu_tensor_byte_view(values: torch.Tensor) -> CpuTensorByteView:
+    """Expose owned contiguous CPU storage as bytes without a NumPy adapter."""
 
-    byte_count = values.numel() * values.element_size()
+    match (values.device.type, values.layout, values.is_contiguous()):
+        case ("cpu", torch.strided, True):
+            byte_count = values.numel() * values.element_size()
+        case _:
+            raise ValueError(
+                "tensor byte transport requires contiguous strided CPU storage"
+            )
     match byte_count:
         case 0:
-            return memoryview(bytearray())
+            view = memoryview(bytearray())
         case _:
             storage = (ctypes.c_ubyte * byte_count).from_address(
                 values.data_ptr()
             )
-            return memoryview(storage).cast("B")
+            view = memoryview(storage).cast("B")
+    return CpuTensorByteView(owner=values, view=view)
 
 
 def _serve_connection(
@@ -454,8 +468,8 @@ def _read_range(
             raise ValueError("dataset service returned a different byte count")
         target = cpu_tensor_byte_view(destination)
         received = 0
-        while received < len(target):
-            count = stream.readinto(target[received:])
+        while received < len(target.view):
+            count = stream.readinto(target.view[received:])
             if not count:
                 raise EOFError("dataset service ended a range response early")
             received += count
@@ -616,7 +630,8 @@ def read_dataset_blob(client: DatasetClient, name: str) -> bytes:
         (DatasetByteRange(name, 0, blob.byte_length),),
         (destination,),
     )
-    return bytes(cpu_tensor_byte_view(destination))
+    owned_view = cpu_tensor_byte_view(destination)
+    return bytes(owned_view.view)
 
 
 def dataset_client_metrics(client: DatasetClient) -> Mapping[str, float | int]:
@@ -643,6 +658,7 @@ __all__ = [
     "DatasetDiscoveryConfig",
     "DatasetReplicaEndpoint",
     "LocalDatasetReplica",
+    "CpuTensorByteView",
     "cpu_tensor_byte_view",
     "dataset_descriptor_from_mapping",
     "dataset_descriptor_mapping",

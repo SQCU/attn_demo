@@ -6,6 +6,7 @@ from . import basis_geometry as geometry_schema
 from .basis_rejection import realize_basis_rejection
 from .basis_rows import BasisRejectionPolicy
 from .haar_coefficient_types import HaarCoefficientRelation, PackedHaarDocuments
+from .haar_coefficient_source import haar_geometry_with_policy
 
 
 def reject_haar_coefficients(
@@ -26,7 +27,7 @@ def reject_haar_coefficients(
         intrinsic_graph=relation.graph,
         realized_graph=selected.graph,
         geometry=geometry_schema.basis_geometry_with_body_row_counts(
-            relation.geometry,
+            haar_geometry_with_policy(relation.geometry, policy),
             selected.document_row_counts,
         ),
         address_column_counts=relation.address_column_counts,

@@ -21,7 +21,7 @@ from codec.repository_paths import repository_reference
 from codec.task_basis_artifacts import (
     coefficient_difference_atlases,
     representative_document_ordinals,
-    selected_metric_trajectory,
+    selected_metric_rows,
     task_metric_table,
 )
 from src.data.basis_rows import PackedBasisRows
@@ -37,6 +37,20 @@ MOTION_TRAJECTORY_METRICS = (
     "support_recall",
     "support_precision",
     "coefficient_histogram_kl",
+)
+
+MOTION_SECONDARY_TRAJECTORY_METRICS = (
+    (
+        "error_after_finite_product_motion_chirplet_exact_dual_"
+        "chromatic_field_mse"
+    ),
+    (
+        "channel_histogram_kl_after_finite_product_motion_chirplet_"
+        "exact_dual_chromatic_field"
+    ),
+    "spatial_error_covariance_vertical_vertical",
+    "spatial_error_covariance_vertical_horizontal",
+    "spatial_error_covariance_horizontal_horizontal",
 )
 
 
@@ -172,6 +186,7 @@ def _publish_motion_chirplet_artifacts(
     target_documents,
     reconstruction_rows: PackedBasisRows,
     relation: TaskMetricRelation,
+    secondary_relation: TaskMetricRelation,
     *,
     policy_name: str,
     critical_epsilon: float,
@@ -202,11 +217,19 @@ def _publish_motion_chirplet_artifacts(
         error_magnification=coefficient_error_magnification,
     )
     metric_counts, metric_coordinates, metric_columns = (
-        selected_metric_trajectory(
+        selected_metric_rows(
             relation,
             "coefficient_time",
             source_identities,
             MOTION_TRAJECTORY_METRICS,
+        )
+    )
+    secondary_metric_counts, secondary_metric_coordinates, secondary_metric_columns = (
+        selected_metric_rows(
+            secondary_relation,
+            "secondary_field_time",
+            source_identities,
+            MOTION_SECONDARY_TRAJECTORY_METRICS,
         )
     )
     atlases = coefficient_difference_atlases(
@@ -224,6 +247,9 @@ def _publish_motion_chirplet_artifacts(
             ("metric_counts", metric_counts),
             ("metric_coordinates", metric_coordinates),
             ("metric_columns", metric_columns),
+            ("secondary_metric_counts", secondary_metric_counts),
+            ("secondary_metric_coordinates", secondary_metric_coordinates),
+            ("secondary_metric_columns", secondary_metric_columns),
             ("coefficient_difference_atlases", atlases),
         )
     )
@@ -274,10 +300,12 @@ def _write_difference_atlas(
 def _trajectory_series(
     coordinates: Sequence[float | int],
     columns: Sequence[float | int],
+    *,
+    metric_names: tuple[str, ...],
 ) -> tuple[MetricSeries, ...]:
     values = torch.tensor(columns, dtype=torch.float64).view(
         -1,
-        len(MOTION_TRAJECTORY_METRICS),
+        len(metric_names),
     )
     x_values = tuple(float(value) for value in coordinates)
     return tuple(
@@ -291,7 +319,7 @@ def _trajectory_series(
             lower_values=None,
             upper_values=None,
         )
-        for position, name in enumerate(MOTION_TRAJECTORY_METRICS)
+        for position, name in enumerate(metric_names)
     )
 
 
@@ -305,8 +333,12 @@ def consume_motion_chirplet_artifacts(
     output.mkdir(parents=True, exist_ok=True)
     frame_counts = tuple(int(value) for value in values["frame_counts"])
     metric_counts = tuple(int(value) for value in values["metric_counts"])
+    secondary_metric_counts = tuple(
+        int(value) for value in values["secondary_metric_counts"]
+    )
     frame_cursor = 0
     metric_cursor = 0
+    secondary_metric_cursor = 0
     video_scalar_count = 3 * layout.video_size**2
     atlas_scalar_count = 3 * layout.coefficient_atlas_size**2
     records = []
@@ -346,6 +378,7 @@ def consume_motion_chirplet_artifacts(
             values["metric_columns"][
                 metric_begin : metric_begin + metric_count * metric_width
             ],
+            metric_names=MOTION_TRAJECTORY_METRICS,
         )
         metric_path = output / f"{prefix}_coefficient_metrics_vs_time.png"
         write_metric_grid(
@@ -355,6 +388,34 @@ def consume_motion_chirplet_artifacts(
             heading=(
                 f"Motion chirplet task metrics | {layout.policy_name} | "
                 f"epsilon={layout.critical_epsilon:g} "
+                f"tail={layout.child_logit_tail_mass:g}"
+            ),
+        )
+        secondary_metric_count = secondary_metric_counts[position]
+        secondary_metric_width = len(MOTION_SECONDARY_TRAJECTORY_METRICS)
+        secondary_metric_begin = secondary_metric_cursor * secondary_metric_width
+        secondary_series = _trajectory_series(
+            values["secondary_metric_coordinates"][
+                secondary_metric_cursor : (
+                    secondary_metric_cursor + secondary_metric_count
+                )
+            ],
+            values["secondary_metric_columns"][
+                secondary_metric_begin : (
+                    secondary_metric_begin
+                    + secondary_metric_count * secondary_metric_width
+                )
+            ],
+            metric_names=MOTION_SECONDARY_TRAJECTORY_METRICS,
+        )
+        secondary_metric_path = output / f"{prefix}_synthesis_metrics_vs_time.png"
+        write_metric_grid(
+            secondary_metric_path,
+            secondary_series,
+            layout.metric_figure_layout,
+            heading=(
+                "Motion named-synthesis spatial/color metrics | "
+                f"{layout.policy_name} | epsilon={layout.critical_epsilon:g} "
                 f"tail={layout.child_logit_tail_mass:g}"
             ),
         )
@@ -373,15 +434,20 @@ def consume_motion_chirplet_artifacts(
                     atlas_path
                 ),
                 "coefficient_difference_layout": (
-                    "causal_coefficient_row_by_runtime_scalar_lane"
+                    "lexicographic_task_coordinate_union_row_by_"
+                    "runtime_scalar_lane"
                 ),
                 "coefficient_metric_trajectory": repository_reference(
                     metric_path
+                ),
+                "named_synthesis_metric_trajectory": repository_reference(
+                    secondary_metric_path
                 ),
             }
         )
         frame_cursor += frame_count
         metric_cursor += metric_count
+        secondary_metric_cursor += secondary_metric_count
     return {
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,

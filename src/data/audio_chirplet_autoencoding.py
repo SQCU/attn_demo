@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import NamedTuple
 import torch
 
 from .audio_chirplet import analyze_audio_chirplets
 from .audio_chirplet_rate_authority import (
     AudioChirpletRateAuthorityPopulation,
+    PackedAudioChirpletDonorEvidence,
     audio_chirplet_donor_evidence,
     audio_chirplet_rate_example,
     open_audio_chirplet_rate_authority,
@@ -18,6 +20,7 @@ from .audio_media import (
     PackedAudioClips,
     load_audio_media_population,
 )
+from .audio_chirplet_types import PackedAudioChirpletDocuments
 from .dataset_service import dataset_client_metrics
 from .task_basis_types import PreparedTaskBasisAutoencoding
 from .model_tensor_packets import (
@@ -25,6 +28,12 @@ from .model_tensor_packets import (
     task_basis_encoder_packet,
 )
 from .basis_rows import BasisRejectionPolicy
+
+
+class AnalyzedAudioChirpletSource(NamedTuple):
+    source_clips: PackedAudioClips
+    complete: PackedAudioChirpletDocuments
+    donor_evidence: PackedAudioChirpletDonorEvidence
 
 
 def open_audio_chirplet_source(
@@ -77,15 +86,14 @@ def sample_audio_chirplet_source(
             raise TypeError(f"unsupported audio source configuration {values!r}")
 
 
-def prepare_audio_chirplet_autoencoding(
+def analyze_audio_chirplet_source(
     population,
     chirplet,
     model_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-    policy: BasisRejectionPolicy,
-) -> PreparedTaskBasisAutoencoding:
+) -> AnalyzedAudioChirpletSource:
     clips = sample_audio_chirplet_source(
         population,
         source_configuration,
@@ -113,28 +121,59 @@ def prepare_audio_chirplet_autoencoding(
                 chirplet,
                 descriptor_width=int(metadata["descriptor_width"]),
             )
-            example = audio_chirplet_rate_example(
+            return AnalyzedAudioChirpletSource(
                 clips,
                 complete,
                 audio_chirplet_donor_evidence(complete, refit, observation),
-                authority.conditioning_budget,
-            )
-            return PreparedTaskBasisAutoencoding(
-                source_reference=example,
-                target=example.complete_target,
-                encoder=task_basis_encoder_packet(
-                    example.conditioning,
-                    PackedBasisRateObservations(
-                        document_ids=(
-                            example.rate_observation_document_ids
-                        ),
-                        sampled_log_epsilon=example.sampled_log_epsilon,
-                    ),
-                ),
-                policy=policy,
             )
         case values:
             raise TypeError(f"unsupported audio rate preparation {values!r}")
+
+
+def prepare_analyzed_audio_chirplet_autoencoding(
+    analyzed: AnalyzedAudioChirpletSource,
+    policy: BasisRejectionPolicy,
+) -> PreparedTaskBasisAutoencoding:
+    example = audio_chirplet_rate_example(
+        analyzed.source_clips,
+        analyzed.complete,
+        analyzed.donor_evidence,
+        policy,
+    )
+    return PreparedTaskBasisAutoencoding(
+        source_reference=example,
+        target=example.conditioning,
+        encoder=task_basis_encoder_packet(
+            example.conditioning,
+            PackedBasisRateObservations(
+                observed=example.rate_observed,
+                sampled_log_epsilon=example.sampled_log_epsilon,
+            ),
+        ),
+        policy=policy,
+    )
+
+
+def prepare_audio_chirplet_autoencoding(
+    population,
+    chirplet,
+    model_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
+    device: torch.device,
+    sample_ids: Sequence[int],
+    policy: BasisRejectionPolicy,
+) -> PreparedTaskBasisAutoencoding:
+    return prepare_analyzed_audio_chirplet_autoencoding(
+        analyze_audio_chirplet_source(
+            population,
+            chirplet,
+            model_configuration,
+            source_configuration,
+            device,
+            sample_ids,
+        ),
+        policy,
+    )
 
 
 def audio_chirplet_source_metrics(source) -> Mapping[str, float | int]:
@@ -162,8 +201,11 @@ def audio_chirplet_source_metrics(source) -> Mapping[str, float | int]:
 
 
 __all__ = [
+    "AnalyzedAudioChirpletSource",
+    "analyze_audio_chirplet_source",
     "audio_chirplet_source_metrics",
     "open_audio_chirplet_source",
+    "prepare_analyzed_audio_chirplet_autoencoding",
     "prepare_audio_chirplet_autoencoding",
     "sample_audio_chirplet_source",
 ]

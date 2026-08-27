@@ -120,33 +120,6 @@ def _owned_parent_present_mask(
     )
 
 
-def _observation_insertions(
-    observation_document_ids: torch.Tensor,
-    candidate_document_ids: torch.Tensor,
-) -> torch.Tensor:
-    return torch.searchsorted(
-        observation_document_ids,
-        candidate_document_ids,
-    )
-
-
-def _observed_candidate_mask(
-    observation_document_ids: torch.Tensor,
-    candidate_document_ids: torch.Tensor,
-    insertion_positions: torch.Tensor,
-) -> torch.Tensor:
-    searchable_observation_documents = torch.cat(
-        (
-            observation_document_ids,
-            observation_document_ids.new_full((1,), -1),
-        )
-    )
-    return searchable_observation_documents.index_select(
-        0,
-        insertion_positions.clamp_max(observation_document_ids.shape[0]),
-    ).eq(candidate_document_ids)
-
-
 def epsilon_ztc_document_counts(
     packet: BasisEncoderTensorPacket,
 ) -> PackedEpsilonZTCDocumentCounts:
@@ -169,15 +142,9 @@ def epsilon_ztc_document_counts(
         candidate_documents,
         minlength=document_count,
     )
-    observation_documents = packet.rate_observations.document_ids
-    insertions = _observation_insertions(
-        observation_documents,
+    observed = packet.rate_observations.observed.index_select(
+        0,
         candidate_documents,
-    )
-    observed = _observed_candidate_mask(
-        observation_documents,
-        candidate_documents,
-        insertions,
     )
     return PackedEpsilonZTCDocumentCounts(
         candidate_counts=candidate_counts,
@@ -277,7 +244,7 @@ def _packed_censored_positions(
 def prepare_epsilon_ztc_relation(
     packet: BasisEncoderTensorPacket,
     geometry_token_counts: torch.Tensor,
-    rate_observation_document_ids: torch.Tensor,
+    rate_observation_present: torch.Tensor,
     sampled_log_epsilon: torch.Tensor,
 ) -> PreparedEpsilonZTCRelation:
     """Construct one rank-generic A/B estimator relation in linear storage.
@@ -399,14 +366,9 @@ def prepare_epsilon_ztc_relation(
     candidate_offsets = exclusive_prefix_offsets(
         torch.bincount(candidate_documents, minlength=document_count)
     )
-    observation_insertions = _observation_insertions(
-        rate_observation_document_ids,
+    observed_candidates = rate_observation_present.index_select(
+        0,
         candidate_documents,
-    )
-    observed_candidates = _observed_candidate_mask(
-        rate_observation_document_ids,
-        candidate_documents,
-        observation_insertions,
     )
     observed_candidate_positions = torch.nonzero(observed_candidates).flatten()
     observed_edges = selected_field_edges.index_select(
@@ -441,7 +403,7 @@ def prepare_epsilon_ztc_relation(
                 candidate_positions=observed_candidate_positions,
                 sampled_log_epsilon=sampled_log_epsilon.index_select(
                     0,
-                    observation_insertions.index_select(
+                    candidate_documents.index_select(
                         0,
                         observed_candidate_positions,
                     ),

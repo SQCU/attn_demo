@@ -39,6 +39,29 @@ def mix_uint64(values: torch.Tensor) -> torch.Tensor:
     return values ^ _logical_right_shift(values, 31)
 
 
+def mixed_stream_seed(
+    source_identity: int,
+    sampling_seed: int,
+    stream_ordinal: int,
+) -> int:
+    """Derive one reproducible pseudorandom stream without additive aliases."""
+
+    operands = torch.tensor(
+        (source_identity, sampling_seed, stream_ordinal),
+        dtype=torch.int64,
+    )
+    mixed = mix_uint64(
+        mix_uint64(
+            mix_uint64(
+                operands[0:1] ^ _signed64(0x243F6A8885A308D3)
+            )
+            ^ (operands[1:2] ^ _signed64(0x13198A2E03707344))
+        )
+        ^ (operands[2:3] ^ _signed64(0xA4093822299F31D0))
+    )
+    return int(torch.remainder(mixed[0], torch.iinfo(torch.int64).max))
+
+
 def unsigned_remainder(
     values: torch.Tensor,
     moduli: torch.Tensor,
@@ -61,5 +84,6 @@ def unsigned_remainder(
 __all__ = [
     "exclusive_prefix_offsets",
     "mix_uint64",
+    "mixed_stream_seed",
     "unsigned_remainder",
 ]

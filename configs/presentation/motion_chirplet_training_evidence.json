@@ -5,7 +5,6 @@
   "presentation": {
     "members": {
       "motion_chirplet": {
-        "output_directory": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_10min_h200/motion_chirplet",
         "training_trajectory_policy": {
           "name": "critical_epsilon_child_logit_tail_v1",
           "critical_epsilon": 1.0,

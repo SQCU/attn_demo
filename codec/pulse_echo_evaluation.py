@@ -7,15 +7,14 @@ from typing import NamedTuple
 
 import torch
 
-from codec.finite_product_chirplet_evaluation import (
-    finite_product_dual_secondary_relation,
+from codec.field_temporal_metric_relation import (
+    packed_field_temporal_metric_relation,
 )
 from codec.pulse_echo_artifacts import (
     consume_pulse_echo_artifacts,
     publish_pulse_echo_artifacts,
 )
 from codec.metric_figure_rendering import metric_figure_layout_from_mapping
-from codec.task_basis_metric_types import TaskBasisSecondaryRelation
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.pulse_echo_source_documents import (
     PulseEchoConfig,
@@ -31,13 +30,37 @@ class PulseEchoTaskBasisInterpretation(NamedTuple):
     """One named dual synthesis and its secondary measurement relation."""
 
     reconstruction: object
-    relation: TaskBasisSecondaryRelation
+    relation: TaskMetricRelation
+
+
+def _pulse_echo_receiver_field_relation(
+    target,
+    reconstruction,
+) -> TaskMetricRelation:
+    return packed_field_temporal_metric_relation(
+        target.source_identities,
+        target.document_offsets,
+        target.domain_extents,
+        target.runtime_scalar_counts,
+        target.values,
+        reconstruction.values[:, : target.values.shape[1]],
+        functional_name=(
+            "finite_product_pulse_echo_chirplet_exact_dual_receiver_field"
+        ),
+        temporal_axis_names=(
+            "slow_time_sample",
+            "fast_time_sample",
+        ),
+        temporal_axis_ordinals=(0, 1),
+        support_axis_names=("elevation", "azimuth"),
+        support_axis_ordinals=(2, 3),
+    )
 
 
 def pulse_echo_evaluation_context() -> Mapping[str, object]:
     return {
         "secondary_interpretation": (
-            "finite_product_chirplet_exact_dual_pulse_echo_field"
+            "finite_product_pulse_echo_chirplet_exact_dual_receiver_field"
         ),
         "presentation": (
             "slow_time_range_beam_maximum_projection_phase_false_color"
@@ -51,7 +74,7 @@ def model_free_pulse_echo_relation(
     source_configuration: Mapping[str, object],
     device: torch.device,
     source_identity: int,
-) -> TaskBasisSecondaryRelation:
+) -> TaskMetricRelation:
     fields = sample_pulse_echo_source(
         source,
         source_configuration,
@@ -60,6 +83,7 @@ def model_free_pulse_echo_relation(
     )
     complete = analyze_pulse_echo_chirplets(
         fields,
+        source,
         basis,
         geometry_schema.BASIS_GEOMETRY_MINIMUM_DESCRIPTOR_WIDTH,
     )
@@ -67,10 +91,9 @@ def model_free_pulse_echo_relation(
         complete.rows,
         complete.geometry,
     )
-    return finite_product_dual_secondary_relation(
+    return _pulse_echo_receiver_field_relation(
         fields,
         reconstruction,
-        functional_name="finite_product_pulse_echo_chirplet_exact_dual",
     )
 
 
@@ -78,25 +101,24 @@ def interpret_pulse_echo_output(
     evaluation_configuration: Mapping[str, object],
     prepared,
     rows: PackedBasisRows,
-    decoded_metadata,
+    geometry,
 ) -> PulseEchoTaskBasisInterpretation:
     reconstruction = synthesize_pulse_echo_chirplets(
         rows,
-        decoded_metadata.geometry,
+        geometry,
     )
     return PulseEchoTaskBasisInterpretation(
         reconstruction=reconstruction,
-        relation=finite_product_dual_secondary_relation(
+        relation=_pulse_echo_receiver_field_relation(
             prepared.source_reference,
             reconstruction,
-            functional_name="finite_product_pulse_echo_chirplet_exact_dual",
         ),
     )
 
 
 def pulse_echo_secondary_relation(
     interpretation: PulseEchoTaskBasisInterpretation,
-) -> TaskBasisSecondaryRelation:
+) -> TaskMetricRelation:
     return interpretation.relation
 
 
@@ -117,6 +139,7 @@ def publish_pulse_echo_evaluation_artifacts(
         prepared.target,
         rows,
         relation,
+        interpretation.relation,
         policy_name=policy.name,
         critical_epsilon=policy.critical_epsilon,
         child_logit_tail_mass=policy.child_logit_tail_mass,

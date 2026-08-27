@@ -25,20 +25,23 @@ from codec.task_basis_experiment import (
     task_basis_training_contract_sha256,
 )
 from codec.task_basis_evaluation import (
+    TaskMetricRelationArrivalQueue,
+    TaskMetricRelationArrivalQueueStatistics,
+    TaskMetricRelationHostReceipt,
+    TaskMetricTableHostReceipt,
     append_exhaustive_task_basis_cover_metric_receipts,
-    concatenate_task_metric_relations,
     reindex_task_basis_cover_metric_receipt,
     retain_task_basis_cover_metric_receipt,
     task_basis_cover_metric_receipt,
 )
 from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
 from codec.task_basis_source_operations import (
-    complete_task_basis_metric_relation,
     open_task_basis_source,
     prepare_joint_task_basis_cover_tranche,
     retain_joint_task_basis_documents,
     task_basis_retained_cover_visits,
     task_basis_source_metrics,
+    conditioned_task_basis_metric_relation,
 )
 from src.data.basis_rows import BasisRejectionPolicy
 from src.data.task_basis_cover_execution import (
@@ -67,6 +70,8 @@ from src.data.task_metric_relation import (
     BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES,
     TaskMetricRelation,
     TaskMetricTable,
+    concatenate_task_metric_relations,
+    task_metric_table,
 )
 from src.dnn.modules.task_basis_operations import (
     autoencode_task_basis,
@@ -225,8 +230,8 @@ class _CoverTrainingResult(NamedTuple):
     output: TaskBasisCoverOutput
     metric_receipt: object
     selected_autoembedding_mse: torch.Tensor
-    requested_row_capacity: int
-    achieved_row_high_water: int
+    requested_row_capacity: torch.Tensor
+    achieved_row_high_water: torch.Tensor
 
 
 class _MixedCoverTrainingResult(NamedTuple):
@@ -246,8 +251,8 @@ class _PendingDocumentSweep(NamedTuple):
     outputs: tuple[TaskBasisCoverOutput, ...]
     metric_receipts: tuple[object, ...]
     autoembedding_parts: tuple[torch.Tensor, ...]
-    requested_row_capacities: tuple[int, ...]
-    achieved_row_high_water: tuple[int, ...]
+    requested_row_capacities: tuple[torch.Tensor, ...]
+    achieved_row_high_water: tuple[torch.Tensor, ...]
 
 
 class _DocumentSweepResult(NamedTuple):
@@ -257,11 +262,11 @@ class _DocumentSweepResult(NamedTuple):
     lane_ordinal: int
     source_identity: int
     cover_count: int
-    complete_row_count: int
+    complete_row_count: torch.Tensor
     relation: TaskMetricRelation
     selected_autoembedding_mse: torch.Tensor
-    requested_row_capacities: tuple[int, ...]
-    achieved_row_high_water: tuple[int, ...]
+    requested_row_capacities: tuple[torch.Tensor, ...]
+    achieved_row_high_water: tuple[torch.Tensor, ...]
 
 
 class _MemberSweepResult(NamedTuple):
@@ -269,11 +274,11 @@ class _MemberSweepResult(NamedTuple):
     member_name: str
     source_identities: tuple[int, ...]
     cover_counts: tuple[int, ...]
-    complete_row_counts: tuple[int, ...]
+    complete_row_counts: tuple[torch.Tensor, ...]
     relation: TaskMetricRelation
     selected_autoembedding_mse: torch.Tensor
-    requested_row_capacities: tuple[tuple[int, ...], ...]
-    achieved_row_high_water: tuple[tuple[int, ...], ...]
+    requested_row_capacities: tuple[tuple[torch.Tensor, ...], ...]
+    achieved_row_high_water: tuple[tuple[torch.Tensor, ...], ...]
 
 
 class _LogicalTrainingUpdate(NamedTuple):
@@ -284,6 +289,39 @@ class _LogicalTrainingUpdate(NamedTuple):
     prepared_cover_counts: tuple[TaskBasisMemberPreparedCoverCounts, ...]
     physical_model_call_count: int
     preparation_seconds: float
+
+
+class _TrainingTelemetryMemberLayout(NamedTuple):
+    name: str
+    task_table_count: int
+    retained_population_tables: tuple[str, ...]
+    cover_counts: tuple[int, ...]
+
+
+class _TrainingTelemetryPublication(NamedTuple):
+    relation: TaskMetricRelation
+    member_layouts: tuple[_TrainingTelemetryMemberLayout, ...]
+
+
+class _TrainingTelemetryEnvelope(NamedTuple):
+    record: dict[str, object]
+    member_layouts: tuple[_TrainingTelemetryMemberLayout, ...]
+    publication_backpressure_wait_count: int
+    publication_backpressure_wait_seconds: float
+    publication_seconds: float
+
+
+class _TrainingTelemetryMemberReceipt(NamedTuple):
+    layout: _TrainingTelemetryMemberLayout
+    relation: TaskMetricRelationHostReceipt
+    autoembedding: TaskMetricTableHostReceipt
+    cover_execution: TaskMetricTableHostReceipt
+
+
+class _TrainingTelemetryWriteState(NamedTuple):
+    pending: tuple[_TrainingTelemetryEnvelope, ...]
+    terminal_record: dict[str, object] | None
+    last_written_step: int | None
 
 
 def _epsilon_ztc_cover_objective(
@@ -477,19 +515,15 @@ def _mixed_cover_training_round(
                 selected_autoembedding_mse=(
                     selected_autoembedding.detach()
                 ),
-                requested_row_capacity=int(
+                requested_row_capacity=(
                     ownership.requested_row_capacities[
                         local_cover_ordinal
-                    ]
-                    .detach()
-                    .to("cpu")
+                    ].detach()
                 ),
-                achieved_row_high_water=int(
+                achieved_row_high_water=(
                     ownership.achieved_row_high_water[
                         local_cover_ordinal
-                    ]
-                    .detach()
-                    .to("cpu")
+                    ].detach()
                 ),
             )
         )
@@ -576,7 +610,7 @@ def _finalize_document_sweep(
         complete_layout,
     )
     measured = append_exhaustive_task_basis_cover_metric_receipts(
-        complete_task_basis_metric_relation(
+        conditioned_task_basis_metric_relation(
             pending.source_case,
             pending.full_prepared,
             complete_rows,
@@ -585,14 +619,14 @@ def _finalize_document_sweep(
     )
     retained_tables = []
     for table in measured.tables:
-        match table.name:
-            case "document" | "sequence_rate":
+        match table.name in measured.retained_population_tables:
+            case True:
                 retained_tables.append(table)
-            case _:
+            case False:
                 pass
     relation = TaskMetricRelation(
         basis_name=measured.basis_name,
-        retained_population_tables=("document", "sequence_rate"),
+        retained_population_tables=measured.retained_population_tables,
         tables=tuple(retained_tables),
     )
     return _DocumentSweepResult(
@@ -602,10 +636,8 @@ def _finalize_document_sweep(
         lane_ordinal=pending.lane_ordinal,
         source_identity=pending.source_identity,
         cover_count=pending.cover_count,
-        complete_row_count=int(
-            complete_layout.document_offsets.diff()[0]
-            .detach()
-            .to("cpu")
+        complete_row_count=(
+            complete_layout.document_offsets.diff()[0].detach()
         ),
         relation=relation,
         selected_autoembedding_mse=torch.stack(
@@ -690,7 +722,7 @@ def _member_autoembedding_tables(
                 sweep.source_identities,
                 dtype=torch.int64,
             )[:, None],
-            metric_names=("selected_autoencoding_coefficient_mse",),
+            metric_names=("selected_autoembedding_coefficient_mse",),
             metric_columns=sweep.selected_autoembedding_mse[:, None],
         )
         for member, sweep in zip(source_members, sweeps, strict=True)
@@ -828,93 +860,262 @@ def _exhausted_cover_cursors(
     )
 
 
-def _joint_distribution_table(
-    tables: tuple[TaskMetricTable, ...],
-    metric_names: tuple[str, ...] | None = None,
+def _training_cover_execution_table(
+    member_ordinal: int,
+    sweep: _MemberSweepResult,
 ) -> TaskMetricTable:
-    match metric_names:
-        case None:
-            selected_names = tables[0].metric_names
-        case tuple() as names:
-            selected_names = names
-    selected_columns = tuple(
-        table.metric_columns.index_select(
-            1,
-            torch.tensor(
-                tuple(table.metric_names.index(name) for name in selected_names),
-                dtype=torch.int64,
-                device=table.metric_columns.device,
-            ),
+    requested = torch.stack(
+        tuple(
+            value
+            for document_values in sweep.requested_row_capacities
+            for value in document_values
         )
-        for table in tables
-    )
-    columns = torch.cat(selected_columns)
-    return TaskMetricTable(
-        name="joint_document_population",
-        axis_names=("logical_document_ordinal",),
-        axis_coordinates=torch.arange(
-            columns.shape[0],
+    ).to(torch.int64)
+    achieved = torch.stack(
+        tuple(
+            value
+            for document_values in sweep.achieved_row_high_water
+            for value in document_values
+        )
+    ).to(torch.int64)
+    complete = torch.stack(sweep.complete_row_counts).to(torch.int64)
+    cover_counts = requested.new_tensor(sweep.cover_counts)
+    document_ordinals = torch.repeat_interleave(
+        torch.arange(
+            cover_counts.shape[0],
             dtype=torch.int64,
-            device=columns.device,
-        )[:, None],
-        metric_names=selected_names,
-        metric_columns=columns,
+            device=requested.device,
+        ),
+        cover_counts,
+    )
+    cover_ordinals = torch.cat(
+        tuple(
+            torch.arange(
+                cover_count,
+                dtype=torch.int64,
+                device=requested.device,
+            )
+            for cover_count in sweep.cover_counts
+        )
+    )
+    return TaskMetricTable(
+        name=f"training_cover_execution_{member_ordinal}",
+        axis_names=(
+            "logical_document_ordinal",
+            "cover_ordinal",
+            "requested_physical_row_capacity",
+            "achieved_physical_row_high_water",
+            "complete_document_row_count",
+        ),
+        axis_coordinates=torch.stack(
+            (
+                document_ordinals,
+                cover_ordinals,
+                requested,
+                achieved,
+                torch.repeat_interleave(complete, cover_counts),
+            ),
+            dim=1,
+        ),
+        metric_names=(),
+        metric_columns=torch.empty(
+            (requested.shape[0], 0),
+            dtype=torch.float64,
+            device=requested.device,
+        ),
     )
 
 
-def _table_by_name(relation, name):
-    selected = []
-    for table in relation.tables:
-        match table.name == name:
-            case True:
-                selected.append(table)
-            case False:
-                pass
-    match tuple(selected):
-        case (table,):
-            return table
-        case unsupported:
-            raise KeyError(f"metric table {name!r} is not unique: {unsupported!r}")
+def _training_telemetry_publication(
+    logical_update: _LogicalTrainingUpdate,
+    gradient_norm: torch.Tensor,
+) -> _TrainingTelemetryPublication:
+    tables = []
+    retained_population_tables = []
+    member_layouts = []
+    for member_ordinal, (relation, autoembedding, sweep) in enumerate(
+        zip(
+            logical_update.member_relations,
+            logical_update.member_autoembedding_tables,
+            logical_update.member_sweeps,
+            strict=True,
+        )
+    ):
+        cover_execution = _training_cover_execution_table(
+            member_ordinal,
+            sweep,
+        )
+        tables.extend(relation.tables)
+        tables.append(autoembedding)
+        tables.append(cover_execution)
+        retained_population_tables.append(cover_execution.name)
+        member_layouts.append(
+            _TrainingTelemetryMemberLayout(
+                name=sweep.member_name,
+                task_table_count=len(relation.tables),
+                retained_population_tables=(
+                    relation.retained_population_tables
+                ),
+                cover_counts=sweep.cover_counts,
+            )
+        )
+    optimizer_update = TaskMetricTable(
+        name="optimizer_update",
+        axis_names=("optimizer_update",),
+        axis_coordinates=torch.zeros(
+            (1, 1),
+            dtype=torch.int64,
+            device=logical_update.objective.device,
+        ),
+        metric_names=("objective", "gradient_norm"),
+        metric_columns=torch.stack(
+            (
+                logical_update.objective.detach().to(torch.float64),
+                gradient_norm.detach().to(torch.float64),
+            )
+        )[None, :],
+    )
+    tables.append(optimizer_update)
+    retained_population_tables.append(optimizer_update.name)
+    return _TrainingTelemetryPublication(
+        relation=TaskMetricRelation(
+            basis_name="joint_task_basis_training_telemetry",
+            retained_population_tables=tuple(retained_population_tables),
+            tables=tuple(tables),
+        ),
+        member_layouts=tuple(member_layouts),
+    )
 
 
-def _column_distributions(table) -> dict[str, object]:
-    columns = table.metric_columns.detach().float()
+def _training_telemetry_member_receipts(
+    receipt: TaskMetricRelationHostReceipt,
+    layouts: tuple[_TrainingTelemetryMemberLayout, ...],
+) -> tuple[
+    tuple[_TrainingTelemetryMemberReceipt, ...],
+    TaskMetricTableHostReceipt,
+]:
+    remaining = receipt.tables
+    members = []
+    for layout in layouts:
+        relation_tables = remaining[: layout.task_table_count]
+        autoembedding = remaining[layout.task_table_count]
+        cover_execution = remaining[layout.task_table_count + 1]
+        remaining = remaining[layout.task_table_count + 2 :]
+        members.append(
+            _TrainingTelemetryMemberReceipt(
+                layout=layout,
+                relation=TaskMetricRelationHostReceipt(
+                    basis_name=receipt.basis_name,
+                    retained_population_tables=(
+                        layout.retained_population_tables
+                    ),
+                    tables=relation_tables,
+                ),
+                autoembedding=autoembedding,
+                cover_execution=cover_execution,
+            )
+        )
+    return tuple(members), remaining[0]
+
+
+def _column_distribution(
+    tables: tuple[TaskMetricTableHostReceipt, ...],
+    metric_position: int,
+) -> dict[str, float]:
+    finite_count = sum(
+        int(table.finite_counts[metric_position]) for table in tables
+    )
+    undefined_count = sum(
+        int(table.undefined_counts[metric_position]) for table in tables
+    )
+    finite_sum = sum(
+        float(table.finite_sums[metric_position]) for table in tables
+    )
+    finite_square_sum = sum(
+        float(table.finite_square_sums[metric_position]) for table in tables
+    )
+    match finite_count, undefined_count:
+        case 0, _:
+            mean = math.nan
+            variance = math.nan
+        case _, 0:
+            mean = finite_sum / finite_count
+            variance = max(
+                finite_square_sum / finite_count - mean * mean,
+                0.0,
+            )
+        case _:
+            mean = math.nan
+            variance = math.nan
+    return {"mean": mean, "variance": variance}
+
+
+def _column_distributions(
+    tables: tuple[TaskMetricTableHostReceipt, ...],
+) -> dict[str, object]:
     return {
-        name: {
-            "mean": float(columns[:, index].mean()),
-            "variance": float(columns[:, index].var(unbiased=False)),
-        }
-        for index, name in enumerate(table.metric_names)
+        name: _column_distribution(tables, metric_position)
+        for metric_position, name in enumerate(tables[0].metric_names)
     }
 
 
-def _telemetry_record(
+def _retained_table_distributions(
+    relation: TaskMetricRelationHostReceipt,
+) -> dict[str, object]:
+    retained = {}
+    for table in relation.tables:
+        match table.name in relation.retained_population_tables:
+            case True:
+                retained[table.name] = _column_distributions((table,))
+            case False:
+                pass
+    return retained
+
+
+def _ragged_cover_execution_values(
+    table: TaskMetricTableHostReceipt,
+    cover_counts: tuple[int, ...],
+    coordinate_position: int,
+) -> list[list[int]]:
+    values = table.axis_coordinates[:, coordinate_position]
+    return [
+        values[
+            sum(cover_counts[:document_ordinal])
+            : sum(cover_counts[: document_ordinal + 1])
+        ].tolist()
+        for document_ordinal, _cover_count in enumerate(cover_counts)
+    ]
+
+
+def _document_cover_execution_values(
+    table: TaskMetricTableHostReceipt,
+    cover_counts: tuple[int, ...],
+    coordinate_position: int,
+) -> list[int]:
+    values = table.axis_coordinates[:, coordinate_position]
+    return [
+        int(values[sum(cover_counts[:document_ordinal])])
+        for document_ordinal, _cover_count in enumerate(cover_counts)
+    ]
+
+
+def _telemetry_envelope(
     step,
     presented,
-    started,
+    training_seconds,
     policy,
     logical_update,
     source_members,
     learning_rate,
-    gradient_norm,
     update_seconds,
     source_data_relations,
     presented_documents_by_source,
     updates_by_source,
-):
-    document_tables = tuple(
-        _table_by_name(relation, "document")
-        for relation in logical_update.member_relations
-    )
-    sequence_rate_tables = tuple(
-        _table_by_name(relation, "sequence_rate")
-        for relation in logical_update.member_relations
-    )
-    document = _joint_distribution_table(document_tables)
-    autoembedding_document = _joint_distribution_table(
-        logical_update.member_autoembedding_tables
-    )
-    sequence_rate = _joint_distribution_table(sequence_rate_tables)
+    member_layouts,
+    publication_before: TaskMetricRelationArrivalQueueStatistics,
+    publication_after: TaskMetricRelationArrivalQueueStatistics,
+    publication_seconds: float,
+) -> _TrainingTelemetryEnvelope:
     source_receipts = []
     for member_ordinal, (member, sweep) in enumerate(
         zip(
@@ -935,105 +1136,212 @@ def _telemetry_record(
                     "once_per_retained_document_per_optimizer_update"
                 ),
                 "cover_counts": list(sweep.cover_counts),
-                "complete_row_counts": list(sweep.complete_row_counts),
                 "full_document_receipts": "exactly_once",
-                "requested_physical_row_capacities": [
-                    list(document_values)
-                    for document_values in sweep.requested_row_capacities
-                ],
-                "achieved_physical_row_high_water": [
-                    list(document_values)
-                    for document_values in sweep.achieved_row_high_water
-                ],
             }
         )
-    objective = logical_update.objective
     preparation_seconds = logical_update.preparation_seconds
-    return {
-        "step": step,
-        "training_seconds": time.perf_counter() - started,
-        "presented_documents": presented,
-        "training_objective_semantics": (
-            "exhaustive_owned_cover_objective_over_complete_document_rows"
-        ),
-        "complete_document_metric_materialization": (
-            "exactly_once_full_document_receipts_before_optimizer_step"
-        ),
-        "logical_update": {
-            "declared_member_count": len(source_members),
-            "full_document_count": sum(
-                len(sweep.source_identities)
-                for sweep in logical_update.member_sweeps
+    return _TrainingTelemetryEnvelope(
+        record={
+            "step": step,
+            "training_seconds": training_seconds,
+            "presented_documents": presented,
+            "training_objective_semantics": (
+                "exhaustive_owned_cover_objective_over_complete_document_rows"
             ),
-            "physical_cover_execution_count": sum(
-                sum(sweep.cover_counts)
-                for sweep in logical_update.member_sweeps
+            "complete_document_metric_materialization": (
+                "exactly_once_full_document_receipts_before_optimizer_step"
             ),
-            "physical_model_call_count": (
-                logical_update.physical_model_call_count
+            "logical_update": {
+                "declared_member_count": len(source_members),
+                "full_document_count": sum(
+                    len(sweep.source_identities)
+                    for sweep in logical_update.member_sweeps
+                ),
+                "physical_cover_execution_count": sum(
+                    sum(sweep.cover_counts)
+                    for sweep in logical_update.member_sweeps
+                ),
+                "physical_model_call_count": (
+                    logical_update.physical_model_call_count
+                ),
+                "physical_forward_semantics": (
+                    "bounded_independent_ragged_covers_from_retained_documents"
+                ),
+                "optimizer_step_count": 1,
+                "shared_policy_count": 1,
+            },
+            "complete_document_task_metric_names": list(
+                BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES
             ),
-            "physical_forward_semantics": (
-                "bounded_independent_ragged_covers_from_retained_documents"
+            "source_members": source_receipts,
+            "presented_documents_by_source": dict(
+                presented_documents_by_source
             ),
-            "optimizer_step_count": 1,
-            "shared_policy_count": 1,
+            "updates_by_source": dict(updates_by_source),
+            "policy": policy.name,
+            "critical_epsilon": policy.critical_epsilon,
+            "child_logit_tail_mass": policy.child_logit_tail_mass,
+            "learning_rate": learning_rate,
+            "preparation_seconds": preparation_seconds,
+            "epsilon_ztc_execution_cost": {
+                "wallclock_semantics": (
+                    "inclusive_shared_model_update_with_required_censored_pass"
+                ),
+                "inclusive_model_update_seconds": max(
+                    update_seconds - preparation_seconds,
+                    0.0,
+                ),
+            },
+            "source_data_relations": source_data_relations,
         },
-        "complete_document_task_metric_names": list(
-            BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES
+        member_layouts=member_layouts,
+        publication_backpressure_wait_count=(
+            publication_after.backpressure_wait_count
+            - publication_before.backpressure_wait_count
         ),
+        publication_backpressure_wait_seconds=(
+            publication_after.backpressure_wait_seconds
+            - publication_before.backpressure_wait_seconds
+        ),
+        publication_seconds=publication_seconds,
+    )
+
+
+def _telemetry_record(
+    envelope: _TrainingTelemetryEnvelope,
+    receipt: TaskMetricRelationHostReceipt,
+    transport: TaskMetricRelationArrivalQueueStatistics,
+) -> dict[str, object]:
+    members, optimizer_update = _training_telemetry_member_receipts(
+        receipt,
+        envelope.member_layouts,
+    )
+    document_tables = tuple(
+        task_metric_table(member.relation, "document") for member in members
+    )
+    sequence_rate_tables = tuple(
+        task_metric_table(member.relation, "sequence_rate")
+        for member in members
+    )
+    objective = float(optimizer_update.metric_columns[0, 0])
+    gradient_norm = float(optimizer_update.metric_columns[0, 1])
+    source_receipts = [
+        source_receipt
+        | {
+            "requested_physical_row_capacities": (
+                _ragged_cover_execution_values(
+                    member.cover_execution,
+                    member.layout.cover_counts,
+                    2,
+                )
+            ),
+            "achieved_physical_row_high_water": (
+                _ragged_cover_execution_values(
+                    member.cover_execution,
+                    member.layout.cover_counts,
+                    3,
+                )
+            ),
+            "complete_row_counts": _document_cover_execution_values(
+                member.cover_execution,
+                member.layout.cover_counts,
+                4,
+            ),
+        }
+        for source_receipt, member in zip(
+            envelope.record["source_members"],
+            members,
+            strict=True,
+        )
+    ]
+    return envelope.record | {
         "source_members": source_receipts,
-        "presented_documents_by_source": dict(
-            presented_documents_by_source
-        ),
-        "updates_by_source": dict(updates_by_source),
-        "policy": policy.name,
-        "critical_epsilon": policy.critical_epsilon,
-        "child_logit_tail_mass": policy.child_logit_tail_mass,
-        "objective": float(objective.detach()),
-        "learning_rate": learning_rate,
-        "gradient_norm": float(gradient_norm),
-        "task_columns": _column_distributions(document),
+        "objective": objective,
+        "gradient_norm": gradient_norm,
+        "task_columns": _column_distributions(document_tables),
         "task_columns_by_source": {
-            member.name: _column_distributions(table)
-            for member, table in zip(
-                source_members,
-                document_tables,
-                strict=True,
-            )
+            member.layout.name: _column_distributions((table,))
+            for member, table in zip(members, document_tables, strict=True)
         },
         "coefficient_autoembedding_task_columns": _column_distributions(
-            autoembedding_document
+            tuple(member.autoembedding for member in members)
         ),
         "coefficient_autoembedding_task_columns_by_source": {
-            member.name: _column_distributions(table)
-            for member, table in zip(
-                source_members,
-                logical_update.member_autoembedding_tables,
-                strict=True,
+            member.layout.name: _column_distributions(
+                (member.autoembedding,)
             )
+            for member in members
         },
-        "sequence_rate_columns": _column_distributions(sequence_rate),
+        "sequence_rate_columns": _column_distributions(sequence_rate_tables),
         "sequence_rate_columns_by_source": {
-            member.name: _column_distributions(table)
+            member.layout.name: _column_distributions((table,))
             for member, table in zip(
-                source_members,
+                members,
                 sequence_rate_tables,
                 strict=True,
             )
         },
-        "preparation_seconds": preparation_seconds,
-        "epsilon_ztc_execution_cost": {
-            "wallclock_semantics": (
-                "inclusive_shared_model_update_with_required_censored_pass"
-            ),
-            "inclusive_model_update_seconds": max(
-                update_seconds - preparation_seconds,
-                0.0,
-            ),
+        "retained_task_tables_by_source": {
+            member.layout.name: _retained_table_distributions(member.relation)
+            for member in members
         },
-        "source_data_relations": source_data_relations,
-        "numerically_finite": bool(torch.isfinite(objective)),
+        "metric_arrival_transport": {
+            "transport": "paired_int64_float64_cuda_double_buffered_arrival",
+            "maximum_live_arrivals": 2,
+            "task_population_rows_retained": False,
+            "exact_cover_execution_axes_retained": True,
+            "publication_seconds": envelope.publication_seconds,
+            "publication_backpressure_wait_count": (
+                envelope.publication_backpressure_wait_count
+            ),
+            "publication_backpressure_wait_seconds": (
+                envelope.publication_backpressure_wait_seconds
+            ),
+            "cumulative_publication_count": transport.publication_count,
+            "cumulative_backpressure_wait_count": (
+                transport.backpressure_wait_count
+            ),
+            "cumulative_backpressure_wait_seconds": (
+                transport.backpressure_wait_seconds
+            ),
+            "cumulative_terminal_drain_count": (
+                transport.terminal_drain_count
+            ),
+            "cumulative_terminal_drain_seconds": (
+                transport.terminal_drain_seconds
+            ),
+            "pending_arrival_count": transport.pending_arrival_count,
+        },
+        "numerically_finite": math.isfinite(objective),
     }
+
+
+def _write_ready_training_telemetry(
+    telemetry,
+    telemetry_every_steps: int,
+    state: _TrainingTelemetryWriteState,
+    receipts: tuple[TaskMetricRelationHostReceipt, ...],
+    transport: TaskMetricRelationArrivalQueueStatistics,
+) -> _TrainingTelemetryWriteState:
+    pending = list(state.pending)
+    terminal_record = state.terminal_record
+    last_written_step = state.last_written_step
+    for receipt in receipts:
+        envelope = pending.pop(0)
+        record = _telemetry_record(envelope, receipt, transport)
+        terminal_record = record
+        match record["step"] % telemetry_every_steps:
+            case 0:
+                telemetry.write(json.dumps(record) + "\n")
+                telemetry.flush()
+                last_written_step = record["step"]
+            case _:
+                pass
+    return _TrainingTelemetryWriteState(
+        pending=tuple(pending),
+        terminal_record=terminal_record,
+        last_written_step=last_written_step,
+    )
 
 
 def _source_data_relation(before, after, update_seconds):
@@ -1043,25 +1351,110 @@ def _source_data_relation(before, after, update_seconds):
         "bytes_received",
         "range_wait_seconds",
         "range_cpu_seconds",
+        "donor_range_count",
+        "donor_range_retry_count",
+        "donor_bytes_received",
+        "donor_range_wait_seconds",
+        "donor_range_cpu_seconds",
     )
-    return {
-        "reachable_replica_count": int(
-            after.get("reachable_replica_count", 0)
-        ),
-        "desired_replica_count": int(after.get("desired_replica_count", 0)),
-        "update_seconds": update_seconds,
-        **{
-            name: float(after.get(name, 0)) - float(before.get(name, 0))
-            for name in cumulative_names
-        },
-        "dataset_wait_fraction": (
-            (
-                float(after.get("range_wait_seconds", 0.0))
-                - float(before.get("range_wait_seconds", 0.0))
+    match before, after:
+        case (
+            {
+                "reachable_replica_count": _,
+                "desired_replica_count": _,
+                "donor_reachable_replica_count": _,
+                "donor_desired_replica_count": _,
+                "range_count": _,
+                "range_retry_count": _,
+                "bytes_received": _,
+                "range_wait_seconds": _,
+                "range_cpu_seconds": _,
+                "donor_range_count": _,
+                "donor_range_retry_count": _,
+                "donor_bytes_received": _,
+                "donor_range_wait_seconds": _,
+                "donor_range_cpu_seconds": _,
+                **before_remaining,
+            } as before_values,
+            {
+                "reachable_replica_count": _,
+                "desired_replica_count": _,
+                "donor_reachable_replica_count": _,
+                "donor_desired_replica_count": _,
+                "range_count": _,
+                "range_retry_count": _,
+                "bytes_received": _,
+                "range_wait_seconds": _,
+                "range_cpu_seconds": _,
+                "donor_range_count": _,
+                "donor_range_retry_count": _,
+                "donor_bytes_received": _,
+                "donor_range_wait_seconds": _,
+                "donor_range_cpu_seconds": _,
+                **after_remaining,
+            } as after_values,
+        ):
+            match tuple(before_remaining), tuple(after_remaining):
+                case (), ():
+                    pass
+                case malformed:
+                    raise TypeError(
+                        "source data metric schema contains undeclared keys "
+                        f"{malformed!r}"
+                    )
+            elapsed_floor = max(
+                update_seconds,
+                torch.finfo(torch.float32).tiny,
             )
-            / max(update_seconds, torch.finfo(torch.float32).tiny)
-        ),
-    }
+            return {
+                "reachable_replica_count": int(
+                    after_values["reachable_replica_count"]
+                ),
+                "desired_replica_count": int(
+                    after_values["desired_replica_count"]
+                ),
+                "donor_reachable_replica_count": int(
+                    after_values["donor_reachable_replica_count"]
+                ),
+                "donor_desired_replica_count": int(
+                    after_values["donor_desired_replica_count"]
+                ),
+                "update_seconds": update_seconds,
+                **{
+                    name: float(after_values[name])
+                    - float(before_values[name])
+                    for name in cumulative_names
+                },
+                "dataset_wait_fraction": (
+                    float(after_values["range_wait_seconds"])
+                    - float(before_values["range_wait_seconds"])
+                )
+                / elapsed_floor,
+                "donor_dataset_wait_fraction": (
+                    float(after_values["donor_range_wait_seconds"])
+                    - float(before_values["donor_range_wait_seconds"])
+                )
+                / elapsed_floor,
+            }
+        case (Mapping() as before_values, Mapping() as after_values):
+            match tuple(before_values), tuple(after_values):
+                case (), ():
+                    return {
+                        "reachable_replica_count": 0,
+                        "desired_replica_count": 0,
+                        "donor_reachable_replica_count": 0,
+                        "donor_desired_replica_count": 0,
+                        "update_seconds": update_seconds,
+                        **{name: 0.0 for name in cumulative_names},
+                        "dataset_wait_fraction": 0.0,
+                        "donor_dataset_wait_fraction": 0.0,
+                    }
+                case malformed:
+                    raise TypeError(
+                        f"unsupported source data metric pair {malformed!r}"
+                    )
+        case malformed:
+            raise TypeError(f"unsupported source data relation {malformed!r}")
 
 
 def train(configuration_path: str | Path) -> Path:
@@ -1141,8 +1534,12 @@ def train(configuration_path: str | Path) -> Path:
         source_members,
     )
     saved_middle = False
-    terminal_record = None
-    last_written_step = None
+    metric_arrivals = TaskMetricRelationArrivalQueue(device)
+    telemetry_state = _TrainingTelemetryWriteState(
+        pending=(),
+        terminal_record=None,
+        last_written_step=None,
+    )
     _save_checkpoint(
         checkpoint_directory / "initial.pt",
         model,
@@ -1249,28 +1646,42 @@ def train(configuration_path: str | Path) -> Path:
                     strict=True,
                 )
             }
-            record = _telemetry_record(
+            publication = _training_telemetry_publication(
+                logical_update,
+                gradient_norm,
+            )
+            publication_before = metric_arrivals.statistics()
+            publication_started = time.perf_counter()
+            metric_arrivals.publish(publication.relation)
+            publication_seconds = time.perf_counter() - publication_started
+            publication_after = metric_arrivals.statistics()
+            envelope = _telemetry_envelope(
                 step,
                 presented,
-                started,
+                time.perf_counter() - started,
                 policy,
                 logical_update,
                 source_members,
                 learning_rate,
-                gradient_norm,
                 update_seconds,
                 source_data_relations,
                 presented_documents_by_source,
                 updates_by_source,
+                publication.member_layouts,
+                publication_before,
+                publication_after,
+                publication_seconds,
             )
-            terminal_record = record
-            match step % telemetry_every_steps:
-                case 0:
-                    telemetry.write(json.dumps(record) + "\n")
-                    telemetry.flush()
-                    last_written_step = step
-                case _:
-                    pass
+            telemetry_state = telemetry_state._replace(
+                pending=telemetry_state.pending + (envelope,)
+            )
+            telemetry_state = _write_ready_training_telemetry(
+                telemetry,
+                telemetry_every_steps,
+                telemetry_state,
+                metric_arrivals.take_ready_receipts(),
+                publication_after,
+            )
             elapsed = time.perf_counter() - started
             match saved_middle, elapsed >= maximum_seconds * 0.5:
                 case False, True:
@@ -1292,11 +1703,18 @@ def train(configuration_path: str | Path) -> Path:
                     saved_middle = True
                 case _:
                     pass
-        match terminal_record:
+        telemetry_state = _write_ready_training_telemetry(
+            telemetry,
+            telemetry_every_steps,
+            telemetry_state,
+            metric_arrivals.finish(),
+            metric_arrivals.statistics(),
+        )
+        match telemetry_state.terminal_record:
             case None:
                 pass
             case final_record:
-                match last_written_step == final_record["step"]:
+                match telemetry_state.last_written_step == final_record["step"]:
                     case True:
                         pass
                     case False:

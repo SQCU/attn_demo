@@ -63,20 +63,31 @@ class BasisPacketCoverOwnership(NamedTuple):
 
 
 class PackedBasisRateObservations(NamedTuple):
-    """Sparse source-owned log-epsilon coordinates for swept outcomes."""
+    """One structural observation slot per packet document.
 
-    document_ids: torch.Tensor
+    ``observed`` selects the document slots containing a swept outcome.  The
+    aligned dense relation makes duplicate document observations
+    unrepresentable and removes document-id search joins from the estimator.
+    """
+
+    observed: torch.Tensor
     sampled_log_epsilon: torch.Tensor
 
 
 def empty_basis_rate_observations(
+    document_offsets: torch.Tensor,
     critical_log_epsilon: torch.Tensor,
 ) -> PackedBasisRateObservations:
     """Construct the ordinary empty observation relation without a sentinel."""
 
+    document_count = document_offsets.shape[0] - 1
     return PackedBasisRateObservations(
-        document_ids=critical_log_epsilon.new_empty(0, dtype=torch.int64),
-        sampled_log_epsilon=critical_log_epsilon.new_empty(0),
+        observed=torch.zeros(
+            document_count,
+            dtype=torch.bool,
+            device=critical_log_epsilon.device,
+        ),
+        sampled_log_epsilon=critical_log_epsilon.new_zeros(document_count),
     )
 
 
@@ -483,18 +494,10 @@ def _pack_cover_ownership(
 
 def _pack_rate_observations(
     packets: tuple[BasisEncoderTensorPacket, ...],
-    document_bases: tuple[int, ...],
 ) -> PackedBasisRateObservations:
     return PackedBasisRateObservations(
-        document_ids=torch.cat(
-            tuple(
-                packet.rate_observations.document_ids + document_base
-                for packet, document_base in zip(
-                    packets,
-                    document_bases,
-                    strict=True,
-                )
-            )
+        observed=torch.cat(
+            tuple(packet.rate_observations.observed for packet in packets)
         ),
         sampled_log_epsilon=torch.cat(
             tuple(
@@ -566,7 +569,6 @@ def pack_basis_encoder_packets(
         ),
         rate_observations=_pack_rate_observations(
             packets,
-            document_bases,
         ),
         cover_ownership=_pack_cover_ownership(packets, node_bases),
     )

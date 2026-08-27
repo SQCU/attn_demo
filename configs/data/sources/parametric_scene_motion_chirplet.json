@@ -9,7 +9,8 @@
         "motion_chirplet": {
           "block_extents": [4, 8, 8],
           "chirp_rates_cycles_per_block": [0.125, 0.0, 0.0],
-          "boundary_law": "periodic_block_zero_extended_terminal_v1"
+          "boundary_law": "periodic_block_zero_extended_terminal_v1",
+          "normalization": "coefficient_row_l2_rms_v1"
         }
       },
       "source": {
@@ -36,6 +37,7 @@
           "sampling_seed": 314159
         },
         "support_extent_ranges": [[8, 16], [16, 32], [16, 32]],
+        "temporal_root_block_extents": [2],
         "frame_rate": 12
       }
     }

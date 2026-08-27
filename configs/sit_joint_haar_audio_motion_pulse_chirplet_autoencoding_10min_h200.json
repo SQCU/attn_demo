@@ -37,24 +37,14 @@
       "task_columns_by_source.audio_chirplet.total_coefficient_mse",
       "task_columns_by_source.motion_chirplet.total_coefficient_mse",
       "task_columns_by_source.pulse_echo.total_coefficient_mse",
-      "coefficient_autoembedding_task_columns_by_source.haar_dragon.selected_autoencoding_coefficient_mse",
-      "coefficient_autoembedding_task_columns_by_source.audio_chirplet.selected_autoencoding_coefficient_mse",
-      "coefficient_autoembedding_task_columns_by_source.motion_chirplet.selected_autoencoding_coefficient_mse",
-      "coefficient_autoembedding_task_columns_by_source.pulse_echo.selected_autoencoding_coefficient_mse"
-    ],
-    "members": {
-      "haar_dragon": {
-        "output_directory": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_10min_h200/haar_dragon"
-      },
-      "audio_chirplet": {
-        "output_directory": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_10min_h200/audio_chirplet"
-      },
-      "motion_chirplet": {
-        "output_directory": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_10min_h200/motion_chirplet"
-      },
-      "pulse_echo": {
-        "output_directory": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_10min_h200/pulse_echo"
-      }
-    }
+      "sequence_rate_columns_by_source.audio_chirplet.conditioning_selected_coefficient_rows",
+      "retained_task_tables_by_source.audio_chirplet.codec_donor_rate.opus_actual_bits_per_second",
+      "source_data_relations.audio_chirplet.dataset_wait_fraction",
+      "source_data_relations.audio_chirplet.donor_dataset_wait_fraction",
+      "coefficient_autoembedding_task_columns_by_source.haar_dragon.selected_autoembedding_coefficient_mse",
+      "coefficient_autoembedding_task_columns_by_source.audio_chirplet.selected_autoembedding_coefficient_mse",
+      "coefficient_autoembedding_task_columns_by_source.motion_chirplet.selected_autoembedding_coefficient_mse",
+      "coefficient_autoembedding_task_columns_by_source.pulse_echo.selected_autoembedding_coefficient_mse"
+    ]
   }
 }

@@ -25,11 +25,6 @@
     "path": "runs/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min/training.jsonl"
   },
   "presentation": {
-    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min",
-    "members": {
-      "haar_dragon": {
-        "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min/haar_dragon"
-      }
-    }
+    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min"
   }
 }

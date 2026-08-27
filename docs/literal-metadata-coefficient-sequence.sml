@@ -9,6 +9,15 @@ type hidden = real vector
 type address = int vector
 type ordinal = IntInf.int
 
+datatype coefficientNormalization = CoefficientRowL2RMSV1
+
+(** This literal is selected by every imported source configuration and is
+ * retained verbatim in the checkpoint training contract.  The geometry row
+ * carries only the Q16 log2 summary derived from its exact scale tensor. *)
+type taskBasisSourceContract =
+  { coefficientNormalization : coefficientNormalization
+  }
+
 (** Geometry is ragged inside metadata_img.  It is not a fourth header.
  * axisRecordCount counts refinable domain/support axes only.
  * temporalAxisCount partitions those axes: [0,T) temporal, [T,R) spatial.
@@ -69,6 +78,56 @@ type causalRootTable =
   { roots : causalRootIdentity list
   , temporalKeyDigits : temporalKeyDigit list
   }
+
+(** Finite-product sources declare temporal buffering in block coordinates.
+ * This one-axis reduction is mapped over all [0,T) axes; spatial block
+ * coordinates [T,R) pass through unchanged. The availability endpoint is an
+ * exclusive source-sample coordinate, while localBlockCoordinate remains a
+ * Morton coordinate inside the buffered root. *)
+type finiteProductTemporalRootAxis =
+  { blockCoordinate : int
+  , rootBlockExtent : int
+  , analysisBlockExtent : int
+  , documentSampleExtent : int
+  }
+
+type finiteProductTemporalRootPlacement =
+  { epochCoordinate : int
+  , localBlockCoordinate : int
+  , availabilityEndpoint : ordinal
+  }
+
+fun finiteProductTemporalRootPlacement
+      ({ blockCoordinate
+       , rootBlockExtent
+       , analysisBlockExtent
+       , documentSampleExtent
+       } : finiteProductTemporalRootAxis) =
+  let
+    val epochCoordinate = blockCoordinate div rootBlockExtent
+    val endpoint =
+      Int.min
+        ( (epochCoordinate + 1) * rootBlockExtent * analysisBlockExtent
+        , documentSampleExtent)
+  in
+    { epochCoordinate = epochCoordinate
+    , localBlockCoordinate = blockCoordinate mod rootBlockExtent
+    , availabilityEndpoint = IntInf.fromInt endpoint
+    }
+  end
+
+fun finiteProductTemporalRootKey placements =
+  List.map
+    (fn ({availabilityEndpoint, ...} : finiteProductTemporalRootPlacement) =>
+      availabilityEndpoint)
+    placements
+
+fun finiteProductRefinementCoordinate placements spatialBlockCoordinates =
+  List.map
+    (fn ({localBlockCoordinate, ...} : finiteProductTemporalRootPlacement) =>
+      localBlockCoordinate)
+    placements
+  @ spatialBlockCoordinates
 
 (** These are exact integer operands inside metadata_img.  The source-selected
  * synthesis functional assigns their meaning before lowering; localRecordTag
@@ -302,6 +361,47 @@ type coefficient =
 (** validCount and values are codomain lanes.  They do not contribute digits
  * to address, refinementGraph, branchCount, or Morton ordering. *)
 
+val float32Tiny = Math.pow (2.0, ~126.0)
+
+fun coefficientRowSquaredL2
+      ({validCount, values, ...} : coefficient) =
+  List.foldl
+    op+
+    0.0
+    (List.tabulate
+      (validCount,
+       fn lane =>
+         let
+           val value = Vector.sub (values, lane)
+         in
+           value * value
+         end))
+
+(** The denominator counts complete coefficient rows, not scalar lanes.  A
+ * real row exposes C live lanes and a complex row exposes 2C interleaved
+ * real/imaginary lanes through validCount; capacity padding is excluded. *)
+fun coefficientRowL2RMSV1 coefficients =
+  case coefficients of
+      [] => float32Tiny
+    | rows =>
+        Real.max
+          ( Math.sqrt
+              (List.foldl
+                 (fn (row, energy) => coefficientRowSquaredL2 row + energy)
+                 0.0
+                 rows
+               / Real.fromInt (List.length rows))
+          , float32Tiny
+          )
+
+fun coefficientNormalizationScale
+      CoefficientRowL2RMSV1
+      coefficients =
+  coefficientRowL2RMSV1 coefficients
+
+fun normalizationLog2Q16 scale =
+  Real.round ((Math.ln scale / Math.ln 2.0) * 65536.0)
+
 type edgeField =
   { edgePositions : int vector
   , logCriticalEpsilon : scalar vector
@@ -309,7 +409,8 @@ type edgeField =
   }
 
 type codecRateExample =
-  { sampledCoefficientRowBudget : int
+  { policyCoefficientRowBudget : int
+  , rateObserved : bool
   , sampledLogEpsilon : scalar
   , completeGraph : refinementGraph
   , mandatoryNodePositions : int list
@@ -429,9 +530,15 @@ fun estimatePresentEdges
       candidateQueries =
   estimator candidateQueries
 
-(** The predicted continuous field is independent of the sampled rate.  A
- * sparse source-owned observation evaluates it afterward; documents without
- * an explicit same-unit rate coordinate have no observation row. *)
+(** The predicted continuous field is independent of the sampled rate.  Every
+ * packet document owns exactly one aligned slot.  A false slot contributes no
+ * candidate target; expanding true slots over their owned candidates produces
+ * the filtered observation relation below. *)
+type epsilonZTCDocumentRateSlot =
+  { observed : bool
+  , sampledLogEpsilon : scalar
+  }
+
 type epsilonZTCRateObservation =
   { candidateFieldPosition : int
   , sampledLogEpsilon : scalar
@@ -1112,14 +1219,23 @@ fun autoembedDocument
 
 type policyOutput =
   { policyCoordinates : real vector
-  , target : basisDocument
+  , completeTarget : basisDocument
+  , conditioning : basisDocument
   , reconstruction : basisDocument
   }
 
 fun measureEveryOutput measure outputs =
   List.map
-    (fn {target, reconstruction, ...} => measure (target, reconstruction))
+    (fn {completeTarget, conditioning, reconstruction, ...} =>
+      measure
+        { completeTarget = completeTarget
+        , conditioning = conditioning
+        , reconstruction = reconstruction
+        })
     outputs
 
-(** There is no distinguished public output, refinement-depth-only evaluator, or
- * unmeasured loss-bearing path in this reduction. *)
+(** The complete target supplies primary support/value quality.  Conditioning
+ * supplies only the policy/reconstruction decomposition.  It is neither an
+ * output mask nor an alternate task target.  There is no distinguished public
+ * output, refinement-depth-only evaluator, or unmeasured loss-bearing path in
+ * this reduction. *)

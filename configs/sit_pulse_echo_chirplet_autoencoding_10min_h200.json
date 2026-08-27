@@ -16,11 +16,6 @@
     "path": "runs/sit_pulse_echo_chirplet_autoencoding_10min_h200/training.jsonl"
   },
   "presentation": {
-    "output_directory": "figures/training_evidence/sit_pulse_echo_chirplet_autoencoding_10min_h200",
-    "members": {
-      "pulse_echo": {
-        "output_directory": "figures/training_evidence/sit_pulse_echo_chirplet_autoencoding_10min_h200/pulse_echo"
-      }
-    }
+    "output_directory": "figures/training_evidence/sit_pulse_echo_chirplet_autoencoding_10min_h200"
   }
 }

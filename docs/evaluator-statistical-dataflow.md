@@ -28,6 +28,33 @@ The primary result is `complete`, not its summary. A summary is a materialized
 view over the relation and may be deleted and recomputed without running the
 codec or any leaf measure again.
 
+Task-basis evaluation applies this same rule to coefficient-primary and
+named-synthesis-secondary measurements. Both are `TaskMetricRelation` values
+containing explicit tables and axes. A reduced one-row secondary carrier is
+forbidden because it discards mel time, video time, channel, and spatial-error
+coordinates before the terminal evaluator can retain or visualize them.
+
+The device relation and its host receipt are distinct storage phases of that
+same grammar. Tables named in `retained_population_tables` cross with their
+coordinates and columns. Every other table—including the full coefficient
+union—remains on device; only per-column finite count, undefined count, sum,
+square-sum, minimum, and maximum cross the host boundary. Receipts combine
+those sufficient statistics before serialization, so population mean and
+variance remain exact without materializing suppressed rows on CPU. A later
+serializer may not recreate the omitted population from a dense list.
+
+The crossing is two typed CUDA arrivals, not a direct tensor migration. Axis
+coordinates and finite/undefined counts occupy an exact `int64` double buffer;
+retained metric columns and the four floating sufficient statistics occupy an
+exact `float64` double buffer. Evaluation retains at most two live relation
+arrivals per result stream. A third publication consumes the oldest arrival,
+and a ragged layout change drains both leased slots before allocating the next
+fixed layout. Suppressed populations are reduced one column at a time in
+bounded device chunks, so `coefficient_union` never acquires a population-sized
+`float64` widening or a table-sized finite mask merely to produce its compact
+receipt. Only the terminal consumer clones completed pinned slabs into the
+long-lived host relation.
+
 ## Columnar lowering
 
 The Python carrier is a set of shared axes plus columns:

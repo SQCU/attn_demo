@@ -12,7 +12,6 @@ from codec.audio_chirplet_artifacts import (
     publish_audio_chirplet_artifacts,
 )
 from codec.metric_figure_rendering import metric_figure_layout_from_mapping
-from codec.task_basis_metric_types import TaskBasisSecondaryRelation
 from src.data.audio_chirplet import (
     AudioChirpletConfig,
     complete_audio_chirplet_frame_roundtrip,
@@ -28,7 +27,7 @@ from src.data.audio_waveform_relation import (
     measure_audio_waveform_synthesis_relation,
 )
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
-from src.data.task_metric_relation import TaskMetricRelation
+from src.data.task_metric_relation import TaskMetricRelation, TaskMetricTable
 
 
 class AudioTaskBasisInterpretation(NamedTuple):
@@ -46,7 +45,7 @@ def model_free_audio_chirplet_relation(
     source_configuration: Mapping[str, object],
     device: torch.device,
     source_identity: int,
-) -> TaskBasisSecondaryRelation:
+) -> TaskMetricRelation:
     sampled = sample_audio_chirplet_source(
         source,
         source_configuration,
@@ -54,28 +53,37 @@ def model_free_audio_chirplet_relation(
         (source_identity,),
     )
     measured = complete_audio_chirplet_frame_roundtrip(sampled, basis)
-    return TaskBasisSecondaryRelation(
-        source_identities=torch.full(
-            (measured.synthesis_amplitude_mse.shape[0],),
-            source_identity,
-            dtype=torch.int64,
-            device=measured.synthesis_amplitude_mse.device,
-        ),
-        metric_names=(
-            (
-                "secondary_amplitude_mse_after_"
-                "canonical_dual_audio_chirplet_synthesis"
+    identities = torch.full(
+        (measured.synthesis_amplitude_mse.shape[0],),
+        source_identity,
+        dtype=torch.int64,
+        device=measured.synthesis_amplitude_mse.device,
+    )
+    return TaskMetricRelation(
+        basis_name="complete_audio_chirplet_frame_roundtrip_v1",
+        retained_population_tables=("secondary_document",),
+        tables=(
+            TaskMetricTable(
+                name="secondary_document",
+                axis_names=("source_identity",),
+                axis_coordinates=identities[:, None],
+                metric_names=(
+                    (
+                        "secondary_amplitude_mse_after_"
+                        "canonical_dual_audio_chirplet_synthesis"
+                    ),
+                    "complete_frame_coefficient_roundtrip_mse",
+                    "complete_frame_coefficient_scalar_count",
+                ),
+                metric_columns=torch.stack(
+                    (
+                        measured.synthesis_amplitude_mse,
+                        measured.coefficient_mse,
+                        measured.coefficient_scalar_counts.to(torch.float32),
+                    ),
+                    dim=1,
+                ),
             ),
-            "complete_frame_coefficient_roundtrip_mse",
-            "complete_frame_coefficient_scalar_count",
-        ),
-        metric_columns=torch.stack(
-            (
-                measured.synthesis_amplitude_mse,
-                measured.coefficient_mse,
-                measured.coefficient_scalar_counts.to(torch.float32),
-            ),
-            dim=1,
         ),
     )
 
@@ -84,11 +92,11 @@ def interpret_audio_chirplet_output(
     evaluation_configuration: Mapping[str, object],
     prepared,
     rows: PackedBasisRows,
-    decoded_metadata,
+    geometry,
 ) -> AudioTaskBasisInterpretation:
     reconstruction = synthesize_audio_chirplets(
         rows,
-        decoded_metadata.geometry,
+        geometry,
     )
     relation = measure_audio_waveform_synthesis_relation(
         audio_chirplet_reference_clips(prepared.source_reference),
@@ -105,11 +113,42 @@ def interpret_audio_chirplet_output(
 
 def audio_chirplet_secondary_relation(
     interpretation: AudioTaskBasisInterpretation,
-) -> TaskBasisSecondaryRelation:
-    return TaskBasisSecondaryRelation(
-        source_identities=interpretation.relation.sample_ids,
-        metric_names=interpretation.relation.metric_names,
-        metric_columns=interpretation.relation.metric_columns,
+) -> TaskMetricRelation:
+    relation = interpretation.relation
+    time = relation.time
+    return TaskMetricRelation(
+        basis_name="canonical_dual_audio_chirplet_synthesis",
+        retained_population_tables=(
+            "secondary_document",
+            "secondary_mel_time",
+        ),
+        tables=(
+            TaskMetricTable(
+                name="secondary_document",
+                axis_names=("source_identity",),
+                axis_coordinates=relation.sample_ids[:, None],
+                metric_names=relation.metric_names,
+                metric_columns=relation.metric_columns,
+            ),
+            TaskMetricTable(
+                name="secondary_mel_time",
+                axis_names=(
+                    "source_identity",
+                    "mel_frame_center_nanoseconds",
+                ),
+                axis_coordinates=torch.stack(
+                    (
+                        time.sample_ids,
+                        torch.round(time.seconds * 1_000_000_000).to(
+                            torch.int64
+                        ),
+                    ),
+                    dim=1,
+                ),
+                metric_names=time.metric_names,
+                metric_columns=time.metric_columns,
+            ),
+        ),
     )
 
 

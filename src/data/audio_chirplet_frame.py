@@ -8,6 +8,7 @@ import torch
 
 from .audio_chirplet_analysis import (
     _chirp_demodulation,
+    _first_window_start,
     _packed_windows,
     _window_values,
 )
@@ -34,25 +35,35 @@ def _scatter_complete_frame(
     )
     rate_count = len(config.chirp_rates_hz_per_second)
     for length, hop in zip(config.window_lengths, config.hop_lengths):
+        first_window_start = _first_window_start(length, config.window_law)
         windows, documents, ordinals, _ = _packed_windows(
             clips,
             length=length,
             hop=hop,
+            first_window_start=first_window_start,
         )
-        window = _window_values(length, config.window_law, device=clips.values.device)
+        window = _window_values(
+            length,
+            config.window_law,
+            device=clips.values.device,
+        )
         local_samples = (
-            ordinals[:, None] * hop
+            first_window_start
+            + ordinals[:, None] * hop
             + torch.arange(length, device=clips.values.device)[None, :]
         )
-        live = local_samples < clips.document_offsets.diff().index_select(
-            0,
-            documents,
-        )[:, None]
+        live = (local_samples >= 0) & (
+            local_samples
+            < clips.document_offsets.diff().index_select(0, documents)[:, None]
+        )
         output_positions = (
             clips.document_offsets.index_select(0, documents)[:, None]
-            + local_samples.clamp_max(
-                clips.document_offsets.diff().index_select(0, documents)[:, None]
-                - 1
+            + local_samples.clamp_min(0).minimum(
+                clips.document_offsets.diff().index_select(
+                    0,
+                    documents,
+                )[:, None]
+                - 1,
             )
         )
         denominator.index_add_(
@@ -97,6 +108,7 @@ def _scatter_complete_frame(
 def _document_mse(
     values: torch.Tensor,
     document_offsets: torch.Tensor,
+    channel_counts: torch.Tensor,
 ) -> torch.Tensor:
     counts = document_offsets.diff()
     documents = torch.repeat_interleave(
@@ -111,8 +123,18 @@ def _document_mse(
         counts.shape[0],
         dtype=torch.float32,
         device=values.device,
-    ).index_add(0, documents, values.square().sum(1))
-    return sums / (counts * values.shape[1]).to(torch.float32)
+    ).index_add(
+        0,
+        documents,
+        (
+            values.square()
+            * (
+                torch.arange(values.shape[1], device=values.device)[None, :]
+                < channel_counts.index_select(0, documents)[:, None]
+            )
+        ).sum(1),
+    )
+    return sums / (counts * channel_counts).to(torch.float32)
 
 
 def complete_audio_chirplet_frame_roundtrip(
@@ -142,17 +164,30 @@ def complete_audio_chirplet_frame_roundtrip(
         device=clips.values.device,
     )
     for length, hop in zip(config.window_lengths, config.hop_lengths):
+        first_window_start = _first_window_start(length, config.window_law)
         target_windows, documents, _, window_counts = _packed_windows(
             clips,
             length=length,
             hop=hop,
+            first_window_start=first_window_start,
         )
         reconstructed_windows, _, _, _ = _packed_windows(
             reconstruction,
             length=length,
             hop=hop,
+            first_window_start=first_window_start,
         )
-        window = _window_values(length, config.window_law, device=clips.values.device)
+        live_channels = (
+            torch.arange(clips.values.shape[1], device=clips.values.device)[
+                None, None, :
+            ]
+            < clips.channel_counts.index_select(0, documents)[:, None, None]
+        )
+        window = _window_values(
+            length,
+            config.window_law,
+            device=clips.values.device,
+        )
         for chirp_rate in config.chirp_rates_hz_per_second:
             demodulation = _chirp_demodulation(
                 length,
@@ -180,12 +215,13 @@ def complete_audio_chirplet_frame_roundtrip(
                 (target_coefficients - reconstructed_coefficients)
                 .abs()
                 .square()
+                .mul(live_channels)
                 .sum((1, 2)),
             )
         coefficient_scalar_counts += (
             window_counts
             * length
-            * clips.values.shape[1]
+            * clips.channel_counts
             * 2
             * len(config.chirp_rates_hz_per_second)
         )
@@ -194,6 +230,7 @@ def complete_audio_chirplet_frame_roundtrip(
         synthesis_amplitude_mse=_document_mse(
             clips.values - reconstruction.values,
             clips.document_offsets,
+            clips.channel_counts,
         ),
         coefficient_mse=(
             coefficient_error / coefficient_scalar_counts.to(torch.float32)

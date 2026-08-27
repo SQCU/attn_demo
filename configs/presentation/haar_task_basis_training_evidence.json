@@ -5,7 +5,6 @@
   "presentation": {
     "members": {
       "haar_dragon": {
-        "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_10min/haar_dragon",
         "training_trajectory_policy": {
           "name": "critical_epsilon_child_logit_tail_v1",
           "critical_epsilon": 1.0,

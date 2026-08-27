@@ -27,6 +27,7 @@ from .finite_product_chirplet_documents import (
 )
 from .finite_product_chirplet_relation import (
     finite_product_chirplet_task_metric_relation,
+    finite_product_chirplet_temporal_metric_table,
 )
 from .model_tensor_packets import (
     empty_basis_rate_observations,
@@ -39,15 +40,9 @@ from .parametric_scenegraph import (
     render_parametric_volume_sequence,
     sample_parametric_scene,
 )
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import exclusive_prefix_offsets, mixed_stream_seed
 from .task_basis_types import PreparedTaskBasisAutoencoding
-from .task_metric_relation import (
-    TaskMetricRelation,
-    TaskMetricTable,
-    basis_coefficient_union,
-    normalized_group_histogram_kl,
-    sum_by,
-)
+from .task_metric_relation import TaskMetricRelation
 
 
 MOTION_AXIS_COUNT = 3
@@ -63,11 +58,13 @@ class MotionChirpletConfig(NamedTuple):
     block_extents: tuple[int, int, int]
     chirp_rates_cycles_per_block: tuple[float, float, float]
     boundary_law: str
+    normalization: str
 
 
 class MotionChirpletSource(NamedTuple):
     scene: ParametricSceneConfig
     support_extent_ranges: tuple[tuple[int, int], ...]
+    temporal_root_block_extents: tuple[int]
     frame_rate: int
     device: torch.device
 
@@ -99,6 +96,11 @@ class PackedMotionChirpletDocuments(NamedTuple):
     source_identities: torch.Tensor
 
 
+class AnalyzedMotionChirpletSource(NamedTuple):
+    fields: PackedMotionFields
+    complete: PackedMotionChirpletDocuments
+
+
 def motion_chirplet_config_from_mapping(
     values: Mapping[str, object],
 ) -> MotionChirpletConfig:
@@ -107,8 +109,17 @@ def motion_chirplet_config_from_mapping(
             "block_extents": list() as block_extents,
             "chirp_rates_cycles_per_block": list() as chirp_rates,
             "boundary_law": "periodic_block_zero_extended_terminal_v1" as boundary,
+            "normalization": "coefficient_row_l2_rms_v1" as normalization,
+            **remaining,
         }:
-            pass
+            match tuple(remaining):
+                case ():
+                    pass
+                case unsupported:
+                    raise TypeError(
+                        "unsupported motion chirplet operands "
+                        f"{unsupported!r}"
+                    )
         case unsupported:
             raise TypeError(
                 f"unsupported motion chirplet configuration {unsupported!r}"
@@ -131,6 +142,7 @@ def motion_chirplet_config_from_mapping(
         block_extents=selected_extents,
         chirp_rates_cycles_per_block=selected_rates,
         boundary_law=boundary,
+        normalization=normalization,
     )
 
 
@@ -151,6 +163,7 @@ def _motion_source_from_mapping(
             "case": "parametric_scene_motion_chirplet_v1",
             "scene": Mapping() as scene,
             "support_extent_ranges": list() as support_extent_ranges,
+            "temporal_root_block_extents": list() as temporal_root_extents,
             "frame_rate": int() as frame_rate,
         }:
             pass
@@ -159,15 +172,22 @@ def _motion_source_from_mapping(
     selected_ranges = tuple(
         _integer_range(value) for value in support_extent_ranges
     )
-    match selected_ranges:
+    match (
+        selected_ranges,
+        tuple(int(value) for value in temporal_root_extents),
+    ):
         case (
-            (int(), int()),
-            (int(), int()),
-            (int(), int()),
+            (
+                (int(), int()),
+                (int(), int()),
+                (int(), int()),
+            ),
+            (int() as temporal_root_extent,),
         ):
             return MotionChirpletSource(
                 scene=parametric_scene_config_from_mapping(scene),
                 support_extent_ranges=selected_ranges,
+                temporal_root_block_extents=(temporal_root_extent,),
                 frame_rate=frame_rate,
                 device=device,
             )
@@ -211,7 +231,13 @@ def _motion_field(
         align_corners=False,
     ).permute(0, 2, 3, 1).clamp(0.0, 1.0)
     generator = torch.Generator(device=source.device)
-    generator.manual_seed(sample.sampling_seed + 7407)
+    generator.manual_seed(
+        mixed_stream_seed(
+            sample.source_identity,
+            sample.sampling_seed,
+            7407,
+        )
+    )
     noise = torch.randn(
         field.shape,
         dtype=field.dtype,
@@ -325,6 +351,11 @@ def analyze_motion_chirplets(
             * CHIRP_RATE_Q16_DENOMINATOR
         ).to(torch.int64),
         MOTION_TEMPORAL_AXIS_COUNT,
+        torch.tensor(
+            source.temporal_root_block_extents,
+            dtype=torch.int64,
+            device=fields.values.device,
+        ),
         MOTION_ADDRESS_COLUMN_COUNT,
         spacing_numerators,
         spacing_denominators,
@@ -332,7 +363,8 @@ def analyze_motion_chirplets(
             fields.source_identities.shape[0],
             fields.values.device,
         ),
-        descriptor_width,
+        normalization=basis.normalization,
+        descriptor_width=descriptor_width,
     )
     return PackedMotionChirpletDocuments(
         rows=complete.rows,
@@ -387,6 +419,52 @@ def _select_motion_chirplets(
     )
 
 
+def analyze_motion_chirplet_source(
+    source: MotionChirpletSource,
+    basis: MotionChirpletConfig,
+    model_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
+    device: torch.device,
+    sample_ids: Sequence[int],
+) -> AnalyzedMotionChirpletSource:
+    fields = sample_motion_chirplet_source(
+        source,
+        source_configuration,
+        device,
+        sample_ids,
+    )
+    return AnalyzedMotionChirpletSource(
+        fields,
+        analyze_motion_chirplets(
+            fields,
+            source,
+            basis,
+            descriptor_width=int(
+                model_configuration["metadata_rvq"]["descriptor_width"]
+            ),
+        ),
+    )
+
+
+def prepare_analyzed_motion_chirplet_autoencoding(
+    analyzed: AnalyzedMotionChirpletSource,
+    policy: BasisRejectionPolicy,
+) -> PreparedTaskBasisAutoencoding:
+    target = _select_motion_chirplets(analyzed.complete, policy)
+    return PreparedTaskBasisAutoencoding(
+        source_reference=analyzed.fields,
+        target=target,
+        encoder=task_basis_encoder_packet(
+            target,
+            empty_basis_rate_observations(
+                target.rows.document_offsets,
+                target.intrinsic_graph.critical_log_epsilon
+            ),
+        ),
+        policy=policy,
+    )
+
+
 def prepare_motion_chirplet_autoencoding(
     source: MotionChirpletSource,
     basis: MotionChirpletConfig,
@@ -396,33 +474,16 @@ def prepare_motion_chirplet_autoencoding(
     sample_ids: Sequence[int],
     policy: BasisRejectionPolicy,
 ) -> PreparedTaskBasisAutoencoding:
-    fields = sample_motion_chirplet_source(
-        source,
-        source_configuration,
-        device,
-        sample_ids,
-    )
-    target = _select_motion_chirplets(
-        analyze_motion_chirplets(
-            fields,
+    return prepare_analyzed_motion_chirplet_autoencoding(
+        analyze_motion_chirplet_source(
             source,
             basis,
-            descriptor_width=int(
-                model_configuration["metadata_rvq"]["descriptor_width"]
-            ),
+            model_configuration,
+            source_configuration,
+            device,
+            sample_ids,
         ),
         policy,
-    )
-    return PreparedTaskBasisAutoencoding(
-        source_reference=fields,
-        target=target,
-        encoder=task_basis_encoder_packet(
-            target,
-            empty_basis_rate_observations(
-                target.intrinsic_graph.critical_log_epsilon
-            ),
-        ),
-        policy=policy,
     )
 
 
@@ -438,104 +499,18 @@ def synthesize_motion_chirplets(
     )
 
 
-def _motion_time_metric_table(
-    target: PackedMotionChirpletDocuments,
-    metric_target_rows: PackedBasisRows,
-    reconstruction: PackedBasisRows,
-) -> TaskMetricTable:
-    scalar_capacity = metric_target_rows.values.shape[1]
-    union = basis_coefficient_union(
-        metric_target_rows,
-        reconstruction,
-        scalar_capacity=scalar_capacity,
-    )
-    block_positions = (
-        target.blocks.document_offsets.index_select(0, union.document_ids)
-        + union.addresses[:, 0]
-    )
-    time_blocks = target.blocks.support_coordinates.index_select(
-        0,
-        block_positions,
-    )[:, 0]
-    group_coordinates, groups = torch.unique(
-        torch.stack((union.document_ids, time_blocks), dim=1),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    group_count = group_coordinates.shape[0]
-    target_present = union.target_present.to(torch.float32)
-    reconstruction_present = union.reconstruction_present.to(torch.float32)
-    matched_present = (
-        union.target_present & union.reconstruction_present
-    ).to(torch.float32)
-    target_rows = sum_by(target_present, groups, group_count)
-    reconstruction_rows = sum_by(
-        reconstruction_present,
-        groups,
-        group_count,
-    )
-    matched_rows = sum_by(matched_present, groups, group_count)
-    scalar_counts = sum_by(
-        union.scalar_counts.to(torch.float32),
-        groups,
-        group_count,
-    )
-    lanes = torch.arange(scalar_capacity, device=union.target_values.device)
-    live = lanes[None] < union.scalar_counts[:, None]
-    scalar_groups = groups[:, None].expand_as(live)[live]
-    scalar_documents = union.document_ids[:, None].expand_as(live)[live]
-    histogram_kl = normalized_group_histogram_kl(
-        union.target_values[live],
-        union.reconstruction_values[live],
-        scalar_groups,
-        target.coefficient_rms.index_select(0, scalar_documents),
-        group_count=group_count,
-    )
-    return TaskMetricTable(
-        name="coefficient_time",
-        axis_names=("source_identity", "time_frame"),
-        axis_coordinates=torch.stack(
-            (
-                target.source_identities.index_select(
-                    0,
-                    group_coordinates[:, 0],
-                ),
-                group_coordinates[:, 1] * target.block_extents[0],
-            ),
-            dim=1,
-        ),
-        metric_names=(
-            "autoencoding_coefficient_mse",
-            "support_recall",
-            "support_precision",
-            "coefficient_histogram_kl",
-        ),
-        metric_columns=torch.stack(
-            (
-                sum_by(union.squared_error, groups, group_count)
-                / scalar_counts.clamp_min(1.0),
-                matched_rows / target_rows.clamp_min(1.0),
-                matched_rows / reconstruction_rows.clamp_min(1.0),
-                histogram_kl,
-            ),
-            dim=1,
-        ),
-    )
-
-
 def motion_chirplet_task_metric_relation(
     basis: MotionChirpletConfig,
     prepared: PreparedTaskBasisAutoencoding,
-    metric_target_rows: PackedBasisRows,
-    metric_target_energy: torch.Tensor,
+    conditioning_rows: PackedBasisRows,
+    conditioning_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     target = prepared.target
     return finite_product_chirplet_task_metric_relation(
         target,
-        metric_target_rows,
-        metric_target_energy,
+        conditioning_rows,
+        conditioning_energy,
         reconstruction,
         basis_name="finite_product_motion_chirplet_r3_t1_v1",
         address_names=(
@@ -554,10 +529,11 @@ def motion_chirplet_task_metric_relation(
             "coefficient_component_histogram",
         ),
         additional_tables=(
-            _motion_time_metric_table(
+            finite_product_chirplet_temporal_metric_table(
                 target,
-                metric_target_rows,
+                target.complete_rows,
                 reconstruction,
+                temporal_axis_names=("time_frame",),
             ),
         ),
     )
@@ -570,6 +546,7 @@ def motion_chirplet_source_metrics(
 
 
 __all__ = [
+    "AnalyzedMotionChirpletSource",
     "MOTION_MINIMUM_DESCRIPTOR_WIDTH",
     "MOTION_RUNTIME_SCALAR_COUNT",
     "MotionChirpletConfig",
@@ -577,10 +554,12 @@ __all__ = [
     "PackedMotionChirpletDocuments",
     "PackedMotionFields",
     "analyze_motion_chirplets",
+    "analyze_motion_chirplet_source",
     "motion_chirplet_config_from_mapping",
     "motion_chirplet_source_metrics",
     "motion_chirplet_task_metric_relation",
     "open_motion_chirplet_source",
+    "prepare_analyzed_motion_chirplet_autoencoding",
     "prepare_motion_chirplet_autoencoding",
     "sample_motion_chirplet_source",
     "synthesize_motion_chirplets",

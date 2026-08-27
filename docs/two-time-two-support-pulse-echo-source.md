@@ -70,11 +70,14 @@ literally constant per span, as a declared gauge operand — never a new axis.
 
 ## Causality and refinement
 
-Root spans tile both temporal axes: bursts of `B_p` pulses crossed with
-fast-time range windows. Temporal precedence keys are the ragged pairs
-`(slow block ordinal, fast block ordinal)`; lexicographic order equals data
-availability order because the receive window does not exceed the PRI. This
-is the first source exercising key length 2.
+Root spans tile both temporal axes as explicitly buffered `2 x 2` products of
+analysis blocks: two slow-time blocks crossed with two fast-time blocks.
+Temporal precedence keys are the ragged pairs of exclusive source-sample
+availability endpoints for those buffered products; lexicographic order equals
+the source-declared acquisition order because the receive window does not
+exceed the PRI. Within a root, each coefficient retains the two local temporal
+block coordinates, so neither temporal axis disappears from Morton ancestry.
+This is the first source exercising key length 2.
 
 Within a span, `dyadic_product_schedule(extents, temporal_axis_count=2)`
 gives synchronized MSB-first stages (16-ary while all four axes hold digits).

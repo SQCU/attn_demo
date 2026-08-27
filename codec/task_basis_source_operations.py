@@ -39,15 +39,20 @@ from codec.pulse_echo_evaluation import (
     pulse_echo_secondary_relation,
 )
 from src.data.audio_chirplet_autoencoding import (
+    AnalyzedAudioChirpletSource,
+    analyze_audio_chirplet_source,
     audio_chirplet_source_metrics,
     open_audio_chirplet_source,
-    prepare_audio_chirplet_autoencoding,
+    prepare_analyzed_audio_chirplet_autoencoding,
     sample_audio_chirplet_source,
 )
 from src.data.audio_chirplet_task_relation import (
     audio_chirplet_task_metric_relation,
 )
-from src.data.audio_chirplet_types import AudioChirpletConfig
+from src.data.audio_chirplet_types import (
+    AudioChirpletConfig,
+    PackedAudioChirpletDocuments,
+)
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.basis_document_covers import (
     coefficient_node_basis_document_covers,
@@ -55,24 +60,35 @@ from src.data.basis_document_covers import (
 )
 from src.data.haar_task_basis import (
     HaarTaskBasisConfig,
+    analyze_haar_task_basis_source,
     haar_task_basis_source_metrics,
     haar_task_metric_relation,
     open_haar_task_basis_source,
-    prepare_haar_task_basis_autoencoding,
+    prepare_analyzed_haar_task_basis_autoencoding,
     sample_haar_task_basis_source,
 )
+from src.data.haar_coefficient_types import (
+    HaarCoefficientRelation,
+    PackedHaarDocuments,
+)
 from src.data.motion_chirplet_source_documents import (
+    AnalyzedMotionChirpletSource,
     MotionChirpletConfig,
+    PackedMotionChirpletDocuments,
+    analyze_motion_chirplet_source,
     motion_chirplet_source_metrics,
     motion_chirplet_task_metric_relation,
     open_motion_chirplet_source,
-    prepare_motion_chirplet_autoencoding,
+    prepare_analyzed_motion_chirplet_autoencoding,
     sample_motion_chirplet_source,
 )
 from src.data.pulse_echo_source_documents import (
+    AnalyzedPulseEchoSource,
+    PackedPulseEchoDocuments,
     PulseEchoConfig,
+    analyze_pulse_echo_source,
     open_pulse_echo_source,
-    prepare_pulse_echo_autoencoding,
+    prepare_analyzed_pulse_echo_autoencoding,
     pulse_echo_source_metrics,
     pulse_echo_task_metric_relation,
     sample_pulse_echo_source,
@@ -81,6 +97,7 @@ from src.data.model_tensor_packets import pack_basis_encoder_packets
 from src.data.task_basis_source_case import (
     TaskBasisSourceCase,
     TaskBasisSourceMember,
+    task_basis_source_case_name,
 )
 from src.data.task_basis_cover_schedule import (
     BasisDocumentCoverCursor,
@@ -97,7 +114,10 @@ from src.data.task_basis_types import (
     RetainedTaskBasisDocument,
     TaskBasisRetainedCoverVisit,
 )
-from src.data.task_metric_relation import TaskMetricRelation
+from src.data.task_metric_relation import (
+    TaskMetricRelation,
+    selected_autoembedding_coefficient_relation,
+)
 
 
 def open_task_basis_source(
@@ -186,48 +206,98 @@ def prepare_task_basis_source_autoencoding(
     sample_ids: Sequence[int],
     policy: BasisRejectionPolicy,
 ) -> PreparedTaskBasisAutoencoding:
+    analyzed = analyze_task_basis_source(
+        source_case,
+        source,
+        model_configuration,
+        source_configuration,
+        device,
+        sample_ids,
+    )
+    return prepare_analyzed_task_basis_source_autoencoding(
+        source_case,
+        analyzed,
+        policy,
+    )
+
+
+def analyze_task_basis_source(
+    source_case: TaskBasisSourceCase,
+    source: object,
+    model_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
+    device: torch.device,
+    sample_ids: Sequence[int],
+) -> object:
     match source_case:
         case AudioChirpletConfig() as basis:
-            return prepare_audio_chirplet_autoencoding(
+            return analyze_audio_chirplet_source(
                 source,
                 basis,
                 model_configuration,
                 source_configuration,
                 device,
                 sample_ids,
-                policy,
             )
         case HaarTaskBasisConfig() as basis:
-            return prepare_haar_task_basis_autoencoding(
+            return analyze_haar_task_basis_source(
                 source,
                 basis,
                 model_configuration,
-                device,
                 sample_ids,
-                policy,
             )
         case MotionChirpletConfig() as basis:
-            return prepare_motion_chirplet_autoencoding(
+            return analyze_motion_chirplet_source(
                 source,
                 basis,
                 model_configuration,
                 source_configuration,
                 device,
                 sample_ids,
-                policy,
             )
         case PulseEchoConfig() as basis:
-            return prepare_pulse_echo_autoencoding(
+            return analyze_pulse_echo_source(
                 source,
                 basis,
                 model_configuration,
                 source_configuration,
                 device,
                 sample_ids,
-                policy,
             )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
+
+
+def prepare_analyzed_task_basis_source_autoencoding(
+    source_case: TaskBasisSourceCase,
+    analyzed: object,
+    policy: BasisRejectionPolicy,
+) -> PreparedTaskBasisAutoencoding:
+    match source_case, analyzed:
+        case AudioChirpletConfig(), AnalyzedAudioChirpletSource():
+            return prepare_analyzed_audio_chirplet_autoencoding(
+                analyzed,
+                policy,
+            )
+        case HaarTaskBasisConfig(), HaarCoefficientRelation():
+            return prepare_analyzed_haar_task_basis_autoencoding(
+                analyzed,
+                policy,
+            )
+        case MotionChirpletConfig(), AnalyzedMotionChirpletSource():
+            return prepare_analyzed_motion_chirplet_autoencoding(
+                analyzed,
+                policy,
+            )
+        case PulseEchoConfig(), AnalyzedPulseEchoSource():
+            return prepare_analyzed_pulse_echo_autoencoding(
+                analyzed,
+                policy,
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported analyzed task-basis source case {unsupported!r}"
+            )
 
 
 def retain_joint_task_basis_documents(
@@ -380,8 +450,8 @@ def task_basis_source_metrics(
 def _task_basis_metric_relation(
     source_case: TaskBasisSourceCase,
     prepared: PreparedTaskBasisAutoencoding,
-    metric_target_rows: PackedBasisRows,
-    metric_target_energy: torch.Tensor,
+    conditioning_rows: PackedBasisRows,
+    conditioning_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     match source_case:
@@ -389,53 +459,38 @@ def _task_basis_metric_relation(
             return audio_chirplet_task_metric_relation(
                 basis,
                 prepared,
-                metric_target_rows,
-                metric_target_energy,
+                conditioning_rows,
+                conditioning_energy,
                 reconstruction,
             )
         case HaarTaskBasisConfig():
             return haar_task_metric_relation(
                 prepared,
-                metric_target_rows,
-                metric_target_energy,
+                conditioning_rows,
+                conditioning_energy,
                 reconstruction,
             )
         case MotionChirpletConfig() as basis:
             return motion_chirplet_task_metric_relation(
                 basis,
                 prepared,
-                metric_target_rows,
-                metric_target_energy,
+                conditioning_rows,
+                conditioning_energy,
                 reconstruction,
             )
         case PulseEchoConfig() as basis:
             return pulse_echo_task_metric_relation(
                 basis,
                 prepared,
-                metric_target_rows,
-                metric_target_energy,
+                conditioning_rows,
+                conditioning_energy,
                 reconstruction,
             )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
 
-def complete_task_basis_metric_relation(
-    source_case: TaskBasisSourceCase,
-    prepared: PreparedTaskBasisAutoencoding,
-    reconstruction: PackedBasisRows,
-) -> TaskMetricRelation:
-    target = prepared.target
-    return _task_basis_metric_relation(
-        source_case,
-        prepared,
-        target.complete_rows,
-        target.complete_coefficient_energy,
-        reconstruction,
-    )
-
-
-def selected_task_basis_metric_relation(
+def conditioned_task_basis_metric_relation(
     source_case: TaskBasisSourceCase,
     prepared: PreparedTaskBasisAutoencoding,
     reconstruction: PackedBasisRows,
@@ -447,6 +502,35 @@ def selected_task_basis_metric_relation(
         target.rows,
         target.retained_coefficient_energy,
         reconstruction,
+    )
+
+
+def selected_task_basis_autoembedding_metric_relation(
+    source_case: TaskBasisSourceCase,
+    prepared: PreparedTaskBasisAutoencoding,
+    autoembedding: PackedBasisRows,
+) -> TaskMetricRelation:
+    """Measure only selected rows through production embed/unembed weights."""
+
+    match source_case, prepared.target:
+        case AudioChirpletConfig(), PackedAudioChirpletDocuments() as target:
+            source_identities = target.sample_ids
+        case HaarTaskBasisConfig(), PackedHaarDocuments() as target:
+            source_identities = target.sample_ids
+        case MotionChirpletConfig(), PackedMotionChirpletDocuments() as target:
+            source_identities = target.source_identities
+        case PulseEchoConfig(), PackedPulseEchoDocuments() as target:
+            source_identities = target.source_identities
+        case unsupported:
+            raise TypeError(
+                "unsupported selected-autoembedding source relation "
+                f"{unsupported!r}"
+            )
+    return selected_autoembedding_coefficient_relation(
+        source_identities,
+        prepared.encoder.rows,
+        autoembedding,
+        basis_name=task_basis_source_case_name(source_case),
     )
 
 
@@ -514,7 +598,7 @@ def interpret_task_basis_output(
     evaluation_configuration: Mapping[str, object],
     prepared: PreparedTaskBasisAutoencoding,
     rows: PackedBasisRows,
-    decoded_metadata: object,
+    geometry: object,
 ) -> object:
     match source_case:
         case AudioChirpletConfig():
@@ -522,28 +606,28 @@ def interpret_task_basis_output(
                 evaluation_configuration,
                 prepared,
                 rows,
-                decoded_metadata,
+                geometry,
             )
         case HaarTaskBasisConfig():
             return interpret_haar_task_basis_output(
                 evaluation_configuration,
                 prepared,
                 rows,
-                decoded_metadata,
+                geometry,
             )
         case MotionChirpletConfig():
             return interpret_motion_chirplet_output(
                 evaluation_configuration,
                 prepared,
                 rows,
-                decoded_metadata,
+                geometry,
             )
         case PulseEchoConfig():
             return interpret_pulse_echo_output(
                 evaluation_configuration,
                 prepared,
                 rows,
-                decoded_metadata,
+                geometry,
             )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
@@ -645,17 +729,19 @@ def consume_task_basis_artifacts(
 
 
 __all__ = [
+    "analyze_task_basis_source",
     "consume_task_basis_artifacts",
-    "complete_task_basis_metric_relation",
     "interpret_task_basis_output",
     "model_free_task_basis_relation",
     "open_task_basis_source",
     "prepare_joint_task_basis_cover_tranche",
+    "prepare_analyzed_task_basis_source_autoencoding",
     "prepare_task_basis_source_autoencoding",
     "publish_task_basis_evaluation_artifacts",
     "retain_joint_task_basis_documents",
     "sample_task_basis_source",
-    "selected_task_basis_metric_relation",
+    "conditioned_task_basis_metric_relation",
+    "selected_task_basis_autoembedding_metric_relation",
     "task_basis_evaluation_context",
     "task_basis_retained_cover_visits",
     "task_basis_secondary_relation",

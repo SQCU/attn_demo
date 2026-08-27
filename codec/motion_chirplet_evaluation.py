@@ -7,15 +7,14 @@ from typing import NamedTuple
 
 import torch
 
-from codec.finite_product_chirplet_evaluation import (
-    finite_product_dual_secondary_relation,
+from codec.field_temporal_metric_relation import (
+    packed_field_temporal_metric_relation,
 )
 from codec.metric_figure_rendering import metric_figure_layout_from_mapping
 from codec.motion_chirplet_artifacts import (
     consume_motion_chirplet_artifacts,
     publish_motion_chirplet_artifacts,
 )
-from codec.task_basis_metric_types import TaskBasisSecondaryRelation
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.motion_chirplet_source_documents import (
     MOTION_MINIMUM_DESCRIPTOR_WIDTH,
@@ -29,13 +28,34 @@ from src.data.task_metric_relation import TaskMetricRelation
 
 class MotionChirpletInterpretation(NamedTuple):
     reconstruction: object
-    relation: TaskBasisSecondaryRelation
+    relation: TaskMetricRelation
+
+
+def _motion_chromatic_field_relation(
+    target,
+    reconstruction,
+) -> TaskMetricRelation:
+    return packed_field_temporal_metric_relation(
+        target.source_identities,
+        target.document_offsets,
+        target.domain_extents,
+        target.runtime_scalar_counts,
+        target.values,
+        reconstruction.values[:, : target.values.shape[1]],
+        functional_name=(
+            "finite_product_motion_chirplet_exact_dual_chromatic_field"
+        ),
+        temporal_axis_names=("time_frame",),
+        temporal_axis_ordinals=(0,),
+        support_axis_names=("vertical", "horizontal"),
+        support_axis_ordinals=(1, 2),
+    )
 
 
 def motion_chirplet_evaluation_context() -> Mapping[str, object]:
     return {
         "secondary_interpretation": (
-            "finite_product_chirplet_exact_dual_chromatic_motion_field"
+            "finite_product_motion_chirplet_exact_dual_chromatic_field"
         ),
         "presentation": "chromatic_motion_target_reconstruction_difference",
     }
@@ -47,7 +67,7 @@ def model_free_motion_chirplet_relation(
     source_configuration: Mapping[str, object],
     device: torch.device,
     source_identity: int,
-) -> TaskBasisSecondaryRelation:
+) -> TaskMetricRelation:
     fields = sample_motion_chirplet_source(
         source,
         source_configuration,
@@ -64,10 +84,9 @@ def model_free_motion_chirplet_relation(
         complete.rows,
         complete.geometry,
     )
-    return finite_product_dual_secondary_relation(
+    return _motion_chromatic_field_relation(
         fields,
         reconstruction,
-        functional_name="finite_product_motion_chirplet_exact_dual",
     )
 
 
@@ -75,25 +94,24 @@ def interpret_motion_chirplet_output(
     evaluation_configuration: Mapping[str, object],
     prepared,
     rows: PackedBasisRows,
-    decoded_metadata,
+    geometry,
 ) -> MotionChirpletInterpretation:
     reconstruction = synthesize_motion_chirplets(
         rows,
-        decoded_metadata.geometry,
+        geometry,
     )
     return MotionChirpletInterpretation(
         reconstruction=reconstruction,
-        relation=finite_product_dual_secondary_relation(
+        relation=_motion_chromatic_field_relation(
             prepared.source_reference,
             reconstruction,
-            functional_name="finite_product_motion_chirplet_exact_dual",
         ),
     )
 
 
 def motion_chirplet_secondary_relation(
     interpretation: MotionChirpletInterpretation,
-) -> TaskBasisSecondaryRelation:
+) -> TaskMetricRelation:
     return interpretation.relation
 
 
@@ -114,6 +132,7 @@ def publish_motion_chirplet_evaluation_artifacts(
         prepared.target,
         rows,
         relation,
+        interpretation.relation,
         policy_name=policy.name,
         critical_epsilon=policy.critical_epsilon,
         child_logit_tail_mass=policy.child_logit_tail_mass,

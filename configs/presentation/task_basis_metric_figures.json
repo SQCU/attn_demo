@@ -10,7 +10,7 @@
       "rate": {
         "relation": "task_relation",
         "table": "sequence_rate",
-        "metric": "conditioning_selected_coefficient_rows"
+        "metric": "encoder_attention_sequence_positions"
       },
       "qualities": [
         {
@@ -21,7 +21,7 @@
         {
           "relation": "task_relation",
           "table": "document",
-          "metric": "support_recall"
+          "metric": "conditioning_reconstruction_coefficient_mse"
         },
         {
           "relation": "task_relation",
@@ -33,10 +33,10 @@
     "training_overview_columns": [
       "objective",
       "task_columns.total_coefficient_mse",
-      "task_columns.selected_autoencoding_coefficient_mse",
-      "task_columns.support_recall",
-      "task_columns.support_precision",
-      "coefficient_autoembedding_task_columns.selected_autoencoding_coefficient_mse",
+      "task_columns.conditioning_reconstruction_coefficient_mse",
+      "task_columns.policy_rejection_coefficient_mse",
+      "task_columns.policy_conditioning_reconstruction_error_cross_term",
+      "coefficient_autoembedding_task_columns.selected_autoembedding_coefficient_mse",
       "learning_rate",
       "gradient_norm",
       "preparation_seconds"

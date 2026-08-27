@@ -5,7 +5,6 @@
   "presentation": {
     "members": {
       "pulse_echo": {
-        "output_directory": "figures/training_evidence/sit_pulse_echo_chirplet_autoencoding_10min_h200/pulse_echo",
         "training_trajectory_policy": {
           "name": "critical_epsilon_child_logit_tail_v1",
           "critical_epsilon": 1.0,

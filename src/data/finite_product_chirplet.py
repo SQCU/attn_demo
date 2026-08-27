@@ -48,6 +48,7 @@ FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD = 7200
 PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY = 7201
 FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD = 7202
 CHIRP_RATE_Q16_DENOMINATOR = 1 << 16
+NORMALIZATION_LOG2_Q16_DENOMINATOR = 1 << 16
 FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN = 0
 
 
@@ -64,30 +65,35 @@ class PackedFiniteProductBlockCoordinates(NamedTuple):
     """Source-declared coordinates in dense block-major analysis order.
 
     ``root_span_positions`` indexes the explicit source-owned causal-root
-    relation.  ``support_coordinates`` are local coordinates inside those
-    roots.  ``chirp_rates_q16`` has one column per analyzed domain axis and
+    relation. ``refinement_coordinates`` are local block coordinates inside
+    those roots. ``chirp_rates_q16`` has one column per analyzed domain axis and
     stores cycles per block.  None of these operands is inferred from
     coefficient values.
     """
 
     root_span_positions: torch.Tensor
-    support_coordinates: torch.Tensor
+    refinement_coordinates: torch.Tensor
     chirp_rates_q16: torch.Tensor
     document_offsets: torch.Tensor
 
 
 class PackedFiniteProductChirpletRows(NamedTuple):
-    """Complete real coefficient rows before source-specific addressing."""
+    """Complete real coefficient rows before source-specific addressing.
+
+    ``coefficient_rms`` is the exact per-document
+    ``coefficient_row_l2_rms_v1`` tensor over the live interleaved complex
+    lanes. The geometry Q16 summary is derived from this tensor downstream.
+    """
 
     values: torch.Tensor
-    support_coordinates: torch.Tensor
+    refinement_coordinates: torch.Tensor
     frequency_coordinates: torch.Tensor
     chirp_rates_q16: torch.Tensor
     block_ordinals: torch.Tensor
     root_span_positions: torch.Tensor
     document_offsets: torch.Tensor
     padded_domain_extents: torch.Tensor
-    normalization_log2_q16: torch.Tensor
+    coefficient_rms: torch.Tensor
 
 
 class RecoveredFiniteProductChirpletFunctional(NamedTuple):
@@ -198,6 +204,38 @@ def _mixed_radix_ordinals(
     return ordinals
 
 
+def finite_product_block_coordinates(
+    block_ordinals: torch.Tensor,
+    document_ids: torch.Tensor,
+    domain_extents: torch.Tensor,
+    block_extents: torch.Tensor,
+) -> torch.Tensor:
+    """Recover global block coordinates from the explicit task ordinal."""
+
+    grid_extents = torch.div(
+        domain_extents + block_extents[None] - 1,
+        block_extents[None],
+        rounding_mode="floor",
+    )
+    coordinates = torch.empty(
+        block_ordinals.shape[0],
+        domain_extents.shape[1],
+        dtype=torch.int64,
+        device=block_ordinals.device,
+    )
+    for document in range(domain_extents.shape[0]):
+        positions = torch.nonzero(document_ids.eq(document)).flatten()
+        coordinates.index_copy_(
+            0,
+            positions,
+            _mixed_radix_coordinates(
+                block_ordinals.index_select(0, positions),
+                grid_extents[document],
+            ),
+        )
+    return coordinates
+
+
 def _block_tensor(
     field: torch.Tensor,
     domain_extents: torch.Tensor,
@@ -297,16 +335,27 @@ def _analyze_document(
     return torch.fft.fftshift(coefficients, dim=transform_axes)
 
 
-def _normalization_log2_q16(
-    field: torch.Tensor,
-    runtime_scalar_count: torch.Tensor,
+def _coefficient_row_l2_rms(
+    coefficient_values: torch.Tensor,
+    runtime_field_scalar_count: torch.Tensor,
 ) -> torch.Tensor:
-    values = field[:, : int(runtime_scalar_count)].to(torch.float32)
-    rms = torch.sqrt(values.square().mean()).clamp_min(
-        torch.finfo(torch.float32).tiny
+    """Reduce complete complex rows over live ``2C`` lanes and row count."""
+
+    live_scalar_count = runtime_field_scalar_count.to(torch.int64) * 2
+    live = (
+        torch.arange(
+            coefficient_values.shape[1],
+            dtype=torch.int64,
+            device=coefficient_values.device,
+        )
+        < live_scalar_count
     )
-    return torch.round(torch.log2(rms) * CHIRP_RATE_Q16_DENOMINATOR).to(
-        torch.int64
+    row_energy = (
+        coefficient_values.to(torch.float32).square()
+        * live.to(torch.float32)[None]
+    ).sum(1)
+    return torch.sqrt(row_energy.sum() / coefficient_values.shape[0]).clamp_min(
+        torch.finfo(torch.float32).tiny
     )
 
 
@@ -332,12 +381,12 @@ def analyze_finite_product_chirplets(
         extents,
     )
     value_parts: list[torch.Tensor] = []
-    support_parts: list[torch.Tensor] = []
+    refinement_parts: list[torch.Tensor] = []
     frequency_parts: list[torch.Tensor] = []
     chirp_parts: list[torch.Tensor] = []
     block_ordinal_parts: list[torch.Tensor] = []
     root_span_parts: list[torch.Tensor] = []
-    normalization_parts: list[torch.Tensor] = []
+    coefficient_rms_parts: list[torch.Tensor] = []
     row_counts: list[int] = []
     document_count = fields.document_offsets.shape[0] - 1
     for document in range(document_count):
@@ -363,7 +412,7 @@ def analyze_finite_product_chirplets(
             dtype=torch.int64,
             device=fields.values.device,
         ).repeat_interleave(frequency_count)
-        base_support = blocks.support_coordinates[
+        base_refinement = blocks.refinement_coordinates[
             block_begin:block_end
         ].repeat_interleave(frequency_count, dim=0)
         base_rates = blocks.chirp_rates_q16[
@@ -374,21 +423,21 @@ def analyze_finite_product_chirplets(
         ].repeat_interleave(frequency_count)
         base_frequencies = frequency_coordinates.repeat(local_blocks, 1)
         value_parts.append(scalar_values)
-        support_parts.append(base_support)
+        refinement_parts.append(base_refinement)
         frequency_parts.append(base_frequencies)
         chirp_parts.append(base_rates)
         block_ordinal_parts.append(base_blocks)
         root_span_parts.append(base_root_spans)
-        normalization_parts.append(
-            _normalization_log2_q16(
-                fields.values[field_begin:field_end],
+        coefficient_rms_parts.append(
+            _coefficient_row_l2_rms(
+                scalar_values,
                 fields.runtime_scalar_counts[document],
             )
         )
         row_counts.append(coefficient_count)
     return PackedFiniteProductChirpletRows(
         values=torch.cat(value_parts),
-        support_coordinates=torch.cat(support_parts),
+        refinement_coordinates=torch.cat(refinement_parts),
         frequency_coordinates=torch.cat(frequency_parts),
         chirp_rates_q16=torch.cat(chirp_parts),
         block_ordinals=torch.cat(block_ordinal_parts),
@@ -401,7 +450,7 @@ def analyze_finite_product_chirplets(
             )
         ),
         padded_domain_extents=padded_extents,
-        normalization_log2_q16=torch.stack(normalization_parts),
+        coefficient_rms=torch.stack(coefficient_rms_parts),
     )
 
 
@@ -443,17 +492,17 @@ def explicit_finite_product_chirplet_documents(
     ``runtime_scalar_counts`` is the analyzed ``2C`` lane count per document.
     """
 
-    rank = rows.support_coordinates.shape[1]
+    rank = rows.refinement_coordinates.shape[1]
     return ExplicitChirpletCoefficientDocuments(
         values=rows.values,
         addresses=finite_product_chirplet_addresses(rows),
-        refinement_coordinate_values=rows.support_coordinates.reshape(-1),
+        refinement_coordinate_values=rows.refinement_coordinates.reshape(-1),
         refinement_coordinate_offsets=torch.arange(
             0,
-            rows.support_coordinates.numel() + 1,
+            rows.refinement_coordinates.numel() + 1,
             rank,
             dtype=torch.int64,
-            device=rows.support_coordinates.device,
+            device=rows.refinement_coordinates.device,
         ),
         root_span_positions=rows.root_span_positions,
         refinement_stages=refinement_stages,
@@ -465,7 +514,10 @@ def explicit_finite_product_chirplet_documents(
             dtype=torch.int64,
             device=rows.values.device,
         ),
-        normalization_log2_q16=rows.normalization_log2_q16,
+        normalization_log2_q16=torch.round(
+            torch.log2(rows.coefficient_rms)
+            * NORMALIZATION_LOG2_Q16_DENOMINATOR
+        ).to(torch.int64),
     )
 
 
@@ -684,6 +736,7 @@ __all__ = [
     "analyze_finite_product_chirplets",
     "explicit_finite_product_chirplet_documents",
     "finite_product_chirplet_addresses",
+    "finite_product_block_coordinates",
     "recovered_finite_product_chirplet_functional",
     "synthesize_finite_product_chirplets",
 ]

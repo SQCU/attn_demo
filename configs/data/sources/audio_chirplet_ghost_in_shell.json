@@ -12,7 +12,8 @@
           "hop_lengths": [128, 512, 2048],
           "chirp_rates_hz_per_second": [-2048, -512, -128, -32, 0, 32, 128, 512, 2048],
           "window_law": "rectangular_v1",
-          "boundary_law": "zero_extension_v1"
+          "boundary_law": "zero_extension_v1",
+          "normalization": "coefficient_row_l2_rms_v1"
         }
       },
       "source": {
@@ -45,13 +46,7 @@
           "duration_classes_seconds": [2, 8, 16],
           "configured_bitrates_bits_per_second": [16000, 32000, 64000, 128000],
           "sampling_seed": 72517,
-          "decoder_timeout_seconds": 120.0,
-          "conditioning_budget": {
-            "case": "log_uniform_coefficient_rows_v1",
-            "minimum_rows": 128,
-            "maximum_rows": 8192,
-            "sampling_seed": 81173
-          }
+          "decoder_timeout_seconds": 120.0
         }
       }
     }

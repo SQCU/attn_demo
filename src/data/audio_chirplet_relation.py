@@ -47,11 +47,11 @@ class AudioChirpletMeasurementRelation(NamedTuple):
 
 def audio_chirplet_coefficient_union(
     target: PackedAudioChirpletDocuments,
-    metric_target_rows: PackedBasisRows,
+    conditioning_rows: PackedBasisRows,
     reconstruction: PackedBasisRows,
 ) -> BasisCoefficientUnion:
     return basis_coefficient_union(
-        metric_target_rows,
+        conditioning_rows,
         reconstruction,
         scalar_capacity=target.channel_capacity * 2,
     )
@@ -59,63 +59,66 @@ def audio_chirplet_coefficient_union(
 
 def _document_columns(
     target: PackedAudioChirpletDocuments,
-    union: BasisCoefficientUnion,
-    metric_target_energy: torch.Tensor,
-    reconstruction: PackedBasisRows,
+    task_union: BasisCoefficientUnion,
+    conditioning_union: BasisCoefficientUnion,
+    conditioning_rows: PackedBasisRows,
+    conditioning_energy: torch.Tensor,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
     document_count = target.sample_counts.shape[0]
-    complete_union = basis_coefficient_union(
-        target.complete_rows,
-        reconstruction,
-        scalar_capacity=target.channel_capacity * 2,
-    )
     total_error = sum_by(
-        complete_union.squared_error,
-        complete_union.document_ids,
+        task_union.squared_error,
+        task_union.document_ids,
+        document_count,
+    )
+    conditioning_error = sum_by(
+        conditioning_union.squared_error,
+        conditioning_union.document_ids,
+        document_count,
+    )
+    retained_rows = torch.bincount(
+        conditioning_rows.document_ids,
+        minlength=document_count,
+    )
+    retained_scalars = sum_by(
+        conditioning_rows.valid_counts.to(torch.float32),
+        conditioning_rows.document_ids,
         document_count,
     )
     complete_scalar_count = (
         target.complete_coefficient_counts * target.channel_counts * 2
     ).to(torch.float32)
     rejected_error = (
-        target.complete_coefficient_energy - metric_target_energy
+        target.complete_coefficient_energy - conditioning_energy
     )
     names, columns, autoencoding_error = basis_coefficient_document_metrics(
-        union,
+        task_union,
         document_count=document_count,
         complete_coefficient_rows=target.complete_coefficient_counts,
         complete_scalar_counts=complete_scalar_count,
+        retained_coefficient_rows=retained_rows,
+        retained_scalar_counts=retained_scalars,
+        conditioning_reconstruction_squared_error=conditioning_error,
         policy_rejection_squared_error=rejected_error,
         total_squared_error=total_error,
     )
     duration_seconds = target.sample_counts / target.sample_rate
-    target_rows = sum_by(
-        union.target_present.to(torch.float32),
-        union.document_ids,
-        document_count,
-    )
-    selected_scalar_count = sum_by(
-        union.scalar_counts.to(torch.float32),
-        union.document_ids,
-        document_count,
-    )
     extra = torch.stack(
         (
             autoencoding_error
-            / metric_target_energy.clamp_min(
+            / conditioning_energy.clamp_min(
                 torch.finfo(torch.float32).tiny
             ),
-            target_rows / duration_seconds,
-            selected_scalar_count / duration_seconds,
+            retained_rows / duration_seconds,
+            retained_scalars / duration_seconds,
         ),
         dim=1,
     )
     return (
         names
         + (
-            "autoencoding_relative_squared_error",
-            "target_coefficient_rows_per_second",
-            "target_coefficient_scalars_per_second",
+            "conditioning_reconstruction_relative_squared_error",
+            "conditioning_coefficient_rows_per_second",
+            "conditioning_coefficient_scalars_per_second",
         ),
         torch.cat((columns, extra), dim=1),
     )
@@ -262,27 +265,36 @@ def _coordinate_error_covariance(
 
 def measure_audio_chirplet_relation(
     target: PackedAudioChirpletDocuments,
-    metric_target_rows: PackedBasisRows,
-    metric_target_energy: torch.Tensor,
+    conditioning_rows: PackedBasisRows,
+    conditioning_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
 ) -> AudioChirpletMeasurementRelation:
     """Measure support, values, and rate in the declared chirplet frame."""
 
-    union = audio_chirplet_coefficient_union(
+    conditioning_union = audio_chirplet_coefficient_union(
         target,
-        metric_target_rows,
+        conditioning_rows,
         reconstruction,
     )
-    frame_coordinates, frame_columns = _frame_relation(target, union)
-    component_documents, channels, complex_parts, histogram_kl = (
-        _component_histogram_relation(target, union)
+    task_union = audio_chirplet_coefficient_union(
+        target,
+        target.complete_rows,
+        reconstruction,
     )
-    covariance_names, covariance = _coordinate_error_covariance(target, union)
+    frame_coordinates, frame_columns = _frame_relation(target, task_union)
+    component_documents, channels, complex_parts, histogram_kl = (
+        _component_histogram_relation(target, task_union)
+    )
+    covariance_names, covariance = _coordinate_error_covariance(
+        target,
+        task_union,
+    )
     document_names, document_columns = _document_columns(
         target,
-        union,
-        metric_target_energy,
-        reconstruction,
+        task_union,
+        conditioning_union,
+        conditioning_rows,
+        conditioning_energy,
     )
     return AudioChirpletMeasurementRelation(
         sample_ids=target.sample_ids,
@@ -306,12 +318,12 @@ def measure_audio_chirplet_relation(
         component_histogram_kl=histogram_kl,
         coordinate_covariance_names=covariance_names,
         coordinate_error_covariance=covariance,
-        union_document_ids=union.document_ids,
-        union_root_span_positions=union.root_span_positions,
-        union_addresses=union.addresses,
-        union_target_present=union.target_present,
-        union_reconstruction_present=union.reconstruction_present,
-        union_squared_error=union.squared_error,
+        union_document_ids=task_union.document_ids,
+        union_root_span_positions=task_union.root_span_positions,
+        union_addresses=task_union.addresses,
+        union_target_present=task_union.target_present,
+        union_reconstruction_present=task_union.reconstruction_present,
+        union_squared_error=task_union.squared_error,
     )
 
 

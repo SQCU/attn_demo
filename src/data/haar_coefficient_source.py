@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import NamedTuple
 
 import torch
 
+from . import basis_geometry as geometry_schema
 from .basis_refinement_graph import refinement_graph
+from .basis_rows import BasisRejectionPolicy
 from .chirplet_source_documents import (
     ExplicitChirpletCoefficientDocuments,
     PackedGeometryPayloadRows,
@@ -26,6 +29,8 @@ from .source_sampling import exclusive_prefix_offsets
 
 HAAR_SUPPORT_AXIS_COUNT = 2
 HAAR_TEMPORAL_AXIS_COUNT = 0
+_HAAR_SOURCE_POLICY_RECORD = 1
+_HAAR_SOURCE_ROOT_ADDRESS_RECORD = 2
 
 
 class _HaarDocumentReduction(NamedTuple):
@@ -42,11 +47,13 @@ class _HaarDocumentReduction(NamedTuple):
     stage_count: int
     coefficient_energy: torch.Tensor
     coefficient_rms: torch.Tensor
+    root_addresses: torch.Tensor
 
 
 def _document_reduction(
     coefficients: CoefficientBatch,
     document: int,
+    normalization: str,
 ) -> _HaarDocumentReduction:
     source = coefficients.document(document)
     bands = unpack_subbands(source.bricks, source.layout)
@@ -143,12 +150,22 @@ def _document_reduction(
     packed_roots = torch.cat(coefficient_root_spans)
     packed_stages = torch.cat(refinement_stages)
     energy = packed_values.to(torch.float32).square().sum()
-    # One epsilon coordinate compares a coefficient row's L2 norm with the
-    # document RMS of those row norms.  Runtime scalar lanes must not shift the
-    # shared policy by sqrt(C).
-    rms = torch.sqrt(
-        energy / packed_values.shape[0]
-    ).clamp_min(torch.finfo(torch.float32).tiny)
+    match normalization:
+        case "coefficient_row_l2_rms_v1":
+            rms = torch.sqrt(
+                energy / packed_values.shape[0]
+            ).clamp_min(torch.finfo(torch.float32).tiny)
+        case unsupported:
+            raise TypeError(
+                f"unsupported Haar coefficient normalization {unsupported!r}"
+            )
+    stage_zero_rows = torch.nonzero(packed_stages.eq(0)).flatten()
+    root_addresses = packed_addresses.new_zeros((root_span_count, 4))
+    root_addresses.index_copy_(
+        0,
+        packed_roots.index_select(0, stage_zero_rows),
+        packed_addresses.index_select(0, stage_zero_rows),
+    )
     axis_ordinals = root_positions.new_tensor((0, 1))
     axis_extents = root_positions.new_tensor(
         (source.layout.height, source.layout.width)
@@ -185,6 +202,7 @@ def _document_reduction(
         stage_count=stage_count,
         coefficient_energy=energy,
         coefficient_rms=rms,
+        root_addresses=root_addresses,
     )
 
 
@@ -216,11 +234,12 @@ def coefficient_batch_haar_relation(
     sample_ids: Sequence[int] | torch.Tensor,
     *,
     descriptor_width: int,
+    normalization: str,
 ) -> HaarCoefficientRelation:
     """Publish ``R=2,T=0`` Haar rows through the common source lowerer."""
 
     documents = tuple(
-        _document_reduction(coefficients, document)
+        _document_reduction(coefficients, document, normalization)
         for document in range(coefficients.document_count)
     )
     device = coefficients.bricks.device
@@ -239,6 +258,39 @@ def coefficient_batch_haar_relation(
         torch.arange(coefficients.document_count, device=device),
         root_counts,
     )
+    local_root_positions = (
+        torch.arange(int(root_offsets[-1]), dtype=torch.int64, device=device)
+        - root_offsets.index_select(0, root_document_ids)
+    )
+    source_counts = root_counts + 1
+    source_document_offsets = exclusive_prefix_offsets(source_counts)
+    source_rows = torch.zeros(
+        int(source_document_offsets[-1]),
+        7,
+        dtype=torch.int64,
+        device=device,
+    )
+    source_rows[
+        source_document_offsets[:-1],
+        0,
+    ] = _HAAR_SOURCE_POLICY_RECORD
+    root_source_positions = (
+        source_document_offsets.index_select(0, root_document_ids)
+        + 1
+        + local_root_positions
+    )
+    source_rows[
+        root_source_positions,
+        0,
+    ] = _HAAR_SOURCE_ROOT_ADDRESS_RECORD
+    source_rows[
+        root_source_positions,
+        1,
+    ] = local_root_positions
+    source_rows[
+        root_source_positions,
+        2:6,
+    ] = torch.cat(tuple(document.root_addresses for document in documents))
     root_span_positions = torch.cat(
         tuple(
             document.root_span_positions + root_offsets[position]
@@ -331,10 +383,8 @@ def coefficient_batch_haar_relation(
             ),
         ),
         PackedGeometryPayloadRows(
-            values=coefficients.bricks.new_empty((0, 1), dtype=torch.int64),
-            document_offsets=root_offsets.new_zeros(
-                coefficients.document_count + 1
-            ),
+            values=source_rows,
+            document_offsets=source_document_offsets,
         ),
         descriptor_width=descriptor_width,
     )
@@ -391,4 +441,27 @@ def coefficient_batch_haar_relation(
     )
 
 
-__all__ = ["coefficient_batch_haar_relation"]
+def haar_geometry_with_policy(geometry, policy: BasisRejectionPolicy):
+    """Fill the declared Haar policy operand without rebuilding geometry."""
+
+    values = geometry.values.clone()
+    policy_rows = (
+        values[:, geometry_schema.BASIS_GEOMETRY_RECORD_TAG_COLUMN].eq(
+            geometry_schema.BASIS_GEOMETRY_SOURCE_RECORD
+        )
+        & values[:, geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN].eq(
+            _HAAR_SOURCE_POLICY_RECORD
+        )
+    )
+    values[
+        policy_rows,
+        geometry_schema.SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN,
+    ] = round(math.log2(policy.critical_epsilon) * (1 << 16))
+    values[
+        policy_rows,
+        geometry_schema.SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN + 1,
+    ] = round(policy.child_logit_tail_mass * (1 << 16))
+    return geometry._replace(values=values)
+
+
+__all__ = ["coefficient_batch_haar_relation", "haar_geometry_with_policy"]

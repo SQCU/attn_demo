@@ -15,6 +15,7 @@ from codec.metric_figure_rendering import (
     metric_figure_layout_from_mapping,
     write_metric_grid,
 )
+from codec.task_basis_experiment import task_basis_training_contract_sha256
 from codec.task_basis_formats import (
     TASK_BASIS_EVALUATION_FORMAT,
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
@@ -48,8 +49,8 @@ class RateQualityPoint(NamedTuple):
     policy: str
     critical_epsilon: float
     child_logit_tail_mass: float
-    selected_coefficient_rows: float
-    selected_coefficient_rows_variance: float
+    rate_mean: float
+    rate_variance: float
     quality_mean: float
     quality_variance: float
 
@@ -71,6 +72,12 @@ class RateQualitySeries(NamedTuple):
 class TrainingMetricFamily(NamedTuple):
     name: str
     series: tuple[TrainingMetricSeries, ...]
+
+
+class ModelFreeBaselineEvidence(NamedTuple):
+    basis: str
+    panels: tuple[MetricSeries, ...]
+    semantics: tuple[Mapping[str, object], ...]
 
 
 def _distribution_moments(
@@ -122,9 +129,7 @@ def _rate_quality_panel(series: RateQualitySeries) -> MetricSeries:
     return MetricSeries(
         title=f"{series.checkpoint} | {series.quality_metric}",
         x_label=series.rate_metric,
-        x_values=tuple(
-            point.selected_coefficient_rows for point in series.points
-        ),
+        x_values=tuple(point.rate_mean for point in series.points),
         center_values=means,
         lower_values=tuple(
             mean - deviation
@@ -159,39 +164,6 @@ def _append_evaluation_series(
         TrainingMetricSeries(
             relation=relation_name,
             table=first[relation_key]["tables"][table_index]["name"],
-            policy=str(first["policy"]),
-            critical_epsilon=float(first["critical_epsilon"]),
-            child_logit_tail_mass=float(first["child_logit_tail_mass"]),
-            metric=metric,
-            training_seconds=tuple(
-                float(report["training_state"]["training_seconds"])
-                for report in reports
-            ),
-            mean=tuple(mean for mean, _ in moments),
-            variance=tuple(variance for _, variance in moments),
-        )
-    )
-
-
-def _append_secondary_series(
-    retained: list[TrainingMetricSeries],
-    reports: tuple[Mapping[str, object], ...],
-    *,
-    output_index: int,
-    relation_key: str,
-    relation_name: str,
-    metric: str,
-) -> None:
-    first = reports[0]["outputs"][output_index]
-    distributions = tuple(
-        report["outputs"][output_index][relation_key]["distributions"][metric]
-        for report in reports
-    )
-    moments = tuple(_distribution_moments(item) for item in distributions)
-    retained.append(
-        TrainingMetricSeries(
-            relation=relation_name,
-            table="basis_interpretation",
             policy=str(first["policy"]),
             critical_epsilon=float(first["critical_epsilon"]),
             child_logit_tail_mass=float(first["child_logit_tail_mass"]),
@@ -315,16 +287,14 @@ def _append_complete_secondary_relation_series(
     match first[relation_key]:
         case None:
             pass
-        case {"distributions": Mapping() as distributions}:
-            for metric in distributions:
-                _append_secondary_series(
-                    retained,
-                    reports,
-                    output_index=output_index,
-                    relation_key=relation_key,
-                    relation_name=relation_name,
-                    metric=str(metric),
-                )
+        case {"tables": list()}:
+            _append_complete_table_relation_series(
+                retained,
+                reports,
+                output_index=output_index,
+                relation_key=relation_key,
+                relation_name=relation_name,
+            )
         case malformed:
             raise TypeError(
                 f"unsupported retained secondary relation {relation_key}: "
@@ -420,11 +390,16 @@ def _metric_family_name(series: TrainingMetricSeries) -> str:
             family = "coefficient_error_covariance"
         case "coefficient_component_histogram":
             family = "coefficient_distribution"
-        case "coefficient_time" | "coefficient_slow_time":
+        case "coefficient_time":
             family = "coefficient_time"
         case "coefficient_union":
             family = "coefficient_support_rows"
-        case "basis_interpretation":
+        case (
+            "secondary_document"
+            | "secondary_mel_time"
+            | "secondary_field_time"
+            | "secondary_channel_histogram_time"
+        ):
             family = "named_synthesis"
         case table:
             family = table
@@ -440,6 +415,209 @@ def _evaluation_metric_families(
     return tuple(
         TrainingMetricFamily(name, tuple(retained))
         for name, retained in grouped.items()
+    )
+
+
+def _retained_population_panel_rows(
+    axes: Sequence[object],
+    coordinates: Sequence[object],
+    values: Sequence[object],
+) -> tuple[Mapping[str, object], ...]:
+    """Reduce only trailing axes while retaining the plotted coordinate."""
+
+    axis_names = tuple(str(axis) for axis in axes)
+    coordinate_rows = tuple(
+        tuple(float(value) for value in row)
+        for row in coordinates
+    )
+    metric_values = tuple(float(value) for value in values)
+    match axis_names:
+        case (axis_name,):
+            return (
+                {
+                    "title_suffix": "",
+                    "x_label": axis_name.replace("_", " "),
+                    "x_values": tuple(row[0] for row in coordinate_rows),
+                    "center_values": metric_values,
+                    "lower_values": None,
+                    "upper_values": None,
+                    "fixed_coordinates": {},
+                    "reduced_axes": (),
+                },
+            )
+        case (source_axis, trajectory_axis, *reduced_axes):
+            grouped: dict[tuple[float, float], list[float]] = {}
+            for coordinate, value in zip(
+                coordinate_rows,
+                metric_values,
+                strict=True,
+            ):
+                grouped.setdefault(
+                    (coordinate[0], coordinate[1]),
+                    [],
+                ).append(value)
+            by_source: dict[float, list[tuple[float, float]]] = {}
+            for (source_identity, trajectory_coordinate), retained in (
+                grouped.items()
+            ):
+                by_source.setdefault(source_identity, []).append(
+                    (
+                        trajectory_coordinate,
+                        sum(retained) / len(retained),
+                    )
+                )
+            return tuple(
+                {
+                    "title_suffix": f" | {source_axis}={source_identity:g}",
+                    "x_label": trajectory_axis.replace("_", " "),
+                    "x_values": tuple(
+                        coordinate for coordinate, _value in sorted(rows)
+                    ),
+                    "center_values": tuple(
+                        value for _coordinate, value in sorted(rows)
+                    ),
+                    "lower_values": None,
+                    "upper_values": None,
+                    "fixed_coordinates": {source_axis: source_identity},
+                    "reduced_axes": tuple(reduced_axes),
+                }
+                for source_identity, rows in by_source.items()
+            )
+        case ():
+            raise ValueError("retained metric table has no coordinate axes")
+
+
+def _optional_metric_values(
+    values: object,
+) -> tuple[float, ...] | None:
+    match values:
+        case None:
+            return None
+        case tuple() as retained:
+            return tuple(float(value) for value in retained)
+        case malformed:
+            raise TypeError(f"unsupported metric interval values {malformed!r}")
+
+
+def _model_free_baseline_evidence(
+    relation: Mapping[str, object],
+) -> ModelFreeBaselineEvidence:
+    """Expose every serialized model-free metric in one bounded panel set."""
+
+    match relation:
+        case {
+            "basis": str() as basis,
+            "tables": list() as tables,
+        }:
+            pass
+        case malformed:
+            raise TypeError(
+                f"unsupported model-free basis relation {malformed!r}"
+            )
+    panels = []
+    semantics = []
+    for table in tables:
+        match table:
+            case {
+                "name": str() as table_name,
+                "axes": list() as axes,
+                "population_retained": bool() as population_retained,
+                "population_row_count": int() as population_row_count,
+                "coordinates": list() as coordinates,
+                "columns": Mapping() as columns,
+                "distributions": Mapping() as distributions,
+            }:
+                pass
+            case malformed:
+                raise TypeError(
+                    f"unsupported model-free metric table {malformed!r}"
+                )
+        for metric, distribution in distributions.items():
+            metric_name = str(metric)
+            match population_retained, metric_name in columns:
+                case True, True:
+                    match columns[metric_name]:
+                        case list() as values:
+                            pass
+                        case malformed:
+                            raise TypeError(
+                                "retained model-free metric column is not a "
+                                f"list: {malformed!r}"
+                            )
+                    panel_rows = _retained_population_panel_rows(
+                        axes,
+                        coordinates,
+                        values,
+                    )
+                    value_semantic = (
+                        "exact_value_or_named_arithmetic_mean_over_"
+                        "trailing_coordinates"
+                    )
+                case False, False:
+                    mean, variance = _distribution_moments(distribution)
+                    deviation = math.sqrt(max(variance, 0.0))
+                    panel_rows = (
+                        {
+                            "title_suffix": "",
+                            "x_label": "population distribution",
+                            "x_values": (0.0,),
+                            "center_values": (mean,),
+                            "lower_values": (mean - deviation,),
+                            "upper_values": (mean + deviation,),
+                            "fixed_coordinates": {},
+                            "reduced_axes": tuple(str(axis) for axis in axes),
+                        },
+                    )
+                    value_semantic = (
+                        "mean_with_population_standard_deviation"
+                    )
+                case malformed:
+                    raise TypeError(
+                        "model-free metric population/column contract does "
+                        f"not agree: {malformed!r}"
+                    )
+                case unsupported:
+                    raise TypeError(
+                        "model-free retained population and metric column "
+                        f"disagree for {table_name}.{metric_name}: "
+                        f"{unsupported!r}"
+                    )
+            for row in panel_rows:
+                panels.append(
+                    MetricSeries(
+                        title=(
+                            f"{table_name} | {metric_name}"
+                            f"{row['title_suffix']}"
+                        ),
+                        x_label=str(row["x_label"]),
+                        x_values=tuple(row["x_values"]),
+                        center_values=tuple(row["center_values"]),
+                        lower_values=_optional_metric_values(
+                            row["lower_values"]
+                        ),
+                        upper_values=_optional_metric_values(
+                            row["upper_values"]
+                        ),
+                    )
+                )
+                semantics.append(
+                    {
+                        "panel_ordinal": len(panels) - 1,
+                        "table": table_name,
+                        "metric": metric_name,
+                        "population_axes": tuple(str(axis) for axis in axes),
+                        "population_row_count": population_row_count,
+                        "population_retained": population_retained,
+                        "x_semantic": row["x_label"],
+                        "fixed_coordinates": row["fixed_coordinates"],
+                        "reduced_axes": row["reduced_axes"],
+                        "value_semantic": value_semantic,
+                    }
+                )
+    return ModelFreeBaselineEvidence(
+        basis=basis,
+        panels=tuple(panels),
+        semantics=tuple(semantics),
     )
 
 
@@ -584,21 +762,211 @@ def _member_report_collections(
 ) -> tuple[tuple[str, tuple[Mapping[str, object], ...]], ...]:
     match reports[0]:
         case {"member_reports": Mapping() as member_reports}:
-            return tuple(
-                (
-                    str(member_name),
-                    tuple(
+            collections = []
+            for member_name in member_reports:
+                name = str(member_name)
+                retained = tuple(
+                    _validated_member_report(
                         json.loads(
-                            (ROOT / str(report["member_reports"][member_name]))
-                            .read_text()
-                        )
-                        for report in reports
-                    ),
+                            (
+                                ROOT
+                                / str(report["member_reports"][member_name])
+                            ).read_text()
+                        ),
+                        report,
+                        name,
+                    )
+                    for report in reports
                 )
-                for member_name in member_reports
-            )
+                schemas = tuple(
+                    _member_evaluation_schema(report) for report in retained
+                )
+                match schemas:
+                    case (first_schema, *remaining_schemas):
+                        match all(
+                            schema == first_schema
+                            for schema in remaining_schemas
+                        ):
+                            case True:
+                                collections.append((name, retained))
+                            case False:
+                                raise ValueError(
+                                    f"member {name!r} evaluation table schema "
+                                    "changed across trajectory checkpoints"
+                                )
+                    case ():
+                        raise ValueError(
+                            f"member {name!r} has no trajectory reports"
+                        )
+            return tuple(collections)
         case malformed:
             raise TypeError(f"unsupported evaluation report {malformed!r}")
+
+
+def _serialized_metric_relation_schema(
+    relation: object,
+) -> object:
+    match relation:
+        case None:
+            return None
+        case {
+            "basis": str() as basis,
+            "retained_population_tables": list() as retained_tables,
+            "tables": list() as tables,
+        }:
+            return (
+                basis,
+                tuple(str(name) for name in retained_tables),
+                tuple(
+                    (
+                        str(table["name"]),
+                        tuple(str(axis) for axis in table["axes"]),
+                        bool(table["population_retained"]),
+                        tuple(str(name) for name in table["distributions"]),
+                    )
+                    for table in tables
+                ),
+            )
+        case malformed:
+            raise TypeError(
+                f"unsupported serialized metric relation {malformed!r}"
+            )
+
+
+def _member_evaluation_schema(
+    report: Mapping[str, object],
+) -> tuple[object, ...]:
+    return tuple(
+        (
+            str(output["policy"]),
+            float(output["critical_epsilon"]),
+            float(output["child_logit_tail_mass"]),
+            _serialized_metric_relation_schema(output["task_relation"]),
+            _serialized_metric_relation_schema(
+                output["coefficient_autoembedding_relation"]
+            ),
+            _serialized_metric_relation_schema(
+                output["secondary_synthesis_relation"]
+            ),
+            _serialized_metric_relation_schema(
+                output[
+                    "coefficient_autoembedding_secondary_synthesis_relation"
+                ]
+            ),
+        )
+        for output in report["outputs"]
+    )
+
+
+def _validated_member_report(
+    report: object,
+    aggregate: Mapping[str, object],
+    member_name: str,
+) -> Mapping[str, object]:
+    match aggregate:
+        case {
+            "checkpoint": str() as aggregate_checkpoint,
+            "training_contract_sha256": str() as aggregate_digest,
+            "training_state": Mapping() as aggregate_training_state,
+            "resolved_training_contract": {
+                "task_basis_source_members": Mapping() as source_members,
+            },
+        }:
+            source_contract = source_members[member_name]
+        case malformed:
+            raise TypeError(
+                f"unsupported aggregate evaluation report {malformed!r}"
+            )
+    match report:
+        case {
+            "format": str() as report_format,
+            "checkpoint": str() as checkpoint,
+            "training_contract_sha256": str() as digest,
+            "training_state": Mapping() as training_state,
+            "source_member": str() as retained_member,
+            "source_contract": Mapping() as retained_source_contract,
+            "outputs": list(),
+        } as retained:
+            match (
+                report_format == TASK_BASIS_EVALUATION_FORMAT,
+                checkpoint == aggregate_checkpoint,
+                digest == aggregate_digest,
+                dict(training_state) == dict(aggregate_training_state),
+                retained_member == member_name,
+                dict(retained_source_contract) == dict(source_contract),
+            ):
+                case (True, True, True, True, True, True):
+                    return retained
+                case binding:
+                    raise ValueError(
+                        f"member report {member_name!r} is not bound to its "
+                        f"aggregate/source contract: {binding!r}"
+                    )
+        case malformed:
+            raise TypeError(
+                f"unsupported member evaluation report {malformed!r}"
+            )
+
+
+def _validated_aggregate_reports(
+    reports: tuple[object, ...],
+) -> tuple[Mapping[str, object], ...]:
+    match reports:
+        case ():
+            raise ValueError("training trajectory requires evaluation reports")
+        case (first, *remaining):
+            complete = (first,) + tuple(remaining)
+    identities = []
+    retained = []
+    for report in complete:
+        match report:
+            case {
+                "format": str() as report_format,
+                "training_contract_sha256": str() as digest,
+                "resolved_training_contract": Mapping() as contract,
+                "source_member_names": list() as member_names,
+                "member_reports": Mapping() as member_reports,
+            } as aggregate:
+                computed_digest = task_basis_training_contract_sha256(contract)
+                match (
+                    report_format == TASK_BASIS_EVALUATION_FORMAT,
+                    digest == computed_digest,
+                    tuple(str(name) for name in member_names)
+                    == tuple(str(name) for name in member_reports),
+                ):
+                    case (True, True, True):
+                        identities.append(
+                            (
+                                digest,
+                                dict(contract),
+                                tuple(str(name) for name in member_names),
+                            )
+                        )
+                        retained.append(aggregate)
+                    case binding:
+                        raise ValueError(
+                            "evaluation aggregate format/contract/member "
+                            f"binding is invalid: {binding!r}"
+                        )
+            case malformed:
+                raise TypeError(
+                    f"unsupported aggregate evaluation report {malformed!r}"
+                )
+    match tuple(identities):
+        case (first_identity, *remaining_identities):
+            match all(
+                identity == first_identity
+                for identity in remaining_identities
+            ):
+                case True:
+                    return tuple(retained)
+                case False:
+                    raise ValueError(
+                        "evaluation trajectory mixes training/source/"
+                        "normalization contracts"
+                    )
+        case ():
+            raise ValueError("training trajectory has no validated reports")
 
 
 def _member_trajectory_configuration(
@@ -622,7 +990,7 @@ def _member_trajectory_configuration(
 
 
 def _rate_quality_point_rate(point: RateQualityPoint) -> float:
-    return point.selected_coefficient_rows
+    return point.rate_mean
 
 
 def _rate_quality_metric_distribution(
@@ -667,8 +1035,8 @@ def _rate_quality_point(
                 policy=policy,
                 critical_epsilon=float(critical_epsilon),
                 child_logit_tail_mass=float(tail_mass),
-                selected_coefficient_rows=rate_mean,
-                selected_coefficient_rows_variance=rate_variance,
+                rate_mean=rate_mean,
+                rate_variance=rate_variance,
                 quality_mean=quality_mean,
                 quality_variance=quality_variance,
             )
@@ -798,45 +1166,66 @@ def _direct_telemetry_series(
     )
 
 
-def _mapping_telemetry_series(
+def _telemetry_path_value(
+    record: Mapping[str, object],
+    path: tuple[str, ...],
+):
+    value = record
+    for name in path:
+        value = value[name]
+    return value
+
+
+def _nested_telemetry_series(
     records: tuple[Mapping[str, object], ...],
-    group: str,
+    path: tuple[str, ...],
 ) -> tuple[TelemetryMetricSeries, ...]:
     times = tuple(float(record["training_seconds"]) for record in records)
-    retained = []
-    for name, first in records[0][group].items():
-        match first:
-            case {"mean": float() | int(), "variance": float() | int()}:
-                retained.append(
-                    TelemetryMetricSeries(
-                        f"{group}.{name}",
-                        times,
-                        tuple(
-                            float(record[group][name]["mean"])
-                            for record in records
-                        ),
-                        tuple(
-                            float(record[group][name]["variance"])
-                            for record in records
-                        ),
-                    )
+    first = _telemetry_path_value(records[0], path)
+    name = ".".join(path)
+    match first:
+        case {"mean": float() | int(), "variance": float() | int()}:
+            return (
+                TelemetryMetricSeries(
+                    name,
+                    times,
+                    tuple(
+                        float(_telemetry_path_value(record, path)["mean"])
+                        for record in records
+                    ),
+                    tuple(
+                        float(_telemetry_path_value(record, path)["variance"])
+                        for record in records
+                    ),
+                ),
+            )
+        case Mapping() as mapping:
+            return tuple(
+                series
+                for child in mapping
+                for series in _nested_telemetry_series(
+                    records,
+                    path + (str(child),),
                 )
-            case bool():
-                pass
-            case float() | int():
-                retained.append(
-                    TelemetryMetricSeries(
-                        f"{group}.{name}",
-                        times,
-                        tuple(float(record[group][name]) for record in records),
-                        None,
-                    )
-                )
-            case values:
-                raise TypeError(
-                    f"unsupported telemetry column {group}.{name}: {values!r}"
-                )
-    return tuple(retained)
+            )
+        case bool():
+            return ()
+        case float() | int():
+            return (
+                TelemetryMetricSeries(
+                    name,
+                    times,
+                    tuple(
+                        float(_telemetry_path_value(record, path))
+                        for record in records
+                    ),
+                    None,
+                ),
+            )
+        case values:
+            raise TypeError(
+                f"unsupported telemetry column {name}: {values!r}"
+            )
 
 
 def _telemetry_series(
@@ -850,28 +1239,13 @@ def _telemetry_series(
                 "task_columns",
                 "coefficient_autoembedding_task_columns",
                 "sequence_rate_columns",
-            )
-            for series in _mapping_telemetry_series(records, group)
-        ),
-        *(
-            series._replace(name=f"{group}.{series.name}")
-            for group in (
                 "task_columns_by_source",
                 "coefficient_autoembedding_task_columns_by_source",
                 "sequence_rate_columns_by_source",
+                "retained_task_tables_by_source",
                 "source_data_relations",
             )
-            for member_name in records[0][group]
-            for series in _mapping_telemetry_series(
-                tuple(
-                    {
-                        "training_seconds": record["training_seconds"],
-                        member_name: record[group][member_name],
-                    }
-                    for record in records
-                ),
-                member_name,
-            )
+            for series in _nested_telemetry_series(records, (group,))
         ),
     )
 
@@ -916,18 +1290,35 @@ def _rate_quality_series_mapping(series: RateQualitySeries) -> dict[str, object]
                 "policy": point.policy,
                 "critical_epsilon": point.critical_epsilon,
                 "child_logit_tail_mass": point.child_logit_tail_mass,
-                "conditioning_selected_coefficient_rows": (
-                    point.selected_coefficient_rows
-                ),
-                "conditioning_selected_coefficient_rows_variance": (
-                    point.selected_coefficient_rows_variance
-                ),
+                "rate_mean": point.rate_mean,
+                "rate_variance": point.rate_variance,
                 "quality_mean": point.quality_mean,
                 "quality_variance": point.quality_variance,
             }
             for point in series.points
         ],
     }
+
+
+def _model_free_semantic_role(basis: str) -> str:
+    match basis:
+        case "haar_coefficient_storage_roundtrip_v1":
+            return (
+                "source_owned_haar_coefficient_pack_unpack_storage_"
+                "roundtrip_without_analysis_synthesis_or_autoencoder"
+            )
+        case "complete_audio_chirplet_frame_roundtrip_v1":
+            return "source_analysis_and_exact_dual_synthesis_without_autoencoder"
+        case "finite_product_motion_chirplet_exact_dual_chromatic_field":
+            return "source_analysis_and_exact_dual_synthesis_without_autoencoder"
+        case (
+            "finite_product_pulse_echo_chirplet_exact_dual_receiver_field"
+        ):
+            return "source_analysis_and_exact_dual_synthesis_without_autoencoder"
+        case unsupported:
+            raise ValueError(
+                f"model-free semantic role is undeclared for {unsupported!r}"
+            )
 
 
 def _overview_panels(
@@ -946,20 +1337,9 @@ def write_task_basis_training_trajectory(
 ) -> Path:
     """Render compact views from the exact retained training/eval columns."""
 
-    aggregate_reports = tuple(
-        json.loads(Path(path).read_text()) for path in report_paths
+    aggregate_reports = _validated_aggregate_reports(
+        tuple(json.loads(Path(path).read_text()) for path in report_paths)
     )
-    match aggregate_reports:
-        case ():
-            raise ValueError("training trajectory requires evaluation reports")
-        case (first, *_):
-            match first["format"] == TASK_BASIS_EVALUATION_FORMAT:
-                case True:
-                    pass
-                case False:
-                    raise ValueError(
-                        f"unsupported evaluation format {first['format']!r}"
-                    )
     match presentation:
         case {
             "metric_figures": Mapping() as layout_values,
@@ -976,6 +1356,8 @@ def write_task_basis_training_trajectory(
     evaluation_family_parts = []
     rate_quality_parts = []
     rate_quality_figure_parts = []
+    model_free_baseline_parts = []
+    model_free_baseline_figure_parts = []
     for member_name, reports in _member_report_collections(
         aggregate_reports
     ):
@@ -997,6 +1379,41 @@ def write_task_basis_training_trajectory(
         )
         member_output = output / member_name
         member_output.mkdir(parents=True, exist_ok=True)
+        model_free_baseline = _model_free_baseline_evidence(
+            reports[-1]["model_free_basis_relation"]
+        )
+        match model_free_baseline.panels:
+            case ():
+                raise ValueError(
+                    f"model-free basis relation has no metrics for {member_name}"
+                )
+            case baseline_panels:
+                pass
+        model_free_baseline_path = write_metric_grid(
+            member_output / "model_free_basis_baseline.png",
+            baseline_panels,
+            MetricFigureLayout(
+                columns=layout.columns,
+                rows=(
+                    len(baseline_panels) + layout.columns - 1
+                ) // layout.columns,
+                panel_width=layout.panel_width,
+                panel_height=layout.panel_height,
+            ),
+            heading=(
+                f"{member_name} model-free basis baseline | "
+                f"{model_free_baseline.basis}"
+            ),
+        )
+        model_free_baseline_parts.append(
+            (
+                member_name,
+                reports[-1],
+                model_free_baseline,
+                model_free_baseline_path,
+            )
+        )
+        model_free_baseline_figure_parts.append(model_free_baseline_path)
         family_path = write_metric_grid(
             member_output / "complete_metric_families.png",
             tuple(_metric_family_panel(family) for family in member_families),
@@ -1031,7 +1448,7 @@ def write_task_basis_training_trajectory(
                 panel_height=layout.panel_height,
             ),
             heading=(
-                f"{member_name} coefficient-task rate-quality | "
+                f"{member_name} task rate-quality | "
                 "initial, middle, final"
             ),
         )
@@ -1042,6 +1459,8 @@ def write_task_basis_training_trajectory(
     evaluation_families = tuple(evaluation_family_parts)
     rate_quality = tuple(rate_quality_parts)
     rate_quality_figures = tuple(rate_quality_figure_parts)
+    model_free_baselines = tuple(model_free_baseline_parts)
+    model_free_baseline_figures = tuple(model_free_baseline_figure_parts)
     telemetry_records = _telemetry_records(telemetry_path)
     match telemetry_records:
         case ():
@@ -1097,6 +1516,20 @@ def write_task_basis_training_trajectory(
                     member: repository_reference(figure)
                     for member, figure in evaluation_member_figures
                 },
+                "model_free_basis_baselines": {
+                    member: {
+                        "basis": baseline.basis,
+                        "semantic_role": _model_free_semantic_role(
+                            baseline.basis
+                        ),
+                        "serialized_relation_carrier_checkpoint": report[
+                            "checkpoint"
+                        ],
+                        "figure": repository_reference(figure),
+                        "panels": list(baseline.semantics),
+                    }
+                    for member, report, baseline, figure in model_free_baselines
+                },
                 "rate_quality_series": [
                     _rate_quality_series_mapping(item) for item in rate_quality
                 ],
@@ -1105,6 +1538,10 @@ def write_task_basis_training_trajectory(
                 ]
                 + [
                     repository_reference(path) for path in rate_quality_figures
+                ]
+                + [
+                    repository_reference(path)
+                    for path in model_free_baseline_figures
                 ],
                 "rate_quality_figures": [
                     repository_reference(path) for path in rate_quality_figures

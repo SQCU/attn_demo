@@ -792,9 +792,10 @@ def _decode_opus_tile(
     )
     wall_started = time.perf_counter()
     cpu_started = time.process_time()
+    container_view = cpu_tensor_byte_view(container)
     completed = subprocess.run(
         command,
-        input=bytes(cpu_tensor_byte_view(container)),
+        input=bytes(container_view.view),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         timeout=timeout_seconds,
@@ -857,8 +858,9 @@ def decode_audio_opus_donor_selection(
     read_dataset_ranges(population.dataset, ranges, containers)
     after = dataset_client_metrics(population.dataset)
     for tile, container in zip(tiles, containers, strict=True):
+        container_view = cpu_tensor_byte_view(container)
         match (
-            hashlib.sha256(bytes(cpu_tensor_byte_view(container))).hexdigest()
+            hashlib.sha256(bytes(container_view.view)).hexdigest()
             == tile.container_sha256
         ):
             case True:

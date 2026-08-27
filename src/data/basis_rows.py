@@ -109,14 +109,27 @@ def align_basis_values_by_complete_row_identity(
     target_identities, target_order = torch.sort(
         target_complete_row_positions
     )
+    insertion = torch.searchsorted(
+        target_identities,
+        source_complete_row_positions,
+    )
+    searchable = torch.cat(
+        (target_identities, target_identities.new_full((1,), -1))
+    )
+    matched = searchable.index_select(
+        0,
+        insertion.clamp_max(target_identities.shape[0]),
+    ).eq(source_complete_row_positions)
+    source_positions = torch.nonzero(matched).flatten()
     target_positions = target_order.index_select(
         0,
-        torch.searchsorted(
-            target_identities,
-            source_complete_row_positions,
-        ),
+        insertion.index_select(0, source_positions),
     )
-    values.index_copy_(0, target_positions, source_values)
+    values.index_copy_(
+        0,
+        target_positions,
+        source_values.index_select(0, source_positions),
+    )
     return values
 
 

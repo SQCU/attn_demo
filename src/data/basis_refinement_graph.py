@@ -32,14 +32,14 @@ from .source_sampling import exclusive_prefix_offsets
 
 
 class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
-    """Sparse document observations obtained by inverting the intrinsic rate curve.
+    """One aligned rate-observation slot per source document.
 
-    Documents without a finite coefficient-bearing transition have no row in
-    this relation.  ``achieved_coefficient_rows`` records the indivisible-node
-    floor-side rate represented by each returned log-epsilon coordinate.
+    ``observed`` selects documents with a finite coefficient-bearing
+    transition. ``achieved_coefficient_rows`` records the indivisible-node
+    floor-side rate represented by each selected log-epsilon coordinate.
     """
 
-    document_ids: torch.Tensor
+    observed: torch.Tensor
     sampled_log_epsilon: torch.Tensor
     achieved_coefficient_rows: torch.Tensor
 
@@ -534,32 +534,53 @@ def refinement_log_epsilon_rate_coordinates(
     match observed_document_parts:
         case []:
             return PackedRefinementLogEpsilonRateCoordinates(
-                document_ids=row_budgets.new_empty(0),
-                sampled_log_epsilon=graph.critical_log_epsilon.new_empty(0),
-                achieved_coefficient_rows=row_budgets.new_empty(0),
+                observed=torch.zeros_like(row_budgets, dtype=torch.bool),
+                sampled_log_epsilon=graph.critical_log_epsilon.new_zeros(
+                    row_budgets.shape
+                ),
+                achieved_coefficient_rows=row_budgets.new_zeros(
+                    row_budgets.shape
+                ),
             )
         case _:
             documents = torch.cat(observed_document_parts)
             sampled = torch.cat(sampled_log_epsilon_parts)
             achieved = torch.cat(achieved_row_parts)
             valid = torch.cat(valid_parts)
+            observed_documents = documents[valid]
+            observed = torch.zeros_like(row_budgets, dtype=torch.bool)
+            observed.index_fill_(0, observed_documents, True)
+            sampled_by_document = graph.critical_log_epsilon.new_zeros(
+                row_budgets.shape
+            )
+            sampled_by_document.index_copy_(
+                0,
+                observed_documents,
+                sampled[valid],
+            )
+            achieved_by_document = row_budgets.new_zeros(row_budgets.shape)
+            achieved_by_document.index_copy_(
+                0,
+                observed_documents,
+                achieved[valid],
+            )
             return PackedRefinementLogEpsilonRateCoordinates(
-                document_ids=documents[valid],
-                sampled_log_epsilon=sampled[valid],
-                achieved_coefficient_rows=achieved[valid],
+                observed=observed,
+                sampled_log_epsilon=sampled_by_document,
+                achieved_coefficient_rows=achieved_by_document,
             )
 
 
-def select_refinement_nodes_by_coefficient_row_budget(
+def select_finest_lattice_nodes_by_coefficient_row_budget(
     graph: PackedBasisRefinementGraph,
     row_budgets: torch.Tensor,
 ) -> BasisRefinementSelection:
-    """Select a prioritized ancestor-closed support at swept source rates.
+    """Select a prioritized finest-lattice support at swept source rates.
 
-    Budgets count coefficient rows, not graph connectors or attention
-    positions.  They are source-rate coordinates and have no relation to a
-    model context length.  Rows sharing one graph node remain one indivisible
-    support decision, so a document may finish below its sampled budget.
+    Each document retains the longest global priority prefix whose indivisible
+    coefficient-row cost fits its source-rate ceiling.  Prefix selection makes
+    every edge outcome monotone as the ceiling rises.  Connector nodes enter
+    only through the final ancestor closure and never consume rate themselves.
     """
 
     index = graph.index
@@ -568,54 +589,52 @@ def select_refinement_nodes_by_coefficient_row_budget(
         0,
         index.node_root_span_positions,
     )
-    raw_retained = _minimum_retained_node_mask(graph)
-    maximum_stage = int(
-        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
-        .max()
-        .to("cpu")
-    )
+    selected_nodes = _minimum_retained_node_mask(graph)
     retained_rows = row_budgets.new_zeros(row_budgets.shape[0])
     retained_rows.index_add_(
         0,
-        node_documents[raw_retained],
-        node_counts[raw_retained],
+        node_documents[selected_nodes],
+        node_counts[selected_nodes],
     )
 
-    for stage in range(1, maximum_stage + 1):
-        stage_children = torch.nonzero(
-            index.node_stages.eq(stage) & ~raw_retained
+    for document in range(row_budgets.shape[0]):
+        candidates = torch.nonzero(
+            node_documents.eq(document)
+            & node_counts.gt(0)
+            & ~selected_nodes
         ).flatten()
-        stage_parents = index.parent_positions.index_select(
-            0,
-            stage_children,
-        )
-        exposed = raw_retained.index_select(0, stage_parents)
-        exposed_children = stage_children[exposed]
-        for document in range(row_budgets.shape[0]):
-            candidates = exposed_children[
-                node_documents.index_select(0, exposed_children).eq(document)
-            ]
-            costs = node_counts.index_select(0, candidates)
-            score = torch.where(
-                costs.eq(0),
-                torch.full_like(
-                    graph.child_log_priority.index_select(0, candidates),
-                    torch.inf,
-                ),
-                graph.child_log_priority.index_select(0, candidates)
-                - torch.log(costs.to(torch.float32).clamp_min(1.0)),
-            )
-            order = torch.argsort(score, descending=True, stable=True)
-            ordered_children = candidates.index_select(0, order)
-            ordered_costs = costs.index_select(0, order)
-            remaining = (
-                row_budgets[document] - retained_rows[document]
-            ).clamp_min(0)
-            accepted = ordered_costs.cumsum(0) <= remaining
-            accepted_children = ordered_children[accepted]
-            raw_retained[accepted_children] = True
-            retained_rows[document] += ordered_costs[accepted].sum()
-    return _realize_refinement_node_mask(graph, raw_retained)
+        match candidates.shape[0]:
+            case 0:
+                pass
+            case _:
+                costs = node_counts.index_select(0, candidates)
+                priorities = graph.child_log_priority.index_select(
+                    0,
+                    candidates,
+                )
+                order = torch.argsort(
+                    priorities - torch.log(costs.to(torch.float32)),
+                    descending=True,
+                    stable=True,
+                )
+                ranked_nodes = candidates.index_select(0, order)
+                ranked_costs = costs.index_select(0, order)
+                remaining = (
+                    row_budgets[document] - retained_rows[document]
+                ).clamp_min(0)
+                accepted = ranked_costs.cumsum(0) <= remaining
+                selected_nodes[
+                    ranked_nodes[accepted]
+                ] = True
+
+    coefficient_retained = selected_nodes.index_select(
+        0,
+        index.coefficient_node_positions,
+    )
+    return select_refinement_nodes_from_coefficient_mask(
+        graph,
+        coefficient_retained,
+    )
 
 
 def induced_refinement_graph(
@@ -700,7 +719,7 @@ __all__ = [
     "realized_refinement_field",
     "refinement_graph",
     "refinement_graph_with_coefficient_child_log_priority",
-    "select_refinement_nodes_by_coefficient_row_budget",
+    "select_finest_lattice_nodes_by_coefficient_row_budget",
     "select_refinement_nodes_from_coefficient_mask",
     "select_refinement_nodes",
 ]

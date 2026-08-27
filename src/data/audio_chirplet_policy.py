@@ -5,7 +5,8 @@ from __future__ import annotations
 from .basis_geometry import basis_geometry_with_body_row_counts
 from .basis_refinement_graph import (
     refinement_graph_with_coefficient_child_log_priority,
-    select_refinement_nodes_by_coefficient_row_budget,
+    select_finest_lattice_nodes_by_coefficient_row_budget,
+    select_refinement_nodes,
 )
 from .basis_rejection import (
     RealizedBasisRejection,
@@ -14,6 +15,25 @@ from .basis_rejection import (
 )
 from .audio_chirplet_types import PackedAudioChirpletDocuments
 from .basis_rows import BasisRejectionPolicy
+
+
+def audio_chirplet_policy_row_budgets(
+    complete_documents: PackedAudioChirpletDocuments,
+    policy: BasisRejectionPolicy,
+):
+    """Lower one shared graph policy to attainable rows per document."""
+
+    selected = select_refinement_nodes(
+        complete_documents.intrinsic_graph,
+        critical_epsilon=policy.critical_epsilon,
+        child_logit_tail_mass=policy.child_logit_tail_mass,
+    )
+    selected_documents = complete_documents.complete_rows.document_ids.index_select(
+        0,
+        selected.coefficient_positions,
+    )
+    document_count = complete_documents.complete_rows.document_offsets.shape[0] - 1
+    return selected_documents.bincount(minlength=document_count)
 
 
 def _audio_documents_from_realized_selection(
@@ -97,7 +117,7 @@ def select_audio_chirplet_conditioning(
         complete_documents.complete_rows,
         prioritized_graph,
         complete_documents.complete_coefficient_energy,
-        select_refinement_nodes_by_coefficient_row_budget(
+        select_finest_lattice_nodes_by_coefficient_row_budget(
             prioritized_graph,
             row_budgets,
         ),
@@ -110,6 +130,7 @@ def select_audio_chirplet_conditioning(
 
 
 __all__ = [
+    "audio_chirplet_policy_row_budgets",
     "reject_audio_chirplet_coefficients",
     "select_audio_chirplet_conditioning",
 ]

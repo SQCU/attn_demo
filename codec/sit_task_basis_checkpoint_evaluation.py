@@ -18,26 +18,27 @@ from codec.task_basis_experiment import (
     task_basis_training_contract_sha256,
 )
 from codec.task_basis_evaluation import (
+    TaskMetricRelationArrivalQueue,
     append_exhaustive_cover_sequence_rate_relation,
-    concatenate_task_metric_relations,
-    retain_task_metric_relation,
+    concatenate_task_metric_relation_receipts,
     serialize_task_metric_relation,
+    task_metric_receipt_table,
 )
-from codec.task_basis_metric_types import TaskBasisSecondaryRelation
 from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_EVALUATION_FORMAT,
 )
 from codec.repository_paths import repository_reference
 from codec.task_basis_source_operations import (
-    complete_task_basis_metric_relation,
+    analyze_task_basis_source,
     consume_task_basis_artifacts,
     interpret_task_basis_output,
     model_free_task_basis_relation,
     open_task_basis_source,
-    prepare_task_basis_source_autoencoding,
+    prepare_analyzed_task_basis_source_autoencoding,
     publish_task_basis_evaluation_artifacts,
-    selected_task_basis_metric_relation,
+    conditioned_task_basis_metric_relation,
+    selected_task_basis_autoembedding_metric_relation,
     task_basis_evaluation_context,
     task_basis_secondary_relation,
     task_basis_source_metrics,
@@ -70,6 +71,61 @@ from src.dnn.modules.task_basis_operations import (
 CHECKPOINT_FORMAT = TASK_BASIS_CHECKPOINT_FORMAT
 REPORT_FORMAT = TASK_BASIS_EVALUATION_FORMAT
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class CheckpointModelStateFiniteness(NamedTuple):
+    floating_tensor_count: int
+    floating_element_count: int
+    nonfinite_tensor_count: int
+    nonfinite_element_count: int
+
+
+def _finite_checkpoint_model_state(
+    model_state: Mapping[str, object],
+) -> CheckpointModelStateFiniteness:
+    floating_tensor_count = 0
+    floating_element_count = 0
+    nonfinite_tensor_count = 0
+    nonfinite_element_count = 0
+    for value in model_state.values():
+        match value:
+            case torch.Tensor() as tensor:
+                match torch.is_floating_point(tensor):
+                    case True:
+                        floating_tensor_count += 1
+                        floating_element_count += tensor.numel()
+                        tensor_nonfinite = int(
+                            torch.logical_not(torch.isfinite(tensor))
+                            .count_nonzero()
+                        )
+                        match tensor_nonfinite:
+                            case 0:
+                                pass
+                            case _:
+                                nonfinite_tensor_count += 1
+                                nonfinite_element_count += tensor_nonfinite
+                    case False:
+                        pass
+            case unsupported:
+                raise TypeError(
+                    "checkpoint model state contains a non-tensor value "
+                    f"{unsupported!r}"
+                )
+    receipt = CheckpointModelStateFiniteness(
+        floating_tensor_count,
+        floating_element_count,
+        nonfinite_tensor_count,
+        nonfinite_element_count,
+    )
+    match receipt.nonfinite_element_count:
+        case 0:
+            return receipt
+        case _:
+            raise ValueError(
+                "checkpoint model state is non-finite: "
+                f"{receipt.nonfinite_tensor_count} tensors contain "
+                f"{receipt.nonfinite_element_count} non-finite elements"
+            )
 
 
 def _bound_checkpoint_training_contract(
@@ -124,6 +180,7 @@ class ExhaustiveTaskBasisCoverEvaluation(NamedTuple):
     packets: tuple[object, ...]
     encoder_outputs: tuple[object, ...]
     cover_reconstruction_rows: tuple[object, ...]
+    cover_decoded_geometries: tuple[object, ...]
     cover_count: int
     achieved_row_high_water: int
     metadata_header_copy_count: int
@@ -153,17 +210,42 @@ def _metadata_header_target_values(packet, metadata_tokens) -> torch.Tensor:
     return values
 
 
+def _metadata_header_source_invariant_values(
+    values: torch.Tensor,
+    document_row_offsets: torch.Tensor,
+) -> torch.Tensor:
+    """Remove only the two cover-local sparsity-code extents."""
+
+    invariant = values.clone()
+    summary_positions = document_row_offsets[:-1]
+    invariant[
+        summary_positions,
+        basis_geometry_schema.SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
+    ] = 0
+    invariant[
+        summary_positions,
+        basis_geometry_schema.SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
+    ] = 0
+    return invariant
+
+
 def _repeated_metadata_header_receipt(
     packets: tuple[object, ...],
     encoder_outputs: tuple[object, ...],
     decoded_metadata: tuple[object, ...],
 ) -> RepeatedMetadataHeaderReceipt:
-    """Recover one header only after every transmitted copy agrees exactly."""
+    """Require exact local receipts and invariant agreement across covers."""
 
     match decoded_metadata:
         case (first, *rest):
             del rest
             reference = first.geometry
+            reference_invariant_values = (
+                _metadata_header_source_invariant_values(
+                    reference.values,
+                    reference.document_row_offsets,
+                )
+            )
         case ():
             raise ValueError("an exhaustive cover sweep has no metadata header")
     target_mismatch_count = 0
@@ -216,8 +298,16 @@ def _repeated_metadata_header_receipt(
         target_mismatch_count += int(
             recovered.values.ne(target_values).count_nonzero().to("cpu")
         )
+        recovered_invariant_values = (
+            _metadata_header_source_invariant_values(
+                recovered.values,
+                recovered.document_row_offsets,
+            )
+        )
         copy_disagreement_count += int(
-            recovered.values.ne(reference.values).count_nonzero().to("cpu")
+            recovered_invariant_values.ne(reference_invariant_values)
+            .count_nonzero()
+            .to("cpu")
         )
     receipt = RepeatedMetadataHeaderReceipt(
         copy_count=len(decoded_metadata),
@@ -364,6 +454,9 @@ def _evaluate_complete_cover_sweep(
         packets=tuple(packets),
         encoder_outputs=tuple(encoder_outputs),
         cover_reconstruction_rows=tuple(cover_reconstructions),
+        cover_decoded_geometries=tuple(
+            metadata.geometry for metadata in decoded_metadata
+        ),
         cover_count=cover_count,
         achieved_row_high_water=int(covers.cover_offsets.diff().max().to("cpu")),
         metadata_header_copy_count=header_receipt.copy_count,
@@ -379,249 +472,264 @@ def _evaluate_complete_cover_sweep(
     )
 
 
-def _secondary_relation_report(relation) -> dict[str, object]:
-    columns = relation.metric_columns.detach().to(torch.float64).cpu()
-    return {
-        "axes": {
-            "source_identities": (
-                relation.source_identities.detach().cpu().tolist()
-            )
-        },
-        "columns": {
-            name: columns[:, index].tolist()
-            for index, name in enumerate(relation.metric_names)
-        },
-        "distributions": {
-            name: {
-                "mean": float(columns[:, index].mean()),
-                "variance": float(columns[:, index].var(unbiased=False)),
-                "minimum": float(columns[:, index].min()),
-                "maximum": float(columns[:, index].max()),
-            }
-            for index, name in enumerate(relation.metric_names)
-        },
+class IdentityPolicyEvaluation(NamedTuple):
+    task_relation: object
+    autoembedding_relation: object
+    secondary_relation: object | None
+    autoembedding_secondary_relation: object | None
+    artifact_receipt: object | None
+    cover_execution_receipt: Mapping[str, object]
+
+
+class PolicyEvaluationAccumulator(NamedTuple):
+    policy: BasisRejectionPolicy
+    representative_source_identities: tuple[int, ...]
+    task_relation_arrivals: TaskMetricRelationArrivalQueue
+    autoembedding_relation_arrivals: TaskMetricRelationArrivalQueue
+    secondary_relation_arrivals: TaskMetricRelationArrivalQueue
+    autoembedding_secondary_relation_arrivals: TaskMetricRelationArrivalQueue
+    artifact_receipts: list
+    cover_execution_receipts: list
+
+
+def _evaluate_identity_policy(
+    model,
+    source_case,
+    analyzed,
+    evaluation_configuration: Mapping[str, object],
+    device: torch.device,
+    source_identity: int,
+    policy: BasisRejectionPolicy,
+    output_directory: Path,
+    publish_artifact: bool,
+    presentation_configuration: Mapping[str, object],
+    physical_row_capacity: int,
+) -> IdentityPolicyEvaluation:
+    prepared = prepare_analyzed_task_basis_source_autoencoding(
+        source_case,
+        analyzed,
+        policy,
+    )
+    sweep = _evaluate_complete_cover_sweep(
+        model,
+        prepared,
+        source_identity,
+        physical_row_capacity,
+    )
+    reconstruction_rows = sweep.reconstruction_rows
+    autoembedding_rows = sweep.autoembedding_rows
+    cover_execution_receipt = {
+        "source_identity": source_identity,
+        "cover_count": sweep.cover_count,
+        "achieved_row_high_water": sweep.achieved_row_high_water,
+        "metadata_header_copy_count": sweep.metadata_header_copy_count,
+        "metadata_header_integer_scalars_per_copy": (
+            sweep.metadata_header_integer_scalars_per_copy
+        ),
+        "metadata_header_target_mismatch_count": (
+            sweep.metadata_header_target_mismatch_count
+        ),
+        "metadata_header_copy_disagreement_count": (
+            sweep.metadata_header_copy_disagreement_count
+        ),
     }
-
-
-def _concatenate_secondary_relations(
-    relations: list[TaskBasisSecondaryRelation],
-) -> TaskBasisSecondaryRelation:
-    return TaskBasisSecondaryRelation(
-        source_identities=torch.cat(
-            tuple(item.source_identities for item in relations)
+    task_relation = append_exhaustive_cover_sequence_rate_relation(
+        conditioned_task_basis_metric_relation(
+            source_case,
+            prepared,
+            reconstruction_rows,
         ),
-        metric_names=relations[0].metric_names,
-        metric_columns=torch.cat(
-            tuple(item.metric_columns for item in relations)
-        ),
+        sweep.packets,
+        sweep.encoder_outputs,
+        sweep.cover_reconstruction_rows,
+        sweep.cover_decoded_geometries,
+    )
+    autoembedding_relation = selected_task_basis_autoembedding_metric_relation(
+        source_case,
+        prepared,
+        autoembedding_rows,
+    )
+    interpretation = interpret_task_basis_output(
+        source_case,
+        evaluation_configuration,
+        prepared,
+        reconstruction_rows,
+        sweep.decoded_metadata.geometry,
+    )
+    autoembedding_interpretation = interpret_task_basis_output(
+        source_case,
+        evaluation_configuration,
+        prepared,
+        autoembedding_rows,
+        prepared.target.geometry,
+    )
+    match publish_artifact:
+        case True:
+            arrival = publish_task_basis_evaluation_artifacts(
+                source_case,
+                device,
+                prepared,
+                reconstruction_rows,
+                interpretation,
+                task_relation,
+                policy,
+                (source_identity,),
+                presentation_configuration,
+            )
+            match arrival:
+                case None:
+                    artifact_receipt = None
+                case _:
+                    artifact_receipt = consume_task_basis_artifacts(
+                        source_case,
+                        arrival,
+                        str(output_directory / "artifacts"),
+                    )
+        case False:
+            artifact_receipt = None
+    secondary = task_basis_secondary_relation(source_case, interpretation)
+    autoembedding_secondary = task_basis_secondary_relation(
+        source_case,
+        autoembedding_interpretation,
+    )
+    return IdentityPolicyEvaluation(
+        task_relation=task_relation,
+        autoembedding_relation=autoembedding_relation,
+        secondary_relation=secondary,
+        autoembedding_secondary_relation=autoembedding_secondary,
+        artifact_receipt=artifact_receipt,
+        cover_execution_receipt=cover_execution_receipt,
     )
 
 
-def _evaluate_policy(
-    model,
-    source_case,
-    source,
-    model_configuration: Mapping[str, object],
-    source_configuration: Mapping[str, object],
-    evaluation_configuration: Mapping[str, object],
-    device: torch.device,
-    source_identities: tuple[int, ...],
+def _policy_evaluation_accumulator(
     policy: BasisRejectionPolicy,
-    output_directory: Path,
-    representative_source_identities: tuple[int, ...],
     presentation_configuration: Mapping[str, object],
+    device: torch.device,
+) -> PolicyEvaluationAccumulator:
+    return PolicyEvaluationAccumulator(
+        policy=policy,
+        representative_source_identities=_presentation_source_identities(
+            presentation_configuration,
+            policy,
+        ),
+        task_relation_arrivals=TaskMetricRelationArrivalQueue(device),
+        autoembedding_relation_arrivals=TaskMetricRelationArrivalQueue(device),
+        secondary_relation_arrivals=TaskMetricRelationArrivalQueue(device),
+        autoembedding_secondary_relation_arrivals=(
+            TaskMetricRelationArrivalQueue(device)
+        ),
+        artifact_receipts=[],
+        cover_execution_receipts=[],
+    )
+
+
+def _accumulate_identity_policy_evaluation(
+    accumulator: PolicyEvaluationAccumulator,
+    evaluation: IdentityPolicyEvaluation,
+) -> None:
+    accumulator.task_relation_arrivals.publish(evaluation.task_relation)
+    accumulator.autoembedding_relation_arrivals.publish(
+        evaluation.autoembedding_relation
+    )
+    accumulator.cover_execution_receipts.append(
+        evaluation.cover_execution_receipt
+    )
+    match evaluation.secondary_relation:
+        case None:
+            pass
+        case relation:
+            accumulator.secondary_relation_arrivals.publish(relation)
+    match evaluation.autoembedding_secondary_relation:
+        case None:
+            pass
+        case relation:
+            accumulator.autoembedding_secondary_relation_arrivals.publish(
+                relation
+            )
+    match evaluation.artifact_receipt:
+        case None:
+            pass
+        case receipt:
+            accumulator.artifact_receipts.append(receipt)
+
+
+def _complete_policy_evaluation(
+    accumulator: PolicyEvaluationAccumulator,
     physical_row_capacity: int,
 ) -> dict[str, object]:
-    task_relations = []
-    autoembedding_relations = []
-    secondary_relations = []
-    autoembedding_secondary_relations = []
-    artifact_receipts = []
-    cover_execution_receipts = []
-    representative_set = frozenset(representative_source_identities)
-    for source_identity in source_identities:
-        prepared = prepare_task_basis_source_autoencoding(
-            source_case,
-            source,
-            model_configuration,
-            source_configuration,
-            device,
-            (source_identity,),
-            policy,
-        )
-        sweep = _evaluate_complete_cover_sweep(
-            model,
-            prepared,
-            source_identity,
-            physical_row_capacity,
-        )
-        reconstruction_rows = sweep.reconstruction_rows
-        autoembedding_rows = sweep.autoembedding_rows
-        cover_execution_receipts.append(
-            {
-                "source_identity": source_identity,
-                "cover_count": sweep.cover_count,
-                "achieved_row_high_water": sweep.achieved_row_high_water,
-                "metadata_header_copy_count": (
-                    sweep.metadata_header_copy_count
-                ),
-                "metadata_header_integer_scalars_per_copy": (
-                    sweep.metadata_header_integer_scalars_per_copy
-                ),
-                "metadata_header_target_mismatch_count": (
-                    sweep.metadata_header_target_mismatch_count
-                ),
-                "metadata_header_copy_disagreement_count": (
-                    sweep.metadata_header_copy_disagreement_count
-                ),
-            }
-        )
-        task_relation = append_exhaustive_cover_sequence_rate_relation(
-            complete_task_basis_metric_relation(
-                source_case,
-                prepared,
-                reconstruction_rows,
-            ),
-            sweep.packets,
-            sweep.encoder_outputs,
-            sweep.cover_reconstruction_rows,
-            sweep.decoded_metadata.geometry,
-        )
-        autoembedding_relation = selected_task_basis_metric_relation(
-            source_case,
-            prepared,
-            autoembedding_rows,
-        )
-        interpretation = interpret_task_basis_output(
-            source_case,
-            evaluation_configuration,
-            prepared,
-            reconstruction_rows,
-            sweep.decoded_metadata,
-        )
-        autoembedding_interpretation = interpret_task_basis_output(
-            source_case,
-            evaluation_configuration,
-            prepared,
-            autoembedding_rows,
-            sweep.decoded_metadata,
-        )
-        match source_identity in representative_set:
-            case True:
-                arrival = publish_task_basis_evaluation_artifacts(
-                    source_case,
-                    device,
-                    prepared,
-                    reconstruction_rows,
-                    interpretation,
-                    task_relation,
-                    policy,
-                    (source_identity,),
-                    presentation_configuration,
-                )
-                match arrival:
-                    case None:
-                        pass
-                    case _:
-                        artifact_receipts.append(
-                            consume_task_basis_artifacts(
-                                source_case,
-                                arrival,
-                                str(output_directory / "artifacts"),
-                            )
-                        )
-            case False:
-                pass
-        task_relations.append(retain_task_metric_relation(task_relation))
-        autoembedding_relations.append(
-            retain_task_metric_relation(autoembedding_relation)
-        )
-        secondary = task_basis_secondary_relation(source_case, interpretation)
-        match secondary:
-            case None:
-                pass
-            case _:
-                secondary_relations.append(
-                    TaskBasisSecondaryRelation(
-                        source_identities=(
-                            secondary.source_identities.detach().to("cpu")
-                        ),
-                        metric_names=secondary.metric_names,
-                        metric_columns=(
-                            secondary.metric_columns.detach().to("cpu")
-                        ),
-                    )
-                )
-        autoembedding_secondary = task_basis_secondary_relation(
-            source_case,
-            autoembedding_interpretation
-        )
-        match autoembedding_secondary:
-            case None:
-                pass
-            case _:
-                autoembedding_secondary_relations.append(
-                    TaskBasisSecondaryRelation(
-                        source_identities=(
-                            autoembedding_secondary.source_identities.detach().to(
-                                "cpu"
-                            )
-                        ),
-                        metric_names=autoembedding_secondary.metric_names,
-                        metric_columns=(
-                            autoembedding_secondary.metric_columns.detach().to(
-                                "cpu"
-                            )
-                        ),
-                    )
-                )
-    task_relation = concatenate_task_metric_relations(task_relations)
-    autoembedding_relation = concatenate_task_metric_relations(
-        autoembedding_relations
+    policy = accumulator.policy
+    task_relation = concatenate_task_metric_relation_receipts(
+        accumulator.task_relation_arrivals.finish()
+    )
+    autoembedding_relation = concatenate_task_metric_relation_receipts(
+        accumulator.autoembedding_relation_arrivals.finish()
+    )
+    sequence_rate = task_metric_receipt_table(task_relation, "sequence_rate")
+    selected_row_position = sequence_rate.metric_names.index(
+        "conditioning_selected_coefficient_rows"
     )
     return {
         "policy": policy.name,
         "critical_epsilon": policy.critical_epsilon,
         "child_logit_tail_mass": policy.child_logit_tail_mass,
+        "policy_response": {
+            "source_identities": (
+                sequence_rate.axis_coordinates[:, 0]
+                .detach()
+                .to(torch.int64)
+                .tolist()
+            ),
+            "conditioning_selected_coefficient_rows": (
+                sequence_rate.metric_columns[:, selected_row_position]
+                .detach()
+                .to(torch.int64)
+                .tolist()
+            ),
+        },
         "cover_execution": {
             "physical_row_capacity": physical_row_capacity,
             "metadata_header_execution": (
                 "complete_header_repeated_per_cover"
             ),
             "metadata_header_recovery": (
-                "first_copy_after_exact_integer_agreement"
+                "first_copy_after_exact_local_receipt_and_"
+                "source_invariant_agreement"
             ),
             "metric_materialization": "exactly_once_exhaustive_receipts",
             "complete_document_metric_materialization": (
                 "stitch_exactly_once_receipts_before_total_coefficient_mse"
             ),
-            "source_identity_receipts": cover_execution_receipts,
+            "source_identity_receipts": (
+                accumulator.cover_execution_receipts
+            ),
         },
         "task_relation": serialize_task_metric_relation(task_relation),
         "coefficient_autoembedding_relation": serialize_task_metric_relation(
             autoembedding_relation
         ),
         "secondary_synthesis_relation": _optional_secondary_relation_report(
-            secondary_relations
+            accumulator.secondary_relation_arrivals
         ),
         "coefficient_autoembedding_secondary_synthesis_relation": (
             _optional_secondary_relation_report(
-                autoembedding_secondary_relations
+                accumulator.autoembedding_secondary_relation_arrivals
             )
         ),
-        "artifacts": artifact_receipts,
-}
+        "artifacts": accumulator.artifact_receipts,
+    }
 
 
 def _optional_secondary_relation_report(
-    relations: list[TaskBasisSecondaryRelation],
+    arrivals: TaskMetricRelationArrivalQueue,
 ) -> dict[str, object] | None:
+    relations = arrivals.finish()
     match relations:
-        case []:
+        case ():
             return None
         case _:
-            return _secondary_relation_report(
-                _concatenate_secondary_relations(relations)
+            return serialize_task_metric_relation(
+                concatenate_task_metric_relation_receipts(relations)
             )
 
 
@@ -652,6 +760,136 @@ def _presentation_source_identities(
             case malformed:
                 raise TypeError(f"unsupported presentation case {malformed!r}")
     return tuple(identities)
+
+
+def _policy_response_axis_receipt(
+    reports: list[Mapping[str, object]],
+    *,
+    fixed_coordinate: str,
+    swept_coordinate: str,
+) -> list[dict[str, object]]:
+    grouped: dict[float, list[Mapping[str, object]]] = {}
+    for report in reports:
+        grouped.setdefault(float(report[fixed_coordinate]), []).append(report)
+    receipts = []
+    for fixed_value, group in grouped.items():
+        match len(group) >= 2:
+            case True:
+                ordered = tuple(
+                    report
+                    for _coordinate, _ordinal, report in sorted(
+                        (
+                            float(report[swept_coordinate]),
+                            ordinal,
+                            report,
+                        )
+                        for ordinal, report in enumerate(group)
+                    )
+                )
+                for lower, upper in zip(
+                    ordered[:-1],
+                    ordered[1:],
+                    strict=True,
+                ):
+                    lower_rows = tuple(
+                        int(value)
+                        for value in lower["policy_response"][
+                            "conditioning_selected_coefficient_rows"
+                        ]
+                    )
+                    upper_rows = tuple(
+                        int(value)
+                        for value in upper["policy_response"][
+                            "conditioning_selected_coefficient_rows"
+                        ]
+                    )
+                    nonincreasing = tuple(
+                        upper_value <= lower_value
+                        for lower_value, upper_value in zip(
+                            lower_rows,
+                            upper_rows,
+                            strict=True,
+                        )
+                    )
+                    strictly_decreased = tuple(
+                        upper_value < lower_value
+                        for lower_value, upper_value in zip(
+                            lower_rows,
+                            upper_rows,
+                            strict=True,
+                        )
+                    )
+                    match all(nonincreasing), any(strictly_decreased):
+                        case True, True:
+                            receipts.append(
+                                {
+                                    fixed_coordinate: fixed_value,
+                                    "swept_coordinate": swept_coordinate,
+                                    "lower": float(lower[swept_coordinate]),
+                                    "upper": float(upper[swept_coordinate]),
+                                    "lower_rows": list(lower_rows),
+                                    "upper_rows": list(upper_rows),
+                                }
+                            )
+                        case invalid:
+                            raise ValueError(
+                                "policy-selected row counts do not strictly "
+                                f"decrease along {swept_coordinate}: {invalid!r}, "
+                                f"{lower_rows!r} -> {upper_rows!r}"
+                            )
+            case False:
+                pass
+    return receipts
+
+
+def _policy_response_receipt(
+    reports: list[Mapping[str, object]],
+) -> dict[str, object]:
+    identity_rows = tuple(
+        tuple(int(value) for value in report["policy_response"]["source_identities"])
+        for report in reports
+    )
+    match len(set(identity_rows)):
+        case 1:
+            pass
+        case _:
+            raise ValueError(
+                f"policy sweep changed its source identity relation {identity_rows!r}"
+            )
+    selected_rows = tuple(
+        tuple(
+            int(value)
+            for value in report["policy_response"][
+                "conditioning_selected_coefficient_rows"
+            ]
+        )
+        for report in reports
+    )
+    match len(set(selected_rows)) == len(selected_rows):
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "distinct policy coordinates produced duplicate conditioning "
+                f"row relations {selected_rows!r}"
+            )
+    epsilon_receipts = _policy_response_axis_receipt(
+        reports,
+        fixed_coordinate="child_logit_tail_mass",
+        swept_coordinate="critical_epsilon",
+    )
+    tail_receipts = _policy_response_axis_receipt(
+        reports,
+        fixed_coordinate="critical_epsilon",
+        swept_coordinate="child_logit_tail_mass",
+    )
+    return {
+        "source_identities": list(identity_rows[0]),
+        "distinct_policy_response_count": len(set(selected_rows)),
+        "declared_policy_count": len(reports),
+        "critical_epsilon_monotonic_receipts": epsilon_receipts,
+        "child_logit_tail_monotonic_receipts": tail_receipts,
+    }
 
 
 def _named_member_mapping(
@@ -698,6 +936,22 @@ def _checkpoint_output_name(path: Path, output_suffix: str | None) -> str:
             return path.stem
         case str() as suffix:
             return f"{path.stem}_{suffix}"
+
+
+def _evaluation_policy(values: object) -> BasisRejectionPolicy:
+    match values:
+        case {
+            "name": str() as name,
+            "critical_epsilon": (float() | int()) as critical_epsilon,
+            "child_logit_tail_mass": (float() | int()) as tail_mass,
+        }:
+            return BasisRejectionPolicy(
+                name,
+                float(critical_epsilon),
+                float(tail_mass),
+            )
+        case malformed:
+            raise TypeError(f"unsupported evaluation policy {malformed!r}")
 
 
 def _evaluate_member(
@@ -752,7 +1006,10 @@ def _evaluate_member(
                 f"{malformed!r}"
             )
     output_directory = (
-        ROOT / str(presentation["output_directory"]) / output_name
+        ROOT
+        / str(configuration["presentation"]["output_directory"])
+        / member.name
+        / output_name
     )
     output_directory.mkdir(parents=True, exist_ok=True)
     source = open_task_basis_source(
@@ -762,63 +1019,73 @@ def _evaluate_member(
         source_configuration=member.source_configuration,
         device=device,
     )
-    model_free = tuple(
-        model_free_task_basis_relation(
-            member.source_case,
-            source,
-            member.source_configuration,
-            device,
-            source_identity,
-        )
-        for source_identity in evaluation_source_identities
-    )
-    reports = []
     physical_row_capacity = int(
         configuration["execution"]["task_basis_covers"][
             "physical_row_capacity"
         ]
     )
-    for values in evaluation["policies"]:
-        match values:
-            case {
-                "name": name,
-                "critical_epsilon": critical_epsilon,
-                "child_logit_tail_mass": child_logit_tail_mass,
-            }:
-                policy = BasisRejectionPolicy(
-                    str(name),
-                    float(critical_epsilon),
-                    float(child_logit_tail_mass),
-                )
-                match publish_artifacts:
-                    case True:
-                        artifact_source_identities = (
-                            _presentation_source_identities(
-                                presentation,
-                                policy,
-                            )
-                        )
-                    case False:
-                        artifact_source_identities = ()
-                reports.append(
-                    _evaluate_policy(
-                        model,
-                        member.source_case,
-                        source,
-                        model_values,
-                        member.source_configuration,
-                        evaluation,
-                        device,
-                        evaluation_source_identities,
-                        policy,
-                        output_directory,
-                        artifact_source_identities,
-                        presentation,
-                        physical_row_capacity,
-                    )
-                )
-            case malformed:
-                raise TypeError(f"unsupported evaluation policy {malformed!r}")
+    accumulators = tuple(
+        _policy_evaluation_accumulator(
+            _evaluation_policy(values),
+            presentation,
+            device,
+        )
+        for values in evaluation["policies"]
+    )
+    model_free_arrivals = TaskMetricRelationArrivalQueue(device)
+    for source_identity in evaluation_source_identities:
+        model_free_arrivals.publish(
+            model_free_task_basis_relation(
+                member.source_case,
+                source,
+                member.source_configuration,
+                device,
+                source_identity,
+            )
+        )
+        analyzed = analyze_task_basis_source(
+            member.source_case,
+            source,
+            model_values,
+            member.source_configuration,
+            device,
+            (source_identity,),
+        )
+        for accumulator in accumulators:
+            match (
+                publish_artifacts,
+                source_identity
+                in accumulator.representative_source_identities,
+            ):
+                case True, True:
+                    publish_artifact = True
+                case _:
+                    publish_artifact = False
+            _accumulate_identity_policy_evaluation(
+                accumulator,
+                _evaluate_identity_policy(
+                    model,
+                    member.source_case,
+                    analyzed,
+                    evaluation,
+                    device,
+                    source_identity,
+                    accumulator.policy,
+                    output_directory,
+                    publish_artifact,
+                    presentation,
+                    physical_row_capacity,
+                ),
+            )
+        del analyzed
+    reports = [
+        _complete_policy_evaluation(
+            accumulator,
+            physical_row_capacity,
+        )
+        for accumulator in accumulators
+    ]
+    policy_response = _policy_response_receipt(reports)
     report_path = output_directory / "eval.json"
     report_path.write_text(
         json.dumps(
@@ -845,8 +1112,11 @@ def _evaluate_member(
                     source,
                 ),
                 "source_identities": list(evaluation_source_identities),
-                "model_free_basis_relation": _secondary_relation_report(
-                    _concatenate_secondary_relations(list(model_free))
+                "policy_response": policy_response,
+                "model_free_basis_relation": serialize_task_metric_relation(
+                    concatenate_task_metric_relation_receipts(
+                        model_free_arrivals.finish()
+                    )
                 ),
                 "outputs": reports,
             },
@@ -871,6 +1141,9 @@ def evaluate_checkpoint_envelope(
     retained_training_contract = _bound_checkpoint_training_contract(
         envelope,
         configuration,
+    )
+    checkpoint_finiteness = _finite_checkpoint_model_state(
+        envelope["model_state"]
     )
     model_values = complete_checkpoint_model_configuration(
         retained_training_contract
@@ -940,6 +1213,9 @@ def evaluate_checkpoint_envelope(
                 "model_contract": retained_training_contract["model"],
                 "training_contract": retained_training_contract["training"],
                 "resolved_training_contract": retained_training_contract,
+                "checkpoint_model_state_finiteness": (
+                    checkpoint_finiteness._asdict()
+                ),
                 "member_reports": {
                     name: repository_reference(member_report)
                     for name, member_report in member_reports

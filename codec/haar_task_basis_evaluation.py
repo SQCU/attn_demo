@@ -11,7 +11,6 @@ from codec.haar_task_basis_artifacts import (
     consume_haar_task_basis_artifacts,
     publish_haar_task_basis_artifacts,
 )
-from codec.task_basis_metric_types import TaskBasisSecondaryRelation
 from src.data import basis_geometry as geometry_schema
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.coefficients import pack_subbands, unpack_subbands
@@ -19,7 +18,7 @@ from src.data.haar_task_basis import (
     HaarTaskBasisConfig,
     sample_haar_task_basis_source,
 )
-from src.data.task_metric_relation import TaskMetricRelation
+from src.data.task_metric_relation import TaskMetricRelation, TaskMetricTable
 
 
 class RecoveredHaarPresentationGeometry(NamedTuple):
@@ -47,7 +46,7 @@ def model_free_haar_task_basis_relation(
     source_configuration: Mapping[str, object],
     device: torch.device,
     source_identity: int,
-) -> TaskBasisSecondaryRelation:
+) -> TaskMetricRelation:
     sampled = sample_haar_task_basis_source(source, (source_identity,))
     errors = []
     scalar_counts = []
@@ -70,27 +69,36 @@ def model_free_haar_task_basis_relation(
         )
         scalar_counts.append(scalar_count)
     error = torch.stack(errors)
-    return TaskBasisSecondaryRelation(
-        source_identities=torch.full(
-            (error.shape[0],),
-            source_identity,
-            dtype=torch.int64,
-            device=error.device,
-        ),
-        metric_names=(
-            "coefficient_storage_roundtrip_mse",
-            "coefficient_scalar_count",
-        ),
-        metric_columns=torch.stack(
-            (
-                error,
-                torch.tensor(
-                    scalar_counts,
-                    dtype=torch.float32,
-                    device=error.device,
+    identities = torch.full(
+        (error.shape[0],),
+        source_identity,
+        dtype=torch.int64,
+        device=error.device,
+    )
+    return TaskMetricRelation(
+        basis_name="haar_coefficient_storage_roundtrip_v1",
+        retained_population_tables=("secondary_document",),
+        tables=(
+            TaskMetricTable(
+                name="secondary_document",
+                axis_names=("source_identity",),
+                axis_coordinates=identities[:, None],
+                metric_names=(
+                    "coefficient_storage_roundtrip_mse",
+                    "coefficient_scalar_count",
+                ),
+                metric_columns=torch.stack(
+                    (
+                        error,
+                        torch.tensor(
+                            scalar_counts,
+                            dtype=torch.float32,
+                            device=error.device,
+                        ),
+                    ),
+                    dim=1,
                 ),
             ),
-            dim=1,
         ),
     )
 
@@ -99,16 +107,16 @@ def interpret_haar_task_basis_output(
     evaluation_configuration: Mapping[str, object],
     prepared,
     rows: PackedBasisRows,
-    decoded_metadata,
+    geometry,
 ) -> HaarTaskBasisInterpretation:
     axes = geometry_schema.select_records(
-        decoded_metadata.geometry,
+        geometry,
         geometry_schema.BASIS_GEOMETRY_AXIS_RECORD,
     )
     extents = axes.values[
         :, geometry_schema.AXIS_EXTENT_COLUMN
     ].reshape(-1, 2)
-    document_count = decoded_metadata.geometry.document_row_offsets.shape[0] - 1
+    document_count = geometry.document_row_offsets.shape[0] - 1
     levels = torch.zeros(
         document_count,
         dtype=torch.int64,

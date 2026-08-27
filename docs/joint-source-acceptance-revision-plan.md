@@ -51,9 +51,13 @@ already requires):
 3. Telemetry retains the complete-document
    `total_coefficient_mse` objective (and the other shared document metric
    columns) partitioned by source membership, and each source's column
-   descends over the run. The production embedding/unembedding diagnostic
-   remains selected-to-selected and retains
-   `selected_autoencoding_coefficient_mse` separately.
+   descends over the run. Complete-target support, histogram, covariance, and
+   time-indexed metrics may not substitute the selected conditioning document
+   as their target. The separately named
+   `conditioning_reconstruction_coefficient_mse` measures the zero-extended
+   conditioning-to-decoder relation. The production embedding/unembedding
+   diagnostic remains selected-to-selected and retains
+   `selected_autoembedding_coefficient_mse` separately.
 4. Initial/middle/final checkpoints of that run, evaluated with the existing
    identical-identity checkpoint series, improve every source's primary
    coefficient-task metrics from initial to final. Secondary named
@@ -68,6 +72,50 @@ already requires):
 
 A report of the form "N passing runs, one per field kind" must be refused as
 not testing the claim.
+
+6. Policy-response validity (added 2026-08-27, from the confirmed audio
+   defect): every member's preparation must actually be conditioned by the
+   supplied `(critical_epsilon, child_logit_tail_mass)` coordinate. For each
+   member, the retained per-policy relations must include the achieved
+   selected/conditioning row counts, and those counts must differ across
+   distinct swept policy coordinates (decreasing in `critical_epsilon` for a
+   fixed identity set). Identical retained-row counts across distinct policy
+   coordinates invalidate that member's sweep. A source may keep an
+   independently sampled rate budget as a training-time rate-example
+   augmentation, but the evaluated policy coordinate must drive selection
+   through the shared realization
+   (`realize_basis_rejection` / `select_refinement_nodes`) or an explicitly
+   declared, retained policy-to-budget functional — never be discarded.
+   The same run-level consequence must be checked in training telemetry:
+   with one shared policy draw per update, a member whose retained rows do
+   not respond to that draw is policy-unconditioned, which reintroduces a
+   per-source policy family — the rejected shape.
+
+7. Coefficient-support metrics are measured on the true support union. For
+   target support `A` and reconstruction support `B`, the retained relation
+   contains every coordinate in `A ∪ B`; target and reconstruction values are
+   zero-extended only on the side where that coordinate is absent. Therefore
+   `invented_coefficient_rows` counts `B \ A`, support precision includes
+   those inventions, and total coefficient error includes their value energy.
+   A target-side left join cannot satisfy this clause and may not retain a
+   `coefficient_union`, `support_precision`, `invented_coefficient_rows`, or
+   `total_coefficient_mse` name. If a separately useful target-supported
+   relation is retained, its name and columns must say that reconstruction-only
+   coordinates were excluded.
+
+8. Every coefficient normalization is a versioned literal in the source
+   configuration and checkpoint training contract. The source-owned exact
+   per-document tensor and its declared metadata summary are both interpreted
+   under that law. A checkpoint whose normalization contract differs from the
+   configured source is refused; an evaluator may not silently rescale it.
+   Changing either the normalization formula or the epsilon score derived from
+   it starts a new comparison series: policy coordinates must be recalibrated
+   under the new formula, and the joint run and every standalone
+   matched-wallclock operand must be retrained and reevaluated under that same
+   declared contract.
+   Pre-change and post-change results are explicitly non-comparable and may not
+   be placed on one acceptance curve by relabeling, analytic conversion, or
+   decoder-side compensation.
 
 ## Work items
 
@@ -152,6 +200,46 @@ Haar declares `R = 2, T = 0`, emits
 `task_basis_encoder_packet`. Its empty temporal key is the ordinary empty
 product, and its declared four-column task address is retained independently
 of joint-packet padding.
+
+Every imported Haar, audio, motion, and pulse-echo source configuration
+declares the same literal normalization `coefficient_row_l2_rms_v1`; the
+resolved source mapping is retained verbatim in the checkpoint training
+contract and therefore in its digest. For complete coefficient rows
+`v_0, ..., v_(N-1)`, where each `v_r` is exactly the live scalar prefix of
+that row, its scale and row score are
+
+```text
+coefficient_row_l2_rms_v1(v) =
+  sqrt((1 / N) * sum_r ||v_r||_2^2)
+
+serialized_log_epsilon(r) =
+  log(max(||v_r||_2 / coefficient_row_l2_rms_v1(v), tiny))
+```
+
+This is a per-row L2 RMS, not a per-scalar RMS. A real row has `C` live lanes;
+a complex chirplet row has `2C` interleaved real/imaginary live lanes. Storage
+padding beyond those live lanes contributes neither energy nor a denominator,
+and the denominator is always `N`, never `N*C` or `N*2C`. The one exact scale
+tensor is used by source epsilon preparation, model normalization, and decoder
+unembedding. Its Q16 base-2 logarithm is the normalization summary carried in
+the geometry prologue; that summary is derived from the exact tensor and is
+not an independent scale authority. Finite-product sources compute it only
+after complete zero-extended block analysis, over the resulting complex
+coefficient rows. RMS of the pre-analysis real source field is a different
+quantity and may not populate this summary.
+
+For Haar specifically, two additional source-owned record forms remain inside
+`metadata_img`. Local tag 1 is one policy record per document carrying Q16
+`log2(critical_epsilon)` and Q16 `child_logit_tail_mass`. Local tag 2 is one
+root-address record per causal root carrying the stable local root position
+followed by that root's exact
+`(basis_round, row, column, orientation)` task address. These are exact
+operands for interpreting the selected document:
+they transmit policy and root placement in the decoded header and count toward
+header rate. The exhaustive header receipt refuses any integer mismatch, so
+the source-owned complete row layout cannot mask their loss. Their local record
+tags parse the already selected Haar synthesis grammar; they do not select Haar
+or create a model branch.
 
 ### 5. Motion source
 

@@ -13,7 +13,6 @@ from codec.metric_figure_rendering import (
     MetricFigureLayout,
     MetricSeries,
     write_metric_grid,
-    write_metric_grid_video,
 )
 from codec.repository_paths import repository_reference
 from src.data.video_export import open_video_sink
@@ -282,7 +281,6 @@ def _render_representative(
         layout.metric_figure_layout,
     )
     metric_path = output / f"{prefix}_metrics_vs_time.png"
-    metric_video_path = output / f"{prefix}_metrics_vs_time.mp4"
     metric_heading = (
         f"Chirplet task and named synthesis metrics | {layout.policy_name} | "
         f"epsilon={layout.critical_epsilon:g} "
@@ -293,13 +291,6 @@ def _render_representative(
         combined_series,
         metric_layout,
         heading=metric_heading,
-    )
-    write_metric_grid_video(
-        metric_video_path,
-        combined_series,
-        metric_layout,
-        heading=metric_heading,
-        rate=24,
     )
     metric_receipts = _metric_receipts(task_series, metric_path)
     mel_metric_receipts = _metric_receipts(mel_series, metric_path)
@@ -350,7 +341,6 @@ def _render_representative(
         "task_metric_time_relation": metric_receipts,
         "secondary_metric_time_relation": mel_metric_receipts,
         "metric_time_figure": repository_reference(metric_path),
-        "metric_time_video": repository_reference(metric_video_path),
         "coefficient_atlas_comparison_video": repository_reference(atlas_path),
         "coefficient_atlas_panel_order": {
             "top_left": "target",

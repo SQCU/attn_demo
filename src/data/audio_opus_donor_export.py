@@ -241,7 +241,9 @@ def build_audio_opus_donor_population(
                     schedule,
                     device="cpu",
                 )
-                pcm = bytes(cpu_tensor_byte_view(clips.values.contiguous()))
+                pcm_values = clips.values.contiguous()
+                pcm_view = cpu_tensor_byte_view(pcm_values)
+                pcm = bytes(pcm_view.view)
                 for bitrate in config.configured_bitrates_bits_per_second:
                     encoded = _ffmpeg_filter(
                         ffmpeg_libopus_encoder_command(

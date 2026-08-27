@@ -13,12 +13,15 @@ from codec.task_basis_experiment import task_basis_training_contract_sha256
 
 ROOT = Path(__file__).resolve().parents[1]
 EVALUATION_SERIES_CHECKPOINT_NAMES = ("initial", "middle", "final")
-MATCHED_WALLCLOCK_DOCUMENT_METRICS = (
-    "selected_autoencoding_coefficient_mse",
+MATCHED_WALLCLOCK_TASK_DOCUMENT_METRICS = (
+    "conditioning_reconstruction_coefficient_mse",
     "total_coefficient_mse",
     "reconstruction_coefficient_rows",
     "support_recall",
     "support_precision",
+)
+MATCHED_WALLCLOCK_AUTOEMBEDDING_DOCUMENT_METRICS = (
+    "selected_autoembedding_coefficient_mse",
 )
 MATCHED_WALLCLOCK_HISTOGRAM_METRIC = "coefficient_histogram_kl"
 MATCHED_WALLCLOCK_RELATIONS = (
@@ -289,10 +292,13 @@ def _member_report(
             "format": formats.TASK_BASIS_EVALUATION_FORMAT,
             "checkpoint": str() as aggregate_checkpoint,
             "training_contract_sha256": str() as aggregate_digest,
-            "resolved_training_contract": Mapping() as aggregate_contract,
+            "training_state": Mapping() as aggregate_training_state,
+            "resolved_training_contract": {
+                "task_basis_source_members": Mapping() as source_members,
+            } as aggregate_contract,
             "member_reports": Mapping() as member_reports,
         }:
-            pass
+            source_contract = source_members[member_name]
         case malformed:
             raise TypeError(f"unsupported aggregate evaluation report {malformed!r}")
     match task_basis_training_contract_sha256(aggregate_contract) == aggregate_digest:
@@ -309,9 +315,10 @@ def _member_report(
             "format": formats.TASK_BASIS_EVALUATION_FORMAT,
             "checkpoint": str() as member_checkpoint,
             "training_contract_sha256": str() as member_digest,
+            "training_state": Mapping() as member_training_state,
             "source_member": str() as retained_member_name,
             "basis": str(),
-            "source_contract": Mapping(),
+            "source_contract": Mapping() as retained_source_contract,
             "source_identities": list(),
             "outputs": list(),
         }:
@@ -324,8 +331,10 @@ def _member_report(
         retained_member_name == member_name,
         member_checkpoint == aggregate_checkpoint,
         member_digest == aggregate_digest,
+        dict(member_training_state) == dict(aggregate_training_state),
+        dict(retained_source_contract) == dict(source_contract),
     ):
-        case True, True, True:
+        case True, True, True, True, True:
             return path, report
         case provenance:
             raise ValueError(
@@ -417,7 +426,18 @@ def _matched_relation_rows(
         relation_name,
         "document",
     )
-    for metric in MATCHED_WALLCLOCK_DOCUMENT_METRICS:
+    match relation_name:
+        case "task_relation":
+            document_metrics = MATCHED_WALLCLOCK_TASK_DOCUMENT_METRICS
+        case "coefficient_autoembedding_relation":
+            document_metrics = (
+                MATCHED_WALLCLOCK_AUTOEMBEDDING_DOCUMENT_METRICS
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported matched-wallclock relation {unsupported!r}"
+            )
+    for metric in document_metrics:
         rows.append(
             _comparison_row(
                 key,
@@ -428,26 +448,34 @@ def _matched_relation_rows(
                 standalone_table,
             )
         )
-    joint_histogram = _table(
-        joint_output,
-        relation_name,
-        "coefficient_component_histogram",
-    )
-    standalone_histogram = _table(
-        standalone_output,
-        relation_name,
-        "coefficient_component_histogram",
-    )
-    rows.append(
-        _comparison_row(
-            key,
-            relation_name,
-            "coefficient_component_histogram",
-            MATCHED_WALLCLOCK_HISTOGRAM_METRIC,
-            joint_histogram,
-            standalone_histogram,
-        )
-    )
+    match relation_name:
+        case "task_relation":
+            joint_histogram = _table(
+                joint_output,
+                relation_name,
+                "coefficient_component_histogram",
+            )
+            standalone_histogram = _table(
+                standalone_output,
+                relation_name,
+                "coefficient_component_histogram",
+            )
+            rows.append(
+                _comparison_row(
+                    key,
+                    relation_name,
+                    "coefficient_component_histogram",
+                    MATCHED_WALLCLOCK_HISTOGRAM_METRIC,
+                    joint_histogram,
+                    standalone_histogram,
+                )
+            )
+        case "coefficient_autoembedding_relation":
+            pass
+        case unsupported:
+            raise TypeError(
+                f"unsupported matched-wallclock relation {unsupported!r}"
+            )
     return rows
 
 
@@ -862,18 +890,14 @@ def write_task_basis_matched_wallclock_relation(
         "aggregation": "none_per_source_raw_task_relation",
         "primary_metric_tables": {
             "task_relation.document": list(
-                MATCHED_WALLCLOCK_DOCUMENT_METRICS
+                MATCHED_WALLCLOCK_TASK_DOCUMENT_METRICS
             ),
             "task_relation.coefficient_component_histogram": [
                 MATCHED_WALLCLOCK_HISTOGRAM_METRIC
             ],
             "coefficient_autoembedding_relation.document": list(
-                MATCHED_WALLCLOCK_DOCUMENT_METRICS
+                MATCHED_WALLCLOCK_AUTOEMBEDDING_DOCUMENT_METRICS
             ),
-            (
-                "coefficient_autoembedding_relation."
-                "coefficient_component_histogram"
-            ): [MATCHED_WALLCLOCK_HISTOGRAM_METRIC],
         },
         "members": {
             str(member_name): _compare_member(
@@ -894,9 +918,10 @@ def write_task_basis_matched_wallclock_relation(
 
 __all__ = [
     "EVALUATION_SERIES_CHECKPOINT_NAMES",
-    "MATCHED_WALLCLOCK_DOCUMENT_METRICS",
+    "MATCHED_WALLCLOCK_AUTOEMBEDDING_DOCUMENT_METRICS",
     "MATCHED_WALLCLOCK_HISTOGRAM_METRIC",
     "MATCHED_WALLCLOCK_RELATIONS",
+    "MATCHED_WALLCLOCK_TASK_DOCUMENT_METRICS",
     "task_basis_evaluation_series_scope",
     "tombstone_task_basis_matched_wallclock_relation",
     "write_task_basis_matched_wallclock_relation",

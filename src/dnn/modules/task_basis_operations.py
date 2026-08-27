@@ -830,7 +830,7 @@ def _prepare_epsilon_ztc_encoding(
     relation = prepare_epsilon_ztc_relation(
         packet,
         metadata.geometry_token_counts,
-        rate.document_ids,
+        rate.observed,
         rate.sampled_log_epsilon,
     )
     sequence = relation.sequence

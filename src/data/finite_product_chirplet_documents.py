@@ -133,6 +133,7 @@ def _analysis_blocks_and_roots(
     block_extents: torch.Tensor,
     chirp_rates_q16: torch.Tensor,
     temporal_axis_count: int,
+    temporal_root_block_extents: torch.Tensor,
 ) -> tuple[
     PackedFiniteProductBlockCoordinates,
     PackedCausalRootSpans,
@@ -143,7 +144,7 @@ def _analysis_blocks_and_roots(
         block_extents[None],
         rounding_mode="floor",
     )
-    support_parts: list[torch.Tensor] = []
+    refinement_parts: list[torch.Tensor] = []
     rate_parts: list[torch.Tensor] = []
     block_root_parts: list[torch.Tensor] = []
     block_counts: list[int] = []
@@ -152,6 +153,7 @@ def _analysis_blocks_and_roots(
     root_ordinal_parts: list[torch.Tensor] = []
     root_document_parts: list[torch.Tensor] = []
     root_counts: list[int] = []
+    root_extent_parts: list[torch.Tensor] = []
     root_base = 0
     key_base = 0
     document_count = fields.document_offsets.shape[0] - 1
@@ -162,31 +164,75 @@ def _analysis_blocks_and_roots(
         match temporal_axis_count:
             case 0:
                 root_count = 1
-                root_coordinates = coordinates.new_empty((1, 0))
+                root_keys = coordinates.new_empty((1, 0))
                 local_roots = coordinates.new_zeros(block_count)
+                refinement_coordinates = coordinates
+                root_extents = local_grid
             case _:
                 temporal_grid = local_grid[:temporal_axis_count]
-                root_count = int(torch.prod(temporal_grid))
-                root_coordinates = _mixed_radix_coordinates(
-                    root_count,
+                buffered_temporal_extents = torch.minimum(
+                    temporal_root_block_extents,
                     temporal_grid,
                 )
-                local_roots = _mixed_radix_ordinals(
+                root_grid = torch.div(
+                    temporal_grid + buffered_temporal_extents - 1,
+                    buffered_temporal_extents,
+                    rounding_mode="floor",
+                )
+                temporal_epochs = torch.div(
                     coordinates[:, :temporal_axis_count],
-                    temporal_grid,
+                    buffered_temporal_extents,
+                    rounding_mode="floor",
+                )
+                local_temporal = torch.remainder(
+                    coordinates[:, :temporal_axis_count],
+                    buffered_temporal_extents,
+                )
+                refinement_coordinates = torch.cat(
+                    (
+                        local_temporal,
+                        coordinates[:, temporal_axis_count:],
+                    ),
+                    dim=1,
+                )
+                root_count = int(torch.prod(root_grid))
+                root_coordinates = _mixed_radix_coordinates(
+                    root_count,
+                    root_grid,
+                )
+                local_roots = _mixed_radix_ordinals(
+                    temporal_epochs,
+                    root_grid,
+                )
+                root_keys = torch.minimum(
+                    (
+                        (root_coordinates + 1)
+                        * buffered_temporal_extents
+                        * block_extents[:temporal_axis_count]
+                    ),
+                    fields.domain_extents[
+                        document,
+                        :temporal_axis_count,
+                    ],
+                )
+                root_extents = torch.cat(
+                    (
+                        buffered_temporal_extents,
+                        local_grid[temporal_axis_count:],
+                    )
                 )
         root_ordinals = torch.arange(
             root_count,
             dtype=torch.int64,
             device=fields.values.device,
         )
-        support_parts.append(coordinates)
+        refinement_parts.append(refinement_coordinates)
         rate_parts.append(
             chirp_rates_q16[document][None].expand(block_count, -1)
         )
         block_root_parts.append(local_roots + root_base)
         block_counts.append(block_count)
-        key_parts.append(root_coordinates.reshape(-1))
+        key_parts.append(root_keys.reshape(-1))
         match temporal_axis_count:
             case 0:
                 key_offset_parts.append(
@@ -210,6 +256,7 @@ def _analysis_blocks_and_roots(
         root_ordinal_parts.append(root_ordinals)
         root_document_parts.append(torch.full_like(root_ordinals, document))
         root_counts.append(root_count)
+        root_extent_parts.append(root_extents)
         root_base += root_count
         key_base += root_count * temporal_axis_count
     root_count_tensor = torch.tensor(
@@ -232,7 +279,7 @@ def _analysis_blocks_and_roots(
     return (
         PackedFiniteProductBlockCoordinates(
             root_span_positions=torch.cat(block_root_parts),
-            support_coordinates=torch.cat(support_parts),
+            refinement_coordinates=torch.cat(refinement_parts),
             chirp_rates_q16=torch.cat(rate_parts),
             document_offsets=exclusive_prefix_offsets(
                 torch.tensor(
@@ -249,13 +296,13 @@ def _analysis_blocks_and_roots(
             document_ids=torch.cat(root_document_parts),
             document_offsets=exclusive_prefix_offsets(root_count_tensor),
         ),
-        grid_extents,
+        torch.stack(root_extent_parts),
     )
 
 
 def _axis_geometry(
     fields: PackedFiniteProductFields,
-    grid_extents: torch.Tensor,
+    root_extents: torch.Tensor,
     axis_digit_counts: tuple[torch.Tensor, ...],
     spacing_numerators: torch.Tensor,
     spacing_denominators: torch.Tensor,
@@ -273,7 +320,7 @@ def _axis_geometry(
                 (
                     axis_ordinals,
                     fields.domain_extents[document],
-                    grid_extents[document],
+                    root_extents[document],
                     torch.zeros_like(axis_ordinals),
                     torch.ones_like(axis_ordinals),
                     spacing_numerators[document],
@@ -317,13 +364,16 @@ def prepare_complete_finite_product_chirplet_documents(
     block_extents: torch.Tensor,
     chirp_rates_q16: torch.Tensor,
     temporal_axis_count: int,
+    temporal_root_block_extents: torch.Tensor,
     address_column_count: int,
     axis_spacing_numerators: torch.Tensor,
     axis_spacing_denominators: torch.Tensor,
     additional_synthesis_geometry: PackedGeometryPayloadRows,
+    *,
+    normalization: str,
     descriptor_width: int,
 ) -> PackedFiniteProductChirpletDocuments:
-    """Apply one complete ragged finite-product analysis/lowering reduction."""
+    """Apply one normalization-bound finite-product analysis/lowering."""
 
     extents = block_extents.to(dtype=torch.int64, device=fields.values.device)
     rates = chirp_rates_q16.to(dtype=torch.int64, device=fields.values.device)
@@ -335,20 +385,32 @@ def prepare_complete_finite_product_chirplet_documents(
             pass
         case unsupported:
             raise TypeError(f"chirp-rate relation must have rank one or two, got {unsupported}")
-    blocks, root_spans, grid_extents = _analysis_blocks_and_roots(
+    root_block_extents = temporal_root_block_extents.to(
+        dtype=torch.int64,
+        device=fields.values.device,
+    )
+    blocks, root_spans, root_extents = _analysis_blocks_and_roots(
         fields,
         extents,
         rates,
         temporal_axis_count,
+        root_block_extents,
     )
-    analyzed = analyze_finite_product_chirplets(fields, blocks, extents)
+    match normalization:
+        case "coefficient_row_l2_rms_v1":
+            analyzed = analyze_finite_product_chirplets(fields, blocks, extents)
+        case unsupported:
+            raise TypeError(
+                "unsupported finite-product coefficient normalization "
+                f"{unsupported!r}"
+            )
     event_parts: list[torch.Tensor] = []
     event_counts: list[int] = []
     stage_counts: list[int] = []
     digit_counts: list[torch.Tensor] = []
     for document in range(document_count):
         schedule = dyadic_product_schedule(
-            grid_extents[document],
+            root_extents[document],
             temporal_axis_count,
         )
         events = refinement_schedule_event_rows(schedule)
@@ -387,7 +449,7 @@ def prepare_complete_finite_product_chirplet_documents(
         ),
         _axis_geometry(
             fields,
-            grid_extents,
+            root_extents,
             tuple(digit_counts),
             axis_spacing_numerators,
             axis_spacing_denominators,
@@ -423,10 +485,7 @@ def prepare_complete_finite_product_chirplet_documents(
     # Normalize each row L2 norm by the document RMS of row L2 norms.  Complex
     # quadrature and runtime channels are value lanes, so 2C cannot rescale the
     # shared epsilon coordinate.
-    coefficient_rms = torch.sqrt(
-        complete_energy
-        / complete_counts.to(torch.float32).clamp_min(1.0)
-    ).clamp_min(torch.finfo(torch.float32).tiny)
+    coefficient_rms = analyzed.coefficient_rms
     serialized_log_epsilon = torch.log(
         (
             row_energy.sqrt()

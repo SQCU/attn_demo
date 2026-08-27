@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from typing import NamedTuple
 
 import torch
 
-from .audio_chirplet_policy import select_audio_chirplet_conditioning
+from .audio_chirplet_policy import (
+    audio_chirplet_policy_row_budgets,
+    select_audio_chirplet_conditioning,
+)
 from .audio_chirplet_types import PackedAudioChirpletDocuments
 from .audio_opus_donor import (
     AudioOpusDonorPopulation,
@@ -19,16 +21,13 @@ from .audio_opus_donor import (
     select_audio_opus_donor_tiles,
 )
 from .audio_media import AudioMediaPopulation, PackedAudioClips
-from .basis_document_covers import (
-    PackedBasisDocumentCovers,
-    coefficient_node_basis_document_covers,
-)
 from .basis_refinement_graph import (
     minimum_refinement_coefficient_row_floor,
     refinement_log_epsilon_rate_coordinates,
     select_refinement_nodes_from_coefficient_mask,
 )
 from .basis_rows import (
+    BasisRejectionPolicy,
     PackedBasisRows,
     align_basis_rows_to_target,
 )
@@ -36,13 +35,7 @@ from .dataset_service import (
     DatasetDiscoveryConfig,
     dataset_discovery_config_from_mapping,
 )
-from .source_sampling import exclusive_prefix_offsets, mix_uint64, unsigned_remainder
-
-
-class LogUniformCoefficientRowBudgetConfig(NamedTuple):
-    minimum_rows: int
-    maximum_rows: int
-    sampling_seed: int
+from .source_sampling import exclusive_prefix_offsets
 
 
 class OpusPacketReanalysisRateAuthorityConfig(NamedTuple):
@@ -53,7 +46,6 @@ class OpusPacketReanalysisRateAuthorityConfig(NamedTuple):
     configured_bitrates: tuple[int, ...]
     sampling_seed: int
     decoder_timeout_seconds: float
-    conditioning_budget: LogUniformCoefficientRowBudgetConfig
 
 
 class AudioChirpletRateAuthorityPopulation(NamedTuple):
@@ -92,17 +84,16 @@ class PackedAudioChirpletDonorEvidence(NamedTuple):
 
 
 class PackedAudioChirpletRateExample(NamedTuple):
-    """Complete C target, donor evidence, and independently swept C_R."""
+    """Complete C target, donor evidence, and policy-rate C_R."""
 
     source_clips: PackedAudioClips
     complete_target: PackedAudioChirpletDocuments
     conditioning: PackedAudioChirpletDocuments
     donor_evidence: PackedAudioChirpletDonorEvidence
-    complete_covers: PackedBasisDocumentCovers
-    sampled_row_budgets: torch.Tensor
+    policy_row_budgets: torch.Tensor
     achieved_conditioning_rows: torch.Tensor
     mandatory_row_floor: torch.Tensor
-    rate_observation_document_ids: torch.Tensor
+    rate_observed: torch.Tensor
     sampled_log_epsilon: torch.Tensor
     achieved_intrinsic_rows: torch.Tensor
 
@@ -117,27 +108,6 @@ def audio_chirplet_reference_clips(source_reference) -> PackedAudioClips:
             return clips
         case unsupported:
             raise TypeError(f"unsupported audio source reference {unsupported!r}")
-
-
-def _row_budget_from_mapping(
-    values: Mapping[str, object],
-) -> LogUniformCoefficientRowBudgetConfig:
-    match values:
-        case {
-            "case": "log_uniform_coefficient_rows_v1",
-            "minimum_rows": int() as minimum_rows,
-            "maximum_rows": int() as maximum_rows,
-            "sampling_seed": int() as sampling_seed,
-        }:
-            return LogUniformCoefficientRowBudgetConfig(
-                minimum_rows,
-                maximum_rows,
-                sampling_seed,
-            )
-        case unsupported:
-            raise TypeError(
-                f"unsupported audio coefficient-rate sweep {unsupported!r}"
-            )
 
 
 def audio_chirplet_rate_authority_from_source_configuration(
@@ -159,19 +129,25 @@ def audio_chirplet_rate_authority_from_source_configuration(
                 "decoder_timeout_seconds": (
                     float() | int()
                 ) as decoder_timeout_seconds,
-                "conditioning_budget": Mapping() as conditioning_budget,
+                **remaining_rate_authority,
             },
         }:
-            return OpusPacketReanalysisRateAuthorityConfig(
-                packet_manifest_blob,
-                packet_blob,
-                dataset_discovery_config_from_mapping(donor_discovery),
-                tuple(int(value) for value in duration_classes),
-                tuple(int(value) for value in bitrates),
-                sampling_seed,
-                float(decoder_timeout_seconds),
-                _row_budget_from_mapping(conditioning_budget),
-            )
+            match tuple(remaining_rate_authority):
+                case ():
+                    return OpusPacketReanalysisRateAuthorityConfig(
+                        packet_manifest_blob,
+                        packet_blob,
+                        dataset_discovery_config_from_mapping(donor_discovery),
+                        tuple(int(value) for value in duration_classes),
+                        tuple(int(value) for value in bitrates),
+                        sampling_seed,
+                        float(decoder_timeout_seconds),
+                    )
+                case unsupported:
+                    raise TypeError(
+                        "unsupported audio codec rate authority operands "
+                        f"{unsupported!r}"
+                    )
         case unsupported:
             raise TypeError(
                 f"unconfigured audio codec rate authority {unsupported!r}"
@@ -197,27 +173,6 @@ def open_audio_chirplet_rate_authority(
         decoder_timeout_seconds=authority.decoder_timeout_seconds,
     )
     return AudioChirpletRateAuthorityPopulation(media, donor, authority)
-
-
-def sample_log_uniform_coefficient_row_budgets(
-    sample_ids: torch.Tensor,
-    config: LogUniformCoefficientRowBudgetConfig,
-) -> torch.Tensor:
-    """Map source identities to rate coordinates without a context operand."""
-
-    resolution = 1 << 24
-    mixed = mix_uint64(sample_ids.to(torch.int64) ^ config.sampling_seed)
-    unit = (
-        unsigned_remainder(mixed, torch.full_like(mixed, resolution)).to(
-            torch.float64
-        )
-        + 0.5
-    ) / resolution
-    log_minimum = math.log(config.minimum_rows)
-    log_maximum = math.log(config.maximum_rows)
-    return torch.exp(
-        unit * (log_maximum - log_minimum) + log_minimum
-    ).round().to(torch.int64)
 
 
 def sample_opus_source_clips(
@@ -361,13 +316,13 @@ def audio_chirplet_rate_example(
     source_clips: PackedAudioClips,
     complete: PackedAudioChirpletDocuments,
     donor_evidence: PackedAudioChirpletDonorEvidence,
-    budget_config: LogUniformCoefficientRowBudgetConfig,
+    policy: BasisRejectionPolicy,
 ) -> PackedAudioChirpletRateExample:
-    """Construct C_R -> complete C and retain the donor only as evidence."""
+    """Allocate donor-ranked C_R at the policy's attainable row ceiling."""
 
-    budgets = sample_log_uniform_coefficient_row_budgets(
-        complete.sample_ids,
-        budget_config,
+    budgets = audio_chirplet_policy_row_budgets(
+        complete,
+        policy,
     )
     conditioning = select_audio_chirplet_conditioning(
         complete,
@@ -383,17 +338,12 @@ def audio_chirplet_rate_example(
         complete_target=complete,
         conditioning=conditioning,
         donor_evidence=donor_evidence,
-        complete_covers=coefficient_node_basis_document_covers(
-            complete.complete_rows,
-            complete.intrinsic_graph,
-            complete.geometry,
-        ),
-        sampled_row_budgets=budgets,
+        policy_row_budgets=budgets,
         achieved_conditioning_rows=conditioning.rows.document_offsets.diff(),
         mandatory_row_floor=minimum_refinement_coefficient_row_floor(
             complete.intrinsic_graph
         ),
-        rate_observation_document_ids=epsilon_rate.document_ids,
+        rate_observed=epsilon_rate.observed,
         sampled_log_epsilon=epsilon_rate.sampled_log_epsilon,
         achieved_intrinsic_rows=epsilon_rate.achieved_coefficient_rows,
     )
@@ -401,7 +351,6 @@ def audio_chirplet_rate_example(
 
 __all__ = [
     "AudioChirpletRateAuthorityPopulation",
-    "LogUniformCoefficientRowBudgetConfig",
     "OpusPacketReanalysisRateAuthorityConfig",
     "PackedAudioChirpletDonorEvidence",
     "PackedAudioChirpletRateExample",
@@ -413,5 +362,4 @@ __all__ = [
     "open_audio_chirplet_rate_authority",
     "sample_opus_packet_donor_observation",
     "sample_opus_source_clips",
-    "sample_log_uniform_coefficient_row_budgets",
 ]

@@ -10,7 +10,8 @@
           "transform": "haar",
           "levels": 3,
           "cells_per_brick": 16,
-          "ordering": "refinement_stage_major_morton_minor"
+          "ordering": "refinement_stage_major_morton_minor",
+          "normalization": "coefficient_row_l2_rms_v1"
         }
       },
       "source": {
