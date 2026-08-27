@@ -155,7 +155,7 @@ class HeaderResidualFSQ(nn.Module):
         )
         self.position_radix_count = (config.index_bits + 7) // 8
         self.position_embeddings = nn.EmbeddingBag(
-            2 * self.position_radix_count * 256,
+            4 * self.position_radix_count * 256,
             config.document_latent_dim,
             mode="sum",
             device=device,
@@ -318,17 +318,22 @@ class HeaderResidualFSQ(nn.Module):
 
     def _field_features(
         self,
+        node_tree_ids: torch.Tensor,
         node_codes: torch.Tensor,
         node_depths: torch.Tensor,
+        node_arities: torch.Tensor,
     ) -> torch.Tensor:
-        positions = torch.stack((node_depths, node_codes), dim=1)
+        positions = torch.stack(
+            (node_tree_ids, node_depths, node_codes, node_arities),
+            dim=1,
+        )
         shifts = 8 * torch.arange(
             self.position_radix_count,
             dtype=torch.int64,
             device=node_codes.device,
         )
         coordinate_offsets = (
-            torch.arange(2, dtype=torch.int64, device=node_codes.device)
+            torch.arange(4, dtype=torch.int64, device=node_codes.device)
             * self.position_radix_count
             * 256
         )
@@ -351,7 +356,7 @@ class HeaderResidualFSQ(nn.Module):
         ).flatten(1)
         embedded = self.position_embeddings(digits)
         normalized = self.position_input_norm(
-            embedded * (2 * self.position_radix_count) ** -0.5
+            embedded * (4 * self.position_radix_count) ** -0.5
         )
         hidden = self.position_hidden_projection(normalized)
         projected = self.position_output_projection(torch.nn.functional.silu(hidden))
@@ -360,8 +365,10 @@ class HeaderResidualFSQ(nn.Module):
     def decode(
         self,
         code: HeaderRVQCode,
+        node_tree_ids: torch.Tensor,
         node_codes: torch.Tensor,
         node_depths: torch.Tensor,
+        node_arities: torch.Tensor,
         node_document_ids: torch.Tensor,
     ) -> torch.Tensor:
         document_count = code.document_token_offsets.shape[0] - 1
@@ -390,7 +397,12 @@ class HeaderResidualFSQ(nn.Module):
             latents,
             self.field_decoder_bias_form,
         )
-        features = self._field_features(node_codes, node_depths)
+        features = self._field_features(
+            node_tree_ids,
+            node_codes,
+            node_depths,
+            node_arities,
+        )
         output = self.base_field[None].expand(node_codes.shape[0], -1)
         for stage in range(self.config.stage_count):
             selected = decoder_rows[:, stage].index_select(
@@ -498,8 +510,10 @@ class HeaderResidualFSQ(nn.Module):
         code = HeaderRVQCode(stage_ids[active], offsets)
         reconstruction = self.decode(
             code,
+            field.node_tree_ids,
             field.node_codes,
             field.node_depths,
+            field.node_arities,
             field.node_document_ids,
         )
         source = field.values.float()
@@ -534,8 +548,10 @@ def decode_header_document(
     module: HeaderResidualFSQ,
     code: HeaderRVQCode,
     document: int,
+    node_tree_ids: torch.Tensor,
     node_codes: torch.Tensor,
     node_depths: torch.Tensor,
+    node_arities: torch.Tensor,
 ) -> torch.Tensor:
     begin = code.document_token_offsets[document]
     end = code.document_token_offsets[document + 1]
@@ -553,8 +569,10 @@ def decode_header_document(
     )
     return module.decode(
         document_code,
+        node_tree_ids,
         node_codes,
         node_depths,
+        node_arities,
         torch.zeros_like(node_codes),
     )
 

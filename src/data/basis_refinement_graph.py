@@ -1,6 +1,14 @@
-"""Morton refinement products shared by sortable task-basis relations."""
+"""Source-authored refinement forests shared by every task basis.
+
+Morton and binary path codes order nodes whose semantic parent relation has
+already been declared by the selected basis. They never manufacture a graph
+from a tuple of coefficient coordinates. Orientation, channel, gauge, basis
+kind, and other row coordinates remain outside the path.
+"""
 
 from __future__ import annotations
+
+import math
 
 import torch
 
@@ -8,408 +16,411 @@ from .basis_rows import PackedBasisGraphField, PackedBasisRefinementGraph
 from .source_sampling import exclusive_prefix_offsets
 
 
-def signed_frequency_ordinals(frequencies: torch.Tensor) -> torch.Tensor:
-    """Map signed DFT coordinates to a nonnegative, reversible ordinal."""
-
-    return torch.where(
-        frequencies >= 0,
-        frequencies * 2,
-        -frequencies * 2 - 1,
-    )
-
-
-def morton_prefix_codes(
-    coordinates: torch.Tensor,
-    axis_bit_widths: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Interleave the declared coordinate bits into document-local paths.
-
-    Bits are appended low-to-high and axis-left-to-right.  Axes stop
-    contributing once their declared width is exhausted, so ``code >> 1``
-    removes exactly the last refinement decision rather than a padded bit.
-    """
-
-    codes = torch.zeros(
-        coordinates.shape[0],
-        dtype=torch.int64,
-        device=coordinates.device,
-    )
-    depths = axis_bit_widths.sum(1)
-    maximum_width = int(axis_bit_widths.max().to("cpu"))
-    for bit in range(maximum_width):
-        for axis in range(coordinates.shape[1]):
-            active = bit < axis_bit_widths[:, axis]
-            digit = torch.bitwise_and(
-                torch.bitwise_right_shift(coordinates[:, axis], bit),
-                1,
-            )
-            codes = torch.where(active, codes * 2 + digit, codes)
-    return codes, depths
-
-
-def morton_leaf_coordinates(
-    codes: torch.Tensor,
-    axis_bit_widths: torch.Tensor,
+def quadtree_path_codes(
+    local_rows: torch.Tensor,
+    local_columns: torch.Tensor,
+    depths: torch.Tensor,
 ) -> torch.Tensor:
-    """Invert full-depth Morton prefix codes into nonnegative coordinates."""
+    """Encode root-relative spatial decisions most-significant first."""
 
-    coordinates = torch.zeros_like(axis_bit_widths)
-    match codes.shape[0]:
-        case 0:
-            return coordinates
-        case _:
-            pass
-    depths = axis_bit_widths.sum(1)
-    path_ordinals = torch.zeros_like(depths)
-    maximum_width = int(axis_bit_widths.max().to("cpu"))
-    for bit in range(maximum_width):
-        for axis in range(axis_bit_widths.shape[1]):
-            active = bit < axis_bit_widths[:, axis]
-            shifts = depths - path_ordinals - 1
-            digits = torch.bitwise_and(
-                torch.bitwise_right_shift(codes, shifts.clamp_min(0)),
-                1,
-            )
-            coordinates[:, axis] = torch.where(
-                active,
-                coordinates[:, axis] + torch.bitwise_left_shift(digits, bit),
-                coordinates[:, axis],
-            )
-            path_ordinals = path_ordinals + active.to(torch.int64)
-    return coordinates
-
-
-def signed_frequency_coordinates(ordinals: torch.Tensor) -> torch.Tensor:
-    """Invert ``signed_frequency_ordinals`` without a lookup table."""
-
-    return torch.where(
-        torch.remainder(ordinals, 2).eq(0),
-        torch.div(ordinals, 2, rounding_mode="floor"),
-        -torch.div(ordinals + 1, 2, rounding_mode="floor"),
-    )
-
-
-def child_logit_tail_selection(
-    document_ids: torch.Tensor,
-    leaf_codes: torch.Tensor,
-    leaf_depths: torch.Tensor,
-    logits: torch.Tensor,
-    tail_mass: float,
-) -> torch.Tensor:
-    """Reject low-mass sibling subtrees from fine leaves toward the root."""
-
-    retained = torch.ones_like(leaf_codes, dtype=torch.bool)
+    codes = torch.zeros_like(local_rows)
     maximum_depth = int(
-        torch.cat((leaf_depths, leaf_depths.new_zeros(1))).max().to("cpu")
+        torch.cat((depths, depths.new_zeros(1))).max().to("cpu")
     )
-    for depth in range(maximum_depth, 0, -1):
-        active_positions = torch.nonzero(
-            retained & leaf_depths.ge(depth)
-        ).flatten()
-        if active_positions.shape[0] == 0:
-            continue
-        active_documents = document_ids.index_select(0, active_positions)
-        active_depths = leaf_depths.index_select(0, active_positions)
-        active_codes = torch.bitwise_right_shift(
-            leaf_codes.index_select(0, active_positions),
-            active_depths - depth,
+    for ordinal in range(maximum_depth):
+        bit = depths - ordinal - 1
+        active = bit >= 0
+        row_bit = torch.bitwise_and(
+            torch.bitwise_right_shift(local_rows, bit.clamp_min(0)),
+            1,
         )
-        nodes, node_inverse = torch.unique(
-            torch.stack((active_documents, active_codes), dim=1),
-            dim=0,
-            sorted=True,
-            return_inverse=True,
+        column_bit = torch.bitwise_and(
+            torch.bitwise_right_shift(local_columns, bit.clamp_min(0)),
+            1,
         )
-        node_count = nodes.shape[0]
-        active_logits = logits.index_select(0, active_positions)
-        node_maxima = torch.full(
-            (node_count,),
-            -torch.inf,
-            dtype=logits.dtype,
-            device=logits.device,
-        ).scatter_reduce(
+        child = row_bit * 2 + column_bit
+        codes = torch.where(active, codes * 4 + child, codes)
+    return codes
+
+
+def quadtree_path_coordinates(
+    codes: torch.Tensor,
+    depths: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Invert root-relative quadtree paths into local row and column."""
+
+    rows = torch.zeros_like(codes)
+    columns = torch.zeros_like(codes)
+    maximum_depth = int(
+        torch.cat((depths, depths.new_zeros(1))).max().to("cpu")
+    )
+    for ordinal in range(maximum_depth):
+        remaining = depths - ordinal - 1
+        active = remaining >= 0
+        child = torch.remainder(
+            torch.bitwise_right_shift(codes, 2 * remaining.clamp_min(0)),
+            4,
+        )
+        rows = torch.where(
+            active,
+            rows * 2 + torch.div(child, 2, rounding_mode="floor"),
+            rows,
+        )
+        columns = torch.where(
+            active,
+            columns * 2 + torch.remainder(child, 2),
+            columns,
+        )
+    return rows, columns
+
+
+def critical_refinement_field(
+    own_log_epsilon: torch.Tensor,
+    parent_positions: torch.Tensor,
+    node_depths: torch.Tensor,
+) -> torch.Tensor:
+    """Compute each node's maximum descendant significance."""
+
+    critical = own_log_epsilon.clone()
+    maximum_depth = int(
+        torch.cat((node_depths, node_depths.new_zeros(1))).max().to("cpu")
+    )
+    for depth in reversed(range(1, maximum_depth + 1)):
+        children = torch.nonzero(node_depths.eq(depth)).flatten()
+        parents = parent_positions.index_select(0, children)
+        critical.scatter_reduce_(
             0,
-            node_inverse,
-            active_logits,
+            parents,
+            critical.index_select(0, children),
             reduce="amax",
             include_self=True,
         )
-        node_mass = torch.zeros_like(node_maxima).index_add(
-            0,
-            node_inverse,
-            torch.exp(active_logits - node_maxima.index_select(0, node_inverse)),
-        )
-        node_log_mass = node_maxima + torch.log(node_mass)
-        _, sibling_groups = torch.unique(
-            torch.stack(
-                (nodes[:, 0], torch.bitwise_right_shift(nodes[:, 1], 1)),
-                dim=1,
-            ),
-            dim=0,
-            sorted=True,
-            return_inverse=True,
-        )
-        sibling_count = int(sibling_groups.max().to("cpu")) + 1
-        sibling_maxima = torch.full(
-            (sibling_count,),
-            -torch.inf,
-            dtype=logits.dtype,
-            device=logits.device,
-        ).scatter_reduce(
-            0,
-            sibling_groups,
-            node_log_mass,
-            reduce="amax",
-            include_self=True,
-        )
-        sibling_mass = torch.zeros_like(sibling_maxima).index_add(
-            0,
-            sibling_groups,
-            torch.exp(
-                node_log_mass
-                - sibling_maxima.index_select(0, sibling_groups)
-            ),
-        )
-        node_probability = torch.exp(
-            node_log_mass - sibling_maxima.index_select(0, sibling_groups)
-        ) / sibling_mass.index_select(0, sibling_groups)
-        retained[active_positions] = retained.index_select(
-            0,
-            active_positions,
-        ) & (node_probability >= tail_mass).index_select(0, node_inverse)
-    return retained
+    return critical
 
 
-def realized_refinement_graph(
+def refinement_graph(
     *,
-    document_ids: torch.Tensor,
-    leaf_codes: torch.Tensor,
-    leaf_depths: torch.Tensor,
-    leaf_log_epsilon: torch.Tensor,
+    node_tree_ids: torch.Tensor,
+    node_codes: torch.Tensor,
+    node_depths: torch.Tensor,
+    node_arities: torch.Tensor,
+    node_mandatory: torch.Tensor,
+    node_document_ids: torch.Tensor,
+    parent_positions: torch.Tensor,
+    child_slots: torch.Tensor,
+    own_log_epsilon: torch.Tensor,
     document_count: int,
 ) -> PackedBasisRefinementGraph:
-    """Materialize retained ancestors with one bounded level at a time."""
+    """Publish one already-topologically-ordered semantic forest."""
 
-    node_documents_by_level = [document_ids]
-    node_depths_by_level = [leaf_depths]
-    node_codes_by_level = [leaf_codes]
-    node_epsilon_by_level = [leaf_log_epsilon]
-    successor_masks_by_level = [torch.zeros_like(leaf_codes)]
-    edge_children = [leaf_codes.new_empty(0)]
-    edge_parents = [leaf_codes.new_empty(0)]
-    current_documents = document_ids
-    current_depths = leaf_depths
-    current_codes = leaf_codes
-    current_epsilon = leaf_log_epsilon
-    current_start = 0
-    node_count = leaf_codes.shape[0]
-    remaining_depth = int(
-        torch.cat((leaf_depths, leaf_depths.new_zeros(1))).max().to("cpu")
-    )
-    while remaining_depth > 0:
-        active = current_depths > 0
-        active_positions = torch.nonzero(active).flatten()
-        parent_relation, parent_inverse = torch.unique(
-            torch.stack(
-                (
-                    current_documents[active],
-                    current_depths[active] - 1,
-                    torch.bitwise_right_shift(current_codes[active], 1),
-                ),
-                dim=1,
-            ),
-            dim=0,
-            sorted=True,
-            return_inverse=True,
-        )
-        parent_count = parent_relation.shape[0]
-        parent_epsilon = torch.full(
-            (parent_count,),
-            -torch.inf,
-            dtype=leaf_log_epsilon.dtype,
-            device=leaf_log_epsilon.device,
-        )
-        parent_epsilon.scatter_reduce_(
-            0,
-            parent_inverse,
-            current_epsilon[active],
-            reduce="amax",
-            include_self=True,
-        )
-        child_slots = torch.bitwise_and(current_codes[active], 1)
-        child_zero = torch.bincount(
-            parent_inverse[child_slots == 0],
-            minlength=parent_count,
-        ).gt(0)
-        child_one = torch.bincount(
-            parent_inverse[child_slots == 1],
-            minlength=parent_count,
-        ).gt(0)
-        successor_masks_by_level.append(
-            child_zero.to(torch.int64) + 2 * child_one.to(torch.int64)
-        )
-        edge_children.append(current_start + active_positions)
-        edge_parents.append(node_count + parent_inverse)
-        current_start = node_count
-        node_count += parent_count
-        current_documents = parent_relation[:, 0]
-        current_depths = parent_relation[:, 1]
-        current_codes = parent_relation[:, 2]
-        current_epsilon = parent_epsilon
-        node_documents_by_level.append(current_documents)
-        node_depths_by_level.append(current_depths)
-        node_codes_by_level.append(current_codes)
-        node_epsilon_by_level.append(current_epsilon)
-        remaining_depth -= 1
-    unsorted_documents = torch.cat(node_documents_by_level)
-    unsorted_depths = torch.cat(node_depths_by_level)
-    unsorted_codes = torch.cat(node_codes_by_level)
-    unsorted_epsilon = torch.cat(node_epsilon_by_level)
-    unsorted_successors = torch.cat(successor_masks_by_level)
-    unsorted_parents = torch.full(
-        (node_count,),
-        -1,
-        dtype=torch.int64,
-        device=leaf_codes.device,
-    )
-    unsorted_parents.index_copy_(
+    successor_masks = torch.zeros_like(node_codes)
+    children = torch.nonzero(parent_positions >= 0).flatten()
+    successor_masks.index_add_(
         0,
-        torch.cat(edge_children),
-        torch.cat(edge_parents),
+        parent_positions.index_select(0, children),
+        torch.bitwise_left_shift(
+            torch.ones_like(children),
+            child_slots.index_select(0, children),
+        ),
     )
-    order = torch.argsort(unsorted_codes, stable=True)
-    order = order[torch.argsort(unsorted_depths[order], stable=True)]
-    order = order[torch.argsort(unsorted_documents[order], stable=True)]
-    old_to_new = torch.empty_like(order)
-    old_to_new[order] = torch.arange(node_count, device=leaf_codes.device)
-    ordered_parents = unsorted_parents[order]
-    parent_positions = torch.where(
-        ordered_parents >= 0,
-        old_to_new[ordered_parents.clamp_min(0)],
-        ordered_parents,
-    )
-    node_documents = unsorted_documents[order]
     return PackedBasisRefinementGraph(
-        node_codes=unsorted_codes[order],
-        node_depths=unsorted_depths[order],
-        node_document_ids=node_documents,
+        node_tree_ids=node_tree_ids,
+        node_codes=node_codes,
+        node_depths=node_depths,
+        node_arities=node_arities,
+        node_mandatory=node_mandatory,
+        node_document_ids=node_document_ids,
         node_document_offsets=exclusive_prefix_offsets(
-            torch.bincount(node_documents, minlength=document_count)
+            torch.bincount(node_document_ids, minlength=document_count)
         ),
         parent_positions=parent_positions,
-        successor_masks=unsorted_successors[order],
-        leaf_node_positions=old_to_new[: leaf_codes.shape[0]],
-        leaf_codes=leaf_codes,
-        leaf_depths=leaf_depths,
-        critical_log_epsilon=unsorted_epsilon[order],
+        child_slots=child_slots,
+        successor_masks=successor_masks,
+        coefficient_node_positions=torch.arange(
+            node_codes.shape[0],
+            dtype=torch.int64,
+            device=node_codes.device,
+        ),
+        critical_log_epsilon=critical_refinement_field(
+            own_log_epsilon,
+            parent_positions,
+            node_depths,
+        ),
+    )
+
+
+def select_refinement_nodes(
+    graph: PackedBasisRefinementGraph,
+    *,
+    critical_epsilon: float,
+    child_logit_tail_mass: float,
+) -> torch.Tensor:
+    """Apply epsilon and sibling-tail rejection on the declared edges."""
+
+    node_count = graph.node_codes.shape[0]
+    roots = graph.parent_positions < 0
+    children = torch.nonzero(~roots).flatten()
+    parents = graph.parent_positions.index_select(0, children)
+    child_logits = graph.critical_log_epsilon.index_select(0, children)
+    parent_maximum = torch.full(
+        (node_count,),
+        -torch.inf,
+        dtype=child_logits.dtype,
+        device=child_logits.device,
+    ).scatter_reduce(
+        0,
+        parents,
+        child_logits,
+        reduce="amax",
+        include_self=True,
+    )
+    exponentials = torch.exp(
+        child_logits - parent_maximum.index_select(0, parents)
+    )
+    parent_mass = torch.zeros_like(parent_maximum).index_add(
+        0,
+        parents,
+        exponentials,
+    )
+    probability = exponentials / parent_mass.index_select(0, parents).clamp_min(
+        torch.finfo(exponentials.dtype).tiny
+    )
+    retained = graph.node_mandatory.clone()
+    retained[roots] |= (
+        graph.critical_log_epsilon[roots] >= math.log(critical_epsilon)
+    )
+    retained[children] = (
+        child_logits >= math.log(critical_epsilon)
+    ) & (probability >= child_logit_tail_mass)
+    maximum_depth = int(
+        torch.cat((graph.node_depths, graph.node_depths.new_zeros(1)))
+        .max()
+        .to("cpu")
+    )
+    for depth in range(1, maximum_depth + 1):
+        level = torch.nonzero(graph.node_depths.eq(depth)).flatten()
+        retained[level] &= retained.index_select(
+            0,
+            graph.parent_positions.index_select(0, level),
+        )
+    return torch.nonzero(retained).flatten()
+
+
+def induced_refinement_graph(
+    graph: PackedBasisRefinementGraph,
+    selected_positions: torch.Tensor,
+) -> PackedBasisRefinementGraph:
+    """Restrict an ancestor-closed forest to its selected nodes."""
+
+    old_to_new = torch.full(
+        (graph.node_codes.shape[0],),
+        -1,
+        dtype=torch.int64,
+        device=graph.node_codes.device,
+    )
+    old_to_new.index_copy_(
+        0,
+        selected_positions,
+        torch.arange(selected_positions.shape[0], device=graph.node_codes.device),
+    )
+    old_parents = graph.parent_positions.index_select(0, selected_positions)
+    parents = torch.where(
+        old_parents >= 0,
+        old_to_new.index_select(0, old_parents.clamp_min(0)),
+        old_parents,
+    )
+    child_slots = graph.child_slots.index_select(0, selected_positions)
+    successor_masks = torch.zeros_like(selected_positions)
+    children = torch.nonzero(parents >= 0).flatten()
+    successor_masks.index_add_(
+        0,
+        parents.index_select(0, children),
+        torch.bitwise_left_shift(
+            torch.ones_like(children),
+            child_slots.index_select(0, children),
+        ),
+    )
+    documents = graph.node_document_ids.index_select(0, selected_positions)
+    document_count = graph.node_document_offsets.shape[0] - 1
+    return PackedBasisRefinementGraph(
+        node_tree_ids=graph.node_tree_ids.index_select(0, selected_positions),
+        node_codes=graph.node_codes.index_select(0, selected_positions),
+        node_depths=graph.node_depths.index_select(0, selected_positions),
+        node_arities=graph.node_arities.index_select(0, selected_positions),
+        node_mandatory=graph.node_mandatory.index_select(0, selected_positions),
+        node_document_ids=documents,
+        node_document_offsets=exclusive_prefix_offsets(
+            torch.bincount(documents, minlength=document_count)
+        ),
+        parent_positions=parents,
+        child_slots=child_slots,
+        successor_masks=successor_masks,
+        coefficient_node_positions=torch.arange(
+            selected_positions.shape[0],
+            dtype=torch.int64,
+            device=selected_positions.device,
+        ),
+        critical_log_epsilon=graph.critical_log_epsilon.index_select(
+            0,
+            selected_positions,
+        ),
     )
 
 
 def intrinsic_refinement_field(
     graph: PackedBasisRefinementGraph,
 ) -> PackedBasisGraphField:
-    """Expose the intrinsic critical-epsilon field on visited graph nodes."""
+    """Expose the complete critical-epsilon field without a censoring floor."""
 
     return PackedBasisGraphField(
         values=graph.critical_log_epsilon[:, None],
+        node_tree_ids=graph.node_tree_ids,
         node_codes=graph.node_codes,
         node_depths=graph.node_depths,
+        node_arities=graph.node_arities,
         node_document_ids=graph.node_document_ids,
         node_document_offsets=graph.node_document_offsets,
     )
 
 
 def realized_refinement_field(
-    graph: PackedBasisRefinementGraph,
+    complete: PackedBasisRefinementGraph,
+    realized: PackedBasisRefinementGraph,
 ) -> PackedBasisGraphField:
-    """Enumerate the bounded child relation with literal keep logits.
+    """Enumerate every root decision and child decision of one realization."""
 
-    Every visited non-leaf node contributes its two possible successors.
-    Present children receive ``+1`` and absent siblings receive ``-1``.  This
-    is at most twice the visited non-leaf population and never enumerates the
-    unused virtual address space.
-    """
-
-    document_count = graph.node_document_offsets.shape[0] - 1
-    maximum_depths = torch.zeros(
-        document_count,
-        dtype=torch.int64,
-        device=graph.node_codes.device,
-    ).scatter_reduce(
-        0,
-        graph.node_document_ids,
-        graph.node_depths,
-        reduce="amax",
-        include_self=True,
+    maximum_arity = int(
+        torch.cat((realized.node_arities, realized.node_arities.new_zeros(1)))
+        .max()
+        .to("cpu")
     )
-    parents = torch.nonzero(
-        graph.node_depths
-        < maximum_depths.index_select(0, graph.node_document_ids)
-    ).flatten()
-    parent_codes = graph.node_codes.index_select(0, parents)
-    parent_depths = graph.node_depths.index_select(0, parents)
-    parent_documents = graph.node_document_ids.index_select(0, parents)
-    child_bits = torch.arange(
-        2,
-        dtype=torch.int64,
-        device=graph.node_codes.device,
-    )
-    child_codes = (
-        parent_codes[:, None] * 2 + child_bits[None, :]
-    ).reshape(-1)
-    child_depths = (parent_depths[:, None] + 1).expand(-1, 2).reshape(-1)
-    child_documents = parent_documents[:, None].expand(-1, 2).reshape(-1)
-    nodes = torch.stack(
-        (graph.node_document_ids, graph.node_depths, graph.node_codes),
+    complete_roots = torch.nonzero(complete.parent_positions < 0).flatten()
+    realized_roots = torch.nonzero(realized.parent_positions < 0).flatten()
+    complete_root_keys = torch.stack(
+        (
+            complete.node_document_ids.index_select(0, complete_roots),
+            complete.node_tree_ids.index_select(0, complete_roots),
+            complete.node_depths.index_select(0, complete_roots),
+            complete.node_codes.index_select(0, complete_roots),
+        ),
         dim=1,
     )
-    candidates = torch.stack(
-        (child_documents, child_depths, child_codes),
+    realized_root_keys = torch.stack(
+        (
+            realized.node_document_ids.index_select(0, realized_roots),
+            realized.node_tree_ids.index_select(0, realized_roots),
+            realized.node_depths.index_select(0, realized_roots),
+            realized.node_codes.index_select(0, realized_roots),
+        ),
         dim=1,
     )
-    _, inverse = torch.unique(
-        torch.cat((nodes, candidates), dim=0),
+    combined_keys = torch.cat((realized_root_keys, complete_root_keys))
+    _, groups = torch.unique(
+        combined_keys,
         dim=0,
         sorted=True,
         return_inverse=True,
     )
+    realized_groups = groups[: realized_root_keys.shape[0]]
+    complete_groups = groups[realized_root_keys.shape[0] :]
     group_count = int(
-        torch.cat((inverse, inverse.new_zeros(1))).max().to("cpu")
+        torch.cat((groups, groups.new_zeros(1))).max().to("cpu")
     ) + 1
-    present = torch.zeros(
+    root_presence = torch.zeros(
         group_count,
         dtype=torch.int64,
-        device=graph.node_codes.device,
-    ).scatter_reduce(
+        device=groups.device,
+    ).index_add(
         0,
-        inverse[: nodes.shape[0]],
-        torch.ones(
-            nodes.shape[0],
-            dtype=torch.int64,
-            device=graph.node_codes.device,
-        ),
-        reduce="amax",
-        include_self=True,
+        realized_groups,
+        torch.ones_like(realized_groups),
+    ).index_select(0, complete_groups).gt(0)
+    parents = torch.nonzero(realized.node_arities > 0).flatten()
+    slots = torch.arange(
+        maximum_arity,
+        dtype=torch.int64,
+        device=realized.node_codes.device,
     )
-    labels = present.index_select(0, inverse[nodes.shape[0] :]) * 2 - 1
+    live = slots[None, :] < realized.node_arities.index_select(0, parents)[:, None]
+    candidate_parents = parents[:, None].expand(-1, maximum_arity)[live]
+    candidate_slots = slots[None, :].expand(parents.shape[0], -1)[live]
+    parent_arities = realized.node_arities.index_select(0, candidate_parents)
+    child_tree_ids = realized.node_tree_ids.index_select(0, candidate_parents)
+    child_codes = (
+        realized.node_codes.index_select(0, candidate_parents) * parent_arities
+        + candidate_slots
+    )
+    child_depths = realized.node_depths.index_select(0, candidate_parents) + 1
+    child_documents = realized.node_document_ids.index_select(0, candidate_parents)
+    child_labels = torch.bitwise_and(
+        torch.bitwise_right_shift(
+            realized.successor_masks.index_select(0, candidate_parents),
+            candidate_slots,
+        ),
+        1,
+    )
+    tree_ids = torch.cat(
+        (
+            complete.node_tree_ids.index_select(0, complete_roots),
+            child_tree_ids,
+        )
+    )
+    codes = torch.cat(
+        (complete.node_codes.index_select(0, complete_roots), child_codes)
+    )
+    depths = torch.cat(
+        (complete.node_depths.index_select(0, complete_roots), child_depths)
+    )
+    arities = torch.cat(
+        (complete.node_arities.index_select(0, complete_roots), parent_arities)
+    )
+    documents = torch.cat(
+        (
+            complete.node_document_ids.index_select(0, complete_roots),
+            child_documents,
+        )
+    )
+    labels = torch.cat((root_presence.to(torch.int64), child_labels))
+    order = torch.argsort(codes, stable=True)
+    order = order.index_select(
+        0,
+        torch.argsort(depths.index_select(0, order), stable=True),
+    )
+    order = order.index_select(
+        0,
+        torch.argsort(tree_ids.index_select(0, order), stable=True),
+    )
+    order = order.index_select(
+        0,
+        torch.argsort(documents.index_select(0, order), stable=True),
+    )
+    tree_ids = tree_ids.index_select(0, order)
+    codes = codes.index_select(0, order)
+    depths = depths.index_select(0, order)
+    arities = arities.index_select(0, order)
+    documents = documents.index_select(0, order)
+    labels = labels.index_select(0, order)
+    document_count = complete.node_document_offsets.shape[0] - 1
     return PackedBasisGraphField(
-        values=labels[:, None].to(torch.float32),
-        node_codes=child_codes,
-        node_depths=child_depths,
-        node_document_ids=child_documents,
+        values=(labels * 2 - 1)[:, None].to(torch.float32),
+        node_tree_ids=tree_ids,
+        node_codes=codes,
+        node_depths=depths,
+        node_arities=arities,
+        node_document_ids=documents,
         node_document_offsets=exclusive_prefix_offsets(
-            torch.bincount(child_documents, minlength=document_count)
+            torch.bincount(documents, minlength=document_count)
         ),
     )
 
 
 __all__ = [
-    "child_logit_tail_selection",
+    "critical_refinement_field",
+    "induced_refinement_graph",
     "intrinsic_refinement_field",
-    "morton_leaf_coordinates",
-    "morton_prefix_codes",
+    "quadtree_path_codes",
+    "quadtree_path_coordinates",
     "realized_refinement_field",
-    "realized_refinement_graph",
-    "signed_frequency_coordinates",
-    "signed_frequency_ordinals",
+    "refinement_graph",
+    "select_refinement_nodes",
 ]

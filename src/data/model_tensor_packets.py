@@ -18,6 +18,7 @@ class BasisEncoderTensorPacket(NamedTuple):
     rows: PackedBasisRows
     metadata_img_values: torch.Tensor
     metadata_img_document_row_offsets: torch.Tensor
+    basis_coordinates: PackedBasisGraphField
     intrinsic_sparsity: PackedBasisGraphField
     realized_sparsity: PackedBasisGraphField
 

@@ -27,7 +27,6 @@ class AudioChirpletMeasurementRelation(NamedTuple):
     frame_metric_columns: torch.Tensor
     component_document_ids: torch.Tensor
     component_channels: torch.Tensor
-    component_complex_parts: torch.Tensor
     component_histogram_kl: torch.Tensor
     coordinate_covariance_names: tuple[str, ...]
     coordinate_error_covariance: torch.Tensor
@@ -42,50 +41,34 @@ def audio_chirplet_coefficient_union(
     target: PackedAudioChirpletDocuments,
     reconstruction: PackedBasisRows,
 ) -> BasisCoefficientUnion:
-    scalar_capacity = target.channel_capacity * 2
     return basis_coefficient_union(
         target.rows,
         reconstruction,
-        scalar_capacity=scalar_capacity,
+        scalar_capacity=target.channel_capacity,
     )
 
 
 def _document_columns(
     target: PackedAudioChirpletDocuments,
     union: BasisCoefficientUnion,
-    complete_reference_values: torch.Tensor,
+    reconstruction: PackedBasisRows,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
     document_count = target.sample_counts.shape[0]
+    complete_union = basis_coefficient_union(
+        target.complete_rows,
+        reconstruction,
+        scalar_capacity=target.channel_capacity,
+    )
+    total_error = sum_by(
+        complete_union.squared_error,
+        complete_union.document_ids,
+        document_count,
+    )
     complete_scalar_count = (
-        target.complete_coefficient_counts
-        * target.channel_counts
-        * 2
+        target.complete_coefficient_counts * target.channel_counts
     ).to(torch.float32)
     rejected_error = (
         target.complete_coefficient_energy - target.retained_coefficient_energy
-    )
-    scalar_lanes = torch.arange(
-        union.target_values.shape[1],
-        device=union.target_values.device,
-    )[None, :]
-    live = scalar_lanes < union.scalar_counts[:, None]
-    reconstruction_values = torch.where(
-        live,
-        union.reconstruction_values,
-        torch.zeros_like(union.reconstruction_values),
-    )
-    complete_reference_values = torch.where(
-        live,
-        complete_reference_values,
-        torch.zeros_like(complete_reference_values),
-    )
-    total_error = target.complete_coefficient_energy + sum_by(
-        (
-            reconstruction_values.square()
-            - 2.0 * complete_reference_values * reconstruction_values
-        ).sum(1),
-        union.document_ids,
-        document_count,
     )
     names, columns, autoencoding_error = basis_coefficient_document_metrics(
         union,
@@ -128,18 +111,35 @@ def _document_columns(
     )
 
 
+def _presentation_time_samples(
+    target: PackedAudioChirpletDocuments,
+    addresses: torch.Tensor,
+) -> torch.Tensor:
+    depth = addresses[:, 1]
+    detail_depth = (depth - 1).clamp_min(0)
+    approximation_count = target.root_span_samples >> target.refinement_depth
+    cell_counts = approximation_count * torch.bitwise_left_shift(
+        torch.ones_like(detail_depth),
+        detail_depth,
+    )
+    cell_width = torch.div(
+        target.root_span_samples,
+        cell_counts,
+        rounding_mode="floor",
+    )
+    return (
+        addresses[:, 0] * target.root_span_samples
+        + addresses[:, 2] * cell_width
+        + torch.div(cell_width, 2, rounding_mode="floor")
+    )
+
+
 def _frame_relation(
     target: PackedAudioChirpletDocuments,
     union: BasisCoefficientUnion,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    scale = union.addresses[:, 0]
-    hop_lengths = torch.tensor(
-        target.hop_lengths,
-        dtype=torch.int64,
-        device=union.addresses.device,
-    )
     time_bins = torch.div(
-        union.addresses[:, 1] * hop_lengths[scale] * 24,
+        _presentation_time_samples(target, union.addresses) * 24,
         target.sample_rate,
         rounding_mode="floor",
     )
@@ -160,23 +160,17 @@ def _frame_relation(
         groups,
         count,
     )
-    scalar_count = sum_by(
-        union.scalar_counts.to(torch.float32),
-        groups,
-        count,
-    )
+    scalar_count = sum_by(union.scalar_counts.to(torch.float32), groups, count)
     error = sum_by(union.squared_error, groups, count)
-    scalar_capacity = target.channel_capacity * 2
-    lanes = torch.arange(scalar_capacity, device=union.target_values.device)
+    lanes = torch.arange(target.channel_capacity, device=union.target_values.device)
     live = lanes[None, :] < union.scalar_counts[:, None]
     scalar_groups = groups[:, None].expand_as(live)[live]
     scalar_documents = union.document_ids[:, None].expand_as(live)[live]
-    normalization = target.coefficient_rms.index_select(0, scalar_documents)
     histogram_kl = normalized_group_histogram_kl(
-        union.target_values[:, :scalar_capacity][live],
-        union.reconstruction_values[:, :scalar_capacity][live],
+        union.target_values[:, : target.channel_capacity][live],
+        union.reconstruction_values[:, : target.channel_capacity][live],
         scalar_groups,
-        normalization,
+        target.coefficient_rms.index_select(0, scalar_documents),
         group_count=count,
     )
     return coordinates, torch.stack(
@@ -193,65 +187,27 @@ def _frame_relation(
     )
 
 
-def _component_histogram_relation(
-    target: PackedAudioChirpletDocuments,
-    union: BasisCoefficientUnion,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    channel_capacity = target.channel_capacity
-    scalar_capacity = channel_capacity * 2
-    document_ids, scalar_lanes, divergence = basis_scalar_histogram_kl(
-        union,
-        target.coefficient_rms,
-        target.channel_counts * 2,
-        scalar_capacity=scalar_capacity,
-    )
-    return (
-        document_ids,
-        torch.div(scalar_lanes, 2, rounding_mode="floor"),
-        torch.remainder(scalar_lanes, 2),
-        divergence,
-    )
-
-
 def _coordinate_error_covariance(
     target: PackedAudioChirpletDocuments,
     union: BasisCoefficientUnion,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
-    scale = union.addresses[:, 0]
-    window_lengths = torch.tensor(
-        target.window_lengths,
-        dtype=torch.float32,
-        device=union.addresses.device,
-    )
-    hop_lengths = torch.tensor(
-        target.hop_lengths,
-        dtype=torch.float32,
-        device=union.addresses.device,
-    )
-    chirp_rates = torch.tensor(
-        target.chirp_rates_hz_per_second,
-        dtype=torch.float32,
-        device=union.addresses.device,
-    )
     coordinates = torch.stack(
         (
-            scale.to(torch.float32) / max(len(target.window_lengths) - 1, 1),
-            (
-                union.addresses[:, 1].to(torch.float32) * hop_lengths[scale]
-                + 0.5 * window_lengths[scale]
-            )
-            / target.sample_counts[union.document_ids].to(torch.float32),
-            union.addresses[:, 2].to(torch.float32)
-            / (0.5 * window_lengths[scale]),
-            chirp_rates[union.addresses[:, 3]]
-            / chirp_rates.abs().amax().clamp_min(1.0),
+            union.addresses[:, 0].to(torch.float32)
+            / target.span_counts.index_select(0, union.document_ids).clamp_min(1),
+            union.addresses[:, 1].to(torch.float32)
+            / max(target.refinement_depth, 1),
+            _presentation_time_samples(target, union.addresses).to(torch.float32)
+            / target.sample_counts.index_select(0, union.document_ids).clamp_min(1),
+            union.addresses[:, 3].to(torch.float32)
+            / max(target.gauge_bin_count, 1),
         ),
         dim=1,
     )
     return basis_coordinate_error_covariance(
         union,
         coordinates,
-        ("scale", "time", "frequency", "chirp_rate"),
+        ("span", "refinement_depth", "time", "gauge"),
         document_count=target.sample_counts.shape[0],
     )
 
@@ -259,20 +215,24 @@ def _coordinate_error_covariance(
 def measure_audio_chirplet_relation(
     target: PackedAudioChirpletDocuments,
     reconstruction: PackedBasisRows,
-    complete_reference_values: torch.Tensor,
 ) -> AudioChirpletMeasurementRelation:
-    """Measure support and values in the declared chirplet coordinate frame."""
+    """Measure support and values in the declared lifting coordinate frame."""
 
     union = audio_chirplet_coefficient_union(target, reconstruction)
     frame_coordinates, frame_columns = _frame_relation(target, union)
-    component_documents, channels, complex_parts, histogram_kl = (
-        _component_histogram_relation(target, union)
+    component_documents, component_channels, histogram_kl = (
+        basis_scalar_histogram_kl(
+            union,
+            target.coefficient_rms,
+            target.channel_counts,
+            scalar_capacity=target.channel_capacity,
+        )
     )
     covariance_names, covariance = _coordinate_error_covariance(target, union)
     document_names, document_columns = _document_columns(
         target,
         union,
-        complete_reference_values,
+        reconstruction,
     )
     return AudioChirpletMeasurementRelation(
         sample_ids=target.sample_ids,
@@ -291,8 +251,7 @@ def measure_audio_chirplet_relation(
         ),
         frame_metric_columns=frame_columns,
         component_document_ids=component_documents,
-        component_channels=channels,
-        component_complex_parts=complex_parts,
+        component_channels=component_channels,
         component_histogram_kl=histogram_kl,
         coordinate_covariance_names=covariance_names,
         coordinate_error_covariance=covariance,

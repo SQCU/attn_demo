@@ -118,6 +118,7 @@ def task_basis_sit_config_from_mapping(
     values: Mapping[str, object],
 ) -> TaskBasisSITConfig:
     metadata = values["metadata_rvq"]
+    coordinates = values["metadata_img_basis_coordinates_rvq"]
     sparsity = values["metadata_sparsity_rvq"]
     intrinsic = sparsity["intrinsic_field"]
     realized = sparsity["realized_graph"]
@@ -139,6 +140,17 @@ def task_basis_sit_config_from_mapping(
         metadata_rvq_emit_exact_residual=bool(metadata["emit_exact_residual"]),
         metadata_rvq_data_supported_initialization=bool(
             metadata["data_supported_initialization"]
+        ),
+        basis_coordinates_rvq=HeaderRVQConfig(
+            field_width=int(coordinates["field_width"]),
+            hidden_dim=int(values["hidden_dim"]),
+            document_latent_dim=int(coordinates["document_latent_dim"]),
+            stage_count=int(coordinates["stage_count"]),
+            index_bits=int(coordinates["index_bits"]),
+            projection=_projection(values["encoder_backbone"]["projection"]),
+            data_supported_initialization=bool(
+                coordinates["data_supported_initialization"]
+            ),
         ),
         intrinsic_sparsity_rvq=HeaderRVQConfig(
             field_width=int(intrinsic["field_width"]),

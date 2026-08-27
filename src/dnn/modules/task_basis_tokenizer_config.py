@@ -38,6 +38,7 @@ class TaskBasisSITConfig(NamedTuple):
     metadata_rvq_stage_count: int
     metadata_rvq_emit_exact_residual: bool
     metadata_rvq_data_supported_initialization: bool
+    basis_coordinates_rvq: HeaderRVQConfig
     intrinsic_sparsity_rvq: HeaderRVQConfig
     realized_sparsity_rvq: HeaderRVQConfig
     encoder_backbone: TaskBasisTransformerConfig

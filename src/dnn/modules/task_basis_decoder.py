@@ -19,9 +19,11 @@ from .packed_literal_prefix import (
     PackedLiteralPrefixEmbeddingResult,
 )
 from .task_basis_tokenizer_config import TaskBasisSITConfig
+from .task_basis_metadata_types import DecodedTaskBasisMetadata
 
 
 class PreparedTaskBasisDecoding(NamedTuple):
+    metadata: DecodedTaskBasisMetadata
     layout: PackedBasisLayout
     packed: PackedLiteralPrefixEmbeddingResult
     block_mask: BlockMask
@@ -29,6 +31,7 @@ class PreparedTaskBasisDecoding(NamedTuple):
 
 class TaskBasisDecoding(NamedTuple):
     rows: PackedBasisRows
+    metadata: DecodedTaskBasisMetadata
     states: torch.Tensor
     block_mask: BlockMask
 

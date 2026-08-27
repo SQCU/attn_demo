@@ -11,7 +11,7 @@
       {
         "policy": {
           "name": "critical_epsilon_child_logit_tail_v1",
-          "critical_epsilon": 24.0,
+          "critical_epsilon": 0.25,
           "child_logit_tail_mass": 0.0
         },
         "source_identities": [6000001]
@@ -19,7 +19,7 @@
       {
         "policy": {
           "name": "critical_epsilon_child_logit_tail_v1",
-          "critical_epsilon": 28.0,
+          "critical_epsilon": 1.0,
           "child_logit_tail_mass": 0.1
         },
         "source_identities": [6000003]
@@ -27,7 +27,7 @@
       {
         "policy": {
           "name": "critical_epsilon_child_logit_tail_v1",
-          "critical_epsilon": 32.0,
+          "critical_epsilon": 4.0,
           "child_logit_tail_mass": 0.25
         },
         "source_identities": [6000000]

@@ -20,8 +20,9 @@ class PackedBasisRows(NamedTuple):
 
     values: torch.Tensor
     addresses: torch.Tensor
-    morton_codes: torch.Tensor
-    morton_depths: torch.Tensor
+    tree_ids: torch.Tensor
+    refinement_codes: torch.Tensor
+    refinement_depths: torch.Tensor
     valid_counts: torch.Tensor
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
@@ -31,23 +32,26 @@ class BasisRejectionPolicy(NamedTuple):
     """Two sampled coordinates inside one declared intrinsic graph envelope."""
 
     name: str
-    intrinsic_critical_epsilon_minimum: float
     critical_epsilon: float
     child_logit_tail_mass: float
 
 
 class PackedBasisGraphField(NamedTuple):
-    """One ragged scalar field evaluated on binary refinement coordinates.
+    """One ragged field evaluated on source-authored refinement coordinates.
 
-    A field row is identified only by ``(document, depth, Morton-prefix
-    code)``.  The learned sparsity codecs consume these tensor relations; they
-    do not receive basis tags, source objects, coefficient widths, or literal
-    coefficient addresses.
+    A field row is identified by ``(document, tree, depth, path)``.  ``tree``
+    distinguishes roots in a refinement forest without inserting orientation,
+    channel, basis, or gauge bits into the refinement path.  ``node_arities``
+    declares the number of semantic children of the represented node.  The
+    learned metadata codecs consume this tensor relation; no tuple field is
+    allowed to manufacture parenthood.
     """
 
     values: torch.Tensor
+    node_tree_ids: torch.Tensor
     node_codes: torch.Tensor
     node_depths: torch.Tensor
+    node_arities: torch.Tensor
     node_document_ids: torch.Tensor
     node_document_offsets: torch.Tensor
 
@@ -56,8 +60,9 @@ class PackedBasisLayout(NamedTuple):
     """Coefficient rows enumerated solely from recovered metadata tokens."""
 
     addresses: torch.Tensor
-    morton_codes: torch.Tensor
-    morton_depths: torch.Tensor
+    tree_ids: torch.Tensor
+    refinement_codes: torch.Tensor
+    refinement_depths: torch.Tensor
     valid_counts: torch.Tensor
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
@@ -71,7 +76,7 @@ def align_basis_rows(
     """Join coefficient values to recovered Morton leaves by exact relation."""
 
     values = source.values.new_zeros(
-        layout.morton_codes.shape[0],
+        layout.refinement_codes.shape[0],
         source.values.shape[1],
     )
     document_count = layout.document_offsets.shape[0] - 1
@@ -80,12 +85,37 @@ def align_basis_rows(
         source_end = source.document_offsets[document + 1]
         output_begin = layout.document_offsets[document]
         output_end = layout.document_offsets[document + 1]
-        source_codes = source.morton_codes[source_begin:source_end]
-        output_codes = layout.morton_codes[output_begin:output_end]
-        positions = torch.searchsorted(source_codes, output_codes)
-        bounded = positions.clamp_max(max(source_codes.shape[0] - 1, 0))
-        present = source_codes.index_select(0, bounded).eq(output_codes)
-        gathered = source.values[source_begin:source_end].index_select(0, bounded)
+        source_addresses = source.addresses[source_begin:source_end]
+        output_addresses = layout.addresses[output_begin:output_end]
+        combined = torch.cat((source_addresses, output_addresses), dim=0)
+        _, groups = torch.unique(
+            combined,
+            dim=0,
+            sorted=True,
+            return_inverse=True,
+        )
+        source_groups = groups[: source_addresses.shape[0]]
+        output_groups = groups[source_addresses.shape[0] :]
+        group_count = int(
+            torch.cat((groups, groups.new_zeros(1))).max().to("cpu")
+        ) + 1
+        source_positions = torch.full(
+            (group_count,),
+            -1,
+            dtype=torch.int64,
+            device=source.values.device,
+        )
+        source_positions.scatter_(
+            0,
+            source_groups,
+            torch.arange(source_groups.shape[0], device=source.values.device),
+        )
+        positions = source_positions.index_select(0, output_groups)
+        present = positions >= 0
+        gathered = source.values[source_begin:source_end].index_select(
+            0,
+            positions.clamp_min(0),
+        )
         values[output_begin:output_end] = torch.where(
             present[:, None],
             gathered,
@@ -94,8 +124,9 @@ def align_basis_rows(
     return PackedBasisRows(
         values=values,
         addresses=layout.addresses,
-        morton_codes=layout.morton_codes,
-        morton_depths=layout.morton_depths,
+        tree_ids=layout.tree_ids,
+        refinement_codes=layout.refinement_codes,
+        refinement_depths=layout.refinement_depths,
         valid_counts=layout.valid_counts,
         document_ids=layout.document_ids,
         document_offsets=layout.document_offsets,
@@ -103,23 +134,26 @@ def align_basis_rows(
 
 
 class PackedBasisRefinementGraph(NamedTuple):
-    """The realized prefix-closed graph of one packed coefficient relation.
+    """One explicit prefix-closed forest over coefficient rows.
 
-    ``node_codes`` are prefix codes at ``node_depths``.  Parenthood is literal:
-    every non-root node's parent is ``code >> 1`` at ``depth - 1``.  The graph
-    describes coefficient coordinates; it is not an alternate content packet,
-    a type tag, or a source program.
+    Parenthood and child slots are source-authored tensor operands.  A path
+    code is useful for ordering and learned coordinate evaluation, but it does
+    not define an edge.  ``coefficient_node_positions`` aligns body rows with
+    graph nodes; connector-only nodes remain possible without inventing a
+    coefficient value for them.
     """
 
+    node_tree_ids: torch.Tensor
     node_codes: torch.Tensor
     node_depths: torch.Tensor
+    node_arities: torch.Tensor
+    node_mandatory: torch.Tensor
     node_document_ids: torch.Tensor
     node_document_offsets: torch.Tensor
     parent_positions: torch.Tensor
+    child_slots: torch.Tensor
     successor_masks: torch.Tensor
-    leaf_node_positions: torch.Tensor
-    leaf_codes: torch.Tensor
-    leaf_depths: torch.Tensor
+    coefficient_node_positions: torch.Tensor
     critical_log_epsilon: torch.Tensor
 
 

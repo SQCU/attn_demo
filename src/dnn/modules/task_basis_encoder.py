@@ -54,6 +54,11 @@ class TaskBasisEncoder(nn.Module):
             device=device,
             dtype=config.metadata_rvq_dtype,
         )
+        self.basis_coordinates_rvq = HeaderResidualFSQ(
+            config.basis_coordinates_rvq,
+            device=device,
+            dtype=dtype,
+        )
         self.intrinsic_sparsity_rvq = HeaderResidualFSQ(
             config.intrinsic_sparsity_rvq,
             device=device,

@@ -21,6 +21,9 @@ METADATA_SPARSITY_METRIC_NAMES = (
 )
 
 METADATA_SPARSITY_RVQ_METRIC_NAMES = (
+    "basis_coordinate_rvq_field_fit",
+    "basis_coordinate_rvq_latent_fit",
+    "basis_coordinate_rvq_entropy_bits_per_document",
     "intrinsic_sparsity_rvq_field_fit",
     "intrinsic_sparsity_rvq_latent_fit",
     "intrinsic_sparsity_rvq_entropy_bits_per_document",
@@ -34,16 +37,20 @@ class PackedTaskBasisMetadataTokens(NamedTuple):
     token_ids: torch.Tensor
     document_token_offsets: torch.Tensor
     geometry_rvq_fit_loss: torch.Tensor
+    basis_coordinate_rvq_fit_loss: torch.Tensor
     sparsity_rvq_fit_loss: torch.Tensor
     sparsity_metric_columns: torch.Tensor
     sparsity_rvq_metric_columns: torch.Tensor
+    basis_coordinate_token_counts: torch.Tensor
     sparsity_token_counts: torch.Tensor
 
 
 class DecodedTaskBasisMetadata(NamedTuple):
     geometry: PackedIntegerDescriptorRows
+    basis_coordinate_code: HeaderRVQCode
     intrinsic_code: HeaderRVQCode
     realized_code: HeaderRVQCode
+    complete_layout: PackedBasisLayout
     layout: PackedBasisLayout
 
 

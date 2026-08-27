@@ -222,72 +222,365 @@ def _geometry_token_documents(
     return PackedTokenDocuments(token_ids[active], offsets)
 
 
-def _graph_token_documents(
+def _metadata_field_token_documents(
     token_ids: torch.Tensor,
     document_offsets: torch.Tensor,
     geometry_lengths: torch.Tensor,
-    first_counts: torch.Tensor,
-    second_counts: torch.Tensor,
-    second: bool,
+    preceding_counts: torch.Tensor,
+    counts: torch.Tensor,
 ) -> PackedTokenDocuments:
     documents = counted_document_ids(document_offsets, token_ids.shape[0])
     local_ordinals = (
         torch.arange(token_ids.shape[0], device=token_ids.device)
         - document_offsets.index_select(0, documents)
     )
-    begins = geometry_lengths + (first_counts if second else 0)
-    counts = second_counts if second else first_counts
+    begins = geometry_lengths + preceding_counts
     relative = local_ordinals - begins.index_select(0, documents)
     active = (relative >= 0) & (relative < counts.index_select(0, documents))
     offsets = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
     return PackedTokenDocuments(token_ids[active], offsets)
 
 
-def _recover_basis_leaf_codes(
+def _basis_root_nodes(
+    model: "TaskBasisSpectralTokenizer",
+    geometry: PackedIntegerDescriptorRows,
+) -> tuple[
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+]:
+    values = geometry.values
+    trees_by_document = []
+    arities_by_document = []
+    mandatory_by_document = []
+    for document in range(values.shape[0]):
+        maximum_depth = int(values[document, 5].to("cpu"))
+        match model.basis:
+            case AudioChirpletConfig():
+                approximation_count = int(values[document, 10].to("cpu"))
+                span_count = int(values[document, 9].to("cpu"))
+                trees_per_span = 2 * approximation_count
+                trees = torch.arange(
+                    span_count * trees_per_span,
+                    dtype=torch.int64,
+                    device=values.device,
+                )
+                within_span = torch.remainder(trees, trees_per_span)
+                arities = torch.where(
+                    (within_span >= approximation_count) & (maximum_depth > 0),
+                    torch.full_like(trees, 2),
+                    torch.zeros_like(trees),
+                )
+                mandatory = within_span < approximation_count
+            case HaarTaskBasisConfig():
+                approximation_count = int(values[document, 10].to("cpu"))
+                trees = torch.arange(
+                    4 * approximation_count,
+                    dtype=torch.int64,
+                    device=values.device,
+                )
+                arities = torch.where(
+                    (trees >= approximation_count) & (maximum_depth > 0),
+                    torch.full_like(trees, 4),
+                    torch.zeros_like(trees),
+                )
+                mandatory = trees < approximation_count
+        trees_by_document.append(trees)
+        arities_by_document.append(arities)
+        mandatory_by_document.append(mandatory)
+    counts = torch.tensor(
+        tuple(trees.shape[0] for trees in trees_by_document),
+        dtype=torch.int64,
+        device=values.device,
+    )
+    document_ids = torch.repeat_interleave(
+        torch.arange(values.shape[0], dtype=torch.int64, device=values.device),
+        counts,
+    )
+    tree_ids = torch.cat(trees_by_document)
+    return (
+        tree_ids,
+        torch.zeros_like(tree_ids),
+        torch.zeros_like(tree_ids),
+        torch.cat(arities_by_document),
+        torch.cat(mandatory_by_document),
+        document_ids,
+    )
+
+
+def _complete_basis_nodes(
+    model: "TaskBasisSpectralTokenizer",
+    geometry: PackedIntegerDescriptorRows,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    (
+        root_tree_ids,
+        root_codes,
+        root_depths,
+        root_arities,
+        _,
+        root_documents,
+    ) = _basis_root_nodes(model, geometry)
+    trees_by_document: list[torch.Tensor] = []
+    codes_by_document: list[torch.Tensor] = []
+    depths_by_document: list[torch.Tensor] = []
+    arities_by_document: list[torch.Tensor] = []
+    for document in range(geometry.values.shape[0]):
+        maximum_depth = int(geometry.values[document, 5].to("cpu"))
+        roots = torch.nonzero(root_documents.eq(document)).flatten()
+        node_trees = [root_tree_ids.index_select(0, roots)]
+        node_codes = [root_codes.index_select(0, roots)]
+        node_depths = [root_depths.index_select(0, roots)]
+        node_arities = [root_arities.index_select(0, roots)]
+        branching = node_arities[0] > 0
+        frontier_trees = node_trees[0][branching]
+        frontier_codes = node_codes[0][branching]
+        frontier_arities = node_arities[0][branching]
+        for depth in range(maximum_depth):
+            match frontier_trees.shape[0]:
+                case 0:
+                    break
+                case _:
+                    pass
+            maximum_arity = int(frontier_arities.max().to("cpu"))
+            slots = torch.arange(
+                maximum_arity,
+                dtype=torch.int64,
+                device=geometry.values.device,
+            )
+            live = slots[None, :] < frontier_arities[:, None]
+            parent_trees = frontier_trees[:, None].expand(
+                -1,
+                maximum_arity,
+            )[live]
+            parent_codes = frontier_codes[:, None].expand(
+                -1,
+                maximum_arity,
+            )[live]
+            parent_arities = frontier_arities[:, None].expand(
+                -1,
+                maximum_arity,
+            )[live]
+            child_slots = slots[None, :].expand(
+                frontier_trees.shape[0],
+                -1,
+            )[live]
+            child_codes = parent_codes * parent_arities + child_slots
+            child_depths = torch.full_like(child_codes, depth + 1)
+            child_arities = torch.where(
+                child_depths < maximum_depth,
+                parent_arities,
+                torch.zeros_like(parent_arities),
+            )
+            node_trees.append(parent_trees)
+            node_codes.append(child_codes)
+            node_depths.append(child_depths)
+            node_arities.append(child_arities)
+            branching = child_arities > 0
+            frontier_trees = parent_trees[branching]
+            frontier_codes = child_codes[branching]
+            frontier_arities = child_arities[branching]
+        trees_by_document.append(torch.cat(node_trees))
+        codes_by_document.append(torch.cat(node_codes))
+        depths_by_document.append(torch.cat(node_depths))
+        arities_by_document.append(torch.cat(node_arities))
+    counts = torch.tensor(
+        tuple(item.shape[0] for item in codes_by_document),
+        dtype=torch.int64,
+        device=geometry.values.device,
+    )
+    document_ids = torch.repeat_interleave(
+        torch.arange(
+            geometry.values.shape[0],
+            dtype=torch.int64,
+            device=geometry.values.device,
+        ),
+        counts,
+    )
+    return (
+        torch.cat(trees_by_document),
+        torch.cat(codes_by_document),
+        torch.cat(depths_by_document),
+        torch.cat(arities_by_document),
+        document_ids,
+    )
+
+
+def _recover_basis_nodes(
     model: "TaskBasisSpectralTokenizer",
     geometry: PackedIntegerDescriptorRows,
     realized_code: HeaderRVQCode,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     values = geometry.values
+    roots = _basis_root_nodes(model, geometry)
+    (
+        root_tree_ids,
+        root_codes,
+        root_depths,
+        root_arities,
+        root_mandatory,
+        root_documents,
+    ) = roots
+    trees_by_document: list[torch.Tensor] = []
     codes_by_document: list[torch.Tensor] = []
+    depths_by_document: list[torch.Tensor] = []
+    arities_by_document: list[torch.Tensor] = []
     for document in range(values.shape[0]):
-        leaf_count = int(values[document, 4].to("cpu"))
+        body_count = int(values[document, 4].to("cpu"))
         maximum_depth = int(values[document, 5].to("cpu"))
-        frontier = torch.zeros(1, dtype=torch.int64, device=values.device)
+        root_positions = torch.nonzero(root_documents.eq(document)).flatten()
+        candidate_tree_ids = root_tree_ids.index_select(0, root_positions)
+        candidate_codes = root_codes.index_select(0, root_positions)
+        candidate_depths = root_depths.index_select(0, root_positions)
+        candidate_arities = root_arities.index_select(0, root_positions)
+        candidate_mandatory = root_mandatory.index_select(0, root_positions)
+        root_scores = decode_header_document(
+            model.encoder.realized_sparsity_rvq,
+            realized_code,
+            document,
+            candidate_tree_ids,
+            candidate_codes,
+            candidate_depths,
+            candidate_arities,
+        )[:, 0]
+        mandatory_positions = torch.nonzero(candidate_mandatory).flatten()
+        optional_positions = torch.nonzero(
+            ~candidate_mandatory & root_scores.gt(0)
+        ).flatten()
+        optional_count = min(
+            max(body_count - mandatory_positions.shape[0], 0),
+            optional_positions.shape[0],
+        )
+        match optional_count:
+            case 0:
+                selected_roots = mandatory_positions
+            case _:
+                selected_optional = optional_positions.index_select(
+                    0,
+                    torch.topk(
+                        root_scores.index_select(0, optional_positions),
+                        optional_count,
+                        sorted=False,
+                    ).indices,
+                )
+                selected_roots = torch.cat(
+                    (mandatory_positions, selected_optional)
+                )
+        selected_roots = selected_roots.index_select(
+            0,
+            torch.argsort(
+                candidate_tree_ids.index_select(0, selected_roots),
+                stable=True,
+            ),
+        )
+        node_trees = [candidate_tree_ids.index_select(0, selected_roots)]
+        node_codes = [candidate_codes.index_select(0, selected_roots)]
+        node_depths = [candidate_depths.index_select(0, selected_roots)]
+        node_arities = [candidate_arities.index_select(0, selected_roots)]
+        branching = node_arities[0] > 0
+        frontier_trees = node_trees[0][branching]
+        frontier_codes = node_codes[0][branching]
+        frontier_arities = node_arities[0][branching]
+        retained_total = node_trees[0].shape[0]
         for depth in range(maximum_depth):
+            match frontier_trees.shape[0]:
+                case 0:
+                    break
+                case _:
+                    pass
+            maximum_arity = int(frontier_arities.max().to("cpu"))
+            slots = torch.arange(
+                maximum_arity,
+                dtype=torch.int64,
+                device=values.device,
+            )
+            live = slots[None, :] < frontier_arities[:, None]
+            candidate_trees = frontier_trees[:, None].expand(
+                -1,
+                maximum_arity,
+            )[live]
+            candidate_parent_codes = frontier_codes[:, None].expand(
+                -1,
+                maximum_arity,
+            )[live]
+            candidate_parent_arities = frontier_arities[:, None].expand(
+                -1,
+                maximum_arity,
+            )[live]
+            candidate_slots = slots[None, :].expand(
+                frontier_trees.shape[0],
+                -1,
+            )[live]
             candidates = (
-                frontier[:, None] * 2
-                + torch.arange(2, dtype=torch.int64, device=values.device)[
-                    None, :
-                    ]
-                ).reshape(-1)
+                candidate_parent_codes * candidate_parent_arities
+                + candidate_slots
+            )
+            candidate_depths = torch.full_like(candidates, depth + 1)
             scores = decode_header_document(
                 model.encoder.realized_sparsity_rvq,
                 realized_code,
                 document,
+                candidate_trees,
                 candidates,
-                torch.full_like(candidates, depth + 1),
+                candidate_depths,
+                candidate_parent_arities,
             )[:, 0]
             present = scores > 0
-            present_candidates = candidates[present]
+            present_positions = torch.nonzero(present).flatten()
             present_scores = scores[present]
-            retained_count = min(leaf_count, present_candidates.shape[0])
+            retained_count = min(
+                max(body_count - retained_total, 0),
+                present_positions.shape[0],
+            )
             match retained_count:
                 case 0:
-                    frontier = candidates.new_empty(0)
                     break
                 case _:
-                    frontier = torch.sort(
-                        present_candidates.index_select(
-                            0,
-                            torch.topk(
-                                present_scores,
-                                retained_count,
-                                sorted=False,
-                            ).indices,
+                    chosen = present_positions.index_select(
+                        0,
+                        torch.topk(
+                            present_scores,
+                            retained_count,
+                            sorted=False,
+                        ).indices,
+                    )
+                    order = torch.argsort(
+                        candidates.index_select(0, chosen),
+                        stable=True,
+                    )
+                    order = order[
+                        torch.argsort(
+                            candidate_trees.index_select(0, chosen).index_select(
+                                0,
+                                order,
+                            ),
+                            stable=True,
                         )
-                    ).values
-        codes_by_document.append(torch.sort(frontier).values)
+                    ]
+                    chosen = chosen.index_select(0, order)
+                    selected_trees = candidate_trees.index_select(0, chosen)
+                    selected_codes = candidates.index_select(0, chosen)
+                    selected_depths = candidate_depths.index_select(0, chosen)
+                    selected_arities = torch.where(
+                        selected_depths < maximum_depth,
+                        candidate_parent_arities.index_select(0, chosen),
+                        torch.zeros_like(selected_depths),
+                    )
+                    node_trees.append(selected_trees)
+                    node_codes.append(selected_codes)
+                    node_depths.append(selected_depths)
+                    node_arities.append(selected_arities)
+                    retained_total += retained_count
+                    branching = selected_arities > 0
+                    frontier_trees = selected_trees[branching]
+                    frontier_codes = selected_codes[branching]
+                    frontier_arities = selected_arities[branching]
+        trees_by_document.append(torch.cat(node_trees))
+        codes_by_document.append(torch.cat(node_codes))
+        depths_by_document.append(torch.cat(node_depths))
+        arities_by_document.append(torch.cat(node_arities))
     counts = torch.tensor(
         tuple(item.shape[0] for item in codes_by_document),
         dtype=torch.int64,
@@ -297,8 +590,13 @@ def _recover_basis_leaf_codes(
         torch.arange(values.shape[0], dtype=torch.int64, device=values.device),
         counts,
     )
-    codes = torch.cat(codes_by_document)
-    return codes, values[:, 5].index_select(0, document_ids), document_ids
+    return (
+        torch.cat(trees_by_document),
+        torch.cat(codes_by_document),
+        torch.cat(depths_by_document),
+        torch.cat(arities_by_document),
+        document_ids,
+    )
 
 
 def decode_task_basis_metadata(
@@ -321,23 +619,33 @@ def decode_task_basis_metadata(
         document_row_offsets=decoded_geometry.document_row_offsets,
     )
     geometry_lengths = geometry_tokens.document_offsets.diff()
+    coordinate_counts = geometry.values[:, 11]
     intrinsic_counts = geometry.values[:, 12]
     realized_counts = geometry.values[:, 13]
-    intrinsic_tokens = _graph_token_documents(
+    coordinate_tokens = _metadata_field_token_documents(
         token_ids,
         document_offsets,
         geometry_lengths,
-        intrinsic_counts,
-        realized_counts,
-        second=False,
+        torch.zeros_like(coordinate_counts),
+        coordinate_counts,
     )
-    realized_tokens = _graph_token_documents(
+    intrinsic_tokens = _metadata_field_token_documents(
         token_ids,
         document_offsets,
         geometry_lengths,
+        coordinate_counts,
         intrinsic_counts,
+    )
+    realized_tokens = _metadata_field_token_documents(
+        token_ids,
+        document_offsets,
+        geometry_lengths,
+        coordinate_counts + intrinsic_counts,
         realized_counts,
-        second=True,
+    )
+    coordinate_code = HeaderRVQCode(
+        coordinate_tokens.token_ids,
+        coordinate_tokens.document_offsets,
     )
     intrinsic_code = HeaderRVQCode(
         intrinsic_tokens.token_ids,
@@ -347,32 +655,77 @@ def decode_task_basis_metadata(
         realized_tokens.token_ids,
         realized_tokens.document_offsets,
     )
-    codes, depths, document_ids = _recover_basis_leaf_codes(
+    tree_ids, codes, depths, arities, document_ids = _recover_basis_nodes(
         model,
         geometry,
         realized_code,
+    )
+    basis_coordinates = model.encoder.basis_coordinates_rvq.decode(
+        coordinate_code,
+        tree_ids,
+        codes,
+        depths,
+        arities,
+        document_ids,
+    )
+    (
+        complete_tree_ids,
+        complete_codes,
+        complete_depths,
+        complete_arities,
+        complete_document_ids,
+    ) = _complete_basis_nodes(model, geometry)
+    complete_basis_coordinates = model.encoder.basis_coordinates_rvq.decode(
+        coordinate_code,
+        complete_tree_ids,
+        complete_codes,
+        complete_depths,
+        complete_arities,
+        complete_document_ids,
     )
     match model.basis:
         case AudioChirpletConfig():
             layout = audio_chirplet_layout_from_codes(
                 model.basis,
                 geometry,
+                tree_ids,
                 codes,
                 depths,
                 document_ids,
+                basis_coordinates,
+            )
+            complete_layout = audio_chirplet_layout_from_codes(
+                model.basis,
+                geometry,
+                complete_tree_ids,
+                complete_codes,
+                complete_depths,
+                complete_document_ids,
+                complete_basis_coordinates,
             )
         case HaarTaskBasisConfig():
             layout = haar_layout_from_codes(
                 model.basis,
                 geometry,
+                tree_ids,
                 codes,
                 depths,
                 document_ids,
             )
+            complete_layout = haar_layout_from_codes(
+                model.basis,
+                geometry,
+                complete_tree_ids,
+                complete_codes,
+                complete_depths,
+                complete_document_ids,
+            )
     return DecodedTaskBasisMetadata(
         geometry=geometry,
+        basis_coordinate_code=coordinate_code,
         intrinsic_code=intrinsic_code,
         realized_code=realized_code,
+        complete_layout=complete_layout,
         layout=layout,
     )
 
@@ -384,8 +737,10 @@ def encode_task_basis_metadata(
     realized_active_stage_counts: torch.Tensor | None = None,
 ) -> PackedTaskBasisMetadataTokens:
     geometry_rvq = model.encoder.metadata_rvq
+    coordinate_rvq = model.encoder.basis_coordinates_rvq
     intrinsic_rvq = model.encoder.intrinsic_sparsity_rvq
     realized_rvq = model.encoder.realized_sparsity_rvq
+    coordinates = coordinate_rvq(packet.basis_coordinates)
     intrinsic = intrinsic_rvq(
         packet.intrinsic_sparsity,
         intrinsic_active_stage_counts,
@@ -393,6 +748,9 @@ def encode_task_basis_metadata(
     realized = realized_rvq(
         packet.realized_sparsity,
         realized_active_stage_counts,
+    )
+    basis_coordinate_token_counts = (
+        coordinates.code.document_token_offsets.diff()
     )
     sparsity_token_counts = torch.stack(
         (
@@ -402,6 +760,7 @@ def encode_task_basis_metadata(
         dim=1,
     )
     geometry_values = packet.metadata_img_values.clone()
+    geometry_values[:, 11] = basis_coordinate_token_counts
     geometry_values[:, 12:14] = sparsity_token_counts
     rows = PackedIntegerDescriptorRows(
         values=geometry_values,
@@ -428,6 +787,10 @@ def encode_task_basis_metadata(
             PackedTokenDocuments(
                 geometry.token_ids,
                 geometry.document_token_offsets,
+            ),
+            PackedTokenDocuments(
+                coordinates.code.token_ids,
+                coordinates.code.document_token_offsets,
             ),
             PackedTokenDocuments(
                 intrinsic.code.token_ids,
@@ -520,10 +883,14 @@ def encode_task_basis_metadata(
         token_ids=literal.token_ids,
         document_token_offsets=literal.document_offsets,
         geometry_rvq_fit_loss=geometry.codebook_fit_loss,
+        basis_coordinate_rvq_fit_loss=coordinates.fit_loss,
         sparsity_rvq_fit_loss=intrinsic.fit_loss + realized.fit_loss,
         sparsity_metric_columns=sparsity_metrics,
         sparsity_rvq_metric_columns=torch.stack(
             (
+                coordinates.field_fit_loss,
+                coordinates.latent_fit_loss,
+                coordinates.entropy_bits_per_document,
                 intrinsic.field_fit_loss,
                 intrinsic.latent_fit_loss,
                 intrinsic.entropy_bits_per_document,
@@ -532,6 +899,7 @@ def encode_task_basis_metadata(
                 realized.entropy_bits_per_document,
             )
         ),
+        basis_coordinate_token_counts=basis_coordinate_token_counts,
         sparsity_token_counts=sparsity_token_counts,
     )
 
@@ -540,7 +908,15 @@ def initialize_task_basis_metadata_(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
 ) -> None:
-    """Calibrate both header RVQs from one source-selected field pack."""
+    """Calibrate the three field RVQs from one source-selected field pack."""
+
+    match model.encoder.basis_coordinates_rvq.config.data_supported_initialization:
+        case True:
+            model.encoder.basis_coordinates_rvq.initialize_from_field_(
+                packet.basis_coordinates
+            )
+        case False:
+            pass
 
     match model.encoder.intrinsic_sparsity_rvq.config.data_supported_initialization:
         case True:
@@ -575,29 +951,41 @@ def _header_rvq_rows(
         geometry_tokens.document_offsets,
     )
     geometry_lengths = geometry_tokens.document_offsets.diff()
-    graph_token_counts = torch.round(
-        geometry.values[:, 12:14]
-    ).to(torch.int64)
-    intrinsic_tokens = _graph_token_documents(
+    field_token_counts = torch.round(geometry.values[:, 11:14]).to(torch.int64)
+    coordinate_tokens = _metadata_field_token_documents(
         token_ids,
         document_offsets,
         geometry_lengths,
-        graph_token_counts[:, 0],
-        graph_token_counts[:, 1],
-        second=False,
+        torch.zeros_like(field_token_counts[:, 0]),
+        field_token_counts[:, 0],
     )
-    realized_tokens = _graph_token_documents(
+    intrinsic_tokens = _metadata_field_token_documents(
         token_ids,
         document_offsets,
         geometry_lengths,
-        graph_token_counts[:, 0],
-        graph_token_counts[:, 1],
-        second=True,
+        field_token_counts[:, 0],
+        field_token_counts[:, 1],
+    )
+    realized_tokens = _metadata_field_token_documents(
+        token_ids,
+        document_offsets,
+        geometry_lengths,
+        field_token_counts[:, 0] + field_token_counts[:, 1],
+        field_token_counts[:, 2],
     )
     rows = (
         PackedHeaderRows(
             geometry_embedding.embedding(geometry_tokens.token_ids),
             geometry_tokens.document_offsets,
+        ),
+        PackedHeaderRows(
+            model.encoder.basis_coordinates_rvq.token_rows(
+                HeaderRVQCode(
+                    coordinate_tokens.token_ids,
+                    coordinate_tokens.document_offsets,
+                )
+            ),
+            coordinate_tokens.document_offsets,
         ),
         PackedHeaderRows(
             model.encoder.intrinsic_sparsity_rvq.token_rows(
@@ -792,6 +1180,7 @@ def prepare_task_basis_decoding(
         decoder.backbone.config.context_length,
     )
     return PreparedTaskBasisDecoding(
+        metadata=decoded,
         layout=decoded.layout,
         packed=literal.packed,
         block_mask=literal.block_mask,
@@ -829,12 +1218,14 @@ def decode_task_basis_prepared(
         rows=PackedBasisRows(
             values=values,
             addresses=layout.addresses,
-            morton_codes=layout.morton_codes,
-            morton_depths=layout.morton_depths,
+            tree_ids=layout.tree_ids,
+            refinement_codes=layout.refinement_codes,
+            refinement_depths=layout.refinement_depths,
             valid_counts=layout.valid_counts,
             document_ids=layout.document_ids,
             document_offsets=layout.document_offsets,
         ),
+        metadata=prepared.metadata,
         states=hidden,
         block_mask=prepared.block_mask,
     )

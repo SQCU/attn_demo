@@ -11,7 +11,7 @@ import wavelets
 
 from .basis_refinement_graph import (
     intrinsic_refinement_field,
-    morton_leaf_coordinates,
+    quadtree_path_coordinates,
     realized_refinement_field,
 )
 from .basis_rows import (
@@ -24,6 +24,7 @@ from .haar_coefficient_source import coefficient_batch_haar_relation
 from .haar_coefficient_types import PackedHaarDocuments
 from .image_serialization import ImageCoefficientSerialization
 from .model_tensor_packets import BasisEncoderTensorPacket
+from .morton import plane_order
 from .sources.dragon import (
     open_source as open_dragon_source,
     prepare as prepare_dragon_source,
@@ -87,94 +88,170 @@ def haar_encoder_packet(
     geometry[:, 7] = torch.round(
         torch.log2(documents.coefficient_rms) * (1 << 16)
     ).to(torch.int64)
-    geometry[:, 8] = torch.tensor(
-        tuple(_integer_width(int(value)) for value in documents.levels),
-        dtype=torch.int64,
-        device=geometry.device,
+    geometry[:, 5] = (documents.levels - 1).clamp_min(0)
+    geometry[:, 8] = torch.bitwise_right_shift(
+        documents.heights,
+        documents.levels,
     )
-    geometry[:, 9] = torch.tensor(
-        tuple(_integer_width(int(value) - 1) for value in documents.heights),
-        dtype=torch.int64,
-        device=geometry.device,
+    geometry[:, 9] = torch.bitwise_right_shift(
+        documents.widths,
+        documents.levels,
     )
-    geometry[:, 10] = torch.tensor(
-        tuple(_integer_width(int(value) - 1) for value in documents.widths),
-        dtype=torch.int64,
-        device=geometry.device,
-    )
-    geometry[:, 11] = 2
-    geometry[:, 5] = geometry[:, 8:12].sum(1)
+    geometry[:, 10] = geometry[:, 8] * geometry[:, 9]
+    geometry[:, 11] = geometry[:, 10] * 3
     geometry[:, 14] = round(
         math.log2(policy.critical_epsilon) * (1 << 16)
     )
     geometry[:, 15] = round(policy.child_logit_tail_mass * (1 << 16))
+    intrinsic = intrinsic_refinement_field(documents.intrinsic_graph)
     return BasisEncoderTensorPacket(
         rows=documents.rows,
         metadata_img_values=geometry,
         metadata_img_document_row_offsets=exclusive_prefix_offsets(
             torch.ones(document_count, dtype=torch.int64, device=geometry.device)
         ),
-        intrinsic_sparsity=intrinsic_refinement_field(documents.intrinsic_graph),
-        realized_sparsity=realized_refinement_field(documents.realized_graph),
+        basis_coordinates=intrinsic._replace(
+            values=torch.zeros_like(intrinsic.values)
+        ),
+        intrinsic_sparsity=intrinsic,
+        realized_sparsity=realized_refinement_field(
+            documents.intrinsic_graph,
+            documents.realized_graph,
+        ),
     )
 
 
 def haar_layout_from_codes(
     config: HaarTaskBasisConfig,
     metadata_img,
+    tree_ids: torch.Tensor,
     codes: torch.Tensor,
     depths: torch.Tensor,
     document_ids: torch.Tensor,
 ) -> PackedBasisLayout:
     """Lower recovered graph leaves to atomic Haar coordinates."""
 
-    match config.coordinate_order:
-        case ("scale", "row", "column", "orientation"):
-            coordinate_inverse = morton_leaf_coordinates
-        case values:
-            raise TypeError(f"unsupported Haar coordinate order {values!r}")
     geometry = metadata_img.values
-    coordinates = coordinate_inverse(
-        codes,
-        geometry[:, 8:12].index_select(0, document_ids),
+    coordinates = torch.zeros(
+        codes.shape[0],
+        4,
+        dtype=torch.int64,
+        device=codes.device,
     )
-    valid = torch.zeros_like(document_ids, dtype=torch.bool)
+    valid = torch.zeros_like(codes, dtype=torch.bool)
     for document in range(geometry.shape[0]):
-        height = int(geometry[document, 0].to("cpu"))
-        width = int(geometry[document, 1].to("cpu"))
+        root_height = int(geometry[document, 8].to("cpu"))
+        root_width = int(geometry[document, 9].to("cpu"))
+        root_count = root_height * root_width
         level_count = int(geometry[document, 3].to("cpu"))
-        slices = wavelets.band_slices(height, width, level_count)
         local = torch.nonzero(document_ids.eq(document)).flatten()
-        document_coordinates = coordinates.index_select(0, local)
-        document_valid = torch.zeros_like(local, dtype=torch.bool)
-        for scale in range(level_count + 1):
-            orientations = (0,) if scale == 0 else (1, 2, 3)
-            for orientation in orientations:
-                band = (
-                    slices["approx"]
-                    if scale == 0
-                    else slices[(("lh", "hl", "hh")[orientation - 1], scale - 1)]
-                )
-                band_height = band[0].stop - band[0].start
-                band_width = band[1].stop - band[1].start
-                document_valid |= (
-                    document_coordinates[:, 0].eq(scale)
-                    & document_coordinates[:, 1].lt(band_height)
-                    & document_coordinates[:, 2].lt(band_width)
-                    & document_coordinates[:, 3].eq(orientation)
-                )
-        valid[local] = document_valid
+        local_trees = tree_ids.index_select(0, local)
+        local_codes = codes.index_select(0, local)
+        local_depths = depths.index_select(0, local)
+        approximation = local_trees < root_count
+        detail_local = (local_trees - root_count).clamp_min(0)
+        root_ranks = torch.where(
+            approximation,
+            local_trees,
+            torch.div(detail_local, 3, rounding_mode="floor"),
+        )
+        orientation = torch.where(
+            approximation,
+            torch.zeros_like(local_trees),
+            torch.remainder(detail_local, 3) + 1,
+        )
+        root_order, _ = plane_order(root_height, root_width, geometry.device)
+        root_plane = root_order.index_select(
+            0,
+            root_ranks.clamp(0, max(root_count - 1, 0)),
+        )
+        root_rows = torch.div(root_plane, root_width, rounding_mode="floor")
+        root_columns = torch.remainder(root_plane, root_width)
+        local_rows, local_columns = quadtree_path_coordinates(
+            local_codes,
+            local_depths,
+        )
+        span = torch.bitwise_left_shift(
+            torch.ones_like(local_depths),
+            local_depths,
+        )
+        coordinates[local] = torch.stack(
+            (
+                torch.where(
+                    approximation,
+                    torch.zeros_like(local_depths),
+                    local_depths + 1,
+                ),
+                root_rows * span + local_rows,
+                root_columns * span + local_columns,
+                orientation,
+            ),
+            dim=1,
+        )
+        valid[local] = (
+            root_ranks < root_count
+        ) & torch.where(
+            approximation,
+            local_depths.eq(0) & local_codes.eq(0),
+            local_depths < level_count,
+        )
     coordinates = coordinates[valid]
+    tree_ids = tree_ids[valid]
     codes = codes[valid]
     depths = depths[valid]
     document_ids = document_ids[valid]
+    ordered = []
+    for document in range(geometry.shape[0]):
+        positions = torch.nonzero(document_ids.eq(document)).flatten()
+        local_addresses = coordinates.index_select(0, positions)
+        local_trees = tree_ids.index_select(0, positions)
+        local_codes = codes.index_select(0, positions)
+        root_count = int(geometry[document, 10].to("cpu"))
+        approximation = local_trees < root_count
+        detail_roots = torch.div(
+            (local_trees - root_count).clamp_min(0),
+            3,
+            rounding_mode="floor",
+        )
+        orientation = torch.remainder(
+            (local_trees - root_count).clamp_min(0),
+            3,
+        )
+        spatial_ordinals = (
+            detail_roots * torch.bitwise_left_shift(
+                torch.ones_like(depths.index_select(0, positions)),
+                2 * depths.index_select(0, positions),
+            )
+            + local_codes
+        )
+        within_level = torch.where(
+            approximation,
+            local_trees,
+            spatial_ordinals * 3 + orientation,
+        )
+        order = torch.argsort(within_level, stable=True)
+        order = order.index_select(
+            0,
+            torch.argsort(
+                local_addresses.index_select(0, order)[:, 0],
+                stable=True,
+            ),
+        )
+        ordered.append(positions.index_select(0, order))
+    order = torch.cat(ordered)
+    coordinates = coordinates.index_select(0, order)
+    tree_ids = tree_ids.index_select(0, order)
+    codes = codes.index_select(0, order)
+    depths = depths.index_select(0, order)
+    document_ids = document_ids.index_select(0, order)
     document_offsets = exclusive_prefix_offsets(
         torch.bincount(document_ids, minlength=geometry.shape[0])
     )
     return PackedBasisLayout(
         addresses=coordinates,
-        morton_codes=codes,
-        morton_depths=depths,
+        tree_ids=tree_ids,
+        refinement_codes=codes,
+        refinement_depths=depths,
         valid_counts=geometry[:, 2].index_select(0, document_ids),
         document_ids=document_ids,
         document_offsets=document_offsets,

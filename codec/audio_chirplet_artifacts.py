@@ -104,11 +104,12 @@ def _selected_mel_time_blocks(
 
 
 def _coefficient_colors(values: torch.Tensor) -> torch.Tensor:
+    magnitude = values.abs().mean(1)
     return torch.stack(
         (
-            values[..., 0].clamp_min(0.0).mean(1),
-            (-values[..., 0]).clamp_min(0.0).mean(1),
-            values[..., 1].abs().mean(1),
+            values.clamp_min(0.0).mean(1),
+            magnitude,
+            (-values).clamp_min(0.0).mean(1),
         ),
         dim=1,
     )
@@ -132,39 +133,45 @@ def _coefficient_atlas(
     document_ids = rows.document_ids.index_select(0, row_positions)
     representative_ids = selected_positions.index_select(0, row_positions)
     addresses = rows.addresses.index_select(0, row_positions)
-    scale = addresses[:, 0]
-    window_lengths = torch.tensor(
-        documents.window_lengths,
-        dtype=torch.int64,
-        device=rows.values.device,
+    detail_depth = (addresses[:, 1] - 1).clamp_min(0)
+    approximation_count = (
+        documents.root_span_samples >> documents.refinement_depth
     )
-    hop_lengths = torch.tensor(
-        documents.hop_lengths,
-        dtype=torch.int64,
-        device=rows.values.device,
+    cell_counts = approximation_count * torch.bitwise_left_shift(
+        torch.ones_like(detail_depth),
+        detail_depth,
+    )
+    cell_width = torch.div(
+        documents.root_span_samples,
+        cell_counts,
+        rounding_mode="floor",
+    )
+    time_samples = (
+        addresses[:, 0] * documents.root_span_samples
+        + addresses[:, 2] * cell_width
+        + torch.div(cell_width, 2, rounding_mode="floor")
     )
     frame = torch.div(
-        addresses[:, 1]
-        * hop_lengths[scale]
-        * frame_count,
+        time_samples * frame_count,
         documents.sample_counts[document_ids],
         rounding_mode="floor",
     ).clamp_max(frame_count - 1)
-    frequency = torch.div(
-        (addresses[:, 2] * 2 + window_lengths[scale]) * size,
-        window_lengths[scale] * 2,
+    depth_position = torch.div(
+        addresses[:, 1] * size,
+        documents.refinement_depth + 1,
         rounding_mode="floor",
     ).clamp(0, size - 1)
-    panel_count = len(documents.window_lengths) * len(
-        documents.chirp_rates_hz_per_second
-    )
-    panel = scale * len(documents.chirp_rates_hz_per_second) + addresses[:, 3]
+    gauge_position = torch.div(
+        addresses[:, 3] * size,
+        documents.gauge_bin_count + 1,
+        rounding_mode="floor",
+    ).clamp(0, size - 1)
     destination = (
-        (representative_ids * frame_count + frame) * size * panel_count
-        + frequency * panel_count
-        + panel
+        (representative_ids * frame_count + frame) * size * size
+        + depth_position * size
+        + gauge_position
     )
-    flat_count = selected_documents.shape[0] * frame_count * size * panel_count
+    flat_count = selected_documents.shape[0] * frame_count * size * size
     atlas = torch.zeros(
         flat_count,
         3,
@@ -180,10 +187,10 @@ def _coefficient_atlas(
     atlas = atlas.view(
         selected_documents.shape[0] * frame_count,
         size,
-        panel_count,
+        size,
         3,
     ).permute(0, 3, 1, 2)
-    atlas = F.interpolate(atlas, size=(size, size), mode="nearest")
+    atlas = F.max_pool2d(atlas, kernel_size=3, stride=1, padding=1)
     atlas = torch.log1p(atlas * magnification) / torch.log1p(
         atlas.new_tensor(magnification)
     )
@@ -199,13 +206,11 @@ def _coefficient_atlases(
     size: int,
     magnification: float,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    scalar_capacity = target.channel_capacity * 2
-    target_values = target.rows.values[:, :scalar_capacity].to(torch.float32).view(
-        target.rows.values.shape[0], target.channel_capacity, 2
-    )
+    scalar_capacity = target.channel_capacity
+    target_values = target.rows.values[:, :scalar_capacity].to(torch.float32)
     reconstruction_values = reconstruction.values[:, :scalar_capacity].to(
         torch.float32
-    ).view(reconstruction.values.shape[0], target.channel_capacity, 2)
+    )
     target_scale = target.coefficient_rms.index_select(
         0,
         target.rows.document_ids,
@@ -215,25 +220,17 @@ def _coefficient_atlases(
         reconstruction.document_ids,
     )
     target_colors = _coefficient_colors(
-        target_values / target_scale[:, None, None]
+        target_values / target_scale[:, None]
     )
     reconstruction_colors = _coefficient_colors(
-        reconstruction_values / reconstruction_scale[:, None, None]
+        reconstruction_values / reconstruction_scale[:, None]
     )
     union = audio_chirplet_coefficient_union(target, reconstruction)
-    union_target = union.target_values.view(
-        union.target_values.shape[0],
-        target.channel_capacity,
-        2,
-    )
-    union_reconstruction = union.reconstruction_values.view(
-        union.reconstruction_values.shape[0],
-        target.channel_capacity,
-        2,
-    )
+    union_target = union.target_values[:, :scalar_capacity]
+    union_reconstruction = union.reconstruction_values[:, :scalar_capacity]
     union_scale = target.coefficient_rms.index_select(0, union.document_ids)
     difference_colors = _coefficient_colors(
-        (union_target - union_reconstruction) / union_scale[:, None, None]
+        (union_target - union_reconstruction) / union_scale[:, None]
     )
     operands = {
         "frame_count": frame_count,
@@ -253,8 +250,9 @@ def _coefficient_atlases(
                 rows=PackedBasisRows(
                     values=union.target_values - union.reconstruction_values,
                     addresses=union.addresses,
-                    morton_codes=torch.zeros_like(union.document_ids),
-                    morton_depths=torch.zeros_like(union.document_ids),
+                    tree_ids=torch.zeros_like(union.document_ids),
+                    refinement_codes=torch.zeros_like(union.document_ids),
+                    refinement_depths=torch.zeros_like(union.document_ids),
                     valid_counts=union.scalar_counts,
                     document_ids=union.document_ids,
                     document_offsets=exclusive_prefix_offsets(

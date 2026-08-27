@@ -162,12 +162,14 @@ def _evaluate_policy(
             model_configuration,
             prepared,
             reconstruction_rows,
+            autoencoding.decoder.metadata.complete_layout,
         )
         autoembedding_interpretation = interpret_task_basis_output(
             model.basis,
             model_configuration,
             prepared,
             autoembedding_rows,
+            prepared.target.complete_rows,
         )
         match source_identity in representative_set:
             case True:
@@ -243,9 +245,6 @@ def _evaluate_policy(
     )
     return {
         "policy": policy.name,
-        "intrinsic_critical_epsilon_minimum": (
-            policy.intrinsic_critical_epsilon_minimum
-        ),
         "critical_epsilon": policy.critical_epsilon,
         "child_logit_tail_mass": policy.child_logit_tail_mass,
         "task_relation": serialize_task_metric_relation(task_relation),
@@ -368,13 +367,11 @@ def evaluate_checkpoint_envelope(
             match values:
                 case {
                     "name": name,
-                    "intrinsic_critical_epsilon_minimum": intrinsic_minimum,
                     "critical_epsilon": critical_epsilon,
                     "child_logit_tail_mass": child_logit_tail_mass,
                 }:
                     policy = BasisRejectionPolicy(
                         str(name),
-                        float(intrinsic_minimum),
                         float(critical_epsilon),
                         float(child_logit_tail_mass),
                     )

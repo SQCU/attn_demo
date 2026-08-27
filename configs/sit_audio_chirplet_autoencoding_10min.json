@@ -17,10 +17,10 @@
     "policy_distribution": {
       "name": "critical_epsilon_child_logit_tail_v1",
       "sampling_seed": 92753,
-      "critical_epsilon_minimum": 24.0,
-      "critical_epsilon_maximum": 40.0,
-      "critical_epsilon_log_mean": 3.4011973816621555,
-      "critical_epsilon_log_std": 0.25,
+      "critical_epsilon_minimum": 0.125,
+      "critical_epsilon_maximum": 4.0,
+      "critical_epsilon_log_mean": 0.0,
+      "critical_epsilon_log_std": 1.0,
       "child_logit_tail_mass_minimum": 0.0,
       "child_logit_tail_mass_maximum": 0.35
     },

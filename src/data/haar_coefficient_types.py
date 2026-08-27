@@ -13,7 +13,7 @@ class HaarCoefficientRelation(NamedTuple):
     """Complete explicit Haar coordinates before policy rejection."""
 
     rows: PackedBasisRows
-    critical_log_epsilon: torch.Tensor
+    graph: PackedBasisRefinementGraph
     heights: torch.Tensor
     widths: torch.Tensor
     channel_counts: torch.Tensor

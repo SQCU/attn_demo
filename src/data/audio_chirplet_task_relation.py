@@ -4,11 +4,7 @@ from __future__ import annotations
 
 import torch
 
-from .audio_chirplet_analysis import audio_chirplet_values_at_coordinates
-from .audio_chirplet_relation import (
-    audio_chirplet_coefficient_union,
-    measure_audio_chirplet_relation,
-)
+from .audio_chirplet_relation import measure_audio_chirplet_relation
 from .basis_rows import PackedBasisRows
 from .audio_chirplet_types import AudioChirpletConfig
 from .task_metric_relation import TaskMetricRelation, TaskMetricTable
@@ -21,21 +17,14 @@ def audio_chirplet_task_metric_relation(
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     target = prepared.target
-    union = audio_chirplet_coefficient_union(target, reconstruction)
     measured = measure_audio_chirplet_relation(
         target,
         reconstruction,
-        audio_chirplet_values_at_coordinates(
-            prepared.source_reference,
-            basis,
-            union.addresses,
-            union.document_ids,
-        ),
     )
     frame_sample_ids = target.sample_ids[measured.frame_document_ids]
     component_sample_ids = target.sample_ids[measured.component_document_ids]
     return TaskMetricRelation(
-        basis_name="complete_complex_audio_chirplet_frame_v1",
+        basis_name="block_causal_chirp_gauged_lifting_v1",
         retained_population_tables=(
             "document",
             "coefficient_time",
@@ -78,12 +67,11 @@ def audio_chirplet_task_metric_relation(
             ),
             TaskMetricTable(
                 name="coefficient_component_histogram",
-                axis_names=("source_identity", "channel", "complex_part"),
+                axis_names=("source_identity", "channel"),
                 axis_coordinates=torch.stack(
                     (
                         component_sample_ids,
                         measured.component_channels,
-                        measured.component_complex_parts,
                     ),
                     dim=1,
                 ),
@@ -101,10 +89,10 @@ def audio_chirplet_task_metric_relation(
                 name="coefficient_union",
                 axis_names=(
                     "source_identity",
-                    "scale_index",
+                    "span_ordinal",
+                    "refinement_depth",
                     "time_ordinal",
-                    "signed_frequency_index",
-                    "chirp_rate_index",
+                    "gauge_ordinal",
                 ),
                 axis_coordinates=torch.cat(
                     (

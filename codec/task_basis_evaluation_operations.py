@@ -79,19 +79,19 @@ def model_free_task_basis_relation(
             measured = complete_audio_chirplet_frame_roundtrip(sampled, basis)
             return TaskBasisSecondaryRelation(
                 source_identities=torch.full(
-                    (measured.waveform_mse.shape[0],),
+                    (measured.synthesis_amplitude_mse.shape[0],),
                     source_identity,
                     dtype=torch.int64,
-                    device=measured.waveform_mse.device,
+                    device=measured.synthesis_amplitude_mse.device,
                 ),
                 metric_names=(
-                    "secondary_waveform_mse",
+                    "secondary_amplitude_mse_after_chirp_gauged_synthesis",
                     "complete_frame_coefficient_roundtrip_mse",
                     "complete_frame_coefficient_scalar_count",
                 ),
                 metric_columns=torch.stack(
                     (
-                        measured.waveform_mse,
+                        measured.synthesis_amplitude_mse,
                         measured.coefficient_mse,
                         measured.coefficient_scalar_counts.to(torch.float32),
                     ),
@@ -150,13 +150,14 @@ def interpret_task_basis_output(
     model_configuration: Mapping[str, object],
     prepared,
     rows: PackedBasisRows,
+    complete_basis_coordinates,
 ):
     match basis:
         case AudioChirpletConfig():
             reconstruction = synthesize_audio_chirplets(
-                prepared.target._replace(rows=rows),
-                rows.values,
-                window_law=basis.window_law,
+                prepared.target,
+                rows,
+                complete_basis_coordinates,
             )
             relation = measure_audio_waveform_synthesis_relation(
                 prepared.source_reference,

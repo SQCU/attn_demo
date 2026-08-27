@@ -6,14 +6,13 @@
     "hidden_dim": 512,
     "latent_dim": 512,
     "task_basis": {
-      "name": "complete_complex_audio_chirplet_frame_v1",
+      "name": "block_causal_chirp_gauged_lifting_v1",
       "audio_chirplet": {
-        "window_lengths": [256, 1024, 4096],
-        "hop_lengths": [128, 512, 2048],
-        "chirp_rates_hz_per_second": [-2048, -512, -128, -32, 0, 32, 128, 512, 2048],
-        "window_law": "rectangular_v1",
-        "boundary_law": "zero_extension_v1",
-        "coordinate_order": ["scale", "time", "signed_frequency", "chirp_rate"]
+        "maximum_root_span_milliseconds": 500,
+        "refinement_depth": 12,
+        "gauge_bin_count": 33,
+        "boundary_law": "zero_extend_final_root_span_v1",
+        "coordinate_order": ["span", "refinement_depth", "time", "gauge"]
       }
     },
     "task_basis_loss": {
@@ -64,6 +63,13 @@
       "token_id_base": 0,
       "codebook_initial_span": 8.0,
       "data_supported_initialization": false
+    },
+    "metadata_img_basis_coordinates_rvq": {
+      "field_width": 1,
+      "document_latent_dim": 128,
+      "stage_count": 12,
+      "index_bits": 63,
+      "data_supported_initialization": true
     },
     "metadata_sparsity_rvq": {
       "intrinsic_field": {

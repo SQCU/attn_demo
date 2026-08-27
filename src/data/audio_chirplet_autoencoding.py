@@ -81,13 +81,13 @@ def prepare_audio_chirplet_autoencoding(
         sample_ids,
     )
     match chirplet.boundary_law:
-        case "zero_extension_v1":
+        case "zero_extend_final_root_span_v1":
             match chirplet.coordinate_order:
                 case (
-                    "scale",
+                    "span",
+                    "refinement_depth",
                     "time",
-                    "signed_frequency",
-                    "chirp_rate",
+                    "gauge",
                 ):
                     target = analyze_audio_chirplets(clips, chirplet, policy)
                 case values:

@@ -169,8 +169,9 @@ def _artifact_atlases(
     difference_rows = PackedBasisRows(
         values=union.target_values - union.reconstruction_values,
         addresses=union.addresses,
-        morton_codes=torch.zeros_like(union.document_ids),
-        morton_depths=torch.zeros_like(union.document_ids),
+        tree_ids=torch.zeros_like(union.document_ids),
+        refinement_codes=torch.zeros_like(union.document_ids),
+        refinement_depths=torch.zeros_like(union.document_ids),
         valid_counts=union.scalar_counts,
         document_ids=union.document_ids,
         document_offsets=torch.cat(

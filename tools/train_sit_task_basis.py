@@ -93,7 +93,6 @@ def _sample_policy(training, step: int) -> BasisRejectionPolicy:
     )
     return BasisRejectionPolicy(
         str(values["name"]),
-        float(values["critical_epsilon_minimum"]),
         float(critical_epsilon),
         tail_mass,
     )
@@ -108,7 +107,9 @@ def _optimizer_parameter_groups(model, optimizer_values):
         match name.split("."):
             case [
                 "encoder",
-                "intrinsic_sparsity_rvq" | "realized_sparsity_rvq",
+                "basis_coordinates_rvq"
+                | "intrinsic_sparsity_rvq"
+                | "realized_sparsity_rvq",
                 "down"
                 | "up"
                 | "field_decoder_form"
@@ -296,6 +297,7 @@ def _training_pack(
         + metadata_rvq_weight
         * (
             metadata.geometry_rvq_fit_loss
+            + metadata.basis_coordinate_rvq_fit_loss
             + metadata.sparsity_rvq_fit_loss
         )
     )
@@ -347,9 +349,6 @@ def _telemetry_record(
         "training_seconds": time.perf_counter() - started,
         "presented_documents": presented,
         "policy": policy.name,
-        "intrinsic_critical_epsilon_minimum": (
-            policy.intrinsic_critical_epsilon_minimum
-        ),
         "critical_epsilon": policy.critical_epsilon,
         "child_logit_tail_mass": policy.child_logit_tail_mass,
         "objective": float(objective.detach()),
