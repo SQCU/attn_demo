@@ -6,6 +6,8 @@ from typing import NamedTuple
 
 import torch
 
+from .product_refinement import ProductRefinementIndex
+
 
 class PackedBasisRows(NamedTuple):
     """One ragged coefficient relation at the neural model boundary.
@@ -20,9 +22,9 @@ class PackedBasisRows(NamedTuple):
 
     values: torch.Tensor
     addresses: torch.Tensor
-    tree_ids: torch.Tensor
-    refinement_codes: torch.Tensor
-    refinement_depths: torch.Tensor
+    root_span_positions: torch.Tensor
+    refinement_stages: torch.Tensor
+    refinement_node_positions: torch.Tensor
     valid_counts: torch.Tensor
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
@@ -39,30 +41,42 @@ class BasisRejectionPolicy(NamedTuple):
 class PackedBasisGraphField(NamedTuple):
     """One ragged field evaluated on source-authored refinement coordinates.
 
-    A field row is identified by ``(document, tree, depth, path)``.  ``tree``
-    distinguishes roots in a refinement forest without inserting orientation,
-    channel, basis, or gauge bits into the refinement path.  ``node_arities``
-    declares the number of semantic children of the represented node.  The
-    learned metadata codecs consume this tensor relation; no tuple field is
-    allowed to manufacture parenthood.
+    ``field_node_positions`` aligns field rows with nodes in ``index``.  For
+    epsilon-ZTC fields these are exactly the child nodes in the present CSR
+    edge relation.  Missing logical children have no row or target.
     """
 
     values: torch.Tensor
-    node_tree_ids: torch.Tensor
-    node_codes: torch.Tensor
-    node_depths: torch.Tensor
-    node_arities: torch.Tensor
-    node_document_ids: torch.Tensor
-    node_document_offsets: torch.Tensor
+    index: ProductRefinementIndex
+    field_node_positions: torch.Tensor
+
+
+def basis_graph_field_document_relation(
+    field: PackedBasisGraphField,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Derive field-row document ownership from the sole root authority."""
+
+    roots = field.index.node_root_span_positions.index_select(
+        0,
+        field.field_node_positions,
+    )
+    documents = field.index.root_spans.document_ids.index_select(0, roots)
+    document_count = field.index.root_spans.document_offsets.shape[0] - 1
+    counts = torch.bincount(documents, minlength=document_count)
+    return documents, torch.cat((counts.new_zeros(1), counts.cumsum(0)))
 
 
 class PackedBasisLayout(NamedTuple):
-    """Coefficient rows enumerated solely from recovered metadata tokens."""
+    """Source-authored body relation carried beside encoded latent rows.
+
+    Metadata reconstruction may verify this relation but never infer, replace,
+    or reorder it.  The shared decoder unembeds into these exact rows.
+    """
 
     addresses: torch.Tensor
-    tree_ids: torch.Tensor
-    refinement_codes: torch.Tensor
-    refinement_depths: torch.Tensor
+    root_span_positions: torch.Tensor
+    refinement_stages: torch.Tensor
+    refinement_node_positions: torch.Tensor
     valid_counts: torch.Tensor
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
@@ -73,10 +87,10 @@ def align_basis_rows(
     source: PackedBasisRows,
     layout: PackedBasisLayout,
 ) -> PackedBasisRows:
-    """Join coefficient values to recovered Morton leaves by exact relation."""
+    """Join coefficient values to recovered basis coordinates by exact relation."""
 
     values = source.values.new_zeros(
-        layout.refinement_codes.shape[0],
+        layout.addresses.shape[0],
         source.values.shape[1],
     )
     document_count = layout.document_offsets.shape[0] - 1
@@ -85,8 +99,20 @@ def align_basis_rows(
         source_end = source.document_offsets[document + 1]
         output_begin = layout.document_offsets[document]
         output_end = layout.document_offsets[document + 1]
-        source_addresses = source.addresses[source_begin:source_end]
-        output_addresses = layout.addresses[output_begin:output_end]
+        source_addresses = torch.cat(
+            (
+                source.root_span_positions[source_begin:source_end, None],
+                source.addresses[source_begin:source_end],
+            ),
+            dim=1,
+        )
+        output_addresses = torch.cat(
+            (
+                layout.root_span_positions[output_begin:output_end, None],
+                layout.addresses[output_begin:output_end],
+            ),
+            dim=1,
+        )
         combined = torch.cat((source_addresses, output_addresses), dim=0)
         _, groups = torch.unique(
             combined,
@@ -124,36 +150,46 @@ def align_basis_rows(
     return PackedBasisRows(
         values=values,
         addresses=layout.addresses,
-        tree_ids=layout.tree_ids,
-        refinement_codes=layout.refinement_codes,
-        refinement_depths=layout.refinement_depths,
+        root_span_positions=layout.root_span_positions,
+        refinement_stages=layout.refinement_stages,
+        refinement_node_positions=layout.refinement_node_positions,
         valid_counts=layout.valid_counts,
         document_ids=layout.document_ids,
         document_offsets=layout.document_offsets,
     )
 
 
+class BasisRefinementSelection(NamedTuple):
+    """One accepted frontier and its pre-read subtree suppression relation.
+
+    Descendant node and coefficient intervals are entrywise aligned and share
+    ``rejected_descendant_frontier_offsets`` as the rejected-edge framing.
+    """
+
+    node_positions: torch.Tensor
+    coefficient_positions: torch.Tensor
+    accepted_edge_positions: torch.Tensor
+    rejected_edge_positions: torch.Tensor
+    rejected_descendant_frontier_stages: torch.Tensor
+    rejected_descendant_frontier_starts: torch.Tensor
+    rejected_descendant_frontier_stops: torch.Tensor
+    rejected_descendant_frontier_offsets: torch.Tensor
+    rejected_descendant_coefficient_starts: torch.Tensor
+    rejected_descendant_coefficient_stops: torch.Tensor
+
+
 class PackedBasisRefinementGraph(NamedTuple):
     """One explicit prefix-closed forest over coefficient rows.
 
-    Parenthood and child slots are source-authored tensor operands.  A path
-    code is useful for ordering and learned coordinate evaluation, but it does
-    not define an edge.  ``coefficient_node_positions`` aligns body rows with
-    graph nodes; connector-only nodes remain possible without inventing a
-    coefficient value for them.
+    ``index`` owns every structural relation.  In particular, coefficient rows
+    align through ``index.coefficient_node_positions``; connector-only nodes
+    remain possible without inventing a coefficient value for them.  A graph
+    contains no scalar packed path, fixed arity, child-slot table, or successor
+    bitmask.
     """
 
-    node_tree_ids: torch.Tensor
-    node_codes: torch.Tensor
-    node_depths: torch.Tensor
-    node_arities: torch.Tensor
+    index: ProductRefinementIndex
     node_mandatory: torch.Tensor
-    node_document_ids: torch.Tensor
-    node_document_offsets: torch.Tensor
-    parent_positions: torch.Tensor
-    child_slots: torch.Tensor
-    successor_masks: torch.Tensor
-    coefficient_node_positions: torch.Tensor
     critical_log_epsilon: torch.Tensor
 
 
@@ -163,5 +199,7 @@ __all__ = [
     "PackedBasisRefinementGraph",
     "PackedBasisRows",
     "BasisRejectionPolicy",
+    "BasisRefinementSelection",
     "align_basis_rows",
+    "basis_graph_field_document_relation",
 ]

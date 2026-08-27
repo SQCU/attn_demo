@@ -51,8 +51,8 @@ at minimum, keeping distinct:
 - support error: missed and invented coefficient coordinates;
 - coefficient-value error on the relevant support relation;
 - rate: retained rows, valid scalars, and serialized metadata/coefficient cost;
-- errors resolved by the representation's own coordinates, such as scale,
-  location, orientation, frequency, phase, or time support; and
+- errors resolved by the representation's own coordinates, such as refinement
+  support, location, orientation, frequency, phase, or time support; and
 - population means and variances across independently sampled documents, not
   merely repeated presentations of one source state.
 
@@ -105,10 +105,11 @@ substitute.  It is a secondary measurement after a named map.
 
 Video evaluation should therefore report, as applicable:
 
-- missed and invented chirplet support by time, frequency, scale, orientation,
-  phase, and spatial support;
+- missed and invented chirplet support by time, frequency, refinement support,
+  orientation, phase, and spatial support;
 - coefficient error on matched or declared-union support;
-- error versus non-scale as well as scale-conditioned rate operands;
+- error versus independently swept epsilon, child-tail, and serialized-rate
+  operands rather than one refinement-depth-only comparison;
 - serialized coefficient and metadata rate per unit presentation time;
 - recovered temporal or gauge metadata error; and
 - population variation across independent source documents and trajectories.
@@ -123,12 +124,12 @@ The same rule applies to audio.  If the source document is a chirplet or other
 time-frequency coefficient document, its support and values define the primary
 autoencoding relation.  Pure FM support error is not a substitute for chirplet
 support error when the task representation includes time localization,
-envelope, phase, or multiscale structure.  Waveform-amplitude error after an
+envelope, phase, or nested-resolution structure.  Waveform-amplitude error after an
 inverse transform is also not the primary relation merely because a waveform
 is familiar.
 
 Forcing every comparison through waveform amplitudes can introduce an
-integration-dependent, highly multiscale, dynamically ranged error whose
+integration-dependent, highly multi-resolution, dynamically ranged error whose
 conditioning reflects the selected synthesis map as much as the codec.  Such
 a measurement may be useful, but it must be named as error after that map and
 reported alongside the task-basis error.
@@ -150,8 +151,9 @@ reported alongside the task-basis error.
    redundant, gauged, clipped, or resampled.
 7. Use rendered artifacts to interpret representative task-space errors over
    training and rate.  Do not use them to manufacture a different task.
-8. Never offer scale-only truncation as the complete rate study.  Include
-   non-scale support/rate operands appropriate to the represented basis.
+8. Never offer refinement-depth-only truncation as the complete rate study.
+   Include independent support and rate operands appropriate to the represented
+   basis.
 
 For the coefficient-autoembedding path specifically, raw and normalized
 coefficient relations are primary.  A bounded source rendering is explanatory

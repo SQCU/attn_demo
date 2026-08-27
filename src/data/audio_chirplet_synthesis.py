@@ -1,112 +1,172 @@
-"""Block-causal synthesis from selected chirp-gauged lifting rows."""
+"""Canonical-dual overlap-add synthesis for the complete chirplet frame."""
 
 from __future__ import annotations
 
 import torch
 
-from .audio_chirplet_types import PackedAudioChirpletDocuments
+from .audio_chirplet_analysis import _chirp_demodulation, _window_values
+from .audio_chirplet_types import (
+    CHIRP_RATE_ADDRESS_COLUMN,
+    SIGNED_FREQUENCY_ADDRESS_COLUMN,
+    WINDOW_FAMILY_ADDRESS_COLUMN,
+    WINDOW_ORDINAL_ADDRESS_COLUMN,
+    PackedAudioChirpletDocuments,
+)
 from .audio_media import PackedAudioClips
-from .basis_rows import PackedBasisLayout, PackedBasisRows
-from .chirp_gauged_lifting import ChirpGaugedPyramid, synthesize_chirp_gauged
+from .basis_rows import PackedBasisRows
 from .source_sampling import exclusive_prefix_offsets
+
+
+def _window_relation(
+    documents: PackedAudioChirpletDocuments,
+    *,
+    length: int,
+    hop: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    window_counts = torch.div(
+        documents.sample_counts + hop - 1,
+        hop,
+        rounding_mode="floor",
+    )
+    window_offsets = exclusive_prefix_offsets(window_counts)
+    window_documents = torch.repeat_interleave(
+        torch.arange(
+            documents.sample_counts.shape[0],
+            dtype=torch.int64,
+            device=documents.sample_counts.device,
+        ),
+        window_counts,
+    )
+    window_ordinals = (
+        torch.arange(
+            int(window_offsets[-1]),
+            dtype=torch.int64,
+            device=documents.sample_counts.device,
+        )
+        - window_offsets.index_select(0, window_documents)
+    )
+    local_samples = (
+        window_ordinals[:, None] * hop
+        + torch.arange(length, device=documents.sample_counts.device)[None, :]
+    )
+    live = local_samples < documents.sample_counts.index_select(
+        0,
+        window_documents,
+    )[:, None]
+    return window_offsets, window_documents, local_samples, live
 
 
 def synthesize_audio_chirplets(
     documents: PackedAudioChirpletDocuments,
     coefficient_rows: PackedBasisRows,
-    complete_basis_coordinates: PackedBasisRows | PackedBasisLayout,
 ) -> PackedAudioClips:
-    """Invert body rows using the recovered complete gauge field."""
+    """Zero-fill absent rows and apply the declared frame's canonical dual."""
+
+    match documents.boundary_law:
+        case "zero_extension_v1":
+            pass
+        case unsupported:
+            raise TypeError(
+                f"unsupported chirplet synthesis boundary {unsupported!r}"
+            )
 
     rows = coefficient_rows
-    coefficient_values = rows.values
-    complete = complete_basis_coordinates
-    approximation_count = (
-        documents.root_span_samples >> documents.refinement_depth
-    )
-    output_by_document = []
-    for document in range(documents.sample_counts.shape[0]):
-        selected_begin = int(rows.document_offsets[document].to("cpu"))
-        selected_end = int(rows.document_offsets[document + 1].to("cpu"))
-        selected_addresses = rows.addresses[selected_begin:selected_end]
-        selected_values = coefficient_values[selected_begin:selected_end]
-        complete_begin = int(complete.document_offsets[document].to("cpu"))
-        complete_end = int(complete.document_offsets[document + 1].to("cpu"))
-        complete_addresses = complete.addresses[complete_begin:complete_end]
-        span_outputs = []
-        for span in range(int(documents.span_counts[document].to("cpu"))):
-            approximation = selected_values.new_zeros(
-                approximation_count,
-                documents.channel_capacity,
-            )
-            approximation_rows = torch.nonzero(
-                selected_addresses[:, 0].eq(span)
-                & selected_addresses[:, 1].eq(0)
-            ).flatten()
-            approximation.index_copy_(
-                0,
-                selected_addresses.index_select(0, approximation_rows)[:, 2],
-                selected_values.index_select(0, approximation_rows)[
-                    :, : documents.channel_capacity
-                ],
-            )
-            details_coarse = []
-            gauges_coarse = []
-            for depth in range(documents.refinement_depth):
-                cell_count = approximation_count << depth
-                detail = selected_values.new_zeros(
-                    cell_count,
-                    documents.channel_capacity,
-                )
-                selected_detail = torch.nonzero(
-                    selected_addresses[:, 0].eq(span)
-                    & selected_addresses[:, 1].eq(depth + 1)
-                ).flatten()
-                detail.index_copy_(
-                    0,
-                    selected_addresses.index_select(0, selected_detail)[:, 2],
-                    selected_values.index_select(0, selected_detail)[
-                        :, : documents.channel_capacity
-                    ],
-                )
-                gauge = torch.zeros(
-                    cell_count,
-                    dtype=torch.int64,
-                    device=selected_values.device,
-                )
-                complete_detail = torch.nonzero(
-                    complete_addresses[:, 0].eq(span)
-                    & complete_addresses[:, 1].eq(depth + 1)
-                ).flatten()
-                complete_detail_addresses = complete_addresses.index_select(
-                    0,
-                    complete_detail,
-                )
-                gauge.index_copy_(
-                    0,
-                    complete_detail_addresses[:, 2],
-                    complete_detail_addresses[:, 3],
-                )
-                details_coarse.append(detail)
-                gauges_coarse.append(gauge)
-            span_outputs.append(
-                synthesize_chirp_gauged(
-                    ChirpGaugedPyramid(
-                        approximation=approximation,
-                        details=tuple(reversed(details_coarse)),
-                        gauge_ordinals=tuple(reversed(gauges_coarse)),
-                    ),
-                    documents.gauge_bin_count,
-                )
-            )
-        output_by_document.append(
-            torch.cat(span_outputs)[
-                : int(documents.sample_counts[document].to("cpu"))
-            ]
-        )
     output_offsets = exclusive_prefix_offsets(documents.sample_counts)
+    output = torch.zeros(
+        int(output_offsets[-1]),
+        documents.channel_capacity,
+        dtype=torch.float32,
+        device=rows.values.device,
+    )
+    denominator = torch.zeros(
+        int(output_offsets[-1]),
+        dtype=torch.float32,
+        device=rows.values.device,
+    )
+    scalar_values = rows.values[:, : 2 * documents.channel_capacity].to(
+        torch.float32
+    ).view(rows.values.shape[0], documents.channel_capacity, 2)
+    complex_values = torch.view_as_complex(scalar_values.contiguous())
+    rate_count = len(documents.chirp_rates_hz_per_second)
+
+    for window_family, (length, hop) in enumerate(
+        zip(documents.window_lengths, documents.hop_lengths)
+    ):
+        window_offsets, window_documents, local_samples, live = _window_relation(
+            documents,
+            length=length,
+            hop=hop,
+        )
+        window = _window_values(
+            length,
+            documents.window_law,
+            device=rows.values.device,
+        )
+        output_positions = (
+            output_offsets.index_select(0, window_documents)[:, None]
+            + local_samples.clamp_max(
+                documents.sample_counts.index_select(0, window_documents)[:, None]
+                - 1
+            )
+        )
+        denominator.index_add_(
+            0,
+            output_positions[live],
+            window.square()[None, :].expand_as(live)[live] * rate_count,
+        )
+
+        for rate_index, chirp_rate in enumerate(
+            documents.chirp_rates_hz_per_second
+        ):
+            selected = torch.nonzero(
+                rows.addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].eq(window_family)
+                & rows.addresses[:, CHIRP_RATE_ADDRESS_COLUMN].eq(rate_index)
+            ).flatten()
+            dense = torch.zeros(
+                window_documents.shape[0],
+                length,
+                documents.channel_capacity,
+                dtype=torch.complex64,
+                device=rows.values.device,
+            )
+            selected_documents = rows.document_ids.index_select(0, selected)
+            global_windows = (
+                window_offsets.index_select(0, selected_documents)
+                + rows.addresses.index_select(0, selected)[
+                    :, WINDOW_ORDINAL_ADDRESS_COLUMN
+                ]
+            )
+            frequency_indices = torch.remainder(
+                rows.addresses.index_select(0, selected)[
+                    :, SIGNED_FREQUENCY_ADDRESS_COLUMN
+                ],
+                length,
+            )
+            dense.view(-1, documents.channel_capacity).index_add_(
+                0,
+                global_windows * length + frequency_indices,
+                complex_values.index_select(0, selected),
+            )
+            remodulation = _chirp_demodulation(
+                length,
+                chirp_rate,
+                documents.sample_rate,
+                device=rows.values.device,
+            ).conj()
+            synthesized = (
+                torch.fft.ifft(dense, dim=1, norm="ortho")
+                * remodulation[None, :, None]
+                * window[None, :, None]
+            ).real
+            output.index_add_(
+                0,
+                output_positions[live],
+                synthesized[live],
+            )
+
+    output = output / denominator[:, None]
     return PackedAudioClips(
-        values=torch.cat(output_by_document),
+        values=output,
         document_offsets=output_offsets,
         channel_counts=documents.channel_counts,
         sample_rate=documents.sample_rate,

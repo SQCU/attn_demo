@@ -127,9 +127,9 @@ def cast_coefficient_serialization(
                 "source hierarchy has fewer scale frames than the declared "
                 "DNN serialization"
             )
-        if serialization.ordering != "scale_major_morton_minor":
+        if serialization.ordering != "refinement_stage_major_morton_minor":
             raise ValueError(
-                "the spectral autoencoder consumes scale-major, "
+                "the spectral autoencoder consumes refinement-stage-major, "
                 "Morton-minor coefficient documents"
             )
         target_levels = (

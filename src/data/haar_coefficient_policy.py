@@ -25,21 +25,42 @@ def reject_haar_coefficients(
         critical_epsilon=policy.critical_epsilon,
         child_logit_tail_mass=policy.child_logit_tail_mass,
     )
+    coefficient_positions = selected.coefficient_positions
+    realized_graph = induced_refinement_graph(relation.graph, selected)
     document_count = relation.heights.shape[0]
-    selected_documents = complete.document_ids.index_select(0, selected)
+    selected_documents = complete.document_ids.index_select(
+        0,
+        coefficient_positions,
+    )
     retained_energy = relation.coefficient_energy.new_zeros(document_count)
     retained_energy.index_add_(
         0,
         selected_documents,
-        complete.values.index_select(0, selected).to(torch.float32).square().sum(1),
+        complete.values.index_select(0, coefficient_positions)
+        .to(torch.float32)
+        .square()
+        .sum(1),
     )
     rows = PackedBasisRows(
-        values=complete.values.index_select(0, selected),
-        addresses=complete.addresses.index_select(0, selected),
-        tree_ids=complete.tree_ids.index_select(0, selected),
-        refinement_codes=complete.refinement_codes.index_select(0, selected),
-        refinement_depths=complete.refinement_depths.index_select(0, selected),
-        valid_counts=complete.valid_counts.index_select(0, selected),
+        values=complete.values.index_select(0, coefficient_positions),
+        addresses=complete.addresses.index_select(0, coefficient_positions),
+        root_span_positions=(
+            realized_graph.index.node_root_span_positions.index_select(
+                0,
+                realized_graph.index.coefficient_node_positions,
+            )
+        ),
+        refinement_stages=realized_graph.index.node_stages.index_select(
+            0,
+            realized_graph.index.coefficient_node_positions,
+        ),
+        refinement_node_positions=(
+            realized_graph.index.coefficient_node_positions
+        ),
+        valid_counts=complete.valid_counts.index_select(
+            0,
+            coefficient_positions,
+        ),
         document_ids=selected_documents,
         document_offsets=exclusive_prefix_offsets(
             torch.bincount(selected_documents, minlength=document_count)
@@ -49,7 +70,7 @@ def reject_haar_coefficients(
         rows=rows,
         complete_rows=complete,
         intrinsic_graph=relation.graph,
-        realized_graph=induced_refinement_graph(relation.graph, selected),
+        realized_graph=realized_graph,
         heights=relation.heights,
         widths=relation.widths,
         channel_counts=relation.channel_counts,

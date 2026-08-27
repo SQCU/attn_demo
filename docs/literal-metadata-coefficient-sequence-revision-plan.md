@@ -16,26 +16,49 @@ For every basis span, sequence lowering is exactly
 [ordinary basis coefficient embeddings]
 ```
 
-Multiple spans are concatenated in source-declared order. No value inside a
-span selects an embedder, unembedder, basis, metric, evaluator, or model path.
+Body rows are ordered by temporal precedence key, refinement stage, stable
+root ordinal, and generalized-Morton prefix. Equal-key roots are simultaneous
+and therefore share one stage-major frontier. No value inside a span selects
+an embedder, unembedder, basis, metric, evaluator, or model path.
 The source and model configuration select those functions before execution.
 
-Every sequence row has model rank H. Runtime coefficient channels are scalar
-coordinates of one basis row and are zero-extended to H immediately before
-the shared coefficient embedding. They never multiply attention context and
-never select a parameter bank.
+Every sequence row has model rank H. Runtime coefficient channels are the
+codomain/value lanes of one basis row and are zero-extended to H immediately
+before the shared coefficient embedding. They are not refinement axes, Morton
+digits, or graph branches; they never multiply attention context and never
+select a parameter bank.
 
 ## Geometry header
 
 `metadata_img` names the exact domain, normalization, and ordering operands
-needed to interpret a Morton-coded coefficient relation. For audio chirplets
-these include sample count, sample rate, runtime channel count, configured
-scale count, coefficient row count, Morton axis widths, normalization scale,
-and the two following header extents. For Haar images they include height,
-width, runtime channel count, level count, coefficient row count, Morton axis
-widths, normalization scale, and the same extents.
+needed to interpret a Morton-coded coefficient relation. It is one ragged
+integer relation inside the existing first header span, not a new basis
+coordinate header. It begins with a small exact prologue containing the axis
+record count, temporal-axis count, refinement-stage count,
+refinement-schedule event count, selected and complete coefficient row counts,
+runtime scalar count, root-span count, one declared normalization operand,
+and the two following header extents.
+The prologue is followed by source-declared axis records and refinement-stage
+records. A 231-axis document therefore has more geometry records than a
+two-axis document without changing the outer sequence grammar.
 
-The descriptor is a small fixed-width integer row. Its codec is exact integer
+Let total support rank be `R = axis record count` and temporal support rank be
+`T = temporal-axis count`. Every document declares `R > 0` and
+`0 <= T <= R`. Axis ordinals `[0, T)` are temporal support axes; ordinals
+`[T, R)` are spatial support axes. Here spatial means the non-temporal part of
+the declared product support, not an image or modality tag. `runtime scalar
+count` declares coefficient codomain width C and is disjoint from both ranks.
+No integer value selects an audio, image, video, or other model path.
+
+Each axis record declares one refinable support coordinate: its extent,
+physical origin and spacing, coarse-to-fine digit radices, and boundary
+operands. Each refinement-stage record declares an ordered set of
+`(axis ordinal, axis-local digit ordinal, radix)` events. The source-selected
+analysis and synthesis functionals establish what those axes mean. Their
+integer records may reconstruct geometry, but no record value may select a
+model operation, basis, projection, metric, or evaluator.
+
+The prologue, axis records, and schedule records use the same exact integer
 residual VQ:
 
 ```text
@@ -53,13 +76,199 @@ The decoded geometry contains the intrinsic-field and realized-graph token
 counts. Reading these exact extents is literal parsing. It does not authorize
 semantic dispatch.
 
+## Single causal product-refinement reduction
+
+Let axis `i` have coarse-to-fine digits
+
+```text
+a[i, q] in [0, r[i, q])  for q = 0 ... L_i - 1.
+```
+
+A coefficient row at refinement stage `q` carries its coordinate rank on the
+lattice formed by the first `q` stages. It is not pre-rescaled to a hypothetical
+finest lattice. Coordinate-to-path lowering expands that stage-local mixed-radix
+rank using only the row's active prefix events. Thus a coordinate `1` on the
+first binary refinement contributes digit `1`, even when the declared axis has
+many later refinements; later absent digits cannot silently turn it into `0`.
+
+A source-declared refinement stage `S_q` is an ordered collection of active
+axis-digit events. In the ordinary synchronized schedule it contains every
+axis `i` for which `q < L_i`; an axis simply stops contributing after its
+digits are exhausted. The stage child rank and logical branch count are
+
+```text
+d_q = fold_left(0, S_q, (acc, (i, q)) => acc * r[i, q] + a[i, q])
+k_q = product((i, q) in S_q, r[i, q]).
+```
+
+The generalized Morton path is the variable-radix sequence
+`[digit_tuple(S_0), ..., digit_tuple(S_q)]`. Dropping the final tuple gives the
+parent prefix. The mixed-radix scalar rank is useful for bounded sorting, but
+is not the representation: a path is stored as packed digit values plus
+offsets and therefore has neither a 63-bit limit nor a fixed dimension.
+
+For synchronized dyadic axes, three dimensions form an octree (`k = 8`), four
+form a 16-tree (`k = 16`), seventeen form a 131072-tree, and 231 form a
+`2^231`-tree. These are applications of the same packed present-edge
+reduction; no dense child product is materialized. A declared refinement stage
+remains one semantic stage no matter how many axis events it contains. It may
+not be split into independently rejectable connector stages merely to bound an
+implementation tuple. In particular, a synchronized two-axis refinement is
+one genuine four-child logical stage rather than two independently prunable
+binary inventions.
+
+Channels never enter those counts. A field with three independently refinable
+time coordinates, 24 independently refinable space coordinates, and 14
+channels declares exactly 27 refinement axes. Each coefficient row has value
+width `C = 14`; a synchronized dyadic stage has logical branch count `2^27`,
+never 41 axes or `2^41` branches.
+
+The approaching two-time/two-space dataset is therefore the literal
+`R = 4, T = 2` instance. Every coefficient row has four refinement-coordinate
+columns. All four columns contribute their declared Morton digits and graph
+ancestry. The first two axes additionally define each root span's two-digit
+availability key; they are not removed from the refinement product, collapsed
+to one time coordinate, or interpreted through an audio/video case. Its
+synchronized dyadic stages are ordinary 16-child logical stages, stored as a
+ragged present-edge relation when some children are absent.
+
+Graph storage is a ragged present-edge relation. For `N` nodes and `E` present
+edges it carries node paths and depths, `child_offsets[N+1]`,
+`child_positions[E]`, and packed edge digit tuples with `edge_digit_offsets`.
+A schedule radix names the logical child alphabet; boundary children absent
+from the source domain have no edge but retain their unreassigned logical
+digits. Consequently neither `parent_arity` nor the number of present children
+may be used to manufacture a child code. Dense `parent x maximum_arity`
+expansion, fixed child heads, and machine-word successor masks are forbidden.
+
+A causal root span is the smallest source-declared support product whose
+coefficients become available together. Every root span carries a temporal
+precedence/topological key `kappa(s)` and a stable source root ordinal. The
+source must publish/buffer roots so `kappa(s) < kappa(t)` means every row of
+`s` is available before `t` is published; every required data dependency must
+follow that order. The key may be empty when `T = 0`; it is never a modality
+code. Equal keys name roots deliberately made simultaneously available and are
+ordered only by the stable source ordinal. A raw multidimensional temporal
+coordinate is not such a key until the source declares the acquisition or
+buffering order that makes this totalization true.
+
+This relation is literal metadata, not an address inference. `metadata_img`
+contains one root-span record `(local root position, stable source ordinal)`
+and then one temporal-key digit record
+`(local root position, temporal axis ordinal, key value)` for every temporal
+axis of that root. Hence a document with `T` temporal axes has exactly `T`
+key-digit records per root; `T = 0` has none. The record grammar remains
+finite-width for arbitrary `T`, and the decoder recovers the same causal root
+table without inspecting coefficient values, basis kind, or address width.
+
+The literal headers precede the body once per basis document. Body nodes and
+coefficient rows are then serialized lexicographically by
+
+```text
+(document, temporal precedence key, refinement stage,
+ stable source root ordinal, generalized Morton prefix,
+ explicit non-refinable row coordinates).
+```
+
+Equal temporal keys name roots that become available together, so refinement
+stage precedes root ordinal inside that availability class. Every parent
+therefore precedes every descendant, and the complete coarse frontier across
+all simultaneously available roots precedes every finer frontier. All stages
+under an earlier temporal key still precede the first stage under a later key.
+A root-major walk or a depth-first Morton walk that spends the prefix budget
+inside one early root/prefix is not this ordering.
+
+Define the data/refinement partial order by three edges: a root-span
+availability edge, a graph parent-to-child edge, and a document-header-to-body
+edge. The ordering above is a linear extension of that partial order. Therefore
+the ordinary document-local lower-triangular attention mask
+`visible(query_j, key_i) iff i <= j` admits every required predecessor and no
+unavailable successor. A later root span cannot influence an earlier one, and
+a child or descendant cannot influence its parent. Morton order adds a stable
+order only among already available, same-stage incomparable nodes. A sparse or
+local causal mask may remove allowed pairs, but it may never add a pair that
+reverses this order.
+
+At any later stage, all descendants of one prefix occupy one contiguous Morton
+interval. In a complete product tree, for prefix `p` at stage `q` and later
+stage `l`,
+
+```text
+suffix_count(q, l) = product(h = q ... l - 1, k_h)
+begin(p, l) = level_offset[l] + mixed_rank(p) * suffix_count(q, l)
+end(p, l)   = begin(p, l) + suffix_count(q, l).
+```
+
+For bounded or ragged domains the source publishes the corresponding
+per-prefix valid descendant counts, preserving the same interval relation
+without enumerating out-of-domain cells. Rejecting a prefix therefore skips
+one interval at every remaining stage. A streaming frontier does not request,
+transfer, embed, or attend to those descendant rows. This is the mechanism by
+which spatial, temporal, and spatiotemporal refinement adds attention sequence
+length only for retained coefficient rows.
+
+That interval law, causal order, and epsilon-ZTC decision are one reduction.
+They may not be implemented as an arbitrary Morton sort followed by an
+independent sparsifier. Let `G = (V, E)` be the source-authored present-edge
+forest for one available root span. For one swept rate or epsilon coordinate
+`rho`, let `K_rho` be the coefficient-bearing nodes preserved by the declared
+source policy or codec-rate example, and let `M` be the source-mandatory nodes.
+The target node set is
+
+```text
+A_rho = ancestor_closure_G(M union K_rho)
+y_rho(e = (parent, child)) = 1 iff child is in A_rho.
+```
+
+Thus every present CSR edge has exactly one Boolean target at every sampled
+`rho`; missing logical children have no row and no target. Ancestor closure is
+part of target construction, not a repair after prediction. A child edge can
+be positive only when its parent node is present. For a monotone epsilon sweep,
+the intrinsic target for edge `e` is its transition coordinate
+`ell_e = log(epsilon_e*)`, while the realized target is `y_rho(e)`. The learned
+two-parameter edge form may be read as
+
+```text
+p_e(log epsilon) = sigmoid(tau_e * (ell_e - log epsilon)),  tau_e > 0,
+```
+
+where `ell_e` is threshold location and `tau_e` is positive transition
+precision. The supervised observations are still the per-edge
+`y_rho(e)` values from randomly swept examples; neither a fixed child vector
+nor a modality-specific target exists.
+
+An edge is evaluated only after its parent is in the accepted causal frontier.
+Its estimator visibility is the declared rate coordinate and the ordinary
+sequence prefix ending at that parent: completed earlier root spans, the
+current available span's preceding literal headers, and preceding accepted
+coefficient rows under the same stage-major Morton order. It cannot see the
+candidate child's coefficient, any descendant coefficient, a later root span,
+or the held-out target for that edge. A sparsity-header RVQ decoder may of
+course read the header code it is explicitly reconstructing; an epsilon-ZTC
+prediction head may not read the edge label it is scored against.
+
+For every negative edge decision, the child prefix's precomputed occupied
+descendant interval at every later refinement stage is removed from the read
+plan. Those rows are suppressed before dataset byte-range selection, device
+transfer, coefficient embedding, sequence allocation, and attention-mask
+construction. Only positive edges advance the frontier, and only accepted
+coefficient-bearing nodes produce body rows. Connector nodes preserve
+ancestry but never invent a coefficient row. The surviving rows remain in the
+same temporal-key, stage-major, root, generalized-Morton order, so the lower
+triangular mask remains a linear extension after every rate decision. This is
+the complete causal product-refinement reduction; Morton order, causal
+visibility, epsilon-ZTC targets, and subtree skipping have no independent
+implementation authority.
+
 ## Sparsity headers
 
 The intrinsic sparsity field records the critical rejection coordinate over
 the declared coarse-to-fine graph. The realized graph records the sampled
 child outcomes whose surviving leaves enumerate the coefficient body. Both
-are packed scalar fields carrying explicit document IDs, Morton-prefix codes,
-depths, and document offsets.
+are packed scalar fields evaluated on the shared graph index. That index
+carries the source-owned root table, packed generalized-Morton paths,
+refinement stages, and edge-digit tuples. Field-row document ownership and
+offsets are derived through the root table; the fields do not duplicate them.
 
 Each complete field is encoded into one document latent:
 
@@ -98,17 +307,64 @@ Latent fit is
 mean(r_S^2) / max(mean(stop_gradient(m_g)^2), 1)
 ```
 
-The decoded field is evaluated at explicit graph coordinates. Let `phi(v)` be
-the learned full-rank feature of the byte decomposition of the declared
-`(depth(v), Morton-prefix(v))` operands:
+The decoded field is evaluated at explicit rows of the same product-refinement
+index. For field row `r`, let `v = field_node_positions[r]`, let `s(v)` be its
+root-span position, and let `byte(x,b)` be byte `b` of the signed integer `x`.
+The coordinate record multiset is the literal ragged root/path relation
 
 ```text
-digits(v) = bytes(depth(v)) ++ bytes(Morton-prefix(v))
-phi(v)    = norm_out(P_out(silu(P_hidden(norm_in(sum(embed(digits(v))))))))
+Q(v) =
+  [(root,     0, source_root_ordinal(s(v)))]
+  ++ [(temporal, j, temporal_precedence_key(s(v))[j])  for every j]
+  ++ [(stage,    0, refinement_stage(v))]
+  ++ [(prefix_digit,      q, morton_prefix_digit(v)[q]) for every q]
+  ++ [(event_stage,       q, schedule_event(q).stage)   for every q]
+  ++ [(event_axis,        q, schedule_event(q).axis)    for every q]
+  ++ [(event_axis_digit,  q, schedule_event(q).digit)   for every q]
+  ++ [(event_radix,       q, schedule_event(q).radix)   for every q].
+```
+
+Here `schedule_event(q)` is the `q`th event in the document's literal packed
+stage/event relation. Consequently a flattened digit string cannot alias
+another source schedule with different stage membership, axis identity,
+axis-local significance, or radix. The schedule is retained in the shared
+product-refinement index and is consumed by this decoder; it is not inferred
+from rank, values, path length, or modality.
+
+There is one shared learned byte/value embedding `E_byte[0..255]` and one
+learned record-role embedding `E_role`. There is no embedding table indexed by
+axis ordinal, event ordinal, rank, path length, or a Cartesian product of
+position and byte value. Let `RoPE(z,p)` apply the ordinary deterministic
+sinusoidal pair rotation to `z` at the unbounded integer position `p`. One
+integer record and the complete node feature are
+
+```text
+record(role, q, x)
+  = E_role[role]
+    + (1 / sqrt(8)) sum_(b=0..7)
+        RoPE(E_byte[byte(x,b)], 8 (|roles| q + role) + b)
+
+h(v)      = (1 / sqrt(|Q(v)|)) sum_(record in Q(v)) record
+phi(v)    = norm_out(P_out(silu(P_hidden(norm_in(h(v))))))
 latent_s  = dequant_s U_s
 decoder_s = contract(latent_s, W_decoder)
-g_hat(v)  = base + sum_s contract(phi(v), decoder_s) + bias_s
+g_hat(v)  = base + sum_s contract(phi(v), decoder_s) + bias_s.
 ```
+
+The temporal-axis ordinal `j` and prefix-event ordinal `q` therefore remain
+paired with their values and literal event descriptors under summation, while
+arbitrary `T`, arbitrary support rank, heterogeneous schedules, and arbitrary
+path length require no new parameters and no maximum-rank configuration.
+Field-row document ownership is derived exactly
+as
+
+```text
+document(r)
+  = root_spans.document_ids[index.node_root_span_positions[v]].
+```
+
+Document offsets are the prefix sum of those row counts. They are not a second
+field-owned authority and are never inferred from values, rank, or modality.
 
 This coordinate feature is internal to field reconstruction. It is never
 added to a header or coefficient token payload and is never interpreted as a
@@ -128,15 +384,37 @@ the finite cosine descent, and caps the global gradient norm at eight. Field
 fit, latent residual fit, identifier entropy, support accuracy, and
 coefficient-task error remain separate retained measurements.
 
-The realized field is evaluated breadth-first. Positive child logits advance
-the frontier. The recovered leaves define the body coefficient coordinates.
-Support metrics therefore measure edge classification and final coordinate
-recovery, including omitted and invented coordinates.
+The realized field is evaluated over the same present CSR edge order used by
+the causal frontier. Positive child logits advance the frontier. The explicit
+source/body relation remains the authority for coefficient coordinates;
+neither field decoder invents an address. Connector nodes preserve ancestor
+closure but do not invent coefficient rows. Support metrics measure per-edge
+classification and final support-set agreement, including omitted and
+invented support.
+
+The epsilon-ZTC estimator is the edge operation in the causal
+product-refinement reduction above at every rank and at its shallow and deep
+placements. It emits one threshold location and one positive transition
+precision for each present candidate edge. A four-edge or eight-edge tensor is
+only a vectorized frontier, never a fixed model arity. Candidate edges are a
+ragged relation and no source kind selects another head.
+
+Its learning is unsupervised with respect to human labels. Complete source
+coefficients provide exact descendant critical-epsilon fields. A
+configuration-selected codec donor provides randomly swept, rate-sorted
+preservation and distortion examples; its output is reanalyzed into the
+task's coefficient coordinates and ancestor-closed through the declared
+forest. A source configuration may select Opus or a declared motion codec, but
+that choice is resolved before lowering and is never serialized as an audio,
+video, or modality sentinel. Training samples rates above and below donor
+operating points and fits the same causal epsilon-ZTC edge estimator. The donor
+supplies source-side allocation evidence; it never becomes the model target,
+task ontology, or inference branch.
 
 ## Coefficient body
 
-For one coefficient value vector `c` of runtime width C and shared model rank
-H,
+For one coefficient value vector `c` of runtime codomain width C and shared
+model rank H,
 
 ```text
 pad_H(c)[i] = c[i] when i < C, else 0
@@ -151,9 +429,17 @@ c_hat = prefix_C(W_unembed h + b_unembed)
 
 Encoder and decoder transformer trunks consume the same header/body lowering.
 Autoembedding applies these exact production affine modules and weights with
-both trunks omitted. Basis orientation, chirp rate, time, frequency, scale,
-and spatial coordinates remain explicit row addresses; none are concatenated
-into wider coefficient values.
+both trunks omitted. Every varying basis coordinate remains an explicit row
+address and is never concatenated into a wider coefficient value. A coordinate
+with declared containment/refinement semantics participates in the axis table
+and generalized Morton path. A finite basis-family coordinate without such a
+refinement law follows the path as an explicit row coordinate. Window, gauge,
+and chirp operands belong to global geometry only when they are literally
+constant for the span; otherwise they obey the same row-coordinate rule.
+Refinement support extent follows from the schedule and path. It is not a
+separate source-side `scale` object. The admitted coarsest-versus-other
+embedding distinction is selected only by scatter/gather on refinement stage
+zero at the production embedding and unembedding boundaries.
 
 ## Source boundary
 
@@ -161,15 +447,132 @@ A selected source module owns its sampling configuration and emits a packed
 coefficient document plus the three metadata relations. Shared data, model,
 trainer, and evaluator interfaces do not enumerate source sampling axes.
 
-Audio chirplet sources sample the corpus uniformly by source identity and
-time, with configured 2, 8, and 16 second durations. The configured chirplet
-lattice includes every declared window, time, signed-frequency, and chirp-rate
-coordinate. Audio and Haar both lower to `PackedBasisRows` before model
-execution.
+Every selected source declares `R`, `T`, the support-axis records, the
+refinement schedule, and every root span's temporal precedence key before the
+shared reduction runs. It does not emit a source-kind or modality sentinel. A
+two-axis `(time support, signed-frequency support)` product declares `R = 2`
+and `T = 1`; a synchronized dyadic stage is a quadtree. A three-axis
+`(time support, spatial-y support, spatial-x support)` product declares
+`R = 3` and `T = 1`; the same stage rule is an octree. Three independently
+refinable temporal supports declare `T = 3`, regardless of how many spatial
+supports or codomain channels accompany them.
+
+The temporal partition is operational geometry, not a comment on otherwise
+identical axes. For `R = 3`, a `T = 0` document has an empty precedence key and
+all source roots enter one simultaneous stage-major frontier. A `T = 1`
+document has one key coordinate and cannot expose a later root to an earlier
+query. A `T = 2` document has a two-coordinate topological key; lexicographic
+serialization is its declared acquisition/buffering order. The source must
+publish roots so every row at an earlier key is genuinely available before
+every later key; raw temporal coordinates whose product order leaves roots
+incomparable are not silently totalized without that buffering declaration.
+All three use the same Morton digit reduction, but they do not define the same
+causal sequence. This is why temporal rank is literal metadata and why no
+`audio`, `video`, `static`, sentinel extent, or source-name branch may stand in
+for it. The construction is unchanged for every `R > 0` and every
+`0 <= T <= R`, including ranks whose physical interpretation is unusual.
+
+The task-basis address and the refinement coordinate are separate explicit
+ragged relations. The address retains every coordinate required by synthesis
+and task-space metrics. In document `d`, each coefficient row has exactly
+`R_d` refinement-coordinate values framed by row offsets; another document in
+the same packed update may declare a different rank. Those values name only
+the stage-local support lattice consumed by generalized Morton lowering.
+Shared code never guesses one from selected address columns, so adding time to
+a static basis cannot silently reinterpret a window-family, chirp-rate, gauge,
+orientation, channel, or other finite basis coordinate as a refinement axis.
+
+Spatial frequency, temporal frequency, spatial location, additional temporal
+supports, or chirp coordinates participate as axes exactly when the declared
+analysis gives them refinement and containment laws; otherwise they remain
+explicit finite row coordinates. The shared lowering receives only that
+geometry, the causal root spans, the present-edge forest, and coefficient
+rows. All sources therefore use the same hierarchy construction, causal/Morton
+ordering, epsilon-ZTC estimator, sparsity-header RVQ, coefficient
+embedding/unembedding, SiT trunks, and support/value/rate metric functional.
+Configuration selects analysis, synthesis, codec donor, and named secondary
+presentation before lowering; no sequence value reopens that selection.
 
 Documents in one update remain ragged. Training concatenates independently
 sampled documents and carries offsets; it never pads or shape-buckets them to
 a common coefficient count.
+
+### Complete complex audio chirplet source
+
+The admitted audio source preserves the last complete multi-window complex
+chirplet frame exactly. For window family `s`, window length `L_s`, hop `H_s`,
+window `w_s`, window ordinal `m`, configured chirp rate `alpha_q`, source
+channel `c`, and
+
+```text
+t[n] = (n - (L_s - 1) / 2) / sample_rate,
+```
+
+analysis is
+
+```text
+A[s,m,q,k,c]
+  = FFT_ortho(
+      x[m H_s + n,c]
+      * w_s[n]
+      * exp(-2 pi i (alpha_q / 2) t[n]^2))[k].
+```
+
+The task address remains literally
+`(window_family, global_window_ordinal, signed_frequency,
+chirp_rate_ordinal)`. One coefficient row carries interleaved real and
+imaginary values of width `2C`; quadrature never doubles sequence length.
+Synthesis zero-fills absent task addresses, applies the orthonormal inverse
+FFT and conjugate chirp modulation, multiplies by `w_s`, overlap-adds every
+family/rate contribution, and divides by the accumulated
+`sum(w_s^2 * chirp_rate_count)`. Selection changes only which exact addresses
+are present; it does not replace this canonical-dual synthesis.
+
+The overcomplete window families have different time/frequency aspect ratios.
+A shorter window is narrower in time and wider in frequency, so it is neither
+the parent nor the child of an aligned longer-window atom. Consequently window
+family is never a refinement stage, causal root kind, or disguised `scale`.
+All coefficient rows are placed at one common finest two-axis index; connector
+prefixes, rather than coefficient atoms, form the refinement hierarchy.
+
+Let
+
+```text
+E = max_s L_s
+g = gcd({L_s} union {H_s})
+time_extent = ceil(E / g)
+frequency_extent = E
+D = max(bit_length(time_extent - 1), bit_length(E - 1)).
+```
+
+For a window ending at the exclusive sample `a = m H_s + L_s`, define
+
+```text
+epoch              = floor((a - 1) / E)
+temporal key       = ((epoch + 1) E)
+time coordinate    = floor(((a - 1) - epoch E) / g)
+j                   = signed_frequency + floor(L_s / 2)
+frequency coordinate = floor(j E / L_s)
+coefficient stage  = D.
+```
+
+The frequency coordinate is the left boundary of the native half-open bin
+`[j/L_s, (j+1)/L_s)` on the common `E`-cell lattice; the admitted dyadic window
+lengths divide `E`, so this placement is exact. The source buffers every row
+assigned to one epoch and publishes that root at `(epoch + 1)E`; rows in an
+epoch therefore become available together by declaration, while every row in
+an earlier epoch precedes every row in a later epoch. The two graph axes are
+time-availability and signed-frequency position (`R = 2`, `T = 1`). Window
+family, global window ordinal, and chirp-rate ordinal remain explicit task
+address coordinates used by synthesis and metrics, but they do not become
+graph axes or roots. Multiple task rows may occupy one finest graph node and
+are ordered there by the literal task address.
+
+This lowering retains the exact complete-frame coefficient population before
+any rate policy. Critical-epsilon and child-tail decisions operate only on the
+resulting present-edge forest. A context or storage limit may split execution
+into ragged covers, but it may not delete complete coefficients or redefine
+the target before this relation exists.
 
 ## Pre-execution configuration closure
 

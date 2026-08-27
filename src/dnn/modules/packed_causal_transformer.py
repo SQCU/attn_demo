@@ -1,9 +1,9 @@
 """Packed causal transformer used by the literal task-basis tokenizer.
 
 Every packed H-rank row traverses the same normalization, attention
-projections, and routed sparse-MoE FFN.  The source-selected program fixes the
+projections, and routed sparse-MoE FFN.  Source-selected operations fix the
 literal row order before this module runs; the transformer never infers a
-basis, channel count, orientation, scale, or modality.
+basis, channel count, orientation, refinement stage, or modality.
 """
 
 from typing import NamedTuple

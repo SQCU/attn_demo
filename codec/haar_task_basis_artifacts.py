@@ -69,7 +69,8 @@ def _signed_false_color(
 
 def _mallat_atlas(
     documents: PackedHaarDocuments,
-    rows: PackedBasisRows,
+    addresses: torch.Tensor,
+    document_ids: torch.Tensor,
     colors: torch.Tensor,
     selected_documents: torch.Tensor,
     *,
@@ -86,31 +87,31 @@ def _mallat_atlas(
             height * width,
             3,
             dtype=torch.float32,
-            device=rows.values.device,
+            device=colors.device,
         )
-        selected = torch.nonzero(rows.document_ids.eq(document)).flatten()
-        addresses = rows.addresses.index_select(0, selected)
+        selected = torch.nonzero(document_ids.eq(document)).flatten()
+        document_addresses = addresses.index_select(0, selected)
         document_colors = colors.index_select(0, selected)
-        for scale in range(level_count + 1):
-            match scale:
+        for basis_round in range(level_count + 1):
+            match basis_round:
                 case 0:
                     orientations = (0,)
                 case _:
                     orientations = (1, 2, 3)
             for orientation in orientations:
-                match scale:
+                match basis_round:
                     case 0:
                         band = slices["approx"]
                     case _:
                         band = slices[(
                             ("lh", "hl", "hh")[orientation - 1],
-                            scale - 1,
+                            basis_round - 1,
                         )]
-                active = addresses[:, 0].eq(scale) & addresses[:, 3].eq(
-                    orientation
-                )
+                active = document_addresses[:, 0].eq(
+                    basis_round
+                ) & document_addresses[:, 3].eq(orientation)
                 local = torch.nonzero(active).flatten()
-                coordinates = addresses.index_select(0, local)
+                coordinates = document_addresses.index_select(0, local)
                 destinations = (
                     (coordinates[:, 1] + band[0].start) * width
                     + coordinates[:, 2]
@@ -143,51 +144,34 @@ def _artifact_atlases(
     size: int,
     magnification: float,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    target_scales = target.coefficient_rms.index_select(
+    target_normalization = target.coefficient_rms.index_select(
         0,
         target.rows.document_ids,
     )
-    reconstruction_scales = target.coefficient_rms.index_select(
+    reconstruction_normalization = target.coefficient_rms.index_select(
         0,
         reconstruction.document_ids,
     )
     target_colors = _signed_false_color(
         target.rows.values,
         target.rows.valid_counts,
-        target_scales,
+        target_normalization,
     )
     reconstruction_colors = _signed_false_color(
         reconstruction.values,
         reconstruction.valid_counts,
-        reconstruction_scales,
+        reconstruction_normalization,
     )
     union = basis_coefficient_union(
         target.rows,
         reconstruction,
         scalar_capacity=target.channel_capacity,
     )
-    difference_rows = PackedBasisRows(
-        values=union.target_values - union.reconstruction_values,
-        addresses=union.addresses,
-        tree_ids=torch.zeros_like(union.document_ids),
-        refinement_codes=torch.zeros_like(union.document_ids),
-        refinement_depths=torch.zeros_like(union.document_ids),
-        valid_counts=union.scalar_counts,
-        document_ids=union.document_ids,
-        document_offsets=torch.cat(
-            (
-                union.document_ids.new_zeros(1),
-                torch.bincount(
-                    union.document_ids,
-                    minlength=target.sample_ids.shape[0],
-                ).cumsum(0),
-            )
-        ),
-    )
+    difference_values = union.target_values - union.reconstruction_values
     difference_colors = _signed_false_color(
-        difference_rows.values,
-        difference_rows.valid_counts,
-        target.coefficient_rms.index_select(0, difference_rows.document_ids),
+        difference_values,
+        union.scalar_counts,
+        target.coefficient_rms.index_select(0, union.document_ids),
     )
     operands = {
         "selected_documents": selected_documents,
@@ -195,16 +179,24 @@ def _artifact_atlases(
         "magnification": magnification,
     }
     return (
-        _mallat_atlas(target, target.rows, target_colors, **operands),
         _mallat_atlas(
             target,
-            reconstruction,
+            target.rows.addresses,
+            target.rows.document_ids,
+            target_colors,
+            **operands,
+        ),
+        _mallat_atlas(
+            target,
+            reconstruction.addresses,
+            reconstruction.document_ids,
             reconstruction_colors,
             **operands,
         ),
         _mallat_atlas(
             target,
-            difference_rows,
+            union.addresses,
+            union.document_ids,
             difference_colors,
             **operands,
         ),

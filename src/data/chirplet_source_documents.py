@@ -1,0 +1,419 @@
+"""Literal source lowering for finite-product chirplet coefficient documents.
+
+The selected source supplies its task-basis coefficient address relation, an
+explicit ragged refinement-coordinate relation with ``R_d`` values per row in
+document ``d``, one ragged causal-root table, ordered support-axis geometry,
+and the number of leading temporal axes.
+The two coordinate relations are not inferred from one another: task addresses
+retain every basis coordinate used by synthesis and metrics, while refinement
+coordinates name only the support product used by Morton/causal lowering. No
+tensor value, rank, tag, or statistic selects those meanings.
+
+Each document is first canonicalized by its complete address.  One occupied
+product-refinement index is then constructed from its explicit root-span
+positions and refinement stages.  Packing those indices establishes the sole
+causal serialization of coefficient rows and global graph-node positions.
+"""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import torch
+from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
+
+from . import basis_geometry as geometry_schema
+from .basis_rows import PackedBasisRows
+from .product_refinement import (
+    PackedCausalRootSpans,
+    ProductRefinementIndex,
+    ProductRefinementSchedule,
+    construct_product_refinement_index,
+    lexicographic_relation_order,
+    pack_product_refinement_indices,
+)
+
+
+class PackedGeometryPayloadRows(NamedTuple):
+    """One ragged payload relation consumed by the geometry record packer."""
+
+    values: torch.Tensor
+    document_offsets: torch.Tensor
+
+
+class ExplicitChirpletCoefficientDocuments(NamedTuple):
+    """Complete source coefficients before causal product serialization.
+
+    ``addresses`` are the exact task-basis coordinates used by synthesis and
+    metrics. ``refinement_coordinate_values`` and row offsets form one ragged
+    coordinate relation: every row in document ``d`` has exactly the literal
+    ``R_d`` coordinates declared by that document's ordered axis records. They
+    supply only graph coordinates. ``root_span_positions`` indexes the
+    separately supplied causal-root relation, and ``refinement_stages`` names
+    the represented schedule prefix. Runtime scalar counts own coefficient
+    codomain width; storage capacity is not another support axis.
+    """
+
+    values: torch.Tensor
+    addresses: torch.Tensor
+    refinement_coordinate_values: torch.Tensor
+    refinement_coordinate_offsets: torch.Tensor
+    root_span_positions: torch.Tensor
+    refinement_stages: torch.Tensor
+    document_offsets: torch.Tensor
+    runtime_scalar_counts: torch.Tensor
+    normalization_log2_q16: torch.Tensor
+
+
+class PreparedChirpletSourceDocuments(NamedTuple):
+    """Serialized coefficient rows, literal geometry, and their shared graph."""
+
+    rows: PackedBasisRows
+    geometry: PackedIntegerDescriptorRows
+    refinement_index: ProductRefinementIndex
+
+
+def _exclusive_offsets(counts: torch.Tensor) -> torch.Tensor:
+    return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
+
+
+def _document_ids(document_offsets: torch.Tensor) -> torch.Tensor:
+    counts = document_offsets.diff()
+    return torch.repeat_interleave(
+        torch.arange(
+            counts.shape[0],
+            dtype=torch.int64,
+            device=document_offsets.device,
+        ),
+        counts,
+    )
+
+
+def _local_positions(document_offsets: torch.Tensor) -> torch.Tensor:
+    documents = _document_ids(document_offsets)
+    return torch.arange(
+        int(document_offsets[-1]),
+        dtype=torch.int64,
+        device=document_offsets.device,
+    ) - document_offsets.index_select(0, documents)
+
+
+def _declared_schedule(
+    axis_rows: torch.Tensor,
+    temporal_axis_count: torch.Tensor,
+    event_rows: torch.Tensor,
+    refinement_stage_count: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, ProductRefinementSchedule]:
+    """Lower one literal source schedule without inventing its stages."""
+
+    canonical_axes = axis_rows.to(torch.int64).clone()
+    event_order = lexicographic_relation_order(event_rows[:, :2])
+    canonical_events = event_rows.to(torch.int64).index_select(0, event_order)
+    stage_count = int(refinement_stage_count.to("cpu"))
+    event_counts = torch.bincount(
+        canonical_events[:, geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_STAGE],
+        minlength=stage_count,
+    )
+    canonical_axes[:, geometry_schema.AXIS_VALUE_DIGIT_COUNT] = torch.bincount(
+        canonical_events[
+            :, geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_AXIS_ORDINAL
+        ],
+        minlength=canonical_axes.shape[0],
+    )
+    return (
+        canonical_axes,
+        canonical_events,
+        ProductRefinementSchedule(
+            axis_extents=canonical_axes[
+                :, geometry_schema.AXIS_VALUE_ROOT_EXTENT
+            ],
+            temporal_axis_count=temporal_axis_count,
+            stage_event_axis_ids=canonical_events[
+                :, geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_AXIS_ORDINAL
+            ],
+            stage_event_axis_digit_ordinals=canonical_events[
+                :,
+                geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_AXIS_DIGIT_ORDINAL,
+            ],
+            stage_event_radices=canonical_events[
+                :, geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_RADIX
+            ],
+            stage_event_offsets=_exclusive_offsets(event_counts),
+        ),
+    )
+
+
+def _document_root_spans(
+    root_spans: PackedCausalRootSpans,
+    document: int,
+) -> PackedCausalRootSpans:
+    root_begin = int(root_spans.document_offsets[document].to("cpu"))
+    root_end = int(root_spans.document_offsets[document + 1].to("cpu"))
+    key_begin = int(
+        root_spans.temporal_precedence_key_offsets[root_begin].to("cpu")
+    )
+    key_end = int(
+        root_spans.temporal_precedence_key_offsets[root_end].to("cpu")
+    )
+    root_count = root_end - root_begin
+    return PackedCausalRootSpans(
+        temporal_precedence_key_values=(
+            root_spans.temporal_precedence_key_values[key_begin:key_end]
+        ),
+        temporal_precedence_key_offsets=(
+            root_spans.temporal_precedence_key_offsets[
+                root_begin : root_end + 1
+            ]
+            - key_begin
+        ),
+        source_root_ordinals=root_spans.source_root_ordinals[
+            root_begin:root_end
+        ],
+        document_ids=torch.zeros(
+            root_count,
+            dtype=torch.int64,
+            device=root_spans.document_ids.device,
+        ),
+        document_offsets=torch.tensor(
+            (0, root_count),
+            dtype=torch.int64,
+            device=root_spans.document_offsets.device,
+        ),
+    )
+
+
+def _root_span_record_rows(
+    root_spans: PackedCausalRootSpans,
+) -> torch.Tensor:
+    return torch.stack(
+        (
+            _local_positions(root_spans.document_offsets),
+            root_spans.source_root_ordinals,
+        ),
+        dim=1,
+    )
+
+
+def _temporal_key_digit_rows(
+    root_spans: PackedCausalRootSpans,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    key_counts = root_spans.temporal_precedence_key_offsets.diff()
+    key_root_positions = torch.repeat_interleave(
+        torch.arange(
+            key_counts.shape[0],
+            dtype=torch.int64,
+            device=key_counts.device,
+        ),
+        key_counts,
+    )
+    temporal_axis_ordinals = (
+        torch.arange(
+            root_spans.temporal_precedence_key_values.shape[0],
+            dtype=torch.int64,
+            device=key_counts.device,
+        )
+        - root_spans.temporal_precedence_key_offsets.index_select(
+            0,
+            key_root_positions,
+        )
+    )
+    rows = torch.stack(
+        (
+            _local_positions(root_spans.document_offsets).index_select(
+                0,
+                key_root_positions,
+            ),
+            temporal_axis_ordinals,
+            root_spans.temporal_precedence_key_values,
+        ),
+        dim=1,
+    )
+    document_offsets = (
+        root_spans.temporal_precedence_key_offsets.index_select(
+            0,
+            root_spans.document_offsets,
+        )
+    )
+    return rows, document_offsets
+
+
+def lower_declared_chirplet_documents(
+    coefficients: ExplicitChirpletCoefficientDocuments,
+    root_spans: PackedCausalRootSpans,
+    temporal_axis_counts: torch.Tensor,
+    axis_geometry: PackedGeometryPayloadRows,
+    refinement_stage_counts: torch.Tensor,
+    refinement_schedule: PackedGeometryPayloadRows,
+    source_geometry: PackedGeometryPayloadRows,
+    *,
+    descriptor_width: int,
+) -> PreparedChirpletSourceDocuments:
+    """Lower a complete standardized coefficient relation without pruning.
+
+    The source passes every root key and each document's ``T`` literally.
+    Ordered axis rows ``[0,T)`` are temporal and rows ``[T,R)`` are spatial.
+    The source supplies the ordered stage/event relation literally; this shared
+    lowerer never manufactures a dyadic schedule from extents. The separately
+    supplied refinement-coordinate columns follow the axis order; task
+    addresses remain unchanged. Packing the per-document indices produces the
+    only serialized row order.
+    """
+
+    document_count = coefficients.document_offsets.shape[0] - 1
+    canonical_value_parts: list[torch.Tensor] = []
+    canonical_address_parts: list[torch.Tensor] = []
+    canonical_axis_parts: list[torch.Tensor] = []
+    event_parts: list[torch.Tensor] = []
+    indices: list[ProductRefinementIndex] = []
+    temporal_counts = temporal_axis_counts.to(
+        dtype=torch.int64,
+        device=coefficients.values.device,
+    )
+    declared_stage_counts = refinement_stage_counts.to(
+        dtype=torch.int64,
+        device=coefficients.values.device,
+    )
+
+    for document in range(document_count):
+        row_begin = int(coefficients.document_offsets[document].to("cpu"))
+        row_end = int(coefficients.document_offsets[document + 1].to("cpu"))
+        root_begin = int(root_spans.document_offsets[document].to("cpu"))
+        axis_begin = int(axis_geometry.document_offsets[document].to("cpu"))
+        axis_end = int(axis_geometry.document_offsets[document + 1].to("cpu"))
+        event_begin = int(
+            refinement_schedule.document_offsets[document].to("cpu")
+        )
+        event_end = int(
+            refinement_schedule.document_offsets[document + 1].to("cpu")
+        )
+        local_axes, local_events, schedule = _declared_schedule(
+            axis_geometry.values[axis_begin:axis_end],
+            temporal_counts[document],
+            refinement_schedule.values[event_begin:event_end],
+            declared_stage_counts[document],
+        )
+        local_addresses = coefficients.addresses[row_begin:row_end]
+        canonical_order = lexicographic_relation_order(local_addresses)
+        canonical_addresses = local_addresses.index_select(0, canonical_order)
+        coordinate_begin = int(
+            coefficients.refinement_coordinate_offsets[row_begin].to("cpu")
+        )
+        coordinate_end = int(
+            coefficients.refinement_coordinate_offsets[row_end].to("cpu")
+        )
+        local_refinement_coordinates = (
+            coefficients.refinement_coordinate_values[
+                coordinate_begin:coordinate_end
+            ].view(row_end - row_begin, axis_end - axis_begin)
+        )
+        canonical_refinement_coordinates = (
+            local_refinement_coordinates.index_select(0, canonical_order)
+        )
+        canonical_roots = (
+            coefficients.root_span_positions[row_begin:row_end].index_select(
+                0,
+                canonical_order,
+            )
+            - root_begin
+        )
+        canonical_stages = coefficients.refinement_stages[
+            row_begin:row_end
+        ].index_select(0, canonical_order)
+        index = construct_product_refinement_index(
+            canonical_roots,
+            _document_root_spans(root_spans, document),
+            canonical_refinement_coordinates,
+            canonical_stages,
+            schedule,
+        )
+        canonical_value_parts.append(
+            coefficients.values[row_begin:row_end].index_select(
+                0,
+                canonical_order,
+            )
+        )
+        canonical_address_parts.append(canonical_addresses)
+        canonical_axis_parts.append(local_axes)
+        event_parts.append(local_events)
+        indices.append(index)
+
+    canonical_values = torch.cat(canonical_value_parts)
+    canonical_addresses = torch.cat(canonical_address_parts)
+    packed_index = pack_product_refinement_indices(tuple(indices))
+    serialized_positions = packed_index.coefficient_row_positions
+    serialized_nodes = packed_index.coefficient_node_positions
+    serialized_roots = packed_index.node_root_span_positions.index_select(
+        0,
+        serialized_nodes,
+    )
+    serialized_documents = packed_index.root_spans.document_ids.index_select(
+        0,
+        serialized_roots,
+    )
+    document_counts = torch.bincount(
+        serialized_documents,
+        minlength=document_count,
+    )
+    rows = PackedBasisRows(
+        values=canonical_values.index_select(0, serialized_positions),
+        addresses=canonical_addresses.index_select(0, serialized_positions),
+        root_span_positions=serialized_roots,
+        refinement_stages=packed_index.node_stages.index_select(
+            0,
+            serialized_nodes,
+        ),
+        refinement_node_positions=serialized_nodes,
+        valid_counts=coefficients.runtime_scalar_counts.index_select(
+            0,
+            serialized_documents,
+        ),
+        document_ids=serialized_documents,
+        document_offsets=_exclusive_offsets(document_counts),
+    )
+
+    root_counts = packed_index.root_spans.document_offsets.diff()
+    summary = torch.stack(
+        (
+            document_counts,
+            document_counts,
+            coefficients.runtime_scalar_counts,
+            root_counts,
+            coefficients.normalization_log2_q16,
+            torch.zeros_like(document_counts),
+            torch.zeros_like(document_counts),
+        ),
+        dim=1,
+    )
+    temporal_key_rows, temporal_key_offsets = _temporal_key_digit_rows(
+        packed_index.root_spans
+    )
+    geometry = geometry_schema.pack_basis_geometry(
+        summary,
+        temporal_counts,
+        declared_stage_counts,
+        torch.cat(canonical_axis_parts),
+        axis_geometry.document_offsets,
+        torch.cat(event_parts),
+        refinement_schedule.document_offsets,
+        _root_span_record_rows(packed_index.root_spans),
+        packed_index.root_spans.document_offsets,
+        temporal_key_rows,
+        temporal_key_offsets,
+        source_geometry.values,
+        source_geometry.document_offsets,
+        descriptor_width=descriptor_width,
+    )
+    return PreparedChirpletSourceDocuments(
+        rows=rows,
+        geometry=geometry,
+        refinement_index=packed_index,
+    )
+
+
+__all__ = [
+    "ExplicitChirpletCoefficientDocuments",
+    "PackedCausalRootSpans",
+    "PackedGeometryPayloadRows",
+    "PreparedChirpletSourceDocuments",
+    "lower_declared_chirplet_documents",
+]

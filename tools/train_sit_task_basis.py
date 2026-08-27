@@ -107,9 +107,7 @@ def _optimizer_parameter_groups(model, optimizer_values):
         match name.split("."):
             case [
                 "encoder",
-                "basis_coordinates_rvq"
-                | "intrinsic_sparsity_rvq"
-                | "realized_sparsity_rvq",
+                "intrinsic_sparsity_rvq" | "realized_sparsity_rvq",
                 "down"
                 | "up"
                 | "field_decoder_form"
@@ -297,7 +295,6 @@ def _training_pack(
         + metadata_rvq_weight
         * (
             metadata.geometry_rvq_fit_loss
-            + metadata.basis_coordinate_rvq_fit_loss
             + metadata.sparsity_rvq_fit_loss
         )
     )

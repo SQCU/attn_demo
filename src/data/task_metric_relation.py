@@ -11,6 +11,7 @@ from .basis_rows import PackedBasisRows
 
 class BasisCoefficientUnion(NamedTuple):
     document_ids: torch.Tensor
+    root_span_positions: torch.Tensor
     addresses: torch.Tensor
     target_values: torch.Tensor
     reconstruction_values: torch.Tensor
@@ -90,9 +91,20 @@ def basis_coefficient_union(
 
     relation = torch.cat(
         (
-            torch.cat((target.document_ids[:, None], target.addresses), dim=1),
             torch.cat(
-                (reconstruction.document_ids[:, None], reconstruction.addresses),
+                (
+                    target.document_ids[:, None],
+                    target.root_span_positions[:, None],
+                    target.addresses,
+                ),
+                dim=1,
+            ),
+            torch.cat(
+                (
+                    reconstruction.document_ids[:, None],
+                    reconstruction.root_span_positions[:, None],
+                    reconstruction.addresses,
+                ),
                 dim=1,
             ),
         )
@@ -148,7 +160,8 @@ def basis_coefficient_union(
     )
     return BasisCoefficientUnion(
         document_ids=coordinates[:, 0],
-        addresses=coordinates[:, 1:],
+        root_span_positions=coordinates[:, 1],
+        addresses=coordinates[:, 2:],
         target_values=target_values,
         reconstruction_values=reconstruction_values,
         scalar_counts=scalar_counts,

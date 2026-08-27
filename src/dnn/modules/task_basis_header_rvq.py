@@ -11,7 +11,24 @@ from de_fault_transformer.factorized_projection import (
 )
 from torch import nn
 
-from src.data.basis_rows import PackedBasisGraphField
+from src.data.basis_rows import (
+    PackedBasisGraphField,
+    basis_graph_field_document_relation,
+)
+
+
+_INTEGER_BYTE_COUNT = 8
+_ROOT_RECORD_ROLE = 0
+_TEMPORAL_KEY_RECORD_ROLE = 1
+_STAGE_RECORD_ROLE = 2
+_PREFIX_DIGIT_RECORD_ROLE = 3
+_EVENT_STAGE_RECORD_ROLE = 4
+_EVENT_AXIS_RECORD_ROLE = 5
+_EVENT_AXIS_DIGIT_RECORD_ROLE = 6
+_EVENT_RADIX_RECORD_ROLE = 7
+_RECORD_ROLE_COUNT = 8
+_BYTE_VALUE_COUNT = 256
+_RECORD_ROLE_OFFSET = _BYTE_VALUE_COUNT
 
 
 class HeaderRVQConfig(NamedTuple):
@@ -153,13 +170,25 @@ class HeaderResidualFSQ(nn.Module):
             )
             * config.hidden_dim**-0.5
         )
-        self.position_radix_count = (config.index_bits + 7) // 8
-        self.position_embeddings = nn.EmbeddingBag(
-            4 * self.position_radix_count * 256,
+        self.position_embeddings = nn.Embedding(
+            _BYTE_VALUE_COUNT + _RECORD_ROLE_COUNT,
             config.document_latent_dim,
-            mode="sum",
             device=device,
             dtype=dtype,
+        )
+        pair_count = config.document_latent_dim // 2
+        self.register_buffer(
+            "position_inverse_frequencies",
+            torch.pow(
+                torch.tensor(10000.0, dtype=torch.float32, device=device),
+                -torch.arange(
+                    pair_count,
+                    dtype=torch.float32,
+                    device=device,
+                )
+                / pair_count,
+            ),
+            persistent=False,
         )
         self.position_input_norm = nn.LayerNorm(
             config.document_latent_dim,
@@ -224,15 +253,18 @@ class HeaderResidualFSQ(nn.Module):
         return self.config.index_bits // 3
 
     def _document_latents(self, field: PackedBasisGraphField) -> torch.Tensor:
-        document_count = field.node_document_offsets.shape[0] - 1
+        row_document_ids, row_document_offsets = (
+            basis_graph_field_document_relation(field)
+        )
+        document_count = row_document_offsets.shape[0] - 1
         projected = self.source_projection(
             field.values.to(self.source_projection.weight.dtype)
         ).to(torch.float32)
         moments = projected.new_zeros(
             document_count,
             projected.shape[1],
-        ).index_add_(0, field.node_document_ids, projected)
-        lengths = field.node_document_offsets.diff().clamp_min(1)
+        ).index_add_(0, row_document_ids, projected)
+        lengths = row_document_offsets.diff().clamp_min(1)
         normalized = self.input_norm(
             (moments / lengths[:, None]).to(self.input_norm.weight.dtype)
         )
@@ -316,61 +348,231 @@ class HeaderResidualFSQ(nn.Module):
             + self.stage_embedding.index_select(0, stages)
         )
 
-    def _field_features(
-        self,
-        node_tree_ids: torch.Tensor,
-        node_codes: torch.Tensor,
-        node_depths: torch.Tensor,
-        node_arities: torch.Tensor,
-    ) -> torch.Tensor:
-        positions = torch.stack(
-            (node_tree_ids, node_depths, node_codes, node_arities),
-            dim=1,
+    @staticmethod
+    def _ragged_field_records(
+        values: torch.Tensor,
+        offsets: torch.Tensor,
+        owner_positions: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        lengths = offsets.diff().index_select(0, owner_positions)
+        record_offsets = torch.cat(
+            (lengths.new_zeros(1), lengths.cumsum(0))
         )
-        shifts = 8 * torch.arange(
-            self.position_radix_count,
-            dtype=torch.int64,
-            device=node_codes.device,
-        )
-        coordinate_offsets = (
-            torch.arange(4, dtype=torch.int64, device=node_codes.device)
-            * self.position_radix_count
-            * 256
-        )
-        radix_offsets = 256 * torch.arange(
-            self.position_radix_count,
-            dtype=torch.int64,
-            device=node_codes.device,
-        )
-        digits = torch.bitwise_and(
-            torch.bitwise_right_shift(
-                positions[:, :, None],
-                shifts[None, None, :],
+        field_rows = torch.repeat_interleave(
+            torch.arange(
+                owner_positions.shape[0],
+                dtype=torch.int64,
+                device=owner_positions.device,
             ),
+            lengths,
+        )
+        ordinals = (
+            torch.arange(
+                field_rows.shape[0],
+                dtype=torch.int64,
+                device=owner_positions.device,
+            )
+            - record_offsets.index_select(0, field_rows)
+        )
+        source_positions = offsets.index_select(
+            0,
+            owner_positions.index_select(0, field_rows),
+        ) + ordinals
+        return (
+            values.index_select(0, source_positions),
+            ordinals,
+            field_rows,
+            lengths,
+        )
+
+    def _rotary_position(
+        self,
+        values: torch.Tensor,
+        positions: torch.Tensor,
+    ) -> torch.Tensor:
+        pairs = values.reshape(values.shape[0], -1, 2)
+        angles = (
+            positions.to(torch.float32)[:, None]
+            * self.position_inverse_frequencies[None, :]
+        )
+        cosine = torch.cos(angles).to(values.dtype)
+        sine = torch.sin(angles).to(values.dtype)
+        return torch.stack(
+            (
+                pairs[:, :, 0] * cosine - pairs[:, :, 1] * sine,
+                pairs[:, :, 1] * cosine + pairs[:, :, 0] * sine,
+            ),
+            dim=2,
+        ).flatten(1)
+
+    def _integer_record_features(
+        self,
+        values: torch.Tensor,
+        ordinals: torch.Tensor,
+        role: int,
+    ) -> torch.Tensor:
+        byte_ordinals = torch.arange(
+            _INTEGER_BYTE_COUNT,
+            dtype=torch.int64,
+            device=values.device,
+        )
+        shifts = 8 * byte_ordinals
+        byte_values = torch.bitwise_and(
+            torch.bitwise_right_shift(values[:, None], shifts[None, :]),
             255,
         )
-        digits = (
-            digits
-            + coordinate_offsets[None, :, None]
-            + radix_offsets[None, None, :]
-        ).flatten(1)
-        embedded = self.position_embeddings(digits)
+        positions = (
+            (
+                ordinals[:, None] * _RECORD_ROLE_COUNT
+                + role
+            )
+            * _INTEGER_BYTE_COUNT
+            + byte_ordinals[None, :]
+        )
+        embedded = self.position_embeddings(byte_values).flatten(0, 1)
+        phased = self._rotary_position(
+            embedded,
+            positions.flatten(),
+        ).reshape(
+            values.shape[0],
+            _INTEGER_BYTE_COUNT,
+            self.config.document_latent_dim,
+        )
+        return (
+            phased.sum(1) * (_INTEGER_BYTE_COUNT**-0.5)
+            + self.position_embeddings.weight[_RECORD_ROLE_OFFSET + role]
+        )
+
+    def _field_features(
+        self,
+        field: PackedBasisGraphField,
+    ) -> torch.Tensor:
+        index = field.index
+        nodes = field.field_node_positions
+        field_document_ids, _ = basis_graph_field_document_relation(field)
+        root_positions = index.node_root_span_positions.index_select(0, nodes)
+        record_ordinals = torch.zeros_like(nodes)
+        root_records = self._integer_record_features(
+            index.root_spans.source_root_ordinals.index_select(
+                0,
+                root_positions,
+            ),
+            record_ordinals,
+            _ROOT_RECORD_ROLE,
+        )
+        stage_records = self._integer_record_features(
+            index.node_stages.index_select(0, nodes),
+            record_ordinals,
+            _STAGE_RECORD_ROLE,
+        )
+        (
+            temporal_values,
+            temporal_ordinals,
+            temporal_field_rows,
+            temporal_lengths,
+        ) = self._ragged_field_records(
+            index.root_spans.temporal_precedence_key_values,
+            index.root_spans.temporal_precedence_key_offsets,
+            root_positions,
+        )
+        temporal_records = self._integer_record_features(
+            temporal_values,
+            temporal_ordinals,
+            _TEMPORAL_KEY_RECORD_ROLE,
+        )
+        temporal_sum = root_records.new_zeros(root_records.shape).index_add(
+            0,
+            temporal_field_rows,
+            temporal_records,
+        )
+        (
+            prefix_values,
+            prefix_ordinals,
+            prefix_field_rows,
+            prefix_lengths,
+        ) = self._ragged_field_records(
+            index.node_prefix_digit_values,
+            index.node_prefix_digit_offsets,
+            nodes,
+        )
+        prefix_digit_records = self._integer_record_features(
+            prefix_values,
+            prefix_ordinals,
+            _PREFIX_DIGIT_RECORD_ROLE,
+        )
+        prefix_documents = field_document_ids.index_select(
+            0,
+            prefix_field_rows,
+        )
+        schedule_event_positions = (
+            index.schedules.document_event_offsets.index_select(
+                0,
+                prefix_documents,
+            )
+            + prefix_ordinals
+        )
+        event_stage_records = self._integer_record_features(
+            index.schedules.event_stages.index_select(
+                0,
+                schedule_event_positions,
+            ),
+            prefix_ordinals,
+            _EVENT_STAGE_RECORD_ROLE,
+        )
+        event_axis_records = self._integer_record_features(
+            index.schedules.event_axis_ids.index_select(
+                0,
+                schedule_event_positions,
+            ),
+            prefix_ordinals,
+            _EVENT_AXIS_RECORD_ROLE,
+        )
+        event_axis_digit_records = self._integer_record_features(
+            index.schedules.event_axis_digit_ordinals.index_select(
+                0,
+                schedule_event_positions,
+            ),
+            prefix_ordinals,
+            _EVENT_AXIS_DIGIT_RECORD_ROLE,
+        )
+        event_radix_records = self._integer_record_features(
+            index.schedules.event_radices.index_select(
+                0,
+                schedule_event_positions,
+            ),
+            prefix_ordinals,
+            _EVENT_RADIX_RECORD_ROLE,
+        )
+        prefix_sum = root_records.new_zeros(root_records.shape).index_add(
+            0,
+            prefix_field_rows,
+            (
+                prefix_digit_records
+                + event_stage_records
+                + event_axis_records
+                + event_axis_digit_records
+                + event_radix_records
+            ),
+        )
+        record_counts = 2 + temporal_lengths + 5 * prefix_lengths
+        embedded = (
+            root_records + stage_records + temporal_sum + prefix_sum
+        ) * record_counts.to(root_records.dtype).rsqrt()[:, None]
         normalized = self.position_input_norm(
-            embedded * (4 * self.position_radix_count) ** -0.5
+            embedded.to(self.position_input_norm.weight.dtype)
         )
         hidden = self.position_hidden_projection(normalized)
-        projected = self.position_output_projection(torch.nn.functional.silu(hidden))
+        projected = self.position_output_projection(
+            torch.nn.functional.silu(hidden)
+        )
         return self.position_output_norm(projected).to(torch.float32)
 
     def decode(
         self,
         code: HeaderRVQCode,
-        node_tree_ids: torch.Tensor,
-        node_codes: torch.Tensor,
-        node_depths: torch.Tensor,
-        node_arities: torch.Tensor,
-        node_document_ids: torch.Tensor,
+        field: PackedBasisGraphField,
     ) -> torch.Tensor:
+        row_document_ids, _ = basis_graph_field_document_relation(field)
         document_count = code.document_token_offsets.shape[0] - 1
         active_stage_counts = code.document_token_offsets.diff()
         stages = torch.arange(
@@ -378,10 +580,15 @@ class HeaderResidualFSQ(nn.Module):
             dtype=torch.int64,
             device=code.token_ids.device,
         )
-        token_positions = (
-            code.document_token_offsets[:-1, None] + stages[None, :]
-        ).clamp_max(code.token_ids.shape[0] - 1)
-        ids = code.token_ids.index_select(0, token_positions.reshape(-1)).reshape(
+        active_tokens = stages[None, :].lt(active_stage_counts[:, None])
+        sentinel = code.token_ids.shape[0]
+        token_positions = torch.where(
+            active_tokens,
+            code.document_token_offsets[:-1, None] + stages[None, :],
+            torch.full_like(active_tokens, sentinel, dtype=torch.int64),
+        )
+        padded_ids = torch.cat((code.token_ids, code.token_ids.new_zeros(1)))
+        ids = padded_ids.index_select(0, token_positions.reshape(-1)).reshape(
             document_count,
             self.config.stage_count,
         )
@@ -397,63 +604,26 @@ class HeaderResidualFSQ(nn.Module):
             latents,
             self.field_decoder_bias_form,
         )
-        features = self._field_features(
-            node_tree_ids,
-            node_codes,
-            node_depths,
-            node_arities,
-        )
-        output = self.base_field[None].expand(node_codes.shape[0], -1)
+        features = self._field_features(field)
+        output = self.base_field[None].expand(field.values.shape[0], -1)
         for stage in range(self.config.stage_count):
             selected = decoder_rows[:, stage].index_select(
                 0,
-                node_document_ids,
+                row_document_ids,
             )
             contribution = torch.einsum(
                 "re,rce->rc",
                 features,
                 selected,
-            ) + biases[:, stage].index_select(0, node_document_ids)
+            ) + biases[:, stage].index_select(0, row_document_ids)
             active = active_stage_counts.index_select(
                 0,
-                node_document_ids,
+                row_document_ids,
             ).gt(stage)
             output = output + contribution * active[:, None].to(
                 contribution.dtype
             )
         return output
-
-    @staticmethod
-    def _scale_balanced_field_fit(
-        reconstruction: torch.Tensor,
-        source: torch.Tensor,
-        document_ids: torch.Tensor,
-        document_offsets: torch.Tensor,
-    ) -> torch.Tensor:
-        """Give every coarse-to-fine octave comparable codec gradient mass."""
-
-        rows = torch.arange(
-            source.shape[0],
-            dtype=torch.int64,
-            device=source.device,
-        )
-        within_document = rows - document_offsets[:-1].index_select(
-            0,
-            document_ids,
-        )
-        weights = 1.0 / (within_document.to(torch.float32) + 1.0)
-        denominator = weights.sum().clamp_min(1.0e-6)
-        source_energy = (
-            weights * source.detach().square().mean(dim=-1)
-        ).sum().div(denominator).clamp_min(1.0)
-        error = (reconstruction - source.detach()).square().mean(dim=-1)
-        commitment = (
-            reconstruction.detach() - source
-        ).square().mean(dim=-1)
-        return (
-            (weights * error).sum()
-            + 0.25 * (weights * commitment).sum()
-        ) / (denominator * source_energy)
 
     def _entropy_bits_per_document(
         self,
@@ -508,14 +678,7 @@ class HeaderResidualFSQ(nn.Module):
             )
         )
         code = HeaderRVQCode(stage_ids[active], offsets)
-        reconstruction = self.decode(
-            code,
-            field.node_tree_ids,
-            field.node_codes,
-            field.node_depths,
-            field.node_arities,
-            field.node_document_ids,
-        )
+        reconstruction = self.decode(code, field)
         source = field.values.float()
         field_scale = source.detach().square().mean().clamp_min(1.0)
         field_fit_loss = (
@@ -523,12 +686,6 @@ class HeaderResidualFSQ(nn.Module):
             + 0.25
             * (reconstruction.detach() - source).square().mean()
         ) / field_scale
-        field_fit_loss = field_fit_loss + self._scale_balanced_field_fit(
-            reconstruction,
-            source,
-            field.node_document_ids,
-            field.node_document_offsets,
-        )
         latent_scale = latents.detach().square().mean().clamp_min(1.0)
         latent_fit_loss = residual.square().mean() / latent_scale
         return HeaderRVQEncoding(
@@ -544,43 +701,9 @@ class HeaderResidualFSQ(nn.Module):
         )
 
 
-def decode_header_document(
-    module: HeaderResidualFSQ,
-    code: HeaderRVQCode,
-    document: int,
-    node_tree_ids: torch.Tensor,
-    node_codes: torch.Tensor,
-    node_depths: torch.Tensor,
-    node_arities: torch.Tensor,
-) -> torch.Tensor:
-    begin = code.document_token_offsets[document]
-    end = code.document_token_offsets[document + 1]
-    positions = torch.arange(
-        code.token_ids.shape[0],
-        dtype=torch.int64,
-        device=code.token_ids.device,
-    )
-    selected_ids = code.token_ids[(positions >= begin) & (positions < end)]
-    document_code = HeaderRVQCode(
-        token_ids=selected_ids,
-        document_token_offsets=torch.stack(
-            (code.document_token_offsets.new_zeros(()), end - begin)
-        ),
-    )
-    return module.decode(
-        document_code,
-        node_tree_ids,
-        node_codes,
-        node_depths,
-        node_arities,
-        torch.zeros_like(node_codes),
-    )
-
-
 __all__ = [
     "HeaderRVQCode",
     "HeaderRVQConfig",
     "HeaderRVQEncoding",
     "HeaderResidualFSQ",
-    "decode_header_document",
 ]

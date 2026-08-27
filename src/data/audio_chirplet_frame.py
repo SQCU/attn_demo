@@ -1,15 +1,17 @@
-"""Complete chirp-gauged lifting round trip for source diagnostics."""
+"""Complete-frame round trip through canonical-dual overlap-add synthesis."""
+
+from __future__ import annotations
 
 from typing import NamedTuple
 
 import torch
 
 from .audio_chirplet_analysis import (
-    audio_root_span_samples,
-    complete_audio_chirplet_relation,
+    _chirp_demodulation,
+    _packed_windows,
+    _window_values,
 )
-from .audio_chirplet_synthesis import synthesize_audio_chirplets
-from .audio_chirplet_types import AudioChirpletConfig, PackedAudioChirpletDocuments
+from .audio_chirplet_types import AudioChirpletConfig
 from .audio_media import PackedAudioClips
 
 
@@ -20,13 +22,89 @@ class AudioChirpletFrameRoundTrip(NamedTuple):
     coefficient_scalar_counts: torch.Tensor
 
 
+def _scatter_complete_frame(
+    clips: PackedAudioClips,
+    config: AudioChirpletConfig,
+) -> PackedAudioClips:
+    output = torch.zeros_like(clips.values)
+    denominator = torch.zeros(
+        clips.values.shape[0],
+        dtype=torch.float32,
+        device=clips.values.device,
+    )
+    rate_count = len(config.chirp_rates_hz_per_second)
+    for length, hop in zip(config.window_lengths, config.hop_lengths):
+        windows, documents, ordinals, _ = _packed_windows(
+            clips,
+            length=length,
+            hop=hop,
+        )
+        window = _window_values(length, config.window_law, device=clips.values.device)
+        local_samples = (
+            ordinals[:, None] * hop
+            + torch.arange(length, device=clips.values.device)[None, :]
+        )
+        live = local_samples < clips.document_offsets.diff().index_select(
+            0,
+            documents,
+        )[:, None]
+        output_positions = (
+            clips.document_offsets.index_select(0, documents)[:, None]
+            + local_samples.clamp_max(
+                clips.document_offsets.diff().index_select(0, documents)[:, None]
+                - 1
+            )
+        )
+        denominator.index_add_(
+            0,
+            output_positions[live],
+            window.square()[None, :].expand_as(live)[live] * rate_count,
+        )
+        for chirp_rate in config.chirp_rates_hz_per_second:
+            demodulation = _chirp_demodulation(
+                length,
+                chirp_rate,
+                clips.sample_rate,
+                device=clips.values.device,
+            )
+            coefficients = torch.fft.fft(
+                windows.to(torch.complex64)
+                * window[None, :, None]
+                * demodulation[None, :, None],
+                dim=1,
+                norm="ortho",
+            )
+            reconstructed = (
+                torch.fft.ifft(coefficients, dim=1, norm="ortho")
+                * demodulation.conj()[None, :, None]
+                * window[None, :, None]
+            ).real
+            output.index_add_(0, output_positions[live], reconstructed[live])
+    output = output / denominator[:, None]
+    return PackedAudioClips(
+        values=output,
+        document_offsets=clips.document_offsets,
+        channel_counts=clips.channel_counts,
+        sample_rate=clips.sample_rate,
+        sample_ids=clips.sample_ids,
+        duration_indices=clips.duration_indices,
+        media_indices=clips.media_indices,
+        media_start_samples=clips.media_start_samples,
+        artifact_ids=clips.artifact_ids,
+    )
+
+
 def _document_mse(
     values: torch.Tensor,
     document_offsets: torch.Tensor,
 ) -> torch.Tensor:
     counts = document_offsets.diff()
     documents = torch.repeat_interleave(
-        torch.arange(counts.shape[0], dtype=torch.int64, device=values.device),
+        torch.arange(
+            counts.shape[0],
+            dtype=torch.int64,
+            device=values.device,
+        ),
         counts,
     )
     sums = torch.zeros(
@@ -41,48 +119,86 @@ def complete_audio_chirplet_frame_roundtrip(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
 ) -> AudioChirpletFrameRoundTrip:
-    """Analyze and synthesize the complete critically sampled basis."""
+    """Analyze/synthesize the complete lattice and remeasure its coefficients."""
 
-    rows, graph, span_counts, energy, rms = complete_audio_chirplet_relation(
-        clips,
-        config,
+    match config.boundary_law:
+        case "zero_extension_v1":
+            pass
+        case unsupported:
+            raise TypeError(
+                f"unsupported chirplet frame boundary {unsupported!r}"
+            )
+
+    reconstruction = _scatter_complete_frame(clips, config)
+    document_count = clips.document_offsets.shape[0] - 1
+    coefficient_error = torch.zeros(
+        document_count,
+        dtype=torch.float32,
+        device=clips.values.device,
     )
-    documents = PackedAudioChirpletDocuments(
-        rows=rows,
-        complete_rows=rows,
-        intrinsic_graph=graph,
-        realized_graph=graph,
-        sample_counts=clips.document_offsets.diff(),
-        channel_counts=clips.channel_counts.to(torch.int64),
-        channel_capacity=clips.values.shape[1],
-        sample_rate=clips.sample_rate,
-        root_span_samples=audio_root_span_samples(
-            clips.sample_rate,
-            config.maximum_root_span_milliseconds,
-        ),
-        span_counts=span_counts,
-        refinement_depth=config.refinement_depth,
-        gauge_bin_count=config.gauge_bin_count,
-        complete_coefficient_counts=rows.document_offsets.diff(),
-        complete_coefficient_energy=energy,
-        retained_coefficient_energy=energy,
-        coefficient_rms=rms,
-        sample_ids=clips.sample_ids,
-        duration_indices=clips.duration_indices,
-        media_indices=clips.media_indices,
-        media_start_samples=clips.media_start_samples,
-        artifact_ids=clips.artifact_ids,
+    coefficient_scalar_counts = torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=clips.values.device,
     )
-    reconstruction = synthesize_audio_chirplets(documents, rows, rows)
-    scalar_counts = rows.document_offsets.diff() * clips.channel_counts
+    for length, hop in zip(config.window_lengths, config.hop_lengths):
+        target_windows, documents, _, window_counts = _packed_windows(
+            clips,
+            length=length,
+            hop=hop,
+        )
+        reconstructed_windows, _, _, _ = _packed_windows(
+            reconstruction,
+            length=length,
+            hop=hop,
+        )
+        window = _window_values(length, config.window_law, device=clips.values.device)
+        for chirp_rate in config.chirp_rates_hz_per_second:
+            demodulation = _chirp_demodulation(
+                length,
+                chirp_rate,
+                clips.sample_rate,
+                device=clips.values.device,
+            )
+            target_coefficients = torch.fft.fft(
+                target_windows.to(torch.complex64)
+                * window[None, :, None]
+                * demodulation[None, :, None],
+                dim=1,
+                norm="ortho",
+            )
+            reconstructed_coefficients = torch.fft.fft(
+                reconstructed_windows.to(torch.complex64)
+                * window[None, :, None]
+                * demodulation[None, :, None],
+                dim=1,
+                norm="ortho",
+            )
+            coefficient_error.index_add_(
+                0,
+                documents,
+                (target_coefficients - reconstructed_coefficients)
+                .abs()
+                .square()
+                .sum((1, 2)),
+            )
+        coefficient_scalar_counts += (
+            window_counts
+            * length
+            * clips.values.shape[1]
+            * 2
+            * len(config.chirp_rates_hz_per_second)
+        )
     return AudioChirpletFrameRoundTrip(
         reconstruction=reconstruction,
         synthesis_amplitude_mse=_document_mse(
             clips.values - reconstruction.values,
             clips.document_offsets,
         ),
-        coefficient_mse=torch.zeros_like(rms),
-        coefficient_scalar_counts=scalar_counts,
+        coefficient_mse=(
+            coefficient_error / coefficient_scalar_counts.to(torch.float32)
+        ),
+        coefficient_scalar_counts=coefficient_scalar_counts,
     )
 
 

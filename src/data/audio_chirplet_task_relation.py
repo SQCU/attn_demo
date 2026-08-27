@@ -24,7 +24,7 @@ def audio_chirplet_task_metric_relation(
     frame_sample_ids = target.sample_ids[measured.frame_document_ids]
     component_sample_ids = target.sample_ids[measured.component_document_ids]
     return TaskMetricRelation(
-        basis_name="block_causal_chirp_gauged_lifting_v1",
+        basis_name="complete_complex_audio_chirplet_frame_v1",
         retained_population_tables=(
             "document",
             "coefficient_time",
@@ -67,11 +67,12 @@ def audio_chirplet_task_metric_relation(
             ),
             TaskMetricTable(
                 name="coefficient_component_histogram",
-                axis_names=("source_identity", "channel"),
+                axis_names=("source_identity", "channel", "complex_part"),
                 axis_coordinates=torch.stack(
                     (
                         component_sample_ids,
                         measured.component_channels,
+                        measured.component_complex_parts,
                     ),
                     dim=1,
                 ),
@@ -89,14 +90,16 @@ def audio_chirplet_task_metric_relation(
                 name="coefficient_union",
                 axis_names=(
                     "source_identity",
-                    "span_ordinal",
-                    "refinement_depth",
-                    "time_ordinal",
-                    "gauge_ordinal",
+                    "causal_root_span_position",
+                    "window_family",
+                    "window_ordinal",
+                    "signed_frequency",
+                    "chirp_rate_index",
                 ),
                 axis_coordinates=torch.cat(
                     (
                         target.sample_ids[measured.union_document_ids, None],
+                        measured.union_root_span_positions[:, None],
                         measured.union_addresses,
                     ),
                     dim=1,

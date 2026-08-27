@@ -90,6 +90,33 @@ No model or shared data function may infer a projection, unprojection, route,
 or evaluator from a modality integer, header value, tensor width, orientation
 count, or coefficient statistics.
 
+`metadata-img` contains one exact prologue followed by ragged source-declared
+axis and refinement-schedule records; this remains the existing first header
+and is not a fourth basis-coordinate header. Generalized Morton paths are
+packed mixed-radix digit tuples, ordered refinement-stage-major and then by
+prefix. Present children are CSR edges with explicit digit tuples. Never use a
+fixed-dimensional Morton helper, a machine-word successor mask, a dense
+parent-by-maximum-arity expansion, or `parent_code * present_arity + slot`.
+Every geometry declares positive total support rank R and temporal rank T with
+`0 <= T <= R`; axes `[0,T)` are temporal and `[T,R)` spatial, without a source
+or modality tag. Causal roots are grouped by a source-declared temporal
+topological key. Within one equal-key availability class, refinement stage
+precedes stable root ordinal and generalized-Morton prefix, so the complete
+coarse frontier across simultaneous roots precedes every finer frontier. All
+stages of an earlier temporal key precede the first stage of a later key. This
+is a linear extension of availability and parent-before-child causality, so the
+ordinary lower-triangular attention mask is the required causal mask. A newly
+refinable coordinate adds an axis record; it does not add a model path.
+
+Channels are coefficient codomain/value lanes, never refinement axes. A real
+field with three refinable time coordinates, 24 refinable space coordinates,
+and 14 channels has exactly 27 refinement axes and row scalar width 14. A
+complex basis may expose 28 interleaved real/imaginary scalars without changing
+that 27-axis graph. Neither case has 41 axes or a `2^41` branch stage.
+Likewise, a source with two temporal and two non-temporal support dimensions is
+the ordinary `R=4,T=2` case: all four axes enter Morton ancestry and the first
+two also supply the ragged root-availability key. It has no source-kind branch.
+
 There is one shared SiT encoder and decoder.  Autoembedding uses their actual
 production embedding/unembedding modules and weights; a probe-local linear
 layer, projection bank, identity, or truncated substitute is not an
@@ -122,10 +149,11 @@ The reference architecture admits inductive bias only at these boundaries:
 >
 > — User, 2026-08-22
 
-Coefficient channels are runtime document geometry, never an attention-context
-multiplier, a fixed model dimension, a channel table, or a serialization
-option.  The learned recurrent channel embedding/unembedding and "channel
-binder" are rejected; do not preserve or restore them as compatibility paths.
+Coefficient channels are runtime codomain/value width C declared by document
+geometry, never refinement axes, an attention-context multiplier, a fixed
+model dimension, a channel table, or a serialization option. The learned
+recurrent channel embedding/unembedding and "channel binder" are rejected; do
+not preserve or restore them as compatibility paths.
 Every neural coefficient row is H-rank at the shared model boundary and uses
 the ordinary shared coefficient embedding/unembedding.  Basis orientation is
 an explicit address/row coordinate; orientations may not be concatenated into
@@ -181,11 +209,20 @@ and inherited branches do not bypass the rule.
 ## Coefficient data authority
 
 `src.data.CoefficientBatch` is source-side storage for the Haar basis, not an
-alternate model API. Audio chirplets and Haar both lower to the one
+alternate model API. Audio chirplets, motion chirplets, and Haar all lower to the one
 `PackedBasisRows` relation before model execution. Each row names one explicit
 basis coordinate and carries one H-rank value vector through the shared
-embedding/unembedding. Cells, orientations, channels, basis kinds, and scales
-may not be inferred, packed together, or promoted into alternate model paths.
+embedding/unembedding. Cells, orientations, basis kinds, and scales may not be
+inferred, packed together, or promoted into alternate model paths. Runtime
+channels remain the value lanes of that one row.
+
+The epsilon-ZTC estimator emits one threshold and one positive transition
+precision per present candidate edge from the causal prefix ending at its
+accepted parent. Targets are ancestor-closed per-edge outcomes from randomly
+swept codec-rate examples. Rejecting an edge removes every occupied descendant
+frontier interval before source read, transfer, embedding, sequence allocation,
+and attention. Morton order, causal visibility, epsilon-ZTC, and subtree
+skipping are one reduction and may not be implemented independently.
 
 Source configuration resolves one source-owned sampling case. Basis,
 hierarchy, ordering, boundary behavior, and coefficient coordinates are
@@ -196,6 +233,17 @@ reopen the source, infer a serialization, patchify coefficients independently,
 or adapt a removed sparse/public/program representation into the model.
 Physical high-water storage is never task semantics; only the device logical
 row relation and its offsets are observed by the model and evaluator.
+
+Temporal precedence is literal ragged geometry. Each causal root span has a
+stable source ordinal and zero or more `(temporal axis ordinal, key value)`
+records in `metadata_img`; the shared lowering never derives this key from a
+modality, address width, or coefficient statistic. The empty key for zero
+temporal axes is the ordinary empty product. Root precedence, stage-major
+generalized-Morton order, present epsilon-ZTC edges, and rejected descendant
+row intervals are one construction and may not be recomputed independently.
+Refinement-coordinate values are likewise row-offset-framed: document `d`
+owns `R_d` values per coefficient row, so heterogeneous ranks may coexist in
+one ragged update without padding or a maximum-rank tensor field.
 
 Coefficient archives are self-describing source artifacts. Archive-native
 transform metadata may establish whether an artifact is compatible with a

@@ -1,370 +1,720 @@
-"""Block-causal chirp-gauged lifting over ragged audio documents."""
+"""Complete complex multi-window chirplet-frame analysis over ragged audio."""
 
 from __future__ import annotations
 
+from functools import reduce
 import math
+from typing import NamedTuple
 
 import torch
 
 from .audio_chirplet_types import AudioChirpletConfig, PackedAudioChirpletDocuments
 from .audio_media import PackedAudioClips
-from .basis_refinement_graph import (
-    induced_refinement_graph,
-    refinement_graph,
-    select_refinement_nodes,
+from .basis_refinement_graph import refinement_graph
+from .chirplet_source_documents import (
+    ExplicitChirpletCoefficientDocuments,
+    PackedGeometryPayloadRows,
+    lower_declared_chirplet_documents,
 )
-from .basis_rows import BasisRejectionPolicy, PackedBasisRows
-from .chirp_gauged_lifting import analyze_chirp_gauged
+from .product_refinement import (
+    PackedCausalRootSpans,
+    dyadic_product_schedule,
+    lexicographic_relation_order,
+    refinement_schedule_event_rows,
+)
 from .source_sampling import exclusive_prefix_offsets
 
 
-def audio_root_span_samples(
-    sample_rate: int,
-    maximum_root_span_milliseconds: int,
-) -> int:
-    """Largest power-of-two span within the declared block-causal cap."""
+COMPLETE_COMPLEX_CHIRPLET_FRAME_RECORD = 1
+CHIRPLET_WINDOW_FAMILY_RECORD = 2
+CHIRPLET_RATE_RECORD = 3
+CHIRPLET_BOUNDARY_RECORD = 4
+CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD = 5
 
-    bound = sample_rate * maximum_root_span_milliseconds
-    samples = 1
-    while samples * 2 * 1000 <= bound:
-        samples *= 2
-    return samples
-
-
-def _serialize_span(
-    span: torch.Tensor,
-    span_ordinal: int,
-    refinement_depth: int,
-    gauge_bin_count: int,
-    tree_base: int,
-    row_base: int,
-) -> tuple[
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-]:
-    pyramid = analyze_chirp_gauged(
-        span,
-        refinement_depth,
-        gauge_bin_count,
-    )
-    approximation = pyramid.approximation
-    approximation_count = approximation.shape[0]
-    device = span.device
-    approximation_ordinals = torch.arange(
-        approximation_count,
-        dtype=torch.int64,
-        device=device,
-    )
-    values = [approximation]
-    addresses = [
-        torch.stack(
-            (
-                torch.full_like(approximation_ordinals, span_ordinal),
-                torch.zeros_like(approximation_ordinals),
-                approximation_ordinals,
-                torch.zeros_like(approximation_ordinals),
-            ),
-            dim=1,
-        )
-    ]
-    tree_ids = [tree_base + approximation_ordinals]
-    codes = [torch.zeros_like(approximation_ordinals)]
-    depths = [torch.zeros_like(approximation_ordinals)]
-    arities = [torch.zeros_like(approximation_ordinals)]
-    mandatory = [torch.ones_like(approximation_ordinals, dtype=torch.bool)]
-    parents = [torch.full_like(approximation_ordinals, -1)]
-    slots = [torch.full_like(approximation_ordinals, -1)]
-    previous_level_offset = row_base + approximation_count
-    current_offset = previous_level_offset
-    for depth, (detail, gauge_ordinals) in enumerate(
-        reversed(
-            tuple(
-                zip(
-                    pyramid.details,
-                    pyramid.gauge_ordinals,
-                    strict=True,
-                )
-            )
-        )
-    ):
-        level_offset = current_offset
-        time_ordinals = torch.arange(
-            detail.shape[0],
-            dtype=torch.int64,
-            device=device,
-        )
-        root_ordinals = torch.bitwise_right_shift(time_ordinals, depth)
-        path_codes = torch.bitwise_and(time_ordinals, (1 << depth) - 1)
-        values.append(detail)
-        addresses.append(
-            torch.stack(
-                (
-                    torch.full_like(time_ordinals, span_ordinal),
-                    torch.full_like(time_ordinals, depth + 1),
-                    time_ordinals,
-                    gauge_ordinals,
-                ),
-                dim=1,
-            )
-        )
-        tree_ids.append(
-            tree_base + approximation_count + root_ordinals
-        )
-        codes.append(path_codes)
-        depths.append(torch.full_like(time_ordinals, depth))
-        arities.append(
-            torch.full_like(
-                time_ordinals,
-                2 if depth + 1 < refinement_depth else 0,
-            )
-        )
-        mandatory.append(torch.zeros_like(time_ordinals, dtype=torch.bool))
-        match depth:
-            case 0:
-                parents.append(torch.full_like(time_ordinals, -1))
-                slots.append(torch.full_like(time_ordinals, -1))
-            case _:
-                parents.append(
-                    previous_level_offset
-                    + torch.div(time_ordinals, 2, rounding_mode="floor")
-                )
-                slots.append(torch.remainder(time_ordinals, 2))
-        previous_level_offset = level_offset
-        current_offset += detail.shape[0]
-    return (
-        torch.cat(values),
-        torch.cat(addresses),
-        torch.cat(tree_ids),
-        torch.cat(codes),
-        torch.cat(depths),
-        torch.cat(arities),
-        torch.cat(mandatory),
-        torch.cat(parents),
-        torch.cat(slots),
-    )
+RECTANGULAR_WINDOW_IDENTIFIER = 1
+SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER = 2
+ZERO_EXTENSION_BOUNDARY_IDENTIFIER = 1
+PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER = 2
 
 
-def complete_audio_chirplet_relation(
+class _CompleteFrameRows(NamedTuple):
+    values: torch.Tensor
+    addresses: torch.Tensor
+    refinement_coordinates: torch.Tensor
+    root_epochs: torch.Tensor
+    refinement_stages: torch.Tensor
+    document_ids: torch.Tensor
+
+
+class _RootedCompleteFrameRows(NamedTuple):
+    values: torch.Tensor
+    addresses: torch.Tensor
+    refinement_coordinates: torch.Tensor
+    root_span_positions: torch.Tensor
+    refinement_stages: torch.Tensor
+    document_ids: torch.Tensor
+    document_offsets: torch.Tensor
+    root_spans: PackedCausalRootSpans
+
+
+def _window_values(
+    length: int,
+    law: str,
+    *,
+    device: torch.device,
+) -> torch.Tensor:
+    match law:
+        case "rectangular_v1":
+            return torch.ones(length, dtype=torch.float32, device=device)
+        case "sqrt_hann_periodic_v1":
+            return torch.hann_window(
+                length,
+                periodic=True,
+                dtype=torch.float32,
+                device=device,
+            ).sqrt()
+        case unsupported:
+            raise TypeError(f"unsupported chirplet window law {unsupported!r}")
+
+
+def _window_law_identifier(law: str) -> int:
+    match law:
+        case "rectangular_v1":
+            return RECTANGULAR_WINDOW_IDENTIFIER
+        case "sqrt_hann_periodic_v1":
+            return SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER
+        case unsupported:
+            raise TypeError(f"unsupported chirplet window law {unsupported!r}")
+
+
+def _packed_windows(
     clips: PackedAudioClips,
-    config: AudioChirpletConfig,
-) -> tuple[
-    PackedBasisRows,
-    object,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-]:
-    root_span_samples = audio_root_span_samples(
-        clips.sample_rate,
-        config.maximum_root_span_milliseconds,
-    )
+    *,
+    length: int,
+    hop: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     sample_counts = clips.document_offsets.diff()
-    span_counts = torch.div(
-        sample_counts + root_span_samples - 1,
-        root_span_samples,
+    window_counts = torch.div(
+        sample_counts + hop - 1,
+        hop,
         rounding_mode="floor",
     )
-    values_by_document = []
-    addresses_by_document = []
-    trees_by_document = []
-    codes_by_document = []
-    depths_by_document = []
-    arities_by_document = []
-    mandatory_by_document = []
-    parents_by_document = []
-    slots_by_document = []
-    documents_by_document = []
-    energies = []
-    rms_values = []
-    row_counts = []
-    global_row_offset = 0
-    for document in range(sample_counts.shape[0]):
-        source_begin = int(clips.document_offsets[document].to("cpu"))
-        source_end = int(clips.document_offsets[document + 1].to("cpu"))
-        source = clips.values[source_begin:source_end]
-        document_values = []
-        document_addresses = []
-        document_trees = []
-        document_codes = []
-        document_depths = []
-        document_arities = []
-        document_mandatory = []
-        document_parents = []
-        document_slots = []
-        local_row_offset = 0
-        approximation_count = root_span_samples >> config.refinement_depth
-        trees_per_span = approximation_count * 2
-        for span_ordinal in range(int(span_counts[document].to("cpu"))):
-            begin = span_ordinal * root_span_samples
-            end = min(begin + root_span_samples, source.shape[0])
-            span = source.new_zeros(root_span_samples, source.shape[1])
-            span[: end - begin] = source[begin:end]
-            (
-                values,
-                addresses,
-                trees,
-                codes,
-                depths,
-                arities,
-                mandatory,
-                parents,
-                slots,
-            ) = (
-                _serialize_span(
-                    span,
-                    span_ordinal,
-                    config.refinement_depth,
-                    config.gauge_bin_count,
-                    span_ordinal * trees_per_span,
-                    global_row_offset + local_row_offset,
+    window_offsets = exclusive_prefix_offsets(window_counts)
+    documents = torch.repeat_interleave(
+        torch.arange(
+            sample_counts.shape[0],
+            dtype=torch.int64,
+            device=clips.values.device,
+        ),
+        window_counts,
+    )
+    ordinals = (
+        torch.arange(
+            int(window_offsets[-1]),
+            dtype=torch.int64,
+            device=clips.values.device,
+        )
+        - window_offsets.index_select(0, documents)
+    )
+    local_samples = (
+        ordinals[:, None] * hop
+        + torch.arange(length, device=clips.values.device)[None, :]
+    )
+    live = local_samples < sample_counts.index_select(0, documents)[:, None]
+    source_positions = (
+        clips.document_offsets.index_select(0, documents)[:, None]
+        + local_samples.clamp_max(
+            sample_counts.index_select(0, documents)[:, None] - 1
+        )
+    )
+    gathered = clips.values.index_select(
+        0,
+        source_positions.reshape(-1),
+    ).view(documents.shape[0], length, clips.values.shape[1])
+    return (
+        torch.where(live[..., None], gathered, torch.zeros_like(gathered)),
+        documents,
+        ordinals,
+        window_counts,
+    )
+
+
+def _chirp_demodulation(
+    length: int,
+    chirp_rate_hz_per_second: float,
+    sample_rate: int,
+    *,
+    device: torch.device,
+) -> torch.Tensor:
+    seconds = (
+        torch.arange(length, dtype=torch.float32, device=device)
+        - 0.5 * (length - 1)
+    ) / sample_rate
+    phase = -2.0 * math.pi * 0.5 * chirp_rate_hz_per_second * seconds.square()
+    return torch.polar(torch.ones_like(phase), phase)
+
+
+def _signed_frequencies(length: int, *, device: torch.device) -> torch.Tensor:
+    return torch.fft.fftfreq(length, d=1.0 / length, device=device).to(torch.int64)
+
+
+def _frame_lattice(config: AudioChirpletConfig) -> tuple[int, int, int]:
+    root_epoch_samples = max(config.window_lengths)
+    common_time_quantum = reduce(
+        math.gcd,
+        config.window_lengths + config.hop_lengths,
+    )
+    root_time_extent = (root_epoch_samples + common_time_quantum - 1) // (
+        common_time_quantum
+    )
+    return root_epoch_samples, common_time_quantum, root_time_extent
+
+
+def _analyzed_complete_frame(
+    clips: PackedAudioClips,
+    config: AudioChirpletConfig,
+    root_epoch_samples: int,
+    common_time_quantum: int,
+    root_time_extent: int,
+) -> _CompleteFrameRows:
+    """Analyze rows after declaring epoch-buffered causal availability.
+
+    The source buffers every complete-frame row whose window availability end
+    lies in epoch ``e`` and emits that root as one unit at ``(e + 1)E``. Every
+    coefficient is placed on the common finest time-frequency indexing lattice;
+    incomparable window shapes therefore never become graph ancestors.
+    """
+
+    value_parts: list[torch.Tensor] = []
+    address_parts: list[torch.Tensor] = []
+    coordinate_parts: list[torch.Tensor] = []
+    epoch_parts: list[torch.Tensor] = []
+    stage_parts: list[torch.Tensor] = []
+    document_parts: list[torch.Tensor] = []
+    refinement_stage = max(
+        max(root_time_extent - 1, 0).bit_length(),
+        max(root_epoch_samples - 1, 0).bit_length(),
+    )
+
+    for window_family, (length, hop) in enumerate(
+        zip(config.window_lengths, config.hop_lengths)
+    ):
+        windows, window_documents, window_ordinals, _ = _packed_windows(
+            clips,
+            length=length,
+            hop=hop,
+        )
+        window = _window_values(length, config.window_law, device=clips.values.device)
+        signed_frequencies = _signed_frequencies(length, device=clips.values.device)
+        shifted_frequencies = signed_frequencies + length // 2
+        frequency_coordinates = torch.div(
+            shifted_frequencies * root_epoch_samples,
+            length,
+            rounding_mode="floor",
+        )
+        availability_samples = window_ordinals * hop + length
+        root_epochs = torch.div(
+            availability_samples - 1,
+            root_epoch_samples,
+            rounding_mode="floor",
+        )
+        time_coordinates = torch.div(
+            availability_samples - 1 - root_epochs * root_epoch_samples,
+            common_time_quantum,
+            rounding_mode="floor",
+        )
+        for rate_index, chirp_rate in enumerate(
+            config.chirp_rates_hz_per_second
+        ):
+            demodulation = _chirp_demodulation(
+                length,
+                chirp_rate,
+                clips.sample_rate,
+                device=clips.values.device,
+            )
+            coefficients = torch.fft.fft(
+                windows.to(torch.complex64)
+                * window[None, :, None]
+                * demodulation[None, :, None],
+                dim=1,
+                norm="ortho",
+            )
+            documents = window_documents[:, None].expand(-1, length).reshape(-1)
+            value_parts.append(
+                torch.view_as_real(coefficients).reshape(
+                    -1,
+                    clips.values.shape[1] * 2,
                 )
             )
-            document_values.append(values)
-            document_addresses.append(addresses)
-            document_trees.append(trees)
-            document_codes.append(codes)
-            document_depths.append(depths)
-            document_arities.append(arities)
-            document_mandatory.append(mandatory)
-            document_parents.append(parents)
-            document_slots.append(slots)
-            local_row_offset += values.shape[0]
-        values = torch.cat(document_values)
-        addresses = torch.cat(document_addresses)
-        tree_ids = torch.cat(document_trees)
-        codes = torch.cat(document_codes)
-        depths = torch.cat(document_depths)
-        arities = torch.cat(document_arities)
-        mandatory = torch.cat(document_mandatory)
-        parents = torch.cat(document_parents)
-        slots = torch.cat(document_slots)
-        energy = values.to(torch.float32).square().sum()
-        rms = torch.sqrt(
-            energy / (values.shape[0] * source.shape[1])
-        ).clamp_min(torch.finfo(torch.float32).tiny)
-        values_by_document.append(values)
-        addresses_by_document.append(addresses)
-        trees_by_document.append(tree_ids)
-        codes_by_document.append(codes)
-        depths_by_document.append(depths)
-        arities_by_document.append(arities)
-        mandatory_by_document.append(mandatory)
-        parents_by_document.append(parents)
-        slots_by_document.append(slots)
-        documents_by_document.append(torch.full_like(codes, document))
-        energies.append(energy)
-        rms_values.append(rms)
-        row_counts.append(values.shape[0])
-        global_row_offset += values.shape[0]
-    values = torch.cat(values_by_document)
-    addresses = torch.cat(addresses_by_document)
-    tree_ids = torch.cat(trees_by_document)
-    codes = torch.cat(codes_by_document)
-    depths = torch.cat(depths_by_document)
-    arities = torch.cat(arities_by_document)
-    mandatory = torch.cat(mandatory_by_document)
-    parents = torch.cat(parents_by_document)
-    slots = torch.cat(slots_by_document)
-    document_ids = torch.cat(documents_by_document)
-    channel_counts = clips.channel_counts.to(torch.int64)
-    row_offsets = exclusive_prefix_offsets(
-        torch.tensor(row_counts, dtype=torch.int64, device=values.device)
+            address_parts.append(
+                torch.stack(
+                    (
+                        torch.full_like(documents, window_family),
+                        window_ordinals[:, None].expand(-1, length).reshape(-1),
+                        signed_frequencies[None, :]
+                        .expand(window_documents.shape[0], -1)
+                        .reshape(-1),
+                        torch.full_like(documents, rate_index),
+                    ),
+                    dim=1,
+                )
+            )
+            coordinate_parts.append(
+                torch.stack(
+                    (
+                        time_coordinates[:, None]
+                        .expand(-1, length)
+                        .reshape(-1),
+                        frequency_coordinates[None, :]
+                        .expand(window_documents.shape[0], -1)
+                        .reshape(-1),
+                    ),
+                    dim=1,
+                )
+            )
+            epoch_parts.append(
+                root_epochs[:, None].expand(-1, length).reshape(-1)
+            )
+            stage_parts.append(
+                torch.full_like(documents, refinement_stage)
+            )
+            document_parts.append(documents)
+
+    return _CompleteFrameRows(
+        values=torch.cat(value_parts),
+        addresses=torch.cat(address_parts),
+        refinement_coordinates=torch.cat(coordinate_parts),
+        root_epochs=torch.cat(epoch_parts),
+        refinement_stages=torch.cat(stage_parts),
+        document_ids=torch.cat(document_parts),
     )
-    rows = PackedBasisRows(
-        values=values,
-        addresses=addresses,
-        tree_ids=tree_ids,
-        refinement_codes=codes,
-        refinement_depths=depths,
-        valid_counts=channel_counts.index_select(0, document_ids),
-        document_ids=document_ids,
-        document_offsets=row_offsets,
+
+
+def _root_complete_frame_rows(
+    analyzed: _CompleteFrameRows,
+    document_count: int,
+    root_epoch_samples: int,
+) -> _RootedCompleteFrameRows:
+    root_relation = torch.stack(
+        (analyzed.document_ids, analyzed.root_epochs),
+        dim=1,
     )
-    rms_tensor = torch.stack(rms_values)
-    own_log_epsilon = torch.log(
+    unique_roots, inverse = torch.unique(
+        root_relation,
+        dim=0,
+        sorted=True,
+        return_inverse=True,
+    )
+    root_order = lexicographic_relation_order(unique_roots)
+    old_to_new = torch.empty_like(root_order)
+    old_to_new.scatter_(
+        0,
+        root_order,
+        torch.arange(root_order.shape[0], device=root_order.device),
+    )
+    ordered_roots = unique_roots.index_select(0, root_order)
+    row_root_positions = old_to_new.index_select(0, inverse)
+    root_documents = ordered_roots[:, 0]
+    root_epochs = ordered_roots[:, 1]
+    root_offsets = exclusive_prefix_offsets(
+        torch.bincount(root_documents, minlength=document_count)
+    )
+    root_spans = PackedCausalRootSpans(
+        temporal_precedence_key_values=(root_epochs + 1) * root_epoch_samples,
+        temporal_precedence_key_offsets=torch.arange(
+            root_epochs.shape[0] + 1,
+            dtype=torch.int64,
+            device=root_epochs.device,
+        ),
+        source_root_ordinals=root_epochs,
+        document_ids=root_documents,
+        document_offsets=root_offsets,
+    )
+    row_order = torch.argsort(analyzed.document_ids, stable=True)
+    ordered_documents = analyzed.document_ids.index_select(0, row_order)
+    document_offsets = exclusive_prefix_offsets(
+        torch.bincount(ordered_documents, minlength=document_count)
+    )
+    return _RootedCompleteFrameRows(
+        values=analyzed.values.index_select(0, row_order),
+        addresses=analyzed.addresses.index_select(0, row_order),
+        refinement_coordinates=analyzed.refinement_coordinates.index_select(
+            0,
+            row_order,
+        ),
+        root_span_positions=row_root_positions.index_select(0, row_order),
+        refinement_stages=analyzed.refinement_stages.index_select(0, row_order),
+        document_ids=ordered_documents,
+        document_offsets=document_offsets,
+        root_spans=root_spans,
+    )
+
+
+def _axis_geometry(
+    sample_counts: torch.Tensor,
+    sample_rate: int,
+    maximum_window_length: int,
+    common_time_quantum: int,
+    root_time_extent: int,
+) -> PackedGeometryPayloadRows:
+    document_count = sample_counts.shape[0]
+    time_extents = torch.div(
+        sample_counts + common_time_quantum - 1,
+        common_time_quantum,
+        rounding_mode="floor",
+    )
+    time_axes = torch.stack(
         (
-            values.to(torch.float32).square().sum(1).sqrt()
-            / rms_tensor.index_select(0, document_ids)
-        ).clamp_min(torch.finfo(torch.float32).tiny)
+            torch.zeros_like(sample_counts),
+            time_extents,
+            torch.full_like(sample_counts, root_time_extent),
+            torch.zeros_like(sample_counts),
+            torch.ones_like(sample_counts),
+            torch.full_like(sample_counts, common_time_quantum),
+            torch.full_like(sample_counts, sample_rate),
+            torch.full_like(sample_counts, ZERO_EXTENSION_BOUNDARY_IDENTIFIER),
+            torch.zeros_like(sample_counts),
+        ),
+        dim=1,
     )
-    graph = refinement_graph(
-        node_tree_ids=tree_ids,
-        node_codes=codes,
-        node_depths=depths,
-        node_arities=arities,
-        node_mandatory=mandatory,
-        node_document_ids=document_ids,
-        parent_positions=parents,
-        child_slots=slots,
-        own_log_epsilon=own_log_epsilon,
-        document_count=sample_counts.shape[0],
+    frequency_axes = torch.stack(
+        (
+            torch.ones_like(sample_counts),
+            torch.full_like(sample_counts, maximum_window_length),
+            torch.full_like(sample_counts, maximum_window_length),
+            -torch.ones_like(sample_counts),
+            torch.full_like(sample_counts, 2),
+            torch.ones_like(sample_counts),
+            torch.full_like(sample_counts, maximum_window_length),
+            torch.full_like(
+                sample_counts,
+                PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER,
+            ),
+            torch.zeros_like(sample_counts),
+        ),
+        dim=1,
     )
-    return rows, graph, span_counts, torch.stack(energies), rms_tensor
+    values = torch.stack((time_axes, frequency_axes), dim=1).reshape(-1, 9)
+    return PackedGeometryPayloadRows(
+        values=values,
+        document_offsets=torch.arange(
+            0,
+            2 * document_count + 1,
+            2,
+            dtype=torch.int64,
+            device=sample_counts.device,
+        ),
+    )
+
+
+def _source_geometry(
+    document_count: int,
+    sample_rate: int,
+    root_epoch_samples: int,
+    common_time_quantum: int,
+    config: AudioChirpletConfig,
+    device: torch.device,
+) -> PackedGeometryPayloadRows:
+    row_width = 7
+    header = torch.zeros(row_width, dtype=torch.int64, device=device)
+    header[:] = header.new_tensor(
+        (
+            COMPLETE_COMPLEX_CHIRPLET_FRAME_RECORD,
+            root_epoch_samples,
+            common_time_quantum,
+            sample_rate,
+            len(config.window_lengths),
+            len(config.chirp_rates_hz_per_second),
+            0,
+        )
+    )
+    family_parts: list[torch.Tensor] = []
+    for family, (length, hop) in enumerate(
+        zip(config.window_lengths, config.hop_lengths)
+    ):
+        family_parts.append(
+            header.new_tensor(
+                (
+                    CHIRPLET_WINDOW_FAMILY_RECORD,
+                    family,
+                    length,
+                    hop,
+                    _window_law_identifier(config.window_law),
+                    0,
+                    0,
+                )
+            )
+        )
+    rate_parts: list[torch.Tensor] = []
+    for rate_index, chirp_rate in enumerate(
+        config.chirp_rates_hz_per_second
+    ):
+        rate_parts.append(
+            header.new_tensor(
+                (
+                    CHIRPLET_RATE_RECORD,
+                    rate_index,
+                    round(chirp_rate * (1 << 16)),
+                    0,
+                    0,
+                    0,
+                    0,
+                )
+            )
+        )
+    boundary = header.new_tensor(
+        (
+            CHIRPLET_BOUNDARY_RECORD,
+            ZERO_EXTENSION_BOUNDARY_IDENTIFIER,
+            PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER,
+            0,
+            0,
+            0,
+            0,
+        )
+    )
+    epoch_buffer = header.new_tensor(
+        (
+            CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD,
+            root_epoch_samples,
+            -1,
+            1,
+            root_epoch_samples,
+            0,
+            0,
+        )
+    )
+    one_document = torch.stack(
+        (header, *family_parts, *rate_parts, boundary, epoch_buffer)
+    )
+    row_count = one_document.shape[0]
+    return PackedGeometryPayloadRows(
+        values=one_document.repeat(document_count, 1),
+        document_offsets=torch.arange(
+            0,
+            document_count * row_count + 1,
+            row_count,
+            dtype=torch.int64,
+            device=device,
+        ),
+    )
+
+
+def _refinement_schedule(
+    document_count: int,
+    root_time_extent: int,
+    root_frequency_extent: int,
+    device: torch.device,
+) -> tuple[torch.Tensor, PackedGeometryPayloadRows]:
+    selected = dyadic_product_schedule(
+        torch.tensor(
+            (root_time_extent, root_frequency_extent),
+            dtype=torch.int64,
+            device=device,
+        ),
+        1,
+    )
+    event_rows = refinement_schedule_event_rows(selected)
+    event_count = event_rows.shape[0]
+    stage_count = selected.stage_event_offsets.shape[0] - 1
+    return (
+        torch.full(
+            (document_count,),
+            stage_count,
+            dtype=torch.int64,
+            device=device,
+        ),
+        PackedGeometryPayloadRows(
+            values=event_rows.repeat(document_count, 1),
+            document_offsets=torch.arange(
+                0,
+                document_count * event_count + 1,
+                event_count,
+                dtype=torch.int64,
+                device=device,
+            ),
+        ),
+    )
+
+
+def _source_order_values(
+    serialized_values: torch.Tensor,
+    serialized_source_positions: torch.Tensor,
+) -> torch.Tensor:
+    source_values = torch.empty_like(serialized_values)
+    source_values.index_copy_(
+        0,
+        serialized_source_positions,
+        serialized_values,
+    )
+    return source_values
 
 
 def analyze_audio_chirplets(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
-    policy: BasisRejectionPolicy,
+    *,
+    descriptor_width: int,
 ) -> PackedAudioChirpletDocuments:
-    """Analyze audio into a critically sampled chirp-gauged forest."""
+    """Emit the exact complete frame and its shared 2D causal refinement forest."""
 
-    complete, intrinsic_graph, span_counts, complete_energy, rms = (
-        complete_audio_chirplet_relation(clips, config)
+    match (config.window_law, config.boundary_law):
+        case (
+            ("rectangular_v1" | "sqrt_hann_periodic_v1"),
+            "zero_extension_v1",
+        ):
+            pass
+        case unsupported:
+            raise TypeError(
+                f"unsupported complete chirplet-frame functional {unsupported!r}"
+            )
+
+    sample_counts = clips.document_offsets.diff()
+    document_count = sample_counts.shape[0]
+    root_epoch_samples, common_time_quantum, root_time_extent = _frame_lattice(
+        config
     )
-    selected = select_refinement_nodes(
-        intrinsic_graph,
-        critical_epsilon=policy.critical_epsilon,
-        child_logit_tail_mass=policy.child_logit_tail_mass,
+    analyzed = _analyzed_complete_frame(
+        clips,
+        config,
+        root_epoch_samples,
+        common_time_quantum,
+        root_time_extent,
     )
-    document_count = clips.document_offsets.shape[0] - 1
-    documents = complete.document_ids.index_select(0, selected)
-    selected_rows = PackedBasisRows(
-        values=complete.values.index_select(0, selected),
-        addresses=complete.addresses.index_select(0, selected),
-        tree_ids=complete.tree_ids.index_select(0, selected),
-        refinement_codes=complete.refinement_codes.index_select(0, selected),
-        refinement_depths=complete.refinement_depths.index_select(0, selected),
-        valid_counts=complete.valid_counts.index_select(0, selected),
-        document_ids=documents,
-        document_offsets=exclusive_prefix_offsets(
-            torch.bincount(documents, minlength=document_count)
+    rooted = _root_complete_frame_rows(
+        analyzed,
+        document_count,
+        root_epoch_samples,
+    )
+    runtime_scalar_counts = clips.channel_counts.to(torch.int64) * 2
+    row_live = (
+        torch.arange(
+            rooted.values.shape[1],
+            dtype=torch.int64,
+            device=rooted.values.device,
+        )[None, :]
+        < runtime_scalar_counts.index_select(0, rooted.document_ids)[:, None]
+    )
+    row_energy = (
+        rooted.values.to(torch.float32).square() * row_live.to(torch.float32)
+    ).sum(1)
+    complete_energy = torch.zeros(
+        document_count,
+        dtype=torch.float32,
+        device=rooted.values.device,
+    ).index_add(0, rooted.document_ids, row_energy)
+    complete_counts = rooted.document_offsets.diff()
+    coefficient_rms = torch.sqrt(
+        complete_energy / complete_counts.to(torch.float32).clamp_min(1.0)
+    ).clamp_min(torch.finfo(torch.float32).tiny)
+    normalization_log2_q16 = torch.round(
+        torch.log2(coefficient_rms) * (1 << 16)
+    ).to(torch.int64)
+    refinement_stage_counts, refinement_schedule = _refinement_schedule(
+        document_count,
+        root_time_extent,
+        root_epoch_samples,
+        rooted.values.device,
+    )
+
+    prepared = lower_declared_chirplet_documents(
+        ExplicitChirpletCoefficientDocuments(
+            values=rooted.values,
+            addresses=rooted.addresses,
+            refinement_coordinate_values=(
+                rooted.refinement_coordinates.reshape(-1)
+            ),
+            refinement_coordinate_offsets=torch.arange(
+                0,
+                rooted.refinement_coordinates.numel() + 1,
+                rooted.refinement_coordinates.shape[1],
+                dtype=torch.int64,
+                device=rooted.refinement_coordinates.device,
+            ),
+            root_span_positions=rooted.root_span_positions,
+            refinement_stages=rooted.refinement_stages,
+            document_offsets=rooted.document_offsets,
+            runtime_scalar_counts=runtime_scalar_counts,
+            normalization_log2_q16=normalization_log2_q16,
         ),
+        rooted.root_spans,
+        torch.ones(
+            document_count,
+            dtype=torch.int64,
+            device=rooted.values.device,
+        ),
+        _axis_geometry(
+            sample_counts,
+            clips.sample_rate,
+            root_epoch_samples,
+            common_time_quantum,
+            root_time_extent,
+        ),
+        refinement_stage_counts,
+        refinement_schedule,
+        _source_geometry(
+            document_count,
+            clips.sample_rate,
+            root_epoch_samples,
+            common_time_quantum,
+            config,
+            rooted.values.device,
+        ),
+        descriptor_width=descriptor_width,
     )
-    retained_energy = complete_energy.new_zeros(document_count)
-    retained_energy.index_add_(
-        0,
-        documents,
-        selected_rows.values.to(torch.float32).square().sum(1),
+
+    rows = prepared.rows
+    serialized_live = (
+        torch.arange(
+            rows.values.shape[1],
+            dtype=torch.int64,
+            device=rows.values.device,
+        )[None, :]
+        < rows.valid_counts[:, None]
     )
-    root_span_samples = audio_root_span_samples(
-        clips.sample_rate,
-        config.maximum_root_span_milliseconds,
+    serialized_row_energy = (
+        rows.values.to(torch.float32).square()
+        * serialized_live.to(torch.float32)
+    ).sum(1)
+    serialized_log_epsilon = torch.log(
+        (
+            serialized_row_energy.sqrt()
+            / coefficient_rms.index_select(0, rows.document_ids)
+        ).clamp_min(torch.finfo(torch.float32).tiny)
+    )
+    source_log_epsilon = _source_order_values(
+        serialized_log_epsilon,
+        prepared.refinement_index.coefficient_row_positions,
+    )
+    intrinsic_graph = refinement_graph(
+        index=prepared.refinement_index,
+        coefficient_mandatory=torch.zeros_like(
+            source_log_epsilon,
+            dtype=torch.bool,
+        ),
+        coefficient_own_log_epsilon=source_log_epsilon,
     )
     return PackedAudioChirpletDocuments(
-        rows=selected_rows,
-        complete_rows=complete,
+        rows=rows,
+        complete_rows=rows,
+        geometry=prepared.geometry,
         intrinsic_graph=intrinsic_graph,
-        realized_graph=induced_refinement_graph(intrinsic_graph, selected),
-        sample_counts=clips.document_offsets.diff(),
+        realized_graph=intrinsic_graph,
+        sample_counts=sample_counts,
         channel_counts=clips.channel_counts.to(torch.int64),
         channel_capacity=clips.values.shape[1],
         sample_rate=clips.sample_rate,
-        root_span_samples=root_span_samples,
-        span_counts=span_counts,
-        refinement_depth=config.refinement_depth,
-        gauge_bin_count=config.gauge_bin_count,
-        complete_coefficient_counts=complete.document_offsets.diff(),
+        window_lengths=config.window_lengths,
+        hop_lengths=config.hop_lengths,
+        chirp_rates_hz_per_second=config.chirp_rates_hz_per_second,
+        window_law=config.window_law,
+        boundary_law=config.boundary_law,
+        root_epoch_samples=root_epoch_samples,
+        common_time_quantum_samples=common_time_quantum,
+        complete_coefficient_counts=complete_counts,
         complete_coefficient_energy=complete_energy,
-        retained_coefficient_energy=retained_energy,
-        coefficient_rms=rms,
+        retained_coefficient_energy=complete_energy,
+        coefficient_rms=coefficient_rms,
         sample_ids=clips.sample_ids,
         duration_indices=clips.duration_indices,
         media_indices=clips.media_indices,
@@ -375,6 +725,4 @@ def analyze_audio_chirplets(
 
 __all__ = [
     "analyze_audio_chirplets",
-    "audio_root_span_samples",
-    "complete_audio_chirplet_relation",
 ]

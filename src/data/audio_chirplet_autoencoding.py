@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import torch
 
-from .audio_chirplet import analyze_audio_chirplets, audio_chirplet_config_from_mapping
-from .basis_rows import BasisRejectionPolicy
+from .audio_chirplet import analyze_audio_chirplets
 from .audio_chirplet_metadata import audio_chirplet_encoder_packet
+from .audio_chirplet_policy import reject_audio_chirplet_coefficients
 from .audio_media import (
     PackedAudioClips,
     compile_uniform_audio_clip_schedule,
@@ -15,6 +15,7 @@ from .audio_media import (
     pack_audio_clips,
 )
 from .task_basis_types import PreparedTaskBasisAutoencoding
+from .basis_rows import BasisRejectionPolicy
 
 
 def open_audio_chirplet_source(
@@ -80,30 +81,18 @@ def prepare_audio_chirplet_autoencoding(
         device,
         sample_ids,
     )
-    match chirplet.boundary_law:
-        case "zero_extend_final_root_span_v1":
-            match chirplet.coordinate_order:
-                case (
-                    "span",
-                    "refinement_depth",
-                    "time",
-                    "gauge",
-                ):
-                    target = analyze_audio_chirplets(clips, chirplet, policy)
-                case values:
-                    raise TypeError(
-                        f"unsupported chirplet coordinate order {values!r}"
-                    )
-        case values:
-            raise TypeError(f"unsupported chirplet boundary law {values!r}")
     metadata = model_configuration["metadata_rvq"]
+    complete = analyze_audio_chirplets(
+        clips,
+        chirplet,
+        descriptor_width=int(metadata["descriptor_width"]),
+    )
+    target = reject_audio_chirplet_coefficients(complete, policy)
     return PreparedTaskBasisAutoencoding(
         source_reference=clips,
         target=target,
         encoder=audio_chirplet_encoder_packet(
             target,
-            policy,
-            descriptor_width=int(metadata["descriptor_width"]),
         ),
         policy=policy,
     )

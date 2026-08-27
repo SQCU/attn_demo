@@ -32,6 +32,10 @@ and its executable specification
 [`docs/literal-metadata-coefficient-sequence.sml`](docs/literal-metadata-coefficient-sequence.sml).
 The shared SiT autoencoder and invariant task-relation evaluator are the only
 admitted path; source-local substitute models and evaluators are rejected.
+Those specifications also define the one dimension-generic generalized-Morton
+lowering used by Haar, audio chirplets, and motion chirplets. A source may
+declare any number of refinable axes; it may not introduce a basis-local graph,
+ordering, embedding, or epsilon-ZTC head.
 
 Datasets are content-addressed services rather than checkout contents. Read
 [`docs/dataset-service-and-replica-authority.md`](docs/dataset-service-and-replica-authority.md)
@@ -45,10 +49,10 @@ There is one executable SiT autoencoder path.  A source-authored task basis
 lowers metadata and coefficient rows into the literal sequence
 
 ```text
-[metadata_img]
-[intrinsic metadata_sparsity field]
-[realized rejection graph]
-[ordinary basis coefficient rows]
+[metadata_img RVQ tokens]
+[intrinsic metadata_sparsity RVQ tokens]
+[realized metadata_sparsity RVQ tokens]
+[ordinary basis coefficient embeddings]
 ```
 
 and the shared H-rank embedding, encoder trunk, latent projection, decoder
@@ -56,6 +60,21 @@ trunk, and unembedding operate on that sequence without modality inference or
 an alternate fixed/open-depth model.  Source preparation may use Haar,
 chirplets, or another declared basis, but a source module does not own a neural
 projection, decoder, or evaluator.
+
+The geometry span contains an exact prologue followed by ragged axis and
+refinement-schedule records. An audio source can declare time and signed
+frequency; a motion source can declare spatial-y, spatial-x, and time; an
+incoming source can declare two temporal plus two non-temporal support axes.
+These are `R=2,T=1`, `R=3,T=1`, and `R=4,T=2` operands of the same mixed-radix
+Morton ordering and present-edge relation. None selects a different model
+path. Every rank enters the same production coefficient embedding/unembedding
+and epsilon-ZTC estimator.
+
+Refinement axes describe the source domain/support; channels describe the
+coefficient codomain/value lanes. For example, three time axes plus 24 space
+axes and 14 real channels is a 27-axis refinement with scalar width 14, not a
+41-axis tree. Interleaved complex values have scalar width 28 without changing
+the 27-axis refinement.
 
 The executable boundary is deliberately small:
 

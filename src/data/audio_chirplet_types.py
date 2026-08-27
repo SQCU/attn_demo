@@ -1,9 +1,10 @@
-"""Tensor products for block-causal chirp-gauged audio coefficients."""
+"""Source and document products for the complete complex audio chirplet frame."""
 
 from collections.abc import Mapping
 from typing import NamedTuple
 
 import torch
+from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from .basis_rows import (
     BasisRejectionPolicy,
@@ -12,45 +13,68 @@ from .basis_rows import (
 )
 
 
-class AudioChirpletConfig(NamedTuple):
-    """One critically sampled binary lifting basis for audio spans."""
+WINDOW_FAMILY_ADDRESS_COLUMN = 0
+WINDOW_ORDINAL_ADDRESS_COLUMN = 1
+SIGNED_FREQUENCY_ADDRESS_COLUMN = 2
+CHIRP_RATE_ADDRESS_COLUMN = 3
 
-    maximum_root_span_milliseconds: int
-    refinement_depth: int
-    gauge_bin_count: int
+
+class AudioChirpletConfig(NamedTuple):
+    """One selected complete multi-window, multi-hop, multi-rate frame."""
+
+    window_lengths: tuple[int, ...]
+    hop_lengths: tuple[int, ...]
+    chirp_rates_hz_per_second: tuple[float, ...]
+    window_law: str
     boundary_law: str
-    coordinate_order: tuple[str, ...]
 
 
 def audio_chirplet_config_from_mapping(
     values: Mapping[str, object],
 ) -> AudioChirpletConfig:
-    return AudioChirpletConfig(
-        maximum_root_span_milliseconds=int(
-            values["maximum_root_span_milliseconds"]
-        ),
-        refinement_depth=int(values["refinement_depth"]),
-        gauge_bin_count=int(values["gauge_bin_count"]),
-        boundary_law=str(values["boundary_law"]),
-        coordinate_order=tuple(str(value) for value in values["coordinate_order"]),
-    )
+    match values:
+        case {
+            "window_lengths": list() as window_lengths,
+            "hop_lengths": list() as hop_lengths,
+            "chirp_rates_hz_per_second": list() as chirp_rates,
+            "window_law": str() as window_law,
+            "boundary_law": str() as boundary_law,
+        }:
+            return AudioChirpletConfig(
+                window_lengths=tuple(int(value) for value in window_lengths),
+                hop_lengths=tuple(int(value) for value in hop_lengths),
+                chirp_rates_hz_per_second=tuple(
+                    float(value) for value in chirp_rates
+                ),
+                window_law=window_law,
+                boundary_law=boundary_law,
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported complete chirplet-frame configuration "
+                f"{unsupported!r}"
+            )
 
 
 class PackedAudioChirpletDocuments(NamedTuple):
-    """A selected lifting-basis relation and its complete source authority."""
+    """A complete or policy-selected audio chirplet coefficient relation."""
 
     rows: PackedBasisRows
     complete_rows: PackedBasisRows
+    geometry: PackedIntegerDescriptorRows
     intrinsic_graph: PackedBasisRefinementGraph
     realized_graph: PackedBasisRefinementGraph
     sample_counts: torch.Tensor
     channel_counts: torch.Tensor
     channel_capacity: int
     sample_rate: int
-    root_span_samples: int
-    span_counts: torch.Tensor
-    refinement_depth: int
-    gauge_bin_count: int
+    window_lengths: tuple[int, ...]
+    hop_lengths: tuple[int, ...]
+    chirp_rates_hz_per_second: tuple[float, ...]
+    window_law: str
+    boundary_law: str
+    root_epoch_samples: int
+    common_time_quantum_samples: int
     complete_coefficient_counts: torch.Tensor
     complete_coefficient_energy: torch.Tensor
     retained_coefficient_energy: torch.Tensor
@@ -65,6 +89,10 @@ class PackedAudioChirpletDocuments(NamedTuple):
 __all__ = [
     "AudioChirpletConfig",
     "BasisRejectionPolicy",
+    "CHIRP_RATE_ADDRESS_COLUMN",
     "PackedAudioChirpletDocuments",
+    "SIGNED_FREQUENCY_ADDRESS_COLUMN",
+    "WINDOW_FAMILY_ADDRESS_COLUMN",
+    "WINDOW_ORDINAL_ADDRESS_COLUMN",
     "audio_chirplet_config_from_mapping",
 ]

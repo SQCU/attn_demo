@@ -203,10 +203,10 @@ def measure_audio_waveform_synthesis_relation(
     return AudioWaveformSynthesisRelation(
         sample_ids=target.sample_ids,
         metric_names=(
-            "waveform_mse",
-            "waveform_signal_power",
-            "waveform_normalized_mse",
-            "waveform_snr_db",
+            "error_after_complete_chirplet_canonical_dual_mse",
+            "complete_chirplet_canonical_dual_target_amplitude_power",
+            "error_after_complete_chirplet_canonical_dual_normalized_mse",
+            "error_after_complete_chirplet_canonical_dual_snr_db",
             "log_mel_spectrogram_mse",
             "mel_spectral_convergence",
             "mel_energy_symmetric_kl",

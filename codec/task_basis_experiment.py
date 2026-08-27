@@ -61,7 +61,7 @@ def build_task_basis_codec(
         _bind_projection_backend(projection, device)
     task_basis = values["task_basis"]
     match str(task_basis["name"]):
-        case "block_causal_chirp_gauged_lifting_v1":
+        case "complete_complex_audio_chirplet_frame_v1":
             basis = audio_chirplet_config_from_mapping(
                 task_basis["audio_chirplet"]
             )

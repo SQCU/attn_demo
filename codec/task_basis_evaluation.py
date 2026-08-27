@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 import torch
 
+from src.data.basis_rows import basis_graph_field_document_relation
 from src.data.task_metric_relation import (
     TaskMetricRelation,
     TaskMetricTable,
@@ -77,10 +78,10 @@ def append_task_sequence_rate_relation(
     """Attach literal sequence rates to the same task metric relation.
 
     The transmitted sequence is counted from its actual ragged operands:
-    geometry/header RVQ tokens, intrinsic sparsity-field RVQ tokens, realized
+    geometry RVQ tokens, intrinsic sparsity-field RVQ tokens, realized
     rejection-graph RVQ tokens, and recovered coefficient rows. Graph-node
-    populations measure how much coordinate structure each literal block-RVQ
-    prefix summarizes; they are not themselves attention positions.
+    populations measure how much structure each literal block-RVQ prefix
+    summarizes; they are not themselves attention positions.
     """
 
     document_table = next(item for item in relation.tables if item.name == "document")
@@ -102,12 +103,9 @@ def append_task_sequence_rate_relation(
         ),
     )
     metadata_tokens = encoding.metadata_document_offsets.diff()
-    coordinate_tokens = metadata.basis_coordinate_token_counts
     intrinsic_tokens = metadata.sparsity_token_counts[:, 0]
     realized_tokens = metadata.sparsity_token_counts[:, 1]
-    metadata_img_tokens = (
-        metadata_tokens - coordinate_tokens - intrinsic_tokens - realized_tokens
-    )
+    metadata_img_tokens = metadata_tokens - intrinsic_tokens - realized_tokens
     source_rows = packet.rows.document_offsets.diff()
     recovered_rows = reconstruction.document_offsets.diff()
     source_scalars = torch.zeros_like(source_rows).index_add(
@@ -120,20 +118,23 @@ def append_task_sequence_rate_relation(
         reconstruction.document_ids,
         reconstruction.valid_counts,
     )
-    coordinate_nodes = packet.basis_coordinates.node_document_offsets.diff()
-    intrinsic_nodes = packet.intrinsic_sparsity.node_document_offsets.diff()
-    realized_nodes = packet.realized_sparsity.node_document_offsets.diff()
+    _, intrinsic_offsets = basis_graph_field_document_relation(
+        packet.intrinsic_sparsity
+    )
+    _, realized_offsets = basis_graph_field_document_relation(
+        packet.realized_sparsity
+    )
+    intrinsic_nodes = intrinsic_offsets.diff()
+    realized_nodes = realized_offsets.diff()
     attention_positions = metadata_tokens + recovered_rows
     latent_scalars = recovered_rows * encoding.content_latents.shape[1]
     rate_columns = torch.stack(
         (
             packet.metadata_img_document_row_offsets.diff(),
             metadata_img_tokens,
-            coordinate_tokens,
             intrinsic_tokens,
             realized_tokens,
             metadata_tokens,
-            coordinate_nodes,
             intrinsic_nodes,
             realized_nodes,
             source_rows,
@@ -144,8 +145,6 @@ def append_task_sequence_rate_relation(
             attention_positions,
             metadata_tokens.to(torch.float32)
             / attention_positions.clamp_min(1).to(torch.float32),
-            coordinate_nodes.to(torch.float32)
-            / coordinate_tokens.clamp_min(1).to(torch.float32),
             intrinsic_nodes.to(torch.float32)
             / intrinsic_tokens.clamp_min(1).to(torch.float32),
             realized_nodes.to(torch.float32)
@@ -182,11 +181,9 @@ def append_task_sequence_rate_relation(
                 metric_names=(
                     "metadata_img_rows",
                     "metadata_img_rvq_tokens",
-                    "basis_coordinate_rvq_tokens",
                     "intrinsic_sparsity_rvq_tokens",
                     "realized_rejection_graph_rvq_tokens",
                     "total_metadata_tokens",
-                    "basis_coordinate_field_nodes",
                     "intrinsic_sparsity_field_nodes",
                     "realized_rejection_graph_nodes",
                     "source_selected_coefficient_rows",
@@ -196,7 +193,6 @@ def append_task_sequence_rate_relation(
                     "continuous_latent_scalars",
                     "attention_sequence_positions",
                     "metadata_attention_position_fraction",
-                    "basis_coordinate_nodes_per_rvq_token",
                     "intrinsic_nodes_per_rvq_token",
                     "realized_nodes_per_rvq_token",
                 ),

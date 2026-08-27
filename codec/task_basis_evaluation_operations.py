@@ -85,7 +85,10 @@ def model_free_task_basis_relation(
                     device=measured.synthesis_amplitude_mse.device,
                 ),
                 metric_names=(
-                    "secondary_amplitude_mse_after_chirp_gauged_synthesis",
+                    (
+                        "secondary_amplitude_mse_after_"
+                        "canonical_dual_audio_chirplet_synthesis"
+                    ),
                     "complete_frame_coefficient_roundtrip_mse",
                     "complete_frame_coefficient_scalar_count",
                 ),
@@ -150,14 +153,13 @@ def interpret_task_basis_output(
     model_configuration: Mapping[str, object],
     prepared,
     rows: PackedBasisRows,
-    complete_basis_coordinates,
+    complete_layout,
 ):
     match basis:
         case AudioChirpletConfig():
             reconstruction = synthesize_audio_chirplets(
                 prepared.target,
                 rows,
-                complete_basis_coordinates,
             )
             relation = measure_audio_waveform_synthesis_relation(
                 prepared.source_reference,

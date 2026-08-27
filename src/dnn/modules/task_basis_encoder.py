@@ -8,6 +8,8 @@ from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQ
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 
+from src.data.basis_rows import PackedBasisLayout
+
 from .packed_causal_transformer import PackedCausalTransformer
 from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
@@ -19,15 +21,23 @@ from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
 
 
 class TaskBasisEncoding(NamedTuple):
+    """Latents paired with explicit body relations, never another header."""
+
     metadata_token_ids: torch.Tensor
     metadata_document_offsets: torch.Tensor
     content_latents: torch.Tensor
+    content_layout: PackedBasisLayout
+    complete_layout: PackedBasisLayout
 
 
 class PreparedTaskBasisEncoding(NamedTuple):
+    """Prepared literal sequence plus its source-authored body relations."""
+
     metadata_tokens: PackedTaskBasisMetadataTokens
     packed: PackedLiteralPrefixEmbeddingResult
     content_document_offsets: torch.Tensor
+    content_layout: PackedBasisLayout
+    complete_layout: PackedBasisLayout
     block_mask: BlockMask
 
 
@@ -53,11 +63,6 @@ class TaskBasisEncoder(nn.Module):
             config.metadata_rvq,
             device=device,
             dtype=config.metadata_rvq_dtype,
-        )
-        self.basis_coordinates_rvq = HeaderResidualFSQ(
-            config.basis_coordinates_rvq,
-            device=device,
-            dtype=dtype,
         )
         self.intrinsic_sparsity_rvq = HeaderResidualFSQ(
             config.intrinsic_sparsity_rvq,

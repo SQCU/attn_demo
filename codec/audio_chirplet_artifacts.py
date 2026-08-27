@@ -104,12 +104,11 @@ def _selected_mel_time_blocks(
 
 
 def _coefficient_colors(values: torch.Tensor) -> torch.Tensor:
-    magnitude = values.abs().mean(1)
     return torch.stack(
         (
-            values.clamp_min(0.0).mean(1),
-            magnitude,
-            (-values).clamp_min(0.0).mean(1),
+            values[..., 0].clamp_min(0.0).mean(1),
+            (-values[..., 0]).clamp_min(0.0).mean(1),
+            values[..., 1].abs().mean(1),
         ),
         dim=1,
     )
@@ -117,6 +116,8 @@ def _coefficient_colors(values: torch.Tensor) -> torch.Tensor:
 
 def _coefficient_atlas(
     documents: PackedAudioChirpletDocuments,
+    addresses: torch.Tensor,
+    document_ids: torch.Tensor,
     selected_documents: torch.Tensor,
     colors: torch.Tensor,
     *,
@@ -124,73 +125,66 @@ def _coefficient_atlas(
     size: int,
     magnification: float,
 ) -> torch.Tensor:
-    rows = documents.rows
     selected_positions = (
-        rows.document_ids[:, None] == selected_documents[None, :]
+        document_ids[:, None] == selected_documents[None, :]
     ).to(torch.int64).argmax(1)
-    selected_live = torch.isin(rows.document_ids, selected_documents)
+    selected_live = torch.isin(document_ids, selected_documents)
     row_positions = torch.nonzero(selected_live).flatten()
-    document_ids = rows.document_ids.index_select(0, row_positions)
+    row_document_ids = document_ids.index_select(0, row_positions)
     representative_ids = selected_positions.index_select(0, row_positions)
-    addresses = rows.addresses.index_select(0, row_positions)
-    detail_depth = (addresses[:, 1] - 1).clamp_min(0)
-    approximation_count = (
-        documents.root_span_samples >> documents.refinement_depth
+    row_addresses = addresses.index_select(0, row_positions)
+    window_families = row_addresses[:, 0]
+    window_lengths = torch.tensor(
+        documents.window_lengths,
+        dtype=torch.int64,
+        device=addresses.device,
     )
-    cell_counts = approximation_count * torch.bitwise_left_shift(
-        torch.ones_like(detail_depth),
-        detail_depth,
+    hop_lengths = torch.tensor(
+        documents.hop_lengths,
+        dtype=torch.int64,
+        device=addresses.device,
     )
-    cell_width = torch.div(
-        documents.root_span_samples,
-        cell_counts,
-        rounding_mode="floor",
-    )
-    time_samples = (
-        addresses[:, 0] * documents.root_span_samples
-        + addresses[:, 2] * cell_width
-        + torch.div(cell_width, 2, rounding_mode="floor")
-    )
+    row_window_lengths = window_lengths.index_select(0, window_families)
     frame = torch.div(
-        time_samples * frame_count,
-        documents.sample_counts[document_ids],
+        row_addresses[:, 1]
+        * hop_lengths.index_select(0, window_families)
+        * frame_count,
+        documents.sample_counts.index_select(0, row_document_ids),
         rounding_mode="floor",
     ).clamp_max(frame_count - 1)
-    depth_position = torch.div(
-        addresses[:, 1] * size,
-        documents.refinement_depth + 1,
+    frequency = torch.div(
+        (row_addresses[:, 2] * 2 + row_window_lengths) * size,
+        row_window_lengths * 2,
         rounding_mode="floor",
     ).clamp(0, size - 1)
-    gauge_position = torch.div(
-        addresses[:, 3] * size,
-        documents.gauge_bin_count + 1,
-        rounding_mode="floor",
-    ).clamp(0, size - 1)
+    chirp_rate_count = len(documents.chirp_rates_hz_per_second)
+    panel_count = len(documents.window_lengths) * chirp_rate_count
+    panel = window_families * chirp_rate_count + row_addresses[:, 3]
     destination = (
-        (representative_ids * frame_count + frame) * size * size
-        + depth_position * size
-        + gauge_position
+        (representative_ids * frame_count + frame) * size * panel_count
+        + frequency * panel_count
+        + panel
     )
-    flat_count = selected_documents.shape[0] * frame_count * size * size
+    flat_count = selected_documents.shape[0] * frame_count * size * panel_count
     atlas = torch.zeros(
         flat_count,
         3,
         dtype=torch.float32,
-        device=rows.values.device,
+        device=colors.device,
     ).index_add(0, destination, colors.index_select(0, row_positions))
     counts = torch.zeros(
         flat_count,
         dtype=torch.float32,
-        device=rows.values.device,
+        device=colors.device,
     ).index_add(0, destination, torch.ones_like(destination, dtype=torch.float32))
     atlas = atlas / counts.clamp_min(1.0)[:, None]
     atlas = atlas.view(
         selected_documents.shape[0] * frame_count,
         size,
-        size,
+        panel_count,
         3,
     ).permute(0, 3, 1, 2)
-    atlas = F.max_pool2d(atlas, kernel_size=3, stride=1, padding=1)
+    atlas = F.interpolate(atlas, size=(size, size), mode="nearest")
     atlas = torch.log1p(atlas * magnification) / torch.log1p(
         atlas.new_tensor(magnification)
     )
@@ -206,11 +200,13 @@ def _coefficient_atlases(
     size: int,
     magnification: float,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    scalar_capacity = target.channel_capacity
-    target_values = target.rows.values[:, :scalar_capacity].to(torch.float32)
+    scalar_capacity = target.channel_capacity * 2
+    target_values = target.rows.values[:, :scalar_capacity].to(torch.float32).view(
+        target.rows.values.shape[0], target.channel_capacity, 2
+    )
     reconstruction_values = reconstruction.values[:, :scalar_capacity].to(
         torch.float32
-    )
+    ).view(reconstruction.values.shape[0], target.channel_capacity, 2)
     target_scale = target.coefficient_rms.index_select(
         0,
         target.rows.document_ids,
@@ -220,17 +216,25 @@ def _coefficient_atlases(
         reconstruction.document_ids,
     )
     target_colors = _coefficient_colors(
-        target_values / target_scale[:, None]
+        target_values / target_scale[:, None, None]
     )
     reconstruction_colors = _coefficient_colors(
-        reconstruction_values / reconstruction_scale[:, None]
+        reconstruction_values / reconstruction_scale[:, None, None]
     )
     union = audio_chirplet_coefficient_union(target, reconstruction)
-    union_target = union.target_values[:, :scalar_capacity]
-    union_reconstruction = union.reconstruction_values[:, :scalar_capacity]
+    union_target = union.target_values.view(
+        union.target_values.shape[0],
+        target.channel_capacity,
+        2,
+    )
+    union_reconstruction = union.reconstruction_values.view(
+        union.reconstruction_values.shape[0],
+        target.channel_capacity,
+        2,
+    )
     union_scale = target.coefficient_rms.index_select(0, union.document_ids)
     difference_colors = _coefficient_colors(
-        (union_target - union_reconstruction) / union_scale[:, None]
+        (union_target - union_reconstruction) / union_scale[:, None, None]
     )
     operands = {
         "frame_count": frame_count,
@@ -238,31 +242,26 @@ def _coefficient_atlases(
         "magnification": magnification,
     }
     return (
-        _coefficient_atlas(target, selected_documents, target_colors, **operands),
         _coefficient_atlas(
-            target._replace(rows=reconstruction),
+            target,
+            target.rows.addresses,
+            target.rows.document_ids,
+            selected_documents,
+            target_colors,
+            **operands,
+        ),
+        _coefficient_atlas(
+            target,
+            reconstruction.addresses,
+            reconstruction.document_ids,
             selected_documents,
             reconstruction_colors,
             **operands,
         ),
         _coefficient_atlas(
-            target._replace(
-                rows=PackedBasisRows(
-                    values=union.target_values - union.reconstruction_values,
-                    addresses=union.addresses,
-                    tree_ids=torch.zeros_like(union.document_ids),
-                    refinement_codes=torch.zeros_like(union.document_ids),
-                    refinement_depths=torch.zeros_like(union.document_ids),
-                    valid_counts=union.scalar_counts,
-                    document_ids=union.document_ids,
-                    document_offsets=exclusive_prefix_offsets(
-                        torch.bincount(
-                            union.document_ids,
-                            minlength=target.sample_counts.shape[0],
-                        )
-                    ),
-                )
-            ),
+            target,
+            union.addresses,
+            union.document_ids,
             selected_documents,
             difference_colors,
             **operands,
