@@ -11,7 +11,7 @@ from src.dnn.modules.task_basis_tokenizer_config import (
     TaskBasisSITConfig,
     TaskBasisTransformerConfig,
 )
-from src.dnn.modules.task_basis_header_rvq import HeaderRVQConfig
+from src.dnn.modules.task_basis_graph_field_rvq import GraphFieldRVQConfig
 
 
 DTYPES = {
@@ -140,27 +140,17 @@ def task_basis_sit_config_from_mapping(
         metadata_rvq_data_supported_initialization=bool(
             metadata["data_supported_initialization"]
         ),
-        intrinsic_sparsity_rvq=HeaderRVQConfig(
+        intrinsic_sparsity_rvq=GraphFieldRVQConfig(
             field_width=int(intrinsic["field_width"]),
-            hidden_dim=int(values["hidden_dim"]),
-            document_latent_dim=int(intrinsic["document_latent_dim"]),
+            block_width=int(intrinsic["block_width"]),
             stage_count=int(intrinsic["stage_count"]),
-            index_bits=int(intrinsic["index_bits"]),
-            projection=_projection(values["encoder_backbone"]["projection"]),
-            data_supported_initialization=bool(
-                intrinsic["data_supported_initialization"]
-            ),
+            codebook_size=int(intrinsic["codebook_size"]),
         ),
-        realized_sparsity_rvq=HeaderRVQConfig(
+        realized_sparsity_rvq=GraphFieldRVQConfig(
             field_width=int(realized["field_width"]),
-            hidden_dim=int(values["hidden_dim"]),
-            document_latent_dim=int(realized["document_latent_dim"]),
+            block_width=int(realized["block_width"]),
             stage_count=int(realized["stage_count"]),
-            index_bits=int(realized["index_bits"]),
-            projection=_projection(values["encoder_backbone"]["projection"]),
-            data_supported_initialization=bool(
-                realized["data_supported_initialization"]
-            ),
+            codebook_size=int(realized["codebook_size"]),
         ),
         encoder_backbone=_transformer(values["encoder_backbone"]),
         decoder_backbone=_transformer(values["decoder_backbone"]),

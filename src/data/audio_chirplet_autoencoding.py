@@ -14,6 +14,7 @@ from .audio_media import (
     load_audio_media_population,
     pack_audio_clips,
 )
+from .dataset_service import dataset_client_metrics
 from .task_basis_types import PreparedTaskBasisAutoencoding
 from .basis_rows import BasisRejectionPolicy
 
@@ -98,7 +99,25 @@ def prepare_audio_chirplet_autoencoding(
     )
 
 
+def audio_chirplet_source_metrics(source) -> Mapping[str, float | int]:
+    """Report this source's dataset transport counters.
+
+    Moved here (2026-08-26) from the deleted shared dispatcher
+    ``src/data/task_basis_autoencoding.py``: which counters a source can
+    report is source-owned knowledge, so it belongs beside the source's
+    open/sample/prepare functionals and is reached through its
+    ``TaskBasisSourceBinding`` rather than a shared ``match basis`` case.
+    """
+
+    return {
+        "reachable_replica_count": len(source.dataset.replicas),
+        "desired_replica_count": source.dataset.desired_replica_count,
+        **dataset_client_metrics(source.dataset),
+    }
+
+
 __all__ = [
+    "audio_chirplet_source_metrics",
     "open_audio_chirplet_source",
     "prepare_audio_chirplet_autoencoding",
     "sample_audio_chirplet_source",

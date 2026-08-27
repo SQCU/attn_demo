@@ -37,7 +37,7 @@ class TaskBasisDecoding(NamedTuple):
 
 
 class TaskBasisDecoder(nn.Module):
-    """Recover H-rank coefficient rows from the same literal sequence."""
+    """Recover source-width coefficient rows from the shared H-rank sequence."""
 
     def __init__(
         self,
@@ -59,7 +59,11 @@ class TaskBasisDecoder(nn.Module):
             config.metadata_rvq
         )
         self.metadata_embedding = PackedLiteralPrefixEmbedding(
-            metadata_layout.vocabulary_limit,
+            metadata_layout.vocabulary_limit
+            + config.intrinsic_sparsity_rvq.stage_count
+            * config.intrinsic_sparsity_rvq.codebook_size
+            + config.realized_sparsity_rvq.stage_count
+            * config.realized_sparsity_rvq.codebook_size,
             config.hidden_dim,
             device=device,
             dtype=dtype,
@@ -69,11 +73,19 @@ class TaskBasisDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.basis_row_unembedding = ConfiguredProjection(
+        self.coarsest_basis_row_unembedding = ConfiguredProjection(
             config.hidden_dim,
             config.hidden_dim,
             config.basis_row_unembedding,
             seed_offset=0,
+            device=device,
+            dtype=dtype,
+        )
+        self.refined_basis_row_unembedding = ConfiguredProjection(
+            config.hidden_dim,
+            config.hidden_dim,
+            config.basis_row_unembedding,
+            seed_offset=1,
             device=device,
             dtype=dtype,
         )

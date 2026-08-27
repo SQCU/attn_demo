@@ -9,10 +9,6 @@ from codec.task_basis_configuration import (
     task_basis_sit_config_from_mapping,
 )
 from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
-from src.data.audio_chirplet_types import audio_chirplet_config_from_mapping
-from src.data.haar_task_basis import (
-    haar_task_basis_config_from_mapping,
-)
 
 
 def complete_checkpoint_model_configuration(
@@ -59,19 +55,14 @@ def build_task_basis_codec(
         values["decoder_backbone"]["projection"],
     ):
         _bind_projection_backend(projection, device)
-    task_basis = values["task_basis"]
-    match str(task_basis["name"]):
-        case "complete_complex_audio_chirplet_frame_v1":
-            basis = audio_chirplet_config_from_mapping(
-                task_basis["audio_chirplet"]
-            )
-        case "orthonormal_haar_2d_v1":
-            basis = haar_task_basis_config_from_mapping(task_basis["image_haar"])
-        case values:
-            raise TypeError(f"unsupported task basis {values!r}")
+    # CLEANUP NOTE (2026-08-26): the shared model is constructed without any
+    # source basis config.  Source selection is resolved separately from the
+    # same ``task_basis`` mapping by
+    # ``codec.task_basis_source_bindings.resolve_task_basis_source_binding``;
+    # the former name-match here duplicated that selection and stored a
+    # source class on the shared nn.Module.
     return TaskBasisSpectralTokenizer(
         task_basis_sit_config_from_mapping(values),
-        basis,
         device=device,
         dtype=dtype,
     )

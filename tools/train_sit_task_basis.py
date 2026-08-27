@@ -28,16 +28,14 @@ from codec.task_basis_evaluation import (
     task_metric_loss,
 )
 from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
+# CLEANUP NOTE (2026-08-26): the per-basis dispatchers in the deleted
+# src/data/task_basis_autoencoding.py are replaced by the configured
+# source binding; this tool never names a basis class.
+from codec.task_basis_source_bindings import resolve_task_basis_source_binding
 from src.data.basis_rows import BasisRejectionPolicy
-from src.data.task_basis_autoencoding import (
-    open_task_basis_source,
-    prepare_task_basis_autoencoding,
-    task_basis_source_metrics,
-)
 from src.dnn.modules.task_basis_operations import (
     autoencode_task_basis,
     autoembed_task_basis_rows,
-    initialize_task_basis_metadata_,
 )
 
 
@@ -99,7 +97,7 @@ def _sample_policy(training, step: int) -> BasisRejectionPolicy:
 
 
 def _optimizer_parameter_groups(model, optimizer_values):
-    """Apply the endorsed short-run rate only to FSQ and field decode forms."""
+    """Apply the configured short-run rate to the graph-field codebooks."""
 
     base_parameters = []
     header_rvq_parameters = []
@@ -108,15 +106,7 @@ def _optimizer_parameter_groups(model, optimizer_values):
             case [
                 "encoder",
                 "intrinsic_sparsity_rvq" | "realized_sparsity_rvq",
-                "down"
-                | "up"
-                | "field_decoder_form"
-                | "field_decoder_bias_form"
-                | "position_embeddings"
-                | "position_input_norm"
-                | "position_hidden_projection"
-                | "position_output_projection"
-                | "position_output_norm",
+                "codebook",
                 *_,
             ]:
                 header_rvq_parameters.append(parameter)
@@ -168,35 +158,6 @@ def _update_learning_rate(optimizer, optimizer_values, step: int) -> float:
     return learning_rate
 
 
-def _sample_header_rvq_prefix_counts(
-    document_count: int,
-    stage_count: int,
-    minimum_stage_count: int,
-    dropout_probability: float,
-    seed: int,
-    device: torch.device,
-) -> torch.Tensor:
-    """Sample one explicit fine-stage prefix extent per document."""
-
-    generator = torch.Generator(device="cpu")
-    generator.manual_seed(seed)
-    use_short_prefix = torch.rand(
-        document_count,
-        generator=generator,
-    ).lt(dropout_probability)
-    sampled = torch.randint(
-        minimum_stage_count,
-        stage_count + 1,
-        (document_count,),
-        generator=generator,
-    )
-    return torch.where(
-        use_short_prefix,
-        sampled,
-        torch.full_like(sampled, stage_count),
-    ).to(device=device)
-
-
 def _source_identities(
     population: Mapping[str, object],
     presented: int,
@@ -226,23 +187,17 @@ def _source_identities(
 
 def _training_pack(
     model,
+    binding,
     prepared,
     coefficient_value_weight: float,
     coefficient_autoembedding_weight: float,
     realized_support_weight: float,
     intrinsic_sparsity_field_weight: float,
     metadata_rvq_weight: float,
-    intrinsic_active_stage_counts: torch.Tensor,
-    realized_active_stage_counts: torch.Tensor,
 ):
-    autoencoding = autoencode_task_basis(
-        model,
-        prepared.encoder,
-        intrinsic_active_stage_counts,
-        realized_active_stage_counts,
-    )
+    autoencoding = autoencode_task_basis(model, prepared.encoder)
     measurements = measure_task_policy_outputs(
-        model.basis,
+        binding.task_metric_relation,
         prepared,
         (
             TaskPolicyOutput(
@@ -304,11 +259,6 @@ def _training_pack(
     sequence_rate = next(
         table for table in relation.tables if table.name == "sequence_rate"
     )
-    sparsity_rvq = next(
-        table
-        for table in relation.tables
-        if table.name == "metadata_sparsity_rvq"
-    )
     return (
         objective.detach(),
         document.metric_names,
@@ -317,8 +267,6 @@ def _training_pack(
         autoembedding_document.metric_columns.detach(),
         sequence_rate.metric_names,
         sequence_rate.metric_columns.detach(),
-        sparsity_rvq.metric_names,
-        sparsity_rvq.metric_columns.detach(),
     )
 
 
@@ -334,8 +282,6 @@ def _telemetry_record(
     autoembedding_metric_columns,
     sequence_rate_names,
     sequence_rate_columns,
-    sparsity_rvq_names,
-    sparsity_rvq_columns,
     learning_rate,
     gradient_norm,
     source_data_relation,
@@ -375,10 +321,6 @@ def _telemetry_record(
                 ),
             }
             for index, name in enumerate(sequence_rate_names)
-        },
-        "metadata_sparsity_rvq_columns": {
-            name: float(sparsity_rvq_columns[0, index])
-            for index, name in enumerate(sparsity_rvq_names)
         },
         "source_data_relation": source_data_relation,
         "numerically_finite": bool(torch.isfinite(objective)),
@@ -426,8 +368,8 @@ def train(configuration_path: str | Path) -> Path:
     dataset_configuration = configuration["dataset"]
     source_configuration = configuration["source"]
     model = build_task_basis_codec(model_values, device=device, dtype=dtype)
-    source = open_task_basis_source(
-        basis=model.basis,
+    binding = resolve_task_basis_source_binding(model_values["task_basis"])
+    source = binding.open_source(
         model_configuration=model_values,
         dataset_configuration=dataset_configuration,
         source_configuration=source_configuration,
@@ -441,8 +383,7 @@ def train(configuration_path: str | Path) -> Path:
         0,
         int(training["documents_per_update"]),
     )
-    initialization = prepare_task_basis_autoencoding(
-        model.basis,
+    initialization = binding.prepare_autoencoding(
         source,
         model_values,
         source_configuration,
@@ -450,7 +391,6 @@ def train(configuration_path: str | Path) -> Path:
         initialization_sample_ids,
         initialization_policy,
     )
-    initialize_task_basis_metadata_(model, initialization.encoder)
     optimizer_values = training["optimizer"]
     coefficient_value_weight = float(
         model_values["task_basis_loss"]["coefficient_value"]
@@ -507,10 +447,9 @@ def train(configuration_path: str | Path) -> Path:
                 presented,
                 documents_per_update,
             )
-            source_before = task_basis_source_metrics(model.basis, source)
+            source_before = binding.source_metrics(source)
             preparation_started = time.perf_counter()
-            prepared = prepare_task_basis_autoencoding(
-                model.basis,
+            prepared = binding.prepare_autoencoding(
                 source,
                 model_values,
                 source_configuration,
@@ -519,34 +458,7 @@ def train(configuration_path: str | Path) -> Path:
                 policy,
             )
             preparation_seconds = time.perf_counter() - preparation_started
-            source_after = task_basis_source_metrics(model.basis, source)
-            prefix_dropout_probability = float(
-                training[
-                    "metadata_sparsity_rvq_prefix_dropout_probability"
-                ]
-            )
-            minimum_prefix_tokens = int(
-                training["minimum_metadata_sparsity_rvq_prefix_tokens"]
-            )
-            intrinsic_active_stage_counts = _sample_header_rvq_prefix_counts(
-                documents_per_update,
-                model.encoder.intrinsic_sparsity_rvq.config.stage_count,
-                minimum_prefix_tokens,
-                prefix_dropout_probability,
-                int(training["metadata_sparsity_rvq_sampling_seed"])
-                + 2 * step,
-                device,
-            )
-            realized_active_stage_counts = _sample_header_rvq_prefix_counts(
-                documents_per_update,
-                model.encoder.realized_sparsity_rvq.config.stage_count,
-                minimum_prefix_tokens,
-                prefix_dropout_probability,
-                int(training["metadata_sparsity_rvq_sampling_seed"])
-                + 2 * step
-                + 1,
-                device,
-            )
+            source_after = binding.source_metrics(source)
             (
                 objective,
                 metric_names,
@@ -555,18 +467,15 @@ def train(configuration_path: str | Path) -> Path:
                 autoembedding_metric_columns,
                 sequence_rate_names,
                 sequence_rate_columns,
-                sparsity_rvq_names,
-                sparsity_rvq_columns,
             ) = _training_pack(
                 model,
+                binding,
                 prepared,
                 coefficient_value_weight,
                 coefficient_autoembedding_weight,
                 realized_support_weight,
                 intrinsic_sparsity_field_weight,
                 metadata_rvq_weight,
-                intrinsic_active_stage_counts,
-                realized_active_stage_counts,
             )
             gradient_norm = torch.nn.utils.clip_grad_norm_(
                 model.parameters(),
@@ -593,8 +502,6 @@ def train(configuration_path: str | Path) -> Path:
                 autoembedding_metric_columns,
                 sequence_rate_names,
                 sequence_rate_columns,
-                sparsity_rvq_names,
-                sparsity_rvq_columns,
                 learning_rate,
                 gradient_norm,
                 _source_data_relation(

@@ -15,8 +15,8 @@ from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixEmbeddingResult,
 )
+from .task_basis_graph_field_rvq import GraphFieldResidualVQ
 from .task_basis_tokenizer_config import TaskBasisSITConfig
-from .task_basis_header_rvq import HeaderResidualFSQ
 from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
 
 
@@ -64,27 +64,35 @@ class TaskBasisEncoder(nn.Module):
             device=device,
             dtype=config.metadata_rvq_dtype,
         )
-        self.intrinsic_sparsity_rvq = HeaderResidualFSQ(
+        self.intrinsic_sparsity_rvq = GraphFieldResidualVQ(
             config.intrinsic_sparsity_rvq,
             device=device,
-            dtype=dtype,
         )
-        self.realized_sparsity_rvq = HeaderResidualFSQ(
+        self.realized_sparsity_rvq = GraphFieldResidualVQ(
             config.realized_sparsity_rvq,
             device=device,
-            dtype=dtype,
         )
         self.metadata_embedding = PackedLiteralPrefixEmbedding(
-            self.metadata_rvq.token_layout.vocabulary_limit,
+            self.metadata_rvq.token_layout.vocabulary_limit
+            + self.intrinsic_sparsity_rvq.vocabulary_size
+            + self.realized_sparsity_rvq.vocabulary_size,
             config.hidden_dim,
             device=device,
             dtype=dtype,
         )
-        self.basis_row_embedding = ConfiguredProjection(
+        self.coarsest_basis_row_embedding = ConfiguredProjection(
             config.hidden_dim,
             config.hidden_dim,
             config.basis_row_embedding,
             seed_offset=0,
+            device=device,
+            dtype=dtype,
+        )
+        self.refined_basis_row_embedding = ConfiguredProjection(
+            config.hidden_dim,
+            config.hidden_dim,
+            config.basis_row_embedding,
+            seed_offset=1,
             device=device,
             dtype=dtype,
         )

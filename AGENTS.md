@@ -226,11 +226,34 @@ skipping are one reduction and may not be implemented independently.
 
 Source configuration resolves one source-owned sampling case. Basis,
 hierarchy, ordering, boundary behavior, and coefficient coordinates are
-explicit operands of named top-level transformations selected with Python
-3.10 structural pattern matching. Callable bundles, captured closures, and
-named Cartesian products of selectable behaviors are forbidden. No caller may
+explicit operands of named top-level transformations; within one source,
+cases are selected with Python 3.10 structural pattern matching. Named
+Cartesian products of selectable behaviors remain forbidden. No caller may
 reopen the source, infer a serialization, patchify coefficients independently,
 or adapt a removed sparse/public/program representation into the model.
+
+Cross-source selection is one configuration-resolved
+`TaskBasisSourceBinding` (`codec/task_basis_source_bindings.py`): the
+declared `task_basis["name"]` resolves every source functional exactly once
+before execution, and shared train, model, and evaluation code calls those
+functionals without matching on a basis config class. Per-basis `match`
+statements in shared modules and basis configs stored on the shared model
+are forbidden. This revises the earlier blanket ban on callable bundles for
+this one boundary — the ban had produced ten parallel
+`case AudioChirpletConfig() / case HaarTaskBasisConfig()` sites in shared
+code, which is the special-casing the user rejected:
+
+> "without any rampant excesses in allocation, performance, flops, runtime
+> complexity, or multiplicity of specially named and string-typed special
+> casing of different chirplet using fields (e.g. the encoder shouldn't have
+> an audio document class anywhere in the source at all, since we use
+> chirplets for motion, audio, and also wiggling phase pulse scanned
+> geometry)"
+>
+> — User, 2026-08-26
+
+A new chirplet-consuming source registers one binding and edits no shared
+code.
 Physical high-water storage is never task semantics; only the device logical
 row relation and its offsets are observed by the model and evaluator.
 

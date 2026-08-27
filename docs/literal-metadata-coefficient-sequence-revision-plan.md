@@ -270,119 +270,99 @@ carries the source-owned root table, packed generalized-Morton paths,
 refinement stages, and edge-digit tuples. Field-row document ownership and
 offsets are derived through the root table; the fields do not duplicate them.
 
-Each complete field is encoded into one document latent:
+The fields are already serialized by the causal product-refinement reduction
+above. Their RVQ therefore consumes that ordinary ragged row sequence directly;
+it does not reconstruct a field from a graph coordinate. For document `d`, let
+the ordered field rows be
 
 ```text
-m_g = norm_out(P_doc(norm_in(mean_v(P_source(g(v))))))
+F_d[0], ..., F_d[n_d - 1]  in R^P
 ```
 
-The document latent uses the residual finite-scalar quantizer:
+where `P` is the configured field width. Packed document offsets delimit these
+rows. For fixed block width `W`, document `d` owns
+`ceil(n_d / W)` consecutive blocks. Block `b` is
 
 ```text
-r_0       = m_g
-u_s       = tanh(r_s D_s)
-digit_s   = round(clamp(7 (u_s + 1) / 2, 0, 7))
-dequant_s = 2 digit_s / 7 - 1
-k_s       = pack_base8(digit_s)
-r_s+1     = r_s - dequant_s U_s
-header_s  = stage_s + dequant_s T_s
+B[d,b,j] = F_d[b W + j]  when b W + j < n_d
+           0             otherwise,
+for j = 0 ... W - 1.
 ```
 
-The forward value through rounding is
-`u + stop_gradient(dequant - u)`. The admitted configuration uses 21
-eight-level coordinates per stage, packed into one 63-bit identifier, and 12
-residual stages. There is no learned table indexed by that identifier. `T_s`
-projects all 21 dequantized coordinates to H, and `stage_s` supplies stage
-identity.
+Only the terminal block of a document may contain zero fill, and that fill is
+never a field row or a graph node. Documents remain ragged; their block counts
+are prefix-summed into document block offsets. Empty documents own no blocks.
+No block may cross a document boundary.
 
-Training exposes each document to full and sampled prefix extents. A sampled
-extent gates residual subtraction, field reconstruction, transport, and the
-literal header length by the same stage count; it never replaces omitted
-stages with identifier zero. Evaluation uses the complete configured prefix
-unless a named rate coordinate supplies another extent.
-
-Latent fit is
+Let `base in R^P`, and let learned residual codebook stage `s` contain
+`Q_s[k] in R^(W x P)` for `k = 0 ... K - 1`. Quantization of one block with
+`m = min(W, n_d - b W)` live rows is exactly
 
 ```text
-mean(r_S^2) / max(mean(stop_gradient(m_g)^2), 1)
+B_hat_0[d,b,j] = base
+r_s            = B[d,b] - B_hat_s[d,b]
+k[d,b,s]       = argmin_k
+                   (1 / (m P))
+                   sum_(j < m, p < P) (r_s[j,p] - Q_s[k,j,p])^2
+B_hat_s+1      = B_hat_s + Q_s[k[d,b,s]].
 ```
 
-The decoded field is evaluated at explicit rows of the same product-refinement
-index. For field row `r`, let `v = field_node_positions[r]`, let `s(v)` be its
-root-span position, and let `byte(x,b)` be byte `b` of the signed integer `x`.
-The coordinate record multiset is the literal ragged root/path relation
+Padded terminal positions are excluded from selection error. Residual
+selection is stop-gradient; the ordinary residual-VQ reconstruction and
+commitment terms fit the selected float codebook blocks. The reconstructed
+packed field is gathered without reordering:
 
 ```text
-Q(v) =
-  [(root,     0, source_root_ordinal(s(v)))]
-  ++ [(temporal, j, temporal_precedence_key(s(v))[j])  for every j]
-  ++ [(stage,    0, refinement_stage(v))]
-  ++ [(prefix_digit,      q, morton_prefix_digit(v)[q]) for every q]
-  ++ [(event_stage,       q, schedule_event(q).stage)   for every q]
-  ++ [(event_axis,        q, schedule_event(q).axis)    for every q]
-  ++ [(event_axis_digit,  q, schedule_event(q).digit)   for every q]
-  ++ [(event_radix,       q, schedule_event(q).radix)   for every q].
+F_hat_d[r] = B_hat_S[d, floor(r / W), r mod W]
+             for r = 0 ... n_d - 1.
 ```
 
-Here `schedule_event(q)` is the `q`th event in the document's literal packed
-stage/event relation. Consequently a flattened digit string cannot alias
-another source schedule with different stage membership, axis identity,
-axis-local significance, or radix. The schedule is retained in the shared
-product-refinement index and is consumed by this decoder; it is not inferred
-from rank, values, path length, or modality.
-
-There is one shared learned byte/value embedding `E_byte[0..255]` and one
-learned record-role embedding `E_role`. There is no embedding table indexed by
-axis ordinal, event ordinal, rank, path length, or a Cartesian product of
-position and byte value. Let `RoPE(z,p)` apply the ordinary deterministic
-sinusoidal pair rotation to `z` at the unbounded integer position `p`. One
-integer record and the complete node feature are
+Across the packed live rows, the retained fit objective is
 
 ```text
-record(role, q, x)
-  = E_role[role]
-    + (1 / sqrt(8)) sum_(b=0..7)
-        RoPE(E_byte[byte(x,b)], 8 (|roles| q + role) + b)
-
-h(v)      = (1 / sqrt(|Q(v)|)) sum_(record in Q(v)) record
-phi(v)    = norm_out(P_out(silu(P_hidden(norm_in(h(v))))))
-latent_s  = dequant_s U_s
-decoder_s = contract(latent_s, W_decoder)
-g_hat(v)  = base + sum_s contract(phi(v), decoder_s) + bias_s.
+field_scale = max(mean(stop_gradient(F)^2), 1)
+field_fit =
+    (mean((F_hat - stop_gradient(F))^2)
+     + 0.25 mean((stop_gradient(F_hat) - F)^2))
+    / field_scale.
 ```
 
-The temporal-axis ordinal `j` and prefix-event ordinal `q` therefore remain
-paired with their values and literal event descriptors under summation, while
-arbitrary `T`, arbitrary support rank, heterogeneous schedules, and arbitrary
-path length require no new parameters and no maximum-rank configuration.
-Field-row document ownership is derived exactly
-as
+Terminal fill contributes to neither mean.
+
+Each block emits one identifier per residual stage in block-major,
+stage-minor order. The local identifier is stage-namespaced:
 
 ```text
-document(r)
-  = root_spans.document_ids[index.node_root_span_positions[v]].
+token[d,b,s] = s K + k[d,b,s].
 ```
 
-Document offsets are the prefix sum of those row counts. They are not a second
-field-owned authority and are never inferred from values, rank, or modality.
+Thus one document has `ceil(n_d / W) S` field tokens and its token offsets are
+its block offsets multiplied by `S`. Intrinsic and realized fields own
+separate bases and float codebooks. Their local vocabularies receive disjoint
+outer namespace offsets after the exact geometry-token vocabulary, and all
+three spans use the one shared literal metadata embedding. Decoding subtracts
+the known outer and stage namespaces, sums the selected float block atoms with
+`base`, flattens blocks in their existing order, and discards only the terminal
+fill beyond `n_d`. It neither sorts rows nor reconstructs coordinates.
 
-This coordinate feature is internal to field reconstruction. It is never
-added to a header or coefficient token payload and is never interpreted as a
-basis or modality selector. Intrinsic and realized fields own separate dense
-maps because their value distributions differ. Their emitted H rows
-nevertheless enter the same literal header sequence.
+Generalized-Morton paths, root ordinals, refinement stages, schedule records,
+CSR edge positions, and descendant intervals remain source-side integer
+control relations for ordering, causal visibility, epsilon-ZTC targets, and
+subtree skipping. They never become byte strings, neural byte embeddings,
+coordinate-conditioned decoder features, or a separately materialized Morton
+object. The only neural sparsity-field operands are the already ordered float
+field blocks and their stage-namespaced RVQ token identifiers.
 
-Before optimizer construction, each field codec is calibrated from one
-source-selected packed relation: the field median initializes `base`, and the
-shared decoder form is initialized at one tenth of the measured centered field
-spread. Only the residual-FSQ down/up maps and coordinate-conditioned field
-decoder forms use the configured short-run learning-rate multiplier; pooling,
-normalization, base field, token projection, and stage embeddings remain at the
-base optimizer rate. The optimizer begins at one tenth of its configured
-maximum, warms by cosine over the first five percent of 1,050 updates, follows
-the finite cosine descent, and caps the global gradient norm at eight. Field
-fit, latent residual fit, identifier entropy, support accuracy, and
-coefficient-task error remain separate retained measurements.
+Field-row document ownership and offsets are derived through the shared root
+table before blocking. They are not inferred from field values, rank,
+modality, or a fixed-width coordinate encoding. The intrinsic and realized
+token counts written into decoded geometry remain the literal extents of these
+two block-token spans.
+
+Field RVQ fit, support accuracy, and coefficient-task error remain separate
+retained measurements. Model optimizer and schedule choices belong to the
+imported run configuration; they do not alter this serialization or decoder
+algebra.
 
 The realized field is evaluated over the same present CSR edge order used by
 the causal frontier. Positive child logits advance the frontier. The explicit

@@ -11,9 +11,6 @@
     "maximum_training_seconds": 600.0,
     "documents_per_update": 3,
     "telemetry_every_steps": 4,
-    "metadata_sparsity_rvq_prefix_dropout_probability": 0.5,
-    "minimum_metadata_sparsity_rvq_prefix_tokens": 1,
-    "metadata_sparsity_rvq_sampling_seed": 92755,
     "policy_distribution": {
       "name": "critical_epsilon_child_logit_tail_v1",
       "sampling_seed": 92753,

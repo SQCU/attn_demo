@@ -12,12 +12,8 @@ from src.data.task_metric_relation import (
     TaskMetricRelation,
     TaskMetricTable,
 )
-from src.data.audio_chirplet_task_relation import audio_chirplet_task_metric_relation
-from src.data.audio_chirplet_types import AudioChirpletConfig
-from src.data.haar_task_basis import HaarTaskBasisConfig, haar_task_metric_relation
 from src.dnn.modules.task_basis_metadata_types import (
     METADATA_SPARSITY_METRIC_NAMES,
-    METADATA_SPARSITY_RVQ_METRIC_NAMES,
 )
 
 
@@ -38,32 +34,47 @@ class TaskCheckpointMeasurement(NamedTuple):
     outputs: tuple[TaskPolicyMeasurement, ...]
 
 
+class TaskBasisSecondaryRelation(NamedTuple):
+    """One named secondary measurement table shared by every source.
+
+    Moved here (2026-08-26) from the deleted
+    ``codec/task_basis_evaluation_operations.py``: the table shape is part
+    of the shared metric grammar, while its producers are source-owned and
+    reached through ``TaskBasisSourceBinding``.
+    """
+
+    source_identities: torch.Tensor
+    metric_names: tuple[str, ...]
+    metric_columns: torch.Tensor
+
+
 def measure_task_policy_outputs(
-    basis,
-    target: object,
+    task_metric_relation,
+    prepared: object,
     outputs: Sequence[TaskPolicyOutput],
 ) -> tuple[TaskPolicyMeasurement, ...]:
-    """Apply the task metric to every loss-bearing or evaluated output."""
+    """Apply the task metric to every loss-bearing or evaluated output.
+
+    CLEANUP NOTE (2026-08-26): this previously took a basis config and
+    dispatched ``match basis: case AudioChirpletConfig() / case
+    HaarTaskBasisConfig()`` — one of ten such shared-code matches left by
+    the arbitrary-support-rank unification.  The metric functional is now
+    supplied by the configured source's ``TaskBasisSourceBinding``
+    (``binding.task_metric_relation``), so a new chirplet-consuming field
+    kind adds a binding, not an arm here.  The former ``target`` parameter
+    is renamed ``prepared``: every caller passed the prepared autoencoding.
+    """
 
     measurements = []
     for output in outputs:
-        match basis:
-            case AudioChirpletConfig():
-                relation = audio_chirplet_task_metric_relation(
-                    basis,
-                    target,
-                    output.reconstruction,
-                )
-            case HaarTaskBasisConfig():
-                relation = haar_task_metric_relation(
-                    target,
-                    output.reconstruction,
-                )
         measurements.append(
             TaskPolicyMeasurement(
                 policy_name=output.policy_name,
                 policy_coordinates=output.policy_coordinates,
-                relation=relation,
+                relation=task_metric_relation(
+                    prepared,
+                    output.reconstruction,
+                ),
             )
         )
     return tuple(measurements)
@@ -152,7 +163,6 @@ def append_task_sequence_rate_relation(
         ),
         dim=1,
     ).to(torch.float32)
-    rvq_columns = metadata.sparsity_rvq_metric_columns[:, None]
     return TaskMetricRelation(
         basis_name=relation.basis_name,
         retained_population_tables=relation.retained_population_tables
@@ -162,18 +172,6 @@ def append_task_sequence_rate_relation(
             for table in relation.tables
         )
         + (
-            TaskMetricTable(
-                name="metadata_sparsity_rvq",
-                axis_names=("measurement",),
-                axis_coordinates=torch.zeros(
-                    1,
-                    1,
-                    dtype=torch.int64,
-                    device=rvq_columns.device,
-                ),
-                metric_names=METADATA_SPARSITY_RVQ_METRIC_NAMES,
-                metric_columns=rvq_columns.T,
-            ),
             TaskMetricTable(
                 name="sequence_rate",
                 axis_names=document_table.axis_names,
@@ -366,6 +364,7 @@ def serialize_task_training_trajectory(
 
 
 __all__ = [
+    "TaskBasisSecondaryRelation",
     "TaskCheckpointMeasurement",
     "TaskMetricRelation",
     "TaskPolicyMeasurement",

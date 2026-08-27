@@ -448,11 +448,23 @@ def prepare_haar_task_basis_autoencoding(
     )
 
 
+def haar_task_basis_source_metrics(source) -> Mapping[str, float | int]:
+    """This source is local and reports no transport counters.
+
+    Moved here (2026-08-26) from the deleted shared dispatcher
+    ``src/data/task_basis_autoencoding.py``; the empty relation is a
+    source-owned fact, not a shared-code special case.
+    """
+
+    return {}
+
+
 __all__ = [
     "HaarTaskBasisConfig",
     "PackedHaarDocuments",
     "haar_encoder_packet",
     "haar_task_basis_config_from_mapping",
+    "haar_task_basis_source_metrics",
     "haar_task_metric_relation",
     "open_haar_task_basis_source",
     "prepare_haar_task_basis_autoencoding",

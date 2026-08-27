@@ -301,7 +301,6 @@ def _telemetry_series(
                 "task_columns",
                 "coefficient_autoembedding_task_columns",
                 "sequence_rate_columns",
-                "metadata_sparsity_rvq_columns",
                 "source_data_relation",
             )
             for series in _mapping_telemetry_series(records, group)

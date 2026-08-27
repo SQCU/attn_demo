@@ -35,24 +35,21 @@ from .task_basis_encoder import (
     TaskBasisEncoderOutput,
     TaskBasisEncoding,
 )
-from .task_basis_header_rvq import HeaderRVQCode
+from .task_basis_graph_field_rvq import GraphFieldRVQCode
 from .task_basis_metadata_types import (
     DecodedTaskBasisMetadata,
     PackedTaskBasisMetadataTokens,
 )
 
 if TYPE_CHECKING:
+    from de_fault_transformer.factorized_projection import ConfiguredProjection
+
     from .task_basis_encoder import TaskBasisEncoder
     from .task_basis_tokenizer import TaskBasisSpectralTokenizer
 
 
 class PackedTokenDocuments(NamedTuple):
     token_ids: torch.Tensor
-    document_offsets: torch.Tensor
-
-
-class PackedHeaderRows(NamedTuple):
-    rows: torch.Tensor
     document_offsets: torch.Tensor
 
 
@@ -94,17 +91,80 @@ def _document_mean(
     return sums / denominator.reshape((-1,) + (1,) * (values.ndim - 1))
 
 
+def _project_refinement_rows(
+    values: torch.Tensor,
+    refinement_stages: torch.Tensor,
+    coarsest_projection: "ConfiguredProjection",
+    refined_projection: "ConfiguredProjection",
+) -> torch.Tensor:
+    row_positions = torch.arange(
+        values.shape[0],
+        dtype=torch.int64,
+        device=values.device,
+    )
+    coarsest_positions = row_positions[refinement_stages == 0]
+    refined_positions = row_positions[refinement_stages != 0]
+    projected = torch.empty_like(values)
+    projected.index_copy_(
+        0,
+        coarsest_positions,
+        coarsest_projection(values.index_select(0, coarsest_positions)),
+    )
+    projected.index_copy_(
+        0,
+        refined_positions,
+        refined_projection(values.index_select(0, refined_positions)),
+    )
+    return projected
+
+
 def embed_task_basis_rows(
     model: "TaskBasisSpectralTokenizer",
     values: torch.Tensor,
+    refinement_stages: torch.Tensor,
+    valid_counts: torch.Tensor,
 ) -> torch.Tensor:
-    projection = model.encoder.basis_row_embedding
-    return projection(
-        F.pad(
-            values.to(dtype=projection.weight.dtype),
-            (0, model.config.hidden_dim - values.shape[1]),
-        )
+    coarsest_projection = model.encoder.coarsest_basis_row_embedding
+    lane_positions = torch.arange(values.shape[1], device=values.device)
+    live = lane_positions[None, :] < valid_counts[:, None]
+    padded = F.pad(
+        torch.where(live, values, torch.zeros_like(values)).to(
+            dtype=coarsest_projection.weight.dtype
+        ),
+        (0, model.config.hidden_dim - values.shape[1]),
     )
+    return _project_refinement_rows(
+        padded,
+        refinement_stages,
+        coarsest_projection,
+        model.encoder.refined_basis_row_embedding,
+    )
+
+
+def _unembed_task_basis_rows(
+    model: "TaskBasisSpectralTokenizer",
+    hidden: torch.Tensor,
+    refinement_stages: torch.Tensor,
+) -> torch.Tensor:
+    coarsest_projection = model.decoder.coarsest_basis_row_unembedding
+    return _project_refinement_rows(
+        hidden.to(dtype=coarsest_projection.weight.dtype),
+        refinement_stages,
+        coarsest_projection,
+        model.decoder.refined_basis_row_unembedding,
+    )
+
+
+def _restore_task_basis_scalar_lanes(
+    normalized: torch.Tensor,
+    scales: torch.Tensor,
+    valid_counts: torch.Tensor,
+    lane_positions: torch.Tensor,
+) -> torch.Tensor:
+    selected = normalized.index_select(1, lane_positions).to(torch.float32)
+    live = lane_positions[None, :] < valid_counts[:, None]
+    scaled = selected * scales[:, None]
+    return torch.where(live, scaled, torch.zeros_like(scaled))
 
 
 def autoembed_task_basis_rows(
@@ -123,24 +183,29 @@ def autoembed_task_basis_rows(
         / float(1 << 16)
     )
     scales = document_scales.index_select(0, rows.document_ids)
-    normalized = model.decoder.basis_row_unembedding(
-        embed_task_basis_rows(model, rows.values / scales[:, None])
-    )
-    live = (
-        torch.arange(normalized.shape[1], device=normalized.device)[None, :]
-        < rows.valid_counts[:, None]
+    normalized = _unembed_task_basis_rows(
+        model,
+        embed_task_basis_rows(
+            model,
+            rows.values / scales[:, None],
+            rows.refinement_stages,
+            rows.valid_counts,
+        ),
+        rows.refinement_stages,
     )
     return rows._replace(
-        values=torch.where(
-            live,
-            normalized.to(torch.float32) * scales[:, None],
-            torch.zeros_like(normalized, dtype=torch.float32),
+        values=_restore_task_basis_scalar_lanes(
+            normalized,
+            scales,
+            rows.valid_counts,
+            torch.arange(rows.values.shape[1], device=normalized.device),
         )
     )
 
 
 def _concatenate_document_token_sequences(
     sequences: tuple[PackedTokenDocuments, ...],
+    namespaces: tuple[int, ...],
 ) -> PackedTokenDocuments:
     """Concatenate the declared token spans in literal sequence order."""
 
@@ -162,8 +227,9 @@ def _concatenate_document_token_sequences(
         device=token_ids.device,
     )
     preceding = torch.zeros_like(total_lengths)
-    for sequence, sequence_lengths in zip(
+    for sequence, namespace, sequence_lengths in zip(
         sequences,
+        namespaces,
         lengths,
         strict=True,
     ):
@@ -184,7 +250,7 @@ def _concatenate_document_token_sequences(
         token_ids.index_copy_(
             0,
             destinations,
-            sequence.token_ids.index_select(0, source_positions),
+            sequence.token_ids.index_select(0, source_positions) + namespace,
         )
         preceding = preceding + sequence_lengths
     return PackedTokenDocuments(token_ids, document_offsets)
@@ -233,6 +299,7 @@ def _metadata_field_token_documents(
     geometry_lengths: torch.Tensor,
     preceding_counts: torch.Tensor,
     counts: torch.Tensor,
+    namespace: int,
 ) -> PackedTokenDocuments:
     documents = counted_document_ids(document_offsets, token_ids.shape[0])
     local_ordinals = (
@@ -243,7 +310,7 @@ def _metadata_field_token_documents(
     relative = local_ordinals - begins.index_select(0, documents)
     active = (relative >= 0) & (relative < counts.index_select(0, documents))
     offsets = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
-    return PackedTokenDocuments(token_ids[active], offsets)
+    return PackedTokenDocuments(token_ids[active] - namespace, offsets)
 
 
 def decode_task_basis_metadata(
@@ -254,6 +321,10 @@ def decode_task_basis_metadata(
     complete_layout: PackedBasisLayout,
 ) -> DecodedTaskBasisMetadata:
     geometry_rvq = model.encoder.metadata_rvq
+    intrinsic_namespace = geometry_rvq.token_layout.vocabulary_limit
+    realized_namespace = (
+        intrinsic_namespace + model.encoder.intrinsic_sparsity_rvq.vocabulary_size
+    )
     geometry_tokens = _geometry_token_documents(
         token_ids,
         document_offsets,
@@ -283,6 +354,7 @@ def decode_task_basis_metadata(
         geometry_lengths,
         torch.zeros_like(intrinsic_counts),
         intrinsic_counts,
+        intrinsic_namespace,
     )
     realized_tokens = _metadata_field_token_documents(
         token_ids,
@@ -290,12 +362,13 @@ def decode_task_basis_metadata(
         geometry_lengths,
         intrinsic_counts,
         realized_counts,
+        realized_namespace,
     )
-    intrinsic_code = HeaderRVQCode(
+    intrinsic_code = GraphFieldRVQCode(
         intrinsic_tokens.token_ids,
         intrinsic_tokens.document_offsets,
     )
-    realized_code = HeaderRVQCode(
+    realized_code = GraphFieldRVQCode(
         realized_tokens.token_ids,
         realized_tokens.document_offsets,
     )
@@ -311,20 +384,14 @@ def decode_task_basis_metadata(
 def encode_task_basis_metadata(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
-    intrinsic_active_stage_counts: torch.Tensor | None = None,
-    realized_active_stage_counts: torch.Tensor | None = None,
 ) -> PackedTaskBasisMetadataTokens:
     geometry_rvq = model.encoder.metadata_rvq
     intrinsic_rvq = model.encoder.intrinsic_sparsity_rvq
     realized_rvq = model.encoder.realized_sparsity_rvq
-    intrinsic = intrinsic_rvq(
-        packet.intrinsic_sparsity,
-        intrinsic_active_stage_counts,
-    )
-    realized = realized_rvq(
-        packet.realized_sparsity,
-        realized_active_stage_counts,
-    )
+    intrinsic_namespace = geometry_rvq.token_layout.vocabulary_limit
+    realized_namespace = intrinsic_namespace + intrinsic_rvq.vocabulary_size
+    intrinsic = intrinsic_rvq(packet.intrinsic_sparsity)
+    realized = realized_rvq(packet.realized_sparsity)
     sparsity_token_counts = torch.stack(
         (
             intrinsic.code.document_token_offsets.diff(),
@@ -377,6 +444,7 @@ def encode_task_basis_metadata(
                 realized.code.document_token_offsets,
             ),
         ),
+        (0, intrinsic_namespace, realized_namespace),
     )
     intrinsic_documents, intrinsic_offsets = (
         basis_graph_field_document_relation(packet.intrinsic_sparsity)
@@ -465,168 +533,26 @@ def encode_task_basis_metadata(
         geometry_rvq_fit_loss=geometry.codebook_fit_loss,
         sparsity_rvq_fit_loss=intrinsic.fit_loss + realized.fit_loss,
         sparsity_metric_columns=sparsity_metrics,
-        sparsity_rvq_metric_columns=torch.stack(
-            (
-                intrinsic.field_fit_loss,
-                intrinsic.latent_fit_loss,
-                intrinsic.entropy_bits_per_document,
-                realized.field_fit_loss,
-                realized.latent_fit_loss,
-                realized.entropy_bits_per_document,
-            )
-        ),
         sparsity_token_counts=sparsity_token_counts,
     )
 
 
-def initialize_task_basis_metadata_(
-    model: "TaskBasisSpectralTokenizer",
-    packet: BasisEncoderTensorPacket,
-) -> None:
-    """Calibrate the two sparsity RVQs from one source-selected field pack."""
-
-    match model.encoder.intrinsic_sparsity_rvq.config.data_supported_initialization:
-        case True:
-            model.encoder.intrinsic_sparsity_rvq.initialize_from_field_(
-                packet.intrinsic_sparsity
-            )
-        case False:
-            pass
-    match model.encoder.realized_sparsity_rvq.config.data_supported_initialization:
-        case True:
-            model.encoder.realized_sparsity_rvq.initialize_from_field_(
-                packet.realized_sparsity
-            )
-        case False:
-            pass
-
-
-def _header_rvq_rows(
-    model: "TaskBasisSpectralTokenizer",
-    token_ids: torch.Tensor,
-    document_offsets: torch.Tensor,
-    geometry_embedding: PackedLiteralPrefixEmbedding,
-) -> PackedHeaderRows:
-    geometry_rvq = model.encoder.metadata_rvq
-    geometry_tokens = _geometry_token_documents(
-        token_ids,
-        document_offsets,
-        document_end_token=geometry_rvq.token_layout.document_end,
-    )
-    geometry = geometry_rvq.decode(
-        geometry_tokens.token_ids,
-        geometry_tokens.document_offsets,
-    )
-    geometry_lengths = geometry_tokens.document_offsets.diff()
-    summary_positions = geometry.document_row_offsets[:-1]
-    field_token_counts = torch.round(
-        geometry.values.index_select(0, summary_positions)[
-            :,
-            basis_geometry_schema.SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN:
-            basis_geometry_schema.SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN + 1,
-        ]
-    ).to(torch.int64)
-    intrinsic_tokens = _metadata_field_token_documents(
-        token_ids,
-        document_offsets,
-        geometry_lengths,
-        torch.zeros_like(field_token_counts[:, 0]),
-        field_token_counts[:, 0],
-    )
-    realized_tokens = _metadata_field_token_documents(
-        token_ids,
-        document_offsets,
-        geometry_lengths,
-        field_token_counts[:, 0],
-        field_token_counts[:, 1],
-    )
-    rows = (
-        PackedHeaderRows(
-            geometry_embedding.embedding(geometry_tokens.token_ids),
-            geometry_tokens.document_offsets,
-        ),
-        PackedHeaderRows(
-            model.encoder.intrinsic_sparsity_rvq.token_rows(
-                HeaderRVQCode(
-                    intrinsic_tokens.token_ids,
-                    intrinsic_tokens.document_offsets,
-                )
-            ),
-            intrinsic_tokens.document_offsets,
-        ),
-        PackedHeaderRows(
-            model.encoder.realized_sparsity_rvq.token_rows(
-                HeaderRVQCode(
-                    realized_tokens.token_ids,
-                    realized_tokens.document_offsets,
-                )
-            ),
-            realized_tokens.document_offsets,
-        ),
-    )
-    lengths = torch.stack(tuple(item.document_offsets.diff() for item in rows))
-    total_lengths = lengths.sum(0)
-    output_offsets = torch.cat(
-        (total_lengths.new_zeros(1), total_lengths.cumsum(0))
-    )
-    output = rows[0].rows.new_empty(output_offsets[-1], rows[0].rows.shape[1])
-    documents = torch.arange(
-        total_lengths.shape[0],
-        dtype=torch.int64,
-        device=output.device,
-    )
-    preceding = torch.zeros_like(total_lengths)
-    for item, item_lengths in zip(rows, lengths, strict=True):
-        source_documents = torch.repeat_interleave(documents, item_lengths)
-        source_positions = torch.arange(
-            source_documents.shape[0],
-            device=output.device,
-        )
-        local = source_positions - item.document_offsets.index_select(
-            0,
-            source_documents,
-        )
-        destinations = (
-            output_offsets.index_select(0, source_documents)
-            + preceding.index_select(0, source_documents)
-            + local
-        )
-        output.index_copy_(0, destinations, item.rows)
-        preceding = preceding + item_lengths
-    return PackedHeaderRows(output, output_offsets)
-
-
 def prepare_literal_sequence(
-    header_rows: torch.Tensor,
-    header_document_offsets: torch.Tensor,
+    embedding: PackedLiteralPrefixEmbedding,
+    literal_token_ids: torch.Tensor,
+    literal_document_offsets: torch.Tensor,
     continuous_rows: torch.Tensor,
     continuous_document_offsets: torch.Tensor,
     local_window: int,
 ) -> PreparedLiteralSequence:
     packed_layout = prepare_packed_literal_prefix_layout(
-        header_document_offsets,
+        literal_document_offsets,
         continuous_document_offsets,
     )
-    values = continuous_rows.new_empty(
-        header_rows.shape[0] + continuous_rows.shape[0],
-        continuous_rows.shape[1],
-    )
-    values.index_copy_(
-        0,
-        packed_layout.literal_positions,
-        header_rows.to(continuous_rows.dtype),
-    )
-    values.index_copy_(
-        0,
-        packed_layout.continuous_positions,
+    packed = embedding.forward_prepared(
+        literal_token_ids,
         continuous_rows,
-    )
-    packed = PackedLiteralPrefixEmbeddingResult(
-        values=values,
-        document_offsets=packed_layout.document_offsets,
-        local_ordinals=packed_layout.local_ordinals,
-        literal_positions=packed_layout.literal_positions,
-        continuous_positions=packed_layout.continuous_positions,
+        packed_layout,
     )
     document_ids = counted_document_ids(
         packed.document_offsets,
@@ -646,15 +572,8 @@ def prepare_literal_sequence(
 def prepare_task_basis_encoding(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
-    intrinsic_active_stage_counts: torch.Tensor | None = None,
-    realized_active_stage_counts: torch.Tensor | None = None,
 ) -> PreparedTaskBasisEncoding:
-    metadata = encode_task_basis_metadata(
-        model,
-        packet,
-        intrinsic_active_stage_counts,
-        realized_active_stage_counts,
-    )
+    metadata = encode_task_basis_metadata(model, packet)
     content_layout = explicit_basis_layout(
         packet.rows,
         packet.complete_layout.normalization_scales,
@@ -672,16 +591,16 @@ def prepare_task_basis_encoding(
         aligned.document_ids,
     )
     normalized = aligned.values / scales[:, None]
-    header = _header_rvq_rows(
-        model,
+    literal = prepare_literal_sequence(
+        model.encoder.metadata_embedding,
         metadata.token_ids,
         metadata.document_token_offsets,
-        model.encoder.metadata_embedding,
-    )
-    literal = prepare_literal_sequence(
-        header.rows,
-        header.document_offsets,
-        embed_task_basis_rows(model, normalized),
+        embed_task_basis_rows(
+            model,
+            normalized,
+            aligned.refinement_stages,
+            aligned.valid_counts,
+        ),
         aligned.document_offsets,
         model.encoder.backbone.config.context_length,
     )
@@ -736,15 +655,10 @@ def prepare_task_basis_decoding(
         encoding.content_layout,
         encoding.complete_layout,
     )
-    header = _header_rvq_rows(
-        model,
+    literal = prepare_literal_sequence(
+        decoder.metadata_embedding,
         encoding.metadata_token_ids,
         encoding.metadata_document_offsets,
-        decoder.metadata_embedding,
-    )
-    literal = prepare_literal_sequence(
-        header.rows,
-        header.document_offsets,
         decoder.latent_embedding(encoding.content_latents),
         decoded.layout.document_offsets,
         decoder.backbone.config.context_length,
@@ -770,19 +684,28 @@ def decode_task_basis_prepared(
         prepared.packed.document_offsets[-1].to(torch.int32),
         workspace,
     )
-    normalized = decoder.basis_row_unembedding(
-        hidden.index_select(0, prepared.packed.continuous_positions)
-    )
     layout = prepared.layout
-    scales = layout.normalization_scales.index_select(0, layout.document_ids)
-    live = (
-        torch.arange(normalized.shape[1], device=normalized.device)[None, :]
-        < layout.valid_counts[:, None]
+    normalized = _unembed_task_basis_rows(
+        model,
+        hidden.index_select(0, prepared.packed.continuous_positions),
+        layout.refinement_stages,
     )
-    values = torch.where(
-        live,
-        normalized.to(torch.float32) * scales[:, None],
-        torch.zeros_like(normalized, dtype=torch.float32),
+    scales = layout.normalization_scales.index_select(0, layout.document_ids)
+    all_lane_positions = torch.arange(
+        normalized.shape[1],
+        device=normalized.device,
+    )
+    source_lane_positions = all_lane_positions[
+        all_lane_positions
+        < torch.cat(
+            (layout.valid_counts, layout.valid_counts.new_zeros(1))
+        ).max()
+    ]
+    values = _restore_task_basis_scalar_lanes(
+        normalized,
+        scales,
+        layout.valid_counts,
+        source_lane_positions,
     )
     return TaskBasisDecoding(
         rows=PackedBasisRows(
@@ -843,15 +766,8 @@ def execute_task_basis_autoencoding(
 def autoencode_task_basis(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
-    intrinsic_active_stage_counts: torch.Tensor | None = None,
-    realized_active_stage_counts: torch.Tensor | None = None,
 ) -> TaskBasisAutoencoding:
-    prepared = prepare_task_basis_encoding(
-        model,
-        packet,
-        intrinsic_active_stage_counts,
-        realized_active_stage_counts,
-    )
+    prepared = prepare_task_basis_encoding(model, packet)
     device = packet.rows.values.device
     required_capacity = prepared.packed.values.shape[0]
     cached = model._workspace_by_device.get(device)
@@ -877,7 +793,6 @@ def autoencode_task_basis(
 
 
 __all__ = [
-    "PackedHeaderRows",
     "PackedTokenDocuments",
     "PreparedLiteralSequence",
     "TaskBasisAutoencoding",
@@ -889,7 +804,6 @@ __all__ = [
     "decode_task_basis_prepared",
     "embed_task_basis_rows",
     "encode_task_basis_metadata",
-    "initialize_task_basis_metadata_",
     "encode_task_basis_prepared",
     "execute_task_basis_autoencoding",
     "prepare_literal_sequence",

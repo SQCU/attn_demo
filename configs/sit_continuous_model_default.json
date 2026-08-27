@@ -67,17 +67,15 @@
     "metadata_sparsity_rvq": {
       "intrinsic_field": {
         "field_width": 1,
-        "document_latent_dim": 128,
-        "stage_count": 12,
-        "index_bits": 63,
-        "data_supported_initialization": true
+        "block_width": 512,
+        "stage_count": 4,
+        "codebook_size": 256
       },
       "realized_graph": {
         "field_width": 1,
-        "document_latent_dim": 128,
-        "stage_count": 12,
-        "index_bits": 63,
-        "data_supported_initialization": true
+        "block_width": 512,
+        "stage_count": 4,
+        "codebook_size": 256
       }
     },
     "encoder_backbone": {

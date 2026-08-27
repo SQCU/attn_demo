@@ -418,6 +418,315 @@ fun rejectedDescendantIntervals graph proposedKeeps =
         rejectedPrefixPositions)
   end
 
+(** Intrinsic and realized graph fields are already in the temporal-key,
+ * stage-major, root, generalized-Morton order established above.  Their RVQ
+ * consumes that ordinary float row sequence.  Paths, root ordinals, stages,
+ * schedule records, and CSR positions never become neural byte features or a
+ * separately materialized Morton object. *)
+type packedGraphField =
+  { values : scalar vector vector
+  , documentOffsets : int vector
+  }
+
+type graphFieldRVQConfig =
+  { fieldWidth : int
+  , blockWidth : int
+  , stageCount : int
+  , codebookSize : int
+  }
+
+(** codebooks has shape stageCount x codebookSize x blockWidth x fieldWidth. *)
+type graphFieldRVQParameters =
+  { config : graphFieldRVQConfig
+  , baseField : scalar vector
+  , codebooks : scalar vector vector vector vector
+  }
+
+type graphFieldBlock =
+  { values : scalar vector vector
+  , validCount : int
+  }
+
+type packedGraphFieldBlocks =
+  { blocks : graphFieldBlock vector
+  , documentBlockOffsets : int vector
+  }
+
+type graphFieldRVQCode =
+  { tokenIds : int vector
+  , documentTokenOffsets : int vector
+  }
+
+type graphFieldRVQEncoding =
+  { code : graphFieldRVQCode
+  , reconstructedValues : scalar vector vector
+  }
+
+fun ceilingDiv numerator denominator =
+  (numerator + denominator - 1) div denominator
+
+fun exclusiveOffsets counts =
+  let
+    fun build (position, total, reversedOffsets) =
+      case Int.compare (position, Vector.length counts) of
+          LESS =>
+            let
+              val next = total + Vector.sub (counts, position)
+            in
+              build (position + 1, next, next :: reversedOffsets)
+            end
+        | _ => Vector.fromList (List.rev reversedOffsets)
+  in
+    build (0, 0, [0])
+  end
+
+fun owningInterval offsets position =
+  let
+    fun locate owner =
+      case Int.compare (position, Vector.sub (offsets, owner + 1)) of
+          LESS => owner
+        | _ => locate (owner + 1)
+  in
+    locate 0
+  end
+
+fun graphFieldBlocks
+      ({fieldWidth, blockWidth, ...} : graphFieldRVQConfig)
+      ({values, documentOffsets} : packedGraphField) =
+  let
+    val documentCount = Vector.length documentOffsets - 1
+    val documentBlockCounts =
+      Vector.tabulate
+        (documentCount,
+         fn document =>
+           ceilingDiv
+             ( Vector.sub (documentOffsets, document + 1)
+               - Vector.sub (documentOffsets, document)
+             )
+             blockWidth)
+    val documentBlockOffsets = exclusiveOffsets documentBlockCounts
+    val blockCount =
+      Vector.sub (documentBlockOffsets, Vector.length documentBlockOffsets - 1)
+    val zeroRow = Vector.tabulate (fieldWidth, fn _ => 0.0)
+    fun makeBlock blockPosition =
+      let
+        val document = owningInterval documentBlockOffsets blockPosition
+        val localBlock =
+          blockPosition - Vector.sub (documentBlockOffsets, document)
+        val documentFirst = Vector.sub (documentOffsets, document)
+        val documentLimit = Vector.sub (documentOffsets, document + 1)
+        val rowFirst = documentFirst + localBlock * blockWidth
+        val validCount = Int.min (blockWidth, documentLimit - rowFirst)
+        val blockValues =
+          Vector.tabulate
+            (blockWidth,
+             fn ordinal =>
+               case Int.compare (ordinal, validCount) of
+                   LESS => Vector.sub (values, rowFirst + ordinal)
+                 | _ => zeroRow)
+      in
+        { values = blockValues, validCount = validCount }
+      end
+  in
+    { blocks = Vector.tabulate (blockCount, makeBlock)
+    , documentBlockOffsets = documentBlockOffsets
+    }
+  end
+
+fun addRows (left, right) =
+  Vector.tabulate
+    (Vector.length left,
+     fn position => Vector.sub (left, position) + Vector.sub (right, position))
+
+fun subtractRows (left, right) =
+  Vector.tabulate
+    (Vector.length left,
+     fn position => Vector.sub (left, position) - Vector.sub (right, position))
+
+fun addFieldBlocks (left, right) =
+  Vector.tabulate
+    (Vector.length left,
+     fn position => addRows (Vector.sub (left, position),
+                             Vector.sub (right, position)))
+
+fun subtractFieldBlocks (left, right) =
+  Vector.tabulate
+    (Vector.length left,
+     fn position => subtractRows (Vector.sub (left, position),
+                                  Vector.sub (right, position)))
+
+fun liveSquaredError fieldWidth validCount residual candidate =
+  let
+    fun rowError row =
+      List.foldl
+        op+
+        0.0
+        (List.tabulate
+          (fieldWidth,
+           fn lane =>
+             let
+               val difference =
+                 Vector.sub (Vector.sub (residual, row), lane)
+                 - Vector.sub (Vector.sub (candidate, row), lane)
+             in
+               difference * difference
+             end))
+    val numerator =
+      List.foldl op+ 0.0 (List.tabulate (validCount, rowError))
+    val denominator = Real.fromInt (Int.max (1, validCount * fieldWidth))
+  in
+    numerator / denominator
+  end
+
+fun chooseCodeword fieldWidth validCount residual codewords =
+  let
+    val firstError =
+      liveSquaredError
+        fieldWidth validCount residual (Vector.sub (codewords, 0))
+    fun choose (position, selected, selectedError) =
+      case Int.compare (position, Vector.length codewords) of
+          LESS =>
+            let
+              val candidateError =
+                liveSquaredError
+                  fieldWidth
+                  validCount
+                  residual
+                  (Vector.sub (codewords, position))
+            in
+              case Real.compare (candidateError, selectedError) of
+                  LESS => choose (position + 1, position, candidateError)
+                | _ => choose (position + 1, selected, selectedError)
+            end
+        | _ => selected
+  in
+    choose (1, 0, firstError)
+  end
+
+type graphFieldBlockEncoding =
+  { tokenIds : int vector
+  , reconstructed : scalar vector vector
+  }
+
+fun quantizeGraphFieldBlock
+      ({ config = {fieldWidth, blockWidth, stageCount, codebookSize}
+       , baseField
+       , codebooks
+       } : graphFieldRVQParameters)
+      ({values, validCount} : graphFieldBlock) =
+  let
+    val initial = Vector.tabulate (blockWidth, fn _ => baseField)
+    fun quantize (stage, reconstructed, reversedTokens) =
+      case Int.compare (stage, stageCount) of
+          LESS =>
+            let
+              val residual = subtractFieldBlocks (values, reconstructed)
+              val stageCodebook = Vector.sub (codebooks, stage)
+              val selected =
+                chooseCodeword
+                  fieldWidth validCount residual stageCodebook
+              val next =
+                addFieldBlocks
+                  (reconstructed, Vector.sub (stageCodebook, selected))
+              val token = stage * codebookSize + selected
+            in
+              quantize (stage + 1, next, token :: reversedTokens)
+            end
+        | _ =>
+            { tokenIds = Vector.fromList (List.rev reversedTokens)
+            , reconstructed = reconstructed
+            }
+  in
+    quantize (0, initial, [])
+  end
+
+fun encodeGraphField
+      (parameters as
+        {config = {blockWidth, stageCount, ...}, ...}
+        : graphFieldRVQParameters)
+      (field as {values, documentOffsets} : packedGraphField) =
+  let
+    val {blocks, documentBlockOffsets} =
+      graphFieldBlocks (#config parameters) field
+    val encodedBlocks =
+      Vector.map (quantizeGraphFieldBlock parameters) blocks
+    val tokenIds =
+      Vector.concat
+        (List.tabulate
+          (Vector.length encodedBlocks,
+           fn block => #tokenIds (Vector.sub (encodedBlocks, block))))
+    val documentTokenOffsets =
+      Vector.map (fn offset => offset * stageCount) documentBlockOffsets
+    fun reconstructRow row =
+      let
+        val document = owningInterval documentOffsets row
+        val localRow = row - Vector.sub (documentOffsets, document)
+        val block =
+          Vector.sub (documentBlockOffsets, document)
+          + localRow div blockWidth
+        val ordinal = localRow mod blockWidth
+      in
+        Vector.sub (#reconstructed (Vector.sub (encodedBlocks, block)), ordinal)
+      end
+  in
+    { code =
+        { tokenIds = tokenIds
+        , documentTokenOffsets = documentTokenOffsets
+        }
+    , reconstructedValues =
+        Vector.tabulate (Vector.length values, reconstructRow)
+    }
+  end
+
+fun decodeGraphFieldDocument
+      ({ config = {blockWidth, stageCount, codebookSize, ...}
+       , baseField
+       , codebooks
+       } : graphFieldRVQParameters)
+      ({tokenIds, documentTokenOffsets} : graphFieldRVQCode)
+      document
+      documentRowCount =
+  let
+    val tokenFirst = Vector.sub (documentTokenOffsets, document)
+    fun decodeBlock localBlock =
+      let
+        val initial = Vector.tabulate (blockWidth, fn _ => baseField)
+        fun decodeStage (stage, reconstructed) =
+          case Int.compare (stage, stageCount) of
+              LESS =>
+                let
+                  val token =
+                    Vector.sub
+                      (tokenIds, tokenFirst + localBlock * stageCount + stage)
+                  val localIdentifier = token - stage * codebookSize
+                  val atom =
+                    Vector.sub (Vector.sub (codebooks, stage), localIdentifier)
+                in
+                  decodeStage
+                    (stage + 1, addFieldBlocks (reconstructed, atom))
+                end
+            | _ => reconstructed
+      in
+        decodeStage (0, initial)
+      end
+    val blockCount = ceilingDiv documentRowCount blockWidth
+    val blocks = Vector.tabulate (blockCount, decodeBlock)
+  in
+    Vector.tabulate
+      (documentRowCount,
+       fn row =>
+         Vector.sub
+           (Vector.sub (blocks, row div blockWidth), row mod blockWidth))
+  end
+
+(** Local identifiers are stage * codebookSize + selectedCodeword.  Intrinsic
+ * and realized streams receive disjoint outer offsets after the exact geometry
+ * vocabulary before their identifiers enter the one shared literal metadata
+ * embedding.  Decoding removes those known namespaces; it never interprets an
+ * identifier as a graph coordinate. *)
+fun namespaceGraphFieldTokens namespace tokenIds =
+  Vector.map (fn token => namespace + token) tokenIds
+
 type metadata =
   { image : hidden list
   , intrinsicSparsity : hidden list
