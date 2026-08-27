@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 import json
 from pathlib import Path
 
@@ -12,6 +12,7 @@ from codec.task_basis_experiment import task_basis_training_contract_sha256
 
 
 ROOT = Path(__file__).resolve().parents[1]
+EVALUATION_SERIES_CHECKPOINT_NAMES = ("initial", "middle", "final")
 MATCHED_WALLCLOCK_DOCUMENT_METRICS = (
     "selected_autoencoding_coefficient_mse",
     "total_coefficient_mse",
@@ -44,28 +45,239 @@ def _read_mapping(reference: str | Path) -> Mapping[str, object]:
             raise TypeError(f"unsupported retained relation at {path}: {malformed!r}")
 
 
+def _evaluation_scope(source_member_names: tuple[str, ...]) -> str:
+    match source_member_names:
+        case (_single_member,):
+            return "single_source"
+        case (_first_member, _second_member, *_remaining_members):
+            return "joint_source"
+        case ():
+            raise ValueError("evaluation report has no checkpoint-bound sources")
+
+
+def _bound_aggregate_report(
+    report_reference: str | Path,
+    checkpoint_reference: str | Path,
+) -> tuple[
+    Path,
+    Mapping[str, object],
+    str,
+    str,
+    tuple[str, ...],
+]:
+    path = _reference_path(report_reference)
+    report = _read_mapping(path)
+    match report:
+        case {
+            "format": formats.TASK_BASIS_EVALUATION_FORMAT,
+            "checkpoint": str() as retained_checkpoint,
+            "training_contract_sha256": str() as retained_digest,
+            "resolved_training_contract": Mapping() as retained_contract,
+            "evaluation_scope": str() as retained_scope,
+            "source_member_names": list() as retained_member_names,
+            "source_member_count": int() as retained_member_count,
+            "member_reports": Mapping() as retained_member_reports,
+        }:
+            pass
+        case malformed:
+            raise TypeError(
+                f"unsupported aggregate evaluation report {path}: {malformed!r}"
+            )
+    match task_basis_training_contract_sha256(retained_contract) == retained_digest:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                f"aggregate evaluation report {path} training contract does "
+                f"not match its retained digest {retained_digest!r}"
+            )
+    match retained_contract:
+        case {
+            "task_basis_source_members": Mapping() as retained_source_members,
+        }:
+            source_member_names = tuple(
+                str(name) for name in retained_source_members
+            )
+        case malformed:
+            raise TypeError(
+                f"aggregate evaluation report {path} has no checkpoint-bound "
+                f"source membership: {malformed!r}"
+            )
+    derived_scope = _evaluation_scope(source_member_names)
+    report_member_names = tuple(str(name) for name in retained_member_names)
+    member_report_names = tuple(str(name) for name in retained_member_reports)
+    match (
+        _reference_path(retained_checkpoint).resolve()
+        == _reference_path(checkpoint_reference).resolve(),
+        report_member_names == source_member_names,
+        retained_member_count == len(source_member_names),
+        member_report_names == source_member_names,
+        retained_scope == derived_scope,
+    ):
+        case True, True, True, True, True:
+            return (
+                path,
+                report,
+                derived_scope,
+                retained_digest,
+                source_member_names,
+            )
+        case binding:
+            raise ValueError(
+                f"aggregate evaluation report {path} does not match its "
+                f"checkpoint-bound identity: {binding!r}; "
+                f"checkpoint={checkpoint_reference!r}, "
+                f"members={source_member_names!r}, scope={derived_scope!r}"
+            )
+
+
+def _evaluation_series_bindings(
+    checkpoint_directory_reference: object,
+    checkpoint_references: object,
+    report_references: object,
+) -> tuple[
+    tuple[
+        Path,
+        Mapping[str, object],
+        str,
+        str,
+        tuple[str, ...],
+    ],
+    ...,
+]:
+    match (
+        checkpoint_directory_reference,
+        checkpoint_references,
+        report_references,
+    ):
+        case (
+            str() as checkpoint_directory_name,
+            Mapping() as checkpoints,
+            Mapping() as reports,
+        ):
+            checkpoint_directory = _reference_path(
+                checkpoint_directory_name
+            ).resolve()
+        case malformed:
+            raise TypeError(
+                f"unsupported evaluation-series references {malformed!r}"
+            )
+    expected_names = tuple(sorted(EVALUATION_SERIES_CHECKPOINT_NAMES))
+    checkpoint_names = tuple(sorted(str(name) for name in checkpoints))
+    report_names = tuple(sorted(str(name) for name in reports))
+    match (checkpoint_names == expected_names, report_names == expected_names):
+        case True, True:
+            pass
+        case membership:
+            raise ValueError(
+                "evaluation series must declare exact initial/middle/final "
+                f"checkpoint and report references: {membership!r}; "
+                f"checkpoints={checkpoint_names!r}, reports={report_names!r}"
+            )
+    match (checkpoints, reports):
+        case (
+            {
+                "initial": str() as initial_checkpoint,
+                "middle": str() as middle_checkpoint,
+                "final": str() as final_checkpoint,
+            },
+            {
+                "initial": str() as initial_report,
+                "middle": str() as middle_report,
+                "final": str() as final_report,
+            },
+        ):
+            reference_pairs = (
+                ("initial", initial_checkpoint, initial_report),
+                ("middle", middle_checkpoint, middle_report),
+                ("final", final_checkpoint, final_report),
+            )
+        case malformed:
+            raise TypeError(
+                "unsupported evaluation-series checkpoint/report references "
+                f"{malformed!r}"
+            )
+    expected_checkpoint_paths = tuple(
+        checkpoint_directory / f"{name}.pt"
+        for name in EVALUATION_SERIES_CHECKPOINT_NAMES
+    )
+    retained_checkpoint_paths = tuple(
+        _reference_path(checkpoint_reference).resolve()
+        for _name, checkpoint_reference, _report_reference in reference_pairs
+    )
+    retained_report_paths = tuple(
+        _reference_path(report_reference).resolve()
+        for _name, _checkpoint_reference, report_reference in reference_pairs
+    )
+    match (
+        retained_checkpoint_paths == expected_checkpoint_paths,
+        len(set(retained_report_paths)) == len(EVALUATION_SERIES_CHECKPOINT_NAMES),
+    ):
+        case True, True:
+            pass
+        case binding:
+            raise ValueError(
+                "evaluation series does not bind one distinct report to each "
+                f"declared initial/middle/final checkpoint: {binding!r}; "
+                f"expected={expected_checkpoint_paths!r}, "
+                f"checkpoints={retained_checkpoint_paths!r}, "
+                f"reports={retained_report_paths!r}"
+            )
+    bound = tuple(
+        _bound_aggregate_report(report_reference, checkpoint_reference)
+        for _name, checkpoint_reference, report_reference in reference_pairs
+    )
+    scopes = tuple(item[2] for item in bound)
+    digests = tuple(item[3] for item in bound)
+    source_memberships = tuple(item[4] for item in bound)
+    match (
+        scopes,
+        len(set(digests)),
+        len(set(source_memberships)),
+    ):
+        case (("single_source", "single_source", "single_source"), 1, 1):
+            return bound
+        case (("joint_source", "joint_source", "joint_source"), 1, 1):
+            return bound
+        case identity:
+            raise ValueError(
+                "initial/middle/final aggregate reports do not share one "
+                f"checkpoint-bound training identity: {identity!r}"
+            )
+
+
+def task_basis_evaluation_series_scope(
+    checkpoint_directory_reference: object,
+    checkpoint_references: object,
+    report_references: object,
+) -> str:
+    return _evaluation_series_bindings(
+        checkpoint_directory_reference,
+        checkpoint_references,
+        report_references,
+    )[0][2]
+
+
+def tombstone_task_basis_matched_wallclock_relation(
+    output_directory: str | Path,
+) -> Path:
+    path = Path(output_directory) / "matched_wallclock_relation.json"
+    path.write_text(
+        json.dumps(
+            {
+                "format": formats.TASK_BASIS_MATCHED_WALLCLOCK_RELATION_FORMAT,
+                "status": "incomplete",
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    return path
+
+
 def _training_seconds(report: Mapping[str, object]) -> float:
     return float(report["training_state"]["training_seconds"])
-
-
-def _report_pair_training_seconds(
-    item: tuple[Path, Mapping[str, object]],
-) -> float:
-    return _training_seconds(item[1])
-
-
-def _final_aggregate_report(
-    references: Sequence[str | Path],
-) -> tuple[Path, Mapping[str, object]]:
-    reports = tuple(
-        (_reference_path(reference), _read_mapping(reference))
-        for reference in references
-    )
-    match reports:
-        case ():
-            raise ValueError("matched-wallclock comparison requires retained reports")
-        case _:
-            return max(reports, key=_report_pair_training_seconds)
 
 
 def _member_report(
@@ -315,8 +527,11 @@ def _compare_member(
             "format": formats.TASK_BASIS_EVALUATION_SERIES_FORMAT,
             "status": "complete",
             "configuration": str() as retained_configuration,
+            "checkpoint_directory": str() as standalone_checkpoint_directory,
             "maximum_training_seconds": float() | int() as standalone_budget,
-            "reports": list() as standalone_reports,
+            "evaluation_scope": str() as retained_series_scope,
+            "checkpoints": Mapping() as standalone_checkpoints,
+            "reports": Mapping() as standalone_reports,
         }:
             pass
         case malformed:
@@ -341,15 +556,25 @@ def _compare_member(
                 f"standalone wallclock budget for {member_name!r} is "
                 f"{standalone_budget}, joint budget is {declared_training_seconds}"
             )
-    standalone_aggregate_path, standalone_aggregate = _final_aggregate_report(
-        tuple(str(reference) for reference in standalone_reports)
+    standalone_bindings = _evaluation_series_bindings(
+        standalone_checkpoint_directory,
+        standalone_checkpoints,
+        standalone_reports,
     )
+    (
+        standalone_aggregate_path,
+        standalone_aggregate,
+        standalone_scope,
+        _standalone_digest,
+        standalone_source_members,
+    ) = standalone_bindings[2]
     match standalone_aggregate:
         case {
             "evaluation_scope": "single_source",
             "source_member_names": [str() as standalone_member_name],
             "resolved_training_contract": {
                 "execution": Mapping() as standalone_execution,
+                "task_basis_source_members": Mapping(),
             },
         }:
             pass
@@ -359,12 +584,15 @@ def _compare_member(
                 f"aggregate: {malformed!r}"
             )
     match (
+        retained_series_scope == standalone_scope,
+        standalone_scope == "single_source",
         standalone_member_name == member_name,
+        standalone_source_members == (member_name,),
         joint_aggregate["checkpoint"] == standalone_aggregate["checkpoint"],
         joint_aggregate["training_contract_sha256"]
         == standalone_aggregate["training_contract_sha256"],
     ):
-        case True, False, False:
+        case True, True, True, True, False, False:
             pass
         case provenance:
             raise ValueError(
@@ -487,24 +715,20 @@ def _compare_member(
 
 
 def write_task_basis_matched_wallclock_relation(
-    joint_report_paths: Sequence[str | Path],
+    joint_checkpoint_directory: str | Path,
+    joint_checkpoint_references: Mapping[str, object],
+    joint_report_references: Mapping[str, object],
     output_directory: str | Path,
     evaluation: Mapping[str, object],
     declared_training_seconds: float,
 ) -> Path:
     """Retain honest per-source comparisons without entering the objective."""
 
-    path = Path(output_directory) / "matched_wallclock_relation.json"
-    path.write_text(
-        json.dumps(
-            {
-                "format": formats.TASK_BASIS_MATCHED_WALLCLOCK_RELATION_FORMAT,
-                "status": "incomplete",
-            },
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n"
+    path = tombstone_task_basis_matched_wallclock_relation(output_directory)
+    joint_bindings = _evaluation_series_bindings(
+        str(joint_checkpoint_directory),
+        joint_checkpoint_references,
+        joint_report_references,
     )
     match evaluation:
         case {
@@ -519,9 +743,56 @@ def write_task_basis_matched_wallclock_relation(
             raise TypeError(
                 f"unsupported matched-wallclock configuration {malformed!r}"
             )
-    joint_aggregate_path, joint_aggregate = _final_aggregate_report(
-        joint_report_paths
-    )
+    (
+        joint_aggregate_path,
+        joint_aggregate,
+        joint_scope,
+        _joint_digest,
+        joint_source_members,
+    ) = joint_bindings[2]
+    match joint_scope:
+        case "joint_source":
+            pass
+        case malformed:
+            raise ValueError(
+                f"matched-wallclock comparison requires a joint series, got "
+                f"{malformed!r}"
+            )
+    match required_joint_members:
+        case [
+            str() as first_required_member,
+            str() as second_required_member,
+            str() as third_required_member,
+            str() as fourth_required_member,
+        ]:
+            required_members = (
+                first_required_member,
+                second_required_member,
+                third_required_member,
+                fourth_required_member,
+            )
+        case malformed:
+            raise ValueError(
+                "matched-wallclock acceptance requires exactly four declared "
+                f"joint source members, got {malformed!r}"
+            )
+    match tuple(bool(name) for name in required_members):
+        case True, True, True, True:
+            pass
+        case emptiness:
+            raise ValueError(
+                "matched-wallclock acceptance requires four nonempty source "
+                f"member names, got {emptiness!r}"
+            )
+    match joint_source_members == required_members:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "checkpoint-bound joint source membership does not equal the "
+                f"required four members: checkpoint={joint_source_members!r}, "
+                f"required={required_members!r}"
+            )
     match joint_aggregate:
         case {
             "evaluation_scope": "joint_source",
@@ -536,12 +807,11 @@ def write_task_basis_matched_wallclock_relation(
             raise TypeError(
                 f"matched-wallclock comparison requires a joint report: {malformed!r}"
             )
-    required_members = tuple(sorted(str(name) for name in required_joint_members))
-    declared_members = tuple(sorted(str(name) for name in member_reports))
-    aggregate_members = tuple(sorted(str(name) for name in aggregate_member_names))
-    retained_source_members = tuple(sorted(str(name) for name in retained_sources))
-    configuration_members = tuple(sorted(str(name) for name in configurations))
-    reference_members = tuple(sorted(str(name) for name in references))
+    declared_members = tuple(str(name) for name in member_reports)
+    aggregate_members = tuple(str(name) for name in aggregate_member_names)
+    retained_source_members = tuple(str(name) for name in retained_sources)
+    configuration_members = tuple(str(name) for name in configurations)
+    reference_members = tuple(str(name) for name in references)
     match (
         declared_members == required_members,
         aggregate_members == required_members,
@@ -623,8 +893,11 @@ def write_task_basis_matched_wallclock_relation(
 
 
 __all__ = [
+    "EVALUATION_SERIES_CHECKPOINT_NAMES",
     "MATCHED_WALLCLOCK_DOCUMENT_METRICS",
     "MATCHED_WALLCLOCK_HISTOGRAM_METRIC",
     "MATCHED_WALLCLOCK_RELATIONS",
+    "task_basis_evaluation_series_scope",
+    "tombstone_task_basis_matched_wallclock_relation",
     "write_task_basis_matched_wallclock_relation",
 ]

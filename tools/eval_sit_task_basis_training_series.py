@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping
 import json
 from pathlib import Path
 import sys
@@ -16,6 +15,9 @@ from codec.sit_task_basis_checkpoint_evaluation import evaluate_checkpoint
 from codec.sit_configuration_io import load_configuration
 from codec.task_basis_formats import TASK_BASIS_EVALUATION_SERIES_FORMAT
 from codec.task_basis_matched_wallclock import (
+    EVALUATION_SERIES_CHECKPOINT_NAMES,
+    task_basis_evaluation_series_scope,
+    tombstone_task_basis_matched_wallclock_relation,
     write_task_basis_matched_wallclock_relation,
 )
 from codec.repository_paths import repository_reference
@@ -55,44 +57,58 @@ def main() -> None:
         )
         + "\n"
     )
-    checkpoint_candidates = (
-        checkpoint_directory / "initial.pt",
-        checkpoint_directory / "middle.pt",
-        checkpoint_directory / "final.pt",
-    )
-    match tuple(path.exists() for path in checkpoint_candidates):
+    tombstone_task_basis_matched_wallclock_relation(output_directory)
+    checkpoints = {
+        name: checkpoint_directory / f"{name}.pt"
+        for name in EVALUATION_SERIES_CHECKPOINT_NAMES
+    }
+    match tuple(path.exists() for path in checkpoints.values()):
         case (True, True, True):
-            checkpoints = checkpoint_candidates
+            pass
         case availability:
             raise FileNotFoundError(
                 "training-series evaluation requires initial, middle, and "
                 f"final checkpoints in {checkpoint_directory}; retained "
                 f"availability is {availability!r}"
             )
-    reports = tuple(
-        evaluate_checkpoint(
+    reports = {
+        name: evaluate_checkpoint(
             checkpoint,
             configuration,
             device_name=arguments.device,
             publish_artifacts=True,
         )
-        for checkpoint in checkpoints
-    )
+        for name, checkpoint in checkpoints.items()
+    }
     trajectory = write_task_basis_training_trajectory(
-        reports,
+        tuple(reports.values()),
         output_directory,
         configuration["presentation"],
         ROOT / str(configuration["telemetry"]["path"]),
     )
-    match configuration["evaluation"]:
-        case {"matched_wallclock": Mapping()}:
+    checkpoint_directory_reference = repository_reference(checkpoint_directory)
+    checkpoint_references = {
+        name: repository_reference(path) for name, path in checkpoints.items()
+    }
+    report_references = {
+        name: repository_reference(path) for name, path in reports.items()
+    }
+    evaluation_scope = task_basis_evaluation_series_scope(
+        checkpoint_directory_reference,
+        checkpoint_references,
+        report_references,
+    )
+    match evaluation_scope:
+        case "joint_source":
             matched_wallclock = write_task_basis_matched_wallclock_relation(
-                reports,
+                checkpoint_directory_reference,
+                checkpoint_references,
+                report_references,
                 output_directory,
                 configuration["evaluation"],
                 float(configuration["training"]["maximum_training_seconds"]),
             )
-        case _:
+        case "single_source":
             matched_wallclock = None
     match matched_wallclock:
         case None:
@@ -105,16 +121,13 @@ def main() -> None:
             {
                 "format": TASK_BASIS_EVALUATION_SERIES_FORMAT,
                 "status": "complete",
-                "checkpoint_directory": repository_reference(
-                    checkpoint_directory
-                ),
+                "evaluation_scope": evaluation_scope,
+                "checkpoint_directory": checkpoint_directory_reference,
                 "configuration": repository_reference(
                     arguments.configuration.expanduser().resolve()
                 ),
-                "checkpoints": [
-                    repository_reference(path) for path in checkpoints
-                ],
-                "reports": [repository_reference(path) for path in reports],
+                "checkpoints": checkpoint_references,
+                "reports": report_references,
                 "training_trajectory": repository_reference(trajectory),
                 "maximum_training_seconds": float(
                     configuration["training"]["maximum_training_seconds"]
