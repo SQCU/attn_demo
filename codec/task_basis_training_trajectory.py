@@ -571,11 +571,6 @@ def _model_free_baseline_evidence(
                     value_semantic = (
                         "mean_with_population_standard_deviation"
                     )
-                case malformed:
-                    raise TypeError(
-                        "model-free metric population/column contract does "
-                        f"not agree: {malformed!r}"
-                    )
                 case unsupported:
                     raise TypeError(
                         "model-free retained population and metric column "
