@@ -41,6 +41,15 @@ def main() -> None:
         nargs="+",
         required=True,
     )
+    parser.add_argument(
+        "--source-intervals-per-duration",
+        type=int,
+        required=True,
+        help=(
+            "deterministic stratum-midpoint source intervals selected for "
+            "each duration class"
+        ),
+    )
     parser.add_argument("--application", default="audio")
     parser.add_argument("--vbr-mode", default="on")
     parser.add_argument("--frame-duration-milliseconds", type=int, default=20)
@@ -82,6 +91,9 @@ def main() -> None:
             dataset_identity=arguments.dataset_identity,
             duration_classes_seconds=tuple(
                 arguments.duration_classes_seconds
+            ),
+            source_intervals_per_duration=(
+                arguments.source_intervals_per_duration
             ),
             configured_bitrates_bits_per_second=tuple(
                 arguments.bitrates_bits_per_second

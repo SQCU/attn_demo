@@ -39,6 +39,20 @@ counts and SHA-256 values. The source loader verifies the descriptor, source
 dataset identity/digest, every declared interval, each fetched container
 digest, decoded sample count, and decoded PCM digest.
 
+Construction selects a fixed declared number `K` of source intervals for each
+duration class. For a duration of `D` samples, media row `m` contributes
+`max(source_sample_count[m] - D + 1, 0)` admissible interval starts. These
+starts are concatenated in stable media-row and start-sample order. If their
+total is `V`, interval ordinal `j` selects the deterministic stratum midpoint
+`floor((2j + 1) * V / (2K))` for `0 <= j < K`. Mapping that ordinal back
+through the per-media prefix counts gives an exact media-contained interval;
+no interval crosses a media boundary. `K` must be positive and no larger than
+`V`, so every selected interval is distinct. Every configured bitrate is
+applied to those same `K` source intervals. Thus the artifact contains exactly
+`K * duration-class-count * bitrate-count` rows while covering the complete
+population uniformly by admissible start position rather than by media-file
+identity.
+
 No source path is serialized into this donor artifact. Experiment
 configuration names the independently content-addressed original-media and
 donor datasets; it never names a workstation directory.
@@ -97,6 +111,7 @@ python3 tools/build_audio_opus_donor_population.py \
   --output-directory <fresh-durable-replica-directory> \
   --dataset-identity ghost_in_the_shell_audio_opus_donor_v1 \
   --duration-classes-seconds 2 8 16 \
+  --source-intervals-per-duration 64 \
   --bitrates-bits-per-second 16000 32000 64000 128000 \
   --ffmpeg-timeout-seconds 120 \
   --maximum-pcm-bytes 6144000 \

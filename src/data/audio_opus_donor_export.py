@@ -37,6 +37,7 @@ OPUS_DONOR_DESCRIPTOR_FILE = "dataset_descriptor.json"
 class AudioOpusDonorBuildConfig(NamedTuple):
     dataset_identity: str
     duration_classes_seconds: tuple[int, ...]
+    source_intervals_per_duration: int
     configured_bitrates_bits_per_second: tuple[int, ...]
     application: str
     vbr_mode: str
@@ -53,6 +54,11 @@ class BuiltAudioOpusDonorArtifact(NamedTuple):
     packet_path: Path
     descriptor_path: Path
     descriptor: DatasetDescriptor
+
+
+class _AudioOpusSourceInterval(NamedTuple):
+    media_index: int
+    media_start_sample: int
 
 
 def _ffmpeg_filter(
@@ -106,6 +112,66 @@ def _one_tile_schedule(
     )
 
 
+def _source_interval_at_population_ordinal(
+    valid_start_counts: tuple[int, ...],
+    population_ordinal: int,
+) -> _AudioOpusSourceInterval:
+    prior_start_count = 0
+    for media_index, valid_start_count in enumerate(valid_start_counts):
+        next_start_count = prior_start_count + valid_start_count
+        match population_ordinal < next_start_count:
+            case True:
+                return _AudioOpusSourceInterval(
+                    media_index,
+                    population_ordinal - prior_start_count,
+                )
+            case False:
+                prior_start_count = next_start_count
+    raise ValueError("source interval ordinal exceeds the valid-start population")
+
+
+def _stratified_source_intervals(
+    population: AudioMediaPopulation,
+    *,
+    sample_count: int,
+    interval_count: int,
+) -> tuple[_AudioOpusSourceInterval, ...]:
+    """Choose deterministic stratum midpoints from every valid corpus start."""
+
+    match interval_count > 0:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "source intervals per duration must be a positive finite count"
+            )
+    valid_start_counts = tuple(
+        max(media.sample_count - sample_count + 1, 0)
+        for media in population.records
+    )
+    total_valid_start_count = sum(valid_start_counts)
+    match total_valid_start_count >= interval_count:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "source intervals per duration exceeds the number of distinct "
+                f"valid starts for {sample_count} samples: requested "
+                f"{interval_count}, available {total_valid_start_count}"
+            )
+    return tuple(
+        _source_interval_at_population_ordinal(
+            valid_start_counts,
+            (
+                (2 * interval_ordinal + 1)
+                * total_valid_start_count
+                // (2 * interval_count)
+            ),
+        )
+        for interval_ordinal in range(interval_count)
+    )
+
+
 def build_audio_opus_donor_population(
     population: AudioMediaPopulation,
     output_directory: str | Path,
@@ -153,98 +219,99 @@ def build_audio_opus_donor_population(
                     raise ValueError(
                         "configured Opus tile exceeds the declared PCM buffer"
                     )
-            for media_index, media in enumerate(population.records):
-                tile_count = media.sample_count // sample_count
-                for tile_ordinal in range(tile_count):
-                    media_start = tile_ordinal * sample_count
-                    schedule = _one_tile_schedule(
-                        population,
-                        tile_identity=tile_identity,
-                        duration_index=duration_index,
-                        media_index=media_index,
-                        media_start_sample=media_start,
-                        sample_count=sample_count,
+            source_intervals = _stratified_source_intervals(
+                population,
+                sample_count=sample_count,
+                interval_count=config.source_intervals_per_duration,
+            )
+            for source_interval in source_intervals:
+                media_index = source_interval.media_index
+                media_start = source_interval.media_start_sample
+                media = population.records[media_index]
+                schedule = _one_tile_schedule(
+                    population,
+                    tile_identity=tile_identity,
+                    duration_index=duration_index,
+                    media_index=media_index,
+                    media_start_sample=media_start,
+                    sample_count=sample_count,
+                )
+                clips = pack_audio_clips(
+                    population,
+                    schedule,
+                    device="cpu",
+                )
+                pcm = bytes(cpu_tensor_byte_view(clips.values.contiguous()))
+                for bitrate in config.configured_bitrates_bits_per_second:
+                    encoded = _ffmpeg_filter(
+                        ffmpeg_libopus_encoder_command(
+                            runtime.executable,
+                            sample_rate=population.sample_rate,
+                            channel_count=population.channel_count,
+                            configured_bitrate_bits_per_second=bitrate,
+                            law=runtime.encoder_law,
+                        ),
+                        pcm,
+                        config.ffmpeg_timeout_seconds,
                     )
-                    clips = pack_audio_clips(
-                        population,
-                        schedule,
-                        device="cpu",
-                    )
-                    pcm = bytes(cpu_tensor_byte_view(clips.values.contiguous()))
-                    for bitrate in config.configured_bitrates_bits_per_second:
-                        encoded = _ffmpeg_filter(
-                            ffmpeg_libopus_encoder_command(
-                                runtime.executable,
-                                sample_rate=population.sample_rate,
-                                channel_count=population.channel_count,
-                                configured_bitrate_bits_per_second=bitrate,
-                                law=runtime.encoder_law,
-                            ),
-                            pcm,
-                            config.ffmpeg_timeout_seconds,
-                        )
-                        match len(encoded) <= config.maximum_packet_bytes:
-                            case True:
-                                pass
-                            case False:
-                                raise ValueError(
-                                    "encoded Opus tile exceeds declared packet "
-                                    "buffer"
-                                )
-                        decoded = _ffmpeg_filter(
-                            ffmpeg_opus_decoder_command(
-                                runtime.executable,
-                                sample_rate=population.sample_rate,
-                                channel_count=population.channel_count,
-                                law=decoder_law,
-                            ),
-                            encoded,
-                            config.ffmpeg_timeout_seconds,
-                        )
-                        decoded_sample_count = len(decoded) // (
-                            population.channel_count * torch.float32.itemsize
-                        )
-                        match (
-                            len(decoded)
-                            == decoded_sample_count
-                            * population.channel_count
-                            * torch.float32.itemsize,
-                            decoded_sample_count == sample_count,
-                        ):
-                            case (True, True):
-                                pass
-                            case _:
-                                raise ValueError(
-                                    "Opus roundtrip did not preserve the exact "
-                                    "tile sample relation"
-                                )
-                        packets.write(encoded)
-                        packet_digest.update(encoded)
-                        records.append(
-                            AudioOpusDonorTile(
-                                tile_identity=tile_identity,
-                                source_artifact_id=media.artifact_id,
-                                source_media_index=media_index,
-                                source_media_start_sample=media_start,
-                                source_corpus_start_sample=(
-                                    media.corpus_sample_offset + media_start
-                                ),
-                                source_sample_count=sample_count,
-                                duration_class_samples=sample_count,
-                                configured_bitrate_bits_per_second=bitrate,
-                                container_byte_offset=packet_byte_offset,
-                                container_byte_length=len(encoded),
-                                container_sha256=hashlib.sha256(
-                                    encoded
-                                ).hexdigest(),
-                                decoded_sample_count=decoded_sample_count,
-                                decoded_f32le_sha256=hashlib.sha256(
-                                    decoded
-                                ).hexdigest(),
+                    match len(encoded) <= config.maximum_packet_bytes:
+                        case True:
+                            pass
+                        case False:
+                            raise ValueError(
+                                "encoded Opus tile exceeds declared packet "
+                                "buffer"
                             )
+                    decoded = _ffmpeg_filter(
+                        ffmpeg_opus_decoder_command(
+                            runtime.executable,
+                            sample_rate=population.sample_rate,
+                            channel_count=population.channel_count,
+                            law=decoder_law,
+                        ),
+                        encoded,
+                        config.ffmpeg_timeout_seconds,
+                    )
+                    decoded_sample_count = len(decoded) // (
+                        population.channel_count * torch.float32.itemsize
+                    )
+                    match (
+                        len(decoded)
+                        == decoded_sample_count
+                        * population.channel_count
+                        * torch.float32.itemsize,
+                        decoded_sample_count == sample_count,
+                    ):
+                        case (True, True):
+                            pass
+                        case _:
+                            raise ValueError(
+                                "Opus roundtrip did not preserve the exact "
+                                "tile sample relation"
+                            )
+                    packets.write(encoded)
+                    packet_digest.update(encoded)
+                    records.append(
+                        AudioOpusDonorTile(
+                            tile_identity=tile_identity,
+                            source_artifact_id=media.artifact_id,
+                            source_media_index=media_index,
+                            source_media_start_sample=media_start,
+                            source_corpus_start_sample=(
+                                media.corpus_sample_offset + media_start
+                            ),
+                            source_sample_count=sample_count,
+                            duration_class_samples=sample_count,
+                            configured_bitrate_bits_per_second=bitrate,
+                            container_byte_offset=packet_byte_offset,
+                            container_byte_length=len(encoded),
+                            container_sha256=hashlib.sha256(encoded).hexdigest(),
+                            decoded_sample_count=decoded_sample_count,
+                            decoded_f32le_sha256=hashlib.sha256(decoded).hexdigest(),
                         )
-                        packet_byte_offset += len(encoded)
-                    tile_identity += 1
+                    )
+                    packet_byte_offset += len(encoded)
+                tile_identity += 1
     match len(records):
         case 0:
             raise ValueError("configured donor construction produced no tiles")
