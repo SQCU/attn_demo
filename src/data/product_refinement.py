@@ -137,7 +137,7 @@ def _stable_lexicographic_order(
         refined = refined.index_select(
             0,
             torch.argsort(
-                values.index_select(0, refined)[:, column],
+                values[:, column].index_select(0, refined),
                 stable=True,
             ),
         )
@@ -201,18 +201,23 @@ def _unique_lexicographic_rows(
     values: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     order = lexicographic_relation_order(values)
-    ordered = values.index_select(0, order)
-    changed = torch.cat(
-        (
-            torch.ones_like(ordered[:1, 0], dtype=torch.bool),
-            ordered[1:].ne(ordered[:-1]).any(1),
-        )
+    changed = torch.zeros(
+        values.shape[0],
+        dtype=torch.bool,
+        device=values.device,
     )
+    changed[:1] = True
+    for column in range(values.shape[1]):
+        ordered_column = values[:, column].index_select(0, order)
+        changed[1:].logical_or_(
+            ordered_column[1:].ne(ordered_column[:-1])
+        )
     starts = torch.nonzero(changed).flatten()
     sorted_groups = changed.to(torch.int64).cumsum(0) - 1
     inverse = torch.empty_like(sorted_groups)
     inverse.scatter_(0, order, sorted_groups)
-    return ordered.index_select(0, starts), inverse
+    unique_positions = order.index_select(0, starts)
+    return values.index_select(0, unique_positions), inverse
 
 
 def _exact_row_positions(
