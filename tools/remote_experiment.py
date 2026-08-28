@@ -1243,7 +1243,12 @@ def _controller_command(
             return (
                 "env",
                 f"CUDA_VISIBLE_DEVICES={cuda_visible_device}",
-                "python3",
+                "uv",
+                "run",
+                "--frozen",
+                "--extra",
+                "viz",
+                "python",
                 "tools/run_sit_task_basis_experiment.py",
                 paths.configuration_reference.as_posix(),
             )
