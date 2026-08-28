@@ -39,6 +39,8 @@ from src.data.production_autoembedding_schema import (
 PRODUCTION_AUTOEMBEDDING_SERIES_SCHEMA = (
     TASK_BASIS_PRODUCTION_AUTOEMBEDDING_SERIES_FORMAT
 )
+
+
 class _TrainingPoint(NamedTuple):
     step: int
     seconds: float
@@ -164,7 +166,7 @@ def _metric_columns(
 
 def _nonempty_signal_relation(
     value: object,
-    source_identities: tuple[int, ...],
+    source_identity: int,
 ) -> _ProjectionCoverage:
     match value:
         case {
@@ -182,7 +184,7 @@ def _nonempty_signal_relation(
         case (
             {
                 "name": "document",
-                "axes": ["source_member_ordinal", "source_identity"],
+                "axes": ["source_identity"],
                 "population_row_count": int() as document_count,
                 "coordinates": list() as document_coordinates,
                 "columns": Mapping() as document_columns,
@@ -190,7 +192,6 @@ def _nonempty_signal_relation(
             {
                 "name": "projection_family",
                 "axes": [
-                    "source_member_ordinal",
                     "source_identity",
                     "projection_family",
                 ],
@@ -210,22 +211,17 @@ def _nonempty_signal_relation(
         case malformed:
             raise ValueError(f"coefficient tables are malformed: {malformed!r}")
     expected_coordinates = (
+        [[source_identity]],
         [
-            [member_ordinal, identity]
-            for member_ordinal, identity in enumerate(source_identities)
-        ],
-        [
-            [member_ordinal, identity, family]
-            for member_ordinal, identity in enumerate(source_identities)
+            [source_identity, family]
             for family in range(
                 len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES)
             )
         ],
     )
     expected = (
-        len(source_identities),
-        len(source_identities)
-        * len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES),
+        1,
+        len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES),
         *expected_coordinates,
         PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
         PRODUCTION_AUTOEMBEDDING_PROJECTION_METRICS,
@@ -238,13 +234,12 @@ def _nonempty_signal_relation(
     document_values = _metric_columns(
         document_columns,
         PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
-        len(source_identities),
+        1,
     )
     projection_values = _metric_columns(
         projection_columns,
         PRODUCTION_AUTOEMBEDDING_PROJECTION_METRICS,
-        len(source_identities)
-        * len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES),
+        len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES),
     )
     document_rows = tuple(
         _count_value(value)
@@ -283,16 +278,16 @@ def _nonempty_signal_relation(
         ]
     )
     family_count = len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES)
-    for source_ordinal, signal in enumerate(
+    for document_ordinal, signal in enumerate(
         document_values["selected_autoembedding_target_coefficient_rms"]
     ):
-        begin = source_ordinal * family_count
+        begin = document_ordinal * family_count
         end = begin + family_count
         family_rows = projection_rows[begin:end]
         family_scalars = projection_scalars[begin:end]
         match (
-            document_rows[source_ordinal] == sum(family_rows),
-            document_scalars[source_ordinal] == sum(family_scalars),
+            document_rows[document_ordinal] == sum(family_rows),
+            document_scalars[document_ordinal] == sum(family_scalars),
             sum(family_rows) > 0,
             sum(family_scalars) > 0,
             math.isfinite(signal),
@@ -305,7 +300,7 @@ def _nonempty_signal_relation(
                     "autoembedding document signal is incomplete: "
                     f"{malformed!r}"
                 )
-    joint_family_coverage = (
+    projection_family_coverage = (
         tuple(
             sum(projection_rows[family::family_count]) > 0
             for family in range(family_count)
@@ -315,12 +310,12 @@ def _nonempty_signal_relation(
             for family in range(family_count)
         ),
     )
-    match joint_family_coverage:
+    match projection_family_coverage:
         case (True, True), (True, True):
             pass
         case malformed:
             raise ValueError(
-                "joint autoembedding projection coverage is incomplete: "
+                "autoembedding projection coverage is incomplete: "
                 f"{malformed!r}"
             )
     return _ProjectionCoverage(
@@ -363,7 +358,6 @@ def _count_tensor(value: object, shape: tuple[int, ...]) -> int:
 
 def _density(
     value: object,
-    source_count: int,
     coverage: _ProjectionCoverage,
 ) -> None:
     match value:
@@ -383,7 +377,6 @@ def _density(
     expected = (
         PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES,
         (
-            "source_member_ordinal",
             "projection_family",
             "normalized_target_bin",
             "normalized_output_bin",
@@ -394,7 +387,6 @@ def _density(
             _count_tensor(
                 counts,
                 (
-                    source_count,
                     len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES),
                     PRODUCTION_AUTOEMBEDDING_DENSITY_BIN_COUNT,
                     PRODUCTION_AUTOEMBEDDING_DENSITY_BIN_COUNT,
@@ -403,29 +395,27 @@ def _density(
         case False:
             raise ValueError(f"density axes shifted: {binding!r}")
     family_count = len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES)
-    for source_ordinal in range(source_count):
-        for family_ordinal in range(family_count):
-            position = source_ordinal * family_count + family_ordinal
-            in_bound = _count_tensor(
-                counts[source_ordinal][family_ordinal],
-                (
-                    PRODUCTION_AUTOEMBEDDING_DENSITY_BIN_COUNT,
-                    PRODUCTION_AUTOEMBEDDING_DENSITY_BIN_COUNT,
-                ),
-            )
-            retained = (
-                in_bound
-                + coverage.out_of_bound_scalars[position]
-                + coverage.nonfinite_scalars[position]
-            )
-            match retained == coverage.selected_scalars[position]:
-                case True:
-                    pass
-                case False:
-                    raise ValueError(
-                        "density population does not equal selected scalars at "
-                        f"source/family {(source_ordinal, family_ordinal)!r}"
-                    )
+    for family_ordinal in range(family_count):
+        in_bound = _count_tensor(
+            counts[family_ordinal],
+            (
+                PRODUCTION_AUTOEMBEDDING_DENSITY_BIN_COUNT,
+                PRODUCTION_AUTOEMBEDDING_DENSITY_BIN_COUNT,
+            ),
+        )
+        retained = (
+            in_bound
+            + coverage.out_of_bound_scalars[family_ordinal]
+            + coverage.nonfinite_scalars[family_ordinal]
+        )
+        match retained == coverage.selected_scalars[family_ordinal]:
+            case True:
+                pass
+            case False:
+                raise ValueError(
+                    "density population does not equal selected scalars at "
+                    f"projection family {family_ordinal!r}"
+                )
 
 
 def _member_identities(
@@ -434,11 +424,11 @@ def _member_identities(
 ) -> tuple[int, ...]:
     match members:
         case Mapping() as retained:
-            match tuple(retained) == tuple(names):
+            match set(retained) == set(names):
                 case True:
                     pass
                 case False:
-                    raise ValueError("member order shifted")
+                    raise ValueError("member names shifted")
         case malformed:
             raise TypeError(f"members are malformed: {malformed!r}")
     identities = []
@@ -455,40 +445,34 @@ def _member_identities(
 
 def _contract_member_coordinates(
     contract: Mapping[str, object],
+    presentation_names: Sequence[str],
 ) -> tuple[tuple[str, ...], tuple[int, ...]]:
     match contract:
-        case {"members": list() as members}:
+        case {"representatives": Mapping() as members}:
             pass
         case malformed:
             raise TypeError(
                 "production autoembedding contract members are malformed: "
                 f"{malformed!r}"
             )
-    names = []
     identities = []
-    for expected_ordinal, member in enumerate(members):
-        match member:
+    match set(members) == set(presentation_names):
+        case True:
+            pass
+        case False:
+            raise ValueError("production autoembedding representative set shifted")
+    for member_name in presentation_names:
+        match members[member_name]:
             case {
-                "member_ordinal": int() as member_ordinal,
-                "member_name": str() as member_name,
                 "source_identity": int() as source_identity,
             }:
-                binding = member_ordinal == expected_ordinal
+                identities.append(source_identity)
             case malformed:
                 raise TypeError(
                     "production autoembedding contract member is malformed: "
                     f"{malformed!r}"
                 )
-        match binding:
-            case True:
-                names.append(member_name)
-                identities.append(source_identity)
-            case False:
-                raise ValueError(
-                    "production autoembedding contract member ordinal shifted: "
-                    f"{member_ordinal!r} != {expected_ordinal!r}"
-                )
-    return tuple(names), tuple(identities)
+    return tuple(presentation_names), tuple(identities)
 
 
 def _checkpoint_bindings(
@@ -541,7 +525,7 @@ def _training_point(value: object) -> _TrainingPoint:
 def _checkpoint_observations(
     values: object,
     checkpoints: Sequence[ProductionAutoembeddingCheckpointBinding],
-    source_identities: tuple[int, ...],
+    source_coordinates: Mapping[str, int],
 ) -> None:
     match values:
         case list() as observations:
@@ -563,8 +547,7 @@ def _checkpoint_observations(
                 "checkpoint": str() as name,
                 "checkpoint_sha256": str() as sha256,
                 "training_state": state,
-                "serialized_coefficient_relation": relation,
-                "density": density,
+                "source_observations": Mapping() as source_observations,
             }:
                 pass
             case malformed:
@@ -597,8 +580,27 @@ def _checkpoint_observations(
             case malformed:
                 raise ValueError(f"observation binding shifted: {malformed!r}")
         preceding = point
-        coverage = _nonempty_signal_relation(relation, source_identities)
-        _density(density, len(source_identities), coverage)
+        match set(source_observations) == set(source_coordinates):
+            case True:
+                pass
+            case False:
+                raise ValueError("checkpoint source observation set shifted")
+        for source_name, source_identity in source_coordinates.items():
+            match source_observations[source_name]:
+                case {
+                    "serialized_coefficient_relation": relation,
+                    "density": density,
+                }:
+                    coverage = _nonempty_signal_relation(
+                        relation,
+                        source_identity,
+                    )
+                    _density(density, coverage)
+                case malformed:
+                    raise ValueError(
+                        "source autoembedding observation is malformed: "
+                        f"{source_name!r}: {malformed!r}"
+                    )
 
 
 def production_autoembedding_evidence_references(
@@ -701,11 +703,21 @@ def production_autoembedding_evidence_references(
             pass
         case malformed:
             raise ValueError(f"manifest identity is unbound: {malformed!r}")
+    match retained_autoembedding_contract:
+        case {"policy_step": int() as policy_step}:
+            pass
+        case malformed:
+            raise ValueError(
+                "production autoembedding policy step is malformed: "
+                f"{malformed!r}"
+            )
     expected_shared = {
-        "packet_relation": "PackedBasisRows",
-        "packed_member_count": 4,
+        "document_relation": "PackedBasisRows",
+        "source_execution": "separate_ragged_document_calls",
+        "model_calls_per_checkpoint": 4,
         "input_relation": "training_policy_selected_coefficient_rows",
-        "representative_training_update": 1,
+        "representative_policy_step": policy_step,
+        "figure_order_semantics": "presentation_only",
         "production_function": (
             "src.dnn.modules.task_basis_operations."
             "production_autoembedding_evidence"
@@ -724,7 +736,10 @@ def production_autoembedding_evidence_references(
         case False:
             raise ValueError(f"shared execution shifted: {shared!r}")
     contract_member_names, contract_source_identities = (
-        _contract_member_coordinates(retained_autoembedding_contract)
+        _contract_member_coordinates(
+            retained_autoembedding_contract,
+            retained_names,
+        )
     )
     manifest_source_identities = _member_identities(
         members,
@@ -746,7 +761,14 @@ def production_autoembedding_evidence_references(
     _checkpoint_observations(
         observations,
         checkpoints,
-        contract_source_identities,
+        {
+            name: identity
+            for name, identity in zip(
+                contract_member_names,
+                contract_source_identities,
+                strict=True,
+            )
+        },
     )
     retained_figure = (
         _reference(figure_path),

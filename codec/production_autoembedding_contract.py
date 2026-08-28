@@ -10,7 +10,7 @@ from codec.sit_configuration_io import merge_configuration
 from codec.task_basis_presentation import task_basis_policy_for_step
 from src.data import production_autoembedding_schema as auto_schema
 from src.data.task_basis_cover_schedule import (
-    initial_task_basis_cover_cursors,
+    task_basis_source_identity_for_visit,
 )
 from src.data.task_basis_source_case import (
     task_basis_source_members_from_mapping,
@@ -125,14 +125,15 @@ def production_autoembedding_contract(
     deployment_reference: str,
     deployment: Mapping[str, object],
 ) -> dict[str, object]:
-    """Derive update-one coordinates; no evaluator literals may replace them."""
+    """Bind one orderless representative per configured source case."""
 
     match configuration:
         case {
             "production_autoembedding": {
                 "runtime_deployment": str() as retained_deployment,
                 "input_relation": "training_policy_selected_coefficient_rows",
-                "training_update": 1,
+                "policy_step": int() as policy_step,
+                "representative_visit_ordinal": int() as visit_ordinal,
                 "density": {
                     "name": auto_schema.PRODUCTION_AUTOEMBEDDING_DENSITY_NAME,
                 },
@@ -156,56 +157,30 @@ def production_autoembedding_contract(
             )
     dataset_service_runtime_configuration(configuration, deployment)
     members = task_basis_source_members_from_mapping(configuration)
-    cursors = initial_task_basis_cover_cursors(population, members)
-    match members, cursors:
-        case (_first, _second, _third, _fourth), (
-            _first_cursor,
-            _second_cursor,
-            _third_cursor,
-            _fourth_cursor,
-        ):
+    match members:
+        case (_first, *_rest):
             pass
         case malformed:
             raise ValueError(
-                "production autoembedding requires four update-one members: "
+                "production autoembedding requires configured members: "
                 f"{malformed!r}"
             )
-    retained_members = []
-    for member_ordinal, (member, member_cursors) in enumerate(
-        zip(members, cursors, strict=True)
-    ):
-        match member_cursors.cursors:
-            case (cursor,):
-                pass
-            case malformed:
-                raise ValueError(
-                    "production autoembedding requires one update-one document "
-                    f"for {member.name!r}: {malformed!r}"
-                )
-        match (
-            member_cursors.member_ordinal == member_ordinal,
-            member_cursors.member_name == member.name,
-            cursor.visit_ordinal,
-            cursor.cover_ordinal,
-        ):
-            case True, True, 0, 0:
-                retained_members.append(
-                    {
-                        "member_ordinal": member_ordinal,
-                        "member_name": member.name,
-                        "source_identity": cursor.source_identity,
-                    }
-                )
-            case malformed:
-                raise ValueError(
-                    "production autoembedding update-one cursor shifted: "
-                    f"{malformed!r}"
-                )
-    policy = task_basis_policy_for_step(training, 0)
+    retained_members = {
+        member.name: {
+            "source_identity": task_basis_source_identity_for_visit(
+                population,
+                member.name,
+                visit_ordinal,
+            )
+        }
+        for member in members
+    }
+    policy = task_basis_policy_for_step(training, policy_step)
     return {
         "input_relation": "training_policy_selected_coefficient_rows",
-        "training_update": 1,
-        "members": retained_members,
+        "policy_step": policy_step,
+        "representative_visit_ordinal": visit_ordinal,
+        "representatives": retained_members,
         "policy": {
             "name": policy.name,
             "critical_epsilon": policy.critical_epsilon,

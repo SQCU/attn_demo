@@ -157,8 +157,9 @@ to one time coordinate, or interpreted through an audio/video case. Its
 synchronized dyadic stages are ordinary 16-child logical stages, stored as a
 ragged present-edge relation when some children are absent.
 
-The four immediately required signatures are applications of this one
-construction, not four source or model cases. Let `S` be the number of
+The four immediately required source cases are applications of this one
+construction and model path, not four source-specific representations or
+model paths. Let `S` be the number of
 non-temporal support axes. Then `R = T + S`, temporal axes occupy `[0,T)`, and
 non-temporal support axes occupy `[T,R)`:
 
@@ -189,8 +190,8 @@ complete_row_position := arange(length(body))
 ```
 
 A policy-selected body retains the corresponding `complete_row_position` for
-each surviving row. Joint packet concatenation rebases that one-dimensional
-relation by the preceding members' complete row counts. It exists only to
+each surviving row. The relation is local to one ragged document microbatch;
+no preceding source or member count rebases it. It exists only to
 scatter selected H-rank latents back into the source-authored complete decoder
 layout without reconstructing or sorting task addresses; it is not serialized
 as a metadata token, Morton object, refinement axis, or model feature.
@@ -674,7 +675,8 @@ The task-basis address and the refinement coordinate are separate explicit
 ragged relations. The address retains every coordinate required by synthesis
 and task-space metrics. In document `d`, each coefficient row has exactly
 `R_d` refinement-coordinate values framed by row offsets; another document in
-the same packed update may declare a different rank. Those values name only
+another separately executed microbatch in the same optimizer accumulation
+window may declare a different rank. Those values name only
 the stage-local support lattice consumed by generalized Morton lowering.
 Shared code never guesses one from selected address columns, so adding time to
 a static basis cannot silently reinterpret a window-family, chirp-rate, gauge,
@@ -691,9 +693,11 @@ embedding/unembedding, SiT trunks, and support/value/rate metric functional.
 Configuration selects analysis, synthesis, codec donor, and named secondary
 presentation before lowering; no sequence value reopens that selection.
 
-Documents in one update remain ragged. Training concatenates independently
-sampled documents and carries offsets; it never pads or shape-buckets them to
-a common coefficient count.
+Documents in one optimizer update remain ragged and execute as independent
+model microbatches. Training uniformly selects one source case per microbatch,
+exhausts that document's covers, scales and accumulates its gradient, and only
+then advances to the next draw. It never concatenates sources, pads, stacks,
+or shape-buckets documents to a common coefficient count.
 
 ### Complete complex audio chirplet source
 
@@ -770,11 +774,12 @@ This lowering retains the exact complete-frame coefficient population before
 any rate policy. Critical-epsilon and child-tail decisions operate only on the
 resulting present-edge forest. A context or storage limit may split execution
 into ragged covers, but it may not delete complete coefficients or redefine
-the target before this relation exists. One logical optimizer update prepares
-each sampled document and constructs its grouped cover relation once. Bounded
-model calls lower cover ordinals from that retained authority, pack every
-cover as an independent ragged physical document, and accumulate exact row
-and selected-autoembedding receipts before the one shared optimizer step.
+the target before this relation exists. One logical microbatch prepares its
+sampled document and constructs its grouped cover relation once. Bounded model
+calls lower and exhaust that document's cover ordinals before the next source
+draw. Exact row and selected-autoembedding receipts reconstruct the document;
+its normalized gradient joins the accumulation window before the one shared
+optimizer step.
 The execution bound never changes coefficient membership, source identity,
 or the scientific complete-document objective.
 
@@ -929,10 +934,13 @@ header/body rates, dataset service counters, and accelerator transfer/stall
 measurements.
 
 Production autoembedding has one coefficient-native evidence relation whose
-ragged document axis contains every configured source.  It applies the actual
+ragged document axis contains one independently prepared representative from
+every configured source. It applies the actual
 encoder coefficient embedding followed immediately by the actual decoder
-coefficient unembedding, with both transformer trunks omitted, to one jointly
-packed `PackedBasisRows` relation.  The comparison
+coefficient unembedding, with both transformer trunks omitted, separately to
+each representative's ragged `PackedBasisRows` relation. Only compact metric
+receipts and the bounded figure compose afterward; there is no cross-source
+model packet. The comparison
 uses no source synthesis, modality branch, task-address interpretation, or
 source-specific renderer.  For each identical representative document at the
 initial, middle, and final checkpoints it retains exactly:
@@ -962,21 +970,19 @@ autoembedding demonstration; source-owned inverse synthesis remains optional
 secondary interpretation and cannot be required to establish the shared
 coefficient ingress/egress relation.
 
-For a retained training run, the representative input is one literal joint
-update whose four policy-selected relations are all nonempty.  Its source
-identities and sampled policy coordinates are derived by the same update-zero
-population-cursor and training-policy reductions used by the trainer.  They
-are retained in one content-addressed observation contract rather than being
-repeated as evaluator literals.  Source-local identities are paired with the
-declared source-member ordinal on every relation axis, so equal integer
-identities from different sources remain distinct observations.  Runtime
+For a retained training run, the representative input is an orderless mapping
+from each configured source-case name to one source-owned population identity,
+plus one named training-policy step. They are retained in one content-
+addressed observation contract rather than repeated as evaluator literals.
+Source-local identities remain keyed by source-case name, so equal integer
+identities from different sources remain distinct observations. Runtime
 deployment may replace only dataset-service discovery endpoint leaves; it
 cannot alter the source, population, policy, density, or presentation
 semantics bound by that contract.  The
-same four prepared coefficient relations are reused at the initial, middle,
-and final checkpoints.  The evaluator packs the four packets and invokes
-`production_autoembedding_evidence` once per checkpoint; that shared operation
-invokes `autoembed_task_basis_rows` exactly once over the joint packet.  It does
+same independently prepared coefficient relations are reused at the initial,
+middle, and final checkpoints. The evaluator invokes the same
+`production_autoembedding_evidence` operation once per source representative
+per checkpoint; each call invokes `autoembed_task_basis_rows` once. It does
 not search for a convenient policy, infer a source case from row values, or
 replace an empty
 relation with complete coefficients after observing the result.

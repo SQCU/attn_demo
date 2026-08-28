@@ -220,10 +220,14 @@ complexity and passed all three user acceptance gates.
 
 Acceptance for the arbitrary-support-rank unification is defined by
 `docs/joint-source-acceptance-revision-plan.md` and is ONE training run
-whose every update batch mixes documents from all four declared sources
+whose logical microbatches sample uniformly from all four declared sources
 (image Haar, audio chirplet, motion, pulse-echo) through one model, one
-optimizer, and one policy distribution, reducing loss and improving
-evaluation on all four inside that single run. Per-source runs — including
+optimizer, and one policy distribution. Each sampled ragged document is a
+separate model microbatch; its normalized gradient contributes to the one
+configured accumulation window and sole optimizer step. No source order,
+phase, cycle, per-source quota, or every-source-per-update condition exists.
+Acceptance still requires loss and evaluation improvement for all four over
+the retained run. Per-source runs — including
 the existing sibling `sit_*_10min` configurations — are development
 scaffolding, not acceptance, and a report of "N passing runs, one per field
 kind" must be refused as not testing the claim:
@@ -237,8 +241,9 @@ kind" must be refused as not testing the claim:
 
 Per-source loss weights, learning rates, parameters, or codebooks convert
 the joint run back into independent policies sharing a process and are
-forbidden; allocation counts and declared per-document normalization are the
-only admitted balance operands.
+forbidden. Source-case selection is uniform and may not be reweighted;
+declared per-document normalization and one global gradient-accumulation
+microbatch count are the admitted balance operands.
 
 ## Test embargo
 
@@ -329,8 +334,9 @@ temporal axes is the ordinary empty product. Root precedence, stage-major
 generalized-Morton order, present epsilon-ZTC edges, and rejected descendant
 row intervals are one construction and may not be recomputed independently.
 Refinement-coordinate values are likewise row-offset-framed: document `d`
-owns `R_d` values per coefficient row, so heterogeneous ranks may coexist in
-one ragged update without padding or a maximum-rank tensor field.
+owns `R_d` values per coefficient row. Heterogeneous ranks may contribute to
+one optimizer update only through separately executed ragged microbatches;
+they are never padded or packed into one cross-source model input.
 
 Coefficient archives are self-describing source artifacts. Archive-native
 transform metadata may establish whether an artifact is compatible with a
@@ -361,8 +367,12 @@ is not an evaluator backend.
 >
 > — User, 2026-07-29
 
-Coefficient training packs concatenate independently sampled documents and use
-offsets plus one layout per document. Never stack a same-shape document batch,
+Coefficient training samples one source case uniformly for each logical
+microbatch, executes that ragged document and all of its physical covers
+before the next microbatch, scales its shared objective by the global
+accumulation count, and then takes one optimizer step. Gradients and compact
+metric receipts compose across microbatches; input tensors do not. Never
+concatenate sources into one model packet, stack a same-shape document batch,
 shape-bucket examples, or pad documents to a common coefficient count.
 
 > “i can say tomorrow that all data has to be sampled according to their bouba

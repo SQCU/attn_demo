@@ -394,7 +394,7 @@ def production_autoembedding_evidence(
     source_identities: torch.Tensor,
     packet: BasisEncoderTensorPacket,
 ) -> ProductionAutoembeddingEvidence:
-    """Measure the production affine pair over one packed row relation."""
+    """Measure the production affine pair over one ragged source document."""
 
     return aligned_coefficient_autoembedding_evidence(
         source_identities,

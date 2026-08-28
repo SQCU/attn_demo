@@ -89,7 +89,6 @@ from src.data.pulse_echo_source_documents import (
     pulse_echo_task_metric_relation,
     sample_pulse_echo_source,
 )
-from src.data.model_tensor_packets import pack_basis_encoder_packets
 from src.data.task_basis_source_case import (
     TaskBasisSourceCase,
     TaskBasisSourceMember,
@@ -97,18 +96,15 @@ from src.data.task_basis_source_case import (
 )
 from src.data.task_basis_cover_schedule import (
     BasisDocumentCoverCursor,
-    TaskBasisMemberCoverCursors,
 )
 from src.data.task_basis_cover_execution import (
     prepare_task_basis_cover_targets,
     task_basis_cover_encoder_packet,
 )
 from src.data.task_basis_types import (
-    PreparedJointTaskBasisAutoencoding,
     PreparedTaskBasisAutoencoding,
-    PreparedTaskBasisCover,
-    RetainedTaskBasisDocument,
-    TaskBasisRetainedCoverVisit,
+    PreparedTaskBasisMicrobatchCover,
+    RetainedTaskBasisMicrobatch,
 )
 from src.data.task_metric_relation import (
     TaskMetricRelation,
@@ -295,133 +291,76 @@ def prepare_analyzed_task_basis_source_autoencoding(
             )
 
 
-def retain_joint_task_basis_documents(
-    source_members: tuple[TaskBasisSourceMember, ...],
-    sources: tuple[object, ...],
+def retain_task_basis_microbatch_document(
+    source_member: TaskBasisSourceMember,
+    source: object,
     model_configuration: Mapping[str, object],
     device: torch.device,
-    cover_cursors: tuple[TaskBasisMemberCoverCursors, ...],
+    source_identity: int,
     policy: BasisRejectionPolicy,
     physical_cover_row_capacity: int,
-) -> tuple[RetainedTaskBasisDocument, ...]:
-    """Prepare each independently sampled logical document exactly once."""
+) -> RetainedTaskBasisMicrobatch:
+    """Prepare one uniformly sampled ragged document exactly once."""
 
-    retained = []
-    for member_cursors in cover_cursors:
-        source_member = source_members[member_cursors.member_ordinal]
-        for lane_ordinal, cursor in enumerate(member_cursors.cursors):
-            full = prepare_task_basis_source_autoencoding(
-                source_member.source_case,
-                sources[member_cursors.member_ordinal],
-                model_configuration,
-                source_member.source_configuration,
-                device,
-                (cursor.source_identity,),
-                policy,
-            )
-            atomic_covers = coefficient_node_basis_document_covers(
-                full.target.complete_rows,
-                full.target.intrinsic_graph,
-                full.target.geometry,
-            )
-            covers = group_basis_document_covers(
-                atomic_covers,
-                physical_cover_row_capacity,
-            )
-            retained.append(
-                RetainedTaskBasisDocument(
-                    document_ordinal=len(retained),
-                    member_ordinal=member_cursors.member_ordinal,
-                    member_name=member_cursors.member_name,
-                    lane_ordinal=lane_ordinal,
-                    source_identity=cursor.source_identity,
-                    initial_visit_ordinal=cursor.visit_ordinal,
-                    source_case=source_member.source_case,
-                    prepared=full,
-                    document_covers=covers,
-                    cover_count=int(
-                        covers.document_cover_offsets.diff()[0]
-                        .detach()
-                        .to("cpu")
-                    ),
-                )
-            )
-    return tuple(retained)
-
-
-def task_basis_retained_cover_visits(
-    documents: tuple[RetainedTaskBasisDocument, ...],
-) -> tuple[TaskBasisRetainedCoverVisit, ...]:
-    """Interleave physical cover ordinals across retained documents."""
-
-    visits = []
-    maximum_cover_count = max(
-        document.cover_count for document in documents
+    full = prepare_task_basis_source_autoencoding(
+        source_member.source_case,
+        source,
+        model_configuration,
+        source_member.source_configuration,
+        device,
+        (source_identity,),
+        policy,
     )
-    for cover_ordinal in range(maximum_cover_count):
-        for document in documents:
-            match cover_ordinal < document.cover_count:
-                case True:
-                    visits.append(
-                        TaskBasisRetainedCoverVisit(
-                            document_ordinal=document.document_ordinal,
-                            cover_ordinal=cover_ordinal,
-                        )
-                    )
-                case False:
-                    pass
-    return tuple(visits)
+    atomic_covers = coefficient_node_basis_document_covers(
+        full.target.complete_rows,
+        full.target.intrinsic_graph,
+        full.target.geometry,
+    )
+    covers = group_basis_document_covers(
+        atomic_covers,
+        physical_cover_row_capacity,
+    )
+    return RetainedTaskBasisMicrobatch(
+        member_name=source_member.name,
+        source_identity=source_identity,
+        source_case=source_member.source_case,
+        prepared=full,
+        document_covers=covers,
+        cover_count=int(
+            covers.document_cover_offsets.diff()[0].detach().to("cpu")
+        ),
+    )
 
 
-def prepare_joint_task_basis_cover_tranche(
-    documents: tuple[RetainedTaskBasisDocument, ...],
-    visits: tuple[TaskBasisRetainedCoverVisit, ...],
-    policy: BasisRejectionPolicy,
+def prepare_task_basis_microbatch_cover(
+    document: RetainedTaskBasisMicrobatch,
+    cover_ordinal: int,
     physical_cover_row_capacity: int,
-) -> PreparedJointTaskBasisAutoencoding:
-    """Lower independent covers from retained same-identity authorities."""
+) -> PreparedTaskBasisMicrobatchCover:
+    """Lower one cover without concatenating it with another document."""
 
-    prepared_covers = []
-    for visit in visits:
-        document = documents[visit.document_ordinal]
-        cursor = BasisDocumentCoverCursor(
-            source_identity=document.source_identity,
-            visit_ordinal=(
-                document.initial_visit_ordinal + visit.cover_ordinal
-            ),
-            cover_ordinal=visit.cover_ordinal,
-        )
-        cover_targets = prepare_task_basis_cover_targets(
-            document.prepared,
-            document.prepared.target.complete_rows,
-            document.document_covers,
-            (cursor,),
-        )
-        packet = task_basis_cover_encoder_packet(
+    cursor = BasisDocumentCoverCursor(
+        source_identity=document.source_identity,
+        visit_ordinal=cover_ordinal,
+        cover_ordinal=cover_ordinal,
+    )
+    cover_targets = prepare_task_basis_cover_targets(
+        document.prepared,
+        document.prepared.target.complete_rows,
+        document.document_covers,
+        (cursor,),
+    )
+    return PreparedTaskBasisMicrobatchCover(
+        member_name=document.member_name,
+        source_identity=document.source_identity,
+        cover_ordinal=cover_ordinal,
+        source_case=document.source_case,
+        full_prepared=document.prepared,
+        cover_targets=cover_targets,
+        encoder=task_basis_cover_encoder_packet(
             cover_targets,
             physical_cover_row_capacity,
-        )
-        prepared_covers.append(
-            PreparedTaskBasisCover(
-                document_ordinal=document.document_ordinal,
-                member_ordinal=document.member_ordinal,
-                member_name=document.member_name,
-                lane_ordinal=document.lane_ordinal,
-                source_identity=document.source_identity,
-                cover_ordinal=visit.cover_ordinal,
-                source_case=document.source_case,
-                full_prepared=document.prepared,
-                cover_targets=cover_targets,
-                encoder=packet,
-            )
-        )
-    covers = tuple(prepared_covers)
-    return PreparedJointTaskBasisAutoencoding(
-        covers=covers,
-        encoder=pack_basis_encoder_packets(
-            tuple(cover.encoder for cover in covers)
         ),
-        policy=policy,
     )
 
 
@@ -700,15 +639,14 @@ __all__ = [
     "interpret_task_basis_output",
     "model_free_task_basis_relation",
     "open_task_basis_source",
-    "prepare_joint_task_basis_cover_tranche",
+    "prepare_task_basis_microbatch_cover",
     "prepare_analyzed_task_basis_source_autoencoding",
     "prepare_task_basis_source_autoencoding",
     "publish_task_basis_evaluation_artifacts",
-    "retain_joint_task_basis_documents",
+    "retain_task_basis_microbatch_document",
     "sample_task_basis_source",
     "conditioned_task_basis_metric_relation",
     "task_basis_evaluation_context",
-    "task_basis_retained_cover_visits",
     "task_basis_secondary_relation",
     "task_basis_source_metrics",
 ]

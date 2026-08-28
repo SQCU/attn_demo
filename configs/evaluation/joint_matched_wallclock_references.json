@@ -1,12 +1,12 @@
 {
   "evaluation": {
     "matched_wallclock": {
-      "required_joint_members": [
-        "haar_dragon",
-        "audio_chirplet",
-        "motion_chirplet",
-        "pulse_echo"
-      ],
+      "required_source_cases": {
+        "haar_dragon": true,
+        "audio_chirplet": true,
+        "motion_chirplet": true,
+        "pulse_echo": true
+      },
       "standalone_configurations": {
         "haar_dragon": "configs/sit_haar_dragon_task_basis_autoencoding_10min_h200.json",
         "audio_chirplet": "configs/sit_audio_chirplet_autoencoding_10min_h200.json",

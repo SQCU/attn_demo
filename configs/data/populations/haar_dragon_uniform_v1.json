@@ -1,10 +1,11 @@
 {
+  "imports": [
+    {"merge": "configs/data/populations/uniform_task_basis_source_microbatches_v1.json"}
+  ],
   "population": {
     "training": {
-      "case": "joint_task_basis_sources_v1",
       "members": {
         "haar_dragon": {
-          "documents_per_update": 1,
           "first_source_identity": 5000000,
           "source_identity_period": null
         }

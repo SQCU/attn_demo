@@ -5,8 +5,9 @@
 `docs/literal-metadata-coefficient-sequence-revision-plan.md` already states
 the representational claim under test:
 
-> The four immediately required signatures are applications of this one
-> construction, not four source or model cases.
+> The four immediately required source cases are applications of this one
+> representation and model path, not four source-specific representations or
+> model paths.
 
 The user has additionally rejected, in advance, the acceptance shape this
 repository is currently converging toward:
@@ -21,9 +22,11 @@ repository is currently converging toward:
 > — User, 2026-08-26
 
 Therefore: acceptance for the arbitrary-support-rank unification is ONE
-training run whose every update batch contains documents from all four
-sources through one model, one optimizer, and one policy distribution, with
-loss decreasing and evaluation improving on all four inside that single run.
+training run whose logical microbatches draw uniformly from all four sources
+through one model, one optimizer, and one policy distribution, with loss
+decreasing and evaluation improving on all four inside that single run. A
+source draw is independent of configuration/import order. No optimizer update
+has an every-source coverage requirement.
 A collection of per-source runs — however many pass — does not test the
 claim and is not acceptance.
 
@@ -44,10 +47,13 @@ already requires):
 
 1. One leaf experiment configuration declares all four sources. One model,
    one optimizer state, one learning-rate schedule, one policy distribution.
-2. Every update batch contains documents from every declared source,
-   allocated by the declared population composition. No update is
-   single-source, no source is presented in its own phase, epoch block, or
-   curriculum stage.
+2. Every logical microbatch contains one independently sampled ragged document
+   from one uniformly selected configured source case. A valid optimizer
+   update may contain repeated cases or omit cases. Each microbatch executes
+   separately, the configured global number of microbatch objectives
+   accumulates gradients, and only then does the sole optimizer step occur.
+   There is no source phase, fixed cycle, member order, curriculum block, or
+   per-source allocation count.
 3. Telemetry retains the complete-document
    `total_coefficient_mse` objective (and the other shared document metric
    columns) partitioned by source membership, and each source's column
@@ -139,78 +145,55 @@ not testing the claim.
 
 ## Work items
 
-### 1. Composite training population
+### 1. Uniform source-case population
 
-Add a declared population composition: a configuration fragment listing the
-member sources, each with its dataset, source-sampling, and identity-cycle
-fragments, plus per-update document allocation counts. The trainer opens
-every member source once, and each update prepares every member's allocated
-documents. Source order within the concatenated batch is the declared member
-order; it is data layout, not semantics. The single-source configuration
-remains the degenerate one-member case — there is no separate joint code
-path.
+The source-definition mapping is an orderless sample space. The population
+fragment declares `uniform_task_basis_source_microbatches_v1`, one sampling
+seed, one global `microbatches_per_optimizer_update`, and the source-owned
+identity coordinates. A permutation-invariant uniform draw selects one case
+for each global microbatch ordinal. Import order, JSON key order, member
+ordinals, and presentation order cannot alter the draw. A singleton
+configuration is the ordinary one-element sample space.
 
-### 2. Cross-source batch concatenation
+### 2. Separate ragged microbatch execution
 
-Concatenating prepared encoder packets is already almost free:
-geometry-record documents are ragged and self-describing, values pad to the
-batch scalar capacity, and `pack_product_refinement_indices` packs graph
-indices. The one real gap is the task-address relation:
-`PackedBasisRows.addresses` is dense per batch while sources declare
-different address ranks (audio 4; pulse-echo block + four frequency + four
-chirp-rate coordinates; haar its own). Concatenation pads to the batch maximum address
-rank with each document's declared address-column count carried in its
-geometry — declared, never inferred from tensor width, and never embedded.
-Task addresses remain source-side operands for alignment, synthesis, and
-metrics only.
+One draw prepares one complete ragged document and constructs its grouped
+cover relation exactly once. Every physical cover of that document executes
+before the next source draw. No cover call contains another source or logical
+document, and covers from different documents are never interleaved. Each
+source therefore keeps its native ragged address, refinement rank, geometry,
+and runtime value width; there is no cross-source maximum-rank padding,
+packet concatenation, stacking, or shape bucket.
 
-Logical-document authority is retained across physical cover execution. At
-the start of one optimizer update, every configured cursor lane samples and
-prepares its logical document exactly once, and the coefficient-node cover
-relation is grouped exactly once from that complete target. Cover ordinals
-are then interleaved across the retained documents and partitioned into
-bounded execution tranches. Every cover in a tranche is an independent
-ragged physical document passed to `pack_basis_encoder_packets`; no
-same-shape stacking, source branch, row deletion, or target truncation is
-introduced by this physical schedule.
-
-The bound is the pure-data execution operand
-`execution.task_basis_covers.maximum_physical_documents_per_model_call`.
-It limits only the number of physical cover documents in one differentiable
-model call. Every retained cover contributes its exact coefficient and
-selected-production-autoembedding receipt, all tranches accumulate gradients
-under the one shared objective, exhaustive receipts reconstruct each complete
-logical document, and only then does the sole optimizer step occur.
-The current task-basis execution defaults used by the H200 run declare one
-physical cover document per differentiable model call, a grouped-cover target
-row capacity of 65,536, and `backbone_activation_recomputation: false`. These
-are explicit physical execution operands selected below the measured
-131,072-row failure point; none licenses a Python fallback or any change to the
-logical target. Exhaustive ownership makes the cover objective and complete-row
-receipts exact. It does not claim that one cover has the activations of a
-monolithic full-prefix forward: its model context is the cover's transmitted
-conditioning and ancestor closure.
+`execution.task_basis_covers.physical_row_capacity` bounds a physical cover.
+Every cover contributes its exact coefficient and selected-production-
+autoembedding receipt; exhaustive receipts reconstruct the one complete
+logical document. That document's normalized objective is divided by the
+global microbatch accumulation count before backward. After all separately
+executed microbatches contribute, the sole optimizer step occurs. Gradients
+and compact metric receipts compose; model input tensors do not. The
+65,536-row default changes neither the logical target nor source sampling.
 
 ### 3. One objective, per-member metric dispatch
 
 The primary objective is already source-generic: the shared
 `basis_coefficient_document_metrics` document table under each document's
-declared normalization. The joint loss is the existing loss expression over
-the whole mixed batch — the mean over all documents, every source entering
-through the same `alpha_*` weights.
+declared normalization. The joint loss is the mean of the separately executed
+logical-microbatch objectives inside one accumulation window, every draw using
+the same `alpha_*` weights.
 
 Per-source loss weights, per-source learning rates, per-source RVQ
 codebooks, or per-source loss terms are forbidden: any of these converts the
 joint run back into four independent policies sharing a process, which is
-the rejected shape. If one source dominates the batch objective, the
-admitted remedies are the declared allocation counts and the declared
-per-document normalization — both configuration operands, not new model or
-loss structure.
+the rejected shape. Uniform source sampling may not be retuned per source.
+The declared per-document normalization is the admitted balance operand; the
+one global accumulation count changes optimizer granularity, not source
+weight.
 
-For measurement, `measure_task_policy_outputs` applies each member's task
-metric relation to that member's sub-batch; the shared document tables
-concatenate across members (they share the schema), and source-named tables
-remain per-member secondary relations.
+For measurement, `measure_task_policy_outputs` applies the selected case's
+task metric relation to each microbatch on device. Only compact post-model
+metric receipts concatenate after execution, keyed by sampled source-case
+name; source-named tables remain secondary relations.
 
 ### 4. Haar standardization
 
@@ -282,15 +265,15 @@ relations plus the iso-wallclock baseline comparison of item 5 of the gate.
 ## Prohibitions carried forward
 
 - No source-kind or modality value in any document, batch tensor, or model
-  path; member identity for metric partitioning derives from document
-  membership in the composed batch, not from a tag inside the sequence.
+  path; the sampler receipt supplies the source-case name for metric
+  partitioning outside the neural sequence.
 - No per-source model parameters, embedders, unembedders, heads, or
   codebooks. The joint run uses exactly the parameters the single-source
   runs use.
 - No physical-cover call may resample or reprepare its logical source
-  document. `documents_per_update > 1` denotes independent ragged logical
-  documents, never repeated covers of one preparation and never a
-  same-shape tensor stack.
+  document. One global accumulation count denotes independent uniformly
+  sampled ragged microbatches, never per-source quotas, repeated covers of one
+  preparation, or a same-shape tensor stack.
 - The test embargo stands. Acceptance is training and evaluation runs with
   retained metric relations and figures — not test files. Nothing in this
   plan authorizes creating a test.

@@ -162,16 +162,8 @@ def aligned_coefficient_autoembedding_evidence(
         normalized_square_error / projection_denominator.clamp_min(1.0),
         _undefined_like(normalized_square_error),
     )
-    source_member_ordinals = torch.arange(
-        document_count,
-        dtype=source_identities.dtype,
-        device=source_identities.device,
-    )
     projection_coordinates = torch.stack(
         (
-            source_member_ordinals.repeat_interleave(
-                projection_family_count
-            ),
             source_identities.repeat_interleave(projection_family_count),
             torch.arange(
                 projection_family_count,
@@ -284,18 +276,14 @@ def aligned_coefficient_autoembedding_evidence(
         tables=(
             TaskMetricTable(
                 name="document",
-                axis_names=("source_member_ordinal", "source_identity"),
-                axis_coordinates=torch.stack(
-                    (source_member_ordinals, source_identities),
-                    dim=1,
-                ),
+                axis_names=("source_identity",),
+                axis_coordinates=source_identities[:, None],
                 metric_names=PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
                 metric_columns=document_columns,
             ),
             TaskMetricTable(
                 name="projection_family",
                 axis_names=(
-                    "source_member_ordinal",
                     "source_identity",
                     "projection_family",
                 ),

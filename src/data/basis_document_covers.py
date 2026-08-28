@@ -21,8 +21,9 @@ class PackedBasisDocumentCovers(NamedTuple):
     ordinary zero-row cover and its literal geometry. The covers partition
     complete rows exactly. Ancestor nodes may be repeated as non-loss-bearing
     context, while every present edge and every literal geometry record has
-    exactly one loss-bearing cover owner. Physical execution may concatenate
-    these atoms; it may not change their ownership or original-document join.
+    exactly one loss-bearing cover owner. Training executes the grouped covers
+    of one sampled ragged document as separate physical calls; neither grouping
+    nor execution may change ownership or the original-document join.
     """
 
     row_positions: torch.Tensor

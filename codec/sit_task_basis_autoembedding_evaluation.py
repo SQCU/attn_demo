@@ -44,9 +44,6 @@ from codec.task_basis_source_operations import (
     open_task_basis_source,
     prepare_task_basis_source_autoencoding,
 )
-from src.data.model_tensor_packets import (
-    pack_basis_encoder_packets,
-)
 from src.data.production_autoembedding_schema import (
     PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES,
 )
@@ -190,7 +187,7 @@ def _prepared_members(
     members = task_basis_source_members_from_mapping(runtime_configuration)
     match autoembedding_contract:
         case {
-            "members": list() as contract_members,
+            "representatives": Mapping() as representatives,
             "policy": Mapping() as policy_values,
         }:
             policy = basis_rejection_policy_from_mapping(policy_values)
@@ -199,36 +196,22 @@ def _prepared_members(
                 "production autoembedding contract is malformed: "
                 f"{malformed!r}"
             )
-    match len(members) == len(contract_members):
+    match {member.name for member in members} == set(representatives):
         case True:
             pass
         case False:
             raise ValueError("production autoembedding member count shifted")
     prepared = []
-    for member_ordinal, (member, contract_member) in enumerate(
-        zip(members, contract_members, strict=True)
-    ):
-        match contract_member:
+    for member in members:
+        match representatives[member.name]:
             case {
-                "member_ordinal": int() as retained_ordinal,
-                "member_name": str() as retained_name,
                 "source_identity": int() as source_identity,
             }:
-                binding = (
-                    retained_ordinal == member_ordinal,
-                    retained_name == member.name,
-                )
+                pass
             case malformed:
                 raise TypeError(
                     "production autoembedding member contract is malformed: "
                     f"{malformed!r}"
-                )
-        match binding:
-            case True, True:
-                pass
-            case malformed:
-                raise ValueError(
-                    f"production autoembedding member shifted: {malformed!r}"
                 )
         source = open_task_basis_source(
             member.source_case,
@@ -266,9 +249,7 @@ def _checkpoint_input_mapping(
     }
 
 
-def _checkpoint_observation(
-    checkpoint: ProductionAutoembeddingCheckpointInput,
-    training_state: object,
+def _source_observation(
     serialized_relation: Mapping[str, object],
     density: torch.Tensor,
     *,
@@ -278,9 +259,6 @@ def _checkpoint_observation(
     density_maximum: float,
 ) -> dict[str, object]:
     return {
-        "checkpoint": checkpoint.checkpoint,
-        "checkpoint_sha256": checkpoint.sha256,
-        "training_state": training_state,
         "serialized_coefficient_relation": dict(serialized_relation),
         "density": {
             "name": density_name,
@@ -289,7 +267,6 @@ def _checkpoint_observation(
                 PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES
             ),
             "axis_order": [
-                "source_member_ordinal",
                 "projection_family",
                 "normalized_target_bin",
                 "normalized_output_bin",
@@ -297,8 +274,21 @@ def _checkpoint_observation(
             "bin_count": density_bin_count,
             "minimum": density_minimum,
             "maximum": density_maximum,
-            "counts": density.tolist(),
+            "counts": density[0].tolist(),
         },
+    }
+
+
+def _checkpoint_observation(
+    checkpoint: ProductionAutoembeddingCheckpointInput,
+    training_state: object,
+    source_observations: Mapping[str, object],
+) -> dict[str, object]:
+    return {
+        "checkpoint": checkpoint.checkpoint,
+        "checkpoint_sha256": checkpoint.sha256,
+        "training_state": training_state,
+        "source_observations": dict(source_observations),
     }
 
 
@@ -317,7 +307,7 @@ def evaluate_production_autoembedding_series(
     *,
     device_name: str,
 ) -> Path:
-    """Evaluate one shared affine pair over four packed source documents."""
+    """Evaluate one shared affine pair on separate ragged source documents."""
 
     require_retention_invocation()
     configuration_file = Path(configuration_path).expanduser().resolve()
@@ -348,7 +338,7 @@ def evaluate_production_autoembedding_series(
         production_autoembedding_contract_sha256(autoembedding_contract)
     )
     input_relation = str(autoembedding_contract["input_relation"])
-    training_update = int(autoembedding_contract["training_update"])
+    policy_step = int(autoembedding_contract["policy_step"])
     output = Path(output_directory).expanduser().resolve()
     expected_output = (
         ROOT
@@ -432,11 +422,6 @@ def evaluate_production_autoembedding_series(
         model_configuration,
         device,
     )
-    packets = tuple(member.prepared.encoder for member in prepared_members)
-    packed_packet = pack_basis_encoder_packets(packets)
-    source_identities = packed_packet.rows.document_ids.new_tensor(
-        tuple(member.source_identity for member in prepared_members)
-    )
     checkpoint_observations = []
     panels = []
     training_contract_digest = str(
@@ -485,54 +470,48 @@ def evaluate_production_autoembedding_series(
         model.load_state_dict(envelope["model_state"], strict=True)
         model.eval()
         with torch.no_grad():
-            evidence = production_autoembedding_evidence(
-                model,
-                source_identities,
-                packed_packet,
-            )
-            relation_arrivals = TaskMetricRelationArrivalQueue(device)
-            relation_arrivals.publish(evidence.relation)
-            match relation_arrivals.finish():
-                case (relation_receipt,):
-                    pass
-                case malformed:
-                    raise RuntimeError(
-                        "production autoembedding relation arrival is not "
-                        f"singular: {malformed!r}"
+            source_observations = {}
+            for prepared_member in prepared_members:
+                packet = prepared_member.prepared.encoder
+                source_identities = packet.rows.document_ids.new_tensor(
+                    (prepared_member.source_identity,)
+                )
+                evidence = production_autoembedding_evidence(
+                    model,
+                    source_identities,
+                    packet,
+                )
+                relation_arrivals = TaskMetricRelationArrivalQueue(device)
+                relation_arrivals.publish(evidence.relation)
+                match relation_arrivals.finish():
+                    case (relation_receipt,):
+                        pass
+                    case malformed:
+                        raise RuntimeError(
+                            "production autoembedding relation arrival is not "
+                            f"singular: {malformed!r}"
+                        )
+                density = retain_production_autoembedding_density(evidence)
+                serialized_relation = serialize_task_metric_relation(
+                    relation_receipt
+                )
+                source_observations[prepared_member.member.name] = (
+                    _source_observation(
+                        serialized_relation,
+                        density,
+                        density_name=evidence.density_name,
+                        density_bin_count=evidence.density_bin_count,
+                        density_minimum=evidence.density_minimum,
+                        density_maximum=evidence.density_maximum,
                     )
-            density = retain_production_autoembedding_density(evidence)
-            serialized_relation = serialize_task_metric_relation(
-                relation_receipt
-            )
-            checkpoint_observations.append(
-                _checkpoint_observation(
-                    checkpoint,
-                    envelope["training_state"],
-                    serialized_relation,
-                    density,
-                    density_name=evidence.density_name,
-                    density_bin_count=evidence.density_bin_count,
-                    density_minimum=evidence.density_minimum,
-                    density_maximum=evidence.density_maximum,
                 )
-            )
-            document_table = task_metric_receipt_table(
-                relation_receipt,
-                "document",
-            )
-            projection_table = task_metric_receipt_table(
-                relation_receipt,
-                "projection_family",
-            )
-            projection_family_count = len(
-                PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES
-            )
-            for member_ordinal, prepared_member in enumerate(prepared_members):
-                projection_begin = (
-                    member_ordinal * projection_family_count
+                document_table = task_metric_receipt_table(
+                    relation_receipt,
+                    "document",
                 )
-                projection_end = (
-                    projection_begin + projection_family_count
+                projection_table = task_metric_receipt_table(
+                    relation_receipt,
+                    "projection_family",
                 )
                 panels.append(
                     ProductionAutoembeddingPanel(
@@ -541,21 +520,24 @@ def evaluate_production_autoembedding_series(
                         source_identity=prepared_member.source_identity,
                         document_metrics=tuple(
                             float(value)
-                            for value in document_table.metric_columns[
-                                member_ordinal
-                            ].tolist()
+                            for value in document_table.metric_columns[0].tolist()
                         ),
                         projection_metrics=tuple(
                             tuple(float(value) for value in row.tolist())
-                            for row in projection_table.metric_columns[
-                                projection_begin:projection_end
-                            ]
+                            for row in projection_table.metric_columns
                         ),
-                        density_counts=density[member_ordinal],
+                        density_counts=density[0],
                         density_minimum=evidence.density_minimum,
                         density_maximum=evidence.density_maximum,
                     )
                 )
+            checkpoint_observations.append(
+                _checkpoint_observation(
+                    checkpoint,
+                    envelope["training_state"],
+                    source_observations,
+                )
+            )
         del envelope
 
     member_names = tuple(
@@ -586,10 +568,12 @@ def evaluate_production_autoembedding_series(
                 for checkpoint in retained_checkpoints
             ],
             "shared_execution": {
-                "packet_relation": "PackedBasisRows",
-                "packed_member_count": len(prepared_members),
+                "document_relation": "PackedBasisRows",
+                "source_execution": "separate_ragged_document_calls",
+                "model_calls_per_checkpoint": len(prepared_members),
                 "input_relation": input_relation,
-                "representative_training_update": training_update,
+                "representative_policy_step": policy_step,
+                "figure_order_semantics": "presentation_only",
                 "production_function": (
                     "src.dnn.modules.task_basis_operations."
                     "production_autoembedding_evidence"

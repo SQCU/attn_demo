@@ -1,208 +1,158 @@
-"""Deterministic physical cover visits for the joint task-basis population."""
+"""Permutation-invariant sampling and physical cover coordinates."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+import hashlib
 from typing import NamedTuple
 
-from .task_basis_source_case import TaskBasisSourceMember
+from .task_basis_source_case import (
+    TaskBasisSourceMember,
+    task_basis_source_member_by_name,
+)
 
 
 class BasisDocumentCoverCursor(NamedTuple):
-    """One source identity held fixed while its physical covers are visited."""
+    """One physical cover visit inside one already sampled document."""
 
     source_identity: int
     visit_ordinal: int
     cover_ordinal: int
 
 
-class TaskBasisMemberCoverCursors(NamedTuple):
-    """Independent deterministic cursor lanes for one declared source member."""
+class TaskBasisMicrobatchSelection(NamedTuple):
+    """One uniformly sampled source document for gradient accumulation."""
 
-    member_ordinal: int
+    microbatch_ordinal: int
     member_name: str
-    cursors: tuple[BasisDocumentCoverCursor, ...]
+    source_identity: int
 
 
-class TaskBasisMemberPreparedCoverCounts(NamedTuple):
-    """Source-declared cover counts aligned with one member allocation."""
+class _TaskBasisSourceDrawScore(NamedTuple):
+    """One order-independent score in the configured source sample space."""
 
-    member_ordinal: int
+    digest: str
     member_name: str
-    cover_counts: tuple[int, ...]
 
 
-def _initial_source_identity(
-    start: int,
-    period: object,
-    lane_ordinal: int,
+def _source_draw_score(
+    sampling_seed: int,
+    microbatch_ordinal: int,
+    member_name: str,
+) -> _TaskBasisSourceDrawScore:
+    """Give every named source an independent score for one uniform draw.
+
+    Selecting the minimum score is rendezvous sampling: mapping/import order
+    cannot alter a draw, and every declared member has the same probability.
+    """
+
+    payload = (
+        "task_basis_uniform_source_microbatch_v1\0"
+        f"{sampling_seed}\0{microbatch_ordinal}\0{member_name}"
+    ).encode("utf-8")
+    return _TaskBasisSourceDrawScore(
+        digest=hashlib.sha256(payload).hexdigest(),
+        member_name=member_name,
+    )
+
+
+def task_basis_source_identity_for_visit(
+    population: Mapping[str, object],
+    member_name: str,
+    visit_ordinal: int,
 ) -> int:
-    match period:
-        case None:
-            return start + lane_ordinal
-        case int() as identity_period:
-            return start + lane_ordinal % identity_period
+    match population:
+        case {
+            "case": "uniform_task_basis_source_microbatches_v1",
+            "members": Mapping() as population_members,
+        }:
+            population_member = population_members[member_name]
         case unsupported:
             raise TypeError(
-                f"unsupported source identity period {unsupported!r}"
+                f"unsupported task-basis microbatch population {unsupported!r}"
+            )
+    match population_member:
+        case {
+            "first_source_identity": int() as first,
+            "source_identity_period": None,
+        }:
+            return first + visit_ordinal
+        case {
+            "first_source_identity": int() as first,
+            "source_identity_period": int() as period,
+        }:
+            return first + visit_ordinal % period
+        case unsupported:
+            raise TypeError(
+                f"unsupported source identity population {unsupported!r}"
             )
 
 
-def _initial_member_cover_cursors(
-    member_ordinal: int,
-    member: TaskBasisSourceMember,
-    population_values: object,
-) -> TaskBasisMemberCoverCursors:
-    match population_values:
-        case {
-            "documents_per_update": int() as document_count,
-            "first_source_identity": int() as start,
-            "source_identity_period": period,
-        }:
-            return TaskBasisMemberCoverCursors(
-                member_ordinal=member_ordinal,
-                member_name=member.name,
-                cursors=tuple(
-                    BasisDocumentCoverCursor(
-                        source_identity=_initial_source_identity(
-                            start,
-                            period,
-                            lane_ordinal,
-                        ),
-                        visit_ordinal=0,
-                        cover_ordinal=0,
+def uniform_task_basis_microbatch(
+    population: Mapping[str, object],
+    members: tuple[TaskBasisSourceMember, ...],
+    presented_documents_by_source: Mapping[str, int],
+    microbatch_ordinal: int,
+) -> TaskBasisMicrobatchSelection:
+    """Select one source uniformly without constructing a source sequence."""
+
+    match population, members:
+        case (
+            {
+                "case": "uniform_task_basis_source_microbatches_v1",
+                "sampling_seed": int() as sampling_seed,
+                "members": Mapping() as population_members,
+            },
+            (_first, *_rest) as declared_members,
+        ):
+            declared_names = frozenset(
+                member.name for member in declared_members
+            )
+            binding = (
+                frozenset(str(name) for name in population_members),
+                frozenset(str(name) for name in presented_documents_by_source),
+            )
+            match binding == (declared_names, declared_names):
+                case True:
+                    pass
+                case False:
+                    raise ValueError(
+                        "task-basis sampler operands name different source sets: "
+                        f"declared={declared_names!r}, operands={binding!r}"
                     )
-                    for lane_ordinal in range(document_count)
+            selected_score = min(
+                _source_draw_score(
+                    sampling_seed,
+                    microbatch_ordinal,
+                    member.name,
+                )
+                for member in declared_members
+            )
+            selected = task_basis_source_member_by_name(
+                declared_members,
+                selected_score.member_name,
+            )
+            visit_ordinal = int(
+                presented_documents_by_source[selected.name]
+            )
+            return TaskBasisMicrobatchSelection(
+                microbatch_ordinal=microbatch_ordinal,
+                member_name=selected.name,
+                source_identity=task_basis_source_identity_for_visit(
+                    population,
+                    selected.name,
+                    visit_ordinal,
                 ),
             )
         case unsupported:
             raise TypeError(
-                "unsupported joint source-member cover population "
-                f"{unsupported!r}"
-            )
-
-
-def initial_task_basis_cover_cursors(
-    population: Mapping[str, object],
-    members: tuple[TaskBasisSourceMember, ...],
-) -> tuple[TaskBasisMemberCoverCursors, ...]:
-    """Begin every cursor lane at cover zero of one independent identity."""
-
-    match population:
-        case {
-            "case": "joint_task_basis_sources_v1",
-            "members": Mapping() as population_members,
-        }:
-            return tuple(
-                _initial_member_cover_cursors(
-                    member_ordinal,
-                    member,
-                    population_members[member.name],
-                )
-                for member_ordinal, member in enumerate(members)
-            )
-        case unsupported:
-            raise TypeError(
-                f"unsupported task-basis cover population {unsupported!r}"
-            )
-
-
-def _next_source_identity(
-    current: int,
-    lane_count: int,
-    start: int,
-    period: object,
-) -> int:
-    match period:
-        case None:
-            return current + lane_count
-        case int() as identity_period:
-            return start + (current - start + lane_count) % identity_period
-        case unsupported:
-            raise TypeError(
-                f"unsupported source identity period {unsupported!r}"
-            )
-
-
-def _advance_cover_cursor(
-    cursor: BasisDocumentCoverCursor,
-    cover_count: int,
-    lane_count: int,
-    population_values: object,
-) -> BasisDocumentCoverCursor:
-    match population_values:
-        case {
-            "first_source_identity": int() as start,
-            "source_identity_period": period,
-        }:
-            match cursor.cover_ordinal + 1 < cover_count:
-                case True:
-                    return BasisDocumentCoverCursor(
-                        source_identity=cursor.source_identity,
-                        visit_ordinal=cursor.visit_ordinal + 1,
-                        cover_ordinal=cursor.cover_ordinal + 1,
-                    )
-                case False:
-                    return BasisDocumentCoverCursor(
-                        source_identity=_next_source_identity(
-                            cursor.source_identity,
-                            lane_count,
-                            start,
-                            period,
-                        ),
-                        visit_ordinal=cursor.visit_ordinal + 1,
-                        cover_ordinal=0,
-                    )
-        case unsupported:
-            raise TypeError(
-                "unsupported joint source-member cursor advance "
-                f"{unsupported!r}"
-            )
-
-
-def advance_task_basis_cover_cursors(
-    population: Mapping[str, object],
-    cursors: tuple[TaskBasisMemberCoverCursors, ...],
-    prepared_cover_counts: tuple[TaskBasisMemberPreparedCoverCounts, ...],
-) -> tuple[TaskBasisMemberCoverCursors, ...]:
-    """Advance only after exhausting every cover of the current identity.
-
-    A lane never observes cover zero of a fresh identity until all declared
-    covers of its current identity have been presented.  Cover count is
-    source-owned physical scheduling information and never enters a token.
-    """
-
-    match population:
-        case {
-            "case": "joint_task_basis_sources_v1",
-            "members": Mapping() as population_members,
-        }:
-            return tuple(
-                TaskBasisMemberCoverCursors(
-                    member_ordinal=member.member_ordinal,
-                    member_name=member.member_name,
-                    cursors=tuple(
-                        _advance_cover_cursor(
-                            member.cursors[lane_ordinal],
-                            counts.cover_counts[lane_ordinal],
-                            len(member.cursors),
-                            population_members[member.member_name],
-                        )
-                        for lane_ordinal in range(len(member.cursors))
-                    ),
-                )
-                for member, counts in zip(cursors, prepared_cover_counts)
-            )
-        case unsupported:
-            raise TypeError(
-                f"unsupported task-basis cover population {unsupported!r}"
+                f"unsupported task-basis microbatch population {unsupported!r}"
             )
 
 
 __all__ = [
     "BasisDocumentCoverCursor",
-    "TaskBasisMemberCoverCursors",
-    "TaskBasisMemberPreparedCoverCounts",
-    "advance_task_basis_cover_cursors",
-    "initial_task_basis_cover_cursors",
+    "TaskBasisMicrobatchSelection",
+    "task_basis_source_identity_for_visit",
+    "uniform_task_basis_microbatch",
 ]

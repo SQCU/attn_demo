@@ -1154,9 +1154,13 @@ def _telemetry_path_value(
     record: Mapping[str, object],
     path: tuple[str, ...],
 ):
-    value = record
+    value: object = record
     for name in path:
-        value = value[name]
+        match value:
+            case Mapping() as mapping:
+                value = mapping.get(name)
+            case _:
+                return None
     return value
 
 
@@ -1164,8 +1168,21 @@ def _nested_telemetry_series(
     records: tuple[Mapping[str, object], ...],
     path: tuple[str, ...],
 ) -> tuple[TelemetryMetricSeries, ...]:
-    times = tuple(float(record["training_seconds"]) for record in records)
-    first = _telemetry_path_value(records[0], path)
+    observations = []
+    for record in records:
+        match _telemetry_path_value(record, path):
+            case None:
+                pass
+            case value:
+                observations.append((record, value))
+    match tuple(observations):
+        case ():
+            return ()
+        case ((_, first), *_):
+            pass
+    times = tuple(
+        float(record["training_seconds"]) for record, _ in observations
+    )
     name = ".".join(path)
     match first:
         case {"mean": float() | int(), "variance": float() | int()}:
@@ -1174,12 +1191,12 @@ def _nested_telemetry_series(
                     name,
                     times,
                     tuple(
-                        float(_telemetry_path_value(record, path)["mean"])
-                        for record in records
+                        float(value["mean"])
+                        for _record, value in observations
                     ),
                     tuple(
-                        float(_telemetry_path_value(record, path)["variance"])
-                        for record in records
+                        float(value["variance"])
+                        for _record, value in observations
                     ),
                 ),
             )
@@ -1200,8 +1217,7 @@ def _nested_telemetry_series(
                     name,
                     times,
                     tuple(
-                        float(_telemetry_path_value(record, path))
-                        for record in records
+                        float(value) for _record, value in observations
                     ),
                     None,
                 ),
@@ -1215,16 +1231,25 @@ def _nested_telemetry_series(
 def _telemetry_series(
     records: tuple[Mapping[str, object], ...],
     names: Sequence[str],
+    status: Literal["in_progress", "complete"],
 ) -> tuple[TelemetryMetricSeries, ...]:
     retained = []
     for declared_name in names:
         path = tuple(str(declared_name).split("."))
-        match _nested_telemetry_series(records, path):
-            case (TelemetryMetricSeries(name=observed_name) as series,) if (
-                observed_name == declared_name
-            ):
-                retained.append(series)
-            case produced:
+        match _nested_telemetry_series(records, path), status:
+            case (TelemetryMetricSeries(name=observed_name) as series,), _:
+                match observed_name == declared_name:
+                    case True:
+                        retained.append(series)
+                    case False:
+                        raise ValueError(
+                            "training overview column resolved to a different "
+                            f"telemetry series: {declared_name!r} produced "
+                            f"{observed_name!r}"
+                        )
+            case (), "in_progress":
+                pass
+            case (produced, _):
                 raise ValueError(
                     "training overview column must name exactly one retained "
                     f"telemetry series: {declared_name!r} produced {produced!r}"
@@ -1305,10 +1330,8 @@ def _model_free_semantic_role(basis: str) -> str:
 
 def _overview_panels(
     series: tuple[TelemetryMetricSeries, ...],
-    names: Sequence[str],
 ) -> tuple[MetricSeries, ...]:
-    by_name = {item.name: item for item in series}
-    return tuple(_telemetry_panel(by_name[str(name)]) for name in names)
+    return tuple(_telemetry_panel(item) for item in series)
 
 
 def _write_training_overview(
@@ -1337,7 +1360,11 @@ def _write_training_overview(
             raise ValueError(f"training telemetry is empty at {telemetry_path}")
         case _:
             pass
-    telemetry = _telemetry_series(telemetry_records, overview_names)
+    telemetry = _telemetry_series(
+        telemetry_records,
+        overview_names,
+        status,
+    )
     telemetry_receipt = json.dumps(
         telemetry_records,
         sort_keys=True,
@@ -1347,10 +1374,10 @@ def _write_training_overview(
     output.mkdir(parents=True, exist_ok=True)
     overview_path = write_metric_grid(
         output / "training_overview.png",
-        _overview_panels(telemetry, overview_names),
+        _overview_panels(telemetry),
         MetricFigureLayout(
             columns=layout.columns,
-            rows=(len(overview_names) + layout.columns - 1) // layout.columns,
+            rows=(len(telemetry) + layout.columns - 1) // layout.columns,
             panel_width=layout.panel_width,
             panel_height=layout.panel_height,
         ),

@@ -3,7 +3,6 @@
   "execution": {
     "task_basis_covers": {
       "physical_row_capacity": 65536,
-      "maximum_physical_documents_per_model_call": 1,
       "backbone_activation_recomputation": false
     }
   },

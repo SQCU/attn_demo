@@ -15,35 +15,21 @@ class PreparedTaskBasisAutoencoding(NamedTuple):
     policy_row_budgets: torch.Tensor
 
 
-class RetainedTaskBasisDocument(NamedTuple):
-    """One logical document prepared once for one optimizer update."""
+class RetainedTaskBasisMicrobatch(NamedTuple):
+    """One sampled ragged document prepared once for one microbatch."""
 
-    document_ordinal: int
-    member_ordinal: int
     member_name: str
-    lane_ordinal: int
     source_identity: int
-    initial_visit_ordinal: int
     source_case: object
     prepared: PreparedTaskBasisAutoencoding
     document_covers: object
     cover_count: int
 
 
-class TaskBasisRetainedCoverVisit(NamedTuple):
-    """One physical cover ordinal joined to retained document authority."""
+class PreparedTaskBasisMicrobatchCover(NamedTuple):
+    """One physical cover inside one sampled document microbatch."""
 
-    document_ordinal: int
-    cover_ordinal: int
-
-
-class PreparedTaskBasisCover(NamedTuple):
-    """One independently packed physical document in a model tranche."""
-
-    document_ordinal: int
-    member_ordinal: int
     member_name: str
-    lane_ordinal: int
     source_identity: int
     cover_ordinal: int
     source_case: object
@@ -52,18 +38,8 @@ class PreparedTaskBasisCover(NamedTuple):
     encoder: BasisEncoderTensorPacket
 
 
-class PreparedJointTaskBasisAutoencoding(NamedTuple):
-    """Independent physical covers concatenated for one shared model call."""
-
-    covers: tuple[PreparedTaskBasisCover, ...]
-    encoder: BasisEncoderTensorPacket
-    policy: BasisRejectionPolicy
-
-
 __all__ = [
     "PreparedTaskBasisAutoencoding",
-    "PreparedTaskBasisCover",
-    "PreparedJointTaskBasisAutoencoding",
-    "RetainedTaskBasisDocument",
-    "TaskBasisRetainedCoverVisit",
+    "PreparedTaskBasisMicrobatchCover",
+    "RetainedTaskBasisMicrobatch",
 ]

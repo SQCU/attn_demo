@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 import json
 from pathlib import Path
 from typing import NamedTuple
@@ -41,7 +41,7 @@ class StandaloneEvaluationSeries(NamedTuple):
     series_path: Path
     declared_training_seconds: float
     bindings: tuple[
-        tuple[Path, Mapping[str, object], str, str, tuple[str, ...]],
+        tuple[Path, Mapping[str, object], str, str, frozenset[str]],
         ...,
     ]
     member_reports: tuple[tuple[Path, Mapping[str, object]], ...]
@@ -49,7 +49,7 @@ class StandaloneEvaluationSeries(NamedTuple):
 
 
 class MatchedWallclockOperands(NamedTuple):
-    required_members: tuple[str, str, str, str]
+    required_source_cases: frozenset[str]
     configurations: Mapping[str, object]
     references: Mapping[str, object]
 
@@ -72,14 +72,14 @@ def _read_mapping(reference: str | Path) -> Mapping[str, object]:
             raise TypeError(f"unsupported retained relation at {path}: {malformed!r}")
 
 
-def _evaluation_scope(source_member_names: tuple[str, ...]) -> str:
-    match source_member_names:
-        case (_single_member,):
+def _evaluation_scope(source_member_names: Collection[str]) -> str:
+    match len(source_member_names):
+        case 1:
             return "single_source"
-        case (_first_member, _second_member, *_remaining_members):
-            return "joint_source"
-        case ():
+        case 0:
             raise ValueError("evaluation report has no checkpoint-bound sources")
+        case _:
+            return "joint_source"
 
 
 def _bound_aggregate_report(
@@ -90,7 +90,7 @@ def _bound_aggregate_report(
     Mapping[str, object],
     str,
     str,
-    tuple[str, ...],
+    frozenset[str],
 ]:
     path = _reference_path(report_reference)
     report = _read_mapping(path)
@@ -122,7 +122,7 @@ def _bound_aggregate_report(
         case {
             "task_basis_source_members": Mapping() as retained_source_members,
         }:
-            source_member_names = tuple(
+            source_member_names = frozenset(
                 str(name) for name in retained_source_members
             )
         case malformed:
@@ -131,8 +131,12 @@ def _bound_aggregate_report(
                 f"source membership: {malformed!r}"
             )
     derived_scope = _evaluation_scope(source_member_names)
-    report_member_names = tuple(str(name) for name in retained_member_names)
-    member_report_names = tuple(str(name) for name in retained_member_reports)
+    report_member_names = frozenset(
+        str(name) for name in retained_member_names
+    )
+    member_report_names = frozenset(
+        str(name) for name in retained_member_reports
+    )
     match (
         _reference_path(retained_checkpoint).resolve()
         == _reference_path(checkpoint_reference).resolve(),
@@ -168,7 +172,7 @@ def _evaluation_series_bindings(
         Mapping[str, object],
         str,
         str,
-        tuple[str, ...],
+        frozenset[str],
     ],
     ...,
 ]:
@@ -422,7 +426,7 @@ def _table(
 
 def _member_report_series(
     bindings: tuple[
-        tuple[Path, Mapping[str, object], str, str, tuple[str, ...]],
+        tuple[Path, Mapping[str, object], str, str, frozenset[str]],
         ...,
     ],
     member_name: str,
@@ -1048,7 +1052,7 @@ def _standalone_evaluation_series(
             _aggregate,
             "single_source",
             _digest,
-            (str() as retained_member_name,),
+            frozenset() as retained_members,
         ):
             pass
         case malformed:
@@ -1056,7 +1060,7 @@ def _standalone_evaluation_series(
                 f"standalone series for {member_name!r} is not bound to one "
                 f"source member: {malformed!r}"
             )
-    match retained_member_name == member_name:
+    match retained_members == frozenset((member_name,)):
         case True:
             return StandaloneEvaluationSeries(
                 configuration_path=configuration_path,
@@ -1069,7 +1073,7 @@ def _standalone_evaluation_series(
         case False:
             raise ValueError(
                 f"standalone series for {member_name!r} contains "
-                f"{retained_member_name!r}"
+                f"{retained_members!r}"
             )
 
 
@@ -1079,42 +1083,37 @@ def _matched_wallclock_operands(
     match evaluation:
         case {
             "matched_wallclock": {
-                "required_joint_members": [
-                    str() as first_member,
-                    str() as second_member,
-                    str() as third_member,
-                    str() as fourth_member,
-                ],
+                "required_source_cases": Mapping() as required_cases,
                 "standalone_configurations": Mapping() as configurations,
                 "standalone_evaluation_series": Mapping() as references,
             }
         }:
-            required_members = (
-                first_member,
-                second_member,
-                third_member,
-                fourth_member,
+            required_source_cases = frozenset(
+                str(name) for name in required_cases
             )
         case malformed:
             raise TypeError(
                 f"unsupported matched-wallclock configuration {malformed!r}"
             )
     match (
-        tuple(bool(name) for name in required_members),
-        tuple(str(name) for name in configurations) == required_members,
-        tuple(str(name) for name in references) == required_members,
+        len(required_source_cases),
+        all(value is True for value in required_cases.values()),
+        frozenset(str(name) for name in configurations)
+        == required_source_cases,
+        frozenset(str(name) for name in references)
+        == required_source_cases,
     ):
-        case (True, True, True, True), True, True:
+        case 4, True, True, True:
             return MatchedWallclockOperands(
-                required_members,
+                required_source_cases,
                 configurations,
                 references,
             )
         case malformed:
             raise ValueError(
                 "matched-wallclock operands do not declare the same four "
-                f"ordered source members: {malformed!r}; "
-                f"required={required_members!r}, "
+                f"source cases: {malformed!r}; "
+                f"required={required_source_cases!r}, "
                 f"configurations={tuple(configurations)!r}, "
                 f"references={tuple(references)!r}"
             )
@@ -1130,7 +1129,7 @@ def preflight_task_basis_matched_wallclock_configuration(
             "task_basis_source_members": Mapping() as source_members,
             "evaluation": Mapping() as evaluation,
         }:
-            member_names = tuple(str(name) for name in source_members)
+            member_names = frozenset(str(name) for name in source_members)
         case malformed:
             raise TypeError(
                 f"unsupported task-basis evaluation configuration {malformed!r}"
@@ -1140,17 +1139,17 @@ def preflight_task_basis_matched_wallclock_configuration(
             return
         case "joint_source":
             operands = _matched_wallclock_operands(evaluation)
-    match member_names == operands.required_members:
+    match member_names == operands.required_source_cases:
         case True:
             pass
         case False:
             raise ValueError(
                 "joint evaluation members differ from matched-wallclock "
                 f"operands: members={member_names!r}, "
-                f"operands={operands.required_members!r}"
+                f"operands={operands.required_source_cases!r}"
             )
     joint_contract = task_basis_training_contract(configuration)
-    for member_name in operands.required_members:
+    for member_name in operands.required_source_cases:
         evidence = _standalone_evaluation_series(
             member_name,
             operands.configurations[member_name],
@@ -1171,7 +1170,7 @@ def preflight_task_basis_matched_wallclock_configuration(
 def _compare_member(
     member_name: str,
     joint_bindings: tuple[
-        tuple[Path, Mapping[str, object], str, str, tuple[str, ...]],
+        tuple[Path, Mapping[str, object], str, str, frozenset[str]],
         ...,
     ],
     planned_configuration: object,
@@ -1498,7 +1497,7 @@ def write_task_basis_matched_wallclock_relation(
         joint_report_references,
     )
     operands = _matched_wallclock_operands(evaluation)
-    required_members = operands.required_members
+    required_source_cases = operands.required_source_cases
     configurations = operands.configurations
     references = operands.references
     (
@@ -1516,14 +1515,14 @@ def write_task_basis_matched_wallclock_relation(
                 f"matched-wallclock comparison requires a joint series, got "
                 f"{malformed!r}"
             )
-    match joint_source_members == required_members:
+    match joint_source_members == required_source_cases:
         case True:
             pass
         case False:
             raise ValueError(
                 "checkpoint-bound joint source membership does not equal the "
                 f"required four members: checkpoint={joint_source_members!r}, "
-                f"required={required_members!r}"
+                f"required={required_source_cases!r}"
             )
     match joint_aggregate:
         case {
@@ -1539,13 +1538,17 @@ def write_task_basis_matched_wallclock_relation(
             raise TypeError(
                 f"matched-wallclock comparison requires a joint report: {malformed!r}"
             )
-    declared_members = tuple(str(name) for name in member_reports)
-    aggregate_members = tuple(str(name) for name in aggregate_member_names)
-    retained_source_members = tuple(str(name) for name in retained_sources)
+    declared_members = frozenset(str(name) for name in member_reports)
+    aggregate_members = frozenset(
+        str(name) for name in aggregate_member_names
+    )
+    retained_source_members = frozenset(
+        str(name) for name in retained_sources
+    )
     match (
-        declared_members == required_members,
-        aggregate_members == required_members,
-        retained_source_members == required_members,
+        declared_members == required_source_cases,
+        aggregate_members == required_source_cases,
+        retained_source_members == required_source_cases,
     ):
         case True, True, True:
             pass
@@ -1553,7 +1556,8 @@ def write_task_basis_matched_wallclock_relation(
             raise ValueError(
                 "matched-wallclock member declarations do not equal the "
                 f"required joint source membership: {membership!r}; "
-                f"required={required_members!r}, reports={declared_members!r}, "
+                f"required={required_source_cases!r}, "
+                f"reports={declared_members!r}, "
                 f"aggregate={aggregate_members!r}, "
                 f"checkpoint={retained_source_members!r}"
             )
