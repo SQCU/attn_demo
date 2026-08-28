@@ -2157,7 +2157,10 @@ def _write_local_receipt(
                     "remote": root.as_posix(),
                     "local": root.as_posix(),
                 }
-                for root in _controller_retained_roots(case)
+                for root in (
+                    *_controller_retained_roots(case),
+                    Path(job.directory),
+                )
             ],
         },
         indent=2,
