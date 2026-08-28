@@ -130,11 +130,12 @@ d_q = fold_left(0, S_q, (acc, (i, q)) => acc * r[i, q] + a[i, q])
 k_q = product((i, q) in S_q, r[i, q]).
 ```
 
-The generalized Morton path is the variable-radix sequence
+The generalized Morton path is semantically the variable-radix sequence
 `[digit_tuple(S_0), ..., digit_tuple(S_q)]`. Dropping the final tuple gives the
-parent prefix. The mixed-radix scalar rank is useful for bounded sorting, but
-is not the representation: a path is stored as packed digit values plus
-offsets and therefore has neither a 63-bit limit nor a fixed dimension.
+parent prefix. Storage retains each tuple once on its present CSR edge; parent
+links provide the transitive path. Neither a mixed-radix scalar rank nor a
+second copy of every node's full prefix is the representation, so it has
+neither a 63-bit limit nor a fixed dimension.
 
 For synchronized dyadic axes, three dimensions form an octree (`k = 8`), four
 form a 16-tree (`k = 16`), seventeen form a 131072-tree, and 231 form a
@@ -208,8 +209,10 @@ resulting gathered float coefficient rows and float graph-field RVQ blocks,
 not byte-expanded coordinate objects.
 
 Graph storage is a ragged present-edge relation. For `N` nodes and `E` present
-edges it carries node paths and depths, `child_offsets[N+1]`,
-`child_positions[E]`, and packed edge digit tuples with `edge_digit_offsets`.
+edges it carries node stages, `parent_positions[N]`, `child_offsets[N+1]`,
+`child_positions[E]`, and packed incoming edge digit tuples with
+`edge_digit_offsets`. Following parents and their incoming tuples is the path;
+full prefixes are not copied into a second node relation.
 A schedule radix names the logical child alphabet; boundary children absent
 from the source domain have no edge but retain their unreassigned logical
 digits. Consequently neither `parent_arity` nor the number of present children
@@ -373,9 +376,10 @@ The intrinsic sparsity field records the critical rejection coordinate over
 the declared coarse-to-fine graph. The realized graph records the sampled
 child outcomes whose surviving leaves enumerate the coefficient body. Both
 are packed scalar fields evaluated on the shared graph index. That index
-carries the source-owned root table, packed generalized-Morton paths,
-refinement stages, and edge-digit tuples. Field-row document ownership and
-offsets are derived through the root table; the fields do not duplicate them.
+carries the source-owned root table, refinement stages, parent positions, and
+one packed generalized-Morton digit tuple per present edge. Field-row document
+ownership and offsets are derived through the root table; the fields do not
+duplicate them.
 
 The fields are already serialized by the causal product-refinement reduction
 above. Their RVQ therefore consumes that ordinary ragged row sequence directly;

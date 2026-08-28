@@ -187,13 +187,6 @@ fun supportAxisPartition
     { temporal = temporal, spatial = spatial }
   end
 
-(** Production packs node paths with node->stage and stage->digit offsets. *)
-type packedPaths =
-  { nodeStageOffsets : int vector
-  , stageDigitOffsets : int vector
-  , digitValues : int vector
-  }
-
 type packedDigitTuples =
   { tupleOffsets : int vector
   , digitValues : int vector
@@ -206,7 +199,6 @@ type refinementGraph =
   { rootSpans : causalRootTable
   , schedule : refinementSchedule
   , nodeRootSpanPositions : int vector
-  , nodePaths : packedPaths
   , nodeStages : int vector
   , nodeMortonOrdinals : ordinal vector
   , parentPositions : int vector

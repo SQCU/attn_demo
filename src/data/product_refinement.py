@@ -71,8 +71,10 @@ class ProductRefinementIndex(NamedTuple):
     document packing and remains unchanged by every reindex or induced-graph
     restriction.
 
-    Prefix and edge digits are unpacked ragged relations.  Present children
-    are CSR edges.  Descendant-frontier entries are framed by node and name
+    Present children are CSR edges with one packed incoming digit tuple per
+    child. A node's path is the transitive parent/edge relation, never a second
+    materialized copy of every ancestor digit. Descendant-frontier entries are
+    framed by node and stage
     half-open intervals in the causally ordered node relation.  Each input
     coefficient's source position and graph node are retained in causal row
     order.  ``node_coefficient_offsets`` maps any contiguous node interval
@@ -88,8 +90,6 @@ class ProductRefinementIndex(NamedTuple):
     node_source_root_ordinals: torch.Tensor
     node_stages: torch.Tensor
     node_morton_ordinals: torch.Tensor
-    node_prefix_digit_values: torch.Tensor
-    node_prefix_digit_offsets: torch.Tensor
     parent_positions: torch.Tensor
     child_offsets: torch.Tensor
     child_positions: torch.Tensor
@@ -104,9 +104,10 @@ class ProductRefinementIndex(NamedTuple):
     descendant_frontier_offsets: torch.Tensor
 
 
-class _OccupiedPrefixRuns(NamedTuple):
+class _OccupiedStageRuns(NamedTuple):
     representative_coefficient_positions: torch.Tensor
-    node_positions_by_coefficient: torch.Tensor
+    ordered_coefficient_positions: torch.Tensor
+    node_positions_by_ordered_coefficient: torch.Tensor
 
 
 def _exclusive_offsets(counts: torch.Tensor) -> torch.Tensor:
@@ -162,21 +163,127 @@ def lexicographic_relation_order(values: torch.Tensor) -> torch.Tensor:
     )
 
 
-def _occupied_prefix_runs(
-    root_positions: torch.Tensor,
-    digits: torch.Tensor,
-    owners: torch.Tensor,
-    prefix_length: int,
-) -> _OccupiedPrefixRuns:
-    """Group occupied root/prefix rows with one-dimensional sort scratch."""
+def _schedule_suffix_divisors(
+    schedule: ProductRefinementSchedule,
+    *,
+    device: torch.device,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Factor coordinate digits by declared row stage with schedule-size state."""
 
-    ordered = _stable_lexicographic_order(
-        digits[:, :prefix_length],
-        owners,
+    axis_ids = schedule.stage_event_axis_ids.to(device)
+    axis_digit_ordinals = schedule.stage_event_axis_digit_ordinals.to(device)
+    radices = schedule.stage_event_radices.to(device)
+    event_counts = schedule.stage_event_offsets.diff().to(device)
+    event_stages = torch.repeat_interleave(
+        torch.arange(
+            event_counts.shape[0],
+            dtype=torch.int64,
+            device=device,
+        ),
+        event_counts,
     )
-    ordered = _stable_lexicographic_order(
-        root_positions[:, None],
-        ordered,
+    declared_stages = torch.arange(
+        event_counts.shape[0] + 1,
+        dtype=torch.int64,
+        device=device,
+    )
+    divisors = torch.ones(
+        (declared_stages.shape[0], axis_ids.shape[0]),
+        dtype=torch.int64,
+        device=device,
+    )
+    running = torch.ones(
+        (declared_stages.shape[0], schedule.axis_extents.shape[0]),
+        dtype=torch.int64,
+        device=device,
+    )
+    descending_digit_order = torch.argsort(
+        axis_digit_ordinals,
+        descending=True,
+        stable=True,
+    )
+    for ordered_event in range(axis_ids.shape[0]):
+        event = descending_digit_order[ordered_event : ordered_event + 1]
+        axis = axis_ids.index_select(0, event)
+        suffix = running.index_select(1, axis)[:, 0]
+        divisors.index_copy_(1, event, suffix[:, None])
+        running.index_copy_(
+            1,
+            axis,
+            torch.where(
+                declared_stages
+                > event_stages.index_select(0, event),
+                suffix * radices.index_select(0, event),
+                suffix,
+            )[:, None],
+        )
+    return divisors, axis_ids, radices
+
+
+def _event_digits(
+    coordinates: torch.Tensor,
+    coefficient_stages: torch.Tensor,
+    coefficient_positions: torch.Tensor,
+    event_position: int,
+    suffix_divisors: torch.Tensor,
+    event_axis_ids: torch.Tensor,
+    event_radices: torch.Tensor,
+) -> torch.Tensor:
+    """Decode one event for selected rows without materializing row products."""
+
+    stages = coefficient_stages.index_select(0, coefficient_positions)
+    coordinates_at_axis = coordinates[
+        coefficient_positions,
+        event_axis_ids[event_position],
+    ]
+    divisors = suffix_divisors[
+        stages,
+        event_position,
+    ]
+    return torch.remainder(
+        torch.div(
+            coordinates_at_axis,
+            divisors,
+            rounding_mode="floor",
+        ),
+        event_radices[event_position],
+    )
+
+
+def _occupied_stage_runs(
+    group_positions: torch.Tensor,
+    coordinates: torch.Tensor,
+    coefficient_stages: torch.Tensor,
+    owners: torch.Tensor,
+    event_begin: int,
+    event_end: int,
+    suffix_divisors: torch.Tensor,
+    event_axis_ids: torch.Tensor,
+    event_radices: torch.Tensor,
+) -> _OccupiedStageRuns:
+    """Group one frontier by parent identity and its next Morton digit tuple."""
+
+    ordered = owners
+    for event_position in reversed(range(event_begin, event_end)):
+        digits = _event_digits(
+            coordinates,
+            coefficient_stages,
+            ordered,
+            event_position,
+            suffix_divisors,
+            event_axis_ids,
+            event_radices,
+        )
+        ordered = ordered.index_select(
+            0,
+            torch.argsort(digits, stable=True),
+        )
+    ordered = ordered.index_select(
+        0,
+        torch.argsort(
+            group_positions.index_select(0, ordered),
+            stable=True,
+        ),
     )
     changed = torch.zeros(
         ordered.shape[0],
@@ -184,24 +291,27 @@ def _occupied_prefix_runs(
         device=ordered.device,
     )
     changed[:1] = True
-    ordered_roots = root_positions.index_select(0, ordered)
-    changed[1:].logical_or_(ordered_roots[1:].ne(ordered_roots[:-1]))
-    for column in range(prefix_length):
-        ordered_column = digits[:, column].index_select(0, ordered)
+    ordered_groups = group_positions.index_select(0, ordered)
+    changed[1:].logical_or_(ordered_groups[1:].ne(ordered_groups[:-1]))
+    for event_position in range(event_begin, event_end):
+        ordered_digits = _event_digits(
+            coordinates,
+            coefficient_stages,
+            ordered,
+            event_position,
+            suffix_divisors,
+            event_axis_ids,
+            event_radices,
+        )
         changed[1:].logical_or_(
-            ordered_column[1:].ne(ordered_column[:-1])
+            ordered_digits[1:].ne(ordered_digits[:-1])
         )
     starts = torch.nonzero(changed).flatten()
     sorted_groups = changed.to(torch.int64).cumsum(0) - 1
-    node_positions_by_coefficient = torch.full_like(root_positions, -1)
-    node_positions_by_coefficient.index_copy_(
-        0,
-        ordered,
-        sorted_groups,
-    )
-    return _OccupiedPrefixRuns(
+    return _OccupiedStageRuns(
         representative_coefficient_positions=ordered.index_select(0, starts),
-        node_positions_by_coefficient=node_positions_by_coefficient,
+        ordered_coefficient_positions=ordered,
+        node_positions_by_ordered_coefficient=sorted_groups,
     )
 
 
@@ -278,32 +388,6 @@ def _take_ragged_rows(
         - output_offsets.index_select(0, output_rows)
     )
     source_positions = offsets.index_select(0, source_rows) + local_positions
-    return values.index_select(0, source_positions), output_offsets
-
-
-def _take_ragged_ranges(
-    values: torch.Tensor,
-    row_offsets: torch.Tensor,
-    rows: torch.Tensor,
-    relative_starts: torch.Tensor,
-    relative_stops: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    lengths = relative_stops - relative_starts
-    output_offsets = _exclusive_offsets(lengths)
-    output_rows = torch.repeat_interleave(
-        torch.arange(rows.shape[0], dtype=torch.int64, device=rows.device),
-        lengths,
-    )
-    source_rows = rows.index_select(0, output_rows)
-    local_positions = (
-        torch.arange(output_rows.shape[0], dtype=torch.int64, device=rows.device)
-        - output_offsets.index_select(0, output_rows)
-    )
-    source_positions = (
-        row_offsets.index_select(0, source_rows)
-        + relative_starts.index_select(0, output_rows)
-        + local_positions
-    )
     return values.index_select(0, source_positions), output_offsets
 
 
@@ -557,11 +641,6 @@ def reindex_product_refinement(
         0,
         causal_node_positions,
     )
-    prefix_values, prefix_offsets = _take_ragged_rows(
-        index.node_prefix_digit_values,
-        index.node_prefix_digit_offsets,
-        causal_node_positions,
-    )
     child_offsets, child_positions = _present_child_relation(
         parent_positions,
         node_morton_ordinals,
@@ -619,8 +698,6 @@ def reindex_product_refinement(
         node_source_root_ordinals=node_source_root_ordinals,
         node_stages=node_stages,
         node_morton_ordinals=node_morton_ordinals,
-        node_prefix_digit_values=prefix_values,
-        node_prefix_digit_offsets=prefix_offsets,
         parent_positions=parent_positions,
         child_offsets=child_offsets,
         child_positions=child_positions,
@@ -747,12 +824,6 @@ def pack_product_refinement_indices(
         node_stages=torch.cat(tuple(index.node_stages for index in indices)),
         node_morton_ordinals=torch.cat(
             tuple(index.node_morton_ordinals for index in indices)
-        ),
-        node_prefix_digit_values=torch.cat(
-            tuple(index.node_prefix_digit_values for index in indices)
-        ),
-        node_prefix_digit_offsets=_concatenate_offsets(
-            tuple(index.node_prefix_digit_offsets for index in indices)
         ),
         parent_positions=parent_positions,
         child_offsets=_concatenate_offsets(
@@ -888,116 +959,6 @@ def refinement_schedule_event_rows(
     )
 
 
-def generalized_morton_digits(
-    coordinates: torch.Tensor,
-    schedule: ProductRefinementSchedule,
-) -> torch.Tensor:
-    """Return every unpacked digit for finest-lattice coordinates."""
-
-    stage_count = schedule.stage_event_offsets.shape[0] - 1
-    return generalized_morton_prefix_digits(
-        coordinates,
-        torch.full(
-            (coordinates.shape[0],),
-            stage_count,
-            dtype=torch.int64,
-            device=coordinates.device,
-        ),
-        schedule,
-    )
-
-
-def generalized_morton_prefix_digits(
-    coordinates: torch.Tensor,
-    coefficient_stages: torch.Tensor,
-    schedule: ProductRefinementSchedule,
-) -> torch.Tensor:
-    """Decode stage-local coordinate ranks into generalized-Morton digits.
-
-    A row at refinement stage ``q`` carries coordinates on the lattice after
-    the first ``q`` schedule stages, not coordinates artificially rescaled to
-    the finest possible lattice.  Per-row suffix products therefore contain
-    only later events that are also present in that row's declared prefix.
-    Axis-local digit ordinals, rather than incidental packed event position,
-    determine mixed-radix significance; packed stage/event order determines
-    the inter-axis Morton tuple order.  This is the sole coordinate-to-path
-    reduction used by graph construction.
-    """
-
-    coordinate_values = torch.as_tensor(coordinates, dtype=torch.int64)
-    stages = torch.as_tensor(
-        coefficient_stages,
-        dtype=torch.int64,
-        device=coordinate_values.device,
-    )
-    axis_ids = schedule.stage_event_axis_ids.to(coordinate_values.device)
-    axis_digit_ordinals = schedule.stage_event_axis_digit_ordinals.to(
-        coordinate_values.device
-    )
-    radices = schedule.stage_event_radices.to(coordinate_values.device)
-    event_counts = schedule.stage_event_offsets.diff().to(
-        coordinate_values.device
-    )
-    event_stages = torch.repeat_interleave(
-        torch.arange(
-            event_counts.shape[0],
-            dtype=torch.int64,
-            device=coordinate_values.device,
-        ),
-        event_counts,
-    )
-    divisors = torch.ones(
-        (coordinate_values.shape[0], axis_ids.shape[0]),
-        dtype=torch.int64,
-        device=coordinate_values.device,
-    )
-    running = torch.ones(
-        (coordinate_values.shape[0], schedule.axis_extents.shape[0]),
-        dtype=torch.int64,
-        device=coordinate_values.device,
-    )
-    descending_digit_order = torch.argsort(
-        axis_digit_ordinals,
-        descending=True,
-        stable=True,
-    )
-    for ordered_event in range(axis_ids.shape[0]):
-        event = descending_digit_order[ordered_event : ordered_event + 1]
-        axis = axis_ids.index_select(0, event)
-        suffix = running.index_select(1, axis)[:, 0]
-        divisors.index_copy_(1, event, suffix[:, None])
-        active = stages > event_stages.index_select(0, event)
-        running.index_copy_(
-            1,
-            axis,
-            torch.where(
-                active,
-                suffix * radices.index_select(0, event),
-                suffix,
-            )[:, None],
-        )
-    event_coordinates = coordinate_values.index_select(1, axis_ids)
-    return torch.remainder(
-        torch.div(
-            event_coordinates,
-            divisors,
-            rounding_mode="floor",
-        ),
-        radices,
-    )
-
-
-def lexicographic_morton_order(
-    coordinates: torch.Tensor,
-    schedule: ProductRefinementSchedule,
-) -> torch.Tensor:
-    """Order coordinates by their unpacked MSB-first Morton digits."""
-
-    return lexicographic_relation_order(
-        generalized_morton_digits(coordinates, schedule)
-    )
-
-
 def construct_product_refinement_index(
     coefficient_root_span_positions: torch.Tensor,
     root_spans: PackedCausalRootSpans,
@@ -1052,12 +1013,13 @@ def construct_product_refinement_index(
             device=coordinates.device,
         ),
     )
-    digits = generalized_morton_prefix_digits(
-        coordinates,
-        stages,
-        schedule,
-    )
     stage_offsets = schedule.stage_event_offsets.to(coordinates.device)
+    suffix_divisors, event_axis_ids, event_radices = (
+        _schedule_suffix_divisors(
+            schedule,
+            device=coordinates.device,
+        )
+    )
     event_counts = stage_offsets.diff()
     event_stages = torch.repeat_interleave(
         torch.arange(
@@ -1098,8 +1060,7 @@ def construct_product_refinement_index(
     node_root_position_parts: list[torch.Tensor] = []
     node_stage_parts: list[torch.Tensor] = []
     node_ordinal_parts: list[torch.Tensor] = []
-    node_prefix_parts: list[torch.Tensor] = []
-    node_prefix_length_parts: list[torch.Tensor] = []
+    node_representative_parts: list[torch.Tensor] = []
     parent_parts: list[torch.Tensor] = []
     coefficient_nodes_old = torch.full_like(root_positions, -1)
     previous_node_positions_by_coefficient = torch.full_like(
@@ -1109,13 +1070,26 @@ def construct_product_refinement_index(
     node_count = 0
 
     for stage in range(maximum_stage + 1):
-        prefix_length = int(stage_offsets[stage].to("cpu"))
         owners = torch.nonzero(stages >= stage).flatten()
-        occupied = _occupied_prefix_runs(
-            root_positions,
-            digits,
+        match stage:
+            case 0:
+                group_positions = root_positions
+                event_begin = 0
+                event_end = 0
+            case _:
+                group_positions = previous_node_positions_by_coefficient
+                event_begin = int(stage_offsets[stage - 1].to("cpu"))
+                event_end = int(stage_offsets[stage].to("cpu"))
+        occupied = _occupied_stage_runs(
+            group_positions,
+            coordinates,
+            stages,
             owners,
-            prefix_length,
+            event_begin,
+            event_end,
+            suffix_divisors,
+            event_axis_ids,
+            event_radices,
         )
         representatives = occupied.representative_coefficient_positions
         count = representatives.shape[0]
@@ -1126,14 +1100,7 @@ def construct_product_refinement_index(
         node_root_position_parts.append(local_root_positions)
         node_stage_parts.append(torch.full_like(local_root_positions, stage))
         node_ordinal_parts.append(_ordinals_within_span(local_root_positions))
-        node_prefix_parts.append(
-            digits[:, :prefix_length]
-            .index_select(0, representatives)
-            .reshape(-1)
-        )
-        node_prefix_length_parts.append(
-            torch.full_like(local_root_positions, prefix_length)
-        )
+        node_representative_parts.append(representatives)
         match stage:
             case 0:
                 parents = torch.full_like(local_root_positions, -1)
@@ -1145,28 +1112,26 @@ def construct_product_refinement_index(
                     )
                 )
         parent_parts.append(parents)
-        current_node_positions_by_coefficient = torch.where(
-            occupied.node_positions_by_coefficient >= 0,
-            occupied.node_positions_by_coefficient + node_count,
-            occupied.node_positions_by_coefficient,
+        previous_node_positions_by_coefficient.index_copy_(
+            0,
+            occupied.ordered_coefficient_positions,
+            occupied.node_positions_by_ordered_coefficient + node_count,
         )
         coefficient_positions = torch.nonzero(stages.eq(stage)).flatten()
         coefficient_nodes_old.index_copy_(
             0,
             coefficient_positions,
-            current_node_positions_by_coefficient.index_select(
+            previous_node_positions_by_coefficient.index_select(
                 0,
                 coefficient_positions,
             ),
-        )
-        previous_node_positions_by_coefficient = (
-            current_node_positions_by_coefficient
         )
         node_count += count
 
     node_root_positions_old = torch.cat(node_root_position_parts)
     node_stages_old = torch.cat(node_stage_parts)
     node_ordinals_old = torch.cat(node_ordinal_parts)
+    node_representatives_old = torch.cat(node_representative_parts)
     node_source_root_ordinals_old = (
         packed_root_spans.source_root_ordinals.index_select(
             0,
@@ -1174,9 +1139,6 @@ def construct_product_refinement_index(
         )
     )
     parent_positions_old = torch.cat(parent_parts)
-    prefix_lengths_old = torch.cat(node_prefix_length_parts)
-    prefix_offsets_old = _exclusive_offsets(prefix_lengths_old)
-    prefix_values_old = torch.cat(node_prefix_parts)
     node_order = _causal_product_order(
         packed_root_spans,
         node_root_positions_old,
@@ -1209,12 +1171,8 @@ def construct_product_refinement_index(
     )
     node_stages = node_stages_old.index_select(0, node_order)
     node_morton_ordinals = node_ordinals_old.index_select(0, node_order)
+    node_representatives = node_representatives_old.index_select(0, node_order)
     parent_positions = mapped_parents_old.index_select(0, node_order)
-    prefix_values, prefix_offsets = _take_ragged_rows(
-        prefix_values_old,
-        prefix_offsets_old,
-        node_order,
-    )
     coefficient_nodes = old_to_new.index_select(0, coefficient_nodes_old)
     coefficient_row_positions = torch.argsort(coefficient_nodes, stable=True)
     coefficient_node_positions = coefficient_nodes.index_select(
@@ -1232,15 +1190,40 @@ def construct_product_refinement_index(
         node_morton_ordinals,
     )
     child_stages = node_stages.index_select(0, child_positions)
-    edge_relative_starts = stage_offsets.index_select(0, child_stages - 1)
-    edge_relative_stops = stage_offsets.index_select(0, child_stages)
-    edge_values, edge_offsets = _take_ragged_ranges(
-        prefix_values,
-        prefix_offsets,
-        child_positions,
-        edge_relative_starts,
-        edge_relative_stops,
+    edge_lengths = event_counts.index_select(0, child_stages - 1)
+    edge_offsets = _exclusive_offsets(edge_lengths)
+    edge_values = torch.empty(
+        int(edge_offsets[-1].to("cpu")),
+        dtype=torch.int64,
+        device=coordinates.device,
     )
+    for child_stage in range(1, maximum_stage + 1):
+        edge_positions = torch.nonzero(child_stages.eq(child_stage)).flatten()
+        representative_rows = node_representatives.index_select(
+            0,
+            child_positions.index_select(0, edge_positions),
+        )
+        event_begin = int(stage_offsets[child_stage - 1].to("cpu"))
+        event_end = int(stage_offsets[child_stage].to("cpu"))
+        for local_event, event_position in enumerate(
+            range(event_begin, event_end)
+        ):
+            destinations = edge_offsets.index_select(0, edge_positions) + (
+                local_event
+            )
+            edge_values.index_copy_(
+                0,
+                destinations,
+                _event_digits(
+                    coordinates,
+                    stages,
+                    representative_rows,
+                    event_position,
+                    suffix_divisors,
+                    event_axis_ids,
+                    event_radices,
+                ),
+            )
     (
         descendant_stages,
         descendant_starts,
@@ -1259,8 +1242,6 @@ def construct_product_refinement_index(
         node_source_root_ordinals=node_source_root_ordinals,
         node_stages=node_stages,
         node_morton_ordinals=node_morton_ordinals,
-        node_prefix_digit_values=prefix_values,
-        node_prefix_digit_offsets=prefix_offsets,
         parent_positions=parent_positions,
         child_offsets=child_offsets,
         child_positions=child_positions,
@@ -1285,9 +1266,6 @@ __all__ = [
     "construct_product_refinement_index",
     "descendant_frontiers_for_nodes",
     "dyadic_product_schedule",
-    "generalized_morton_digits",
-    "generalized_morton_prefix_digits",
-    "lexicographic_morton_order",
     "lexicographic_relation_order",
     "pack_product_refinement_indices",
     "refinement_schedule_event_rows",

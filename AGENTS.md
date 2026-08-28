@@ -136,9 +136,9 @@ count, or coefficient statistics.
 
 `metadata-img` contains one exact prologue followed by ragged source-declared
 axis and refinement-schedule records; this remains the existing first header
-and is not a fourth basis-coordinate header. Generalized Morton paths are
-packed mixed-radix digit tuples, ordered refinement-stage-major and then by
-prefix. Present children are CSR edges with explicit digit tuples. Never use a
+and is not a fourth basis-coordinate header. Generalized Morton paths are the
+transitive parent relation over packed mixed-radix digit tuples stored once on
+present CSR edges, ordered refinement-stage-major and then by prefix. Never use a
 fixed-dimensional Morton helper, a machine-word successor mask, a dense
 parent-by-maximum-arity expansion, or `parent_code * present_arity + slot`.
 Every geometry declares positive total support rank R and temporal rank T with
