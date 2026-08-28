@@ -12,11 +12,11 @@ from .basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
     basis_graph_field_document_relation,
+    select_basis_layout_rows,
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
     BasisPacketCoverOwnership,
-    explicit_basis_layout,
 )
 from .product_refinement import (
     ProductRefinementIndex,
@@ -48,7 +48,6 @@ class PackedTaskBasisCoverSelection(NamedTuple):
     original_complete_row_counts: torch.Tensor
     original_complete_scalar_counts: torch.Tensor
     original_selected_scalar_counts: torch.Tensor
-    normalization_scales: torch.Tensor
 
 
 class PackedTaskBasisCoverOwnership(NamedTuple):
@@ -276,7 +275,6 @@ def _covered_basis_rows(
 def select_task_basis_document_cover_rows(
     complete: PackedBasisRows,
     selected: PackedBasisRows,
-    normalization_scales: torch.Tensor,
     covers: PackedBasisDocumentCovers,
     visits: tuple[BasisDocumentCoverCursor, ...],
 ) -> tuple[PackedBasisRows, PackedTaskBasisCoverSelection]:
@@ -333,10 +331,6 @@ def select_task_basis_document_cover_rows(
                 selected,
                 document_count,
             ).index_select(0, original_document_ids),
-            normalization_scales=normalization_scales.index_select(
-                0,
-                original_document_ids,
-            ),
         ),
     )
 
@@ -352,7 +346,6 @@ def prepare_task_basis_cover_targets(
     covered_rows, selection = select_task_basis_document_cover_rows(
         complete,
         full.encoder.rows,
-        full.encoder.complete_layout.normalization_scales,
         covers,
         visits,
     )
@@ -561,9 +554,13 @@ def task_basis_cover_encoder_packet(
     )
     return BasisEncoderTensorPacket(
         rows=rows,
-        complete_layout=explicit_basis_layout(
+        content_layout=select_basis_layout_rows(
+            full.complete_layout,
+            rows,
+        ),
+        complete_layout=select_basis_layout_rows(
+            full.complete_layout,
             covered_rows,
-            prepared.selection.normalization_scales,
         ),
         metadata_img_values=full.metadata_img_values,
         metadata_img_document_row_offsets=(

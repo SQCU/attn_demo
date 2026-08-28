@@ -13,12 +13,19 @@ from .basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
     basis_graph_field_document_relation,
+    select_basis_layout_rows,
+)
+from .coefficient_population_preconditioning import (
+    PackedCoefficientPopulationSigma,
+    PackedCoefficientPreconditioning,
 )
 
 
 def explicit_basis_layout(
     rows: PackedBasisRows,
-    normalization_scales: torch.Tensor,
+    projection_family_ids: torch.Tensor,
+    population_sigma_positions: torch.Tensor,
+    population_sigma: PackedCoefficientPopulationSigma,
 ) -> PackedBasisLayout:
     """Retain the source-authored coefficient coordinate relation verbatim."""
 
@@ -31,7 +38,9 @@ def explicit_basis_layout(
         valid_counts=rows.valid_counts,
         document_ids=rows.document_ids,
         document_offsets=rows.document_offsets,
-        normalization_scales=normalization_scales,
+        projection_family_ids=projection_family_ids,
+        population_sigma_positions=population_sigma_positions,
+        population_sigma=population_sigma,
     )
 
 
@@ -117,6 +126,8 @@ def graph_field_fit_denominators(
 def task_basis_encoder_packet(
     documents,
     rate_observations: PackedBasisRateObservations,
+    complete_row_projection_family_ids: torch.Tensor,
+    coefficient_preconditioning: PackedCoefficientPreconditioning,
 ) -> "BasisEncoderTensorPacket":
     """Apply the one production header/body packet construction."""
 
@@ -137,12 +148,19 @@ def task_basis_encoder_packet(
         0,
         intrinsic.field_node_positions,
     )
+    complete_layout = explicit_basis_layout(
+        documents.complete_rows,
+        complete_row_projection_family_ids,
+        coefficient_preconditioning.complete_row_sigma_positions,
+        coefficient_preconditioning.population,
+    )
     return BasisEncoderTensorPacket(
         rows=documents.rows,
-        complete_layout=explicit_basis_layout(
-            documents.complete_rows,
-            documents.coefficient_rms,
+        content_layout=select_basis_layout_rows(
+            complete_layout,
+            documents.rows,
         ),
+        complete_layout=complete_layout,
         metadata_img_values=documents.geometry.values,
         metadata_img_document_row_offsets=(
             documents.geometry.document_row_offsets
@@ -208,12 +226,15 @@ class BasisEncoderTensorPacket(NamedTuple):
 
     The shared encoder zero-extends ``values`` to H immediately before its
     ordinary coefficient projection.  The packet therefore does not make
-    source storage scale with model hidden rank. ``complete_layout`` is the
-    source-owned decoder-output and synthesis relation; it is never tokenized
-    and is not another header span.
+    source storage scale with model hidden rank. ``content_layout`` and
+    ``complete_layout`` are selections of one source-owned complete relation:
+    the former aligns encoder rows and the latter aligns decoder-output and
+    synthesis rows.  Both reuse one compact population-sigma relation.  They
+    are never tokenized and are not another header span.
     """
 
     rows: PackedBasisRows
+    content_layout: PackedBasisLayout
     complete_layout: PackedBasisLayout
     metadata_img_values: torch.Tensor
     metadata_img_document_row_offsets: torch.Tensor

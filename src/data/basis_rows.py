@@ -6,6 +6,9 @@ from typing import NamedTuple
 
 import torch
 
+from .coefficient_population_preconditioning import (
+    PackedCoefficientPopulationSigma,
+)
 from .product_refinement import ProductRefinementIndex
 
 
@@ -85,7 +88,45 @@ class PackedBasisLayout(NamedTuple):
     valid_counts: torch.Tensor
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
-    normalization_scales: torch.Tensor
+    projection_family_ids: torch.Tensor
+    population_sigma_positions: torch.Tensor
+    population_sigma: PackedCoefficientPopulationSigma
+
+
+def select_basis_layout_rows(
+    complete_layout: PackedBasisLayout,
+    rows: PackedBasisRows,
+) -> PackedBasisLayout:
+    """Select row operands through stable complete-row positions.
+
+    Projection family and population-sigma position are explicit columns of
+    the original complete relation.  Physical cover selection transports
+    those columns with coefficient identity and reuses the compact population
+    table verbatim; it never derives either column from an address, graph
+    stage, value, width, or source name.
+    """
+
+    positions = rows.complete_row_positions
+    return PackedBasisLayout(
+        addresses=rows.addresses,
+        root_span_positions=rows.root_span_positions,
+        refinement_stages=rows.refinement_stages,
+        refinement_node_positions=rows.refinement_node_positions,
+        complete_row_positions=rows.complete_row_positions,
+        valid_counts=rows.valid_counts,
+        document_ids=rows.document_ids,
+        document_offsets=rows.document_offsets,
+        projection_family_ids=(
+            complete_layout.projection_family_ids.index_select(0, positions)
+        ),
+        population_sigma_positions=(
+            complete_layout.population_sigma_positions.index_select(
+                0,
+                positions,
+            )
+        ),
+        population_sigma=complete_layout.population_sigma,
+    )
 
 
 class BasisLayoutValueJoin(NamedTuple):
@@ -221,18 +262,11 @@ def align_basis_rows(
 ) -> PackedBasisRows:
     """Join coefficient values to recovered basis coordinates by exact relation."""
 
-    source_layout = PackedBasisLayout(
-        addresses=source.addresses,
-        root_span_positions=source.root_span_positions,
-        refinement_stages=source.refinement_stages,
-        refinement_node_positions=source.refinement_node_positions,
-        complete_row_positions=source.complete_row_positions,
-        valid_counts=source.valid_counts,
-        document_ids=source.document_ids,
-        document_offsets=source.document_offsets,
-        normalization_scales=layout.normalization_scales,
+    values = align_basis_values_by_complete_row_identity(
+        source.values,
+        source.complete_row_positions,
+        layout.complete_row_positions,
     )
-    values = align_basis_layout_values(source.values, source_layout, layout)
     return PackedBasisRows(
         values=values,
         addresses=layout.addresses,
@@ -319,4 +353,5 @@ __all__ = [
     "basis_graph_field_document_relation",
     "expand_basis_layout_values",
     "join_basis_layout_values",
+    "select_basis_layout_rows",
 ]

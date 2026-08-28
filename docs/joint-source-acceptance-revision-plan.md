@@ -54,10 +54,12 @@ already requires):
    accumulates gradients, and only then does the sole optimizer step occur.
    There is no source phase, fixed cycle, member order, curriculum block, or
    per-source allocation count.
-3. Telemetry retains the complete-document
-   `total_coefficient_mse` objective (and the other shared document metric
-   columns) partitioned by source membership, and each source's column
-   descends over the run. Complete-target support, histogram, covariance, and
+3. Telemetry retains the loss-bearing complete-document
+   `population_normalized_total_coefficient_mse` before `c_out` and the raw
+   task-coordinate `total_coefficient_mse` after `c_out` (with the other shared
+   document metric columns), partitioned by source membership. Each source's
+   normalized-loss column descends over the run. Complete-target support,
+   histogram, covariance, and
    time-indexed metrics may not substitute the selected conditioning document
    as their target. The separately named
    `conditioning_reconstruction_coefficient_mse` measures the zero-extended
@@ -129,16 +131,18 @@ not testing the claim.
    relation is retained, its name and columns must say that reconstruction-only
    coordinates were excluded.
 
-8. Every coefficient normalization is a versioned literal in the source
-   configuration and checkpoint training contract. The source-owned exact
-   per-document tensor and its declared metadata summary are both interpreted
-   under that law. A checkpoint whose normalization contract differs from the
-   configured source is refused; an evaluator may not silently rescale it.
-   Changing either the normalization formula or the epsilon score derived from
-   it starts a new comparison series: policy coordinates must be recalibrated
-   under the new formula, and the joint run and every standalone
-   matched-wallclock operand must be retrained and reevaluated under that same
-   declared contract.
+8. Both coefficient scaling laws are versioned literals in the source
+   configuration and checkpoint training contract. Exact per-document
+   `support_rms` and its metadata summary belong exclusively to epsilon/ZTC
+   significance. A source-declared sparse statistical-class/resolution-band
+   table supplies one fixed positive population sigma for each coefficient row;
+   this table alone supplies network `c_in` and `c_out`. Refinement-graph stage
+   is not a resolution band and may not select a sigma. A checkpoint whose
+   support or population-sigma contract differs from the configured source is
+   refused; an evaluator may not silently rescale it. Changing the support law
+   or its epsilon score recalibrates policy coordinates. Changing either law
+   requires the joint run and every standalone matched-wallclock operand to be
+   retrained and reevaluated under the same declared contracts.
    Pre-change and post-change results are explicitly non-comparable and may not
    be placed on one acceptance curve by relabeling, analytic conversion, or
    decoder-side compensation.
@@ -177,18 +181,20 @@ and compact metric receipts compose; model input tensors do not. The
 ### 3. One objective, per-member metric dispatch
 
 The primary objective is already source-generic: the shared
-`basis_coefficient_document_metrics` document table under each document's
-declared normalization. The joint loss is the mean of the separately executed
-logical-microbatch objectives inside one accumulation window, every draw using
-the same `alpha_*` weights.
+`basis_coefficient_document_metrics` document table computes coefficient error
+in population-normalized coordinates before `c_out`. The joint loss is the
+mean of the separately executed logical-microbatch objectives inside one
+accumulation window, every draw using the same `alpha_*` weights. Raw task
+coefficient metrics and named synthesis relations are measured after `c_out`.
 
 Per-source loss weights, per-source learning rates, per-source RVQ
 codebooks, or per-source loss terms are forbidden: any of these converts the
 joint run back into four independent policies sharing a process, which is
 the rejected shape. Uniform source sampling may not be retuned per source.
-The declared per-document normalization is the admitted balance operand; the
-one global accumulation count changes optimizer granularity, not source
-weight.
+The declared statistical-class/resolution-band population sigmas are the
+admitted coefficient preconditioning operands; document `support_rms` is not a
+loss balance operand. The one global accumulation count changes optimizer
+granularity, not source weight.
 
 For measurement, `measure_task_policy_outputs` applies the selected case's
 task metric relation to each microbatch on device. Only compact post-model
@@ -205,31 +211,42 @@ product, and its declared four-column task address is retained independently
 of joint-packet padding.
 
 Every imported Haar, audio, motion, and pulse-echo source configuration
-declares the same literal normalization `coefficient_row_l2_rms_v1`; the
-resolved source mapping is retained verbatim in the checkpoint training
-contract and therefore in its digest. For complete coefficient rows
+declares the epsilon/ZTC support literal
+`document_coefficient_row_l2_rms_v1` and the network-preconditioning literal
+`edm_population_standard_deviation_by_statistical_class_and_resolution_band_v1`;
+the resolved
+source mappings are retained verbatim in the checkpoint training contract and
+therefore in its digest. For complete coefficient rows
 `v_0, ..., v_(N-1)`, where each `v_r` is exactly the live scalar prefix of
-that row, its scale and row score are
+that row, its support scale and row score are
 
 ```text
-coefficient_row_l2_rms_v1(v) =
+document_coefficient_row_l2_rms_v1(v) =
   sqrt((1 / N) * sum_r ||v_r||_2^2)
 
 serialized_log_epsilon(r) =
-  log(max(||v_r||_2 / coefficient_row_l2_rms_v1(v), tiny))
+  log(max(||v_r||_2 / document_coefficient_row_l2_rms_v1(v), tiny))
 ```
 
 This is a per-row L2 RMS, not a per-scalar RMS. A real row has `C` live lanes;
 a complex chirplet row has `2C` interleaved real/imaginary live lanes. Storage
 padding beyond those live lanes contributes neither energy nor a denominator,
-and the denominator is always `N`, never `N*C` or `N*2C`. The one exact scale
-tensor is used by source epsilon preparation, model normalization, and decoder
-unembedding. Its Q16 base-2 logarithm is the normalization summary carried in
-the geometry prologue; that summary is derived from the exact tensor and is
-not an independent scale authority. Finite-product sources compute it only
+and the denominator is always `N`, never `N*C` or `N*2C`. This exact document
+`support_rms` is used exclusively by source epsilon/ZTC preparation. Its Q16
+base-2 logarithm is the support summary carried in the geometry prologue; that
+summary is derived from the exact tensor and is not an independent scale
+authority. Finite-product sources compute it only
 after complete zero-extended block analysis, over the resulting complex
 coefficient rows. RMS of the pre-analysis real source field is a different
 quantity and may not populate this summary.
+
+Separately, every coefficient row declares one source statistical class and
+one resolution band. The unique observed pair indexes the source's sparse
+population-sigma table; graph refinement stage cannot supply or infer either
+coordinate. For row sigma `sigma_r`, the encoder receives `v_r / sigma_r`, the
+decoder emits a normalized row, and `c_out` multiplies it by `sigma_r`. The
+normalized error before `c_out` is loss-bearing. Raw coefficient metrics and
+source synthesis consume the restored row after `c_out`.
 
 For Haar specifically, two additional source-owned record forms remain inside
 `metadata_img`. Local tag 1 is one policy record per document carrying Q16

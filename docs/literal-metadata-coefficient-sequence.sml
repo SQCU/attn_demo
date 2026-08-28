@@ -9,13 +9,25 @@ type hidden = real vector
 type address = int vector
 type ordinal = IntInf.int
 
-datatype coefficientNormalization = CoefficientRowL2RMSV1
+datatype epsilonSupportNormalization = DocumentCoefficientRowL2RMSV1
+datatype coefficientPreconditioning =
+  EDMPopulationStandardDeviationByStatisticalClassAndResolutionBandV1
 
-(** This literal is selected by every imported source configuration and is
- * retained verbatim in the checkpoint training contract.  The geometry row
- * carries only the Q16 log2 summary derived from its exact scale tensor. *)
+type coefficientPopulationSigma =
+  { statisticalClass : int
+  , resolutionBand : int
+  , sigma : scalar
+  }
+
+(** Both literals and the sparse table are selected by every imported source
+ * configuration and retained verbatim in the checkpoint training contract.
+ * Document support RMS belongs only to epsilon/ZTC.  Network c_in/c_out comes
+ * only from the population sigma row selected by an explicit source-declared
+ * statistical-class/resolution-band pair. *)
 type taskBasisSourceContract =
-  { coefficientNormalization : coefficientNormalization
+  { epsilonSupportNormalization : epsilonSupportNormalization
+  , coefficientPreconditioning : coefficientPreconditioning
+  , coefficientPopulationSigmas : coefficientPopulationSigma list
   }
 
 (** Geometry is ragged inside metadata_img.  It is not a fourth header.
@@ -38,7 +50,7 @@ type geometryPrologue =
   , sourceSynthesisRowCount : int
   , intrinsicTokenCount : int
   , realizedTokenCount : int
-  , normalizationLog2Q16 : int
+  , supportRMSLog2Q16 : int
   }
 
 type refinementAxis =
@@ -354,12 +366,16 @@ type coefficient =
   , refinementStage : int
   , mortonPath : mortonPath
   , graphNodePosition : int
+  , statisticalClass : int
+  , resolutionBand : int
   , validCount : int
   , values : scalar vector
   }
 
 (** validCount and values are codomain lanes.  They do not contribute digits
- * to address, refinementGraph, branchCount, or Morton ordering. *)
+ * to address, refinementGraph, branchCount, or Morton ordering.  Statistical
+ * class and resolution band are source analysis facts used only to select a
+ * population sigma.  In particular, refinementStage is not a sigma band. *)
 
 val float32Tiny = Math.pow (2.0, ~126.0)
 
@@ -380,7 +396,7 @@ fun coefficientRowSquaredL2
 (** The denominator counts complete coefficient rows, not scalar lanes.  A
  * real row exposes C live lanes and a complex row exposes 2C interleaved
  * real/imaginary lanes through validCount; capacity padding is excluded. *)
-fun coefficientRowL2RMSV1 coefficients =
+fun documentCoefficientRowL2RMSV1 coefficients =
   case coefficients of
       [] => float32Tiny
     | rows =>
@@ -394,13 +410,30 @@ fun coefficientRowL2RMSV1 coefficients =
           , float32Tiny
           )
 
-fun coefficientNormalizationScale
-      CoefficientRowL2RMSV1
+fun epsilonSupportNormalizationScale
+      DocumentCoefficientRowL2RMSV1
       coefficients =
-  coefficientRowL2RMSV1 coefficients
+  documentCoefficientRowL2RMSV1 coefficients
 
-fun normalizationLog2Q16 scale =
+fun supportRMSLog2Q16 scale =
   Real.round ((Math.ln scale / Math.ln 2.0) * 65536.0)
+
+fun coefficientPopulationSigmaForRow
+      populationSigmas
+      ({statisticalClass, resolutionBand, ...} : coefficient) =
+  let
+    val [entry] =
+      List.filter
+        (fn ({ statisticalClass = candidateClass
+             , resolutionBand = candidateBand
+             , ...
+             } : coefficientPopulationSigma) =>
+          candidateClass = statisticalClass
+          andalso candidateBand = resolutionBand)
+        populationSigmas
+  in
+    #sigma entry
+  end
 
 type edgeField =
   { edgePositions : int vector
@@ -1073,17 +1106,34 @@ type coefficientAffines =
   , unembedding : affine
   }
 
+fun applyCoefficientCIn populationSigmas (coefficient : coefficient) =
+  let
+    val sigma = coefficientPopulationSigmaForRow populationSigmas coefficient
+  in
+    Vector.map (fn value => value / sigma) (#values coefficient)
+  end
+
+fun applyCoefficientCOut populationSigmas coefficient normalizedValues =
+  let
+    val sigma = coefficientPopulationSigmaForRow populationSigmas coefficient
+  in
+    Vector.map (fn value => sigma * value) normalizedValues
+  end
+
 fun embedCoefficient
       ({hiddenDim, embedding, ...} : coefficientAffines)
-      ({values, ...} : coefficient) =
-  dense embedding (padH hiddenDim values)
+      populationSigmas
+      coefficient =
+  dense embedding (padH hiddenDim (applyCoefficientCIn populationSigmas coefficient))
 
-fun unembedCoefficient
+fun unembedNormalizedCoefficient
       ({unembedding, ...} : coefficientAffines)
       ({ address
        , refinementStage
        , mortonPath
        , graphNodePosition
+       , statisticalClass
+       , resolutionBand
        , validCount
        , ...
        } : coefficient)
@@ -1092,13 +1142,32 @@ fun unembedCoefficient
   , refinementStage = refinementStage
   , mortonPath = mortonPath
   , graphNodePosition = graphNodePosition
+  , statisticalClass = statisticalClass
+  , resolutionBand = resolutionBand
   , validCount = validCount
   , values = prefix validCount (dense unembedding hidden)
   }
 
-fun autoembedCoefficient affines coefficient =
-  unembedCoefficient affines coefficient
-    (embedCoefficient affines coefficient)
+fun restoreCoefficient populationSigmas (coefficient : coefficient) =
+  { address = #address coefficient
+  , refinementStage = #refinementStage coefficient
+  , mortonPath = #mortonPath coefficient
+  , graphNodePosition = #graphNodePosition coefficient
+  , statisticalClass = #statisticalClass coefficient
+  , resolutionBand = #resolutionBand coefficient
+  , validCount = #validCount coefficient
+  , values =
+      applyCoefficientCOut populationSigmas coefficient (#values coefficient)
+  }
+
+fun unembedCoefficient affines populationSigmas coefficient hidden =
+  restoreCoefficient
+    populationSigmas
+    (unembedNormalizedCoefficient affines coefficient hidden)
+
+fun autoembedCoefficient affines populationSigmas coefficient =
+  unembedCoefficient affines populationSigmas coefficient
+    (embedCoefficient affines populationSigmas coefficient)
 
 fun headerRVQTokens
       ({ metadataImageTokens
@@ -1139,10 +1208,10 @@ fun headerRVQTokensAtRate
   @ takePrefix intrinsicCount intrinsicSparsityTokens
   @ takePrefix realizedCount realizedGraphTokens
 
-fun bodyCoefficientEmbeddings affines rootedCoefficients =
+fun bodyCoefficientEmbeddings affines populationSigmas rootedCoefficients =
   List.map
     (fn ({coefficient, ...} : rootedCoefficient) =>
-      embedCoefficient affines coefficient)
+      embedCoefficient affines populationSigmas coefficient)
     rootedCoefficients
 
 (** The header occurs once.  A temporal key names one availability class;
@@ -1151,12 +1220,14 @@ fun bodyCoefficientEmbeddings affines rootedCoefficients =
  * remains before the first stage under a later key. *)
 fun lowerDocument
       affines
+      populationSigmas
       ({schedule, ...} : geometry)
       ({metadata, coefficients, ...} : basisDocument) =
   { headerRVQTokens = headerRVQTokens metadata
   , bodyCoefficientEmbeddings =
       bodyCoefficientEmbeddings
         affines
+        populationSigmas
         (stableSortBy (compareRootedCoefficients schedule) coefficients)
   }
 
@@ -1177,6 +1248,7 @@ fun ordinaryLowerTriangularVisibility queryPosition keyPosition =
 
 fun autoencodeDocument
       affines
+      populationSigmas
       encode
       decodeMetadataImage
       decodeCoefficientRows
@@ -1186,7 +1258,7 @@ fun autoencodeDocument
       document =
   let
     val transmitted : transmittedDocumentCode =
-      encode (lowerDocument affines geometry document)
+      encode (lowerDocument affines populationSigmas geometry document)
     val decodedMetadataImage : decodedMetadataImage =
       decodeMetadataImage (#headerRVQTokens transmitted)
     val decodedCoefficientRows : rootedCoefficient list =
@@ -1204,6 +1276,7 @@ fun autoencodeDocument
 
 fun autoembedDocument
       affines
+      populationSigmas
       ({metadata, graph, coefficients} : basisDocument) =
   { metadata = metadata
   , graph = graph
@@ -1212,7 +1285,8 @@ fun autoembedDocument
         (fn {temporalPrecedenceKey, sourceRootOrdinal, coefficient} =>
           { temporalPrecedenceKey = temporalPrecedenceKey
           , sourceRootOrdinal = sourceRootOrdinal
-          , coefficient = autoembedCoefficient affines coefficient
+          , coefficient =
+              autoembedCoefficient affines populationSigmas coefficient
           })
         coefficients
   }
@@ -1313,17 +1387,51 @@ fun pairedSquaredError (targets, outputs) =
     0.0
     (ListPair.zipEq (targets, outputs))
 
-fun normalizedCoefficientPairs normalization (targets, outputs) =
+(** This is the coefficient value objective: the decoder rows here are the
+ * normalized rows emitted before c_out.  Raw task metrics and synthesis use
+ * restoreCoefficient first and therefore operate after c_out. *)
+fun normalizedCoefficientSquaredErrorBeforeCOut
+      populationSigmas
+      (targets, normalizedOutputs) =
+  List.foldl
+    (fn ((target : coefficient, normalizedOutput : coefficient), energy) =>
+      let
+        val sigma = coefficientPopulationSigmaForRow populationSigmas target
+        val rowError =
+          List.foldl
+            op+
+            0.0
+            (List.tabulate
+              (#validCount target,
+               fn lane =>
+                 let
+                   val difference =
+                     Vector.sub (#values target, lane) / sigma
+                     - Vector.sub (#values normalizedOutput, lane)
+                 in
+                   difference * difference
+                 end))
+      in
+        energy + rowError
+      end)
+    0.0
+    (ListPair.zipEq (targets, normalizedOutputs))
+
+fun normalizedCoefficientPairs populationSigmas (targets, outputs) =
   List.concat
     (ListPair.mapEq
       (fn (target : coefficient, output : coefficient) =>
-        List.tabulate
-          (#validCount target,
-           fn lane =>
-             { family = coefficientProjectionFamily target
-             , target = Vector.sub (#values target, lane) / normalization
-             , output = Vector.sub (#values output, lane) / normalization
-             }))
+        let
+          val sigma = coefficientPopulationSigmaForRow populationSigmas target
+        in
+          List.tabulate
+            (#validCount target,
+             fn lane =>
+               { family = coefficientProjectionFamily target
+               , target = Vector.sub (#values target, lane) / sigma
+               , output = Vector.sub (#values output, lane) / sigma
+               })
+        end)
       (targets, outputs))
 
 fun pairIsFinite ({target, output, ...} : normalizedCoefficientPair) =
@@ -1416,11 +1524,11 @@ fun autoembeddingDensityCounts pairs =
                      , family * bins * bins + targetBin * bins + outputBin))))
   end
 
-fun autoembeddingEvidence affines normalization document =
+fun autoembeddingEvidence affines populationSigmas document =
   let
     val {coefficients = rootedTargets, ...} : basisDocument = document
     val {coefficients = rootedOutputs, ...} : basisDocument =
-      autoembedDocument affines document
+      autoembedDocument affines populationSigmas document
     val targets =
       List.map
         (fn ({coefficient, ...} : rootedCoefficient) => coefficient)
@@ -1429,12 +1537,22 @@ fun autoembeddingEvidence affines normalization document =
       List.map
         (fn ({coefficient, ...} : rootedCoefficient) => coefficient)
         rootedOutputs
-    val pairs = normalizedCoefficientPairs normalization (targets, outputs)
+    val pairs = normalizedCoefficientPairs populationSigmas (targets, outputs)
     val scalars = selectedScalarCount targets
     val finite = List.length (List.filter pairIsFinite pairs)
     val targetEnergy = selectedSquaredEnergy targets
     val outputEnergy = selectedSquaredEnergy outputs
     val error = pairedSquaredError (targets, outputs)
+    val normalizedError =
+      List.foldl
+        (fn ({target, output, ...} : normalizedCoefficientPair, sum) =>
+          let
+            val difference = target - output
+          in
+            sum + difference * difference
+          end)
+        0.0
+        pairs
     val denominator = Real.fromInt (Int.max (scalars, 1))
     val nonempty = scalars > 0
     val targetDefined = nonempty andalso selectedScalarsAreFinite targets
@@ -1457,9 +1575,7 @@ fun autoembeddingEvidence affines normalization document =
           | false => NONE
     , normalizedCoefficientMSE =
         case pairDefined of
-            true =>
-              SOME
-                (error / (denominator * normalization * normalization))
+            true => SOME (normalizedError / denominator)
           | false => NONE
     , projectionEvidence =
         List.map

@@ -30,18 +30,19 @@ select a parameter bank.
 
 ## Geometry header
 
-`metadata_img` names the exact domain, normalization, and ordering operands
+`metadata_img` names the exact domain, support normalization, and ordering operands
 needed to interpret a Morton-coded coefficient relation. It is one ragged
 integer relation inside the existing first header span, not a new basis
 coordinate header. It begins with a small exact prologue containing the axis
 record count, temporal-axis count, refinement-stage count,
 refinement-schedule event count, selected and complete coefficient row counts,
 runtime scalar count, root-span count, source-synthesis row count, one declared
-normalization summary, and the two following header extents. Every imported
-source configuration names the versioned law
-`coefficient_row_l2_rms_v1`; the resolved mapping is retained in the checkpoint
-training contract. The prologue's summary is Q16 `log2` of the exact scale
-computed under that law, not a second normalization authority. The prologue is
+support-RMS summary, and the two following header extents. Every imported
+source configuration names the versioned epsilon/ZTC support law
+`document_coefficient_row_l2_rms_v1`; the resolved mapping is retained in the
+checkpoint training contract. The prologue's summary is Q16 `log2` of the
+exact document `support_rms` computed under that law. It is not a network
+preconditioning operand or a second support authority. The prologue is
 followed by source-declared axis records, refinement-stage records, root-span
 and temporal-key records, and exact integer source-synthesis operand rows.
 Their local record tags parse the grammar of the source-selected synthesis
@@ -97,7 +98,8 @@ These records are part of the transmitted `metadata_img` rate;
 metadata decoding recovers both records independently of the source-owned
 `complete_layout` row relation, and exhaustive evaluation refuses any integer
 mismatch in the recovered header. `complete_layout` remains the exact row
-allocation and normalization relation; it cannot substitute for, waive, or
+allocation and source-declared statistical-class/resolution-band relation; it
+cannot substitute for, waive, or
 remove the transmitted policy and root-placement records. Their local tags
 parse only this source-selected grammar and never select a basis or model path.
 
@@ -873,36 +875,60 @@ receive it. Only the explicitly named conditioning/reconstruction columns use
 selected-to-selected relation and retains its own
 `selected_autoembedding_coefficient_mse` name.
 
-Production autoembedding uses the exact source-owned normalization tensor in
-`complete_layout`, shared verbatim with encoder normalization and decoder
-unembedding. A quantized normalization summary carried in metadata is not an
-alternate scale authority for that diagnostic.
+Production autoembedding uses the exact source-declared sparse population
+table in `complete_layout`. Every complete coefficient row carries one
+statistical-class/resolution-band foreign key whose unique table row supplies
+the fixed positive population standard deviation `sigma_r`. Statistical class
+and resolution band are source analysis facts, not model routes. In particular,
+refinement-graph stage is not a resolution band and may not be used to infer
+`sigma_r`.
 
-Every imported Haar, audio, motion, and pulse-echo source configuration and
-checkpoint training contract names the normalization literal
-`coefficient_row_l2_rms_v1`. If complete rows are `v_0, ..., v_(N-1)`, with
-each `v_r` restricted to its declared live scalar prefix, the law is
+The production affine relation is literal:
 
 ```text
-rms = sqrt((1 / N) * sum_r ||v_r||_2^2)
-serialized_log_epsilon(r) = log(max(||v_r||_2 / rms, tiny))
+c_in(r)  = 1 / sigma_r
+c_out(r) = sigma_r
+z_r      = v_r / sigma_r
+v_hat_r  = sigma_r * z_hat_r
+```
+
+The encoder coefficient projection receives `z_r`; the decoder coefficient
+unprojection emits `z_hat_r`, and `c_out` restores task coefficient units.
+The loss-bearing coefficient error is computed between normalized target
+`z_r` and normalized decoder output `z_hat_r`, before `c_out`. Raw coefficient
+metrics and every declared synthesis functional consume `v_r` and `v_hat_r`
+after `c_out`.
+
+Separately, every imported Haar, audio, motion, and pulse-echo source
+configuration and checkpoint training contract names the epsilon/ZTC support
+literal `document_coefficient_row_l2_rms_v1`. If complete rows are
+`v_0, ..., v_(N-1)`, with each `v_r` restricted to its declared live scalar
+prefix, the law is
+
+```text
+support_rms = sqrt((1 / N) * sum_r ||v_r||_2^2)
+serialized_log_epsilon(r) = log(max(||v_r||_2 / support_rms, tiny))
 ```
 
 This is deliberately per-row L2 RMS rather than per-scalar RMS. A real row has
 `C` live lanes and a complex chirplet row has `2C` interleaved real/imaginary
 live lanes; capacity padding beyond the live prefix contributes neither
 energy nor denominator. The denominator remains `N`, never `N*C` or `N*2C`.
-The geometry prologue carries Q16 `log2(rms)` computed from the same exact
-source-owned tensor used by epsilon preparation, encoder normalization, and
-decoder unembedding. The quantized summary is not another scale authority. A
-finite-product source computes that tensor only after complete zero-extended
-block analysis, over the resulting complex coefficient rows; RMS of its
-pre-analysis real source field is a different quantity and may not populate
-the prologue. A normalization-law change invalidates checkpoint reuse and
-starts a new comparison series: epsilon coordinates are recalibrated, and
-joint and standalone matched-wallclock operands are retrained under the same
-versioned law. An evaluator may neither rescale an old checkpoint nor present
-pre-change and post-change measurements as one curve.
+The geometry prologue carries Q16 `log2(support_rms)`. This per-document value
+is used exclusively to prepare epsilon/ZTC significance and is never `c_in`,
+`c_out`, a coefficient-loss weight, or a substitute for the population table.
+A finite-product source computes it only after complete zero-extended block
+analysis, over the resulting complex coefficient rows; RMS of its pre-analysis
+real source field is a different quantity and may not populate the prologue.
+The fixed population sigmas are measured over the declared source population
+for each observed statistical-class/resolution-band pair and retained in the
+source configuration and checkpoint contract; the Cartesian product is never
+materialized. Changing either versioned law invalidates checkpoint reuse and
+starts a new comparison series. Epsilon coordinates are recalibrated when the
+support law changes, and joint and standalone matched-wallclock operands are
+retrained under the same population-sigma contract. An evaluator may neither
+rescale an old checkpoint nor present pre-change and post-change measurements
+as one curve.
 
 The support relation used by these metrics is the true coordinate union. For
 target support `A` and reconstruction support `B`, it contains `A ∪ B` with
@@ -914,16 +940,17 @@ union metric names.
 Training combines ordinary task-space terms:
 
 ```text
-L = alpha_value * complete_document_coefficient_error
-  + alpha_autoembed * production_autoembedding_error
+L = alpha_value * population_normalized_complete_document_coefficient_error
+  + alpha_autoembed * population_normalized_production_autoembedding_error
   + alpha_support * realized_graph_error
   + alpha_intrinsic * intrinsic_field_error
   + alpha_rvq * (geometry_rvq_fit + sparsity_rvq_fit)
 ```
 
 No synthesized-raster or waveform loss replaces the emitted coefficient
-task. A named synthesis functional may add secondary log-mel, rendered-field,
-or perceptual measurements.
+task. Raw task-coordinate coefficient errors are retained after `c_out`; a
+named synthesis functional may add secondary log-mel, rendered-field, or
+perceptual measurements after that same restoration.
 
 ## Evaluation and artifacts
 
@@ -946,10 +973,11 @@ source-specific renderer.  For each identical representative document at the
 initial, middle, and final checkpoints it retains exactly:
 
 - selected coefficient-row and live-scalar counts;
-- target and autoembedded coefficient RMS in the task coefficient units;
-- raw coefficient MSE;
-- coefficient MSE after division by the exact source-owned
-  `coefficient_row_l2_rms_v1` tensor; and
+- target and autoembedded coefficient RMS in task coefficient units after
+  `c_out`;
+- raw coefficient MSE after `c_out`;
+- loss-coordinate coefficient MSE using each row's exact source-declared
+  statistical-class/resolution-band population sigma; and
 - one fixed-bound two-dimensional density of normalized target scalar versus
   normalized autoembedded scalar, with the identity diagonal and out-of-bound
   and non-finite counts shown explicitly.

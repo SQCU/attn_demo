@@ -18,11 +18,12 @@ from typing import NamedTuple
 import torch
 
 from codec.task_basis_source_operations import analyze_task_basis_source
-from src.data.audio_chirplet_autoencoding import AnalyzedAudioChirpletSource
-from src.data.audio_chirplet_types import (
-    AudioChirpletConfig,
-    WINDOW_FAMILY_ADDRESS_COLUMN,
+from src.data.audio_chirplet_analysis import (
+    AudioCompleteFrameRowChunk,
+    audio_complete_frame_row_chunks,
 )
+from src.data.audio_chirplet_autoencoding import sample_audio_chirplet_source
+from src.data.audio_chirplet_types import AudioChirpletConfig
 from src.data.basis_rows import PackedBasisRows
 from src.data.haar_coefficient_types import HaarCoefficientRelation
 from src.data.haar_task_basis import HaarTaskBasisConfig
@@ -111,23 +112,6 @@ def source_resolution_band_rows(
                     torch.int64
                 ),
                 band_coordinates=basis_rounds,
-            )
-        case (
-            AudioChirpletConfig(),
-            AnalyzedAudioChirpletSource(complete=complete),
-        ):
-            rows = complete.complete_rows
-            return SourceResolutionBandRows(
-                coordinate_law="window_family_address_column_0",
-                rows=rows,
-                statistical_class_coordinates=torch.zeros(
-                    rows.values.shape[0],
-                    dtype=torch.int64,
-                    device=rows.values.device,
-                ),
-                band_coordinates=rows.addresses[
-                    :, WINDOW_FAMILY_ADDRESS_COLUMN
-                ].to(torch.int64),
             )
         case (
             MotionChirpletConfig(),
@@ -232,6 +216,49 @@ def device_resolution_band_moments(
     )
 
 
+def device_audio_resolution_band_chunk_moments(
+    chunk: AudioCompleteFrameRowChunk,
+) -> DeviceResolutionBandMoments:
+    """Immediately reduce one source-owned family/rate row chunk."""
+
+    values = chunk.values
+    lane_ordinals = torch.arange(
+        values.shape[1],
+        dtype=torch.int64,
+        device=values.device,
+    )
+    valid_counts = chunk.runtime_scalar_counts.index_select(
+        0,
+        chunk.document_ids,
+    )
+    live_lanes = lane_ordinals[None, :].lt(valid_counts[:, None])
+    live_values = torch.where(live_lanes, values, 0.0)
+    return DeviceResolutionBandMoments(
+        statistical_class_coordinates=torch.zeros(
+            1,
+            dtype=torch.int64,
+            device=values.device,
+        ),
+        band_coordinates=torch.full(
+            (1,),
+            chunk.window_family,
+            dtype=torch.int64,
+            device=values.device,
+        ),
+        complete_row_counts=torch.full(
+            (1,),
+            values.shape[0],
+            dtype=torch.int64,
+            device=values.device,
+        ),
+        live_scalar_counts=valid_counts.sum(dtype=torch.int64).reshape(1),
+        live_scalar_sums=live_values.sum(dtype=torch.float64).reshape(1),
+        live_scalar_squared_sums=(
+            live_values.square().sum(dtype=torch.float64).reshape(1)
+        ),
+    )
+
+
 def combine_device_resolution_band_moments(
     populations: Sequence[DeviceResolutionBandMoments],
 ) -> DeviceResolutionBandMoments:
@@ -320,6 +347,35 @@ def measure_source_resolution_band_population(
     source_identities: Sequence[int],
 ) -> DeviceSourceBandPopulation:
     """Analyze each configured evaluation identity and retain device moments."""
+
+    match member.source_case:
+        case AudioChirpletConfig() as chirplet:
+            audio_identity_moments = []
+            for source_identity in source_identities:
+                clips = sample_audio_chirplet_source(
+                    source,
+                    member.source_configuration,
+                    device,
+                    (int(source_identity),),
+                )
+                audio_identity_moments.append(
+                    combine_device_resolution_band_moments(
+                        tuple(
+                            map(
+                                device_audio_resolution_band_chunk_moments,
+                                audio_complete_frame_row_chunks(clips, chirplet),
+                            )
+                        )
+                    )
+                )
+            return DeviceSourceBandPopulation(
+                member.name,
+                "window_family_address_column_0",
+                tuple(int(value) for value in source_identities),
+                combine_device_resolution_band_moments(audio_identity_moments),
+            )
+        case _:
+            pass
 
     identity_moments = []
     coordinate_laws = []
@@ -572,6 +628,7 @@ __all__ = [
     "RetainedResolutionBand",
     "RetainedSourceBandPopulation",
     "combine_device_resolution_band_moments",
+    "device_audio_resolution_band_chunk_moments",
     "device_resolution_band_moments",
     "measure_source_resolution_band_population",
     "retain_source_band_population",

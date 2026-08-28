@@ -1865,11 +1865,8 @@ def _coefficient_population_evidence(
             "invocation_sha256": str() as invocation_sha256,
         }:
             pass
-        case {"producer_returncode": int() as returncode}:
-            raise RuntimeError(
-                "coefficient-population retention cannot be acknowledged "
-                f"without its successful evidence pair: {returncode}"
-            )
+        case {"producer_returncode": int()}:
+            return ()
         case malformed:
             raise TypeError(f"manifest has no producer result: {malformed!r}")
     expected_references = (

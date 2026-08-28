@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
 from functools import reduce
 import math
 from typing import NamedTuple
@@ -45,6 +46,20 @@ class _CompleteFrameRows(NamedTuple):
     root_epochs: torch.Tensor
     refinement_stages: torch.Tensor
     document_ids: torch.Tensor
+
+
+class AudioCompleteFrameRowChunk(NamedTuple):
+    """One complete window-family by chirp-rate coefficient row relation."""
+
+    window_family: int
+    chirp_rate_index: int
+    values: torch.Tensor
+    addresses: torch.Tensor
+    refinement_coordinates: torch.Tensor
+    root_epochs: torch.Tensor
+    refinement_stages: torch.Tensor
+    document_ids: torch.Tensor
+    runtime_scalar_counts: torch.Tensor
 
 
 class _RootedCompleteFrameRows(NamedTuple):
@@ -194,14 +209,14 @@ def _frame_lattice(config: AudioChirpletConfig) -> tuple[int, int, int]:
     return root_epoch_samples, common_time_quantum, root_time_extent
 
 
-def _analyzed_complete_frame(
+def _complete_frame_row_chunks(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
     root_epoch_samples: int,
     common_time_quantum: int,
     root_time_extent: int,
-) -> _CompleteFrameRows:
-    """Analyze rows after declaring epoch-buffered causal availability.
+) -> Iterator[AudioCompleteFrameRowChunk]:
+    """Emit complete rows after declaring epoch-buffered availability.
 
     The source buffers every complete-frame row whose window availability end
     lies in epoch ``e`` and emits that root as one unit at ``(e + 1)E``. Every
@@ -209,12 +224,7 @@ def _analyzed_complete_frame(
     incomparable window shapes therefore never become graph ancestors.
     """
 
-    value_parts: list[torch.Tensor] = []
-    address_parts: list[torch.Tensor] = []
-    coordinate_parts: list[torch.Tensor] = []
-    epoch_parts: list[torch.Tensor] = []
-    stage_parts: list[torch.Tensor] = []
-    document_parts: list[torch.Tensor] = []
+    runtime_scalar_counts = clips.channel_counts.to(torch.int64) * 2
     refinement_stage = max(
         max(root_time_extent - 1, 0).bit_length(),
         max(root_epoch_samples - 1, 0).bit_length(),
@@ -266,14 +276,14 @@ def _analyzed_complete_frame(
                 norm="ortho",
             )
             documents = window_documents[:, None].expand(-1, length).reshape(-1)
-            value_parts.append(
-                torch.view_as_real(coefficients).reshape(
+            yield AudioCompleteFrameRowChunk(
+                window_family=window_family,
+                chirp_rate_index=rate_index,
+                values=torch.view_as_real(coefficients).reshape(
                     -1,
                     clips.values.shape[1] * 2,
-                )
-            )
-            address_parts.append(
-                torch.stack(
+                ),
+                addresses=torch.stack(
                     (
                         torch.full_like(documents, window_family),
                         window_ordinals[:, None].expand(-1, length).reshape(-1),
@@ -283,10 +293,8 @@ def _analyzed_complete_frame(
                         torch.full_like(documents, rate_index),
                     ),
                     dim=1,
-                )
-            )
-            coordinate_parts.append(
-                torch.stack(
+                ),
+                refinement_coordinates=torch.stack(
                     (
                         time_coordinates[:, None]
                         .expand(-1, length)
@@ -296,15 +304,42 @@ def _analyzed_complete_frame(
                         .reshape(-1),
                     ),
                     dim=1,
-                )
+                ),
+                root_epochs=root_epochs[:, None]
+                .expand(-1, length)
+                .reshape(-1),
+                refinement_stages=torch.full_like(documents, refinement_stage),
+                document_ids=documents,
+                runtime_scalar_counts=runtime_scalar_counts,
             )
-            epoch_parts.append(
-                root_epochs[:, None].expand(-1, length).reshape(-1)
-            )
-            stage_parts.append(
-                torch.full_like(documents, refinement_stage)
-            )
-            document_parts.append(documents)
+            del coefficients, documents
+
+
+def audio_complete_frame_row_chunks(
+    clips: PackedAudioClips,
+    config: AudioChirpletConfig,
+) -> Iterator[AudioCompleteFrameRowChunk]:
+    """Stream every configured family/rate row chunk without graph lowering."""
+
+    return _complete_frame_row_chunks(clips, config, *_frame_lattice(config))
+
+
+def _analyzed_complete_frame(
+    chunks: Iterable[AudioCompleteFrameRowChunk],
+) -> _CompleteFrameRows:
+    value_parts: list[torch.Tensor] = []
+    address_parts: list[torch.Tensor] = []
+    coordinate_parts: list[torch.Tensor] = []
+    epoch_parts: list[torch.Tensor] = []
+    stage_parts: list[torch.Tensor] = []
+    document_parts: list[torch.Tensor] = []
+    for chunk in chunks:
+        value_parts.append(chunk.values)
+        address_parts.append(chunk.addresses)
+        coordinate_parts.append(chunk.refinement_coordinates)
+        epoch_parts.append(chunk.root_epochs)
+        stage_parts.append(chunk.refinement_stages)
+        document_parts.append(chunk.document_ids)
 
     return _CompleteFrameRows(
         values=torch.cat(value_parts),
@@ -575,11 +610,13 @@ def analyze_audio_chirplets(
         config
     )
     analyzed = _analyzed_complete_frame(
-        clips,
-        config,
-        root_epoch_samples,
-        common_time_quantum,
-        root_time_extent,
+        _complete_frame_row_chunks(
+            clips,
+            config,
+            root_epoch_samples,
+            common_time_quantum,
+            root_time_extent,
+        )
     )
     rooted = _root_complete_frame_rows(
         analyzed,
@@ -767,5 +804,7 @@ def analyze_audio_chirplets(
 
 
 __all__ = [
+    "AudioCompleteFrameRowChunk",
     "analyze_audio_chirplets",
+    "audio_complete_frame_row_chunks",
 ]
