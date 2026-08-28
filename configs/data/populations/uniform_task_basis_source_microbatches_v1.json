@@ -3,7 +3,8 @@
     "training": {
       "case": "uniform_task_basis_source_microbatches_v1",
       "sampling_seed": 92757,
-      "microbatches_per_optimizer_update": 4
+      "microbatch_size": 320,
+      "batch_size": 640
     }
   }
 }

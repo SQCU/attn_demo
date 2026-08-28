@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import sys
+from collections.abc import Mapping
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,12 +14,9 @@ sys.path.insert(0, str(ROOT))
 
 from codec.sit_task_basis_checkpoint_evaluation import evaluate_checkpoint
 from codec.sit_configuration_io import load_configuration
-from codec.task_basis_formats import TASK_BASIS_EVALUATION_SERIES_FORMAT
-from codec.task_basis_matched_wallclock import (
-    EVALUATION_SERIES_CHECKPOINT_NAMES,
-    preflight_task_basis_matched_wallclock_configuration,
-    task_basis_evaluation_series_scope,
-    write_task_basis_matched_wallclock_relation,
+from codec.task_basis_formats import (
+    TASK_BASIS_EVALUATION_FORMAT,
+    TASK_BASIS_EVALUATION_SERIES_FORMAT,
 )
 from codec.repository_paths import repository_reference
 from codec.task_basis_training_trajectory import (
@@ -25,6 +24,39 @@ from codec.task_basis_training_trajectory import (
 )
 from tools.direct_style import write_json_atomic
 from tools.retention_context import require_retention_invocation
+
+
+EVALUATION_SERIES_CHECKPOINT_NAMES = ("initial", "middle", "final")
+
+
+def _evaluation_series_scope(report_paths: tuple[Path, ...]) -> str:
+    scopes = []
+    for path in report_paths:
+        match json.loads(path.read_text()):
+            case {
+                "format": TASK_BASIS_EVALUATION_FORMAT,
+                "evaluation_scope": str() as scope,
+            }:
+                scopes.append(scope)
+            case Mapping() as malformed:
+                raise TypeError(
+                    f"checkpoint report has no evaluation scope: {path}: "
+                    f"{malformed!r}"
+                )
+            case malformed:
+                raise TypeError(
+                    f"checkpoint report is not a mapping: {path}: {malformed!r}"
+                )
+    match tuple(scopes):
+        case ("single_source", "single_source", "single_source"):
+            return "single_source"
+        case ("joint_source", "joint_source", "joint_source"):
+            return "joint_source"
+        case malformed:
+            raise ValueError(
+                "initial/middle/final checkpoint reports disagree on evaluation "
+                f"scope: {malformed!r}"
+            )
 
 
 def evaluate_training_series(
@@ -55,7 +87,6 @@ def evaluate_training_series(
         },
         indent=2,
     )
-    preflight_task_basis_matched_wallclock_configuration(configuration)
     checkpoints = {
         name: checkpoint_directory / f"{name}.pt"
         for name in EVALUATION_SERIES_CHECKPOINT_NAMES
@@ -91,29 +122,7 @@ def evaluate_training_series(
     report_references = {
         name: repository_reference(path) for name, path in reports.items()
     }
-    evaluation_scope = task_basis_evaluation_series_scope(
-        checkpoint_directory_reference,
-        checkpoint_references,
-        report_references,
-    )
-    match evaluation_scope:
-        case "joint_source":
-            matched_wallclock = write_task_basis_matched_wallclock_relation(
-                checkpoint_directory_reference,
-                checkpoint_references,
-                report_references,
-                output_directory,
-                configuration["evaluation"],
-                configuration["presentation"],
-                float(configuration["training"]["maximum_training_seconds"]),
-            )
-        case "single_source":
-            matched_wallclock = None
-    match matched_wallclock:
-        case None:
-            matched_wallclock_reference = None
-        case Path() as relation_path:
-            matched_wallclock_reference = repository_reference(relation_path)
+    evaluation_scope = _evaluation_series_scope(tuple(reports.values()))
     write_json_atomic(
         manifest,
         {
@@ -128,7 +137,6 @@ def evaluate_training_series(
             "maximum_training_seconds": float(
                 configuration["training"]["maximum_training_seconds"]
             ),
-            "matched_wallclock_relation": matched_wallclock_reference,
         },
         indent=2,
     )

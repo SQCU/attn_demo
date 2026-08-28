@@ -1,38 +1,28 @@
 """One format authority for complete task-basis training and evaluation."""
 
 TASK_BASIS_CHECKPOINT_FORMAT = (
-    "sit_task_basis_training_v19_fp32_master_wallclock_population_rms"
+    "sit_task_basis_training_v20_fp32_master_wallclock_population_rms_"
+    "packed_ragged_320_640"
 )
 TASK_BASIS_EVALUATION_FORMAT = (
-    "sit_task_basis_evaluation_v22_header_once_exact_continuation_normalized_energy"
+    "sit_task_basis_evaluation_v23_model_reconstruction_mse_histogram_kl"
 )
 TASK_BASIS_EVALUATION_SERIES_FORMAT = (
-    "sit_task_basis_evaluation_series_v22_header_once_exact_continuation_normalized_energy"
+    "sit_task_basis_evaluation_series_v23_model_reconstruction_mse_histogram_kl"
 )
 TASK_BASIS_TRAINING_TRAJECTORY_FORMAT = (
-    "task_basis_training_trajectory_v26_fp32_master_wallclock_normalized_energy"
+    "task_basis_training_trajectory_v27_documents_loss_mse_histogram_kl"
 )
 TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT = (
-    "task_basis_training_telemetry_record_v4_fp32_master_wallclock_normalized_energy"
+    "task_basis_training_telemetry_record_v5_documents_loss_derivative"
 )
 TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT = (
-    "task_basis_training_telemetry_relation_v4_fp32_master_wallclock_normalized_energy"
+    "task_basis_training_telemetry_relation_v5_documents_loss_derivative"
 )
-TASK_BASIS_MATCHED_WALLCLOCK_RELATION_FORMAT = (
-    "task_basis_matched_wallclock_relation_v9_population_rms"
-)
-TASK_BASIS_PRODUCTION_AUTOEMBEDDING_SERIES_FORMAT = (
-    "attn-demo.production-autoembedding-series/"
-    "v8-configured-coordinate-normalized-energy-source-synthesis"
-)
-
-
 __all__ = [
     "TASK_BASIS_CHECKPOINT_FORMAT",
     "TASK_BASIS_EVALUATION_FORMAT",
     "TASK_BASIS_EVALUATION_SERIES_FORMAT",
-    "TASK_BASIS_MATCHED_WALLCLOCK_RELATION_FORMAT",
-    "TASK_BASIS_PRODUCTION_AUTOEMBEDDING_SERIES_FORMAT",
     "TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT",
     "TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT",
     "TASK_BASIS_TRAINING_TRAJECTORY_FORMAT",

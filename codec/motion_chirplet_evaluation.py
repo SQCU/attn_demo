@@ -17,10 +17,6 @@ from codec.motion_chirplet_artifacts import (
 )
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.motion_chirplet_source_documents import (
-    MOTION_MINIMUM_DESCRIPTOR_WIDTH,
-    MotionChirpletConfig,
-    analyze_motion_chirplets,
-    sample_motion_chirplet_source,
     synthesize_motion_chirplets,
 )
 from src.data.task_metric_relation import TaskMetricRelation
@@ -59,35 +55,6 @@ def motion_chirplet_evaluation_context() -> Mapping[str, object]:
         ),
         "presentation": "chromatic_motion_target_reconstruction_difference",
     }
-
-
-def model_free_motion_chirplet_relation(
-    basis: MotionChirpletConfig,
-    source,
-    source_configuration: Mapping[str, object],
-    device: torch.device,
-    source_identity: int,
-) -> TaskMetricRelation:
-    fields = sample_motion_chirplet_source(
-        source,
-        source_configuration,
-        device,
-        (source_identity,),
-    )
-    complete = analyze_motion_chirplets(
-        fields,
-        source,
-        basis,
-        descriptor_width=MOTION_MINIMUM_DESCRIPTOR_WIDTH,
-    )
-    reconstruction = synthesize_motion_chirplets(
-        complete.rows,
-        complete.geometry,
-    )
-    return _motion_chromatic_field_relation(
-        fields,
-        reconstruction,
-    )
 
 
 def interpret_motion_chirplet_output(
@@ -137,8 +104,8 @@ def publish_motion_chirplet_evaluation_artifacts(
         representative_source_identities=representative_source_identities,
         video_size=int(configuration["video_size"]),
         video_frame_rate=int(configuration["video_frame_rate"]),
-        video_difference_magnification=float(
-            configuration["video_difference_magnification"]
+        difference_magnification=float(
+            configuration["difference_magnification"]
         ),
         metric_figure_layout=metric_figure_layout_from_mapping(
             configuration["metric_figures"]
@@ -150,7 +117,6 @@ __all__ = [
     "MotionChirpletInterpretation",
     "consume_motion_chirplet_artifacts",
     "interpret_motion_chirplet_output",
-    "model_free_motion_chirplet_relation",
     "motion_chirplet_evaluation_context",
     "motion_chirplet_secondary_relation",
     "publish_motion_chirplet_evaluation_artifacts",

@@ -11,7 +11,6 @@ from codec.audio_chirplet_evaluation import (
     audio_chirplet_secondary_relation,
     consume_audio_chirplet_artifacts,
     interpret_audio_chirplet_output,
-    model_free_audio_chirplet_relation,
     publish_audio_chirplet_evaluation_artifacts,
 )
 from codec.haar_task_basis_evaluation import (
@@ -19,13 +18,11 @@ from codec.haar_task_basis_evaluation import (
     haar_task_basis_evaluation_context,
     haar_task_basis_secondary_relation,
     interpret_haar_task_basis_output,
-    model_free_haar_task_basis_relation,
     publish_haar_task_basis_evaluation_artifacts,
 )
 from codec.motion_chirplet_evaluation import (
     consume_motion_chirplet_artifacts,
     interpret_motion_chirplet_output,
-    model_free_motion_chirplet_relation,
     motion_chirplet_evaluation_context,
     motion_chirplet_secondary_relation,
     publish_motion_chirplet_evaluation_artifacts,
@@ -33,7 +30,6 @@ from codec.motion_chirplet_evaluation import (
 from codec.pulse_echo_evaluation import (
     consume_pulse_echo_artifacts,
     interpret_pulse_echo_output,
-    model_free_pulse_echo_relation,
     publish_pulse_echo_evaluation_artifacts,
     pulse_echo_evaluation_context,
     pulse_echo_secondary_relation,
@@ -408,49 +404,6 @@ def task_basis_evaluation_context(
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
 
-def model_free_task_basis_relation(
-    source_case: TaskBasisSourceCase,
-    source: object,
-    source_configuration: Mapping[str, object],
-    device: torch.device,
-    source_identity: int,
-):
-    match source_case:
-        case AudioChirpletConfig() as basis:
-            return model_free_audio_chirplet_relation(
-                basis,
-                source,
-                source_configuration,
-                device,
-                source_identity,
-            )
-        case HaarTaskBasisConfig():
-            return model_free_haar_task_basis_relation(
-                source,
-                source_configuration,
-                device,
-                source_identity,
-            )
-        case MotionChirpletConfig() as basis:
-            return model_free_motion_chirplet_relation(
-                basis,
-                source,
-                source_configuration,
-                device,
-                source_identity,
-            )
-        case PulseEchoConfig() as basis:
-            return model_free_pulse_echo_relation(
-                basis,
-                source,
-                source_configuration,
-                device,
-                source_identity,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported task-basis source case {unsupported!r}")
-
-
 def interpret_task_basis_output(
     source_case: TaskBasisSourceCase,
     evaluation_configuration: Mapping[str, object],
@@ -590,7 +543,6 @@ __all__ = [
     "analyze_task_basis_source",
     "consume_task_basis_artifacts",
     "interpret_task_basis_output",
-    "model_free_task_basis_relation",
     "open_task_basis_source",
     "prepare_analyzed_task_basis_source_autoencoding",
     "prepare_task_basis_source_autoencoding",

@@ -1,8 +1,9 @@
-"""Bounded execution relations for one literal task-basis document.
+"""Bounded execution relations for packed literal task-basis documents.
 
-The logical sequence remains ``[header][coefficient body]``.  Physical spans
-own disjoint body rows and recompute only the present raw-input rows that can
-reach them through the configured local-causal transformer stack.
+Each document's logical sequence remains ``[header][coefficient body]``.
+Physical spans own disjoint body rows across the ragged pack and recompute only
+same-document present rows that can reach them through the configured
+local-causal transformer stack.
 """
 
 from __future__ import annotations
@@ -20,19 +21,19 @@ from .task_metric_relation import sum_by
 
 
 class PackedTaskBasisDocumentContinuationSchedule(NamedTuple):
-    """Disjoint body ownership inside one absolute header/body position space."""
+    """Disjoint packed-body ownership inside ragged document sequences."""
 
-    owned_physical_starts: torch.Tensor
-    owned_physical_stops: torch.Tensor
     owned_body_starts: torch.Tensor
     owned_body_stops: torch.Tensor
 
 
 class TaskBasisDocumentContinuationSpan(NamedTuple):
-    """One bounded raw-input carrier beside its newly owned body rows."""
+    """One packed ownership tranche beside its source sequence relation."""
 
+    available_document_ids: torch.Tensor
+    available_document_offsets: torch.Tensor
     available_logical_positions: torch.Tensor
-    owned_logical_positions: torch.Tensor
+    owned_physical_positions: torch.Tensor
     owned_body_row_positions: torch.Tensor
 
 
@@ -59,36 +60,76 @@ class TaskBasisNormalizedRowError(NamedTuple):
     reconstruction_scalar_counts: torch.Tensor
 
 
-def present_local_causal_reachability(
+class _PackedLocalCausalSearch(NamedTuple):
+    document_ids: torch.Tensor
+    logical_positions: torch.Tensor
+    packed_logical_positions: torch.Tensor
+    document_position_bases: torch.Tensor
+
+
+def _packed_local_causal_search(
+    present_document_ids: torch.Tensor,
+    present_document_offsets: torch.Tensor,
     present_logical_positions: torch.Tensor,
-    owned_logical_positions: torch.Tensor,
+) -> _PackedLocalCausalSearch:
+    document_count = present_document_offsets.shape[0] - 1
+    position_extents = (
+        present_logical_positions.new_zeros(document_count)
+        .scatter_reduce(
+            0,
+            present_document_ids,
+            present_logical_positions,
+            reduce="amax",
+            include_self=True,
+        )
+        .add(1)
+    )
+    position_bases = torch.cat(
+        (position_extents.new_zeros(1), position_extents.cumsum(0))
+    )
+    packed_logical_positions = (
+        present_logical_positions
+        + position_bases.index_select(0, present_document_ids)
+    )
+    return _PackedLocalCausalSearch(
+        document_ids=present_document_ids,
+        logical_positions=present_logical_positions,
+        packed_logical_positions=packed_logical_positions,
+        document_position_bases=position_bases,
+    )
+
+
+def _search_present_local_causal_reachability(
+    search: _PackedLocalCausalSearch,
+    owned_physical_positions: torch.Tensor,
     *,
     layer_count: int,
     local_window: int,
 ) -> torch.Tensor:
-    """Return the exact present raw rows that can reach the owned outputs.
-
-    Each reverse layer maps the currently required query rows to the union of
-    present keys in their local-causal windows.  The monotone physical ranges
-    are merged before materialization, without a query-by-key relation or a
-    scan over absent logical positions. Repeating the reduction once per layer
-    follows actual rows across holes instead of treating a radius as
-    reachability.
-    """
-
-    match owned_logical_positions.shape[0]:
+    match owned_physical_positions.shape[0]:
         case 0:
-            return owned_logical_positions
+            return owned_physical_positions
         case _owned_row_count:
-            reachable = owned_logical_positions
+            reachable = owned_physical_positions
+
     for _layer_ordinal in range(layer_count):
+        reachable_documents = search.document_ids.index_select(0, reachable)
+        reachable_logical_positions = (
+            search.packed_logical_positions.index_select(0, reachable)
+        )
         predecessor_starts = torch.searchsorted(
-            present_logical_positions,
-            reachable - (local_window - 1),
+            search.packed_logical_positions,
+            torch.maximum(
+                reachable_logical_positions - (local_window - 1),
+                search.document_position_bases.index_select(
+                    0,
+                    reachable_documents,
+                ),
+            ),
         )
         predecessor_stops = torch.searchsorted(
-            present_logical_positions,
-            reachable,
+            search.packed_logical_positions,
+            reachable_logical_positions,
             right=True,
         )
         cumulative_stops = predecessor_stops.cummax(0).values
@@ -97,7 +138,7 @@ def present_local_causal_reachability(
                 torch.ones(
                     1,
                     dtype=torch.bool,
-                    device=present_logical_positions.device,
+                    device=search.logical_positions.device,
                 ),
                 predecessor_starts[1:] > cumulative_stops[:-1],
             )
@@ -137,33 +178,66 @@ def present_local_causal_reachability(
         within_merged_range = torch.arange(
             repeated_starts.shape[0],
             dtype=torch.int64,
-            device=present_logical_positions.device,
+            device=search.document_ids.device,
         ) - repeated_offsets
-        reachable = present_logical_positions.index_select(
-            0,
-            repeated_starts + within_merged_range,
-        )
+        reachable = repeated_starts + within_merged_range
     return reachable
 
 
-def task_basis_document_continuation_schedule(
-    available_logical_positions: torch.Tensor,
+def present_local_causal_reachability(
+    present_document_ids: torch.Tensor,
+    present_document_offsets: torch.Tensor,
+    present_logical_positions: torch.Tensor,
+    owned_physical_positions: torch.Tensor,
     *,
-    header_token_count: int,
-    body_row_count: int,
+    layer_count: int,
+    local_window: int,
+) -> torch.Tensor:
+    """Return physical present rows that can reach packed owned outputs.
+
+    Each reverse layer maps the currently required query rows to the union of
+    present keys in the same document and local-causal window.  Document-local
+    positions are lifted into a monotone packed search coordinate solely for
+    the range search, while returned indices remain positions in the original
+    physical relation.  Repeating the reduction once per layer follows actual
+    rows across holes without allowing a predecessor interval to cross a
+    document boundary.
+    """
+
+    return _search_present_local_causal_reachability(
+        _packed_local_causal_search(
+            present_document_ids,
+            present_document_offsets,
+            present_logical_positions,
+        ),
+        owned_physical_positions,
+        layer_count=layer_count,
+        local_window=local_window,
+    )
+
+
+def task_basis_document_continuation_schedule(
+    available_document_ids: torch.Tensor,
+    available_document_offsets: torch.Tensor,
+    available_logical_positions: torch.Tensor,
+    body_physical_positions: torch.Tensor,
+    *,
     physical_row_capacity: int,
     layer_count: int,
     local_window: int,
 ) -> PackedTaskBasisDocumentContinuationSchedule:
-    """Partition one logical body while charging exact raw-input overlap."""
+    """Partition packed ragged bodies while charging exact causal overlap."""
 
-    owned_physical_starts = []
-    owned_physical_stops = []
     owned_body_starts = []
     owned_body_stops = []
     body_start = 0
+    body_row_count = body_physical_positions.shape[0]
+    causal_search = _packed_local_causal_search(
+        available_document_ids,
+        available_document_offsets,
+        available_logical_positions,
+    )
     while body_start < body_row_count:
-        owned_physical_start = header_token_count + body_start
         largest_candidate_body_stop = min(
             body_row_count,
             body_start + physical_row_capacity,
@@ -175,21 +249,16 @@ def task_basis_document_continuation_schedule(
             midpoint_body_stop = (
                 candidate_body_start + candidate_body_stop
             ) // 2
-            midpoint_owned_physical_stop = (
-                header_token_count + midpoint_body_stop
-            )
-            midpoint_input_logical_positions = (
-                present_local_causal_reachability(
-                    available_logical_positions,
-                    available_logical_positions[
-                        owned_physical_start:midpoint_owned_physical_stop
-                    ],
+            midpoint_input_physical_positions = (
+                _search_present_local_causal_reachability(
+                    causal_search,
+                    body_physical_positions[body_start:midpoint_body_stop],
                     layer_count=layer_count,
                     local_window=local_window,
                 )
             )
             match (
-                midpoint_input_logical_positions.shape[0]
+                midpoint_input_physical_positions.shape[0]
                 <= physical_row_capacity
             ):
                 case True:
@@ -201,11 +270,9 @@ def task_basis_document_continuation_schedule(
             case True:
                 pass
             case False:
-                one_row_input_count = present_local_causal_reachability(
-                    available_logical_positions,
-                    available_logical_positions[
-                        owned_physical_start : owned_physical_start + 1
-                    ],
+                one_row_input_count = _search_present_local_causal_reachability(
+                    causal_search,
+                    body_physical_positions[body_start : body_start + 1],
                     layer_count=layer_count,
                     local_window=local_window,
                 ).shape[0]
@@ -215,21 +282,10 @@ def task_basis_document_continuation_schedule(
                     f"{physical_row_capacity}, reachable_rows="
                     f"{one_row_input_count}"
                 )
-        owned_physical_stop = header_token_count + accepted_body_stop
-        owned_physical_starts.append(owned_physical_start)
-        owned_physical_stops.append(owned_physical_stop)
         owned_body_starts.append(body_start)
         owned_body_stops.append(accepted_body_stop)
         body_start = accepted_body_stop
     return PackedTaskBasisDocumentContinuationSchedule(
-        owned_physical_starts=available_logical_positions.new_tensor(
-            owned_physical_starts,
-            dtype=torch.int64,
-        ),
-        owned_physical_stops=available_logical_positions.new_tensor(
-            owned_physical_stops,
-            dtype=torch.int64,
-        ),
         owned_body_starts=available_logical_positions.new_tensor(
             owned_body_starts,
             dtype=torch.int64,
@@ -242,18 +298,15 @@ def task_basis_document_continuation_schedule(
 
 
 def task_basis_document_continuation_span(
+    available_document_ids: torch.Tensor,
+    available_document_offsets: torch.Tensor,
     available_logical_positions: torch.Tensor,
+    body_physical_positions: torch.Tensor,
     schedule: PackedTaskBasisDocumentContinuationSchedule,
     span_ordinal: int,
 ) -> TaskBasisDocumentContinuationSpan:
-    """Materialize one exact bounded position relation from the schedule."""
+    """Materialize one packed ownership relation from the schedule."""
 
-    owned_physical_start = int(
-        schedule.owned_physical_starts[span_ordinal].detach().to("cpu")
-    )
-    owned_physical_stop = int(
-        schedule.owned_physical_stops[span_ordinal].detach().to("cpu")
-    )
     owned_body_start = int(
         schedule.owned_body_starts[span_ordinal].detach().to("cpu")
     )
@@ -261,9 +314,11 @@ def task_basis_document_continuation_span(
         schedule.owned_body_stops[span_ordinal].detach().to("cpu")
     )
     return TaskBasisDocumentContinuationSpan(
+        available_document_ids=available_document_ids,
+        available_document_offsets=available_document_offsets,
         available_logical_positions=available_logical_positions,
-        owned_logical_positions=available_logical_positions[
-            owned_physical_start:owned_physical_stop
+        owned_physical_positions=body_physical_positions[
+            owned_body_start:owned_body_stop
         ],
         owned_body_row_positions=torch.arange(
             owned_body_start,

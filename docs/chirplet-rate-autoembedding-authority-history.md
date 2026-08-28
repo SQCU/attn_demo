@@ -2,13 +2,34 @@
 
 Status: binding recovered history and correction ledger, 2026-08-28.
 
-This note records why the complete chirplet coefficient document, codec-rate
-conditioning, epsilon-ZTC, population preconditioning, production
-autoembedding, task metrics, and source-form artifacts are one ordered data
-flow. It separates user-authored transcript authority, explicitly labeled
+This note records the ordered backbone chirplet data flow and the separate
+trunk-free autoembedding data flow. They share population preconditioning and
+the production coefficient embedding/unembedding but not an objective,
+backward pass, or optimizer step. It separates user-authored transcript authority, explicitly labeled
 assistant-derived reductions, recovered source behavior, retained
 measurements, and the present implementation closure. Later code or prose does
 not acquire authority by contradicting the user-authored history.
+
+## Current execution and publication contract
+
+The operational contract in
+`docs/training-batch-autoembedding-and-presentation-requirements.md`
+supersedes older implementation-state descriptions below. Ordinary backbone
+training uses `microbatch_size = 320` and `batch_size = 640`: every document's
+source is drawn independently and uniformly, source presence exists only in
+expectation, and no quota, coverage check, or rejection/resampling rule is
+part of an update. The ordinary backbone objective and backward contain no
+autoembedding term. Autoembedding is a separate trunk-free policy over the
+production `c_in`, coefficient embedding, coefficient unembedding, and
+matching `c_out`.
+
+Published run quantities are limited to documents/second, loss,
+`d_loss/d_second`, the MSE report, and the channel-histogram-KL generalization
+report. Selected source-form artifacts are target, reconstruction, and
+`4 * (target - reconstruction)` as image, audio, or video. Older density,
+covariance, rate, policy-response, model-free, matched-wallclock, or
+complete-metric page requirements remain below only when needed to explain a
+dated implementation or retained run; they are not current run outputs.
 
 ## Chronology
 
@@ -176,18 +197,20 @@ one training run:
 > correctly presented embedding and unembedding and encoding and decoding
 > methods"
 
-The accepted source set subsequently includes Haar as the fourth source.
-Logical microbatches select a source uniformly and independently of
-configuration order, then gradient accumulation composes their objectives.
-An accumulation window may repeat or omit a source; it never constructs a
-source sequence, per-source quota, or same-shaped tensor batch. This is the
-user's explicit correction at `2026-08-28T08:39:18.456Z`, JSONL line 72569,
-in the Codex transcript above.
+The accepted source set subsequently includes Haar as the fourth source. Each
+document selects a source uniformly and independently of configuration order.
+The current physical microbatch contains 320 ragged documents and the optimizer
+batch contains 640; either may repeat or omit a source because presence is only
+in expectation. Neither contains a source sequence, per-source quota, coverage
+filter, rejection rule, or same-shaped tensor stack. The independent-sampling
+correction is recorded at `2026-08-28T08:39:18.456Z`, JSONL line 72569, in the
+Codex transcript above; the later explicit 320/640 recovery is recorded in
+`docs/training-batch-autoembedding-and-presentation-requirements.md`.
 
 The source content retained at Git object
-`9b0eb0d1a850a260b89c723a5981432352b50332` implemented that direction as one
-rendezvous-style uniform draw per global microbatch ordinal plus one configured
-global accumulation count. The later source content at
+`9b0eb0d1a850a260b89c723a5981432352b50332` implemented an earlier version of
+that direction as one rendezvous-style uniform draw per global microbatch
+ordinal plus one configured global accumulation count. The later source content at
 `78d1474008c05ab1824f1a2179b27ecc7fc5f91e` replaced it with a sorted copy of
 every declared member in every update and removed the global sampling count.
 These hashes identify the two source states; their commit names do not supply
@@ -220,14 +243,15 @@ These turns occur at `2026-08-27T06:45:31.443Z`,
 are JSONL lines 68973 and 74016 in the Codex transcript above. The immediately
 preceding coefficient-to-signal restatement is at line 73966.
 
-The evidence-retention authority is equally explicit. Claude user turns UUID
+The earlier evidence-retention direction is equally explicit. Claude user turns UUID
 `ba5ef902-c73d-417e-a4a6-cb069b563c32` and attachment UUID
 `7d840ea2-9a0e-4991-851f-1ffa03e77b0b` state that a run without figures,
 population statistics, and rate-indexed autoencoding evidence did not happen.
 Codex JSONL lines 66395, 66441, and 66477 require every remote run to close by
 retaining that evidence on the Mac because a worker may disappear immediately
 after process exit. Line 68040 records that a later run may never displace an
-earlier run's artifacts.
+earlier run's artifacts. The current output allowlist narrows what is mirrored
+and rendered; it does not weaken local retention of the permitted outputs.
 
 ### 2026-08-24 through 2026-08-28: invariant metrics are compact reductions
 
@@ -242,12 +266,14 @@ The requested invariant examples were then enumerated on 2026-08-25:
 > "channel histogram kl divergence spatial covariance of errors and at least
 > rendering of false color multiplied diffs of input,reconstruction. done."
 
-This requires exact task-space reductions and selected interpretive artifacts.
-It does not require a second materialized copy of every coefficient address or
-a retained per-row comparison table. The same transcript authorizes exhaustive
-bounded execution for a complete document that exceeds one model call, and the
-repository boundary permits only compact retained relation columns and
-explicitly selected display artifacts to cross the host seam.
+At that point this required exact task-space reductions and selected
+interpretive artifacts, not a second materialized copy of every coefficient
+address or a retained per-row comparison table. The current publication
+contract retains only MSE and channel-histogram-KL generalization plus the
+selected `4 * (target - reconstruction)` artifacts. Spatial covariance remains
+part of this chronology and is not a current printed or rendered run output.
+The same transcript authorizes exhaustive bounded execution for a complete
+document that exceeds one model call.
 
 These user turns occur at `2026-08-24T21:07:25.556Z` and
 `2026-08-25T02:53:46.840Z` in the Codex transcript cited above. The exhaustive
@@ -287,14 +313,13 @@ pulsed phased chirplets?" at `2026-08-28T09:24:41.856Z`, line 74016. A static
 flattened coefficient comparison is therefore not a substitute for motion or
 pulse-echo source-time evidence.
 
-Metric coverage remains invariant even when artifact publication is selected.
-The user stated that metrics are "as invariant in meaning and application as
-losses" at `2026-08-24T21:07:25.556Z`, line 21914, and enumerated channel
-histogram KL divergence, spatial covariance of errors, and selected false-color
-input/reconstruction differences at `2026-08-25T02:53:46.840Z`, line 25807.
-Every evaluated policy consequently receives the same compact metric
-functional. That does not require publishing every policy as a separate media
-bundle.
+Metric application remains invariant even when artifact publication is
+selected. The user stated that metrics are "as invariant in meaning and
+application as losses" at `2026-08-24T21:07:25.556Z`, line 21914. Under the
+current allowlist, every evaluated policy receives the same MSE and
+channel-histogram-KL generalization reductions; only selected policies receive
+the permitted
+source-form media bundle.
 
 Finally, the production autoembedding relation is one shared cross-source
 diagnostic, not four source-specific substitutes:
@@ -310,7 +335,9 @@ video.
 
 ## Binding reduction
 
-For one sampled source document, the ordered computation is:
+The ordinary backbone optimizer batch contains 640 independently sampled
+documents, executed as two physical microbatches of 320. For each document,
+the ordered backbone computation is:
 
 ```text
 source analysis
@@ -320,12 +347,26 @@ source analysis
   -> ancestor-closed selected conditioning document C_R
   -> population c_in
   -> production coefficient embedding
-  -> shared encoder/decoder or the explicit trunk-free autoembedding diagnostic
+  -> shared encoder and decoder trunks
   -> production coefficient unembedding
   -> matching population c_out
-  -> complete C versus reconstruction task metric relation
-  -> bounded source-owned inverse synthesis and retained explanatory artifacts
+  -> complete C versus reconstruction MSE and channel-histogram-KL generalization
+  -> selected source-owned target/reconstruction/4x-difference artifacts
 ```
+
+The separate autoembedding policy uses no backbone trunk:
+
+```text
+independently sampled selected coefficient document
+  -> population c_in
+  -> production coefficient embedding
+  -> production coefficient unembedding
+  -> matching population c_out
+  -> MSE and channel-histogram-KL generalization
+  -> selected source-owned target/reconstruction/4x-difference artifacts
+```
+
+The two policies do not share an optimizer step, loss term, or backward pass.
 
 Audio inserts one source-owned step between graph construction and rate
 selection: the Opus comparison assigns a real-codec donor priority to the same
@@ -395,9 +436,10 @@ type, module, or supported model path.
     The replacement sorted one copy of every declared member per optimizer
     update and described the result as order-independent sampling. It removed
     configuration-order authority only from execution position while retaining
-    the forbidden source cover itself. The user explicitly required uniform
-    source sampling, independent ragged microbatches, and gradient accumulation;
-    repeated or absent cases in one accumulation window are ordinary outcomes.
+    the forbidden source cover itself. The current correction is 640
+    independent uniform document draws executed in two physical microbatches
+    of 320; repeated or absent cases in either cover or the optimizer batch are
+    ordinary outcomes.
 11. **Evaluation rebuilt source identity from a global coordinate union.**
     `basis_coefficient_union` concatenated target and reconstruction
     `(document, root, address...)` tensors and globally uniqued them even though
@@ -553,8 +595,8 @@ The source corrections correspond one-for-one to the ledger:
 6. `codec/production_autoembedding_contract.py` declares the exact task and
    secondary relation identities for each configured source case.
    `codec/production_autoembedding_evidence.py` checks basis identity, table
-   order, population retention, row counts, coordinate rank, metric order, and
-   retained source identity instead of accepting a merely nonempty relation.
+   order, coordinate rank, MSE/KL report identity, and retained source identity
+   instead of accepting a merely nonempty relation.
 7. `src/data/haar_source_form.py`,
    `codec/haar_task_basis_evaluation.py`, and
    `codec/haar_task_basis_artifacts.py` add the source-owned orthonormal Haar
@@ -564,25 +606,20 @@ The source corrections correspond one-for-one to the ledger:
    supplied to the decoder, never from whichever reconstructed rows survived a
    rate policy. It never reopens target-side pre-tokenization fields. Haar
    source-form metrics compare only identical decoded/target domain extents,
-   document offsets, and runtime codomain widths; a synthesized mismatch
-   retains the exact secondary schema with undefined measurements rather than
-   cropping, broadcasting, resizing, or substituting target geometry. The
-   checkpoint boundary separately retains decoded-header disagreement instead
-   of aborting before source interpretation, and malformed decoded axis
-   cardinality lowers to invalid geometry rather than a fixed-shape reshape.
-   Audio, Haar,
-   motion, and pulse echo now emit named secondary relations and source-form
-   evidence from the same recovered coefficient rows.
+   document offsets, and runtime codomain widths; a synthesized mismatch is
+   not cropped, broadcast, resized, or supplied target geometry. Audio, Haar,
+   motion, and pulse echo emit the permitted MSE/KL reports and source-form
+   target/reconstruction/difference artifacts from the same recovered
+   coefficient rows.
 8. `codec/task_basis_formats.py`,
    `codec/production_autoembedding_contract.py`,
    `codec/production_autoembedding_evidence.py`, and
-   `codec/production_autoembedding_artifacts.py` define the v5 format, exact
-   source/evidence schema, and joint presentation. They admit only the new
-   population-normalized task relation and named synthesis evidence. The old
-   document-RMS audio number is not imported, compared, or named as a baseline.
-   The joint initial/middle/final figure carries complete-`C`
-   population-normalized task error and two named source-synthesis measures in
-   every source/checkpoint panel, beside the affine-pair transport density.
+   `codec/production_autoembedding_artifacts.py` define the standalone
+   production-autoembedding schema. The old document-RMS audio number is not
+   imported, compared, or named as a baseline. Publication is restricted to
+   MSE, channel-histogram-KL generalization, and selected source-form
+   target/reconstruction/4x-difference artifacts; the former affine-pair
+   transport-density page is not a current output.
 9. The evaluator refuses an occupied output mapping. The new run has its own
    literal configuration-selected mapping. The production-autoembedding
    manifest inventories every recursively retained source artifact by path,
@@ -590,23 +627,20 @@ The source corrections correspond one-for-one to the ledger:
    declared roots on the Mac and requires its separate local receipt before a
    remote run is complete. The evidence closure additionally requires the
    source-owned receipts to equal the complete local artifact tree.
-10. `src/data/task_basis_microbatch_sampling.py` performs one
-    permutation-invariant uniform source draw per global microbatch ordinal.
-    `tools/train_sit_task_basis.py` draws the configured global accumulation
-    count independently, updates per-source visit ordinals only when selected,
-    exhausts each ragged document's exact continuation spans, and takes one
-    optimizer step after their objective mean. Population fragments carry the
-    one global count; there is no member-derived count, source cycle, execution
-    permutation, or every-source-per-update condition.
+10. The population sampler performs one permutation-invariant uniform source
+    draw per document ordinal. `microbatch_size = 320` bounds one physical
+    ragged document cover and `batch_size = 640` supplies the objective mean for
+    one optimizer step. There is no member-derived count, source cycle,
+    execution permutation, quota, coverage check, rejection rule, or
+    every-source-per-update condition.
 11. `src/data/task_metric_relation.py` now aligns coefficient relations only by
     their stable source-authored complete-row identity. It unions compact scalar
     ordinals rather than rebuilding the wide coordinate product, so equal,
     nested, disjoint, and partially overlapping supports all produce the true
     `A ∪ B` relation and zero-fill only the absent value side. Row error is
-    folded in physical-sized chunks. The non-retained `coefficient_union` table
-    has been deleted from Haar, audio, finite-product, and production-evidence
-    schemas; document, temporal, histogram, covariance, rate, and
-    source-synthesis relations remain.
+    folded in physical-sized chunks. The per-coefficient `coefficient_union`
+    table is not retained. Publication keeps only the resulting MSE and
+    channel-histogram-KL generalization reports.
 12. Row and scalar cardinalities remain int64 through grouped reduction.
     Compact counts convert once to float64 at quotient and retained-table
     construction, so the active exact range is `2^53`, not a repeated-addition
@@ -623,11 +657,10 @@ The source corrections correspond one-for-one to the ledger:
     them with the complete intrinsic graph. Bounded continuation retains those
     complete ordinals literally; it does not rebuild identity from a physical
     span.
-16. The selected-autoembedding reduction retains its actual identity-
-    intersection row count, live-scalar count, and squared error. A zero match
-    is undefined, never zero error; retained distributions report finite and
-    undefined counts separately and reduce finite members even when another
-    sampled document has empty selected support.
+16. The standalone autoembedding reduction computes its MSE from the actual
+    selected-row identity intersection. A zero match is undefined, never zero
+    error. Internal cardinalities establish the denominator but are not
+    published as another metric family.
 17. `src/data/task_basis_document_execution.py` allocates the exact
     complete-document receipt and the trainer and checkpoint evaluator fold
     each newly owned decoder row immediately by stable complete-row identity.
@@ -644,45 +677,37 @@ The source corrections correspond one-for-one to the ledger:
     or evaluate another header. The selected encoder stream, the epsilon-ZTC
     censored-encoder stream, and the complete decoder stream have independently
     constructed owned ranges and predecessor closures. The deleted cover
-    implementation has no compatibility path. Production autoembedding is one
-    logical shared embedding/unembedding relation over the complete selected
-    rows, physically folded from bounded row spans.
+    implementation has no compatibility path. The standalone autoembedding
+    policy separately folds the shared embedding/unembedding relation from
+    bounded selected-row spans; it does not join this objective or backward.
 19. The encoder, epsilon-ZTC encoder, and decoder now own independent capacity
     caches. Growing one carrier releases and replaces only that carrier.
-20. Matched-wallclock references are a declarative subset. Every supplied
-    reference is preflighted deterministically; primary checkpoint evaluation
-    proceeds when references are absent, and the four-member comparison is
-    emitted only after all four exist, over their common realized-time support.
-    Absence is an omitted mapping member; the removed explicit-null form is not
-    accepted as a compatibility path.
-21. Audio frame histograms use compact 24 Hz document bins and bounded int64
-    accumulation through the same shared coefficient histogram law as every
-    other task relation. Coordinate-error covariance uses bounded float64
-    weighted moments and the parallel central-moment merge, with no global
-    frame unique relation or complete-population centered-coordinate tensor.
+20. Matched-wallclock references and pages are not part of current run
+    publication. Their absence cannot block initial/middle/final checkpoint
+    evaluation, and no four-member comparison relation is emitted.
+21. Channel-histogram-KL reducers use bounded int64 accumulation and compact
+    float64 probability reduction. Coordinate-error covariance is not a
+    printed metric or rendered page under the current output contract.
 22. `src/data/basis_rows.py` maps the literal complete-row
     `refinement_stages` column to exactly two projection family IDs: stage zero
     is coarsest and every positive stage is refined. The shared packet
     constructor applies that mapping for Haar, audio, motion, and pulse echo.
     Source-owned population boundaries now carry only statistical-class and
     resolution-band coordinates; they cannot select model matrices.
-23. Training telemetry JSONL records and their materialized metric relation
-    previously had no schema identity. Both now carry distinct formats from
-    the shared format authority, and the trajectory reader refuses records
-    without the exact current continuation and normalization semantics. Each
-    retained physical observation is named `physical_input_row_count`, while
-    per-document receipts separately retain the count, total input rows, and
-    high-water for the encoder, epsilon-ZTC encoder, and decoder streams.
+23. Training telemetry JSONL records and their materialized relation carry one
+    explicit format and publish only documents/second, loss, and
+    `d_loss/d_second` beside structural coordinates. Physical continuation
+    observations do not become additional printed telemetry columns or pages.
 24. `present_local_causal_reachability` performs the same reverse layerwise
     union over present logical positions for both schedule capacity and actual
     recomputation. The numeric radius is only a bounded candidate search; holes
     are not dependencies. The schedule retains only O(span-count) disjoint
     ownership bounds; the exact bounded predecessor positions are materialized
     only for the active continuation call and are then released.
-25. The span reducer remains only the differentiable loss partition. Retained
-    training metrics are the unchanged result of
-    `conditioned_task_basis_metric_relation`, the same complete-document
-    functional used by checkpoint evaluation.
+25. The span reducer remains only the differentiable loss partition. Ordinary
+    training publishes its loss, documents/second, and `d_loss/d_second`.
+    Checkpoint evaluation applies the complete-document metric functional once
+    and publishes only the MSE and channel-histogram-KL generalization reports.
 26. Every decoder span folds through its schedule-owned body ordinals. The
     unused complete-layout accumulator argument and source-identity receipt
     field are deleted, leaving one ownership relation rather than a second
@@ -701,15 +726,16 @@ The source corrections correspond one-for-one to the ledger:
     source relation exists. Because chirp demodulation and the FFT are unitary,
     the aggregate per-window-family coefficient energy and population RMS are
     invariant to which configured chirp rate the window receives.
-29. The task metric constructs the literal support union from the compact
+29. The task MSE constructs the literal support union from the compact
     source-authored `complete_row_positions` relation. Equal, nested, disjoint,
-    and partially overlapping target/reconstruction supports therefore all
-    retain `A ∪ B`; the absent side is zero-extended and reconstruction-only
-    rows contribute inventions and value error. It never recreates or globally
-    sorts the wide `(document, root, address...)` coordinate product.
+    and partially overlapping target/reconstruction supports therefore all use
+    `A ∪ B`; the absent value side is zero-extended and reconstruction-only rows
+    contribute value error. It never recreates or globally sorts the wide
+    `(document, root, address...)` coordinate product.
 30. Sparse-MoE router load is accumulated as exact int64 counts across every
-    physical continuation call and every independently sampled ragged
-    microbatch in one logical optimizer update. The selected encoder and
+    physical continuation call and the 640 independently sampled ragged
+    documents in one optimizer batch, executed as two physical microbatches of
+    320. The selected encoder and
     epsilon-ZTC encoder streams feed the same shared encoder-router population;
     decoder counts remain separate. The complete counts are installed in each
     layer before the sole optimizer step, whose fused epilogue applies the
@@ -740,35 +766,29 @@ The source corrections correspond one-for-one to the ledger:
     bounded gather/materialize/backward/fold mechanics underneath it. Literal
     and C-lane source relations remain document-owned; only the active causal
     dependency cone becomes H-rank. Epsilon-ZTC candidate/K/V subsets remap
-    parent positions only inside their physical carrier, and production
-    autoembedding folds bounded `C -> H -> C` row spans without a header or
-    trunk. No former cover packet, repeated header, repeated RVQ target, or
-    cover-local rate/evaluator authority is restored.
+    parent positions only inside their physical carrier. The separate
+    autoembedding policy folds bounded `C -> H -> C` row spans without a header
+    or trunk and without entering the backbone objective. No former cover
+    packet, repeated header, repeated RVQ target, or cover-local rate/evaluator
+    authority is restored.
 33. Evaluation policy coverage and presentation selection are distinct literal
-    relations. Every configured policy receives the invariant task and
-    production-autoembedding metrics, while only explicitly selected policy
-    coordinates publish source-form artifacts. An empty requested/published
-    representative population is therefore the complete receipt for one
-    metric-only policy, not evidence loss and not authority to manufacture an
-    additional figure set. A member report still must contain at least one
-    nonempty representative artifact population across its selected policy
-    coordinates. The remote controller also admits a retention-only recovery
+    relations. Every configured backbone policy receives the same MSE and
+    channel-histogram-KL generalization reductions; standalone autoembedding
+    receives those
+    same report types through its own trunk-free run. Only explicitly selected
+    policy coordinates publish source-form target/reconstruction/4x-difference
+    artifacts. The remote controller also admits a retention-only recovery
     operation bound to the original revision, invocation digest,
     configuration, command, machine identity, and producer manifest. It cannot
     launch or resume a workload; it exists so a corrected Mac-side receipt
     reduction can acknowledge already-produced immutable evidence without
     repeating accelerator work.
-34. The selected production-autoembedding receipt retains its additive
-    normalized target, output, and squared-error energies together with the
-    live-scalar population. Per-document and per-source RMS, MSE, and
-    error-to-target-energy ratios are derived from those sums. The trainer no
-    longer retains a complete selected-document C-lane reconstruction merely
-    to report this relation; each bounded production span backpropagates and
-    releases its H-rank carrier before the compact sums are folded. The
-    differentiable squared-error reduction stays in the model dtype solely for
-    backward, while a separately reduced detached float64 squared-error moment
-    supplies the retained energy relation; casting a model-dtype sum after its
-    reduction is not equivalent evidence.
+34. The standalone production-autoembedding policy reduces additive
+    squared-error and live-scalar counts into the permitted MSE report. Its own
+    bounded production spans backpropagate through only the production
+    coefficient embedding/unembedding and release each H-rank carrier before
+    folding compact sums. Ordinary backbone training performs none of this
+    autoembedding backward or receipt work.
 35. The standalone production-autoembedding contract no longer derives an
     evidence rate from a random training-policy step or derives source
     identities from training-population visit ordinals. Its imported config
@@ -776,23 +796,16 @@ The source corrections correspond one-for-one to the ledger:
     representative source identities. Those are the coefficient rows passed
     through the one shared production embedding/unembedding pair at every
     checkpoint.
-36. Presentation now selects one representative policy coordinate per source
-    while evaluation still computes every configured policy relation. Motion
-    and pulse echo publish time-native target/reconstruction/false-color-
-    difference videos and time-indexed metrics, not flattened coefficient-row
-    PNGs. Their exact target-owned source-form amplitude denominators and
-    difference magnification are receipt data, so a reconstruction cannot
-    redefine the display scale and the same identity has one scale across
-    checkpoints. Audio receipts retain pre-clamp WAV clipped scalar counts and
-    the numeric coefficient-video contrast law. These source changes are not
-    execution evidence until a committed standalone series is retained on the
-    Mac.
-37. The compact training overview names target normalized RMS, output
-    normalized RMS, normalized MSE, and error-to-target-energy ratio together.
-    MSE cannot be plotted alone and then interpreted across sampled documents
-    whose selected coefficient populations and signal energies differ. These
-    are columns in the existing overview image, not authority for another page
-    family.
+36. Presentation selects representative policy coordinates without expanding
+    every evaluated coordinate into media. Motion and pulse echo publish
+    time-native target/reconstruction/false-colour-difference videos, audio
+    publishes target and reconstruction audio plus its time-indexed
+    false-colour difference, and images remain images. Difference
+    magnification is literally four. No flattened coefficient-row PNG or extra
+    time-indexed metric family is published.
+37. The training overview contains only documents/second, loss, and
+    `d_loss/d_second`. MSE and channel-histogram-KL generalization belong to
+    checkpoint evaluation reports, not additional training-telemetry panels.
 
 The failed execution is retained rather than relabeled. Revision
 `811eb2746e1771dcbcc6cc47a6254fd717c0cfba` produced the local receipt at
@@ -894,10 +907,12 @@ normalized reconstruction energy. Because both the sampled document/policy
 and selected population changed, the MSE sequence alone cannot distinguish
 improved transport from a changed signal-energy population, gain error, or
 output collapse. It therefore supports no descent or autoembedding-quality
-claim. The next admissible compact relation must retain normalized target RMS,
-normalized reconstruction RMS, normalized MSE, and their error-to-target-
-energy ratio for the same selected row identity before `c_out`; task-space
-metrics still apply after the matching population `c_out`.
+claim. That diagnosis explains why those historical telemetry rows are not a
+baseline. It does not authorize restoring RMS, energy-ratio, or transport-
+density panels: current standalone autoembedding reports loss,
+`d_loss/d_second`, documents/second, MSE, channel-histogram-KL
+generalization, and the permitted source-form outputs on fixed evaluation
+identities.
 
 ## Recovered coefficient-projection and optimizer history
 

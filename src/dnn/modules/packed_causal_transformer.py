@@ -39,34 +39,58 @@ class PackedCausalTransformerWorkspace(NamedTuple):
 
 
 class PackedCausalRecomputeSpan(NamedTuple):
-    """Exact raw-input carrier and ownership relation for one suffix."""
+    """Exact packed raw-input carrier with literal document ownership."""
 
+    input_physical_positions: torch.Tensor
+    document_ids: torch.Tensor
+    document_offsets: torch.Tensor
     input_logical_positions: torch.Tensor
     owned_physical_positions: torch.Tensor
 
 
 def packed_causal_recompute_span(
+    available_document_ids: torch.Tensor,
+    available_document_offsets: torch.Tensor,
     available_logical_positions: torch.Tensor,
-    owned_logical_positions: torch.Tensor,
+    owned_physical_positions: torch.Tensor,
     *,
     layer_count: int,
     local_window: int,
 ) -> PackedCausalRecomputeSpan:
-    """Select the exact present raw rows that reproduce owned outputs."""
+    """Select exact same-document raw rows for packed owned outputs."""
 
-    input_logical_positions = present_local_causal_reachability(
+    input_physical_positions = present_local_causal_reachability(
+        available_document_ids,
+        available_document_offsets,
         available_logical_positions,
-        owned_logical_positions,
+        owned_physical_positions,
         layer_count=layer_count,
         local_window=local_window,
     )
-    owned_physical_positions = torch.searchsorted(
-        input_logical_positions,
-        owned_logical_positions,
+    input_document_ids = available_document_ids.index_select(
+        0,
+        input_physical_positions,
+    )
+    document_counts = torch.bincount(
+        input_document_ids,
+        minlength=available_document_offsets.shape[0] - 1,
+    )
+    input_document_offsets = torch.cat(
+        (document_counts.new_zeros(1), document_counts.cumsum(0))
+    )
+    owned_input_physical_positions = torch.searchsorted(
+        input_physical_positions,
+        owned_physical_positions,
     )
     return PackedCausalRecomputeSpan(
-        input_logical_positions=input_logical_positions,
-        owned_physical_positions=owned_physical_positions,
+        input_physical_positions=input_physical_positions,
+        document_ids=input_document_ids,
+        document_offsets=input_document_offsets,
+        input_logical_positions=available_logical_positions.index_select(
+            0,
+            input_physical_positions,
+        ),
+        owned_physical_positions=owned_input_physical_positions,
     )
 
 
@@ -451,28 +475,21 @@ def continue_packed_causal_transformer(
 ) -> torch.Tensor:
     """Recompute one exact suffix from bounded raw inputs.
 
-    ``raw_states`` is aligned with ``span.input_logical_positions``.  The span
+    ``raw_states`` is aligned with ``span.input_physical_positions``.  The span
     must have been constructed with this backbone's layer count and local
-    window.  Absolute logical positions are passed unchanged to attention;
+    window.  Document-local logical positions are passed unchanged to attention;
     no hidden state, KV state, or span-local position reset crosses calls.
     """
 
     match span:
         case PackedCausalRecomputeSpan(
+            input_physical_positions=_,
+            document_ids=document_ids,
+            document_offsets=document_offsets,
             input_logical_positions=input_logical_positions,
             owned_physical_positions=owned_physical_positions,
         ):
             physical_row_count = input_logical_positions.shape[0]
-            document_offsets = torch.tensor(
-                (0, physical_row_count),
-                dtype=torch.int64,
-                device=input_logical_positions.device,
-            )
-            document_ids = torch.zeros(
-                physical_row_count,
-                dtype=torch.int64,
-                device=input_logical_positions.device,
-            )
             block_mask = build_sparse_packed_local_causal_block_mask(
                 document_offsets=document_offsets,
                 document_ids=document_ids,

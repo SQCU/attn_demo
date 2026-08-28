@@ -1,4 +1,4 @@
-"""Bounded pulse-echo evidence through the normal task artifact path."""
+"""Bounded pulse-echo source-form artifacts."""
 
 from __future__ import annotations
 
@@ -40,9 +40,6 @@ PULSE_ECHO_SECONDARY_TRAJECTORY_METRICS = (
         "channel_histogram_kl_after_finite_product_pulse_echo_chirplet_"
         "exact_dual_receiver_field"
     ),
-    "spatial_error_covariance_elevation_elevation",
-    "spatial_error_covariance_elevation_azimuth",
-    "spatial_error_covariance_azimuth_azimuth",
 )
 
 
@@ -56,7 +53,7 @@ class PulseEchoArtifactLayout(NamedTuple):
     secondary_metric_names: tuple[str, ...]
     video_size: int
     video_frame_rate: int
-    video_difference_magnification: float
+    difference_magnification: float
     metric_figure_layout: MetricFigureLayout
 
 
@@ -101,24 +98,32 @@ def _presentation_montage(
             ).clamp(0.0, 1.0),
         )
     ).permute(0, 3, 1, 2)
-    panel_size = size // 2
-    panels = F.interpolate(
-        panels,
-        size=(panel_size, panel_size),
-        mode="bilinear",
-        align_corners=False,
-    )
     frame_count = target_projection.shape[0]
     target_panel, reconstruction_panel, difference_panel = panels.split(
         frame_count
     )
-    montage = panels.new_zeros(frame_count, 3, size, size)
-    montage[:, :, :panel_size, :panel_size] = target_panel
-    montage[:, :, :panel_size, panel_size:] = reconstruction_panel
-    montage[:, :, panel_size:, :panel_size] = difference_panel
-    montage[:, :, panel_size:, panel_size:] = torch.maximum(
+    panel_height = size // 3
+    target_panel = F.interpolate(
         target_panel,
+        size=(panel_height, size),
+        mode="bilinear",
+        align_corners=False,
+    )
+    reconstruction_panel = F.interpolate(
         reconstruction_panel,
+        size=(panel_height, size),
+        mode="bilinear",
+        align_corners=False,
+    )
+    difference_panel = F.interpolate(
+        difference_panel,
+        size=(size - 2 * panel_height, size),
+        mode="bilinear",
+        align_corners=False,
+    )
+    montage = torch.cat(
+        (target_panel, reconstruction_panel, difference_panel),
+        dim=2,
     )
     return montage.permute(0, 2, 3, 1), signal_scale
 
@@ -182,8 +187,6 @@ def _selected_slow_time_mean_metric_trajectory(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, tuple[str, ...]]:
     metric_names = (
         "autoencoding_coefficient_mse",
-        "support_recall",
-        "support_precision",
         "coefficient_histogram_kl",
     )
     counts, coordinates, columns = selected_metric_rows(
@@ -215,7 +218,7 @@ def _publish_pulse_echo_artifacts(
     representative_source_identities: tuple[int, ...],
     video_size: int,
     video_frame_rate: int,
-    video_difference_magnification: float,
+    difference_magnification: float,
     metric_figure_layout: MetricFigureLayout,
 ) -> PulseEchoArtifactArrival | None:
     document_relation = task_metric_table(relation, "document")
@@ -237,7 +240,7 @@ def _publish_pulse_echo_artifacts(
         reconstruction_fields,
         selected_documents,
         size=video_size,
-        difference_magnification=video_difference_magnification,
+        difference_magnification=difference_magnification,
     )
     metric_counts, metric_coordinates, metric_columns, metric_names = (
         _selected_slow_time_mean_metric_trajectory(
@@ -293,9 +296,7 @@ def _publish_pulse_echo_artifacts(
                     ),
                     video_size=video_size,
                     video_frame_rate=video_frame_rate,
-                    video_difference_magnification=(
-                        video_difference_magnification
-                    ),
+                    difference_magnification=difference_magnification,
                     metric_figure_layout=metric_figure_layout,
                 ),
             )
@@ -327,7 +328,7 @@ def consume_pulse_echo_artifacts(
     arrival: PulseEchoArtifactArrival,
     output_directory: str | Path,
 ) -> dict[str, object]:
-    """Render three bounded evidence objects for each selected document."""
+    """Render the selected source-form video and allowed metric reports."""
 
     values = arrival.values.wait_consume(_retain_arrived_values)
     layout = arrival.layout
@@ -371,14 +372,18 @@ def consume_pulse_echo_artifacts(
         )
         metric_path = (
             output
-            / f"{prefix}_coefficient_metrics_fast_time_mean_vs_slow_time.png"
+            / (
+                f"{prefix}_coefficient_mse_and_histogram_kl_"
+                "fast_time_mean_vs_slow_time.png"
+            )
         )
         write_metric_grid(
             metric_path,
             series,
             layout.metric_figure_layout,
             heading=(
-                "Pulse-echo chirplet task metrics, mean over fast time | "
+                "Pulse-echo coefficient MSE and histogram KL, mean over "
+                "fast time | "
                 f"{layout.policy_name} | "
                 f"epsilon={layout.critical_epsilon:g} "
                 f"tail={layout.child_logit_tail_mass:g}"
@@ -404,14 +409,17 @@ def consume_pulse_echo_artifacts(
         )
         secondary_metric_path = (
             output
-            / f"{prefix}_receiver_field_metrics_fast_time_mean_vs_slow_time.png"
+            / (
+                f"{prefix}_source_form_mse_and_channel_histogram_kl_"
+                "fast_time_mean_vs_slow_time.png"
+            )
         )
         write_metric_grid(
             secondary_metric_path,
             secondary_series,
             layout.metric_figure_layout,
             heading=(
-                "Pulse-echo exact-dual receiver-field metrics, mean over "
+                "Pulse-echo source-form MSE and channel-histogram KL, mean over "
                 "fast time | "
                 f"{layout.policy_name} | epsilon={layout.critical_epsilon:g} "
                 f"tail={layout.child_logit_tail_mass:g}"
@@ -419,7 +427,7 @@ def consume_pulse_echo_artifacts(
         )
         records.append(
             {
-                "case": "pulse_echo_chirplet_source_form_representative_v2",
+                "case": "pulse_echo_chirplet_source_form_representative_v3",
                 "representative": name,
                 "source_identity": layout.representative_source_identities[
                     position
@@ -431,22 +439,22 @@ def consume_pulse_echo_artifacts(
                     video_path
                 ),
                 "slow_time_video_layout": (
-                    "target_top_left_reconstruction_top_right_"
-                    "difference_bottom_left_channelwise_maximum_bottom_right"
+                    "target_top_reconstruction_middle_"
+                    "false_color_difference_bottom"
                 ),
                 "slow_time_video_amplitude_denominator": float(
                     values["video_amplitude_denominators"][position]
                 ),
-                "coefficient_metric_trajectory": repository_reference(
+                "coefficient_mse_and_histogram_kl_trajectory": repository_reference(
                     metric_path
                 ),
-                "coefficient_metric_trajectory_reduction": (
+                "coefficient_mse_and_histogram_kl_reduction": (
                     "arithmetic_mean_over_fast_time_at_each_slow_time"
                 ),
-                "named_synthesis_metric_trajectory": repository_reference(
+                "source_form_mse_and_channel_histogram_kl_trajectory": repository_reference(
                     secondary_metric_path
                 ),
-                "named_synthesis_metric_trajectory_reduction": (
+                "source_form_mse_and_channel_histogram_kl_reduction": (
                     "arithmetic_mean_over_fast_time_at_each_slow_time"
                 ),
             }
@@ -455,13 +463,11 @@ def consume_pulse_echo_artifacts(
         metric_cursor += metric_count
         secondary_metric_cursor += secondary_metric_count
     return {
-        "case": "pulse_echo_chirplet_source_form_artifacts_v2",
+        "case": "pulse_echo_chirplet_source_form_artifacts_v3",
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,
-        "video_difference_magnification": (
-            layout.video_difference_magnification
-        ),
+        "difference_magnification": layout.difference_magnification,
         "video_amplitude_denominator_law": (
             "maximum_target_chromatic_range_beam_"
             "projection_amplitude_clamped_to_float32_tiny_v1"

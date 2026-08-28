@@ -30,10 +30,7 @@ class TaskBasisArtifactReceipt(NamedTuple):
 
     source_case: str
     artifact_case: str
-    publication_case: Literal[
-        "model_reconstruction",
-        "production_autoembedding",
-    ]
+    publication_case: Literal["model_reconstruction"]
     policy_name: str
     critical_epsilon: float
     child_logit_tail_mass: float
@@ -44,6 +41,160 @@ class TaskBasisArtifactReceipt(NamedTuple):
 class _RepresentativeArtifactReceipt(NamedTuple):
     source_identity: int
     paths: tuple[Path, ...]
+
+
+def _four_times_difference_magnification(
+    value: object,
+    scope: str,
+) -> None:
+    match literal_real(value, scope):
+        case 4.0:
+            return
+        case unsupported:
+            raise ValueError(
+                f"{scope} must be the declared 4x difference, not "
+                f"{unsupported!r}"
+            )
+
+
+def _quality_metric_case(
+    name: str,
+) -> Literal["mse", "channel_histogram_kl"]:
+    match name, tuple(name.split("_")):
+        case "total_coefficient_mse", _:
+            return "mse"
+        case _, ("error", "after", *_, "mse"):
+            return "mse"
+        case "coefficient_histogram_kl", _:
+            return "channel_histogram_kl"
+        case _, ("channel", "histogram", "kl", "after", *_):
+            return "channel_histogram_kl"
+        case unsupported:
+            raise ValueError(
+                "ordinary evaluation retained a disallowed quality metric: "
+                f"{unsupported!r}"
+            )
+
+
+def _quality_relation_receipt(
+    relation: object,
+    *,
+    optional: bool,
+    scope: str,
+) -> None:
+    match relation, optional:
+        case None, True:
+            return
+        case {
+            "basis": str(),
+            "retained_population_tables": list() as retained_tables,
+            "tables": list() as tables,
+        }, _:
+            pass
+        case malformed, _:
+            raise TypeError(f"{scope} is malformed: {malformed!r}")
+    retained_names = []
+    retained_metric_cases = []
+    for table in tables:
+        match table:
+            case {
+                "name": str() as table_name,
+                "axes": list(),
+                "population_retained": bool() as population_retained,
+                "population_row_count": population_row_count_value,
+                "coordinates": list() as coordinates,
+                "columns": Mapping() as columns,
+                "distributions": Mapping() as distributions,
+            }:
+                literal_integer(
+                    population_row_count_value,
+                    f"{scope} table population row count",
+                )
+            case malformed:
+                raise TypeError(
+                    f"{scope} contains a malformed table: {malformed!r}"
+                )
+        distribution_names = tuple(str(name) for name in distributions)
+        match distribution_names:
+            case (_first, *_remaining):
+                retained_metric_cases.extend(
+                    _quality_metric_case(name) for name in distribution_names
+                )
+            case ():
+                raise ValueError(
+                    f"{scope} table {table_name!r} has no quality metrics"
+                )
+        match (
+            population_retained,
+            tuple(str(name) for name in columns) == distribution_names,
+            tuple(str(name) for name in columns),
+            coordinates,
+        ):
+            case True, True, _retained_columns, _coordinates:
+                retained_names.append(table_name)
+            case False, False, (), []:
+                pass
+            case malformed:
+                raise ValueError(
+                    f"{scope} table {table_name!r} population materialization "
+                    f"is inconsistent with its distributions: {malformed!r}"
+                )
+    match (
+        tuple(str(name) for name in retained_tables) == tuple(retained_names),
+        tuple(retained_metric_cases),
+    ):
+        case True, (_first, *_remaining):
+            return
+        case binding:
+            raise ValueError(
+                f"{scope} retained-table or metric closure is malformed: "
+                f"{binding!r}"
+            )
+
+
+def _shared_metric_figure(
+    relation: Mapping[str, object],
+    expected_names: tuple[str, ...],
+    shared_figure: str,
+    scope: str,
+) -> None:
+    match tuple(str(name) for name in relation) == expected_names:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                f"{scope} metrics are not {expected_names!r}: "
+                f"{tuple(relation)!r}"
+            )
+    figures = []
+    for name in expected_names:
+        match relation[name]:
+            case {
+                "mean": mean_value,
+                "variance": variance_value,
+                "minimum": minimum_value,
+                "maximum": maximum_value,
+                "figure": str() as figure,
+            }:
+                tuple(
+                    literal_real(value, f"{scope} {name} {statistic}")
+                    for value, statistic in (
+                        (mean_value, "mean"),
+                        (variance_value, "variance"),
+                        (minimum_value, "minimum"),
+                        (maximum_value, "maximum"),
+                    )
+                )
+                figures.append(figure)
+            case malformed:
+                raise TypeError(
+                    f"{scope} metric {name!r} is malformed: {malformed!r}"
+                )
+    match tuple(figures) == tuple(shared_figure for _ in expected_names):
+        case True:
+            return
+        case False:
+            raise ValueError(f"{scope} metrics do not name their shared figure")
 
 
 def _repository_reference(reference: object) -> Path:
@@ -93,17 +244,12 @@ def _representative_artifact_receipt(
 ) -> _RepresentativeArtifactReceipt:
     match (artifact_case, representative):
         case (
-            "haar_task_basis_source_form_artifacts_v1",
+            "haar_task_basis_source_form_artifacts_v2",
             {
-                "case": "haar_task_basis_source_form_representative_v1",
+                "case": "haar_task_basis_source_form_representative_v2",
                 "representative": str(),
                 "source_identity": source_identity_value,
                 "document_index": document_index_value,
-                "coefficient_planes": {
-                    "target": str() as target,
-                    "reconstruction": str() as reconstruction,
-                    "difference": str() as difference,
-                },
                 "source_form_images": {
                     "target": str() as target_source_form,
                     "reconstruction": str() as reconstruction_source_form,
@@ -116,19 +262,16 @@ def _representative_artifact_receipt(
             )
             literal_real_fields = ()
             references = (
-                target,
-                reconstruction,
-                difference,
                 target_source_form,
                 reconstruction_source_form,
                 difference_source_form,
             )
         case (
-            "source_assigned_audio_chirplet_source_form_artifacts_v3",
+            "source_assigned_audio_chirplet_source_form_artifacts_v4",
             {
                 "case": (
                     "source_assigned_audio_chirplet_source_form_"
-                    "representative_v3"
+                    "representative_v4"
                 ),
                 "representative": str(),
                 "source_identity": source_identity_value,
@@ -137,15 +280,12 @@ def _representative_artifact_receipt(
                 "reconstruction_audio": str() as reconstruction_audio,
                 "target_sample_count": target_sample_count_value,
                 "reconstruction_sample_count": reconstruction_sample_count_value,
-                "target_wav_clipped_scalar_count": target_clipped_count_value,
-                "reconstruction_wav_clipped_scalar_count": (
-                    reconstruction_clipped_count_value
-                ),
                 "task_metric_time_relation": Mapping() as task_metrics,
-                "secondary_metric_time_relation": Mapping() as secondary_metrics,
+                "synthesis_metric_time_relation": Mapping() as secondary_metrics,
                 "metric_time_figure": str() as metric_figure,
-                "coefficient_atlas_comparison_video": str() as atlas_video,
-                "coefficient_atlas_panel_order": Mapping(),
+                "coefficient_false_color_difference_video": (
+                    str() as difference_video
+                ),
             },
         ):
             literal_integer_fields = (
@@ -155,40 +295,33 @@ def _representative_artifact_receipt(
                     reconstruction_sample_count_value,
                     "audio reconstruction sample count",
                 ),
-                (
-                    target_clipped_count_value,
-                    "audio target WAV clipped scalar count",
-                ),
-                (
-                    reconstruction_clipped_count_value,
-                    "audio reconstruction WAV clipped scalar count",
-                ),
             )
             literal_real_fields = ()
-            metric_figures = tuple(
-                metric["figure"]
-                for relation in (task_metrics, secondary_metrics)
-                for metric in relation.values()
+            _shared_metric_figure(
+                task_metrics,
+                (
+                    "autoencoding_coefficient_mse",
+                    "coefficient_histogram_kl",
+                ),
+                metric_figure,
+                "audio task metric-time relation",
             )
-            match (
-                metric_figures,
-                all(figure == metric_figure for figure in metric_figures),
-            ):
-                case ((_first, *_remaining), True):
-                    references = (
-                        target_audio,
-                        reconstruction_audio,
-                        metric_figure,
-                        atlas_video,
-                    )
-                case _:
-                    raise ValueError(
-                        "audio metric receipts do not name their shared figure"
-                    )
+            _shared_metric_figure(
+                secondary_metrics,
+                ("log_mel_spectrogram_mse",),
+                metric_figure,
+                "audio synthesis metric-time relation",
+            )
+            references = (
+                target_audio,
+                reconstruction_audio,
+                metric_figure,
+                difference_video,
+            )
         case (
-            "motion_chirplet_source_form_artifacts_v2",
+            "motion_chirplet_source_form_artifacts_v3",
             {
-                "case": "motion_chirplet_source_form_representative_v2",
+                "case": "motion_chirplet_source_form_representative_v3",
                 "representative": str(),
                 "source_identity": source_identity_value,
                 "document_index": document_index_value,
@@ -216,9 +349,9 @@ def _representative_artifact_receipt(
                 synthesis_trajectory,
             )
         case (
-            "pulse_echo_chirplet_source_form_artifacts_v2",
+            "pulse_echo_chirplet_source_form_artifacts_v3",
             {
-                "case": "pulse_echo_chirplet_source_form_representative_v2",
+                "case": "pulse_echo_chirplet_source_form_representative_v3",
                 "representative": str(),
                 "source_identity": source_identity_value,
                 "document_index": document_index_value,
@@ -282,59 +415,78 @@ def task_basis_artifact_receipt(
 
     match artifact:
         case {
-            "case": "haar_task_basis_source_form_artifacts_v1",
-            "publication_case": (
-                "model_reconstruction" | "production_autoembedding"
-            ) as publication_case,
+            "case": "haar_task_basis_source_form_artifacts_v2",
+            "publication_case": "model_reconstruction" as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
+            "source_form_functional": (
+                "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
+            ),
+            "source_form_color_law": (
+                "source_declared_rgb_raster_amplitude_clamped_to_unit_interval"
+            ),
+            "source_form_difference_law": (
+                "magnified_signed_mean_rgb_error_positive_abs_negative"
+            ),
+            "difference_magnification": difference_magnification_value,
             "representatives": list() as representatives,
             **_receipt_metadata,
         }:
+            _four_times_difference_magnification(
+                difference_magnification_value,
+                "Haar difference magnification",
+            )
             source_case = "orthonormal_haar_2d_v1"
-            artifact_case = "haar_task_basis_source_form_artifacts_v1"
+            artifact_case = "haar_task_basis_source_form_artifacts_v2"
         case {
-            "case": "source_assigned_audio_chirplet_source_form_artifacts_v3",
-            "publication_case": (
-                "model_reconstruction" | "production_autoembedding"
-            ) as publication_case,
+            "case": "source_assigned_audio_chirplet_source_form_artifacts_v4",
+            "publication_case": "model_reconstruction" as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
-            "coefficient_atlas_contrast_magnification": (
-                coefficient_atlas_contrast_value
+            "target_sample_rate": target_sample_rate_value,
+            "reconstruction_sample_rate": reconstruction_sample_rate_value,
+            "target_channel_count": target_channel_count_value,
+            "reconstruction_channel_count": reconstruction_channel_count_value,
+            "coefficient_difference_law": (
+                "four_times_population_sigma_normalized_target_minus_"
+                "reconstruction_positive_negative_imaginary_magnitude_v1"
             ),
-            "coefficient_atlas_contrast_law": (
-                "log1p_population_normalized_color_times_magnification_"
-                "divided_by_log1p_magnification_v1"
-            ),
-            "wav_clipping_law": (
-                "scalar_amplitude_strictly_outside_closed_interval_negative_"
-                "one_positive_one_before_int16_clamp_v1"
-            ),
+            "difference_magnification": difference_magnification_value,
             "representatives": list() as representatives,
             **_receipt_metadata,
         }:
-            literal_real(
-                coefficient_atlas_contrast_value,
-                "audio coefficient atlas contrast magnification",
+            tuple(
+                literal_integer(value, scope)
+                for value, scope in (
+                    (target_sample_rate_value, "audio target sample rate"),
+                    (
+                        reconstruction_sample_rate_value,
+                        "audio reconstruction sample rate",
+                    ),
+                    (target_channel_count_value, "audio target channel count"),
+                    (
+                        reconstruction_channel_count_value,
+                        "audio reconstruction channel count",
+                    ),
+                )
+            )
+            _four_times_difference_magnification(
+                difference_magnification_value,
+                "audio difference magnification",
             )
             source_case = "source_assigned_complex_audio_chirplet_frame_v2"
             artifact_case = (
-                "source_assigned_audio_chirplet_source_form_artifacts_v3"
+                "source_assigned_audio_chirplet_source_form_artifacts_v4"
             )
         case {
-            "case": "motion_chirplet_source_form_artifacts_v2",
-            "publication_case": (
-                "model_reconstruction" | "production_autoembedding"
-            ) as publication_case,
+            "case": "motion_chirplet_source_form_artifacts_v3",
+            "publication_case": "model_reconstruction" as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
-            "video_difference_magnification": (
-                video_difference_magnification_value
-            ),
+            "difference_magnification": difference_magnification_value,
             "video_amplitude_denominator_law": (
                 "maximum_absolute_target_source_form_"
                 "amplitude_clamped_to_float32_tiny_v1"
@@ -342,23 +494,19 @@ def task_basis_artifact_receipt(
             "representatives": list() as representatives,
             **_receipt_metadata,
         }:
-            literal_real(
-                video_difference_magnification_value,
-                "motion video difference magnification",
+            _four_times_difference_magnification(
+                difference_magnification_value,
+                "motion difference magnification",
             )
             source_case = "finite_product_motion_chirplet_r3_t1_v1"
-            artifact_case = "motion_chirplet_source_form_artifacts_v2"
+            artifact_case = "motion_chirplet_source_form_artifacts_v3"
         case {
-            "case": "pulse_echo_chirplet_source_form_artifacts_v2",
-            "publication_case": (
-                "model_reconstruction" | "production_autoembedding"
-            ) as publication_case,
+            "case": "pulse_echo_chirplet_source_form_artifacts_v3",
+            "publication_case": "model_reconstruction" as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
-            "video_difference_magnification": (
-                video_difference_magnification_value
-            ),
+            "difference_magnification": difference_magnification_value,
             "video_amplitude_denominator_law": (
                 "maximum_target_chromatic_range_beam_"
                 "projection_amplitude_clamped_to_float32_tiny_v1"
@@ -366,12 +514,12 @@ def task_basis_artifact_receipt(
             "representatives": list() as representatives,
             **_receipt_metadata,
         }:
-            literal_real(
-                video_difference_magnification_value,
-                "pulse-echo video difference magnification",
+            _four_times_difference_magnification(
+                difference_magnification_value,
+                "pulse-echo difference magnification",
             )
             source_case = "finite_product_pulse_echo_chirplet_v1"
-            artifact_case = "pulse_echo_chirplet_source_form_artifacts_v2"
+            artifact_case = "pulse_echo_chirplet_source_form_artifacts_v3"
         case malformed:
             raise TypeError(
                 f"evaluation artifact receipt is malformed: {malformed!r}"
@@ -424,7 +572,6 @@ def _complete_representative_artifact_publication(
             "published_source_identities": list() as published_values,
             "source_form_artifact_cases": [
                 "model_reconstruction",
-                "production_autoembedding",
             ],
         }:
             requested = tuple(
@@ -473,6 +620,7 @@ def _member_report_paths(
             "format": str() as report_format,
             "checkpoint": str() as report_checkpoint,
             "source_member": str() as retained_member,
+            "basis": str() as retained_basis,
             "outputs": list() as outputs,
         }:
             pass
@@ -503,9 +651,11 @@ def _member_report_paths(
                 "policy": str() as policy,
                 "critical_epsilon": critical_epsilon_value,
                 "child_logit_tail_mass": tail_mass_value,
+                "task_relation": task_relation,
+                "secondary_synthesis_relation": secondary_relation,
                 "representative_artifact_publication": publication,
                 "artifacts": list() as artifacts,
-            }:
+            } as retained_output:
                 critical_epsilon = literal_real(
                     critical_epsilon_value,
                     "evaluation critical epsilon",
@@ -519,6 +669,27 @@ def _member_report_paths(
                         publication
                     )
                 )
+                _quality_relation_receipt(
+                    task_relation,
+                    optional=False,
+                    scope="ordinary checkpoint task relation",
+                )
+                _quality_relation_receipt(
+                    secondary_relation,
+                    optional=True,
+                    scope="ordinary checkpoint secondary synthesis relation",
+                )
+                match (
+                    "coefficient_autoembedding_relation" in retained_output,
+                    "coefficient_autoembedding_density" in retained_output,
+                ):
+                    case False, False:
+                        pass
+                    case forbidden:
+                        raise ValueError(
+                            "ordinary checkpoint output retained standalone "
+                            f"autoembedding fields: {forbidden!r}"
+                        )
             case malformed:
                 raise TypeError(
                     f"member evaluation output is malformed: {malformed!r}"
@@ -533,10 +704,12 @@ def _member_report_paths(
                 receipt.policy_name == policy,
                 receipt.critical_epsilon == float(critical_epsilon),
                 receipt.child_logit_tail_mass == float(tail_mass),
+                receipt.source_case == retained_basis,
                 receipt.source_identities,
                 receipt.paths,
             ):
                 case (
+                    True,
                     True,
                     True,
                     True,
@@ -559,10 +732,7 @@ def _member_report_paths(
         required_artifact_publications = tuple(
             (source_identity, artifact_case)
             for source_identity in requested_source_identities
-            for artifact_case in (
-                "model_reconstruction",
-                "production_autoembedding",
-            )
+            for artifact_case in ("model_reconstruction",)
         )
         match tuple(sorted(artifact_publications)) == tuple(
             sorted(required_artifact_publications)
@@ -572,7 +742,7 @@ def _member_report_paths(
             case False:
                 raise ValueError(
                     "member evaluation output does not close every requested "
-                    "reconstruction and production-autoembedding publication: "
+                    "model-reconstruction publication: "
                     f"retained {artifact_publications!r}, required "
                     f"{required_artifact_publications!r}"
                 )
@@ -645,6 +815,102 @@ def _aggregate_report_paths(
     )
 
 
+def _trajectory_quality_series(
+    series_values: list[object],
+    metric_case: Literal["mse", "channel_histogram_kl"],
+    member_names: tuple[str, ...],
+) -> None:
+    retained_relations = []
+    for series in series_values:
+        match series:
+            case {
+                "relation": str() as relation,
+                "table": str(),
+                "policy": str(),
+                "critical_epsilon": critical_epsilon_value,
+                "child_logit_tail_mass": tail_mass_value,
+                "metric": str() as metric,
+                "training_seconds": list() as training_seconds,
+                "mean": list() as means,
+                "variance": list() as variances,
+            }:
+                tuple(
+                    literal_real(value, scope)
+                    for value, scope in (
+                        (
+                            critical_epsilon_value,
+                            "trajectory critical epsilon",
+                        ),
+                        (tail_mass_value, "trajectory child-logit tail mass"),
+                    )
+                )
+            case malformed:
+                raise TypeError(
+                    f"training {metric_case} series is malformed: {malformed!r}"
+                )
+        match (
+            _quality_metric_case(metric) == metric_case,
+            len(training_seconds) == len(means) == len(variances),
+        ):
+            case True, True:
+                retained_relations.append(relation)
+            case malformed:
+                raise ValueError(
+                    f"training {metric_case} series has the wrong metric or "
+                    f"coordinate extent: {malformed!r}"
+                )
+    covered_members = frozenset(
+        relation.partition(".")[0] for relation in retained_relations
+    )
+    expected_members = frozenset(member_names)
+    match covered_members == expected_members:
+        case True:
+            return
+        case False:
+            raise ValueError(
+                f"training {metric_case} series do not cover every member: "
+                f"{covered_members!r} versus {expected_members!r}"
+            )
+
+
+def _training_overview_series(series_values: list[object]) -> None:
+    retained_names = []
+    for series in series_values:
+        match series:
+            case {
+                "name": str() as name,
+                "training_seconds": list() as training_seconds,
+                "mean": list() as means,
+                "variance": None,
+            }:
+                pass
+            case malformed:
+                raise TypeError(
+                    f"training overview series is malformed: {malformed!r}"
+                )
+        match len(training_seconds) == len(means):
+            case True:
+                retained_names.append(name)
+            case False:
+                raise ValueError(
+                    f"training overview series {name!r} has unequal coordinate "
+                    "and value extents"
+                )
+    expected_names = (
+        "documents_per_second",
+        "loss",
+        "d_loss_d_second",
+    )
+    match tuple(retained_names) == expected_names:
+        case True:
+            return
+        case False:
+            raise ValueError(
+                f"training overview columns are not {expected_names!r}: "
+                f"{tuple(retained_names)!r}"
+            )
+
+
 def _trajectory_paths(
     trajectory_path: Path,
     report_paths: tuple[Path, ...],
@@ -658,10 +924,12 @@ def _trajectory_paths(
         case {
             "format": str() as trajectory_format,
             "reports": list() as retained_reports,
-            "complete_metric_family_figures": Mapping() as family_figures,
-            "model_free_basis_baselines": Mapping() as baselines,
-            "figures": list() as figures,
-            "rate_quality_figures": list() as rate_figures,
+            "mse_series": list() as mse_series,
+            "channel_histogram_kl_series": list() as histogram_series,
+            "figures": [
+                str() as mse_figure,
+                str() as histogram_figure,
+            ] as figures,
             "training_telemetry_relation": str() as telemetry_relation,
         }:
             pass
@@ -674,23 +942,24 @@ def _trajectory_paths(
             raise ValueError(
                 f"unsupported training trajectory format {trajectory_format!r}"
             )
-    baseline_figures = tuple(
-        baseline["figure"] for baseline in baselines.values()
+    _trajectory_quality_series(
+        mse_series,
+        "mse",
+        member_names,
     )
-    expected_figures = (
-        *family_figures.values(),
-        *rate_figures,
-        *baseline_figures,
+    _trajectory_quality_series(
+        histogram_series,
+        "channel_histogram_kl",
+        member_names,
     )
     match (
         tuple(_repository_reference(path) for path in retained_reports)
         == report_paths,
-        tuple(str(name) for name in family_figures) == member_names,
-        tuple(str(name) for name in baselines) == member_names,
-        len(rate_figures) == len(member_names),
-        tuple(figures) == expected_figures,
+        Path(mse_figure).name == "mse_over_training.png",
+        Path(histogram_figure).name
+        == "channel_histogram_kl_generalization_over_training.png",
     ):
-        case (True, True, True, True, True):
+        case True, True, True:
             pass
         case binding:
             raise ValueError(
@@ -706,6 +975,7 @@ def _trajectory_paths(
             "format": str() as relation_format,
             "status": "complete",
             "telemetry": str() as retained_telemetry,
+            "series": list() as overview_series,
             "figures": [str() as overview_figure],
             "overview_figure": str() as retained_overview,
         }:
@@ -722,6 +992,7 @@ def _trajectory_paths(
                 "unsupported training telemetry relation format "
                 f"{relation_format!r}"
             )
+    _training_overview_series(overview_series)
     match (
         _repository_reference(retained_telemetry) == telemetry_path,
         overview_figure == retained_overview,
@@ -740,61 +1011,6 @@ def _trajectory_paths(
         ),
         relation_path,
         _presentation_reference(overview_figure, presentation_root),
-    )
-
-
-def _matched_wallclock_paths(
-    relation_reference: object,
-    final_aggregate: Path,
-    member_report_paths: tuple[Path, ...],
-    member_names: tuple[str, ...],
-    presentation_root: Path,
-    repository_root: Path,
-) -> tuple[Path, ...]:
-    match relation_reference:
-        case None:
-            return ()
-        case str() as reference:
-            relation_path = _presentation_reference(reference, presentation_root)
-        case malformed:
-            raise TypeError(
-                f"matched-wallclock relation reference is malformed: {malformed!r}"
-            )
-    relation = json.loads((repository_root / relation_path).read_text())
-    match relation:
-        case {
-            "status": "complete",
-            "joint_final_aggregate_report": str() as joint_final,
-            "figures": list() as figures,
-            "members": Mapping() as members,
-        }:
-            pass
-        case malformed:
-            raise TypeError(f"matched-wallclock relation is malformed: {malformed!r}")
-    member_figures = tuple(member["figure"] for member in members.values())
-    joint_reports = tuple(
-        _repository_reference(reference)
-        for member in members.values()
-        for reference in member["joint_reports"]
-    )
-    match (
-        _repository_reference(joint_final) == final_aggregate,
-        tuple(str(name) for name in members) == member_names,
-        tuple(figures) == member_figures,
-        all(path in member_report_paths for path in joint_reports),
-    ):
-        case (True, True, True, True):
-            pass
-        case binding:
-            raise ValueError(
-                f"matched-wallclock current-run references are not closed: {binding!r}"
-            )
-    return (
-        relation_path,
-        *(
-            _presentation_reference(reference, presentation_root)
-            for reference in figures
-        ),
     )
 
 
@@ -820,7 +1036,6 @@ def task_basis_evidence_references(
             "checkpoints": Mapping() as checkpoint_mapping,
             "reports": Mapping() as report_mapping,
             "training_trajectory": str() as trajectory_reference,
-            "matched_wallclock_relation": matched_wallclock_reference,
         }:
             pass
         case malformed:
@@ -869,11 +1084,6 @@ def task_basis_evidence_references(
             raise ValueError("evaluation series contains no aggregate reports")
     for evidence in aggregate_evidence:
         retained.extend(evidence.references)
-    member_reports = tuple(
-        path
-        for evidence in aggregate_evidence
-        for path in evidence.member_reports
-    )
     trajectory = _presentation_reference(trajectory_reference, presentation)
     retained.extend(
         _trajectory_paths(
@@ -882,16 +1092,6 @@ def task_basis_evidence_references(
             member_names,
             presentation,
             telemetry,
-            root,
-        )
-    )
-    retained.extend(
-        _matched_wallclock_paths(
-            matched_wallclock_reference,
-            reports[-1],
-            member_reports,
-            member_names,
-            presentation,
             root,
         )
     )

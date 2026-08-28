@@ -15,10 +15,8 @@ from codec.field_temporal_metric_relation import (
     packed_field_temporal_metric_relation,
 )
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
-from src.data.coefficients import pack_subbands, unpack_subbands
 from src.data.haar_task_basis import (
     HaarTaskBasisConfig,
-    sample_haar_task_basis_source,
 )
 from src.data.haar_source_form import (
     HaarSynthesisGeometry,
@@ -50,7 +48,6 @@ def haar_task_basis_evaluation_context(
 ) -> Mapping[str, object]:
     return {
         "secondary_interpretation": _HAAR_SOURCE_FORM_FUNCTIONAL,
-        "coefficient_plane": "haar_mallat_coordinate_layout",
         "transform": basis.transform,
     }
 
@@ -148,68 +145,6 @@ def _undefined_haar_raster_amplitude_relation(
     )
 
 
-def model_free_haar_task_basis_relation(
-    source,
-    source_configuration: Mapping[str, object],
-    device: torch.device,
-    source_identity: int,
-) -> TaskMetricRelation:
-    sampled = sample_haar_task_basis_source(source, (source_identity,))
-    errors = []
-    scalar_counts = []
-    for document in range(sampled.document_count):
-        coefficients = sampled.document(document)
-        repacked = pack_subbands(
-            unpack_subbands(coefficients.bricks, coefficients.layout),
-            coefficients.layout,
-        )
-        scalar_count = (
-            coefficients.layout.coefficient_count
-            * coefficients.layout.channels
-        )
-        errors.append(
-            (coefficients.bricks - repacked)
-            .to(torch.float32)
-            .square()
-            .sum()
-            / scalar_count
-        )
-        scalar_counts.append(scalar_count)
-    error = torch.stack(errors)
-    identities = torch.full(
-        (error.shape[0],),
-        source_identity,
-        dtype=torch.int64,
-        device=error.device,
-    )
-    return TaskMetricRelation(
-        basis_name="haar_coefficient_storage_roundtrip_v1",
-        retained_population_tables=("secondary_document",),
-        tables=(
-            TaskMetricTable(
-                name="secondary_document",
-                axis_names=("source_identity",),
-                axis_coordinates=identities[:, None],
-                metric_names=(
-                    "coefficient_storage_roundtrip_mse",
-                    "coefficient_scalar_count",
-                ),
-                metric_columns=torch.stack(
-                    (
-                        error,
-                        torch.tensor(
-                            scalar_counts,
-                            dtype=torch.float32,
-                            device=error.device,
-                        ),
-                    ),
-                    dim=1,
-                ),
-            ),
-        ),
-    )
-
-
 def interpret_haar_task_basis_output(
     evaluation_configuration: Mapping[str, object],
     prepared,
@@ -289,9 +224,6 @@ def publish_haar_task_basis_evaluation_artifacts(
         case PackedHaarRasterSynthesis() as target, PackedHaarRasterSynthesis() as reconstruction:
             return publish_haar_task_basis_artifacts(
                 device,
-                prepared.target,
-                rows,
-                prepared.encoder.complete_layout,
                 target,
                 reconstruction,
                 relation,
@@ -299,11 +231,9 @@ def publish_haar_task_basis_evaluation_artifacts(
                 critical_epsilon=policy.critical_epsilon,
                 child_logit_tail_mass=policy.child_logit_tail_mass,
                 representative_source_identities=representative_source_identities,
-                coefficient_atlas_size=int(
-                    configuration["coefficient_atlas_size"]
-                ),
-                coefficient_error_magnification=float(
-                    configuration["coefficient_error_magnification"]
+                image_size=int(configuration["image_size"]),
+                difference_magnification=float(
+                    configuration["difference_magnification"]
                 ),
             )
         case _:
@@ -316,6 +246,5 @@ __all__ = [
     "haar_task_basis_evaluation_context",
     "haar_task_basis_secondary_relation",
     "interpret_haar_task_basis_output",
-    "model_free_haar_task_basis_relation",
     "publish_haar_task_basis_evaluation_artifacts",
 ]

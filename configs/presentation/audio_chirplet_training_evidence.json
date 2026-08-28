@@ -12,7 +12,7 @@
         },
         "coefficient_atlas_frame_count": 96,
         "coefficient_atlas_size": 256,
-        "coefficient_atlas_contrast_magnification": 32.0,
+        "difference_magnification": 4.0,
         "cases": [
           {
             "policy": {

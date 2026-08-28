@@ -130,6 +130,16 @@ normalization or any normalized loss or metric. The SML reductions, literal
 ordering, and transcript-backed dataflow history are authoritative; Python
 classes and signatures do not license different behavior.
 
+Read
+`docs/training-batch-autoembedding-and-presentation-requirements.md` before
+changing training batch construction, autoembedding, telemetry, evaluation,
+or artifact publication. Ordinary backbone training uses distinct physical
+microbatch and optimizer-batch document counts, independently samples the
+configured source population, and has no autoembedding loss or backward.
+Autoembedding is a separate backbone-free policy over the production
+embedding and unembedding modules. Published run outputs are limited to the
+verbatim list in that document.
+
 The sequence is literally
 `[metadata-img A][intrinsic-sparsity A][realized-graph A][basis-A coefficient rows][metadata-img B][intrinsic-sparsity B][realized-graph B][basis-B coefficient rows]...`.
 The source/configuration selects the exact operations before model execution.
@@ -223,12 +233,13 @@ complexity and passed all three user acceptance gates.
 
 Acceptance for the arbitrary-support-rank unification is defined by
 `docs/joint-source-acceptance-revision-plan.md` and is ONE training run
-whose logical microbatches sample uniformly from all four declared sources
-(image Haar, audio chirplet, motion, pulse-echo) through one model, one
-optimizer, and one policy distribution. Each sampled ragged document is a
-separate model microbatch; its normalized gradient contributes to the one
-configured accumulation window and sole optimizer step. No source order,
-phase, cycle, per-source quota, or every-source-per-update condition exists.
+whose documents sample uniformly from all four declared sources (image Haar,
+audio chirplet, motion, pulse-echo) through one model, one optimizer, and one
+policy distribution. The current physical microbatch is one heterogeneous
+ragged pack of 320 independently sampled documents; two such covers form the
+640-document optimizer batch. Document IDs and offsets keep every causal
+domain independent inside the pack. No source order, phase, cycle, per-source
+quota, coverage filter, or every-source-per-update condition exists.
 Acceptance still requires loss and evaluation improvement for all four over
 the retained run. Per-source runs — including
 the existing sibling `sit_*_10min` configurations — are development
@@ -245,8 +256,8 @@ kind" must be refused as not testing the claim:
 Per-source loss weights, learning rates, parameters, or codebooks convert
 the joint run back into independent policies sharing a process and are
 forbidden. Source-case selection is uniform and may not be reweighted;
-declared per-document normalization and one global gradient-accumulation
-microbatch count are the admitted balance operands.
+declared per-document normalization, physical `microbatch_size`, and optimizer
+`batch_size` are the admitted balance operands.
 
 ## Test embargo
 
@@ -349,9 +360,10 @@ temporal axes is the ordinary empty product. Root precedence, stage-major
 generalized-Morton order, present epsilon-ZTC edges, and rejected descendant
 row intervals are one construction and may not be recomputed independently.
 Refinement-coordinate values are likewise row-offset-framed: document `d`
-owns `R_d` values per coefficient row. Heterogeneous ranks may contribute to
-one optimizer update only through separately executed ragged microbatches;
-they are never padded or packed into one cross-source model input.
+owns `R_d` values per coefficient row. Heterogeneous ranks coexist in the one
+ragged physical microbatch through offsets and per-document geometry. A
+physical high-water column allocation may zero-extend storage, but it does not
+become task semantics, a fixed model width, or a padded document axis.
 
 Coefficient archives are self-describing source artifacts. Archive-native
 transform metadata may establish whether an artifact is compatible with a
@@ -393,16 +405,15 @@ is not an evaluator backend.
 > — User, 2026-07-29
 
 Coefficient training selects every ragged document's source uniformly and
-independently of configuration order, executes one literal header and one
-logical coefficient body through bounded exact-causal continuation spans,
-scales its shared objective by the one global gradient-accumulation microbatch
-count, and then takes one optimizer step after the configured number of draws.
-Repeated or absent source cases in one accumulation window are ordinary
-sampling outcomes. Gradients and compact metric receipts compose across
-microbatches; input tensors do not. Never concatenate sources into one model
-packet, repeat a logical header at a carrier boundary, stack a same-shape
-document batch, shape-bucket examples, or pad documents to a common coefficient
-count.
+independently of configuration order. One physical microbatch packs 320 such
+documents with literal headers, bodies, document IDs, and offsets; bounded
+exact-causal continuation may split its row execution without splitting its
+batch identity. Each document contributes its normalized objective divided by
+the 640-document optimizer batch, and one optimizer step follows two physical
+covers. Repeated or absent source cases are ordinary sampling outcomes. Never
+repeat a logical header at a carrier boundary, stack a same-shape document
+batch, shape-bucket examples, promote high-water storage to semantics, or pad
+documents to a common coefficient count.
 
 > “i can say tomorrow that all data has to be sampled according to their bouba
 > dimension and kiki dimension and this should work through config chagnes and

@@ -38,7 +38,6 @@ _MODULE_EXPORTS = {
         "materialize_task_basis_decoder_span",
         "prepare_task_basis_document_decoding",
         "prepare_task_basis_document_encoding",
-        "production_autoembedding_evidence",
         "task_basis_document_execution_workspace",
         "task_basis_decoder_encoder_dependency_spans",
     ),

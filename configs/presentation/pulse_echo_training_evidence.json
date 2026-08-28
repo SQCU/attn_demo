@@ -10,7 +10,7 @@
           "critical_epsilon": 1.0,
           "child_logit_tail_mass": 0.1
         },
-        "video_difference_magnification": 32.0,
+        "difference_magnification": 4.0,
         "video_size": 256,
         "video_frame_rate": 12,
         "cases": [

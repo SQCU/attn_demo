@@ -1,7 +1,6 @@
 {
   "training": {
     "maximum_training_seconds": 600.0,
-    "telemetry_every_steps": 1,
     "policy_distribution": {
       "name": "critical_epsilon_child_logit_tail_v1",
       "sampling_seed": 92756,

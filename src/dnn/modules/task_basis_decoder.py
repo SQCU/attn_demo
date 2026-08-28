@@ -12,7 +12,10 @@ from torch import nn
 from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
 
 from .packed_causal_transformer import PackedCausalTransformer
-from .packed_literal_prefix import PackedLiteralPrefixEmbedding
+from .packed_literal_prefix import (
+    PackedLiteralPrefixEmbedding,
+    PackedLiteralPrefixLayout,
+)
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import DecodedTaskBasisMetadata
 
@@ -29,6 +32,7 @@ class TaskBasisDocumentDecoding(NamedTuple):
     complete_layout: PackedBasisLayout
     header_token_ids: torch.Tensor
     header_document_offsets: torch.Tensor
+    sequence_layout: PackedLiteralPrefixLayout
     selected_content_layout: PackedBasisLayout
     selected_encoder_body_positions: torch.Tensor
 

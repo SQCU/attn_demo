@@ -22,120 +22,61 @@ repository is currently converging toward:
 > — User, 2026-08-26
 
 Therefore: acceptance for the arbitrary-support-rank unification is ONE
-training run whose logical microbatches draw uniformly from all four sources
-through one model, one optimizer, and one policy distribution, with loss
-decreasing and evaluation improving on all four inside that single run. A
-source draw is independent of configuration/import order. No optimizer update
-has an every-source coverage requirement.
+training run whose 640-document optimizer batches comprise two physical
+microbatches of 320 independent, uniform draws from all four sources through
+one model, one optimizer, and one policy distribution, with loss decreasing and
+evaluation improving on all four inside that single run. A source draw is
+independent of configuration/import order. No physical microbatch or optimizer
+batch has an every-source coverage requirement.
 A collection of per-source runs — however many pass — does not test the
 claim and is not acceptance.
 
 ## Rejected acceptance shape
 
-The sibling single-source configurations remain useful development and
-matched-wallclock operands, but they cannot establish arbitrary-support-rank
-unification.  Each can demonstrate only that the shared path executes for one
-source.  The claim is joint sufficiency of one representation and one learned
-model, and only the joint run below measures it.
+The sibling single-source configurations remain useful development
+scaffolding, but they cannot establish arbitrary-support-rank unification.
+Each can demonstrate only that the shared path executes for one source.  The
+claim is joint sufficiency of one representation and one learned model, and
+only the joint run below measures it.
 
 ## The acceptance gate
 
-A run passes acceptance when all of the following hold, verified from the
-retained telemetry and evaluation relations of that one run (with the
-figures, distributions, and rate–quality curves the post-run review gate
-already requires):
+A run passes acceptance when all of the following hold in that one run:
 
 1. One leaf experiment configuration declares all four sources. One model,
    one optimizer state, one learning-rate schedule, one policy distribution.
-2. Every logical microbatch contains one independently sampled ragged document
-   from one uniformly selected configured source case. A valid optimizer
-   update may contain repeated cases or omit cases. Each microbatch executes
-   separately, the configured global number of microbatch objectives
-   accumulates gradients, and only then does the sole optimizer step occur.
-   There is no source phase, fixed cycle, member order, curriculum block, or
-   per-source allocation count.
-3. Telemetry retains the loss-bearing complete-document
-   `population_normalized_total_coefficient_mse` before `c_out` and the raw
-   task-coordinate `total_coefficient_mse` after `c_out` (with the other shared
-   document metric columns), partitioned by source membership. Each source's
-   normalized-loss column descends over the run. Complete-target support,
-   histogram, covariance, and
-   time-indexed metrics may not substitute the selected conditioning document
-   as their target. The separately named
-   `conditioning_reconstruction_coefficient_mse` measures the zero-extended
-   conditioning-to-decoder relation. The production embedding/unembedding
-   diagnostic remains selected-to-selected. Training telemetry retains
-   additive normalized target, output, and error energies plus
-   `selected_autoembedding_normalized_coefficient_mse_before_c_out` and
-   `selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out`.
-   Production evaluation retains the same normalized energy context and its
-   separately named raw post-`c_out` relation.
+2. `microbatch_size` and `batch_size` are separate operands. The current
+   physical cover contains 320 independently sampled ragged documents and the
+   optimizer batch contains 640. Each document independently selects one
+   configured source case. A valid physical cover or optimizer batch may
+   repeat or omit a case; source membership is present only in expectation.
+   There is no source phase, fixed cycle, one-of-each quota, coverage filter,
+   resampling rule, same-shape stack, or per-source allocation count.
+3. Training telemetry contains exactly documents/second, loss, and
+   `d_loss/d_second`, beside structural step/time/document coordinates. The
+   backbone objective has no production-autoembedding term or additional
+   autoembedding backward. The backbone still updates the production embedding
+   and unembedding through its ordinary end-to-end loss; autoembedding-specific
+   training and measurement occur only in the separate trunk-free policy.
 4. Initial/middle/final checkpoints of that run, evaluated with the existing
-   identical-identity checkpoint series, improve every source's primary
-   coefficient-task metrics from initial to final. Secondary named
-   presentations (audio waveform, haar plane, pulse-echo range–Doppler–beam
-   animation) are per-source evidence, not the pass criterion.
-5. Under the existing iso-comparison rule in `AGENTS.md`, the joint
-   checkpoint is compared per-source against the standalone single-source
-   baselines over their shared wallclock support. A 10-minute trajectory and
-   a 12-minute trajectory are iso-wallclock comparable on `[0, 10 minutes]`;
-   equality of nominal budgets or final timestamps is neither required nor
-   meaningful. Initial/middle/final evaluation means are retained at their
-   realized time coordinates and compared after piecewise-linear transport
-   onto the union of knots inside that pairwise intersection. The joint run
-   is not required to beat every baseline, but the comparison must be retained
-   and reported; a collapse on any source is a finding, not something to hide
-   by re-running that source alone. Each observed knot retains its population
-   count, undefined count, mean, variance, extrema, and the report reference
-   carrying any retained population values; variance is not fabricated by
-   interpolation. A bounded per-source figure shows both transported means
-   and the original observed knots. Before loading a joint checkpoint, the
-   evaluator resolves every supplied standalone series and compares the model,
-   duration-independent training algebra, execution, selected source, and
-   selected training-population operands. Each series' declared duration must
-   agree with its own retained training contract; durations need not agree
-   across series.
-
-A report of the form "N passing runs, one per field kind" must be refused as
-not testing the claim.
-
-6. Policy-response validity (added 2026-08-27, from the confirmed audio
-   defect): every member's preparation must actually be conditioned by the
-   supplied `(critical_epsilon, child_logit_tail_mass)` coordinate. For each
-   member, the retained per-policy relations must include the achieved
-   selected/conditioning row counts, and those counts must differ across
-   distinct swept policy coordinates (decreasing in `critical_epsilon` for a
-   fixed identity set). Identical retained-row counts across distinct policy
-   coordinates invalidate that member's sweep. A source may keep an
-   independently sampled rate budget as a training-time rate-example
-   augmentation, but the evaluated policy coordinate must drive selection
-   through the shared realization
-   (`realize_basis_rejection` / `select_refinement_nodes`) or an explicitly
-   declared, retained policy-to-budget functional — never be discarded.
-   The same run-level consequence must be checked in training telemetry:
-   for every retained document and shared policy draw, telemetry carries the
-   actual conditioning-row count beside the policy-row budget produced by that
-   same preparation. Standard shared graph rejection retains its achieved row
-   count as the budget receipt; audio retains the shared-policy ceiling before
-   donor-priority allocation. Budget slack and budget violation are derived on
-   that same document; successive updates with different source identities are
-   not treated as a monotonicity experiment. A positive violation, or a member
-   whose same-document preparation does not respect the shared budget,
-   reintroduces a per-source policy family — the rejected shape.
-
-7. Coefficient-support metrics are measured on the true support union. For
-   target support `A` and reconstruction support `B`, the retained relation
-   contains every coordinate in `A ∪ B`; target and reconstruction values are
-   zero-extended only on the side where that coordinate is absent. Therefore
-   `invented_coefficient_rows` counts `B \ A`, support precision includes
-   those inventions, and total coefficient error includes their value energy.
-   A target-side left join cannot satisfy this clause and may not retain a
-   `coefficient_union`, `support_precision`, `invented_coefficient_rows`, or
-   `total_coefficient_mse` name. If a separately useful target-supported
-   relation is retained, its name and columns must say that reconstruction-only
-   coordinates were excluded.
-
-8. Both coefficient scaling laws are versioned literals in the source
+   identical-identity checkpoint series, report every source's
+   task-coefficient MSE, named source-form MSE, and channel-histogram-KL
+   generalization. The only rendered metric reports are the MSE trajectory and
+   channel-histogram-KL generalization trajectory. Each representative also
+   publishes target, reconstruction, and
+   `4 * (target - reconstruction)` false colour in its source form: image,
+   audio, or video.
+5. The shared policy distribution is sampled without source-specific weights
+   or parameters. Evaluation may apply declared policy coordinates to the same
+   identities, but it publishes only the MSE/KL reports and selected source-form
+   reconstructions named above; rate pages, policy-response pages, covariance
+   pages, model-free pages, and matched-wallclock pages are not run outputs.
+6. The task-coefficient MSE aligns target and reconstruction only through the
+   stable source-authored `complete_row_positions` relation and zero-extends
+   only the absent value side. Its bounded device reduction does not retain a
+   per-coefficient comparison table or publish additional support-statistic
+   columns.
+7. Both coefficient scaling laws are versioned literals in the source
    configuration and checkpoint training contract. Exact per-document
    `support_rms` and its metadata summary belong exclusively to epsilon/ZTC
    significance. A source-declared sparse statistical-class/resolution-band
@@ -145,21 +86,13 @@ not testing the claim.
    support or population-sigma contract differs from the configured source is
    refused; an evaluator may not silently rescale it. Changing the support law
    or its epsilon score recalibrates policy coordinates. Changing either law
-   requires the joint run and every standalone matched-wallclock operand to be
-   retrained and reevaluated under the same declared contracts.
+   requires a new joint run under the same declared contracts.
    Pre-change and post-change results are explicitly non-comparable and may not
    be placed on one acceptance curve by relabeling, analytic conversion, or
    decoder-side compensation.
 
-Standalone comparison evidence is an optional declarative reference while it
-is being collected. Every supplied reference is resolved and checked against
-the joint configuration before any joint checkpoint is loaded. An absent
-reference does not invalidate or prevent the initial/middle/final task
-evaluation; it means that no matched-wallclock relation exists yet. Once all
-four references are present, the evaluator publishes the complete four-member
-relation using each pair's intersection of realized training-time support.
-No equality or tolerance rule over nominal budgets or realized endpoints is
-introduced by reference availability.
+A report of the form "N passing runs, one per field kind" must be refused as
+not testing the claim.
 
 ## Work items
 
@@ -167,23 +100,23 @@ introduced by reference availability.
 
 The source-definition mapping is an orderless sample space. The population
 fragment declares `uniform_task_basis_source_microbatches_v1`, one sampling
-seed, one global `microbatches_per_optimizer_update`, and the source-owned
-identity coordinates. A permutation-invariant uniform draw selects one case
-for each global microbatch ordinal. Import order, JSON key order, member
-ordinals, and presentation order cannot alter the draw. A singleton
-configuration is the ordinary one-element sample space.
+seed, `microbatch_size`, `batch_size`, and source-owned identity coordinates.
+A permutation-invariant uniform draw selects one case for every document
+ordinal. Import order, JSON key order, member ordinals, and presentation order
+cannot alter the draw. A singleton configuration is the ordinary one-element
+sample space.
 
 ### 2. Separate ragged microbatch execution
 
-One source draw prepares one complete ragged document and one literal header.
-The selected encoder stream, epsilon-ZTC censored-encoder stream, and complete
-decoder stream each use their own bounded continuation schedule. Spans own
-disjoint output rows and recompute only their exact raw-input causal predecessor
-intervals before the next draw. A carrier boundary never creates another
-header, source, or logical document. Each source therefore keeps its native
-ragged address, refinement rank, geometry, and runtime value width; there is no
-cross-source maximum-rank padding, packet concatenation, stacking, or shape
-bucket.
+One physical cover contains `microbatch_size` independently drawn documents.
+Source-owned analysis receives the identities selected for that source in the
+cover and returns one ragged packed relation; no same-shape tensor stack or
+padding establishes batch membership. The selected encoder stream,
+epsilon-ZTC censored-encoder stream, and complete decoder stream each retain
+literal document IDs, offsets, and document-local positions through bounded
+continuation. Spans own disjoint output rows and recompute only same-document
+causal predecessors. A carrier boundary never creates another header, source,
+or logical document.
 
 `execution.task_basis_document_continuation.physical_row_capacity` bounds one
 raw-input continuation carrier. It never bounds or partitions the scientific
@@ -192,24 +125,20 @@ It also bounds every H-rank intermediate that implements that carrier:
 embedding cannot precede span selection, owned span outputs cannot be
 concatenated into a whole-document hidden tensor, and epsilon-ZTC cannot form a
 whole censored-stream QKV product before selecting candidate/K/V spans.
-Every span contributes only its newly owned coefficient rows; exact receipts
-reconstruct the one complete logical document. Production autoembedding,
-metadata, graph fields, epsilon-ZTC, and their metrics are each evaluated once
-for that document rather than once per span. The document's normalized
-objective is divided by the global microbatch accumulation count before
-backward. After all separately executed microbatches contribute, the sole
-optimizer step occurs. Gradients and compact metric receipts compose; model
-input tensors do not. The 65,536-row default changes neither the logical target
-nor source sampling.
+Every span contributes only its newly owned coefficient rows. Each document's
+normalized objective is divided by `batch_size`; after all physical covers
+contribute, the sole optimizer step occurs. Production autoembedding is absent
+from this path. The physical row-capacity default changes neither the logical
+target, the 320-document physical cover, the 640-document optimizer batch, nor
+source sampling.
 
 ### 3. One objective, per-member metric dispatch
 
-The primary objective is already source-generic: the shared
-`basis_coefficient_document_metrics` document table computes coefficient error
-in population-normalized coordinates before `c_out`. The joint loss is the
-mean of the separately executed logical-microbatch objectives inside one
-accumulation window, every draw using the same `alpha_*` weights. Raw task
-coefficient metrics and named synthesis relations are measured after `c_out`.
+The primary objective is source-generic: complete-document coefficient error
+is computed in population-normalized coordinates before `c_out`. The joint
+loss is the mean over the 640 independently drawn documents, every draw using
+the same global loss weights. Raw task-coefficient MSE and named source-form
+MSE/KL relations are measured after `c_out` at checkpoint evaluation.
 
 Per-source loss weights, per-source learning rates, per-source RVQ
 codebooks, or per-source loss terms are forbidden: any of these converts the
@@ -221,10 +150,9 @@ loss balance operand. The one global accumulation count changes optimizer
 granularity, not source weight.
 
 For measurement, `conditioned_task_basis_metric_relation` applies the selected
-case's task metric functional once to each reconstructed logical document on
-device. Only compact post-model metric receipts concatenate after execution,
-keyed by sampled source-case name; source-named tables remain secondary
-relations.
+case's task metric functional to reconstructed logical documents on device.
+Publication selects only task-coefficient MSE, named source-form MSE, and the
+channel-histogram-KL generalization report.
 
 ### 4. Haar standardization
 
@@ -233,7 +161,7 @@ Haar declares `R = 2, T = 0`, emits
 `lower_declared_chirplet_documents`, and uses the shared
 `task_basis_encoder_packet`. Its empty temporal key is the ordinary empty
 product, and its declared four-column task address is retained independently
-of joint-packet padding.
+of physical-cover composition.
 
 Every imported Haar, audio, motion, and pulse-echo source configuration
 declares the epsilon/ZTC support literal
@@ -270,8 +198,8 @@ one resolution band. The unique observed pair indexes the source's sparse
 population-sigma table; graph refinement stage cannot supply or infer either
 coordinate. For row sigma `sigma_r`, the encoder receives `v_r / sigma_r`, the
 decoder emits a normalized row, and `c_out` multiplies it by `sigma_r`. The
-normalized error before `c_out` is loss-bearing. Raw coefficient metrics and
-source synthesis consume the restored row after `c_out`.
+   normalized error before `c_out` is loss-bearing. Task-coefficient MSE and
+   source synthesis consume the restored row after `c_out`.
 
 For Haar specifically, one source-owned policy record remains inside
 `metadata_img`, carrying Q16 `log2(critical_epsilon)` and Q16
@@ -294,10 +222,10 @@ shared train, model, or evaluation edits beyond that registration.
 
 ### 6. Joint evaluation configuration
 
-Extend checkpoint evaluation to accept the same member composition: one
-checkpoint, every member source evaluated with its identical sample
-identities and policy coordinates, one report retaining per-member primary
-relations plus the iso-wallclock baseline comparison of item 5 of the gate.
+Checkpoint evaluation accepts the same member composition: one checkpoint,
+every member source evaluated with identical sample identities and policy
+coordinates, and one report retaining only the per-member MSE/KL relations and
+selected source-form target/reconstruction/4x-difference artifacts.
 
 ## Prohibitions carried forward
 
@@ -309,9 +237,10 @@ relations plus the iso-wallclock baseline comparison of item 5 of the gate.
   runs use.
 - No continuation span may resample or reprepare its logical source document,
   repeat its header, or acquire independent loss/metric ownership for overlap
-  rows. The one global accumulation count denotes independent uniform source
-  draws, never a per-source quota, repeated execution presented as another
-  sample, or a same-shape tensor stack.
+  rows. The 640-document optimizer batch denotes independent uniform source
+  draws executed through two physical microbatches of 320, never a per-source
+  quota, repeated execution presented as another sample, or a same-shape
+  tensor stack.
 - The test embargo stands. Acceptance is training and evaluation runs with
   retained metric relations and figures — not test files. Nothing in this
   plan authorizes creating a test.

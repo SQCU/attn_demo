@@ -448,11 +448,10 @@ def _epsilon_ztc_candidate_denominators(
         candidate_positions,
     )
     candidate_counts = candidates.document_offsets.diff()
-    active_document_count = candidate_counts.gt(0).sum().clamp_min(1)
     return candidate_counts.index_select(
         0,
         candidate_documents,
-    ).clamp_min(1).to(torch.float32) * active_document_count.to(torch.float32)
+    ).clamp_min(1).to(torch.float32)
 
 
 def epsilon_ztc_shallow_span_objective(
@@ -538,13 +537,10 @@ def epsilon_ztc_deep_span_objective(
         full_rate_documents,
         minlength=candidate_counts.shape[0],
     )
-    active_rate_document_count = rate_counts.gt(0).sum().clamp_min(1)
     rate_denominators = rate_counts.index_select(
         0,
         rate_documents,
-    ).clamp_min(1).to(torch.float32) * active_rate_document_count.to(
-        torch.float32
-    )
+    ).clamp_min(1).to(torch.float32)
     deep_rate_field = ContinuousEpsilonZTCField(
         deep.log_critical_epsilon.index_select(0, local_rate_positions),
         deep.positive_precision.index_select(0, local_rate_positions),

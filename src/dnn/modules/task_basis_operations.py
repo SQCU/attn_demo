@@ -6,7 +6,10 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import torch
 import torch.nn.functional as F
-from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
+from de_fault_transformer.integer_metadata_rvq import (
+    PackedIntegerDescriptorRows,
+    straight_through_integer_atoms,
+)
 
 from src.data import basis_geometry as basis_geometry_schema
 from src.data.basis_rows import (
@@ -24,10 +27,6 @@ from src.data.coefficient_population_preconditioning import (
 )
 from src.data.model_tensor_packets import (
     BasisEncoderTensorPacket,
-)
-from src.data.production_autoembedding_relation import (
-    ProductionAutoembeddingEvidence,
-    aligned_coefficient_autoembedding_evidence,
 )
 from src.data.epsilon_ztc_estimator_relation import (
     PackedEpsilonZTCCandidateEdges,
@@ -50,7 +49,10 @@ from .packed_causal_transformer import (
     reset_packed_causal_transformer_expert_load_counts_,
     install_packed_causal_transformer_optimizer_loads_,
 )
-from .packed_literal_prefix import prepare_packed_literal_prefix_layout
+from .packed_literal_prefix import (
+    packed_literal_prefix_span_positions,
+    prepare_packed_literal_prefix_layout,
+)
 from .epsilon_ztc_estimator import (
     ContinuousEpsilonZTCField,
     EpsilonZTCEstimatorPair,
@@ -125,6 +127,14 @@ def _document_sum(
         document_ids,
         values,
     )
+
+
+def _packed_document_offsets(
+    document_ids: torch.Tensor,
+    document_count: int,
+) -> torch.Tensor:
+    counts = torch.bincount(document_ids, minlength=document_count)
+    return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
 
 
 def _document_mean(
@@ -513,28 +523,6 @@ def autoembed_task_basis_rows(
     )
 
 
-def production_autoembedding_evidence(
-    model: "TaskBasisSpectralTokenizer",
-    source_identities: torch.Tensor,
-    packet: BasisEncoderTensorPacket,
-    *,
-    row_capacity: int,
-) -> ProductionAutoembeddingEvidence:
-    """Measure the production affine pair over one ragged source document."""
-
-    normalized = autoembed_normalized_task_basis_rows(
-        model,
-        packet,
-        row_capacity=row_capacity,
-    )
-    return aligned_coefficient_autoembedding_evidence(
-        source_identities,
-        packet.rows,
-        packet.content_layout,
-        normalized.values,
-    )
-
-
 def _concatenate_document_token_sequences(
     sequences: tuple[PackedTokenDocuments, ...],
     namespaces: tuple[int, ...],
@@ -667,6 +655,66 @@ def _graph_field_rvq_fit_contribution(
     scalar_counts = offsets.diff().to(torch.float32) * source.shape[1]
     denominators = torch.maximum(square_sums, scalar_counts).clamp_min(1.0)
     return (numerators / denominators).sum()
+
+
+def _geometry_rvq_fit_contribution(
+    module,
+    rows: PackedIntegerDescriptorRows,
+    encoded,
+) -> torch.Tensor:
+    """Reduce learned-stage fit as one normalized term per document."""
+
+    residual = rows.values.to(torch.int64)
+    row_fit_numerator = rows.values.new_zeros(
+        rows.values.shape[0],
+        dtype=torch.float32,
+    )
+    row_fit_count = torch.zeros_like(row_fit_numerator)
+    for stage_index, codebook in enumerate(module.codebooks):
+        residual_before = residual
+        selected_ids = encoded.stage_indices[:, stage_index]
+        integer_atoms_ste = straight_through_integer_atoms(codebook)
+        selected_atom_ste = integer_atoms_ste.index_select(0, selected_ids)
+        selected_atom_integer = torch.round(codebook.detach()).to(
+            torch.int64
+        ).index_select(0, selected_ids)
+        active = encoded.stage_counts > stage_index
+        residual = torch.where(
+            active[:, None],
+            residual_before - selected_atom_integer,
+            residual_before,
+        )
+        source = residual_before.detach().to(torch.float32)
+        source_scale = source.square().mean(1).clamp_min(1.0)
+        row_fit = (
+            (selected_atom_ste.to(torch.float32) - source)
+            .square()
+            .mean(1)
+            / source_scale
+        )
+        active_float = active.to(torch.float32)
+        row_fit_numerator = row_fit_numerator + row_fit * active_float
+        row_fit_count = row_fit_count + active_float
+    document_count = rows.document_row_offsets.shape[0] - 1
+    document_ids = counted_document_ids(
+        rows.document_row_offsets,
+        rows.values.shape[0],
+    )
+    document_fit_numerator = _document_sum(
+        row_fit_numerator,
+        document_ids,
+        document_count,
+    )
+    document_fit_count = _document_sum(
+        row_fit_count,
+        document_ids,
+        document_count,
+    )
+    return torch.where(
+        document_fit_count > 0,
+        document_fit_numerator / document_fit_count.clamp_min(1.0),
+        torch.zeros_like(document_fit_numerator),
+    ).sum()
 
 
 def decode_task_basis_metadata(
@@ -887,7 +935,11 @@ def encode_task_basis_metadata(
         token_ids=literal.token_ids,
         document_token_offsets=literal.document_offsets,
         geometry_token_counts=geometry.document_token_offsets.diff(),
-        geometry_rvq_fit_contribution=geometry.codebook_fit_loss,
+        geometry_rvq_fit_contribution=_geometry_rvq_fit_contribution(
+            geometry_rvq,
+            rows,
+            geometry,
+        ),
         graph_field_rvq_fit_contribution=(
             graph_field_rvq_fit_contribution
         ),
@@ -1011,50 +1063,40 @@ def materialize_task_basis_encoder_span(
 ) -> torch.Tensor:
     """Embed only the header/body rows in one exact encoder dependency cone."""
 
-    positions = span.input_logical_positions
-    header_offsets = prepared.metadata_tokens.document_token_offsets
-    header_first = header_offsets[0]
-    header_count = header_offsets.diff()[0]
-    header_physical_positions = torch.nonzero(
-        positions < header_count
-    ).flatten()
-    body_physical_positions = torch.nonzero(
-        positions >= header_count
-    ).flatten()
-    header_positions = positions.index_select(
-        0,
-        header_physical_positions,
-    )
-    body_positions = (
-        positions.index_select(0, body_physical_positions) - header_count
+    positions = packed_literal_prefix_span_positions(
+        prepared.sequence_layout,
+        span.input_physical_positions,
     )
     header_rows = model.encoder.metadata_embedding.embedding(
         prepared.metadata_tokens.token_ids.index_select(
             0,
-            header_first + header_positions,
+            positions.literal_row_positions,
         )
     )
     body_layout = _select_task_basis_layout_positions(
         prepared.content_layout,
-        body_positions,
+        positions.continuous_row_positions,
     )
     body_rows = embed_task_basis_rows(
         model,
-        prepared.aligned_rows.values.index_select(0, body_positions),
+        prepared.aligned_rows.values.index_select(
+            0,
+            positions.continuous_row_positions,
+        ),
         body_layout,
     )
     raw_rows = model.encoder.metadata_embedding.embedding.weight.new_empty(
-        positions.shape[0],
+        span.input_physical_positions.shape[0],
         model.config.hidden_dim,
     )
     raw_rows.index_copy_(
         0,
-        header_physical_positions,
+        positions.literal_physical_positions,
         header_rows.to(raw_rows.dtype),
     )
     raw_rows.index_copy_(
         0,
-        body_physical_positions,
+        positions.continuous_physical_positions,
         body_rows.to(raw_rows.dtype),
     )
     return raw_rows
@@ -1160,17 +1202,12 @@ def execute_task_basis_encoder_logical_receipt(
     """Execute the selected encoder once while retaining no H-rank outputs."""
 
     backbone = model.encoder.backbone
-    logical_positions = prepared.sequence_layout.local_ordinals
-    header_row_count = int(
-        prepared.metadata_tokens.document_token_offsets.diff()[0]
-        .detach()
-        .to("cpu")
-    )
-    body_row_count = prepared.content_layout.addresses.shape[0]
+    layout = prepared.sequence_layout
     schedule = task_basis_document_continuation_schedule(
-        logical_positions,
-        header_token_count=header_row_count,
-        body_row_count=body_row_count,
+        layout.document_ids,
+        layout.document_offsets,
+        layout.local_ordinals,
+        layout.continuous_positions,
         physical_row_capacity=physical_row_capacity,
         layer_count=backbone.config.num_layers,
         local_window=backbone.config.context_length,
@@ -1179,13 +1216,18 @@ def execute_task_basis_encoder_logical_receipt(
     span_count = schedule.owned_body_starts.shape[0]
     for span_ordinal in range(span_count):
         document_span = task_basis_document_continuation_span(
-            logical_positions,
+            layout.document_ids,
+            layout.document_offsets,
+            layout.local_ordinals,
+            layout.continuous_positions,
             schedule,
             span_ordinal,
         )
         recompute_span = packed_causal_recompute_span(
+            document_span.available_document_ids,
+            document_span.available_document_offsets,
             document_span.available_logical_positions,
-            document_span.owned_logical_positions,
+            document_span.owned_physical_positions,
             layer_count=backbone.config.num_layers,
             local_window=backbone.config.context_length,
         )
@@ -1218,11 +1260,16 @@ def execute_epsilon_ztc_encoder_logical_receipt(
     backbone = model.encoder.backbone
     sequence = prepared.epsilon_ztc.relation.sequence
     logical_positions = sequence.sequence_positions
-    body_row_count = logical_positions.shape[0]
+    body_physical_positions = torch.arange(
+        logical_positions.shape[0],
+        dtype=torch.int64,
+        device=logical_positions.device,
+    )
     schedule = task_basis_document_continuation_schedule(
+        sequence.document_ids,
+        sequence.document_offsets,
         logical_positions,
-        header_token_count=0,
-        body_row_count=body_row_count,
+        body_physical_positions,
         physical_row_capacity=physical_row_capacity,
         layer_count=backbone.config.num_layers,
         local_window=backbone.config.context_length,
@@ -1231,26 +1278,27 @@ def execute_epsilon_ztc_encoder_logical_receipt(
     span_count = schedule.owned_body_starts.shape[0]
     for span_ordinal in range(span_count):
         document_span = task_basis_document_continuation_span(
+            sequence.document_ids,
+            sequence.document_offsets,
             logical_positions,
+            body_physical_positions,
             schedule,
             span_ordinal,
         )
         recompute_span = packed_causal_recompute_span(
+            document_span.available_document_ids,
+            document_span.available_document_offsets,
             document_span.available_logical_positions,
-            document_span.owned_logical_positions,
+            document_span.owned_physical_positions,
             layer_count=backbone.config.num_layers,
             local_window=backbone.config.context_length,
-        )
-        key_physical_positions = torch.searchsorted(
-            logical_positions,
-            recompute_span.input_logical_positions,
         )
         owned_hidden = continue_packed_causal_transformer(
             backbone,
             materialize_epsilon_ztc_key_rows(
                 model,
                 prepared,
-                key_physical_positions,
+                recompute_span.input_physical_positions,
             ),
             recompute_span,
             workspace,
@@ -1259,7 +1307,6 @@ def execute_epsilon_ztc_encoder_logical_receipt(
             recompute_span.input_logical_positions.shape[0]
         )
         del owned_hidden, document_span, recompute_span
-        del key_physical_positions
     return tuple(physical_row_counts)
 
 
@@ -1284,14 +1331,17 @@ def encode_task_basis_content_dependencies(
             )
         case _:
             pass
-    header_count = (
-        prepared.metadata_tokens.document_token_offsets.diff()[0]
+    layout = prepared.sequence_layout
+    owned_physical_positions = layout.continuous_positions.index_select(
+        0,
+        content_row_positions,
     )
-    owned_logical_positions = header_count + content_row_positions
     backbone = model.encoder.backbone
     recompute_span = packed_causal_recompute_span(
-        prepared.sequence_layout.local_ordinals,
-        owned_logical_positions,
+        layout.document_ids,
+        layout.document_offsets,
+        layout.local_ordinals,
+        owned_physical_positions,
         layer_count=backbone.config.num_layers,
         local_window=backbone.config.context_length,
     )
@@ -1332,11 +1382,6 @@ def epsilon_ztc_candidate_execution_spans(
         sequence_start = int(
             sequence.document_offsets[document_ordinal].detach().to("cpu")
         )
-        sequence_stop = int(
-            sequence.document_offsets[document_ordinal + 1]
-            .detach()
-            .to("cpu")
-        )
         candidate_start = int(
             candidates.document_offsets[document_ordinal]
             .detach()
@@ -1347,9 +1392,6 @@ def epsilon_ztc_candidate_execution_spans(
             .detach()
             .to("cpu")
         )
-        document_logical_positions = sequence.sequence_positions[
-            sequence_start:sequence_stop
-        ]
         while candidate_start < candidate_limit:
             search_start = candidate_start + 1
             search_stop = min(
@@ -1374,12 +1416,16 @@ def epsilon_ztc_candidate_execution_spans(
                     first_parent - estimator_context + 1,
                 )
                 key_stop = last_parent + 1
-                owned_key_logical_positions = sequence.sequence_positions[
-                    key_start:key_stop
-                ]
                 deep_span = packed_causal_recompute_span(
-                    document_logical_positions,
-                    owned_key_logical_positions,
+                    sequence.document_ids,
+                    sequence.document_offsets,
+                    sequence.sequence_positions,
+                    torch.arange(
+                        key_start,
+                        key_stop,
+                        dtype=torch.int64,
+                        device=sequence.sequence_positions.device,
+                    ),
                     layer_count=backbone.config.num_layers,
                     local_window=backbone.config.context_length,
                 )
@@ -1424,20 +1470,12 @@ def epsilon_ztc_candidate_execution_spans(
                 device=sequence.sequence_positions.device,
             )
             deep_span = packed_causal_recompute_span(
-                document_logical_positions,
-                sequence.sequence_positions.index_select(
-                    0,
-                    key_physical_positions,
-                ),
+                sequence.document_ids,
+                sequence.document_offsets,
+                sequence.sequence_positions,
+                key_physical_positions,
                 layer_count=backbone.config.num_layers,
                 local_window=backbone.config.context_length,
-            )
-            deep_input_key_physical_positions = (
-                sequence_start
-                + torch.searchsorted(
-                    document_logical_positions,
-                    deep_span.input_logical_positions,
-                )
             )
             spans.append(
                 EpsilonZTCCandidateExecutionSpan(
@@ -1449,7 +1487,7 @@ def epsilon_ztc_candidate_execution_spans(
                     ),
                     key_physical_positions=key_physical_positions,
                     deep_input_key_physical_positions=(
-                        deep_input_key_physical_positions
+                        deep_span.input_physical_positions
                     ),
                     deep_recompute_span=deep_span,
                 )
@@ -1462,36 +1500,58 @@ def _epsilon_ztc_candidate_span_sequence(
     prepared: PreparedTaskBasisEncoding,
     span: EpsilonZTCCandidateExecutionSpan,
 ) -> PackedEpsilonZTCCensoredSequenceLayout:
-    """Remap one contiguous candidate/KV carrier without changing positions."""
+    """Remap one bounded candidate/KV carrier without changing positions."""
 
     sequence = prepared.epsilon_ztc.relation.sequence
     candidates = sequence.candidates
     key_positions = span.key_physical_positions
     candidate_positions = span.candidate_positions
-    key_start = key_positions[0]
-    key_stop = key_positions[-1] + 1
+    key_searchable = torch.cat(
+        (key_positions, key_positions.new_full((1,), -1))
+    )
     geometry_positions = sequence.geometry_key_positions
-    geometry_live = (geometry_positions >= key_start) & (
-        geometry_positions < key_stop
+    geometry_insertions = torch.searchsorted(
+        key_positions,
+        geometry_positions,
     )
+    geometry_live = key_searchable.index_select(
+        0,
+        geometry_insertions.clamp_max(key_positions.shape[0]),
+    ).eq(geometry_positions)
+    geometry_span_positions = torch.nonzero(geometry_live).flatten()
     coefficient_positions = sequence.coefficient_key_positions
-    coefficient_live = (coefficient_positions >= key_start) & (
-        coefficient_positions < key_stop
+    coefficient_insertions = torch.searchsorted(
+        key_positions,
+        coefficient_positions,
     )
-    candidate_count = candidate_positions.shape[0]
-    key_count = key_positions.shape[0]
+    coefficient_live = key_searchable.index_select(
+        0,
+        coefficient_insertions.clamp_max(key_positions.shape[0]),
+    ).eq(coefficient_positions)
+    coefficient_span_positions = torch.nonzero(coefficient_live).flatten()
+    document_count = sequence.document_offsets.shape[0] - 1
+    key_document_ids = sequence.document_ids.index_select(0, key_positions)
+    candidate_document_ids = candidates.document_ids.index_select(
+        0,
+        candidate_positions,
+    )
     return PackedEpsilonZTCCensoredSequenceLayout(
-        document_offsets=key_positions.new_tensor((0, key_count)),
-        document_ids=key_positions.new_zeros(key_count),
+        document_offsets=_packed_document_offsets(
+            key_document_ids,
+            document_count,
+        ),
+        document_ids=key_document_ids,
         sequence_positions=sequence.sequence_positions.index_select(
             0,
             key_positions,
         ),
-        geometry_key_positions=(
-            geometry_positions[geometry_live] - key_start
+        geometry_key_positions=geometry_insertions.index_select(
+            0,
+            geometry_span_positions,
         ),
-        coefficient_key_positions=(
-            coefficient_positions[coefficient_live] - key_start
+        coefficient_key_positions=coefficient_insertions.index_select(
+            0,
+            coefficient_span_positions,
         ),
         candidates=PackedEpsilonZTCCandidateEdges(
             edge_positions=candidates.edge_positions.index_select(
@@ -1511,15 +1571,18 @@ def _epsilon_ztc_candidate_span_sequence(
                 )
             ),
             parent_key_positions=(
-                candidates.parent_key_positions.index_select(
-                    0,
-                    candidate_positions,
+                torch.searchsorted(
+                    key_positions,
+                    candidates.parent_key_positions.index_select(
+                        0,
+                        candidate_positions,
+                    ),
                 )
-                - key_start
             ),
-            document_ids=candidate_positions.new_zeros(candidate_count),
-            document_offsets=candidate_positions.new_tensor(
-                (0, candidate_count)
+            document_ids=candidate_document_ids,
+            document_offsets=_packed_document_offsets(
+                candidate_document_ids,
+                document_count,
             ),
         ),
     )
@@ -1764,6 +1827,10 @@ def prepare_task_basis_document_decoding(
         complete_layout=decoded.complete_layout,
         header_token_ids=encoding.metadata_token_ids,
         header_document_offsets=encoding.metadata_document_offsets,
+        sequence_layout=prepare_packed_literal_prefix_layout(
+            encoding.metadata_document_offsets,
+            decoded.complete_layout.document_offsets,
+        ),
         selected_content_layout=_select_task_basis_layout_positions(
             encoding.content_layout,
             selected_order,
@@ -1782,15 +1849,11 @@ def task_basis_decoder_encoder_dependency_spans(
 ) -> tuple[TaskBasisDecoderEncoderDependencySpan, ...]:
     """Partition selected decoder inputs by exact encoder raw reachability."""
 
-    input_logical_positions = decoder_span.input_logical_positions
-    header_count = prepared_decoding.header_document_offsets.diff()[0]
-    body_physical_positions = torch.nonzero(
-        input_logical_positions >= header_count
-    ).flatten()
-    body_ordinals = (
-        input_logical_positions.index_select(0, body_physical_positions)
-        - header_count
+    decoder_positions = packed_literal_prefix_span_positions(
+        prepared_decoding.sequence_layout,
+        decoder_span.input_physical_positions,
     )
+    body_ordinals = decoder_positions.continuous_row_positions
     target_identities = (
         prepared_decoding.complete_layout.complete_row_positions.index_select(
             0,
@@ -1835,9 +1898,7 @@ def task_basis_decoder_encoder_dependency_spans(
     dependency_start = 0
     dependency_limit = ordered_encoder_positions.shape[0]
     backbone = model.encoder.backbone
-    header_token_count = (
-        prepared_encoding.metadata_tokens.document_token_offsets.diff()[0]
-    )
+    encoder_layout = prepared_encoding.sequence_layout
     while dependency_start < dependency_limit:
         search_start = dependency_start + 1
         search_stop = min(
@@ -1847,15 +1908,19 @@ def task_basis_decoder_encoder_dependency_spans(
         accepted_stop = dependency_start
         while search_start <= search_stop:
             dependency_stop = (search_start + search_stop) // 2
-            owned_logical_positions = (
-                header_token_count
-                + ordered_encoder_positions[
-                    dependency_start:dependency_stop
-                ]
+            owned_physical_positions = (
+                encoder_layout.continuous_positions.index_select(
+                    0,
+                    ordered_encoder_positions[
+                        dependency_start:dependency_stop
+                    ],
+                )
             )
             encoder_recompute = packed_causal_recompute_span(
-                prepared_encoding.sequence_layout.local_ordinals,
-                owned_logical_positions,
+                encoder_layout.document_ids,
+                encoder_layout.document_offsets,
+                encoder_layout.local_ordinals,
+                owned_physical_positions,
                 layer_count=backbone.config.num_layers,
                 local_window=backbone.config.context_length,
             )
@@ -1905,45 +1970,34 @@ def materialize_task_basis_decoder_span(
         case (
             TaskBasisDocumentDecoding(
                 metadata=_,
-                complete_layout=complete_layout,
+                complete_layout=_,
                 header_token_ids=header_token_ids,
-                header_document_offsets=header_document_offsets,
-                selected_content_layout=selected_content_layout,
+                header_document_offsets=_,
+                sequence_layout=sequence_layout,
+                selected_content_layout=_,
                 selected_encoder_body_positions=_,
             ),
             PackedCausalRecomputeSpan(
-                input_logical_positions=input_logical_positions,
+                input_physical_positions=input_physical_positions,
+                document_ids=_,
+                document_offsets=_,
+                input_logical_positions=_,
                 owned_physical_positions=_,
             ),
         ):
             decoder = model.decoder
-            header_first = header_document_offsets[0]
-            header_count = header_document_offsets.diff()[0]
-            header_physical_positions = torch.nonzero(
-                input_logical_positions < header_count
-            ).flatten()
-            body_physical_positions = torch.nonzero(
-                input_logical_positions >= header_count
-            ).flatten()
-            header_positions = input_logical_positions.index_select(
-                0,
-                header_physical_positions,
-            )
-            body_ordinals = (
-                input_logical_positions.index_select(
-                    0,
-                    body_physical_positions,
-                )
-                - header_count
+            positions = packed_literal_prefix_span_positions(
+                sequence_layout,
+                input_physical_positions,
             )
             header_rows = decoder.metadata_embedding.embedding(
                 header_token_ids.index_select(
                     0,
-                    header_first + header_positions,
+                    positions.literal_row_positions,
                 )
             )
             body_latents = selected_content_latents.new_zeros(
-                body_ordinals.shape[0],
+                positions.continuous_row_positions.shape[0],
                 model.config.latent_dim,
             )
             body_latents.index_copy_(
@@ -1953,17 +2007,17 @@ def materialize_task_basis_decoder_span(
             )
             body_rows = decoder.latent_embedding(body_latents)
             raw_rows = decoder.metadata_embedding.embedding.weight.new_empty(
-                input_logical_positions.shape[0],
+                input_physical_positions.shape[0],
                 decoder.backbone.config.hidden_dim,
             )
             raw_rows.index_copy_(
                 0,
-                header_physical_positions,
+                positions.literal_physical_positions,
                 header_rows.to(raw_rows.dtype),
             )
             raw_rows.index_copy_(
                 0,
-                body_physical_positions,
+                positions.continuous_physical_positions,
                 body_rows.to(raw_rows.dtype),
             )
             return raw_rows
@@ -2030,12 +2084,16 @@ def decode_task_basis_document_span(
                 metadata=_,
                 complete_layout=complete_layout,
                 header_token_ids=_,
-                header_document_offsets=header_document_offsets,
+                header_document_offsets=_,
+                sequence_layout=sequence_layout,
                 selected_content_layout=_,
                 selected_encoder_body_positions=_,
             ),
             PackedCausalRecomputeSpan(
-                input_logical_positions=input_logical_positions,
+                input_physical_positions=input_physical_positions,
+                document_ids=_,
+                document_offsets=_,
+                input_logical_positions=_,
                 owned_physical_positions=owned_physical_positions,
             ),
         ):
@@ -2052,28 +2110,23 @@ def decode_task_basis_document_span(
                 span,
                 workspace,
             )
-            header_count = header_document_offsets.diff()[0]
-            owned_logical_positions = input_logical_positions.index_select(
-                0,
-                owned_physical_positions,
-            )
-            owned_body_positions = torch.nonzero(
-                owned_logical_positions >= header_count
-            ).flatten()
-            owned_body_ordinals = (
-                owned_logical_positions.index_select(
+            owned_input_physical_positions = (
+                input_physical_positions.index_select(
                     0,
-                    owned_body_positions,
+                    owned_physical_positions,
                 )
-                - header_count
+            )
+            owned_positions = packed_literal_prefix_span_positions(
+                sequence_layout,
+                owned_input_physical_positions,
             )
             owned_hidden_rows = owned_hidden.index_select(
                 0,
-                owned_body_positions,
+                owned_positions.continuous_physical_positions,
             )
             owned_layout = _select_task_basis_layout_positions(
                 complete_layout,
-                owned_body_ordinals,
+                owned_positions.continuous_row_positions,
             )
             normalized = _unembed_normalized_task_basis_rows(
                 model,
@@ -2273,7 +2326,6 @@ __all__ = [
     "materialize_task_basis_decoder_span",
     "prepare_task_basis_document_decoding",
     "prepare_task_basis_document_encoding",
-    "production_autoembedding_evidence",
     "reset_task_basis_execution_router_load_counts_",
     "task_basis_document_execution_workspace",
     "task_basis_decoder_encoder_dependency_spans",

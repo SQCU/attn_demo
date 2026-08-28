@@ -1,4 +1,4 @@
-"""Bounded chromatic evidence for ragged motion-chirplet documents."""
+"""Bounded source-form artifacts for ragged motion-chirplet documents."""
 
 from __future__ import annotations
 
@@ -31,8 +31,6 @@ from src.data.video_export import write_rgb_video
 
 MOTION_TRAJECTORY_METRICS = (
     "autoencoding_coefficient_mse",
-    "support_recall",
-    "support_precision",
     "coefficient_histogram_kl",
 )
 
@@ -45,9 +43,6 @@ MOTION_SECONDARY_TRAJECTORY_METRICS = (
         "channel_histogram_kl_after_finite_product_motion_chirplet_"
         "exact_dual_chromatic_field"
     ),
-    "spatial_error_covariance_vertical_vertical",
-    "spatial_error_covariance_vertical_horizontal",
-    "spatial_error_covariance_horizontal_horizontal",
 )
 
 
@@ -59,7 +54,7 @@ class MotionChirpletArtifactLayout(NamedTuple):
     representative_source_identities: tuple[int, ...]
     video_size: int
     video_frame_rate: int
-    video_difference_magnification: float
+    difference_magnification: float
     metric_figure_layout: MetricFigureLayout
 
 
@@ -102,24 +97,32 @@ def _motion_montage(
             ).clamp(0.0, 1.0),
         )
     ).permute(0, 3, 1, 2)
-    panel_size = size // 2
-    panels = torch_functional.interpolate(
-        panels,
-        size=(panel_size, panel_size),
-        mode="bilinear",
-        align_corners=False,
-    )
     frame_count = target.shape[0]
     target_panel, reconstruction_panel, difference_panel = panels.split(
         frame_count
     )
-    montage = panels.new_zeros(frame_count, 3, size, size)
-    montage[:, :, :panel_size, :panel_size] = target_panel
-    montage[:, :, :panel_size, panel_size:] = reconstruction_panel
-    montage[:, :, panel_size:, :panel_size] = difference_panel
-    montage[:, :, panel_size:, panel_size:] = torch.maximum(
+    panel_height = size // 3
+    target_panel = torch_functional.interpolate(
         target_panel,
+        size=(panel_height, size),
+        mode="bilinear",
+        align_corners=False,
+    )
+    reconstruction_panel = torch_functional.interpolate(
         reconstruction_panel,
+        size=(panel_height, size),
+        mode="bilinear",
+        align_corners=False,
+    )
+    difference_panel = torch_functional.interpolate(
+        difference_panel,
+        size=(size - 2 * panel_height, size),
+        mode="bilinear",
+        align_corners=False,
+    )
+    montage = torch.cat(
+        (target_panel, reconstruction_panel, difference_panel),
+        dim=2,
     )
     return montage.permute(0, 2, 3, 1), signal_scale
 
@@ -190,7 +193,7 @@ def _publish_motion_chirplet_artifacts(
     representative_source_identities: tuple[int, ...],
     video_size: int,
     video_frame_rate: int,
-    video_difference_magnification: float,
+    difference_magnification: float,
     metric_figure_layout: MetricFigureLayout,
 ) -> MotionChirpletArtifactArrival | None:
     document_relation = task_metric_table(relation, "document")
@@ -209,7 +212,7 @@ def _publish_motion_chirplet_artifacts(
         reconstruction_fields,
         selected_documents,
         size=video_size,
-        difference_magnification=video_difference_magnification,
+        difference_magnification=difference_magnification,
     )
     metric_counts, metric_coordinates, metric_columns = (
         selected_metric_rows(
@@ -260,9 +263,7 @@ def _publish_motion_chirplet_artifacts(
                     ),
                     video_size=video_size,
                     video_frame_rate=video_frame_rate,
-                    video_difference_magnification=(
-                        video_difference_magnification
-                    ),
+                    difference_magnification=difference_magnification,
                     metric_figure_layout=metric_figure_layout,
                 ),
             )
@@ -341,13 +342,16 @@ def consume_motion_chirplet_artifacts(
             ],
             metric_names=MOTION_TRAJECTORY_METRICS,
         )
-        metric_path = output / f"{prefix}_coefficient_metrics_vs_time.png"
+        metric_path = (
+            output / f"{prefix}_coefficient_mse_and_histogram_kl_vs_time.png"
+        )
         write_metric_grid(
             metric_path,
             series,
             layout.metric_figure_layout,
             heading=(
-                f"Motion chirplet task metrics | {layout.policy_name} | "
+                f"Motion coefficient MSE and histogram KL | "
+                f"{layout.policy_name} | "
                 f"epsilon={layout.critical_epsilon:g} "
                 f"tail={layout.child_logit_tail_mass:g}"
             ),
@@ -369,20 +373,23 @@ def consume_motion_chirplet_artifacts(
             ],
             metric_names=MOTION_SECONDARY_TRAJECTORY_METRICS,
         )
-        secondary_metric_path = output / f"{prefix}_synthesis_metrics_vs_time.png"
+        secondary_metric_path = (
+            output
+            / f"{prefix}_source_form_mse_and_channel_histogram_kl_vs_time.png"
+        )
         write_metric_grid(
             secondary_metric_path,
             secondary_series,
             layout.metric_figure_layout,
             heading=(
-                "Motion named-synthesis spatial/color metrics | "
+                "Motion source-form MSE and channel-histogram KL | "
                 f"{layout.policy_name} | epsilon={layout.critical_epsilon:g} "
                 f"tail={layout.child_logit_tail_mass:g}"
             ),
         )
         records.append(
             {
-                "case": "motion_chirplet_source_form_representative_v2",
+                "case": "motion_chirplet_source_form_representative_v3",
                 "representative": name,
                 "source_identity": layout.representative_source_identities[
                     position
@@ -392,16 +399,16 @@ def consume_motion_chirplet_artifacts(
                 ),
                 "motion_reconstruction_video": repository_reference(video_path),
                 "video_layout": (
-                    "target_top_left_reconstruction_top_right_"
-                    "difference_bottom_left_channelwise_maximum_bottom_right"
+                    "target_top_reconstruction_middle_"
+                    "false_color_difference_bottom"
                 ),
                 "motion_video_amplitude_denominator": float(
                     values["video_amplitude_denominators"][position]
                 ),
-                "coefficient_metric_trajectory": repository_reference(
+                "coefficient_mse_and_histogram_kl_trajectory": repository_reference(
                     metric_path
                 ),
-                "named_synthesis_metric_trajectory": repository_reference(
+                "source_form_mse_and_channel_histogram_kl_trajectory": repository_reference(
                     secondary_metric_path
                 ),
             }
@@ -410,13 +417,11 @@ def consume_motion_chirplet_artifacts(
         metric_cursor += metric_count
         secondary_metric_cursor += secondary_metric_count
     return {
-        "case": "motion_chirplet_source_form_artifacts_v2",
+        "case": "motion_chirplet_source_form_artifacts_v3",
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,
-        "video_difference_magnification": (
-            layout.video_difference_magnification
-        ),
+        "difference_magnification": layout.difference_magnification,
         "video_amplitude_denominator_law": (
             "maximum_absolute_target_source_form_"
             "amplitude_clamped_to_float32_tiny_v1"

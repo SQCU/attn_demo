@@ -17,12 +17,8 @@ from codec.pulse_echo_artifacts import (
 from codec.metric_figure_rendering import metric_figure_layout_from_mapping
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.pulse_echo_source_documents import (
-    PulseEchoConfig,
-    analyze_pulse_echo_chirplets,
-    sample_pulse_echo_source,
     synthesize_pulse_echo_chirplets,
 )
-from src.data import basis_geometry as geometry_schema
 from src.data.task_metric_relation import TaskMetricRelation
 
 
@@ -66,35 +62,6 @@ def pulse_echo_evaluation_context() -> Mapping[str, object]:
             "slow_time_range_beam_maximum_projection_phase_false_color"
         ),
     }
-
-
-def model_free_pulse_echo_relation(
-    basis: PulseEchoConfig,
-    source,
-    source_configuration: Mapping[str, object],
-    device: torch.device,
-    source_identity: int,
-) -> TaskMetricRelation:
-    fields = sample_pulse_echo_source(
-        source,
-        source_configuration,
-        device,
-        (source_identity,),
-    )
-    complete = analyze_pulse_echo_chirplets(
-        fields,
-        source,
-        basis,
-        geometry_schema.BASIS_GEOMETRY_MINIMUM_DESCRIPTOR_WIDTH,
-    )
-    reconstruction = synthesize_pulse_echo_chirplets(
-        complete.rows,
-        complete.geometry,
-    )
-    return _pulse_echo_receiver_field_relation(
-        fields,
-        reconstruction,
-    )
 
 
 def interpret_pulse_echo_output(
@@ -144,8 +111,8 @@ def publish_pulse_echo_evaluation_artifacts(
         representative_source_identities=representative_source_identities,
         video_size=int(configuration["video_size"]),
         video_frame_rate=int(configuration["video_frame_rate"]),
-        video_difference_magnification=float(
-            configuration["video_difference_magnification"]
+        difference_magnification=float(
+            configuration["difference_magnification"]
         ),
         metric_figure_layout=metric_figure_layout_from_mapping(
             configuration["metric_figures"]
@@ -157,7 +124,6 @@ __all__ = [
     "PulseEchoTaskBasisInterpretation",
     "consume_pulse_echo_artifacts",
     "interpret_pulse_echo_output",
-    "model_free_pulse_echo_relation",
     "publish_pulse_echo_evaluation_artifacts",
     "pulse_echo_evaluation_context",
     "pulse_echo_secondary_relation",

@@ -8,9 +8,19 @@ from torch import nn
 
 class PackedLiteralPrefixLayout(NamedTuple):
     document_offsets: torch.Tensor
+    document_ids: torch.Tensor
     local_ordinals: torch.Tensor
     literal_positions: torch.Tensor
     continuous_positions: torch.Tensor
+
+
+class PackedLiteralPrefixSpanPositions(NamedTuple):
+    """Literal/body source positions aligned to one physical row selection."""
+
+    literal_physical_positions: torch.Tensor
+    literal_row_positions: torch.Tensor
+    continuous_physical_positions: torch.Tensor
+    continuous_row_positions: torch.Tensor
 
 
 def prepare_packed_literal_prefix_layout(
@@ -62,9 +72,65 @@ def prepare_packed_literal_prefix_layout(
     )
     return PackedLiteralPrefixLayout(
         document_offsets=document_offsets,
+        document_ids=packed_documents,
         local_ordinals=physical_positions - document_offsets[packed_documents],
         literal_positions=literal_positions,
         continuous_positions=continuous_positions,
+    )
+
+
+def packed_literal_prefix_span_positions(
+    layout: PackedLiteralPrefixLayout,
+    physical_positions: torch.Tensor,
+) -> PackedLiteralPrefixSpanPositions:
+    """Resolve packed sequence rows to their literal or continuous operands."""
+
+    literal_insertions = torch.searchsorted(
+        layout.literal_positions,
+        physical_positions,
+    )
+    literal_searchable = torch.cat(
+        (
+            layout.literal_positions,
+            layout.literal_positions.new_full((1,), -1),
+        )
+    )
+    literal_present = literal_searchable.index_select(
+        0,
+        literal_insertions.clamp_max(layout.literal_positions.shape[0]),
+    ).eq(physical_positions)
+    literal_physical_positions = torch.nonzero(literal_present).flatten()
+
+    continuous_insertions = torch.searchsorted(
+        layout.continuous_positions,
+        physical_positions,
+    )
+    continuous_searchable = torch.cat(
+        (
+            layout.continuous_positions,
+            layout.continuous_positions.new_full((1,), -1),
+        )
+    )
+    continuous_present = continuous_searchable.index_select(
+        0,
+        continuous_insertions.clamp_max(
+            layout.continuous_positions.shape[0]
+        ),
+    ).eq(physical_positions)
+    continuous_physical_positions = torch.nonzero(
+        continuous_present
+    ).flatten()
+    return PackedLiteralPrefixSpanPositions(
+        literal_physical_positions=literal_physical_positions,
+        literal_row_positions=literal_insertions.index_select(
+            0,
+            literal_physical_positions,
+        ),
+        continuous_physical_positions=continuous_physical_positions,
+        continuous_row_positions=continuous_insertions.index_select(
+            0,
+            continuous_physical_positions,
+        ),
     )
 
 
@@ -90,5 +156,7 @@ class PackedLiteralPrefixEmbedding(nn.Module):
 __all__ = [
     "PackedLiteralPrefixEmbedding",
     "PackedLiteralPrefixLayout",
+    "PackedLiteralPrefixSpanPositions",
+    "packed_literal_prefix_span_positions",
     "prepare_packed_literal_prefix_layout",
 ]

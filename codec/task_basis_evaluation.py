@@ -906,6 +906,91 @@ def serialize_task_metric_relation(
     }
 
 
+def _reported_quality_metric(name: str) -> bool:
+    """Select only the requested coefficient/source-form quality measures."""
+
+    match name, tuple(name.split("_")):
+        case "total_coefficient_mse" | "coefficient_histogram_kl", _:
+            return True
+        case _, ("error", "after", *_, "mse"):
+            return True
+        case _, ("channel", "histogram", "kl", "after", *_):
+            return True
+        case _:
+            return False
+
+
+def serialize_task_basis_quality_relation(
+    relation: TaskMetricRelationHostReceipt,
+) -> dict[str, object]:
+    """Retain only MSE and channel-histogram KL populations."""
+
+    match relation:
+        case TaskMetricRelationHostReceipt() as receipt:
+            pass
+        case malformed:
+            raise TypeError(
+                "task quality serialization requires a consumed host arrival, "
+                f"not {malformed!r}"
+            )
+    output = []
+    retained_table_names = []
+    for table in receipt.tables:
+        selected_positions = []
+        for position, name in enumerate(table.metric_names):
+            match _reported_quality_metric(name):
+                case True:
+                    selected_positions.append(position)
+                case False:
+                    pass
+        metric_positions = tuple(selected_positions)
+        match metric_positions:
+            case ():
+                pass
+            case positions:
+                retain_population = (
+                    table.name in receipt.retained_population_tables
+                )
+                match retain_population:
+                    case True:
+                        retained_table_names.append(table.name)
+                        coordinates = table.axis_coordinates.tolist()
+                        columns = {
+                            table.metric_names[position]: (
+                                table.metric_columns[:, position].tolist()
+                            )
+                            for position in positions
+                        }
+                    case False:
+                        coordinates = []
+                        columns = {}
+                output.append(
+                    {
+                        "name": table.name,
+                        "axes": list(table.axis_names),
+                        "population_retained": retain_population,
+                        "population_row_count": table.population_row_count,
+                        "coordinates": coordinates,
+                        "columns": columns,
+                        "distributions": {
+                            table.metric_names[position]: (
+                                _metric_distribution_from_receipt(
+                                    table,
+                                    position,
+                                    retain_values=retain_population,
+                                )
+                            )
+                            for position in positions
+                        },
+                    }
+                )
+    return {
+        "basis": receipt.basis_name,
+        "retained_population_tables": retained_table_names,
+        "tables": output,
+    }
+
+
 __all__ = [
     "TaskMetricRelationArrival",
     "TaskMetricRelationArrivalPublisher",
@@ -918,6 +1003,7 @@ __all__ = [
     "concatenate_task_metric_relation_receipts",
     "consume_task_metric_relation_arrival",
     "serialize_task_metric_relation",
+    "serialize_task_basis_quality_relation",
     "task_basis_sequence_rate_columns",
     "task_metric_receipt_table",
 ]

@@ -8,6 +8,15 @@ used to define epsilon-ZTC significance from the statistic used to condition
 the shared neural coefficient boundary.  They are different quantities with
 different scopes.  No implementation may collapse them into one scale.
 
+Normalization does not couple the two training policies. Ordinary backbone
+training uses `microbatch_size = 320`, `batch_size = 640`, and independent
+uniform source draws; its objective and backward contain no autoembedding
+term. Autoembedding is a separate trunk-free policy over the production
+`c_in`, coefficient embedding, coefficient unembedding, and `c_out`. Either
+policy may publish only documents/second, loss, `d_loss/d_second`, MSE,
+channel-histogram-KL generalization, and selected source-form
+target/reconstruction/`4 * (target - reconstruction)` artifacts.
+
 ## User authority
 
 On 2026-08-06 the user identified the original within-representation problem:
@@ -193,10 +202,10 @@ training_value_loss
   = mean_live((normalized_hat - normalized_target)^2).
 ```
 
-Raw coefficient support/value metrics compare `v_hat` with `v` after the exact
-matching `c_out`.  Named normalized metrics compare `normalized_hat` with
-`normalized_target`.  Synthesis and its secondary metrics consume `v_hat`,
-never the normalized rows.
+The backbone loss compares `normalized_hat` with `normalized_target` before
+`c_out`. The published task-coefficient MSE, named source-form MSE,
+channel-histogram-KL generalization, and source synthesis consume `v_hat` after
+the exact matching `c_out`, never the normalized rows.
 
 The sigma table is fixed for a declared source population and retained in the
 resolved source configuration and checkpoint contract.  It is never estimated
@@ -299,13 +308,14 @@ branch. The binding correction is present as follows:
    stable row identities.
 4. `src/dnn/modules/task_basis_operations.py` applies `c_in` before the shared
    production embedding and matching `c_out` immediately after production
-   unembedding. `tools/train_sit_task_basis.py` computes coefficient and
-   autoembedding objectives from the normalized decoder rows.
-5. `src/data/task_metric_relation.py` and the source-owned task relations retain
-   complete-target raw task metrics after `c_out` and separately named
-   population-normalized error. `src/data/production_autoembedding_relation.py`
-   partitions the affine-pair evidence by declared population coordinate and
-   projection family.
+   unembedding. `tools/train_sit_task_basis.py` computes only the ordinary
+   backbone coefficient objective from normalized decoder rows. The separate
+   trunk-free autoembedding policy owns its own objective, optimizer, and
+   backward.
+5. `src/data/task_metric_relation.py` and the source-owned task relations reduce
+   complete-target task-coefficient MSE, named source-form MSE, and
+   channel-histogram-KL generalization after `c_out`. Autoembedding uses the
+   same permitted report types through its separate policy.
 6. The source configuration fragments carry the measured sparse population
    tables retained under
    `figures/data_evidence/sit_joint_coefficient_resolution_band_population_20260828_ws1_streamed/`;
@@ -317,18 +327,12 @@ branch. The binding correction is present as follows:
 8. `src/data/product_refinement.py` constructs generalized-Morton ancestry one
    refinement stage at a time and retains present CSR edge digits and the final
    row permutation instead of allocating a dense `N x E` code object.
-9. The bounded production autoembedding reduction retains additive normalized
-   target squared sum, normalized output squared sum, normalized squared-error
-   sum, and live-scalar count for every selected document. RMS, MSE, and
-   error-to-target-energy ratio are derived only after those sums are reduced.
-   The retained three energy moments are detached float64 reductions; the
-   separate model-dtype squared-error reduction exists only long enough to
-   apply the unchanged differentiable objective.
-   This is the same selected row relation used by the loss; it adds no source
-   branch, auxiliary objective, or artifact page. The bounded trainer releases
-   each `C -> H -> C` span after backward and retains only these compact
-   sufficient statistics rather than a complete selected-document C-lane
-   reconstruction buffer.
+9. The standalone bounded autoembedding reduction uses additive squared-error
+   and live-scalar counts to derive its permitted MSE report. Those sufficient
+   statistics remain device-local except for the compact report. Its own
+   bounded trainer releases each `C -> H -> C` span after backward. Ordinary
+   backbone training neither invokes this reduction nor retains an
+   autoembedding objective, backward pass, receipt, or artifact page.
 
 After this migration, an autoembedding failure means that the shared production
 affine pair failed to transport normalized coefficient signal.  A raw

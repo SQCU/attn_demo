@@ -29,16 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.sit_configuration_io import load_configuration
-from codec.production_autoembedding_binding import (
-    CHECKPOINT_NAMES as PRODUCTION_AUTOEMBEDDING_CHECKPOINT_NAMES,
-    ProductionAutoembeddingCheckpointBinding,
-    ProductionAutoembeddingEvidenceReference,
-)
 from codec.task_basis_evidence_receipt import task_basis_evidence_references
-from codec.task_basis_training_contract import (
-    task_basis_training_contract,
-    task_basis_training_contract_sha256,
-)
 from tools.direct_style import attempt, write_json_atomic, write_text_atomic
 from tools.remote_session import (
     AbsentJob,
@@ -70,9 +61,6 @@ RECEIPT_SCHEMA = "attn-demo.local-artifact-receipt/v1"
 RETENTION_CONTRACT_SCHEMA = "attn-demo.retention-contract/v1"
 RETENTION_LEASE_TIMEOUT_SECONDS = 30.0
 RETENTION_LEASE_EXPIRED = 123
-PRODUCTION_AUTOEMBEDDING_RECEIPT_SCHEMA = (
-    "attn-demo.production-autoembedding-local-receipt/v1"
-)
 COEFFICIENT_POPULATION_RECEIPT_SCHEMA = (
     "attn-demo.coefficient-resolution-band-population-local-receipt/v1"
 )
@@ -99,25 +87,6 @@ class ExperimentPaths(NamedTuple):
     presentation: Mapping[str, object]
 
 
-class ProductionAutoembeddingPaths(NamedTuple):
-    name: str
-    configuration_reference: Path
-    checkpoint_directory: Path
-    presentation_directory: Path
-    output_directory: Path
-    configuration_payload: str
-    member_names: tuple[str, ...]
-    training_contract_sha256: str
-    autoembedding_contract: Mapping[str, object]
-    autoembedding_contract_sha256: str
-
-
-class ProductionAutoembeddingInputs(NamedTuple):
-    stagings: tuple[ReadOnlyInputStaging, ...]
-    artifacts: tuple[ReadOnlyInputArtifact, ...]
-    evidence_bindings: tuple[ProductionAutoembeddingCheckpointBinding, ...]
-
-
 class CoefficientPopulationPaths(NamedTuple):
     name: str
     configuration_reference: Path
@@ -129,18 +98,12 @@ class TrainingControllerCase(NamedTuple):
     paths: ExperimentPaths
 
 
-class ProductionAutoembeddingControllerCase(NamedTuple):
-    paths: ProductionAutoembeddingPaths
-    inputs: ProductionAutoembeddingInputs
-
-
 class CoefficientPopulationControllerCase(NamedTuple):
     paths: CoefficientPopulationPaths
 
 
 ControllerCase: TypeAlias = (
     TrainingControllerCase
-    | ProductionAutoembeddingControllerCase
     | CoefficientPopulationControllerCase
 )
 
@@ -155,17 +118,12 @@ class TrainingEvidenceClosure(NamedTuple):
     controller_artifacts: tuple[ArtifactDigest, ...]
 
 
-class ProductionAutoembeddingEvidenceClosure(NamedTuple):
-    evidence_artifacts: tuple[ProductionAutoembeddingEvidenceReference, ...]
-
-
 class CoefficientPopulationEvidenceClosure(NamedTuple):
     evidence_artifacts: tuple[ArtifactDigest, ...]
 
 
 EvidenceClosure: TypeAlias = (
     TrainingEvidenceClosure
-    | ProductionAutoembeddingEvidenceClosure
     | CoefficientPopulationEvidenceClosure
 )
 
@@ -321,74 +279,6 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
     )
 
 
-def _production_autoembedding_paths(
-    training: ExperimentPaths,
-) -> ProductionAutoembeddingPaths:
-    from codec.production_autoembedding_contract import (
-        production_autoembedding_contract,
-        production_autoembedding_contract_sha256,
-    )
-
-    configuration = load_configuration(training.configuration)
-    match configuration:
-        case {
-            "task_basis_source_members": Mapping() as members,
-            "production_autoembedding": {
-                "runtime_deployment": str() as deployment_reference,
-            },
-        }:
-            pass
-        case malformed:
-            raise TypeError(
-                "original training configuration lacks the production-"
-                f"autoembedding contract: {malformed!r}"
-            )
-    member_names = []
-    for member_name in members:
-        match member_name:
-            case str() as retained_name:
-                member_names.append(retained_name)
-            case malformed:
-                raise TypeError(
-                    "task-basis source member name is not text: "
-                    f"{malformed!r}"
-                )
-    match tuple(member_names):
-        case (_first, _second, _third, _fourth):
-            pass
-        case malformed:
-            raise ValueError(
-                "production autoembedding requires exactly four configured "
-                f"members: {malformed!r}"
-            )
-    contract = task_basis_training_contract(configuration)
-    deployment = load_configuration(ROOT / deployment_reference)
-    autoembedding_contract = production_autoembedding_contract(
-        configuration,
-        deployment_reference,
-        deployment,
-    )
-    output_directory = (
-        training.presentation_directory / "production_autoembedding"
-    )
-    return ProductionAutoembeddingPaths(
-        name=training.name,
-        configuration_reference=training.configuration_reference,
-        checkpoint_directory=training.checkpoint_directory,
-        presentation_directory=training.presentation_directory,
-        output_directory=output_directory,
-        configuration_payload=training.configuration_payload,
-        member_names=tuple(member_names),
-        training_contract_sha256=task_basis_training_contract_sha256(
-            contract
-        ),
-        autoembedding_contract=autoembedding_contract,
-        autoembedding_contract_sha256=(
-            production_autoembedding_contract_sha256(autoembedding_contract)
-        ),
-    )
-
-
 def _coefficient_population_paths(
     configuration_path: Path,
     output_directory: str | Path,
@@ -437,105 +327,6 @@ def _coefficient_population_paths(
     )
 
 
-def _production_autoembedding_inputs(
-    paths: ProductionAutoembeddingPaths,
-) -> ProductionAutoembeddingInputs:
-    local_inputs = []
-    for checkpoint_name in PRODUCTION_AUTOEMBEDDING_CHECKPOINT_NAMES:
-        reference = paths.checkpoint_directory / f"{checkpoint_name}.pt"
-        checkpoint_path = ROOT / reference
-        match (checkpoint_path.is_file(), checkpoint_path.is_symlink()):
-            case (True, False):
-                size = checkpoint_path.stat().st_size
-            case state:
-                raise FileNotFoundError(
-                    "production-autoembedding checkpoint is not one ordinary "
-                    f"Mac file: {reference} {state!r}"
-                )
-        match size > 0:
-            case True:
-                local_inputs.append(
-                    (
-                        checkpoint_name,
-                        reference,
-                        size,
-                        _sha256_path(checkpoint_path),
-                    )
-                )
-            case False:
-                raise ValueError(
-                    f"production-autoembedding checkpoint is empty: {reference}"
-                )
-    match (
-        len({reference for _, reference, _, _ in local_inputs}) == 3,
-        len({sha256 for _, _, _, sha256 in local_inputs}) == 3,
-    ):
-        case (True, True):
-            pass
-        case uniqueness:
-            raise ValueError(
-                "production-autoembedding checkpoints must have distinct Mac "
-                f"paths and byte digests: {uniqueness!r}"
-            )
-    identity_payload = json.dumps(
-        {
-            "training_configuration": (
-                paths.configuration_reference.as_posix()
-            ),
-            "training_contract_sha256": paths.training_contract_sha256,
-            "production_autoembedding_contract": (
-                paths.autoembedding_contract
-            ),
-            "production_autoembedding_contract_sha256": (
-                paths.autoembedding_contract_sha256
-            ),
-            "checkpoints": [
-                (checkpoint, reference.as_posix(), size, sha256)
-                for checkpoint, reference, size, sha256 in local_inputs
-            ],
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    identity = hashlib.sha256(identity_payload.encode()).hexdigest()
-    remote_input_root = (
-        Path("runs")
-        / "remote_experiment_inputs"
-        / f"{paths.name}-production-autoembedding-{identity[:16]}"
-    )
-    artifacts = tuple(
-        ReadOnlyInputArtifact(
-            checkpoint,
-            (remote_input_root / f"{checkpoint}.pt.input").as_posix(),
-            size,
-            sha256,
-        )
-        for checkpoint, _reference, size, sha256 in local_inputs
-    )
-    stagings = tuple(
-        ReadOnlyInputStaging(reference.as_posix(), artifact)
-        for (_checkpoint, reference, _size, _sha256), artifact in zip(
-            local_inputs,
-            artifacts,
-            strict=True,
-        )
-    )
-    evidence_bindings = tuple(
-        ProductionAutoembeddingCheckpointBinding(
-            artifact.label,
-            Path(artifact.path),
-            artifact.size,
-            artifact.sha256,
-        )
-        for artifact in artifacts
-    )
-    return ProductionAutoembeddingInputs(
-        stagings,
-        artifacts,
-        evidence_bindings,
-    )
-
-
 def _invocation_sha256(
     paths: ExperimentPaths,
     source_revision: str,
@@ -549,39 +340,6 @@ def _invocation_sha256(
             "command": list(command),
             "retained_roots": [
                 root.as_posix() for root in paths.retained_roots
-            ],
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(payload.encode()).hexdigest()
-
-
-def _production_autoembedding_invocation_sha256(
-    paths: ProductionAutoembeddingPaths,
-    source_revision: str,
-    command: tuple[str, ...],
-    inputs: ProductionAutoembeddingInputs,
-) -> str:
-    payload = json.dumps(
-        {
-            "source_revision": source_revision,
-            "configuration_reference": (
-                paths.configuration_reference.as_posix()
-            ),
-            "configuration": paths.configuration_payload,
-            "training_contract_sha256": paths.training_contract_sha256,
-            "production_autoembedding_contract": (
-                paths.autoembedding_contract
-            ),
-            "production_autoembedding_contract_sha256": (
-                paths.autoembedding_contract_sha256
-            ),
-            "command": list(command),
-            "retained_roots": [paths.output_directory.as_posix()],
-            "input_artifacts": [
-                read_only_input_mapping(artifact)
-                for artifact in inputs.artifacts
             ],
         },
         sort_keys=True,
@@ -1180,13 +938,6 @@ def _controller_case(arguments: argparse.Namespace) -> ControllerCase:
             return TrainingControllerCase(
                 _experiment_paths(arguments.configuration)
             )
-        case "production-autoembedding":
-            training = _experiment_paths(arguments.configuration)
-            paths = _production_autoembedding_paths(training)
-            return ProductionAutoembeddingControllerCase(
-                paths,
-                _production_autoembedding_inputs(paths),
-            )
         case "coefficient-population":
             return CoefficientPopulationControllerCase(
                 _coefficient_population_paths(
@@ -1204,8 +955,6 @@ def _controller_retained_roots(
     match case:
         case TrainingControllerCase(paths):
             return paths.retained_roots
-        case ProductionAutoembeddingControllerCase(paths, _inputs):
-            return (paths.output_directory,)
         case CoefficientPopulationControllerCase(paths):
             return (paths.presentation_directory,)
 
@@ -1216,8 +965,6 @@ def _controller_input_artifacts(
     match case:
         case TrainingControllerCase(_paths):
             return ()
-        case ProductionAutoembeddingControllerCase(_paths, inputs):
-            return inputs.artifacts
         case CoefficientPopulationControllerCase(_paths):
             return ()
 
@@ -1228,8 +975,6 @@ def _controller_input_stagings(
     match case:
         case TrainingControllerCase(_paths):
             return ()
-        case ProductionAutoembeddingControllerCase(_paths, inputs):
-            return inputs.stagings
         case CoefficientPopulationControllerCase(_paths):
             return ()
 
@@ -1251,30 +996,6 @@ def _controller_command(
                 "python",
                 "tools/run_sit_task_basis_experiment.py",
                 paths.configuration_reference.as_posix(),
-            )
-        case ProductionAutoembeddingControllerCase(paths, inputs):
-            checkpoint_arguments = tuple(
-                argument
-                for artifact in inputs.artifacts
-                for argument in (
-                    "--checkpoint",
-                    f"{artifact.label}={artifact.path}",
-                )
-            )
-            return (
-                "env",
-                f"CUDA_VISIBLE_DEVICES={cuda_visible_device}",
-                "uv",
-                "run",
-                "--frozen",
-                "--extra",
-                "viz",
-                "python",
-                "tools/eval_sit_task_basis_autoembedding_series.py",
-                paths.configuration_reference.as_posix(),
-                *checkpoint_arguments,
-                "--output-directory",
-                paths.output_directory.as_posix(),
             )
         case CoefficientPopulationControllerCase(paths):
             return (
@@ -1302,13 +1023,6 @@ def _controller_invocation_sha256(
     match case:
         case TrainingControllerCase(paths):
             return _invocation_sha256(paths, source_revision, command)
-        case ProductionAutoembeddingControllerCase(paths, inputs):
-            return _production_autoembedding_invocation_sha256(
-                paths,
-                source_revision,
-                command,
-                inputs,
-            )
         case CoefficientPopulationControllerCase(paths):
             return _coefficient_population_invocation_sha256(
                 paths,
@@ -1324,11 +1038,6 @@ def _controller_job_name(
     match case:
         case TrainingControllerCase(paths):
             return f"{paths.name}-{invocation_sha256[:16]}"
-        case ProductionAutoembeddingControllerCase(paths, _inputs):
-            return (
-                f"{paths.name}-production-autoembedding-"
-                f"{invocation_sha256[:16]}"
-            )
         case CoefficientPopulationControllerCase(paths):
             return (
                 f"{paths.name}-coefficient-population-"
@@ -1340,8 +1049,6 @@ def _controller_admit_renderer(case: ControllerCase) -> None:
     match case:
         case TrainingControllerCase(_paths):
             _admit_controller_renderer()
-        case ProductionAutoembeddingControllerCase(_paths, _inputs):
-            pass
         case CoefficientPopulationControllerCase(_paths):
             pass
 
@@ -1358,8 +1065,6 @@ def _controller_publish_live_overview(
                 previous_signature,
                 invocation_sha256,
             )
-        case ProductionAutoembeddingControllerCase(_paths, _inputs):
-            return previous_signature
         case CoefficientPopulationControllerCase(_paths):
             return previous_signature
 
@@ -1373,18 +1078,6 @@ def _controller_local_preexisting(
                 path
                 for root in paths.retained_roots
                 for path in _artifact_paths(ROOT / root)
-            )
-        case ProductionAutoembeddingControllerCase(paths, _inputs):
-            roots = (
-                ROOT / paths.output_directory,
-                _controller_receipt_path(case),
-                _controller_state_path(case),
-                _controller_lost_path(case),
-            )
-            return tuple(
-                entry
-                for root in roots
-                for entry in _retained_entries(root)
             )
         case CoefficientPopulationControllerCase(paths):
             return _retained_entries(
@@ -1404,12 +1097,6 @@ def _controller_remote_preexisting(
                 job.remote_root,
                 job.retained_roots,
             )
-        case ProductionAutoembeddingControllerCase(_paths, _inputs):
-            return remote_retained_entries(
-                transport,
-                job.remote_root,
-                job.retained_roots,
-            )
         case CoefficientPopulationControllerCase(_paths):
             return remote_retained_entries(
                 transport,
@@ -1422,8 +1109,6 @@ def _controller_receipt_schema(case: ControllerCase) -> str:
     match case:
         case TrainingControllerCase(_paths):
             return RECEIPT_SCHEMA
-        case ProductionAutoembeddingControllerCase(_paths, _inputs):
-            return PRODUCTION_AUTOEMBEDDING_RECEIPT_SCHEMA
         case CoefficientPopulationControllerCase(_paths):
             return COEFFICIENT_POPULATION_RECEIPT_SCHEMA
 
@@ -1433,8 +1118,6 @@ def _controller_receipt_path(case: ControllerCase) -> Path:
     match case:
         case TrainingControllerCase(_paths):
             return directory / "retention_receipt.json"
-        case ProductionAutoembeddingControllerCase(_paths, _inputs):
-            return directory / "production_autoembedding_retention_receipt.json"
         case CoefficientPopulationControllerCase(_paths):
             return directory / "coefficient_population_retention_receipt.json"
 
@@ -1444,8 +1127,6 @@ def _controller_state_path(case: ControllerCase) -> Path:
     match case:
         case TrainingControllerCase(_paths):
             return directory / "controller_state.json"
-        case ProductionAutoembeddingControllerCase(_paths, _inputs):
-            return directory / "production_autoembedding_controller_state.json"
         case CoefficientPopulationControllerCase(_paths):
             return directory / "coefficient_population_controller_state.json"
 
@@ -1455,8 +1136,6 @@ def _controller_lost_path(case: ControllerCase) -> Path:
     match case:
         case TrainingControllerCase(_paths):
             return directory / "lost_without_receipt.json"
-        case ProductionAutoembeddingControllerCase(_paths, _inputs):
-            return directory / "production_autoembedding_lost_without_receipt.json"
         case CoefficientPopulationControllerCase(_paths):
             return directory / "coefficient_population_lost_without_receipt.json"
 
@@ -1812,60 +1491,6 @@ def _controller_artifact_digests(
     return tuple(retained)
 
 
-def _production_autoembedding_evidence(
-    paths: ProductionAutoembeddingPaths,
-    inputs: ProductionAutoembeddingInputs,
-    manifest: Mapping[str, object],
-) -> tuple[ProductionAutoembeddingEvidenceReference, ...]:
-    from codec.production_autoembedding_evidence import (
-        production_autoembedding_evidence_references,
-    )
-
-    match manifest:
-        case {"producer_returncode": 0}:
-            references = production_autoembedding_evidence_references(
-                paths.output_directory,
-                paths.configuration_reference,
-                paths.training_contract_sha256,
-                paths.autoembedding_contract,
-                paths.autoembedding_contract_sha256,
-                paths.member_names,
-                inputs.evidence_bindings,
-                ROOT,
-            )
-        case {"producer_returncode": int()}:
-            return ()
-        case malformed:
-            raise TypeError(f"manifest has no producer result: {malformed!r}")
-    manifested = {
-        artifact.path: (artifact.size, artifact.sha256)
-        for artifact in _manifest_artifacts(manifest)
-    }
-    bindings = tuple(
-        (
-            reference.path.as_posix() in manifested,
-            manifested.get(reference.path.as_posix())
-            == (reference.size, reference.sha256),
-        )
-        for reference in references
-    )
-    match bindings:
-        case ():
-            raise ValueError(
-                "production-autoembedding evidence collection is empty"
-            )
-        case _:
-            pass
-    match all(binding == (True, True) for binding in bindings):
-        case True:
-            return references
-        case False:
-            raise ValueError(
-                "production-autoembedding evidence is not byte-bound by the "
-                f"remote manifest: {bindings!r}"
-            )
-
-
 def _coefficient_population_evidence(
     paths: CoefficientPopulationPaths,
     manifest: Mapping[str, object],
@@ -1987,28 +1612,10 @@ def _controller_evidence(
             return TrainingEvidenceClosure(
                 _controller_artifact_digests(paths)
             )
-        case ProductionAutoembeddingControllerCase(paths, inputs):
-            return ProductionAutoembeddingEvidenceClosure(
-                _production_autoembedding_evidence(
-                    paths,
-                    inputs,
-                    manifest,
-                )
-            )
         case CoefficientPopulationControllerCase(paths):
             return CoefficientPopulationEvidenceClosure(
                 _coefficient_population_evidence(paths, manifest)
             )
-
-
-def _production_autoembedding_artifact_mapping(
-    artifact: ProductionAutoembeddingEvidenceReference,
-) -> dict[str, object]:
-    return {
-        "path": artifact.path.as_posix(),
-        "size": artifact.size,
-        "sha256": artifact.sha256,
-    }
 
 
 def _verify_controller_artifacts(
@@ -2070,24 +1677,6 @@ def _receipt_evidence_mapping(
                     }
                     for artifact in controller_artifacts
                 ]
-            }
-        case (
-            ProductionAutoembeddingControllerCase(paths, inputs),
-            ProductionAutoembeddingEvidenceClosure(evidence_artifacts),
-        ):
-            return {
-                "training_contract_sha256": paths.training_contract_sha256,
-                "production_autoembedding_contract_sha256": (
-                    paths.autoembedding_contract_sha256
-                ),
-                "input_artifacts": [
-                    read_only_input_mapping(artifact)
-                    for artifact in inputs.artifacts
-                ],
-                "evidence_artifacts": [
-                    _production_autoembedding_artifact_mapping(artifact)
-                    for artifact in evidence_artifacts
-                ],
             }
         case (
             CoefficientPopulationControllerCase(_paths),
@@ -2218,8 +1807,6 @@ def _mark_lost_relation(case: ControllerCase) -> None:
                     )
                 case False:
                     pass
-        case ProductionAutoembeddingControllerCase(_paths, _inputs):
-            pass
         case CoefficientPopulationControllerCase(_paths):
             pass
 
@@ -2318,40 +1905,6 @@ def _verify_receipt_evidence(
                 case False:
                     raise ValueError(
                         "local receipt omits or adds controller-generated figures"
-                    )
-        case (
-            ProductionAutoembeddingControllerCase(paths, inputs),
-            ProductionAutoembeddingEvidenceClosure(evidence_artifacts),
-            {
-                "training_contract_sha256": str() as contract_sha256,
-                "production_autoembedding_contract_sha256": (
-                    str() as autoembedding_contract_sha256
-                ),
-                "input_artifacts": list() as retained_inputs,
-                "evidence_artifacts": list() as retained_evidence,
-            },
-        ):
-            expected_inputs = [
-                read_only_input_mapping(artifact)
-                for artifact in inputs.artifacts
-            ]
-            expected_evidence = [
-                _production_autoembedding_artifact_mapping(artifact)
-                for artifact in evidence_artifacts
-            ]
-            match (
-                contract_sha256 == paths.training_contract_sha256,
-                autoembedding_contract_sha256
-                == paths.autoembedding_contract_sha256,
-                retained_inputs == expected_inputs,
-                retained_evidence == expected_evidence,
-            ):
-                case (True, True, True, True):
-                    pass
-                case binding:
-                    raise ValueError(
-                        "production-autoembedding receipt does not bind its "
-                        f"contract, inputs, and evidence: {binding!r}"
                     )
         case (
             CoefficientPopulationControllerCase(_paths),
@@ -2877,9 +2430,6 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="operation", required=True)
     _add_controller_arguments(commands.add_parser("run"))
-    _add_controller_arguments(
-        commands.add_parser("production-autoembedding")
-    )
     recover = commands.add_parser("recover")
     _add_controller_arguments(recover)
     recover.add_argument("--source-revision", required=True)
@@ -2904,11 +2454,7 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> None:
     arguments = _parser().parse_args()
     match arguments.operation:
-        case (
-            "run"
-            | "production-autoembedding"
-            | "coefficient-population"
-        ):
+        case ("run" | "coefficient-population"):
             raise SystemExit(
                 _run_controller(arguments, _controller_case(arguments))
             )

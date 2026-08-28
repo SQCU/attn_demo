@@ -205,8 +205,8 @@ complete_row_position := arange(length(body))
 ```
 
 A policy-selected body retains the corresponding `complete_row_position` for
-each surviving row. The relation is local to one ragged document microbatch;
-no preceding source or member count rebases it. It exists only to
+each surviving row. The relation is local to one ragged document; no preceding
+source, physical-microbatch member, or member count rebases it. It exists only to
 scatter selected H-rank latents back into the source-authored complete decoder
 layout without reconstructing or sorting task addresses; it is not serialized
 as a metadata token, Morton object, refinement axis, or model feature.
@@ -374,9 +374,10 @@ of their parent-bounded K/V positions; parent positions are remapped only
 inside that physical carrier. A decoder span requests only the selected
 encoder latents present in its exact dependency cone. Training immediately
 folds each span's loss and cotangent before releasing that span's H-rank graph.
-Production autoembedding is the row-local production affine relation and uses
-the same bounded `C -> H -> C` materialization, folding recovered C-lane rows
-and compact metric sufficient statistics without a whole-document H carrier.
+The separate trunk-free autoembedding policy uses the same bounded
+`C -> H -> C` materialization over the production coefficient embedding and
+unembedding, but it has its own optimizer step and never adds an objective or
+backward pass to backbone training.
 
 At any later stage, all descendants of one prefix occupy one contiguous Morton
 interval. In a complete product tree, for prefix `p` at stage `q` and later
@@ -778,8 +779,8 @@ The task-basis address and the refinement coordinate are separate explicit
 ragged relations. The address retains every coordinate required by synthesis
 and task-space metrics. In document `d`, each coefficient row has exactly
 `R_d` refinement-coordinate values framed by row offsets; another document in
-another separately executed microbatch in the same optimizer accumulation
-window may declare a different rank. Those values name only
+the same or a later physical microbatch of the optimizer batch may declare a
+different rank. Those values name only
 the stage-local support lattice consumed by generalized Morton lowering.
 Shared code never guesses one from selected address columns, so adding time to
 a static basis cannot silently reinterpret a window-family, chirp-rate, gauge,
@@ -796,15 +797,17 @@ embedding/unembedding, SiT trunks, and support/value/rate metric functional.
 Configuration selects analysis, synthesis, codec donor, and named secondary
 presentation before lowering; no sequence value reopens that selection.
 
-Documents in one optimizer update remain ragged and execute as independent
-model microbatches. Each microbatch independently selects one configured source
-uniformly, prepares one document, exhausts that document's exact continuation
-spans, and contributes its objective divided by the one configured global
-microbatch count. The sole optimizer step follows that many independent draws.
-Repeated and absent source cases inside one accumulation window are ordinary
-sampling outcomes; there is no source sequence, every-source quota, or
-execution permutation. The implementation never concatenates sources, pads,
-stacks, or shape-buckets documents to a common coefficient count.
+The optimizer batch contains 640 independent, uniform source-case draws and is
+executed as two physical microbatches of 320 ragged documents. A physical
+microbatch is a bounded scheduling cover, not a logical document or source
+quota. Source-owned preparation may collect the identities selected for one
+source into one ragged packed relation, while document offsets preserve each
+document's independent causal domain and objective. Every document contributes
+its objective divided by 640, and the sole optimizer step follows all 640
+draws. Repeated and absent source cases are ordinary sampling outcomes; there
+is no source sequence, every-source quota, coverage check, or rejection rule.
+The implementation never pads, stacks, shape-buckets, or serializes documents
+to manufacture batch membership.
 
 ### Source-assigned complex audio chirplet source v2
 
@@ -896,16 +899,16 @@ This lowering retains the exact complete-frame coefficient population before
 any rate policy. Critical-epsilon and child-tail decisions operate only on the
 resulting present-edge forest. A context or storage limit may split physical
 execution into exact bounded continuation spans, but it may not delete complete
-coefficients or redefine the target before this relation exists. One logical
-microbatch prepares one sampled document, one header prefix, one selected
+coefficients or redefine the target before this relation exists. One sampled
+document prepares one header prefix, one selected
 encoder body, one epsilon-ZTC geometry/selected-coefficient view, and one
 complete decoder body. Bounded model calls independently exhaust the owned
-ranges of all three model streams with the exact raw-input overlap above before
-the next source draw. They neither reconstruct the header nor turn a body range
-into another document. Exact row and
-selected-autoembedding receipts fold each newly owned row once; the document's
-normalized gradient joins the accumulation window before the one shared
-optimizer step.
+ranges of all three model streams with the exact raw-input overlap above. They
+neither reconstruct the header nor turn a body range into another document.
+Exact task-loss reductions fold each newly owned row once; the document's
+normalized gradient joins the 640-document optimizer batch before its one
+shared optimizer step. Autoembedding is absent from this backbone path and is
+run only as the separate trunk-free policy.
 The execution bound never changes coefficient membership, source identity,
 or the scientific complete-document objective.
 
@@ -921,30 +924,17 @@ opaque reproducibility coordinates interpreted only by the selected source.
 They are not model metadata, coefficient coordinates, or generic keys carrying
 optional control state.
 
-Statistics and visualization consume the same retained metric relations.
-Every retained relation receives a bounded visual reduction under the normal
-`figures/` mapping, while selected source identities additionally receive the
-declared audio, video, coefficient, and difference artifacts. Logging,
-statistical reduction, and figure generation are shared top-level functions;
-trainers, evaluators, and basis-specific leaves do not reimplement them.
-Metric panels are paginated into presentation-configured grids; a scalar
-column does not acquire its own directory or one-file-per-sample export. The
-overview, complete metric pages, and serialized trajectory are three terminal
-views of the same retained columns, including optimizer loss descent and data
-transport rather than reconstructed after the run by a second evaluator.
-Primary coefficient measures and named secondary synthesis measures use the
-same `TaskMetricRelation` table grammar. There is no report-only secondary
-metric carrier. Audio retains its document and mel-time tables; chromatic
-motion retains exact-dual field error, channel-histogram KL, and spatial-error
-covariance at every frame. Pulse echo retains exact-dual receiver-field error,
-channel-histogram KL, and elevation/azimuth error covariance over the full
-`(slow_time_sample, fast_time_sample)` temporal product. Its bounded line
-figures are the explicitly named arithmetic mean over fast time at each slow
-time. The separately named slow-time/range/beam phase-false-color functional
-is an interpretive video artifact, not the field on which those retained raw
-receiver statistics are claimed to have been measured. Metric figures select
-and explicitly reduce retained rows; they may not recompute an unnamed visual
-substitute.
+Statistics and visualization consume the same compact reductions under the
+normal `figures/` mapping. Ordinary training publishes only documents/second,
+loss, and `d_loss/d_second`, beside structural step, elapsed-time, and document
+coordinates. Checkpoint evaluation publishes only the MSE report and the
+channel-histogram-KL generalization report. Selected representatives publish
+source-form target, reconstruction, and
+`4 * (target - reconstruction)` false-colour output as image, audio, or video.
+Logging, statistical reduction, and figure generation remain shared top-level
+functions; trainers, evaluators, and basis-specific leaves do not reimplement
+them. No complete-metric, rate, covariance, model-free, policy-response, or
+matched-wallclock page family is a run output.
 
 ## Policy family
 
@@ -962,47 +952,21 @@ create a model output type or evaluator branch.
 
 ## Loss and metric relation
 
-Every loss-bearing output passes through the same task-basis metric
-functional. Let `C` be the complete source coefficient document, `C_R` the
-zero-extended coefficient document retained by the supplied rejection policy,
-and `C_hat` the decoder reconstruction. The primary task relation is the true
-coordinate union of `C` and `C_hat`; `C_R` is a separate conditioning operand,
-not the task target and not an output mask. The relation retains:
+Every loss-bearing coefficient output passes through the same task-basis
+metric functional. Let `C` be the complete source coefficient document, `C_R`
+the zero-extended conditioning document retained by the supplied rejection
+policy, and `C_hat` the decoder reconstruction. `C_R` is not the task target or
+an output mask. Task-coefficient MSE aligns `C` and `C_hat` through the stable
+source-authored `complete_row_positions` relation and zero-extends only the
+absent value side. Its bounded device reductions may use compact sufficient
+statistics, but they do not retain a per-coefficient comparison table or
+publish support, covariance, rate, or policy-response columns.
 
-- support intersection, union, precision, recall, omissions, and inventions;
-- `matched_coefficient_mse` on the support intersection of `C` and `C_hat`;
-- policy rejection error between the complete intrinsic document and the
-  selected conditioning document;
-- zero-extended conditioning/reconstruction error `||C_R - C_hat||^2`, both
-  per retained scalar and per complete scalar;
-- total output error between the complete intrinsic document and the
-  reconstruction;
-- channel/component histogram KL divergence;
-- covariance of coefficient error over declared basis coordinates;
-- geometry, intrinsic-header, realized-header, and coefficient-body rates.
-
-The retained decomposition is literal:
-
-```text
-total_squared_error
-  = policy_rejection_squared_error
-  + conditioning_reconstruction_squared_error
-  + policy_conditioning_reconstruction_error_cross_term
-```
-
-Support precision/recall, inventions/omissions, coefficient histograms,
-coordinate-error covariance, and time-indexed quality tables all use the
-complete `C` versus `C_hat` task union. Consequently a coefficient recovered
-outside `C_R` is not called an invention merely because the encoder did not
-receive it. Only the explicitly named conditioning/reconstruction columns use
-`C_R` versus `C_hat`. The production autoembedding diagnostic is a separate
-selected-to-selected relation. Training telemetry retains
-the additive normalized target, output, and squared-error sums, then derives
-`selected_autoembedding_normalized_coefficient_mse_before_c_out` and
-`selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out`.
-Production evaluation retains the same normalized energy context and
-`selected_autoembedding_raw_coefficient_mse_after_c_out` as a distinct
-post-`c_out` column.
+Autoembedding is a separate selected-to-selected training and evaluation
+policy. It applies the production `c_in`, coefficient embedding, coefficient
+unembedding, and `c_out` with both transformer trunks absent. Its objective and
+backward occur only in that standalone policy and never enter ordinary
+backbone training.
 
 Production autoembedding uses the exact source-declared sparse population
 table in `complete_layout`. Every complete coefficient row carries one
@@ -1024,9 +988,9 @@ v_hat_r  = sigma_r * z_hat_r
 The encoder coefficient projection receives `z_r`; the decoder coefficient
 unprojection emits `z_hat_r`, and `c_out` restores task coefficient units.
 The loss-bearing coefficient error is computed between normalized target
-`z_r` and normalized decoder output `z_hat_r`, before `c_out`. Raw coefficient
-metrics and every declared synthesis functional consume `v_r` and `v_hat_r`
-after `c_out`.
+`z_r` and normalized decoder output `z_hat_r`, before `c_out`. The task-space
+MSE report and every declared synthesis functional consume `v_r` and
+`v_hat_r` after `c_out`.
 
 Separately, every imported Haar, audio, motion, and pulse-echo source
 configuration and checkpoint training contract names the epsilon/ZTC support
@@ -1054,116 +1018,62 @@ for each observed statistical-class/resolution-band pair and retained in the
 source configuration and checkpoint contract; the Cartesian product is never
 materialized. Changing either versioned law invalidates checkpoint reuse and
 starts a new comparison series. Epsilon coordinates are recalibrated when the
-support law changes, and joint and standalone matched-wallclock operands are
-retrained under the same population-sigma contract. An evaluator may neither
-rescale an old checkpoint nor present pre-change and post-change measurements
-as one curve.
+support law changes, and a new run must use one population-sigma contract
+throughout. An evaluator may neither rescale an old checkpoint nor present
+pre-change and post-change measurements as one curve.
 
-The support relation used by these metrics is the true coordinate union. For
-target support `A` and reconstruction support `B`, it contains `A ∪ B` with
-zero extension only on the absent side. Consequently reconstruction-only rows
-in `B \ A` contribute to inventions, support precision, and total coefficient
-error. A target-side left join is not a coefficient union and may not retain
-union metric names.
+The task-coefficient MSE reduction uses the true coordinate union. For target
+support `A` and reconstruction support `B`, it contains `A ∪ B` with zero
+extension only on the absent value side, so reconstruction-only rows in
+`B \ A` contribute their value energy. A target-side left join is not the
+complete task-coefficient MSE relation.
 
-Training combines ordinary task-space terms:
+Ordinary backbone training combines only its task-space terms:
 
 ```text
 L = alpha_value * population_normalized_complete_document_coefficient_error
-  + alpha_autoembed * population_normalized_production_autoembedding_error
   + alpha_support * realized_graph_error
   + alpha_intrinsic * intrinsic_field_error
   + alpha_rvq * (geometry_rvq_fit + sparsity_rvq_fit)
 ```
 
+There is no autoembedding term and no autoembedding backward in this
+objective. The standalone trunk-free autoembedding policy has its own loss,
+optimizer, and training series.
+
 No synthesized-raster or waveform loss replaces the emitted coefficient
-task. Raw task-coordinate coefficient errors are retained after `c_out`; a
-named synthesis functional may add secondary log-mel, rendered-field, or
-perceptual measurements after that same restoration.
+task. The MSE report compares task-coordinate coefficients after `c_out`; a
+named source-form synthesis supplies the selected source-form MSE,
+channel-histogram-KL generalization, and target/reconstruction/difference
+artifacts after that same restoration.
 
 ## Evaluation and artifacts
 
 Initial, middle, and final checkpoints use identical sample identities and
-policy coordinates. The evaluation series retains population means and
-variances for all metric columns, training wallclock, presented documents,
-header/body rates, dataset service counters, and accelerator transfer/stall
-measurements.
+policy coordinates. Ordinary backbone telemetry has exactly three reported
+quantities: documents/second, loss, and `d_loss/d_second`. Checkpoint evaluation
+publishes the task-coefficient and named source-form MSE report plus the
+channel-histogram-KL generalization report. It does not publish every internal
+reduction column or expand them into page families.
 
-Production autoembedding has one coefficient-native evidence relation whose
-ragged document axis contains one independently prepared representative from
-every configured source. It applies the actual
-encoder coefficient embedding followed immediately by the actual decoder
-coefficient unembedding, with both transformer trunks omitted, separately to
-each representative's ragged `PackedBasisRows` relation. Only compact metric
-receipts and bounded selected artifacts compose afterward; there is no
-cross-source model packet. The shared comparison uses no modality branch or
-source-specific autoembedding operation. After that shared coefficient
-relation, the existing source-owned task-address interpretation and inverse
-synthesis publish bounded WAV, image, motion-video, and pulse-echo-video
-evidence from the same post-`c_out` rows. For each identical representative document at the
-initial, middle, and final checkpoints it retains exactly:
+Autoembedding is evaluated by its separate trunk-free policy over the actual
+production coefficient embedding and unembedding. Its independently sampled
+ragged documents pass through the same `c_in` and `c_out` relation as backbone
+training, but no transformer trunk, backbone objective, or backbone backward
+participates. Its report uses the same permitted MSE and
+channel-histogram-KL generalization outputs; it does not publish transport densities,
+projection-family pages, or population tables.
 
-- selected coefficient-row and live-scalar counts;
-- target and autoembedded coefficient RMS in task coefficient units after
-  `c_out`;
-- raw coefficient MSE after `c_out`;
-- loss-coordinate coefficient MSE using each row's exact source-declared
-  statistical-class/resolution-band population sigma; and
-- one fixed-bound two-dimensional density of normalized target scalar versus
-  normalized autoembedded scalar, with the identity diagonal and out-of-bound
-  and non-finite counts shown explicitly.
-
-The density bounds and bins are shared across all sources and checkpoints, so
-a diagonal population means that input coefficient signal survived the
-production affine pair, a horizontal population at zero means that it did
-not, and a diffuse population means that the pair changed the signal.  Empty
-selected support has undefined error and zero retained rows/scalars; it is
-never reported as perfect zero error.  The device relation lowers that
-mathematical optional value to JSON `NaN`, and the presentation spells it
-`undefined`.  A non-finite output does not erase the independently measured
-finite target RMS.  Coarsest and refined row counts
-and normalized errors are retained separately because they exercise the only
-two admitted coefficient projection pairs.  A separate sparse observed
-population table retains source identity, statistical class, resolution band,
-configured sigma, row/scalar count, raw post-`c_out` MSE, and normalized
-pre-`c_out` MSE; it is not the Cartesian product of every configured axis.
-One bounded joint coefficient figure contains the four source rows crossed
-with the three checkpoint columns. It is accompanied by the invariant task
-metric relation and selected source-owned inverse-synthesis artifacts for the
-same rows and checkpoints. Coefficient evidence establishes the primary
-ingress/egress relation; source-form artifacts are mandatory secondary
-evidence that the recovered coefficients retain interpretable source signal.
-
-For a retained training run, the representative input is an orderless mapping
-from each configured source-case name to one source-owned population identity,
-plus one named training-policy step. They are retained in one content-
-addressed observation contract rather than repeated as evaluator literals.
-Source-local identities remain keyed by source-case name, so equal integer
-identities from different sources remain distinct observations. Runtime
-deployment may replace only dataset-service discovery endpoint leaves; it
-cannot alter the source, population, policy, density, or presentation
-semantics bound by that contract.  The
-same independently prepared coefficient relations are reused at the initial,
-middle, and final checkpoints. The evaluator invokes the same
-`production_autoembedding_evidence` operation once per source representative
-per checkpoint; each call invokes `autoembed_task_basis_rows` once. It does
-not search for a convenient policy, infer a source case from row values, or
-replace an empty
-relation with complete coefficients after observing the result.
-
-Representative audio artifacts are time-indexed media. They include target
-and reconstructed audio, coefficient atlases over time, false-color magnified
-coefficient differences, and metric trajectories. Image evaluations use the
-corresponding declared field synthesis and never establish raster amplitudes
-as a canonical task space.
-
-Representative motion and pulse-echo artifacts are videos, not dense lists of
-frames. Each selected video is accompanied by a coefficient-task trajectory
-and a separate named-synthesis trajectory containing channel-histogram KL and
-spatial-error covariance over presentation time. Both figures are views of
-the population relations serialized by checkpoint evaluation.
+For both policies, selected representatives retain target, reconstruction,
+and `4 * (target - reconstruction)` in the source-declared form. Images remain
+images; audio target and reconstruction remain audio while any time-indexed
+false-colour interpretation remains a video; motion and pulse echo remain
+videos rather than dense frame lists. These artifacts are secondary
+interpretations of the same post-`c_out` coefficient rows and do not redefine
+the task representation.
 
 Execution evidence belongs under the configuration's normal
 `figures/training_evidence/<experiment-name>` mapping. Artifact count follows
-the representative sample and checkpoint schedule; it is not multiplied by
-every metric row.
+the representative sample and checkpoint schedule. No coefficient-atlas,
+rate-quality, policy-response, covariance, model-free, complete-metric, or
+matched-wallclock artifact family is emitted.
