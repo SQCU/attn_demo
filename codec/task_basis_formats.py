@@ -1,23 +1,23 @@
 """One format authority for complete task-basis training and evaluation."""
 
 TASK_BASIS_CHECKPOINT_FORMAT = (
-    "sit_task_basis_training_v13_population_coordinate_preconditioning"
+    "sit_task_basis_training_v14_compact_generative_geometry"
 )
 TASK_BASIS_EVALUATION_FORMAT = (
-    "sit_task_basis_evaluation_v17_population_normalized_task_metrics"
+    "sit_task_basis_evaluation_v18_compact_generative_geometry"
 )
 TASK_BASIS_EVALUATION_SERIES_FORMAT = (
-    "sit_task_basis_evaluation_series_v17_population_normalized_reports"
+    "sit_task_basis_evaluation_series_v18_compact_generative_geometry"
 )
 TASK_BASIS_TRAINING_TRAJECTORY_FORMAT = (
-    "task_basis_training_trajectory_v18_population_normalized_receipts"
+    "task_basis_training_trajectory_v19_compact_generative_geometry"
 )
 TASK_BASIS_MATCHED_WALLCLOCK_RELATION_FORMAT = (
-    "task_basis_matched_wallclock_relation_v4_population_normalized_trajectory"
+    "task_basis_matched_wallclock_relation_v5_compact_generative_geometry"
 )
 TASK_BASIS_PRODUCTION_AUTOEMBEDDING_SERIES_FORMAT = (
     "attn-demo.production-autoembedding-series/"
-    "v2-population-coordinate-preconditioning"
+    "v3-compact-generative-geometry"
 )
 
 

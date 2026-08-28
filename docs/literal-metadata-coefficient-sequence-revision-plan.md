@@ -43,12 +43,19 @@ source configuration names the versioned epsilon/ZTC support law
 checkpoint training contract. The prologue's summary is Q16 `log2` of the
 exact document `support_rms` computed under that law. It is not a network
 preconditioning operand or a second support authority. The prologue is
-followed by source-declared axis records, refinement-stage records, root-span
-and temporal-key records, and exact integer source-synthesis operand rows.
+followed by source-declared axis records, refinement-stage records, and exact
+integer source-synthesis operand rows.
 Their local record tags parse the grammar of the source-selected synthesis
 functional; they cannot select that functional or any model path. A 231-axis
 document therefore has more geometry records than a two-axis document without
 changing the outer sequence grammar.
+
+Root identities, temporal availability keys, occupied Morton paths, and CSR
+edges are source-side execution relations generated from those compact
+operands. They determine row order, causality, epsilon-ZTC targets, and skipped
+subtrees, but are not copied row-for-row into `metadata_img`. Neuralizing that
+expanded schedule would make header length proportional to the coefficient
+population instead of the compact description of its geometry.
 
 Let total support rank be `R = axis record count` and temporal support rank be
 `T = temporal-axis count`. Every document declares `R > 0` and
@@ -89,19 +96,14 @@ cover's exact target, including both extents. Copy-to-copy agreement compares
 the source-invariant projection that excludes only those two summary cells;
 all remaining metadata integers and row offsets must agree across covers.
 
-For the Haar source, the source-synthesis suffix contains two declared record
-forms. Local tag 1 is a single policy record carrying Q16
-`log2(critical_epsilon)` and Q16 `child_logit_tail_mass`. Local tag 2 gives
-each causal root one root-address record containing its stable local root
-position and exact `(basis_round, row, column, orientation)` task address.
-These records are part of the transmitted `metadata_img` rate;
-metadata decoding recovers both records independently of the source-owned
-`complete_layout` row relation, and exhaustive evaluation refuses any integer
-mismatch in the recovered header. `complete_layout` remains the exact row
-allocation and source-declared statistical-class/resolution-band relation; it
-cannot substitute for, waive, or
-remove the transmitted policy and root-placement records. Their local tags
-parse only this source-selected grammar and never select a basis or model path.
+For the Haar source, the source-synthesis suffix contains one policy record
+carrying Q16 `log2(critical_epsilon)` and Q16
+`child_logit_tail_mass`. Exact `(basis_round, row, column, orientation)` task
+addresses already belong to the source-authored `complete_layout` row
+relation. Copying those addresses again as one metadata row per causal root
+would duplicate coefficient-layout authority and make header rate scale with
+the expanded root population. The policy tag parses only this source-selected
+grammar and never selects a basis or model path.
 
 ## Single causal product-refinement reduction
 
@@ -258,14 +260,13 @@ temporal refinement. The source configurations used for the joint run declare
 buffering extents, and their sampled populations include documents with at
 least two coordinates on every temporal axis.
 
-This relation is literal metadata, not an address inference. `metadata_img`
-contains one root-span record `(local root position, stable source ordinal)`
-and then one temporal-key digit record
-`(local root position, temporal axis ordinal, key value)` for every temporal
-axis of that root. Hence a document with `T` temporal axes has exactly `T`
-key-digit records per root; `T = 0` has none. The record grammar remains
-finite-width for arbitrary `T`, and the decoder recovers the same causal root
-table without inspecting coefficient values, basis kind, or address width.
+This relation is literal source-side execution data, not an address inference
+and not neural metadata. The selected source constructs the root table and its
+ragged temporal keys from the declared axis, buffering, and boundary operands
+before shared lowering. The graph retains that table beside the coefficient
+relation; `metadata_img` retains only the compact operands from which the
+source construction follows. The decoder never invents a second root table by
+inspecting coefficient values, basis kind, or address width.
 
 The literal headers precede the body once per basis document. Body nodes and
 coefficient rows are then serialized lexicographically by

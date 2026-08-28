@@ -251,18 +251,13 @@ decoder emits a normalized row, and `c_out` multiplies it by `sigma_r`. The
 normalized error before `c_out` is loss-bearing. Raw coefficient metrics and
 source synthesis consume the restored row after `c_out`.
 
-For Haar specifically, two additional source-owned record forms remain inside
-`metadata_img`. Local tag 1 is one policy record per document carrying Q16
-`log2(critical_epsilon)` and Q16 `child_logit_tail_mass`. Local tag 2 is one
-root-address record per causal root carrying the stable local root position
-followed by that root's exact
-`(basis_round, row, column, orientation)` task address. These are exact
-operands for interpreting the selected document:
-they transmit policy and root placement in the decoded header and count toward
-header rate. The exhaustive header receipt refuses any integer mismatch, so
-the source-owned complete row layout cannot mask their loss. Their local record
-tags parse the already selected Haar synthesis grammar; they do not select Haar
-or create a model branch.
+For Haar specifically, one source-owned policy record remains inside
+`metadata_img`, carrying Q16 `log2(critical_epsilon)` and Q16
+`child_logit_tail_mass`. Root placement is already exact in the source-owned
+complete coefficient layout through each row's
+`(basis_round, row, column, orientation)` task address. It is not duplicated as
+one metadata record per causal root. The policy tag parses the already selected
+Haar synthesis grammar; it does not select Haar or create a model branch.
 
 ### 5. Motion source
 

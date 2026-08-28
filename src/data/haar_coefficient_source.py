@@ -30,7 +30,6 @@ from .source_sampling import exclusive_prefix_offsets
 HAAR_SUPPORT_AXIS_COUNT = 2
 HAAR_TEMPORAL_AXIS_COUNT = 0
 _HAAR_SOURCE_POLICY_RECORD = 1
-_HAAR_SOURCE_ROOT_ADDRESS_RECORD = 2
 
 
 class _HaarDocumentReduction(NamedTuple):
@@ -47,7 +46,6 @@ class _HaarDocumentReduction(NamedTuple):
     stage_count: int
     coefficient_energy: torch.Tensor
     support_rms: torch.Tensor
-    root_addresses: torch.Tensor
 
 
 def _document_reduction(
@@ -159,13 +157,6 @@ def _document_reduction(
             raise TypeError(
                 f"unsupported Haar support RMS law {unsupported!r}"
             )
-    stage_zero_rows = torch.nonzero(packed_stages.eq(0)).flatten()
-    root_addresses = packed_addresses.new_zeros((root_span_count, 4))
-    root_addresses.index_copy_(
-        0,
-        packed_roots.index_select(0, stage_zero_rows),
-        packed_addresses.index_select(0, stage_zero_rows),
-    )
     axis_ordinals = root_positions.new_tensor((0, 1))
     axis_extents = root_positions.new_tensor(
         (source.layout.height, source.layout.width)
@@ -202,7 +193,6 @@ def _document_reduction(
         stage_count=stage_count,
         coefficient_energy=energy,
         support_rms=support_rms,
-        root_addresses=root_addresses,
     )
 
 
@@ -258,14 +248,13 @@ def coefficient_batch_haar_relation(
         torch.arange(coefficients.document_count, device=device),
         root_counts,
     )
-    local_root_positions = (
-        torch.arange(int(root_offsets[-1]), dtype=torch.int64, device=device)
-        - root_offsets.index_select(0, root_document_ids)
+    source_document_offsets = torch.arange(
+        coefficients.document_count + 1,
+        dtype=torch.int64,
+        device=device,
     )
-    source_counts = root_counts + 1
-    source_document_offsets = exclusive_prefix_offsets(source_counts)
     source_rows = torch.zeros(
-        int(source_document_offsets[-1]),
+        coefficients.document_count,
         7,
         dtype=torch.int64,
         device=device,
@@ -274,23 +263,6 @@ def coefficient_batch_haar_relation(
         source_document_offsets[:-1],
         0,
     ] = _HAAR_SOURCE_POLICY_RECORD
-    root_source_positions = (
-        source_document_offsets.index_select(0, root_document_ids)
-        + 1
-        + local_root_positions
-    )
-    source_rows[
-        root_source_positions,
-        0,
-    ] = _HAAR_SOURCE_ROOT_ADDRESS_RECORD
-    source_rows[
-        root_source_positions,
-        1,
-    ] = local_root_positions
-    source_rows[
-        root_source_positions,
-        2:6,
-    ] = torch.cat(tuple(document.root_addresses for document in documents))
     root_span_positions = torch.cat(
         tuple(
             document.root_span_positions + root_offsets[position]

@@ -111,6 +111,36 @@ authority derived from commit names:
 - `749ceb3180dc499dff19d448db2c3fec5ae3a5e4` is the tree state in which those
   cross-source files disappeared.
 
+## Structural regressions exposed by the restored run
+
+Restoring population-coordinate normalization made two independent data-path
+errors visible before a second optimizer update could complete.
+
+First, the geometry header copied every causal-root identity and every root's
+temporal-key digits into `metadata_img`. The exact integer RVQ then correctly
+expanded that noncompact relation: one observed Haar document produced 1,303
+geometry rows and 124,122 exact metadata tokens, of which 117,605 were residual
+tokens. These rows had no synthesis consumer; their only use was assigning
+metadata-loss ownership to physical covers. The underlying false premise was
+that the already explicit `complete_layout` coefficient addresses were a
+side-channel and root placement had to be retransmitted in the header. The
+shared decoder contract says the opposite: metadata is compact generative
+geometry, while the complete coefficient layout is the declared output
+relation. The corrected header has `1 + axis rows + schedule-event rows +
+source rows`; full root/key/edge relations remain in `ProductRefinementIndex`.
+For the observed Haar case this is eight geometry rows, independent of root
+population.
+
+Second, graph construction materialized all generalized-Morton digits for all
+complete coefficient rows as a dense `N x E` integer tensor, together with
+same-sized quotient/remainder scratch and `N x R` divisors. The audio source
+reached roughly 20.7 million complete rows and 17 schedule events, causing a
+single 5.25 GiB allocation after model and optimizer state already occupied
+the accelerator. Morton is the causal sequence swizzle and refinement-parent
+relation, not a transmitted code object. Construction must therefore advance
+one refinement stage at a time from parent identity plus that stage's digit
+tuple, retaining only present CSR edge digits and the final row permutation.
+
 ## The two-scale algebra
 
 Let document `d` contain complete coefficient rows `v[d,r]`, with each norm

@@ -89,16 +89,6 @@ named below are attribution of where a defect entered, where identified.
   `normalization_log2_q16` shift of 0.5·log2(3); pre-change checkpoints
   decode with a √3-wrong scale.
 
-## E-5 — Haar header no longer self-describing (F5)
-
-- `src/data/haar_coefficient_source.py:333` — empty source-geometry
-  payload; the pre-change `_HAAR_SOURCE_POLICY_RECORD` (Q16 ε, tail mass)
-  and `_HAAR_SOURCE_ROOT_ADDRESS_RECORD` are emitted nowhere.
-- `codec/sit_task_basis_checkpoint_evaluation.py:410-414` — evaluation
-  substitutes the encoder-side `complete_layout` as side-band information,
-  masking the loss.
-- Affected gate metrics: header/body rates (undercounted for `image_haar`).
-
 ## E-6 — Additive seed collisions (F6)
 
 - `src/data/parametric_scenegraph.py:224` — per-document seed

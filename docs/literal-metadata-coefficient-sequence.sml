@@ -154,13 +154,15 @@ type geometry =
   { prologue : geometryPrologue
   , axes : refinementAxis list
   , schedule : refinementSchedule
-  , rootSpans : causalRootTable
   , sourceSynthesisRows : sourceSynthesisOperandRow list
   }
 
 (** This is the exact integer metadata_img relation recovered from its RVQ
- * identifiers.  Production stores the fields above as ragged integer rows;
- * the structured record is their literal parse, not another authority. *)
+ * identifiers. Production stores the compact fields above as ragged integer
+ * rows; the structured record is their literal parse, not another authority.
+ * Root identities, temporal availability keys, occupied paths, and CSR edges
+ * remain in refinementGraph. They are generated execution relations, never
+ * one neural metadata row per root, key digit, node, or edge. *)
 type decodedMetadataImage = geometry
 
 type supportAxisPartition =

@@ -139,27 +139,6 @@ def _exclusive_offsets(counts: torch.Tensor) -> torch.Tensor:
     return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
 
 
-def _document_ids(document_offsets: torch.Tensor) -> torch.Tensor:
-    counts = document_offsets.diff()
-    return torch.repeat_interleave(
-        torch.arange(
-            counts.shape[0],
-            dtype=torch.int64,
-            device=document_offsets.device,
-        ),
-        counts,
-    )
-
-
-def _local_positions(document_offsets: torch.Tensor) -> torch.Tensor:
-    documents = _document_ids(document_offsets)
-    return torch.arange(
-        int(document_offsets[-1]),
-        dtype=torch.int64,
-        device=document_offsets.device,
-    ) - document_offsets.index_select(0, documents)
-
-
 def _declared_schedule(
     axis_rows: torch.Tensor,
     temporal_axis_count: torch.Tensor,
@@ -236,61 +215,6 @@ def _document_root_spans(
             device=root_spans.document_offsets.device,
         ),
     )
-
-
-def _root_span_record_rows(
-    root_spans: PackedCausalRootSpans,
-) -> torch.Tensor:
-    return torch.stack(
-        (
-            _local_positions(root_spans.document_offsets),
-            root_spans.source_root_ordinals,
-        ),
-        dim=1,
-    )
-
-
-def _temporal_key_digit_rows(
-    root_spans: PackedCausalRootSpans,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    key_counts = root_spans.temporal_precedence_key_offsets.diff()
-    key_root_positions = torch.repeat_interleave(
-        torch.arange(
-            key_counts.shape[0],
-            dtype=torch.int64,
-            device=key_counts.device,
-        ),
-        key_counts,
-    )
-    temporal_axis_ordinals = (
-        torch.arange(
-            root_spans.temporal_precedence_key_values.shape[0],
-            dtype=torch.int64,
-            device=key_counts.device,
-        )
-        - root_spans.temporal_precedence_key_offsets.index_select(
-            0,
-            key_root_positions,
-        )
-    )
-    rows = torch.stack(
-        (
-            _local_positions(root_spans.document_offsets).index_select(
-                0,
-                key_root_positions,
-            ),
-            temporal_axis_ordinals,
-            root_spans.temporal_precedence_key_values,
-        ),
-        dim=1,
-    )
-    document_offsets = (
-        root_spans.temporal_precedence_key_offsets.index_select(
-            0,
-            root_spans.document_offsets,
-        )
-    )
-    return rows, document_offsets
 
 
 def lower_declared_chirplet_documents(
@@ -451,9 +375,6 @@ def lower_declared_chirplet_documents(
         ),
         dim=1,
     )
-    temporal_key_rows, temporal_key_offsets = _temporal_key_digit_rows(
-        packed_index.root_spans
-    )
     geometry = geometry_schema.pack_basis_geometry(
         summary,
         coefficients.address_column_counts,
@@ -463,10 +384,6 @@ def lower_declared_chirplet_documents(
         axis_geometry.document_offsets,
         torch.cat(event_parts),
         refinement_schedule.document_offsets,
-        _root_span_record_rows(packed_index.root_spans),
-        packed_index.root_spans.document_offsets,
-        temporal_key_rows,
-        temporal_key_offsets,
         source_geometry.values,
         source_geometry.document_offsets,
         descriptor_width=descriptor_width,

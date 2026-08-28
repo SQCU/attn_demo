@@ -18,9 +18,7 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 BASIS_GEOMETRY_SUMMARY_RECORD = 1
 BASIS_GEOMETRY_AXIS_RECORD = 2
 BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD = 3
-BASIS_GEOMETRY_ROOT_SPAN_RECORD = 4
-BASIS_GEOMETRY_TEMPORAL_KEY_DIGIT_RECORD = 5
-BASIS_GEOMETRY_SOURCE_RECORD = 6
+BASIS_GEOMETRY_SOURCE_RECORD = 4
 
 BASIS_GEOMETRY_RECORD_TAG_COLUMN = 0
 
@@ -35,10 +33,9 @@ SUMMARY_AXIS_RECORD_COUNT_COLUMN = 8
 SUMMARY_TEMPORAL_AXIS_COUNT_COLUMN = 9
 SUMMARY_REFINEMENT_STAGE_COUNT_COLUMN = 10
 SUMMARY_REFINEMENT_STAGE_EVENT_COUNT_COLUMN = 11
-SUMMARY_TEMPORAL_KEY_DIGIT_COUNT_COLUMN = 12
-SUMMARY_SOURCE_RECORD_COUNT_COLUMN = 13
-SUMMARY_ADDRESS_COLUMN_COUNT_COLUMN = 14
-SUMMARY_RECORD_USED_COLUMN_COUNT = 15
+SUMMARY_SOURCE_RECORD_COUNT_COLUMN = 12
+SUMMARY_ADDRESS_COLUMN_COUNT_COLUMN = 13
+SUMMARY_RECORD_USED_COLUMN_COUNT = 14
 
 SUMMARY_VALUE_BODY_ROW_COUNT = 0
 SUMMARY_VALUE_COMPLETE_ROW_COUNT = 1
@@ -85,24 +82,6 @@ REFINEMENT_STAGE_EVENT_VALUE_AXIS_DIGIT_ORDINAL = 3
 REFINEMENT_STAGE_EVENT_VALUE_RADIX = 4
 REFINEMENT_STAGE_EVENT_VALUE_COUNT = 5
 
-ROOT_SPAN_LOCAL_POSITION_COLUMN = 1
-ROOT_SPAN_SOURCE_ORDINAL_COLUMN = 2
-ROOT_SPAN_RECORD_USED_COLUMN_COUNT = 3
-
-ROOT_SPAN_VALUE_LOCAL_POSITION = 0
-ROOT_SPAN_VALUE_SOURCE_ORDINAL = 1
-ROOT_SPAN_VALUE_COUNT = 2
-
-TEMPORAL_KEY_DIGIT_ROOT_SPAN_POSITION_COLUMN = 1
-TEMPORAL_KEY_DIGIT_AXIS_ORDINAL_COLUMN = 2
-TEMPORAL_KEY_DIGIT_VALUE_COLUMN = 3
-TEMPORAL_KEY_DIGIT_RECORD_USED_COLUMN_COUNT = 4
-
-TEMPORAL_KEY_DIGIT_VALUE_ROOT_SPAN_POSITION = 0
-TEMPORAL_KEY_DIGIT_VALUE_AXIS_ORDINAL = 1
-TEMPORAL_KEY_DIGIT_VALUE_VALUE = 2
-TEMPORAL_KEY_DIGIT_VALUE_COUNT = 3
-
 SOURCE_RECORD_LOCAL_TAG_COLUMN = 1
 SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN = 2
 
@@ -143,10 +122,6 @@ def pack_basis_geometry(
     axis_document_offsets: torch.Tensor,
     refinement_stage_event_rows: torch.Tensor,
     refinement_stage_event_document_offsets: torch.Tensor,
-    root_span_rows: torch.Tensor,
-    root_span_document_offsets: torch.Tensor,
-    temporal_key_digit_rows: torch.Tensor,
-    temporal_key_digit_document_offsets: torch.Tensor,
     source_rows: torch.Tensor,
     source_document_offsets: torch.Tensor,
     *,
@@ -157,27 +132,25 @@ def pack_basis_geometry(
     Input row tensors contain payload columns only, in the orders declared by
     the ``*_VALUE_*`` constants.  Source rows begin with their source-owned
     local tag.  The output order within each document is summary, axes,
-    refinement-stage events, root spans, temporal-key digits, then
-    source-owned records.  The summary stores the literal counts needed to
-    split that sequence; it carries no range table and no modality identifier.
-    ``temporal_axis_counts`` partitions canonical axes as ``[0,T)`` temporal
-    and ``[T,R)`` spatial.  Each root span has exactly ``T`` key-digit records;
-    ``T = 0`` therefore emits the ordinary empty key rather than a static-image
-    sentinel.
+    refinement-stage events, then source-owned records.  The summary stores
+    the literal counts needed to split that sequence; it carries no range
+    table and no modality identifier. ``temporal_axis_counts`` partitions
+    canonical axes as ``[0,T)`` temporal and ``[T,R)`` spatial.
+
+    Root identities, temporal availability keys, present edges, and occupied
+    paths are execution relations in ``ProductRefinementIndex``. They are
+    generated from this compact source declaration and never copied into the
+    neural metadata image one row at a time.
     """
 
     document_count = summary_rows.shape[0]
     axis_counts = axis_document_offsets.diff()
     event_counts = refinement_stage_event_document_offsets.diff()
-    root_counts = root_span_document_offsets.diff()
-    temporal_key_digit_counts = temporal_key_digit_document_offsets.diff()
     source_counts = source_document_offsets.diff()
     document_counts = (
         1
         + axis_counts
         + event_counts
-        + root_counts
-        + temporal_key_digit_counts
         + source_counts
     )
     document_row_offsets = _exclusive_prefix_offsets(document_counts)
@@ -207,9 +180,6 @@ def pack_basis_geometry(
     output[summaries, SUMMARY_REFINEMENT_STAGE_EVENT_COUNT_COLUMN] = (
         event_counts
     )
-    output[summaries, SUMMARY_TEMPORAL_KEY_DIGIT_COUNT_COLUMN] = (
-        temporal_key_digit_counts
-    )
     output[summaries, SUMMARY_SOURCE_RECORD_COUNT_COLUMN] = source_counts
     output[summaries, SUMMARY_ADDRESS_COLUMN_COUNT_COLUMN] = (
         address_column_counts
@@ -219,13 +189,7 @@ def pack_basis_geometry(
     axis_ends = axis_begins + axis_counts
     event_begins = axis_ends
     event_ends = event_begins + event_counts
-    root_begins = event_ends
-    root_ends = root_begins + root_counts
-    temporal_key_digit_begins = root_ends
-    temporal_key_digit_ends = (
-        temporal_key_digit_begins + temporal_key_digit_counts
-    )
-    source_begins = temporal_key_digit_ends
+    source_begins = event_ends
 
     axis_documents = _packed_document_ids(axis_document_offsets)
     axis_positions = (
@@ -257,35 +221,6 @@ def pack_basis_geometry(
         REFINEMENT_STAGE_EVENT_STAGE_COLUMN : REFINEMENT_STAGE_EVENT_RADIX_COLUMN
         + 1,
     ] = refinement_stage_event_rows.to(torch.int64)
-
-    root_documents = _packed_document_ids(root_span_document_offsets)
-    root_positions = (
-        document_row_offsets.index_select(0, root_documents)
-        + root_begins.index_select(0, root_documents)
-        + _packed_local_positions(root_span_document_offsets)
-    )
-    output[root_positions, BASIS_GEOMETRY_RECORD_TAG_COLUMN] = (
-        BASIS_GEOMETRY_ROOT_SPAN_RECORD
-    )
-    output[
-        root_positions,
-        ROOT_SPAN_LOCAL_POSITION_COLUMN : ROOT_SPAN_SOURCE_ORDINAL_COLUMN + 1,
-    ] = root_span_rows.to(torch.int64)
-
-    key_documents = _packed_document_ids(temporal_key_digit_document_offsets)
-    key_positions = (
-        document_row_offsets.index_select(0, key_documents)
-        + temporal_key_digit_begins.index_select(0, key_documents)
-        + _packed_local_positions(temporal_key_digit_document_offsets)
-    )
-    output[key_positions, BASIS_GEOMETRY_RECORD_TAG_COLUMN] = (
-        BASIS_GEOMETRY_TEMPORAL_KEY_DIGIT_RECORD
-    )
-    output[
-        key_positions,
-        TEMPORAL_KEY_DIGIT_ROOT_SPAN_POSITION_COLUMN:
-        TEMPORAL_KEY_DIGIT_VALUE_COLUMN + 1,
-    ] = temporal_key_digit_rows.to(torch.int64)
 
     source_documents = _packed_document_ids(source_document_offsets)
     source_positions = (
@@ -380,31 +315,6 @@ def refinement_stage_event_record_rows(
     ]
 
 
-def root_span_record_rows(
-    geometry: PackedIntegerDescriptorRows,
-) -> torch.Tensor:
-    """Return root identity rows in stable source order."""
-
-    return record_rows(geometry, BASIS_GEOMETRY_ROOT_SPAN_RECORD)[
-        :, ROOT_SPAN_LOCAL_POSITION_COLUMN:ROOT_SPAN_RECORD_USED_COLUMN_COUNT
-    ]
-
-
-def temporal_key_digit_record_rows(
-    geometry: PackedIntegerDescriptorRows,
-) -> torch.Tensor:
-    """Return the ragged temporal precedence keys as explicit digit rows."""
-
-    return record_rows(
-        geometry,
-        BASIS_GEOMETRY_TEMPORAL_KEY_DIGIT_RECORD,
-    )[
-        :,
-        TEMPORAL_KEY_DIGIT_ROOT_SPAN_POSITION_COLUMN:
-        TEMPORAL_KEY_DIGIT_RECORD_USED_COLUMN_COUNT,
-    ]
-
-
 def source_record_rows(geometry: PackedIntegerDescriptorRows) -> torch.Tensor:
     """Return the full source-owned payload region, including its local tag."""
 
@@ -453,10 +363,8 @@ __all__ = [
     "BASIS_GEOMETRY_MINIMUM_DESCRIPTOR_WIDTH",
     "BASIS_GEOMETRY_RECORD_TAG_COLUMN",
     "BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD",
-    "BASIS_GEOMETRY_ROOT_SPAN_RECORD",
     "BASIS_GEOMETRY_SOURCE_RECORD",
     "BASIS_GEOMETRY_SUMMARY_RECORD",
-    "BASIS_GEOMETRY_TEMPORAL_KEY_DIGIT_RECORD",
     "SUMMARY_ADDRESS_COLUMN_COUNT_COLUMN",
     "REFINEMENT_STAGE_EVENT_AXIS_ORDINAL_COLUMN",
     "REFINEMENT_STAGE_EVENT_AXIS_DIGIT_ORDINAL_COLUMN",
@@ -470,12 +378,6 @@ __all__ = [
     "REFINEMENT_STAGE_EVENT_VALUE_ORDINAL",
     "REFINEMENT_STAGE_EVENT_VALUE_RADIX",
     "REFINEMENT_STAGE_EVENT_VALUE_STAGE",
-    "ROOT_SPAN_LOCAL_POSITION_COLUMN",
-    "ROOT_SPAN_RECORD_USED_COLUMN_COUNT",
-    "ROOT_SPAN_SOURCE_ORDINAL_COLUMN",
-    "ROOT_SPAN_VALUE_COUNT",
-    "ROOT_SPAN_VALUE_LOCAL_POSITION",
-    "ROOT_SPAN_VALUE_SOURCE_ORDINAL",
     "SOURCE_RECORD_LOCAL_TAG_COLUMN",
     "SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN",
     "SUMMARY_AXIS_RECORD_COUNT_COLUMN",
@@ -489,7 +391,6 @@ __all__ = [
     "SUMMARY_REFINEMENT_STAGE_EVENT_COUNT_COLUMN",
     "SUMMARY_RUNTIME_SCALAR_COUNT_COLUMN",
     "SUMMARY_SOURCE_RECORD_COUNT_COLUMN",
-    "SUMMARY_TEMPORAL_KEY_DIGIT_COUNT_COLUMN",
     "SUMMARY_TEMPORAL_AXIS_COUNT_COLUMN",
     "SUMMARY_ROOT_SPAN_COUNT_COLUMN",
     "SUMMARY_VALUE_BODY_ROW_COUNT",
@@ -499,14 +400,6 @@ __all__ = [
     "SUMMARY_VALUE_SUPPORT_RMS_LOG2_Q16",
     "SUMMARY_VALUE_REALIZED_RVQ_TOKEN_COUNT",
     "SUMMARY_VALUE_RUNTIME_SCALAR_COUNT",
-    "TEMPORAL_KEY_DIGIT_AXIS_ORDINAL_COLUMN",
-    "TEMPORAL_KEY_DIGIT_RECORD_USED_COLUMN_COUNT",
-    "TEMPORAL_KEY_DIGIT_ROOT_SPAN_POSITION_COLUMN",
-    "TEMPORAL_KEY_DIGIT_VALUE_COLUMN",
-    "TEMPORAL_KEY_DIGIT_VALUE_AXIS_ORDINAL",
-    "TEMPORAL_KEY_DIGIT_VALUE_COUNT",
-    "TEMPORAL_KEY_DIGIT_VALUE_ROOT_SPAN_POSITION",
-    "TEMPORAL_KEY_DIGIT_VALUE_VALUE",
     "SUMMARY_VALUE_ROOT_SPAN_COUNT",
     "axis_record_rows",
     "basis_geometry_with_body_row_counts",
@@ -514,10 +407,8 @@ __all__ = [
     "record_positions",
     "record_rows",
     "refinement_stage_event_record_rows",
-    "root_span_record_rows",
     "select_records",
     "source_record_rows",
     "summary_positions",
     "summary_rows",
-    "temporal_key_digit_record_rows",
 ]

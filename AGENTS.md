@@ -326,9 +326,12 @@ it does not add a model path.
 Physical high-water storage is never task semantics; only the device logical
 row relation and its offsets are observed by the model and evaluator.
 
-Temporal precedence is literal ragged geometry. Each causal root span has a
-stable source ordinal and zero or more `(temporal axis ordinal, key value)`
-records in `metadata_img`; the shared lowering never derives this key from a
+Temporal precedence is literal ragged source-side geometry. Each causal root
+span has a stable source ordinal and a ragged temporal key in the retained
+`ProductRefinementIndex`; neither relation is copied row-for-row into
+`metadata_img`. The compact metadata contains the axis, buffering, schedule,
+boundary, and source-synthesis operands from which the selected source creates
+that execution relation. The shared lowering never derives a key from a
 modality, address width, or coefficient statistic. The empty key for zero
 temporal axes is the ordinary empty product. Root precedence, stage-major
 generalized-Morton order, present epsilon-ZTC edges, and rejected descendant

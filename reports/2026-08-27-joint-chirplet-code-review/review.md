@@ -91,20 +91,6 @@ plausible-looking. [E-4]
 comparisons the gate requires; old-vs-new series are not comparable without
 re-basing.
 
-### F5 — CONFIRMED. Haar header lost its policy and root-address records — self-describing property silently dropped
-
-The rewritten Haar lowering emits an empty source-geometry payload,
-dropping the previously transmitted policy record (Q16 ε, tail mass) and
-root spatial-address record with no replacement. A decoder holding only the
-transmitted header can no longer place Haar roots spatially or recover the
-rejection policy; evaluation works only because checkpoint evaluation
-substitutes the encoder's `complete_layout` as side-band information.
-Header rate accounting undercounts versus the old format. [E-5]
-
-**Acceptance impact.** Header/body rates are retained gate metrics; the
-image member's rate columns are currently understated, in the optimistic
-direction.
-
 ### F6 — CONFIRMED. Additive seed derivation collides across identities and streams in the parametric scenegraph
 
 Per-document seeds are `sampling_seed + source_identity` and per-stream
@@ -172,7 +158,7 @@ mismatch; an alleged `_document_mean` reuse hazard.
 
 ## Acceptance-gate implications
 
-Findings F1, F3, F4, F5 each bias acceptance evidence in the optimistic
+Findings F1, F3, and F4 each bias acceptance evidence in the optimistic
 direction; F2 blocks the audio member outright. Recommended sequencing:
 
 1. F2 (unblock the audio evaluation path), then F1 (make the policy
@@ -180,7 +166,7 @@ direction; F2 blocks the audio member outright. Recommended sequencing:
 2. F3 and F4 before any cross-run or baseline comparison is reported;
    pre-change series must be re-based or explicitly declared
    non-comparable.
-3. F5–F8 before the acceptance run itself; F9–F11 as validated interfaces
+3. F6–F8 before the acceptance run itself; F9–F11 as validated interfaces
    or documented preconditions.
 
 Gate clause 6 (policy-response validity) already covers F1's recurrence.

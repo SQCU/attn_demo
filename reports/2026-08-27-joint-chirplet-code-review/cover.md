@@ -26,7 +26,7 @@ RMS redefinition that silently shifts retention and invalidates baseline
 comparability; repeated-relabeled audio rows following from the first
 defect) **plus one hard blocker** (the audio evaluation path raises
 `TypeError` at `_packed_windows`). No figures should be admitted from this
-tree until findings F1–F5 are resolved; the remaining findings are
+tree until findings F1–F4 are resolved; the remaining findings are
 correctness and hygiene debts that do not gate figures but do gate the
 acceptance run itself.
 

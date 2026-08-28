@@ -7,7 +7,6 @@ from typing import NamedTuple
 import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
-from . import basis_geometry as geometry_schema
 from .basis_rows import PackedBasisRefinementGraph, PackedBasisRows
 from .product_refinement import lexicographic_relation_order
 from .source_sampling import exclusive_prefix_offsets
@@ -132,8 +131,6 @@ def _first_descendant_cover_by_node(
 
 def _geometry_owners(
     geometry: PackedIntegerDescriptorRows,
-    graph: PackedBasisRefinementGraph,
-    first_cover_by_root: torch.Tensor,
     document_cover_offsets: torch.Tensor,
 ) -> torch.Tensor:
     positions = torch.arange(
@@ -146,43 +143,7 @@ def _geometry_owners(
         positions,
         right=True,
     )
-    owners = document_cover_offsets.index_select(0, documents).clone()
-    tags = geometry.values[:, geometry_schema.BASIS_GEOMETRY_RECORD_TAG_COLUMN]
-    root_records = tags.eq(geometry_schema.BASIS_GEOMETRY_ROOT_SPAN_RECORD)
-    root_record_documents = documents[root_records]
-    root_record_positions = (
-        graph.index.root_spans.document_offsets.index_select(
-            0,
-            root_record_documents,
-        )
-        + geometry.values[
-            root_records,
-            geometry_schema.ROOT_SPAN_LOCAL_POSITION_COLUMN,
-        ]
-    )
-    owners[root_records] = first_cover_by_root.index_select(
-        0,
-        root_record_positions,
-    )
-    key_records = tags.eq(
-        geometry_schema.BASIS_GEOMETRY_TEMPORAL_KEY_DIGIT_RECORD
-    )
-    key_record_documents = documents[key_records]
-    key_root_positions = (
-        graph.index.root_spans.document_offsets.index_select(
-            0,
-            key_record_documents,
-        )
-        + geometry.values[
-            key_records,
-            geometry_schema.TEMPORAL_KEY_DIGIT_ROOT_SPAN_POSITION_COLUMN,
-        ]
-    )
-    owners[key_records] = first_cover_by_root.index_select(
-        0,
-        key_root_positions,
-    )
-    return owners
+    return document_cover_offsets.index_select(0, documents)
 
 
 def coefficient_node_basis_document_covers(
@@ -295,30 +256,8 @@ def coefficient_node_basis_document_covers(
         edge_owners,
         cover_count,
     )
-    root_documents = graph.index.root_spans.document_ids
-    root_count = root_documents.shape[0]
-    first_cover_by_root = torch.full(
-        (root_count,),
-        cover_count,
-        dtype=torch.int64,
-        device=nodes.device,
-    )
-    first_cover_by_root.scatter_reduce_(
-        0,
-        body_roots,
-        body_cover_ids,
-        reduce="amin",
-        include_self=True,
-    )
-    first_cover_by_root = torch.where(
-        first_cover_by_root < cover_count,
-        first_cover_by_root,
-        document_cover_offsets.index_select(0, root_documents),
-    )
     geometry_owners = _geometry_owners(
         geometry,
-        graph,
-        first_cover_by_root,
         document_cover_offsets,
     )
     owned_geometry, owned_geometry_offsets = _pack_positions_by_owner(
