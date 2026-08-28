@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from typing import NamedTuple
 
-import wavelets
+from src.data import wavelets
 
 from .coefficients import (
     CoefficientBatch,

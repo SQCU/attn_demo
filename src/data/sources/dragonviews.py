@@ -4,8 +4,8 @@ from pathlib import Path
 import torch
 from src.terminal_host import terminal_host_tensor
 
-import dragonsdf
-from dragonsdf import DragonSheet
+from src.data.sources import dragonsdf
+from src.data.sources.dragonsdf import DragonSheet
 
 
 def sheet_to(sheet, device):

@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-import dragonviews
+from src.data.sources import dragonviews
 import torch
 import torch.nn.functional as functional
 

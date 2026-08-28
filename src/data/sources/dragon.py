@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 import torch
 
-import dragonviews
+from src.data.sources import dragonviews
 from src.data.cdf97 import (
     analyze_packed_scanlines as analyze_cdf97_packed_scanlines,
     analyze_single_scanlines as analyze_cdf97_single_scanlines,

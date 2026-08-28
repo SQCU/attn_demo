@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 import torch
-import wavelets
+from src.data import wavelets
 
 from .basis_rows import (
     BasisRejectionPolicy,

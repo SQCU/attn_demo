@@ -33,7 +33,7 @@ import math
 
 import torch
 
-import dragonspiral as G
+from src.data.sources import dragonspiral as G
 
 BAND = 0.10          # the specified shell half-thickness
 SOFT = 0.022         # falloff, so the shell edge is not a staircase at any resolution

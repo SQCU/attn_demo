@@ -24,7 +24,7 @@ import torch
 
 import dragonspiral as G
 import mortcoder
-import wavelets
+from src.data import wavelets
 
 BAND = 0.10          # the tint reaches this far from the curve, as specified
 SOFT = 0.025         # falloff width, so the band edge is not a staircase on the output grid

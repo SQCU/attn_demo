@@ -6,7 +6,7 @@ from typing import NamedTuple
 import torch
 
 from src.data.cdf97 import PackedSubbands
-import wavelets
+from src.data import wavelets
 
 
 # ── Dataset-format-v1 archival cell order (quarantined) ─────────────────

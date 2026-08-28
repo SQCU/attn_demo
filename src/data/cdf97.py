@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import torch
 
-import wavelets
+from src.data import wavelets
 
 
 class PackedPlane(NamedTuple):
