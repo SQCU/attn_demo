@@ -307,9 +307,13 @@ The source corrections correspond one-for-one to the ledger:
    codomain width from the supplied decoded `metadata_img` relation and derives
    the finite decomposition depth from the complete task-coordinate layout
    supplied to the decoder, never from whichever reconstructed rows survived a
-   rate policy. It never reopens target-side pre-tokenization fields. Audio,
-   Haar, motion, and pulse echo now emit named secondary relations and
-   source-form evidence from the same recovered coefficient rows.
+   rate policy. It never reopens target-side pre-tokenization fields. Haar
+   source-form metrics compare only identical decoded/target domain extents,
+   document offsets, and runtime codomain widths; a mismatch retains the exact
+   secondary schema with undefined measurements rather than cropping,
+   broadcasting, resizing, or substituting target geometry. Audio, Haar,
+   motion, and pulse echo now emit named secondary relations and source-form
+   evidence from the same recovered coefficient rows.
 8. `codec/task_basis_formats.py`,
    `codec/production_autoembedding_contract.py`,
    `codec/production_autoembedding_evidence.py`, and

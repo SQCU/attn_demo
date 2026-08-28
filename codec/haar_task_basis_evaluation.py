@@ -32,6 +32,11 @@ from src.data.task_metric_relation import (
 )
 
 
+_HAAR_SOURCE_FORM_FUNCTIONAL = (
+    "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
+)
+
+
 class HaarTaskBasisInterpretation(NamedTuple):
     target_geometry: HaarSynthesisGeometry
     reconstruction_geometry: HaarSynthesisGeometry
@@ -44,9 +49,7 @@ def haar_task_basis_evaluation_context(
     basis: HaarTaskBasisConfig,
 ) -> Mapping[str, object]:
     return {
-        "secondary_interpretation": (
-            "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
-        ),
+        "secondary_interpretation": _HAAR_SOURCE_FORM_FUNCTIONAL,
         "coefficient_plane": "haar_mallat_coordinate_layout",
         "transform": basis.transform,
     }
@@ -59,20 +62,77 @@ def _haar_raster_amplitude_relation(
 ) -> TaskMetricRelation:
     """Measure the explicitly named secondary raster interpretation."""
 
-    return packed_field_temporal_metric_relation(
-        source_identities,
-        target.document_offsets,
-        torch.stack((target.heights, target.widths), dim=1),
-        target.channel_counts,
-        target.values,
-        reconstruction.values[:, : target.values.shape[1]],
-        functional_name=(
-            "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
+    match (
+        tuple(target.values.shape) == tuple(reconstruction.values.shape),
+        torch.equal(target.document_offsets, reconstruction.document_offsets),
+        torch.equal(target.heights, reconstruction.heights),
+        torch.equal(target.widths, reconstruction.widths),
+        torch.equal(target.channel_counts, reconstruction.channel_counts),
+    ):
+        case True, True, True, True, True:
+            return packed_field_temporal_metric_relation(
+                source_identities,
+                target.document_offsets,
+                torch.stack((target.heights, target.widths), dim=1),
+                target.channel_counts,
+                target.values,
+                reconstruction.values,
+                functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
+                temporal_axis_names=(),
+                temporal_axis_ordinals=(),
+                support_axis_names=("vertical", "horizontal"),
+                support_axis_ordinals=(0, 1),
+            )
+        case _:
+            pass
+    amplitude_metric = f"error_after_{_HAAR_SOURCE_FORM_FUNCTIONAL}_mse"
+    color_metric = (
+        f"channel_histogram_kl_after_{_HAAR_SOURCE_FORM_FUNCTIONAL}"
+    )
+    covariance_names = (
+        "spatial_error_covariance_vertical_vertical",
+        "spatial_error_covariance_vertical_horizontal",
+        "spatial_error_covariance_horizontal_horizontal",
+    )
+    document_count = source_identities.shape[0]
+    undefined = target.values.new_full(
+        (document_count, 1),
+        torch.nan,
+        dtype=torch.float32,
+    )
+    return TaskMetricRelation(
+        basis_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
+        retained_population_tables=(
+            "secondary_document",
+            "secondary_field_time",
+            "secondary_channel_histogram_time",
         ),
-        temporal_axis_names=(),
-        temporal_axis_ordinals=(),
-        support_axis_names=("vertical", "horizontal"),
-        support_axis_ordinals=(0, 1),
+        tables=(
+            TaskMetricTable(
+                name="secondary_document",
+                axis_names=("source_identity",),
+                axis_coordinates=source_identities[:, None],
+                metric_names=(amplitude_metric,),
+                metric_columns=undefined,
+            ),
+            TaskMetricTable(
+                name="secondary_field_time",
+                axis_names=("source_identity",),
+                axis_coordinates=source_identities[:, None],
+                metric_names=(amplitude_metric, color_metric) + covariance_names,
+                metric_columns=undefined.expand(
+                    document_count,
+                    2 + len(covariance_names),
+                ),
+            ),
+            TaskMetricTable(
+                name="secondary_channel_histogram_time",
+                axis_names=("source_identity", "channel"),
+                axis_coordinates=source_identities.new_empty((0, 2)),
+                metric_names=(color_metric,),
+                metric_columns=undefined.new_empty((0, 1)),
+            ),
+        ),
     )
 
 
