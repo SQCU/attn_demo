@@ -147,11 +147,11 @@ def interpret_haar_task_basis_output(
     del evaluation_configuration
     target_geometry = haar_synthesis_geometry(
         prepared.target.geometry,
-        prepared.target.complete_rows,
+        prepared.encoder.complete_layout,
     )
     reconstruction_geometry = haar_synthesis_geometry(
         geometry,
-        rows,
+        prepared.encoder.complete_layout,
     )
     target = synthesize_haar_raster_amplitudes(
         prepared.target.complete_rows,

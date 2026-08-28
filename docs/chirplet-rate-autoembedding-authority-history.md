@@ -305,8 +305,9 @@ The source corrections correspond one-for-one to the ledger:
    `codec/haar_task_basis_artifacts.py` add the source-owned orthonormal Haar
    inverse. `haar_synthesis_geometry` derives sampled-domain extents and runtime
    codomain width from the supplied decoded `metadata_img` relation and derives
-   the finite decomposition depth from the supplied explicit coefficient
-   addresses; it never reopens target-side pre-tokenization fields. Audio,
+   the finite decomposition depth from the complete task-coordinate layout
+   supplied to the decoder, never from whichever reconstructed rows survived a
+   rate policy. It never reopens target-side pre-tokenization fields. Audio,
    Haar, motion, and pulse echo now emit named secondary relations and
    source-form evidence from the same recovered coefficient rows.
 8. `codec/task_basis_formats.py`,

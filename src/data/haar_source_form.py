@@ -9,7 +9,7 @@ import wavelets
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .basis_rows import PackedBasisRows
+from .basis_rows import PackedBasisLayout, PackedBasisRows
 from .haar import haar_idwt2
 from .source_sampling import exclusive_prefix_offsets
 
@@ -35,9 +35,9 @@ class PackedHaarRasterSynthesis(NamedTuple):
 
 def haar_synthesis_geometry(
     geometry: PackedIntegerDescriptorRows,
-    rows: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
 ) -> HaarSynthesisGeometry:
-    """Reduce decoded metadata and explicit row addresses to Haar operands."""
+    """Reduce decoded metadata and the complete task coordinates to operands."""
 
     summaries = geometry_schema.summary_rows(geometry)
     document_count = summaries.shape[0]
@@ -59,11 +59,11 @@ def haar_synthesis_geometry(
     levels = torch.zeros(
         document_count,
         dtype=torch.int64,
-        device=rows.addresses.device,
+        device=complete_layout.addresses.device,
     ).scatter_reduce(
         0,
-        rows.document_ids,
-        rows.addresses[:, 0],
+        complete_layout.document_ids,
+        complete_layout.addresses[:, 0],
         reduce="amax",
         include_self=True,
     )
