@@ -27,6 +27,19 @@ import os
 import resource
 
 
+def write_text_atomic(path, value: str) -> None:
+    """Publish text through one flushed sibling and an atomic replace."""
+
+    output = Path(path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    pending = output.with_name(f".{output.name}.pending")
+    with pending.open("w") as handle:
+        handle.write(value)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(pending, output)
+
+
 def admit_open_file_capacity(requested: int) -> int:
     """Raise this process's soft descriptor limit and return the admitted value."""
 
@@ -38,20 +51,16 @@ def admit_open_file_capacity(requested: int) -> int:
 
 
 def write_json_atomic(path, value, indent: int = 1) -> None:
-    """Publish a JSON artifact atomically: sibling temp file + os.replace.
+    """Publish a JSON artifact atomically: sibling pending file + os.replace.
 
     The one write mechanism for ledgered artifacts (the publish step of
     sample_benchmark_callgraphs.ledger_append, factored out): a crash
     mid-write leaves the previous artifact intact, never a truncated one.
-    The temp file is a sibling of ``path`` so the replace stays on one
+    The pending file is a sibling of ``path`` so the replace stays on one
     filesystem.
     """
 
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    temp = f"{path}.tmp"
-    with open(temp, "w") as handle:
-        handle.write(json.dumps(value, indent=indent) + "\n")
-    os.replace(temp, path)
+    write_text_atomic(path, json.dumps(value, indent=indent) + "\n")
 
 
 def error_string(error: BaseException, limit: int = 300) -> str:

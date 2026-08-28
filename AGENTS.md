@@ -33,6 +33,50 @@ they are exercised through the repository's existing end-to-end deployment and
 evaluation paths. This authorization does not extend to tests, pytest, asserts,
 guards, or conditional validation inserted into network code.
 
+## Ephemeral accelerator and evidence authority
+
+Read `docs/remote-experiment-evidence-durability.md` before launching remote
+training or evaluation or changing its launcher, checkpoint, telemetry, or
+artifact paths.
+
+> “if we were doing any training or tests today then where are they in the
+> figures dir of the local macbook? lets assume for all future work that the
+> computer where we do a training run might be delete and reinitialized from a
+> rebased image within 10 seconds of our run completing, out of a presumptive
+> politeness on the parto f the node to not reinitialize *during* a training run.”
+>
+> “remember that the kind of policy i'm describing is the sort of policy which
+> will be applied wihtout warning by node operators upon node users and will not
+> be signposted except by extremely tangible and literal messages like these.
+> do not expect to be warned within repo or environment scope that you're going
+> to be cut off after a run!”
+>
+> — User, 2026-08-27
+
+Remote node state is never an artifact authority and no warning or environment
+signal is expected. If training is happening, flushed device metric receipts
+must be mirrored continuously and rendered under this MacBook checkout's
+configured `figures/training_evidence/...` mapping. Training and its complete
+initial/middle/final evaluation are one remote workload. A remote exit code is
+not completion: the remote wrapper must remain alive until this Mac has the
+literal `runs/...` and `figures/training_evidence/...` mappings, has verified
+every terminal artifact digest and byte count, has atomically published a local
+retention receipt beside the figures, and has acknowledged that manifest digest
+to the wrapper. Only then may the node be treated as disposable.
+
+Accelerator work consumes a controller-issued retention contract at the public
+training/evaluation function boundary, not merely in a CLI. A live lease is
+renewed only after successful Mac-side artifact synchronization and figure
+publication; expiry stops the optimizer/evaluator workload. A zero-return run
+must close the explicit evaluation-series reference relation through all three
+aggregate reports, member reports, representative media, metric figures,
+trajectory figures, and the training overview before receipt.
+
+An unreceipted remote computation is not a reportable experiment. Do not launch
+the trainer directly on an accelerator node, defer collection until after the
+run, call retention best-effort, or rely on a node operator to announce an
+impending reinitialization.
+
 ## Dataset service authority
 
 Read `docs/dataset-service-and-replica-authority.md` before changing a corpus,

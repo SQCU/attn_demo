@@ -78,9 +78,9 @@ the 27-axis refinement.
 
 The executable boundary is deliberately small:
 
-- `tools/train_sit_task_basis.py`
+- `tools/remote_experiment.py`
+- `tools/run_sit_task_basis_experiment.py`
 - `tools/eval_sit_task_basis_checkpoint.py`
-- `tools/eval_sit_task_basis_training_series.py`
 - `configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_h200.json`
 - `configs/training/sit_task_basis_10min_h200.json`
 - `configs/sit_continuous_model_default.json`
@@ -103,6 +103,7 @@ See:
 - `docs/literal-metadata-coefficient-sequence-revision-plan.md`
 - `docs/joint-source-acceptance-revision-plan.md`
 - `docs/evaluator-statistical-dataflow.md`
+- `docs/remote-experiment-evidence-durability.md`
 - `docs/dataset-service-and-replica-authority.md`
 
 ## Source layout

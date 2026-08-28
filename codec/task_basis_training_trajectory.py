@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -21,6 +23,7 @@ from codec.task_basis_formats import (
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
 )
 from codec.repository_paths import repository_reference
+from tools.direct_style import write_json_atomic
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,6 +81,12 @@ class ModelFreeBaselineEvidence(NamedTuple):
     basis: str
     panels: tuple[MetricSeries, ...]
     semantics: tuple[Mapping[str, object], ...]
+
+
+class TrainingOverviewEvidence(NamedTuple):
+    figure: Path
+    relation: Path
+    series: tuple[TelemetryMetricSeries, ...]
 
 
 def _distribution_moments(
@@ -1130,14 +1139,26 @@ def _rate_quality_series(
     return tuple(retained)
 
 
-def _telemetry_records(path: str | Path) -> tuple[Mapping[str, object], ...]:
+def _telemetry_records(
+    path: str | Path,
+    incomplete_tail: Literal["reject", "ignore"] = "reject",
+) -> tuple[Mapping[str, object], ...]:
     records = []
-    for line in Path(path).read_text().splitlines():
-        match line.strip():
-            case "":
+    lines = Path(path).read_text().splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        match (
+            line.endswith("\n"),
+            index == len(lines) - 1,
+            incomplete_tail,
+        ):
+            case (False, True, "ignore"):
                 pass
-            case content:
-                records.append(json.loads(content))
+            case _:
+                match line.strip():
+                    case "":
+                        pass
+                    case content:
+                        records.append(json.loads(content))
     return tuple(records)
 
 
@@ -1325,6 +1346,100 @@ def _overview_panels(
     return tuple(_telemetry_panel(by_name[str(name)]) for name in names)
 
 
+def _write_training_overview(
+    telemetry_path: str | Path,
+    output_directory: str | Path,
+    presentation: Mapping[str, object],
+    *,
+    status: Literal["in_progress", "complete"],
+    incomplete_tail: Literal["reject", "ignore"],
+    invocation_sha256: str | None,
+) -> TrainingOverviewEvidence:
+    match presentation:
+        case {
+            "metric_figures": Mapping() as layout_values,
+            "training_overview_columns": list() as overview_names,
+        }:
+            layout = metric_figure_layout_from_mapping(layout_values)
+        case malformed:
+            raise TypeError(f"unsupported training presentation {malformed!r}")
+    telemetry_records = _telemetry_records(
+        telemetry_path,
+        incomplete_tail,
+    )
+    match telemetry_records:
+        case ():
+            raise ValueError(f"training telemetry is empty at {telemetry_path}")
+        case _:
+            pass
+    telemetry = _telemetry_series(telemetry_records)
+    telemetry_receipt = json.dumps(
+        telemetry_records,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    output = Path(output_directory)
+    output.mkdir(parents=True, exist_ok=True)
+    overview_path = write_metric_grid(
+        output / "training_overview.png",
+        _overview_panels(telemetry, overview_names),
+        MetricFigureLayout(
+            columns=layout.columns,
+            rows=(len(overview_names) + layout.columns - 1) // layout.columns,
+            panel_width=layout.panel_width,
+            panel_height=layout.panel_height,
+        ),
+        heading="Training loss, task behavior, and data transport",
+    )
+    telemetry_relation_path = output / "training_telemetry_relation.json"
+    write_json_atomic(
+        telemetry_relation_path,
+        {
+            "status": status,
+            "received_at": datetime.now(timezone.utc).isoformat(),
+            "invocation_sha256": invocation_sha256,
+            "telemetry_prefix_sha256": hashlib.sha256(
+                telemetry_receipt.encode()
+            ).hexdigest(),
+            "telemetry": repository_reference(telemetry_path),
+            "series": [
+                _telemetry_series_mapping(item) for item in telemetry
+            ],
+            "figures": [repository_reference(overview_path)],
+            "overview_figure": repository_reference(overview_path),
+            "latest_training_step": int(telemetry_records[-1]["step"]),
+            "latest_training_seconds": float(
+                telemetry_records[-1]["training_seconds"]
+            ),
+        },
+        indent=2,
+    )
+    return TrainingOverviewEvidence(
+        overview_path,
+        telemetry_relation_path,
+        telemetry,
+    )
+
+
+def write_task_basis_training_overview(
+    telemetry_path: str | Path,
+    output_directory: str | Path,
+    presentation: Mapping[str, object],
+    *,
+    invocation_sha256: str,
+) -> Path:
+    """Render the largest complete prefix of live device metric receipts."""
+
+    return _write_training_overview(
+        telemetry_path,
+        output_directory,
+        presentation,
+        status="in_progress",
+        incomplete_tail="ignore",
+        invocation_sha256=invocation_sha256,
+    ).relation
+
+
 def write_task_basis_training_trajectory(
     report_paths: Sequence[str | Path],
     output_directory: str | Path,
@@ -1457,46 +1572,18 @@ def write_task_basis_training_trajectory(
     rate_quality_figures = tuple(rate_quality_figure_parts)
     model_free_baselines = tuple(model_free_baseline_parts)
     model_free_baseline_figures = tuple(model_free_baseline_figure_parts)
-    telemetry_records = _telemetry_records(telemetry_path)
-    match telemetry_records:
-        case ():
-            raise ValueError(f"training telemetry is empty at {telemetry_path}")
-        case _:
-            pass
-    telemetry = _telemetry_series(telemetry_records)
-    overview_path = write_metric_grid(
-        output / "training_overview.png",
-        _overview_panels(telemetry, overview_names),
-        MetricFigureLayout(
-            columns=layout.columns,
-            rows=(len(overview_names) + layout.columns - 1) // layout.columns,
-            panel_width=layout.panel_width,
-            panel_height=layout.panel_height,
-        ),
-        heading="Training loss, task behavior, and data transport",
-    )
-    telemetry_figures = (overview_path,)
-    telemetry_relation_path = output / "training_telemetry_relation.json"
-    telemetry_relation_path.write_text(
-        json.dumps(
-            {
-                "telemetry": repository_reference(telemetry_path),
-                "series": [
-                    _telemetry_series_mapping(item) for item in telemetry
-                ],
-                "figures": [
-                    repository_reference(path) for path in telemetry_figures
-                ],
-                "overview_figure": repository_reference(overview_path),
-            },
-            indent=2,
-        )
-        + "\n"
+    overview = _write_training_overview(
+        telemetry_path,
+        output,
+        presentation,
+        status="complete",
+        incomplete_tail="reject",
+        invocation_sha256=None,
     )
     path = output / "training_trajectory.json"
-    path.write_text(
-        json.dumps(
-            {
+    write_json_atomic(
+        path,
+        {
                 "format": TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
                 "reports": [
                     repository_reference(path) for path in report_paths
@@ -1543,14 +1630,15 @@ def write_task_basis_training_trajectory(
                     repository_reference(path) for path in rate_quality_figures
                 ],
                 "training_telemetry_relation": repository_reference(
-                    telemetry_relation_path
+                    overview.relation
                 ),
-            },
-            indent=2,
-        )
-        + "\n"
+        },
+        indent=2,
     )
     return path
 
 
-__all__ = ["write_task_basis_training_trajectory"]
+__all__ = [
+    "write_task_basis_training_overview",
+    "write_task_basis_training_trajectory",
+]

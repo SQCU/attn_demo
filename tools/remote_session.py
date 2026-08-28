@@ -1,31 +1,25 @@
-"""Transport-independent remote execution addressed by machine identity.
+"""Remote execution whose terminal state requires controller-side receipt.
 
-A training island is a MACHINE, not an address.  The same machine is
-reachable through several transports (LAN address, tailnet address, a
-hostname alias) and which one works changes while a run is in flight.  A
-session therefore resolves a logical island to whichever transport answers
-right now, and only trusts that transport once the machine identity it
-reports matches the identity the deployment expects.
+A node may be reinitialized without warning immediately after a workload is
+reported complete. Consequently the remote producer is not allowed to report
+completion first. It publishes an artifact manifest and remains alive in
+``awaiting_retention`` until the controller has verified the same repository-
+relative artifacts on the MacBook and acknowledges that manifest digest.
 
-Execution is detached from the connection that starts it.  Remote work runs
-under its own session leader, writes its own log, and records its own exit
-status in a job directory on the machine.  Losing, changing, or deliberately
-closing the control connection therefore cannot disturb training or
-evaluation; reconnecting by any transport re-attaches to the same job.
-
-Artifact retention is a separate, best-effort plane.  A slow or absent data
-connection delays evidence collection and nothing else.
+Machine identity and transport remain separate: a logical island may be
+reached through several addresses, but an address is used only when it answers
+with the expected machine identity.
 """
 
 from __future__ import annotations
 
 import shlex
 import subprocess
-from typing import Any, NamedTuple, Optional, Sequence
+from typing import NamedTuple, Sequence, TypeAlias
 
 
 _IDENTITY_PATH = "/etc/machine-id"
-_JOB_ROOT = ".remote_jobs"
+_JOB_ROOT = "runs/remote_experiments"
 _PROBE_TIMEOUT_SECONDS = 6
 _SSH_BASE = (
     "ssh",
@@ -41,11 +35,15 @@ class IslandUnreachable(RuntimeError):
 
 
 class RemoteJob(NamedTuple):
-    """A detached unit of remote work, addressable across reconnections."""
+    """One immutable remote workload and its literal retained output roots."""
 
     island: str
     name: str
     remote_root: str
+    retained_roots: tuple[str, ...]
+    invocation_sha256: str
+    source_revision: str
+    lease_timeout_seconds: float
 
     @property
     def directory(self) -> str:
@@ -53,68 +51,177 @@ class RemoteJob(NamedTuple):
 
     @property
     def log_path(self) -> str:
-        return f"{self.directory}/log"
+        return f"{self.directory}/workload.log"
+
+    @property
+    def manifest_path(self) -> str:
+        return f"{self.directory}/artifact_manifest.json"
+
+class RemoteRepositoryState(NamedTuple):
+    revision: str
+    status: str
 
 
-def _ssh(transport: str, script: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        (*_SSH_BASE, transport, script),
-        capture_output=True,
-        text=True,
-    )
+class RunningJob(NamedTuple):
+    pid: int
 
 
-def machine_identity(transport: str) -> Optional[str]:
+class AwaitingRetentionJob(NamedTuple):
+    manifest_sha256: str
+
+
+class ExitedJob(NamedTuple):
+    returncode: int
+
+
+class LostJob(NamedTuple):
+    pass
+
+
+class AbsentJob(NamedTuple):
+    pass
+
+
+class UnknownJob(NamedTuple):
+    detail: str
+
+
+RemoteJobState: TypeAlias = (
+    RunningJob
+    | AwaitingRetentionJob
+    | ExitedJob
+    | LostJob
+    | AbsentJob
+    | UnknownJob
+)
+
+
+def _ssh(transport: str, script: str) -> subprocess.CompletedProcess[str]:
+    command = (*_SSH_BASE, transport, script)
+    try:
+        return subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=12,
+        )
+    except subprocess.TimeoutExpired as error:
+        match error.stdout:
+            case bytes() as stdout:
+                stdout_text = stdout.decode()
+            case str() as stdout:
+                stdout_text = stdout
+            case _:
+                stdout_text = ""
+        match error.stderr:
+            case bytes() as stderr:
+                stderr_text = stderr.decode()
+            case str() as stderr:
+                stderr_text = stderr
+            case _:
+                stderr_text = "remote command timed out"
+        return subprocess.CompletedProcess(
+            command,
+            124,
+            stdout_text,
+            stderr_text,
+        )
+
+
+def machine_identity(transport: str) -> str | None:
     """Report who answered, or None when the transport did not answer."""
 
     completed = _ssh(transport, f"cat {_IDENTITY_PATH}")
-    if completed.returncode != 0:
-        return None
-    identity = completed.stdout.strip()
-    return identity or None
+    match completed.returncode:
+        case 0:
+            identity = completed.stdout.strip()
+            return identity or None
+        case _:
+            return None
 
 
 def resolve_transport(
     transports: Sequence[str],
     *,
-    expected_identity: Optional[str],
+    expected_identity: str | None,
     island: str,
 ) -> str:
-    """Return the first transport that answers as the expected machine.
-
-    An address that answers as the WRONG machine is skipped rather than
-    used, so a recycled or reassigned address can never silently receive
-    another island's work.
-    """
+    """Return the first address that answers as the expected machine."""
 
     mismatched: list[tuple[str, str]] = []
     for transport in transports:
-        identity = machine_identity(transport)
-        if identity is None:
-            continue
-        if expected_identity is None or identity == expected_identity:
-            return transport
-        mismatched.append((transport, identity))
+        match machine_identity(transport):
+            case None:
+                pass
+            case identity:
+                match expected_identity:
+                    case None:
+                        return transport
+                    case expected:
+                        match identity == expected:
+                            case True:
+                                return transport
+                            case False:
+                                mismatched.append((transport, identity))
     raise IslandUnreachable(
         f"island {island}: no transport answered as {expected_identity}; "
         f"reachable but mismatched: {mismatched or 'none'}"
     )
 
 
+def _producer_command(job: RemoteJob, command: Sequence[str]) -> tuple[str, ...]:
+    retained_arguments = tuple(
+        argument
+        for root in job.retained_roots
+        for argument in ("--retained-root", root)
+    )
+    return (
+        "python3",
+        "tools/remote_experiment.py",
+        "produce",
+        "--job-directory",
+        job.directory,
+        "--invocation-sha256",
+        job.invocation_sha256,
+        "--source-revision",
+        job.source_revision,
+        "--lease-timeout-seconds",
+        str(job.lease_timeout_seconds),
+        *retained_arguments,
+        "--",
+        *command,
+    )
+
+
 def _launch_script(job: RemoteJob, command: Sequence[str]) -> str:
-    """Build a script that survives the connection which starts it."""
+    """Start the receipt-blocked producer under its own session leader."""
 
     directory = shlex.quote(job.directory)
-    invocation = shlex.join(command)
-    inner = shlex.quote(
-        f"{invocation}; echo $? > {job.directory}/exit"
+    log_path = shlex.quote(job.log_path)
+    launch_claim = shlex.quote(f"{job.directory}/launch.claim")
+    retained_directories = " ".join(
+        shlex.quote(root) for root in job.retained_roots
+    )
+    producer = shlex.join(_producer_command(job, command))
+    stale_state = shlex.join(
+        (
+            f"{job.directory}/exit",
+            f"{job.directory}/producer_exit",
+            f"{job.directory}/awaiting_retention",
+            f"{job.directory}/retention_ack",
+            f"{job.directory}/retention_lease",
+            f"{job.directory}/retention_contract.json",
+            f"{job.directory}/artifact_manifest.json",
+            f"{job.directory}/pid",
+        )
     )
     return (
         f"cd {shlex.quote(job.remote_root)} && "
-        f"mkdir -p {directory} && "
-        f"rm -f {directory}/exit && "
+        f"mkdir -p {directory} {retained_directories} && "
+        f"mkdir {launch_claim} && "
+        f"rm -f {stale_state} && "
         "{ "
-        f"setsid nohup sh -c {inner} > {directory}/log 2>&1 < /dev/null & "
+        f"setsid nohup {producer} > {log_path} 2>&1 < /dev/null & "
         f"echo $! > {directory}/pid; "
         "}"
     )
@@ -125,72 +232,181 @@ def start_detached(
     job: RemoteJob,
     command: Sequence[str],
 ) -> None:
-    """Start remote work that outlives this control connection."""
+    """Start work that cannot terminate before its retention acknowledgement."""
 
     completed = _ssh(transport, _launch_script(job, command))
-    if completed.returncode != 0:
-        raise RuntimeError(
-            f"island {job.island}: could not start {job.name}: "
-            f"{completed.stderr.strip()}"
-        )
+    match completed.returncode:
+        case 0:
+            pass
+        case _:
+            raise RuntimeError(
+                f"island {job.island}: could not start {job.name}: "
+                f"{completed.stderr.strip()}"
+            )
 
 
-def job_state(transport: str, job: RemoteJob) -> dict[str, Any]:
-    """Observe a detached job without disturbing it.
-
-    Returns ``running`` while the session leader is alive, ``exited`` with a
-    return code once it has finished, and ``unknown`` when the control
-    connection could not observe the machine at all — which is a statement
-    about the connection, never about the job.
-    """
+def job_state(transport: str, job: RemoteJob) -> RemoteJobState:
+    """Observe running, awaiting-retention, exited, lost, or absent work."""
 
     directory = shlex.quote(f"{job.remote_root}/{job.directory}")
     completed = _ssh(
         transport,
-        f"pid=$(cat {directory}/pid 2>/dev/null); "
         f"code=$(cat {directory}/exit 2>/dev/null); "
-        f'if [ -n "$code" ]; then echo "exited $code"; '
-        f'elif [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then echo "running $pid"; '
-        f'else echo "absent"; fi',
+        f"digest=$(cat {directory}/awaiting_retention 2>/dev/null); "
+        f"pid=$(cat {directory}/pid 2>/dev/null); "
+        f"claim=$(test -d {directory}/launch.claim && echo claimed); "
+        f'alive=$(test -n "$pid" && kill -0 "$pid" 2>/dev/null && echo alive); '
+        f'case "$code" in ?*) echo "exited $code" ;; *) '
+        f'case "$digest:$alive" in ?*:alive) '
+        f'echo "awaiting_retention $digest" ;; ?*:*) echo "lost" ;; *) '
+        f'case "$pid:$alive:$claim" in ?*:alive:*) '
+        f'echo "running $pid" ;; ?*:*:*|*:*:claimed) echo "lost" ;; *) '
+        f'echo "absent" ;; esac ;; esac ;; esac',
     )
-    if completed.returncode != 0:
-        return {"state": "unknown", "detail": completed.stderr.strip()}
-    parts = completed.stdout.split()
-    if not parts:
-        return {"state": "unknown", "detail": "empty status"}
-    if parts[0] == "exited":
-        return {"state": "exited", "returncode": int(parts[1])}
-    if parts[0] == "running":
-        return {"state": "running", "pid": int(parts[1])}
-    return {"state": "absent"}
+    match completed.returncode:
+        case 0:
+            pass
+        case _:
+            return UnknownJob(completed.stderr.strip())
+    match completed.stdout.split():
+        case ("exited", returncode):
+            return ExitedJob(int(returncode))
+        case ("awaiting_retention", digest):
+            return AwaitingRetentionJob(digest)
+        case ("running", pid):
+            return RunningJob(int(pid))
+        case ("lost",):
+            return LostJob()
+        case ("absent",):
+            return AbsentJob()
+        case response:
+            return UnknownJob(" ".join(response))
 
 
-def attach_or_start(
+def acknowledge_retention(
     transport: str,
     job: RemoteJob,
-    command: Sequence[str],
-) -> str:
-    """Re-attach to work already in flight, or start it once.
+    manifest_sha256: str,
+) -> None:
+    """Acknowledge only the manifest digest verified by the controller."""
 
-    This is what makes a reconnection by a different transport, or after an
-    interruption, continue the same run instead of duplicating it.
-    """
+    directory = shlex.quote(f"{job.remote_root}/{job.directory}")
+    digest = shlex.quote(manifest_sha256)
+    completed = _ssh(
+        transport,
+        f"printf '%s\\n' {digest} > {directory}/.retention_ack.pending && "
+        f"mv {directory}/.retention_ack.pending "
+        f"{directory}/retention_ack",
+    )
+    match completed.returncode:
+        case 0:
+            pass
+        case _:
+            raise RuntimeError(
+                f"island {job.island}: retention acknowledgement failed: "
+                f"{completed.stderr.strip()}"
+            )
 
-    state = job_state(transport, job)
-    if state["state"] == "running":
-        return "attached"
-    if state["state"] == "exited":
-        return "completed"
-    start_detached(transport, job, command)
-    return "started"
+
+def renew_retention_lease(
+    transport: str,
+    job: RemoteJob,
+) -> None:
+    """Permit remote accelerator work only after a successful Mac receipt pass."""
+
+    directory = shlex.quote(f"{job.remote_root}/{job.directory}")
+    digest = shlex.quote(job.invocation_sha256)
+    completed = _ssh(
+        transport,
+        f"printf '%s\\n' {digest} > {directory}/.retention_lease.pending && "
+        f"mv {directory}/.retention_lease.pending "
+        f"{directory}/retention_lease",
+    )
+    match completed.returncode:
+        case 0:
+            pass
+        case _:
+            raise RuntimeError(
+                f"island {job.island}: retention lease renewal failed: "
+                f"{completed.stderr.strip()}"
+            )
+
+
+def remote_repository_state(
+    transport: str,
+    remote_root: str,
+) -> RemoteRepositoryState:
+    """Return the committed revision and literal non-ignored worktree status."""
+
+    root = shlex.quote(remote_root)
+    completed = _ssh(
+        transport,
+        f"cd {root} && git rev-parse HEAD && "
+        "git status --porcelain --untracked-files=normal",
+    )
+    match completed.returncode:
+        case 0:
+            pass
+        case _:
+            raise RuntimeError(
+                "could not inspect remote repository state: "
+                f"{completed.stderr.strip()}"
+            )
+    match completed.stdout.splitlines():
+        case (revision, *status_lines):
+            return RemoteRepositoryState(
+                revision,
+                "\n".join(status_lines),
+            )
+        case response:
+            raise RuntimeError(
+                f"remote repository state was malformed: {response!r}"
+            )
+
+
+def remote_retained_files(
+    transport: str,
+    remote_root: str,
+    retained_roots: Sequence[str],
+) -> tuple[str, ...]:
+    """Return ordinary files already occupying declared output roots."""
+
+    scans = " ".join(
+        f"find {shlex.quote(root)} -type f ! -path '*/.*' -print "
+        "2>/dev/null || :;"
+        for root in retained_roots
+    )
+    completed = _ssh(
+        transport,
+        f"cd {shlex.quote(remote_root)} && {{ {scans} }}",
+    )
+    match completed.returncode:
+        case 0:
+            return tuple(completed.stdout.splitlines())
+        case _:
+            raise RuntimeError(
+                "could not inspect remote retained roots: "
+                f"{completed.stderr.strip()}"
+            )
 
 
 __all__ = [
     "IslandUnreachable",
+    "AbsentJob",
+    "AwaitingRetentionJob",
+    "ExitedJob",
+    "LostJob",
     "RemoteJob",
-    "attach_or_start",
+    "RemoteRepositoryState",
+    "RemoteJobState",
+    "RunningJob",
+    "UnknownJob",
+    "acknowledge_retention",
     "job_state",
     "machine_identity",
     "resolve_transport",
+    "remote_repository_state",
+    "remote_retained_files",
+    "renew_retention_lease",
     "start_detached",
 ]

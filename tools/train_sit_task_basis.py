@@ -6,6 +6,7 @@ import argparse
 from collections.abc import Mapping
 import json
 import math
+import os
 import time
 from pathlib import Path
 import sys
@@ -77,6 +78,7 @@ from src.dnn.modules.task_basis_operations import (
     autoencode_task_basis,
     autoembed_task_basis_rows,
 )
+from tools.retention_context import require_retention_invocation
 
 
 def _save_checkpoint(
@@ -95,45 +97,50 @@ def _save_checkpoint(
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     training_contract = task_basis_training_contract(configuration)
-    torch.save(
-        {
-            "format": TASK_BASIS_CHECKPOINT_FORMAT,
-            "model_state_scope": "complete_task_basis_autoencoder",
-            "model_state": model.state_dict(),
-            "optimizer_state": optimizer.state_dict(),
-            "configuration": dict(configuration),
-            "configuration_reference": configuration_reference,
-            "training_contract": training_contract,
-            "training_contract_sha256": (
-                task_basis_training_contract_sha256(training_contract)
-            ),
-            "training_state": {
-                "step": step,
-                "training_seconds": training_seconds,
-                "presented_documents": presented_documents,
-                "presented_documents_by_source": dict(
-                    presented_documents_by_source
+    pending = path.with_name(f".{path.name}.pending")
+    with pending.open("wb") as checkpoint_stream:
+        torch.save(
+            {
+                "format": TASK_BASIS_CHECKPOINT_FORMAT,
+                "model_state_scope": "complete_task_basis_autoencoder",
+                "model_state": model.state_dict(),
+                "optimizer_state": optimizer.state_dict(),
+                "configuration": dict(configuration),
+                "configuration_reference": configuration_reference,
+                "training_contract": training_contract,
+                "training_contract_sha256": (
+                    task_basis_training_contract_sha256(training_contract)
                 ),
-                "updates_by_source": dict(updates_by_source),
-                "cover_cursors": [
-                    {
-                        "member_ordinal": member.member_ordinal,
-                        "member_name": member.member_name,
-                        "lanes": [
-                            {
-                                "source_identity": cursor.source_identity,
-                                "visit_ordinal": cursor.visit_ordinal,
-                                "cover_ordinal": cursor.cover_ordinal,
-                            }
-                            for cursor in member.cursors
-                        ],
-                    }
-                    for member in cover_cursors
-                ],
+                "training_state": {
+                    "step": step,
+                    "training_seconds": training_seconds,
+                    "presented_documents": presented_documents,
+                    "presented_documents_by_source": dict(
+                        presented_documents_by_source
+                    ),
+                    "updates_by_source": dict(updates_by_source),
+                    "cover_cursors": [
+                        {
+                            "member_ordinal": member.member_ordinal,
+                            "member_name": member.member_name,
+                            "lanes": [
+                                {
+                                    "source_identity": cursor.source_identity,
+                                    "visit_ordinal": cursor.visit_ordinal,
+                                    "cover_ordinal": cursor.cover_ordinal,
+                                }
+                                for cursor in member.cursors
+                            ],
+                        }
+                        for member in cover_cursors
+                    ],
+                },
             },
-        },
-        path,
-    )
+            checkpoint_stream,
+        )
+        checkpoint_stream.flush()
+        os.fsync(checkpoint_stream.fileno())
+    os.replace(pending, path)
 
 
 def _sample_policy(training, step: int) -> BasisRejectionPolicy:
@@ -1544,6 +1551,7 @@ def _source_data_relation(before, after, update_seconds):
 
 
 def train(configuration_path: str | Path) -> Path:
+    require_retention_invocation()
     configuration_file = Path(configuration_path).resolve()
     configuration = load_configuration(configuration_file)
     configuration_reference = str(configuration_file.relative_to(ROOT))

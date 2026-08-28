@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 import sys
 
@@ -25,38 +24,37 @@ from codec.repository_paths import repository_reference
 from codec.task_basis_training_trajectory import (
     write_task_basis_training_trajectory,
 )
+from tools.direct_style import write_json_atomic
+from tools.retention_context import require_retention_invocation
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint-directory", type=Path, required=True)
-    parser.add_argument("--configuration", type=Path, required=True)
-    parser.add_argument("--device", default="cuda:0")
-    arguments = parser.parse_args()
+def evaluate_training_series(
+    checkpoint_directory: Path,
+    configuration_path: Path,
+    device_name: str,
+) -> Path:
+    """Publish one initial/middle/final evaluation into its configured mapping."""
 
-    configuration = load_configuration(arguments.configuration)
-    checkpoint_directory = arguments.checkpoint_directory.expanduser().resolve()
+    require_retention_invocation()
+    configuration_path = configuration_path.expanduser().resolve()
+    configuration = load_configuration(configuration_path)
+    checkpoint_directory = checkpoint_directory.expanduser().resolve()
     output_directory = (
         ROOT / str(configuration["presentation"]["output_directory"])
     )
     output_directory.mkdir(parents=True, exist_ok=True)
     manifest = output_directory / "evaluation_series.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "format": TASK_BASIS_EVALUATION_SERIES_FORMAT,
-                "status": "incomplete",
-                "checkpoint_directory": repository_reference(
-                    checkpoint_directory
-                ),
-                "configuration": repository_reference(
-                    arguments.configuration.expanduser().resolve()
-                ),
-            },
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n"
+    write_json_atomic(
+        manifest,
+        {
+            "format": TASK_BASIS_EVALUATION_SERIES_FORMAT,
+            "status": "incomplete",
+            "checkpoint_directory": repository_reference(
+                checkpoint_directory
+            ),
+            "configuration": repository_reference(configuration_path),
+        },
+        indent=2,
     )
     tombstone_task_basis_matched_wallclock_relation(output_directory)
     preflight_task_basis_matched_wallclock_configuration(configuration)
@@ -77,7 +75,7 @@ def main() -> None:
         name: evaluate_checkpoint(
             checkpoint,
             configuration,
-            device_name=arguments.device,
+            device_name=device_name,
             publish_artifacts=True,
         )
         for name, checkpoint in checkpoints.items()
@@ -118,32 +116,40 @@ def main() -> None:
             matched_wallclock_reference = None
         case Path() as relation_path:
             matched_wallclock_reference = repository_reference(relation_path)
-    pending = manifest.with_name(f"{manifest.name}.pending")
-    pending.write_text(
-        json.dumps(
-            {
-                "format": TASK_BASIS_EVALUATION_SERIES_FORMAT,
-                "status": "complete",
-                "evaluation_scope": evaluation_scope,
-                "checkpoint_directory": checkpoint_directory_reference,
-                "configuration": repository_reference(
-                    arguments.configuration.expanduser().resolve()
-                ),
-                "checkpoints": checkpoint_references,
-                "reports": report_references,
-                "training_trajectory": repository_reference(trajectory),
-                "maximum_training_seconds": float(
-                    configuration["training"]["maximum_training_seconds"]
-                ),
-                "matched_wallclock_relation": matched_wallclock_reference,
-            },
-            indent=2,
-            sort_keys=True,
-        )
-        + "\n"
+    write_json_atomic(
+        manifest,
+        {
+            "format": TASK_BASIS_EVALUATION_SERIES_FORMAT,
+            "status": "complete",
+            "evaluation_scope": evaluation_scope,
+            "checkpoint_directory": checkpoint_directory_reference,
+            "configuration": repository_reference(configuration_path),
+            "checkpoints": checkpoint_references,
+            "reports": report_references,
+            "training_trajectory": repository_reference(trajectory),
+            "maximum_training_seconds": float(
+                configuration["training"]["maximum_training_seconds"]
+            ),
+            "matched_wallclock_relation": matched_wallclock_reference,
+        },
+        indent=2,
     )
-    pending.replace(manifest)
-    print(manifest)
+    return manifest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--checkpoint-directory", type=Path, required=True)
+    parser.add_argument("--configuration", type=Path, required=True)
+    parser.add_argument("--device", default="cuda:0")
+    arguments = parser.parse_args()
+    print(
+        evaluate_training_series(
+            arguments.checkpoint_directory,
+            arguments.configuration,
+            arguments.device,
+        )
+    )
 
 
 match __name__:

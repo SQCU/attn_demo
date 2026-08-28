@@ -357,7 +357,9 @@ def write_metric_comparison_grid(
             (column * layout.panel_width, 42 + row * layout.panel_height),
             (layout.panel_width, layout.panel_height),
         )
-    image.save(output)
+    pending = output.with_name(f".{output.stem}.pending{output.suffix}")
+    image.save(pending)
+    pending.replace(output)
     return output
 
 
@@ -383,7 +385,9 @@ def write_metric_grid(
             (layout.panel_width, layout.panel_height),
             terminal_index=None,
         )
-    image.save(output)
+    pending = output.with_name(f".{output.stem}.pending{output.suffix}")
+    image.save(pending)
+    pending.replace(output)
     return output
 
 
