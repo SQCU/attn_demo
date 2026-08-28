@@ -6,11 +6,12 @@
   "task_basis_source_members": {
     "audio_chirplet": {
       "task_basis_source": {
-        "name": "complete_complex_audio_chirplet_frame_v1",
+        "name": "source_assigned_complex_audio_chirplet_frame_v2",
         "audio_chirplet": {
           "window_lengths": [256, 1024, 4096],
           "hop_lengths": [128, 512, 2048],
           "chirp_rates_hz_per_second": [-2048, -512, -128, -32, 0, 32, 128, 512, 2048],
+          "chirp_rate_assignment_law": "sample_identity_phase_window_round_robin_v1",
           "window_law": "rectangular_v1",
           "boundary_law": "zero_extension_v1",
           "support_rms_law": "document_coefficient_row_l2_rms_v1"

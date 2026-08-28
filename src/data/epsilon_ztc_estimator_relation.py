@@ -110,13 +110,11 @@ def _present_node_mask(
     return node_present
 
 
-def _owned_parent_present_mask(
-    packet: BasisEncoderTensorPacket,
-    node_present: torch.Tensor,
-) -> torch.Tensor:
-    return node_present.index_select(
+def _candidate_edge_parents(packet: BasisEncoderTensorPacket) -> torch.Tensor:
+    index = packet.intrinsic_sparsity.index
+    return index.parent_positions.index_select(
         0,
-        packet.cover_ownership.edge_owned_parent_node_positions,
+        packet.intrinsic_sparsity.field_node_positions,
     )
 
 
@@ -125,14 +123,9 @@ def epsilon_ztc_document_counts(
 ) -> PackedEpsilonZTCDocumentCounts:
     """Count the packet's owned accepted-parent candidates without labels."""
 
-    ownership = packet.cover_ownership
-    owned_parent_present = _owned_parent_present_mask(
-        packet,
-        _present_node_mask(packet),
-    )
-    candidate_parents = ownership.edge_owned_parent_node_positions[
-        owned_parent_present
-    ]
+    edge_parents = _candidate_edge_parents(packet)
+    parent_present = _present_node_mask(packet).index_select(0, edge_parents)
+    candidate_parents = edge_parents[parent_present]
     candidate_documents = _node_document_ids(packet).index_select(
         0,
         candidate_parents,
@@ -259,22 +252,20 @@ def prepare_epsilon_ztc_relation(
     document_count = packet.rows.document_offsets.shape[0] - 1
     node_documents = _node_document_ids(packet)
     node_present = _present_node_mask(packet)
-    ownership = packet.cover_ownership
-    owned_parent_present = _owned_parent_present_mask(packet, node_present)
-    selected_field_edges = ownership.edge_owned_field_positions[
-        owned_parent_present
-    ]
-    selected_complete_edges = ownership.edge_owned_complete_positions[
-        owned_parent_present
-    ]
-    selected_sibling_ordinals = (
-        ownership.edge_owned_complete_sibling_ordinals[
-            owned_parent_present
-        ]
+    edge_parents = _candidate_edge_parents(packet)
+    edge_positions = torch.arange(
+        edge_parents.shape[0],
+        dtype=torch.int64,
+        device=edge_parents.device,
     )
-    selected_parents = ownership.edge_owned_parent_node_positions[
-        owned_parent_present
-    ]
+    parent_present = node_present.index_select(0, edge_parents)
+    selected_field_edges = edge_positions[parent_present]
+    selected_complete_edges = selected_field_edges
+    selected_parents = edge_parents[parent_present]
+    selected_sibling_ordinals = (
+        selected_complete_edges
+        - index.child_offsets.index_select(0, selected_parents)
+    )
 
     selected_nodes = packet.rows.refinement_node_positions
     node_count = index.node_stages.shape[0]
@@ -283,9 +274,9 @@ def prepare_epsilon_ztc_relation(
         minlength=node_count,
     )
     candidate_counts_by_parent = (
-        ownership.complete_candidate_child_counts_by_node
+        index.child_offsets.diff()
         * node_present.to(
-            ownership.complete_candidate_child_counts_by_node.dtype
+            index.child_offsets.dtype
         )
     )
     node_event_counts = (

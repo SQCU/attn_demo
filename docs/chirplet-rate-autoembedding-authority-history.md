@@ -110,6 +110,12 @@ covers, exhaust them, stitch their results, and keep the scientific target
 unchanged. Context length is an execution operand, not a source-analysis or
 target-definition operand.
 
+That paragraph records the transcript's dated, pre-implementation vocabulary.
+It authorizes bounded execution of one unchanged document; it does not
+authorize the subsequently rejected source implementation in which every
+physical slice became a separately prepared header-bearing document. The
+present implementation names those physical slices exact continuation spans.
+
 For audio, the bootstrap law was then made concrete:
 
 > "as long as this is by unsupervised learning that comes from looking at
@@ -128,6 +134,21 @@ conditioning. It neither defines the chirplet task target nor licenses
 deleting coefficient rows to fit a context. The exact complete multi-window
 frame is `C`; a sampled policy selects the ancestor-closed conditioning
 relation `C_R`; the shared decoder is trained and evaluated against `C`.
+
+The same 2026-08-27 turn fixed the only admitted two-family coefficient
+projection distinction:
+
+> "the only place where 'scale' reappears is that we have two embedding tables
+> and unembedding tables in our encoder and decoder: one for the coarsest scale,
+> which is a scatter gather along morton tree metadata rather than a tensorview
+> dimensino, btw, and one for all other scales."
+
+This is user message `msg_01a0409f-26ed-7041-b96b-0a5634100d34` at
+`2026-08-27T00:29:27.149Z`, JSONL line 39976 in the Codex transcript cited
+above. “Coarsest” is consequently the explicit graph relation
+`refinement_stage == 0`; it is not a Haar address field, audio window family,
+source kind, channel count, tensor dimension, or source-selected operation.
+Every transitive basis uses that same scatter/gather law.
 
 ### 2026-08-27 through 2026-08-28: one cross-source experiment and retained evidence
 
@@ -208,7 +229,7 @@ The requested invariant examples were then enumerated on 2026-08-25:
 This requires exact task-space reductions and selected interpretive artifacts.
 It does not require a second materialized copy of every coefficient address or
 a retained per-row comparison table. The same transcript authorizes exhaustive
-physical covers for a complete document that exceeds one model call, and the
+bounded execution for a complete document that exceeds one model call, and the
 repository boundary permits only compact retained relation columns and
 explicitly selected display artifacts to cross the host seam.
 
@@ -251,6 +272,10 @@ prune.
 ## Regression ledger
 
 The recovered history identifies these source-level errors:
+
+Items that name physical covers describe the rejected 2026-08-28 execution
+state only. They are retained as causal history and do not name a current data
+type, module, or supported model path.
 
 1. **Document RMS was assigned network authority.** One complete-document
    statistic was reused for `c_in`, `c_out`, loss, and autoembedding even
@@ -374,14 +399,58 @@ The recovered history identifies these source-level errors:
     centered arrays. These exact reductions have compact integer bins and
     mergeable float64 moments and do not require population-sized grouping
     objects.
+22. **Source modules were allowed to assign the architecture's projection
+    family.** Haar selected the two families from its basis-round address,
+    while audio, motion, and pulse echo forced every row through the refined
+    family. This made the supposedly shared coarsest/refined scatter a
+    source-specific choice and omitted every chirplet root from the coarsest
+    matrix. It also conflated Haar's statistical resolution bands with the
+    architecture's one graph-stage distinction.
+23. **Training telemetry had no schema identity and mislabeled physical
+    samples.** A JSONL record could silently change continuation and
+    normalization meaning while retaining the same apparent shape. Each
+    physical call's input-row count was also named a document high-water,
+    making it impossible to distinguish one span observation from the maximum
+    and total work of an encoder, epsilon-ZTC encoder, or decoder stream.
+24. **A numeric causal envelope was called exact reachability.** The former
+    continuation admitted every present position in
+    `[first - L * (W - 1), limit)`. That is safe for output equality, but it
+    includes rows separated by holes that have no attention path to an owned
+    output. The false dependency count could reject a physical capacity that
+    fits the actual computation.
+25. **Training overwrote the mandatory task metric.** After applying the
+    source-selected complete-document metric functional, the trainer replaced
+    its population-normalized MSE column with a separately accumulated span
+    reducer. Evaluation retained the source functional unchanged, so the same
+    named metric had two implementations and could drift between training and
+    evaluation.
+26. **Decoder receipt ownership was constructed and then ignored.** The
+    schedule emitted the exact newly owned body ordinals, but receipt folding
+    scattered through decoder-returned identities instead. Dead complete-layout
+    and source-identity operands made that alternate authority look checked
+    even though the accumulator never consumed them.
+27. **Changed projection semantics reused old evidence identities.** Evidence
+    produced under source-selected projection families and evidence produced
+    under graph-stage-derived families named the same autoembedding basis and
+    series schemas. Those relations are not semantically interchangeable.
+28. **Audio analysis materialized a full chirp-rate Cartesian product.** For
+    every time window it emitted a complete FFT once for each of nine chirp
+    rates. Each chirp demodulation is unitary and each resulting full FFT is
+    independently invertible; synthesis reconstructed all nine and averaged
+    them. The observed eight-second stereo relation was therefore
+    `(3000*256 + 750*1024 + 188*4096)*9 = 20,754,432` rows. Stereo contributed
+    four real value lanes, not another row factor. This was source-analysis
+    duplication, not generalized-Morton, header, Opus, or channel lowering.
 
-The 20,754,432-row eight-second stereo audio target is not itself a regression.
-It is the declared complete population of three half-overlap window families,
-nine chirp rates, and every complex FFT bin. Rate policies may select a small
-`C_R`, and execution may cover `C` in bounded pieces, but neither may silently
-replace `C`. The correct optimization target is removal of duplicate physical
-representations and earlier subtree rejection before model allocation, not a
-change to the scientific coefficient target.
+The 20,754,432-row relation was the literal population emitted by the rejected
+full-Cartesian configuration: three half-overlap window families, nine complete
+chirp-rate frames, and every complex FFT bin. Calling that relation complete
+did not establish that its analysis density was scientifically necessary. The
+correction below changes the declared source functional itself using the exact
+unitary argument; it is not a rate policy or a context-fitting prune. For any
+declared source functional, rate policies may select a small `C_R` and exact
+continuation may execute its unchanged `C` in bounded physical spans, but
+neither operation may silently redefine `C` merely to fit context.
 
 ## Correction closure
 
@@ -450,22 +519,23 @@ The source corrections correspond one-for-one to the ledger:
    declared roots on the Mac and requires its separate local receipt before a
    remote run is complete. The evidence closure additionally requires the
    source-owned receipts to equal the complete local artifact tree.
-10. `src/data/task_basis_cover_schedule.py` again performs one
+10. `src/data/task_basis_microbatch_sampling.py` performs one
     permutation-invariant uniform source draw per global microbatch ordinal.
     `tools/train_sit_task_basis.py` draws the configured global accumulation
     count independently, updates per-source visit ordinals only when selected,
-    exhausts each ragged document's covers, and takes one optimizer step after
-    their objective mean. Population fragments carry the one global count;
-    there is no member-derived count, source cycle, execution permutation, or
-    every-source-per-update condition.
-11. `src/data/task_metric_relation.py` now aligns nested coefficient relations
-    only by their stable source-authored complete-row identity. Equal complete
-    layouts reuse existing coordinate and value tensors; a selected subset uses
-    `searchsorted` against the complete ordinal relation and zero-fills only its
-    missing value side. Row error is folded in physical-sized chunks. The
-    non-retained `coefficient_union` table has been deleted from Haar, audio,
-    finite-product, and production-evidence schemas; document, temporal,
-    histogram, covariance, rate, and source-synthesis relations remain.
+    exhausts each ragged document's exact continuation spans, and takes one
+    optimizer step after their objective mean. Population fragments carry the
+    one global count; there is no member-derived count, source cycle, execution
+    permutation, or every-source-per-update condition.
+11. `src/data/task_metric_relation.py` now aligns coefficient relations only by
+    their stable source-authored complete-row identity. It unions compact scalar
+    ordinals rather than rebuilding the wide coordinate product, so equal,
+    nested, disjoint, and partially overlapping supports all produce the true
+    `A ∪ B` relation and zero-fill only the absent value side. Row error is
+    folded in physical-sized chunks. The non-retained `coefficient_union` table
+    has been deleted from Haar, audio, finite-product, and production-evidence
+    schemas; document, temporal, histogram, covariance, rate, and
+    source-synthesis relations remain.
 12. Row and scalar cardinalities remain int64 through grouped reduction.
     Compact counts convert once to float64 at quotient and retained-table
     construction, so the active exact range is `2^53`, not a repeated-addition
@@ -479,33 +549,32 @@ The source corrections correspond one-for-one to the ledger:
     centered-deviation law and key have no parser or compatibility path.
 15. `src/data/model_tensor_packets.py` transports selected rows through
     `realized_graph.index.original_node_positions` exactly once before pairing
-    them with the complete intrinsic graph. Physical cover lowering is now the
-    sole operation that localizes those complete ordinals.
+    them with the complete intrinsic graph. Bounded continuation retains those
+    complete ordinals literally; it does not rebuild identity from a physical
+    span.
 16. The selected-autoembedding reduction retains its actual identity-
     intersection row count, live-scalar count, and squared error. A zero match
     is undefined, never zero error; retained distributions report finite and
     undefined counts separately and reduce finite members even when another
     sampled document has empty selected support.
-17. The trainer allocates the exact complete-document receipt on the first
-    physical cover and folds every detached output immediately. It no longer
-    retains or replays a tuple of coefficient-sized cover outputs.
-18. Header-once execution remains a blocking correction. The current whole-
-    carrier transformer has no continuation state, but its `L` strictly local-
-    causal layers admit an exact bounded construction. A call owning absolute
-    logical output range `[first, limit)` recomputes raw input beginning at
-    `max(0, first - L * (W - 1))`, preserves absolute RoPE/mask positions,
-    and emits and loss-owns only `[first, limit)`. Overlap output is discarded
-    while its gradient path into the newly owned output remains live. Metadata
-    and graph RVQ tokens must first be prepared once in the document prefix;
-    overlap recomputation does not transmit, rate-count, or evaluate another
-    header. The selected encoder body and complete decoder body are distinct
-    logical streams with independently constructed owned ranges and overlaps;
-    a cover is an output/loss ownership range, never a document. Merely
-    relabeling or dividing repeated-cover telemetry is forbidden. No further
-    full training run precedes this source tranche. The independent
-    production-autoembedding diagnostic is already removed from that loop and
-    now applies the shared embedding/unembedding once to the complete selected
-    row relation.
+17. `src/data/task_basis_document_execution.py` allocates the exact
+    complete-document receipt and the trainer and checkpoint evaluator fold
+    each newly owned decoder row immediately by stable complete-row identity.
+    No tuple of coefficient-sized span outputs is retained or replayed.
+18. Header-once execution is implemented through the shared exact-continuation
+    reduction. A span owning absolute logical output range `[first, limit)`
+    computes the exact present-row predecessor union once per local-causal
+    layer. The numeric `L * (W - 1)` envelope is only a search bound; absent
+    logical positions are not treated as dependencies or charged to physical
+    capacity. The span preserves absolute RoPE/mask positions and emits and
+    loss-owns only its scheduled rows. Overlap output is discarded while its
+    gradient path into the newly owned output remains live. Metadata and graph
+    RVQ are prepared once; overlap recomputation does not transmit, rate-count,
+    or evaluate another header. The selected encoder stream, the epsilon-ZTC
+    censored-encoder stream, and the complete decoder stream have independently
+    constructed owned ranges and predecessor closures. The deleted cover
+    implementation has no compatibility path. Production autoembedding applies
+    the shared embedding/unembedding once to the complete selected row relation.
 19. The encoder, epsilon-ZTC encoder, and decoder now own independent capacity
     caches. Growing one carrier releases and replaces only that carrier.
 20. Matched-wallclock references are a declarative subset. Every supplied
@@ -519,6 +588,61 @@ The source corrections correspond one-for-one to the ledger:
     other task relation. Coordinate-error covariance uses bounded float64
     weighted moments and the parallel central-moment merge, with no global
     frame unique relation or complete-population centered-coordinate tensor.
+22. `src/data/basis_rows.py` maps the literal complete-row
+    `refinement_stages` column to exactly two projection family IDs: stage zero
+    is coarsest and every positive stage is refined. The shared packet
+    constructor applies that mapping for Haar, audio, motion, and pulse echo.
+    Source-owned population boundaries now carry only statistical-class and
+    resolution-band coordinates; they cannot select model matrices.
+23. Training telemetry JSONL records and their materialized metric relation
+    previously had no schema identity. Both now carry distinct formats from
+    the shared format authority, and the trajectory reader refuses records
+    without the exact current continuation and normalization semantics. Each
+    retained physical observation is named `physical_input_row_count`, while
+    per-document receipts separately retain the count, total input rows, and
+    high-water for the encoder, epsilon-ZTC encoder, and decoder streams.
+24. `present_local_causal_reachability` performs the same reverse layerwise
+    union over present logical positions for both schedule capacity and actual
+    recomputation. The numeric radius is only a bounded candidate search; holes
+    are not dependencies. The schedule retains only O(span-count) disjoint
+    ownership bounds; the exact bounded predecessor positions are materialized
+    only for the active continuation call and are then released.
+25. The span reducer remains only the differentiable loss partition. Retained
+    training metrics are the unchanged result of
+    `conditioned_task_basis_metric_relation`, the same complete-document
+    functional used by checkpoint evaluation.
+26. Every decoder span folds through its schedule-owned body ordinals. The
+    unused complete-layout accumulator argument and source-identity receipt
+    field are deleted, leaving one ownership relation rather than a second
+    decoder-selected scatter.
+27. The production-autoembedding basis relation advances to graph-stage
+    projection v4, and the standalone initial/middle/final series advances to
+    v7. Old source-selected-family evidence cannot enter the corrected series
+    under an aliased schema.
+28. The audio source assigns exactly one configured chirp rate to each window
+    by its declared sample-identity/window-family/window-ordinal law, retains
+    that rate as the explicit coefficient address, and performs one FFT for
+    that window. Canonical synthesis applies the named inverse modulation and
+    counts the window once. The same representative consequently has
+    2,306,048 complete rows, a ninefold reduction with unchanged exact
+    source-form reconstruction. Opus still ranks rows only after this complete
+    source relation exists. Because chirp demodulation and the FFT are unitary,
+    the aggregate per-window-family coefficient energy and population RMS are
+    invariant to which configured chirp rate the window receives.
+29. The task metric constructs the literal support union from the compact
+    source-authored `complete_row_positions` relation. Equal, nested, disjoint,
+    and partially overlapping target/reconstruction supports therefore all
+    retain `A ∪ B`; the absent side is zero-extended and reconstruction-only
+    rows contribute inventions and value error. It never recreates or globally
+    sorts the wide `(document, root, address...)` coordinate product.
+30. Sparse-MoE router load is accumulated as exact int64 counts across every
+    physical continuation call and every independently sampled ragged
+    microbatch in one logical optimizer update. The selected encoder and
+    epsilon-ZTC encoder streams feed the same shared encoder-router population;
+    decoder counts remain separate. Each layer applies its configured router
+    bias nudge exactly once after the sole optimizer step. Activation
+    recomputation can overwrite the dependency's scratch load buffer but cannot
+    re-add to the outer accumulator, and evaluation mode does not accumulate.
 
 The failed execution is retained rather than relabeled. Revision
 `811eb2746e1771dcbcc6cc47a6254fd717c0cfba` produced the local receipt at

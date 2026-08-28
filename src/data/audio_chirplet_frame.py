@@ -1,4 +1,4 @@
-"""Complete-frame round trip through canonical-dual overlap-add synthesis."""
+"""Source-assigned frame round trip through canonical-dual synthesis."""
 
 from __future__ import annotations
 
@@ -7,10 +7,12 @@ from typing import NamedTuple
 import torch
 
 from .audio_chirplet_analysis import (
-    _chirp_demodulation,
     _first_window_start,
     _packed_windows,
     _window_values,
+    audio_chirplet_assigned_rate_indices,
+    audio_chirplet_demodulations,
+    audio_chirplet_rate_assignment_phases,
 )
 from .audio_chirplet_types import AudioChirpletConfig
 from .audio_media import PackedAudioClips
@@ -34,7 +36,18 @@ def _scatter_complete_frame(
         device=clips.values.device,
     )
     rate_count = len(config.chirp_rates_hz_per_second)
-    for length, hop in zip(config.window_lengths, config.hop_lengths):
+    assignment_phases = audio_chirplet_rate_assignment_phases(
+        clips.sample_ids,
+        rate_count,
+    )
+    configured_rates = torch.tensor(
+        config.chirp_rates_hz_per_second,
+        dtype=torch.float32,
+        device=clips.values.device,
+    )
+    for window_family, (length, hop) in enumerate(
+        zip(config.window_lengths, config.hop_lengths)
+    ):
         first_window_start = _first_window_start(length, config.window_law)
         windows, documents, ordinals, _ = _packed_windows(
             clips,
@@ -69,28 +82,34 @@ def _scatter_complete_frame(
         denominator.index_add_(
             0,
             output_positions[live],
-            window.square()[None, :].expand_as(live)[live] * rate_count,
+            window.square()[None, :].expand_as(live)[live],
         )
-        for chirp_rate in config.chirp_rates_hz_per_second:
-            demodulation = _chirp_demodulation(
-                length,
-                chirp_rate,
-                clips.sample_rate,
-                device=clips.values.device,
-            )
-            coefficients = torch.fft.fft(
-                windows.to(torch.complex64)
-                * window[None, :, None]
-                * demodulation[None, :, None],
-                dim=1,
-                norm="ortho",
-            )
-            reconstructed = (
-                torch.fft.ifft(coefficients, dim=1, norm="ortho")
-                * demodulation.conj()[None, :, None]
-                * window[None, :, None]
-            ).real
-            output.index_add_(0, output_positions[live], reconstructed[live])
+        assigned_rate_indices = audio_chirplet_assigned_rate_indices(
+            assignment_phases,
+            documents,
+            window_family,
+            ordinals,
+            rate_count,
+        )
+        demodulations = audio_chirplet_demodulations(
+            length,
+            configured_rates.index_select(0, assigned_rate_indices),
+            clips.sample_rate,
+            device=clips.values.device,
+        )
+        coefficients = torch.fft.fft(
+            windows.to(torch.complex64)
+            * window[None, :, None]
+            * demodulations[:, :, None],
+            dim=1,
+            norm="ortho",
+        )
+        reconstructed = (
+            torch.fft.ifft(coefficients, dim=1, norm="ortho")
+            * demodulations.conj()[:, :, None]
+            * window[None, :, None]
+        ).real
+        output.index_add_(0, output_positions[live], reconstructed[live])
     output = output / denominator[:, None]
     return PackedAudioClips(
         values=output,
@@ -141,10 +160,13 @@ def complete_audio_chirplet_frame_roundtrip(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
 ) -> AudioChirpletFrameRoundTrip:
-    """Analyze/synthesize the complete lattice and remeasure its coefficients."""
+    """Analyze/synthesize the assigned lattice and remeasure its coefficients."""
 
-    match config.boundary_law:
-        case "zero_extension_v1":
+    match (config.boundary_law, config.chirp_rate_assignment_law):
+        case (
+            "zero_extension_v1",
+            "sample_identity_phase_window_round_robin_v1",
+        ):
             pass
         case unsupported:
             raise TypeError(
@@ -163,9 +185,21 @@ def complete_audio_chirplet_frame_roundtrip(
         dtype=torch.int64,
         device=clips.values.device,
     )
-    for length, hop in zip(config.window_lengths, config.hop_lengths):
+    rate_count = len(config.chirp_rates_hz_per_second)
+    assignment_phases = audio_chirplet_rate_assignment_phases(
+        clips.sample_ids,
+        rate_count,
+    )
+    configured_rates = torch.tensor(
+        config.chirp_rates_hz_per_second,
+        dtype=torch.float32,
+        device=clips.values.device,
+    )
+    for window_family, (length, hop) in enumerate(
+        zip(config.window_lengths, config.hop_lengths)
+    ):
         first_window_start = _first_window_start(length, config.window_law)
-        target_windows, documents, _, window_counts = _packed_windows(
+        target_windows, documents, ordinals, window_counts = _packed_windows(
             clips,
             length=length,
             hop=hop,
@@ -188,42 +222,47 @@ def complete_audio_chirplet_frame_roundtrip(
             config.window_law,
             device=clips.values.device,
         )
-        for chirp_rate in config.chirp_rates_hz_per_second:
-            demodulation = _chirp_demodulation(
-                length,
-                chirp_rate,
-                clips.sample_rate,
-                device=clips.values.device,
-            )
-            target_coefficients = torch.fft.fft(
-                target_windows.to(torch.complex64)
-                * window[None, :, None]
-                * demodulation[None, :, None],
-                dim=1,
-                norm="ortho",
-            )
-            reconstructed_coefficients = torch.fft.fft(
-                reconstructed_windows.to(torch.complex64)
-                * window[None, :, None]
-                * demodulation[None, :, None],
-                dim=1,
-                norm="ortho",
-            )
-            coefficient_error.index_add_(
-                0,
-                documents,
-                (target_coefficients - reconstructed_coefficients)
-                .abs()
-                .square()
-                .mul(live_channels)
-                .sum((1, 2)),
-            )
+        assigned_rate_indices = audio_chirplet_assigned_rate_indices(
+            assignment_phases,
+            documents,
+            window_family,
+            ordinals,
+            rate_count,
+        )
+        demodulations = audio_chirplet_demodulations(
+            length,
+            configured_rates.index_select(0, assigned_rate_indices),
+            clips.sample_rate,
+            device=clips.values.device,
+        )
+        target_coefficients = torch.fft.fft(
+            target_windows.to(torch.complex64)
+            * window[None, :, None]
+            * demodulations[:, :, None],
+            dim=1,
+            norm="ortho",
+        )
+        reconstructed_coefficients = torch.fft.fft(
+            reconstructed_windows.to(torch.complex64)
+            * window[None, :, None]
+            * demodulations[:, :, None],
+            dim=1,
+            norm="ortho",
+        )
+        coefficient_error.index_add_(
+            0,
+            documents,
+            (target_coefficients - reconstructed_coefficients)
+            .abs()
+            .square()
+            .mul(live_channels)
+            .sum((1, 2)),
+        )
         coefficient_scalar_counts += (
             window_counts
             * length
             * clips.channel_counts
             * 2
-            * len(config.chirp_rates_hz_per_second)
         )
     return AudioChirpletFrameRoundTrip(
         reconstruction=reconstruction,

@@ -66,10 +66,9 @@ class PackedCoefficientRowStatisticalCoordinates(NamedTuple):
 
 
 class PackedCoefficientRowBoundary(NamedTuple):
-    """Source-declared affine operands aligned with complete coefficient rows."""
+    """Source-declared population coordinates for complete coefficient rows."""
 
     coordinate_law: CoefficientRowPopulationCoordinateLaw
-    projection_family_ids: torch.Tensor
     statistical_coordinates: PackedCoefficientRowStatisticalCoordinates
 
 

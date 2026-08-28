@@ -10,9 +10,7 @@ import wavelets
 
 from .basis_rows import (
     BasisRejectionPolicy,
-    COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
     PackedBasisRows,
-    REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
 )
 from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
@@ -56,23 +54,12 @@ class HaarTaskBasisConfig(NamedTuple):
 def haar_coefficient_row_boundary(
     rows: PackedBasisRows,
 ) -> PackedCoefficientRowBoundary:
-    """Declare Haar projection family, statistical class, and octave."""
+    """Declare Haar population statistical class and octave."""
 
     basis_rounds = rows.addresses[:, 0].to(torch.int64)
     refined = basis_rounds.ne(0)
     return PackedCoefficientRowBoundary(
         coordinate_law="basis_round_address_column_0",
-        projection_family_ids=torch.where(
-            refined,
-            basis_rounds.new_full(
-                basis_rounds.shape,
-                REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
-            ),
-            basis_rounds.new_full(
-                basis_rounds.shape,
-                COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
-            ),
-        ),
         statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
             statistical_class_ids=refined.to(torch.int64),
             resolution_band_ids=basis_rounds,
@@ -323,7 +310,6 @@ def prepare_analyzed_haar_task_basis_autoencoding(
                 target.rows.document_offsets,
                 target.intrinsic_graph.critical_log_epsilon
             ),
-            boundary.projection_family_ids,
             bind_configured_coefficient_preconditioning(
                 coefficient_preconditioning,
                 boundary,

@@ -5,10 +5,15 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import json
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from codec.literal_numeric import literal_integer, literal_real
-from codec.task_basis_formats import TASK_BASIS_EVALUATION_SERIES_FORMAT
+from codec.task_basis_formats import (
+    TASK_BASIS_EVALUATION_FORMAT,
+    TASK_BASIS_EVALUATION_SERIES_FORMAT,
+    TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT,
+    TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
+)
 
 
 CHECKPOINT_NAMES = ("initial", "middle", "final")
@@ -25,6 +30,10 @@ class TaskBasisArtifactReceipt(NamedTuple):
 
     source_case: str
     artifact_case: str
+    publication_case: Literal[
+        "model_reconstruction",
+        "production_autoembedding",
+    ]
     policy_name: str
     critical_epsilon: float
     child_logit_tail_mass: float
@@ -114,9 +123,12 @@ def _representative_artifact_receipt(
                 difference_source_form,
             )
         case (
-            "audio_chirplet_source_form_artifacts_v1",
+            "source_assigned_audio_chirplet_source_form_artifacts_v2",
             {
-                "case": "audio_chirplet_source_form_representative_v1",
+                "case": (
+                    "source_assigned_audio_chirplet_source_form_"
+                    "representative_v2"
+                ),
                 "representative": str(),
                 "source_identity": source_identity_value,
                 "document_index": document_index_value,
@@ -241,6 +253,9 @@ def task_basis_artifact_receipt(
     match artifact:
         case {
             "case": "haar_task_basis_source_form_artifacts_v1",
+            "publication_case": (
+                "model_reconstruction" | "production_autoembedding"
+            ) as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
@@ -250,17 +265,25 @@ def task_basis_artifact_receipt(
             source_case = "orthonormal_haar_2d_v1"
             artifact_case = "haar_task_basis_source_form_artifacts_v1"
         case {
-            "case": "audio_chirplet_source_form_artifacts_v1",
+            "case": "source_assigned_audio_chirplet_source_form_artifacts_v2",
+            "publication_case": (
+                "model_reconstruction" | "production_autoembedding"
+            ) as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
             "representatives": list() as representatives,
             **_receipt_metadata,
         }:
-            source_case = "complete_complex_audio_chirplet_frame_v1"
-            artifact_case = "audio_chirplet_source_form_artifacts_v1"
+            source_case = "source_assigned_complex_audio_chirplet_frame_v2"
+            artifact_case = (
+                "source_assigned_audio_chirplet_source_form_artifacts_v2"
+            )
         case {
             "case": "motion_chirplet_source_form_artifacts_v1",
+            "publication_case": (
+                "model_reconstruction" | "production_autoembedding"
+            ) as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
@@ -271,6 +294,9 @@ def task_basis_artifact_receipt(
             artifact_case = "motion_chirplet_source_form_artifacts_v1"
         case {
             "case": "pulse_echo_chirplet_source_form_artifacts_v1",
+            "publication_case": (
+                "model_reconstruction" | "production_autoembedding"
+            ) as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
@@ -303,6 +329,7 @@ def task_basis_artifact_receipt(
     return TaskBasisArtifactReceipt(
         source_case=source_case,
         artifact_case=artifact_case,
+        publication_case=publication_case,
         policy_name=policy_name,
         critical_epsilon=literal_real(
             critical_epsilon_value,
@@ -320,6 +347,52 @@ def task_basis_artifact_receipt(
     )
 
 
+def _complete_representative_artifact_publication(
+    publication: object,
+) -> tuple[int, ...]:
+    match publication:
+        case {
+            "status": "complete",
+            "requested_source_identities": list() as requested_values,
+            "published_source_identities": list() as published_values,
+            "source_form_artifact_cases": [
+                "model_reconstruction",
+                "production_autoembedding",
+            ],
+        }:
+            requested = tuple(
+                literal_integer(
+                    value,
+                    "requested representative source identity",
+                )
+                for value in requested_values
+            )
+            published = tuple(
+                literal_integer(
+                    value,
+                    "published representative source identity",
+                )
+                for value in published_values
+            )
+        case malformed:
+            raise TypeError(
+                "representative artifact publication is not complete: "
+                f"{malformed!r}"
+            )
+    match (
+        requested,
+        len(requested) == len(set(requested)),
+        tuple(sorted(published)) == tuple(sorted(requested)),
+    ):
+        case ((_first, *_remaining), True, True):
+            return requested
+        case binding:
+            raise ValueError(
+                "representative artifact publication does not name one "
+                f"complete nonempty identity population: {binding!r}"
+            )
+
+
 def _member_report_paths(
     report_path: Path,
     member_name: str,
@@ -330,6 +403,7 @@ def _member_report_paths(
     report = json.loads((repository_root / report_path).read_text())
     match report:
         case {
+            "format": str() as report_format,
             "checkpoint": str() as report_checkpoint,
             "source_member": str() as retained_member,
             "outputs": list() as outputs,
@@ -337,6 +411,13 @@ def _member_report_paths(
             pass
         case malformed:
             raise TypeError(f"member evaluation report is malformed: {malformed!r}")
+    match report_format == TASK_BASIS_EVALUATION_FORMAT:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                f"unsupported member evaluation format {report_format!r}"
+            )
     match (
         _repository_reference(report_checkpoint) == checkpoint,
         retained_member == member_name,
@@ -355,6 +436,7 @@ def _member_report_paths(
                 "policy": str() as policy,
                 "critical_epsilon": critical_epsilon_value,
                 "child_logit_tail_mass": tail_mass_value,
+                "representative_artifact_publication": publication,
                 "artifacts": list() as artifacts,
             }:
                 critical_epsilon = literal_real(
@@ -365,10 +447,16 @@ def _member_report_paths(
                     tail_mass_value,
                     "evaluation child-logit tail mass",
                 )
+                requested_source_identities = (
+                    _complete_representative_artifact_publication(
+                        publication
+                    )
+                )
             case malformed:
                 raise TypeError(
                     f"member evaluation output is malformed: {malformed!r}"
                 )
+        artifact_publications = []
         for artifact in artifacts:
             receipt = task_basis_artifact_receipt(
                 artifact,
@@ -378,16 +466,49 @@ def _member_report_paths(
                 receipt.policy_name == policy,
                 receipt.critical_epsilon == float(critical_epsilon),
                 receipt.child_logit_tail_mass == float(tail_mass),
+                receipt.source_identities,
                 receipt.paths,
             ):
-                case (True, True, True, (_first, *_remaining)):
+                case (
+                    True,
+                    True,
+                    True,
+                    (source_identity,),
+                    (_first, *_remaining),
+                ):
                     artifact_receipt_count += 1
+                    artifact_publications.append(
+                        (
+                            source_identity,
+                            receipt.publication_case,
+                        )
+                    )
                 case binding:
                     raise ValueError(
-                        "representative artifact receipt is empty or not policy "
-                        f"bound: {binding!r}"
+                        "representative artifact receipt is not singular, is "
+                        f"empty, or is not policy bound: {binding!r}"
                     )
             retained.extend(receipt.paths)
+        required_artifact_publications = tuple(
+            (source_identity, artifact_case)
+            for source_identity in requested_source_identities
+            for artifact_case in (
+                "model_reconstruction",
+                "production_autoembedding",
+            )
+        )
+        match tuple(sorted(artifact_publications)) == tuple(
+            sorted(required_artifact_publications)
+        ):
+            case True:
+                pass
+            case False:
+                raise ValueError(
+                    "member evaluation output does not close every requested "
+                    "reconstruction and production-autoembedding publication: "
+                    f"retained {artifact_publications!r}, required "
+                    f"{required_artifact_publications!r}"
+                )
     match artifact_receipt_count > 0:
         case True:
             return tuple(retained)
@@ -406,6 +527,7 @@ def _aggregate_report_paths(
     aggregate = json.loads((repository_root / aggregate_path).read_text())
     match aggregate:
         case {
+            "format": str() as report_format,
             "checkpoint": str() as report_checkpoint,
             "source_member_names": list() as member_names,
             "member_reports": Mapping() as member_reports,
@@ -413,6 +535,13 @@ def _aggregate_report_paths(
             pass
         case malformed:
             raise TypeError(f"aggregate evaluation report is malformed: {malformed!r}")
+    match report_format == TASK_BASIS_EVALUATION_FORMAT:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                f"unsupported aggregate evaluation format {report_format!r}"
+            )
     names = tuple(str(name) for name in member_names)
     match (
         _repository_reference(report_checkpoint) == checkpoint,
@@ -460,6 +589,7 @@ def _trajectory_paths(
     trajectory = json.loads((repository_root / trajectory_path).read_text())
     match trajectory:
         case {
+            "format": str() as trajectory_format,
             "reports": list() as retained_reports,
             "complete_metric_family_figures": Mapping() as family_figures,
             "model_free_basis_baselines": Mapping() as baselines,
@@ -470,6 +600,13 @@ def _trajectory_paths(
             pass
         case malformed:
             raise TypeError(f"training trajectory is malformed: {malformed!r}")
+    match trajectory_format == TASK_BASIS_TRAINING_TRAJECTORY_FORMAT:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                f"unsupported training trajectory format {trajectory_format!r}"
+            )
     baseline_figures = tuple(
         baseline["figure"] for baseline in baselines.values()
     )
@@ -499,6 +636,7 @@ def _trajectory_paths(
     relation = json.loads((repository_root / relation_path).read_text())
     match relation:
         case {
+            "format": str() as relation_format,
             "status": "complete",
             "telemetry": str() as retained_telemetry,
             "figures": [str() as overview_figure],
@@ -508,6 +646,14 @@ def _trajectory_paths(
         case malformed:
             raise TypeError(
                 f"complete training telemetry relation is malformed: {malformed!r}"
+            )
+    match relation_format == TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "unsupported training telemetry relation format "
+                f"{relation_format!r}"
             )
     match (
         _repository_reference(retained_telemetry) == telemetry_path,

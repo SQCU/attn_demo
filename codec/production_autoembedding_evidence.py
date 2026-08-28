@@ -1088,6 +1088,8 @@ def _checkpoint_observations(
             match (
                 artifact_receipt.source_case == source_coordinate.source_case,
                 artifact_receipt.artifact_case == evidence_schema.artifact_case,
+                artifact_receipt.publication_case
+                == "production_autoembedding",
                 artifact_receipt.policy_name == policy.name,
                 artifact_receipt.critical_epsilon == policy.critical_epsilon,
                 artifact_receipt.child_logit_tail_mass
@@ -1095,7 +1097,7 @@ def _checkpoint_observations(
                 artifact_receipt.source_identities
                 == (source_coordinate.source_identity,),
             ):
-                case True, True, True, True, True, True:
+                case True, True, True, True, True, True, True:
                     pass
                 case malformed:
                     raise ValueError(

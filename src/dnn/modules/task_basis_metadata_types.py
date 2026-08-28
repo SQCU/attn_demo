@@ -11,13 +11,13 @@ from .task_basis_graph_field_rvq import GraphFieldRVQCode
 
 
 METADATA_SPARSITY_METRIC_NAMES = (
-    "intrinsic_sparsity_field_mse_cover_contribution",
-    "realized_rejection_edge_bce_cover_contribution",
-    "owned_rejection_edge_accuracy",
-    "owned_rejection_edge_recall",
-    "owned_rejection_edge_precision",
-    "owned_rejection_target_positive_fraction",
-    "owned_rejection_decoded_positive_fraction",
+    "intrinsic_sparsity_field_mse",
+    "realized_rejection_edge_bce",
+    "rejection_edge_accuracy",
+    "rejection_edge_recall",
+    "rejection_edge_precision",
+    "rejection_target_positive_fraction",
+    "rejection_decoded_positive_fraction",
 )
 
 METADATA_GEOMETRY_METRIC_NAMES = (
@@ -31,7 +31,7 @@ class PackedTaskBasisMetadataTokens(NamedTuple):
     document_token_offsets: torch.Tensor
     geometry_token_counts: torch.Tensor
     geometry_rvq_fit_contribution: torch.Tensor
-    graph_field_rvq_owned_fit_contribution: torch.Tensor
+    graph_field_rvq_fit_contribution: torch.Tensor
     sparsity_metric_columns: torch.Tensor
     sparsity_token_counts: torch.Tensor
 

@@ -1,4 +1,4 @@
-"""Source and document products for the complete complex audio chirplet frame."""
+"""Source and document products for the source-assigned audio chirplet frame."""
 
 from collections.abc import Mapping
 from typing import NamedTuple
@@ -20,11 +20,12 @@ CHIRP_RATE_ADDRESS_COLUMN = 3
 
 
 class AudioChirpletConfig(NamedTuple):
-    """One selected complete multi-window, multi-hop, multi-rate frame."""
+    """One selected source-assigned multi-window chirplet frame."""
 
     window_lengths: tuple[int, ...]
     hop_lengths: tuple[int, ...]
     chirp_rates_hz_per_second: tuple[float, ...]
+    chirp_rate_assignment_law: str
     window_law: str
     boundary_law: str
     support_rms_law: str
@@ -38,6 +39,10 @@ def audio_chirplet_config_from_mapping(
             "window_lengths": list() as window_lengths,
             "hop_lengths": list() as hop_lengths,
             "chirp_rates_hz_per_second": list() as chirp_rates,
+            "chirp_rate_assignment_law": (
+                "sample_identity_phase_window_round_robin_v1" as
+                chirp_rate_assignment_law
+            ),
             "window_law": str() as window_law,
             "boundary_law": str() as boundary_law,
             "support_rms_law": (
@@ -55,6 +60,7 @@ def audio_chirplet_config_from_mapping(
                         chirp_rates_hz_per_second=tuple(
                             float(value) for value in chirp_rates
                         ),
+                        chirp_rate_assignment_law=chirp_rate_assignment_law,
                         window_law=window_law,
                         boundary_law=boundary_law,
                         support_rms_law=support_rms_law,

@@ -27,7 +27,6 @@ from .audio_chirplet_types import (
 from .basis_rows import (
     BasisRejectionPolicy,
     PackedBasisRows,
-    REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
 )
 from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
@@ -70,10 +69,6 @@ def audio_chirplet_coefficient_row_boundary(
     )
     return PackedCoefficientRowBoundary(
         coordinate_law=AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW,
-        projection_family_ids=torch.full_like(
-            window_families,
-            REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
-        ),
         statistical_coordinates=audio_chirplet_row_statistical_coordinates(
             window_families
         ),
@@ -208,7 +203,6 @@ def prepare_analyzed_audio_chirplet_autoencoding(
                 observed=example.rate_observed,
                 sampled_log_epsilon=example.sampled_log_epsilon,
             ),
-            boundary.projection_family_ids,
             bind_configured_coefficient_preconditioning(
                 coefficient_preconditioning,
                 boundary,

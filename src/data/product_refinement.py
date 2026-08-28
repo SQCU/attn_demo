@@ -723,8 +723,8 @@ def pack_product_refinement_indices(
     Input order is output document order.  Local structural node positions use
     the packed restricted sizes, while stable ``original_node_positions`` use
     the explicit complete namespace sizes.  This is what permits independently
-    restricted physical covers to pack without colliding or renumbering their
-    source identities.  Root, document, local node, original node,
+    restricted coefficient relations to pack without colliding or renumbering
+    their source identities.  Root, document, local node, original node,
     coefficient-row, ragged digit, and descendant-frontier relations are
     translated together.
     """

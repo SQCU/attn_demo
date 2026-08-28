@@ -111,7 +111,7 @@ def audio_chirplet_task_metric_relation(
     frame_sample_ids = target.sample_ids[measured.frame_document_ids]
     component_sample_ids = target.sample_ids[measured.component_document_ids]
     return TaskMetricRelation(
-        basis_name="complete_complex_audio_chirplet_frame_v1",
+        basis_name="source_assigned_complex_audio_chirplet_frame_v2",
         retained_population_tables=(
             "document",
             "codec_donor_rate",

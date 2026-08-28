@@ -19,6 +19,8 @@ from codec.metric_figure_rendering import (
 )
 from codec.task_basis_formats import (
     TASK_BASIS_EVALUATION_FORMAT,
+    TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
+    TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT,
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
 )
 from codec.task_basis_training_contract import (
@@ -1136,7 +1138,25 @@ def _telemetry_records(
                     case "":
                         pass
                     case content:
-                        records.append(json.loads(content))
+                        record = json.loads(content)
+                        match record:
+                            case {"format": str() as record_format}:
+                                match (
+                                    record_format
+                                    == TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT
+                                ):
+                                    case True:
+                                        records.append(record)
+                                    case False:
+                                        raise ValueError(
+                                            "unsupported training telemetry "
+                                            f"record format {record_format!r}"
+                                        )
+                            case malformed:
+                                raise TypeError(
+                                    "training telemetry record has no format "
+                                    f"authority: {malformed!r}"
+                                )
     return tuple(records)
 
 
@@ -1304,7 +1324,7 @@ def _model_free_semantic_role(basis: str) -> str:
                 "source_owned_haar_coefficient_pack_unpack_storage_"
                 "roundtrip_without_analysis_synthesis_or_autoencoder"
             )
-        case "complete_audio_chirplet_frame_roundtrip_v1":
+        case "source_assigned_audio_chirplet_frame_roundtrip_v2":
             return "source_analysis_and_exact_dual_synthesis_without_autoencoder"
         case "finite_product_motion_chirplet_exact_dual_chromatic_field":
             return "source_analysis_and_exact_dual_synthesis_without_autoencoder"
@@ -1377,6 +1397,7 @@ def _write_training_overview(
     write_json_atomic(
         telemetry_relation_path,
         {
+            "format": TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT,
             "status": status,
             "received_at": datetime.now(timezone.utc).isoformat(),
             "invocation_sha256": invocation_sha256,

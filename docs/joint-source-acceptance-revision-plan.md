@@ -174,22 +174,28 @@ configuration is the ordinary one-element sample space.
 
 ### 2. Separate ragged microbatch execution
 
-One source draw prepares one complete ragged document and constructs its
-grouped cover relation exactly once. Every physical cover of that document
-executes before the next draw. No cover call contains another source or logical
-document, and covers from different documents are never interleaved. Each
-source therefore keeps its native ragged address, refinement rank, geometry,
-and runtime value width; there is no cross-source maximum-rank padding,
-packet concatenation, stacking, or shape bucket.
+One source draw prepares one complete ragged document and one literal header.
+The selected encoder stream, epsilon-ZTC censored-encoder stream, and complete
+decoder stream each use their own bounded continuation schedule. Spans own
+disjoint output rows and recompute only their exact raw-input causal predecessor
+intervals before the next draw. A carrier boundary never creates another
+header, source, or logical document. Each source therefore keeps its native
+ragged address, refinement rank, geometry, and runtime value width; there is no
+cross-source maximum-rank padding, packet concatenation, stacking, or shape
+bucket.
 
-`execution.task_basis_covers.physical_row_capacity` bounds a physical cover.
-Every cover contributes its exact coefficient and selected-production-
-autoembedding receipt; exhaustive receipts reconstruct the one complete
-logical document. That document's normalized objective is divided by the
-global microbatch accumulation count before backward. After all separately
-executed microbatches contribute, the sole optimizer step occurs. Gradients
-and compact metric receipts compose; model input tensors do not. The
-65,536-row default changes neither the logical target nor source sampling.
+`execution.task_basis_document_continuation.physical_row_capacity` bounds one
+raw-input continuation carrier. It never bounds or partitions the scientific
+coefficient document.
+Every span contributes only its newly owned coefficient rows; exact receipts
+reconstruct the one complete logical document. Production autoembedding,
+metadata, graph fields, epsilon-ZTC, and their metrics are each evaluated once
+for that document rather than once per span. The document's normalized
+objective is divided by the global microbatch accumulation count before
+backward. After all separately executed microbatches contribute, the sole
+optimizer step occurs. Gradients and compact metric receipts compose; model
+input tensors do not. The 65,536-row default changes neither the logical target
+nor source sampling.
 
 ### 3. One objective, per-member metric dispatch
 
@@ -209,10 +215,11 @@ admitted coefficient preconditioning operands; document `support_rms` is not a
 loss balance operand. The one global accumulation count changes optimizer
 granularity, not source weight.
 
-For measurement, `measure_task_policy_outputs` applies the selected case's
-task metric relation to each microbatch on device. Only compact post-model
-metric receipts concatenate after execution, keyed by sampled source-case
-name; source-named tables remain secondary relations.
+For measurement, `conditioned_task_basis_metric_relation` applies the selected
+case's task metric functional once to each reconstructed logical document on
+device. Only compact post-model metric receipts concatenate after execution,
+keyed by sampled source-case name; source-named tables remain secondary
+relations.
 
 ### 4. Haar standardization
 
@@ -295,10 +302,11 @@ relations plus the iso-wallclock baseline comparison of item 5 of the gate.
 - No per-source model parameters, embedders, unembedders, heads, or
   codebooks. The joint run uses exactly the parameters the single-source
   runs use.
-- No physical-cover call may resample or reprepare its logical source
-  document. The one global accumulation count denotes independent uniform
-  source draws, never a per-source quota, repeated cover of one preparation,
-  or a same-shape tensor stack.
+- No continuation span may resample or reprepare its logical source document,
+  repeat its header, or acquire independent loss/metric ownership for overlap
+  rows. The one global accumulation count denotes independent uniform source
+  draws, never a per-source quota, repeated execution presented as another
+  sample, or a same-shape tensor stack.
 - The test embargo stands. Acceptance is training and evaluation runs with
   retained metric relations and figures — not test files. Nothing in this
   plan authorizes creating a test.

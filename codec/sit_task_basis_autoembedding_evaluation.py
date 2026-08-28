@@ -722,6 +722,10 @@ def evaluate_production_autoembedding_series(
                                 )
                             ),
                         )
+                        artifact_receipt = {
+                            **artifact_receipt,
+                            "publication_case": "production_autoembedding",
+                        }
                 retained_artifact_receipt = task_basis_artifact_receipt(
                     artifact_receipt,
                     Path(repository_reference(output / "artifacts")),
@@ -730,6 +734,8 @@ def evaluate_production_autoembedding_series(
                     retained_artifact_receipt.source_case == source_case_name,
                     retained_artifact_receipt.artifact_case
                     == evidence_schema.artifact_case,
+                    retained_artifact_receipt.publication_case
+                    == "production_autoembedding",
                     retained_artifact_receipt.policy_name
                     == prepared_member.prepared.policy.name,
                     retained_artifact_receipt.critical_epsilon
@@ -739,7 +745,7 @@ def evaluate_production_autoembedding_series(
                     retained_artifact_receipt.source_identities
                     == (prepared_member.source_identity,),
                 ):
-                    case (True, True, True, True, True, True):
+                    case (True, True, True, True, True, True, True):
                         pass
                     case malformed:
                         raise ValueError(

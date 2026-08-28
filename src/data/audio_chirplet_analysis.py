@@ -1,4 +1,4 @@
-"""Complete complex multi-window chirplet-frame analysis over ragged audio."""
+"""Source-assigned multi-window chirplet analysis over ragged audio."""
 
 from __future__ import annotations
 
@@ -23,20 +23,26 @@ from .product_refinement import (
     lexicographic_relation_order,
     refinement_schedule_event_rows,
 )
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import (
+    exclusive_prefix_offsets,
+    mix_uint64,
+    unsigned_remainder,
+)
 
 
-COMPLETE_COMPLEX_CHIRPLET_FRAME_RECORD = 1
 CHIRPLET_WINDOW_FAMILY_RECORD = 2
 CHIRPLET_RATE_RECORD = 3
 CHIRPLET_BOUNDARY_RECORD = 4
 CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD = 5
-COMPLETE_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT = 4
+SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD = 6
+CHIRPLET_RATE_ASSIGNMENT_RECORD = 7
+SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT = 4
 
 RECTANGULAR_WINDOW_IDENTIFIER = 1
 SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER = 2
 ZERO_EXTENSION_BOUNDARY_IDENTIFIER = 1
 PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER = 2
+SAMPLE_IDENTITY_PHASE_WINDOW_ROUND_ROBIN_IDENTIFIER = 1
 
 
 class _CompleteFrameRows(NamedTuple):
@@ -49,10 +55,9 @@ class _CompleteFrameRows(NamedTuple):
 
 
 class AudioCompleteFrameRowChunk(NamedTuple):
-    """One complete window-family by chirp-rate coefficient row relation."""
+    """One source-assigned window-family coefficient row relation."""
 
     window_family: int
-    chirp_rate_index: int
     values: torch.Tensor
     addresses: torch.Tensor
     refinement_coordinates: torch.Tensor
@@ -186,9 +191,9 @@ def _packed_windows(
     )
 
 
-def _chirp_demodulation(
+def audio_chirplet_demodulations(
     length: int,
-    chirp_rate_hz_per_second: float,
+    chirp_rates_hz_per_second: torch.Tensor,
     sample_rate: int,
     *,
     device: torch.device,
@@ -197,8 +202,43 @@ def _chirp_demodulation(
         torch.arange(length, dtype=torch.float32, device=device)
         - 0.5 * (length - 1)
     ) / sample_rate
-    phase = -2.0 * math.pi * 0.5 * chirp_rate_hz_per_second * seconds.square()
+    phase = (
+        -2.0
+        * math.pi
+        * 0.5
+        * chirp_rates_hz_per_second.to(torch.float32)[:, None]
+        * seconds.square()[None, :]
+    )
     return torch.polar(torch.ones_like(phase), phase)
+
+
+def audio_chirplet_rate_assignment_phases(
+    sample_ids: torch.Tensor,
+    rate_count: int,
+) -> torch.Tensor:
+    """Derive each document's unsigned rate-population phase."""
+
+    return unsigned_remainder(
+        mix_uint64(sample_ids),
+        torch.full_like(sample_ids, rate_count),
+    )
+
+
+def audio_chirplet_assigned_rate_indices(
+    document_phases: torch.Tensor,
+    window_documents: torch.Tensor,
+    window_family: int,
+    window_ordinals: torch.Tensor,
+    rate_count: int,
+) -> torch.Tensor:
+    """Assign one allowed chirp-rate ordinal to every source window."""
+
+    return torch.remainder(
+        document_phases.index_select(0, window_documents)
+        + window_family
+        + window_ordinals,
+        rate_count,
+    )
 
 
 def _signed_frequencies(length: int, *, device: torch.device) -> torch.Tensor:
@@ -224,7 +264,7 @@ def _complete_frame_row_chunks(
     common_time_quantum: int,
     root_time_extent: int,
 ) -> Iterator[AudioCompleteFrameRowChunk]:
-    """Emit complete rows after declaring epoch-buffered availability.
+    """Emit source-assigned rows after declaring epoch-buffered availability.
 
     The source buffers every complete-frame row whose window availability end
     lies in epoch ``e`` and emits that root as one unit at ``(e + 1)E``. Every
@@ -233,6 +273,16 @@ def _complete_frame_row_chunks(
     """
 
     runtime_scalar_counts = clips.channel_counts.to(torch.int64) * 2
+    rate_count = len(config.chirp_rates_hz_per_second)
+    assignment_phases = audio_chirplet_rate_assignment_phases(
+        clips.sample_ids,
+        rate_count,
+    )
+    configured_rates = torch.tensor(
+        config.chirp_rates_hz_per_second,
+        dtype=torch.float32,
+        device=clips.values.device,
+    )
     refinement_stage = max(
         max(root_time_extent - 1, 0).bit_length(),
         max(root_epoch_samples - 1, 0).bit_length(),
@@ -267,67 +317,68 @@ def _complete_frame_row_chunks(
             common_time_quantum,
             rounding_mode="floor",
         )
-        for rate_index, chirp_rate in enumerate(
-            config.chirp_rates_hz_per_second
-        ):
-            demodulation = _chirp_demodulation(
-                length,
-                chirp_rate,
-                clips.sample_rate,
-                device=clips.values.device,
-            )
-            coefficients = torch.fft.fft(
-                windows.to(torch.complex64)
-                * window[None, :, None]
-                * demodulation[None, :, None],
+        assigned_rate_indices = audio_chirplet_assigned_rate_indices(
+            assignment_phases,
+            window_documents,
+            window_family,
+            window_ordinals,
+            rate_count,
+        )
+        demodulations = audio_chirplet_demodulations(
+            length,
+            configured_rates.index_select(0, assigned_rate_indices),
+            clips.sample_rate,
+            device=clips.values.device,
+        )
+        coefficients = torch.fft.fft(
+            windows.to(torch.complex64)
+            * window[None, :, None]
+            * demodulations[:, :, None],
+            dim=1,
+            norm="ortho",
+        )
+        documents = window_documents[:, None].expand(-1, length).reshape(-1)
+        yield AudioCompleteFrameRowChunk(
+            window_family=window_family,
+            values=torch.view_as_real(coefficients).reshape(
+                -1,
+                clips.values.shape[1] * 2,
+            ),
+            addresses=torch.stack(
+                (
+                    torch.full_like(documents, window_family),
+                    window_ordinals[:, None].expand(-1, length).reshape(-1),
+                    signed_frequencies[None, :]
+                    .expand(window_documents.shape[0], -1)
+                    .reshape(-1),
+                    assigned_rate_indices[:, None]
+                    .expand(-1, length)
+                    .reshape(-1),
+                ),
                 dim=1,
-                norm="ortho",
-            )
-            documents = window_documents[:, None].expand(-1, length).reshape(-1)
-            yield AudioCompleteFrameRowChunk(
-                window_family=window_family,
-                chirp_rate_index=rate_index,
-                values=torch.view_as_real(coefficients).reshape(
-                    -1,
-                    clips.values.shape[1] * 2,
+            ),
+            refinement_coordinates=torch.stack(
+                (
+                    time_coordinates[:, None].expand(-1, length).reshape(-1),
+                    frequency_coordinates[None, :]
+                    .expand(window_documents.shape[0], -1)
+                    .reshape(-1),
                 ),
-                addresses=torch.stack(
-                    (
-                        torch.full_like(documents, window_family),
-                        window_ordinals[:, None].expand(-1, length).reshape(-1),
-                        signed_frequencies[None, :]
-                        .expand(window_documents.shape[0], -1)
-                        .reshape(-1),
-                        torch.full_like(documents, rate_index),
-                    ),
-                    dim=1,
-                ),
-                refinement_coordinates=torch.stack(
-                    (
-                        time_coordinates[:, None]
-                        .expand(-1, length)
-                        .reshape(-1),
-                        frequency_coordinates[None, :]
-                        .expand(window_documents.shape[0], -1)
-                        .reshape(-1),
-                    ),
-                    dim=1,
-                ),
-                root_epochs=root_epochs[:, None]
-                .expand(-1, length)
-                .reshape(-1),
-                refinement_stages=torch.full_like(documents, refinement_stage),
-                document_ids=documents,
-                runtime_scalar_counts=runtime_scalar_counts,
-            )
-            del coefficients, documents
+                dim=1,
+            ),
+            root_epochs=root_epochs[:, None].expand(-1, length).reshape(-1),
+            refinement_stages=torch.full_like(documents, refinement_stage),
+            document_ids=documents,
+            runtime_scalar_counts=runtime_scalar_counts,
+        )
+        del coefficients, documents
 
 
 def audio_complete_frame_row_chunks(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
 ) -> Iterator[AudioCompleteFrameRowChunk]:
-    """Stream every configured family/rate row chunk without graph lowering."""
+    """Stream every source-assigned family row chunk without graph lowering."""
 
     return _complete_frame_row_chunks(clips, config, *_frame_lattice(config))
 
@@ -480,6 +531,7 @@ def _axis_geometry(
 
 def _source_geometry(
     sample_counts: torch.Tensor,
+    sample_ids: torch.Tensor,
     sample_rate: int,
     root_epoch_samples: int,
     common_time_quantum: int,
@@ -487,16 +539,22 @@ def _source_geometry(
     device: torch.device,
 ) -> PackedGeometryPayloadRows:
     document_count = sample_counts.shape[0]
-    row_width = 7
+    rate_count = len(config.chirp_rates_hz_per_second)
+    assignment_phases = audio_chirplet_rate_assignment_phases(
+        sample_ids,
+        rate_count,
+    )
+    row_width = 8
     header = torch.zeros(row_width, dtype=torch.int64, device=device)
     header[:] = header.new_tensor(
         (
-            COMPLETE_COMPLEX_CHIRPLET_FRAME_RECORD,
+            SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
             root_epoch_samples,
             common_time_quantum,
             sample_rate,
             len(config.window_lengths),
-            len(config.chirp_rates_hz_per_second),
+            rate_count,
+            0,
             0,
         )
     )
@@ -513,6 +571,7 @@ def _source_geometry(
                     hop,
                     _window_law_identifier(config.window_law),
                     _first_window_start(length, config.window_law),
+                    0,
                     0,
                 )
             )
@@ -531,6 +590,7 @@ def _source_geometry(
                     0,
                     0,
                     0,
+                    0,
                 )
             )
         )
@@ -539,6 +599,7 @@ def _source_geometry(
             CHIRPLET_BOUNDARY_RECORD,
             ZERO_EXTENSION_BOUNDARY_IDENTIFIER,
             PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER,
+            0,
             0,
             0,
             0,
@@ -554,14 +615,28 @@ def _source_geometry(
             root_epoch_samples,
             0,
             0,
+            0,
+        )
+    )
+    rate_assignment = header.new_tensor(
+        (
+            CHIRPLET_RATE_ASSIGNMENT_RECORD,
+            SAMPLE_IDENTITY_PHASE_WINDOW_ROUND_ROBIN_IDENTIFIER,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
         )
     )
     common_rows = torch.stack(
-        (*family_parts, *rate_parts, boundary, epoch_buffer)
+        (*family_parts, *rate_parts, boundary, epoch_buffer, rate_assignment)
     )
     row_count = common_rows.shape[0] + 1
     document_headers = header[None].repeat(document_count, 1)
     document_headers[:, 6] = sample_counts
+    document_headers[:, 7] = assignment_phases
     values = torch.cat(
         tuple(
             torch.cat((document_headers[document : document + 1], common_rows))
@@ -599,13 +674,19 @@ def analyze_audio_chirplet_complete_frame(
     *,
     descriptor_width: int,
 ) -> AnalyzedAudioChirpletDocuments:
-    """Emit the exact frame, causal forest, and unchanged-analysis row swizzle."""
+    """Emit the exact assigned frame, causal forest, and analysis row swizzle."""
 
-    match (config.window_law, config.boundary_law, config.support_rms_law):
+    match (
+        config.window_law,
+        config.boundary_law,
+        config.support_rms_law,
+        config.chirp_rate_assignment_law,
+    ):
         case (
             ("rectangular_v1" | "sqrt_hann_periodic_v1"),
             "zero_extension_v1",
             "document_coefficient_row_l2_rms_v1",
+            "sample_identity_phase_window_round_robin_v1",
         ):
             pass
         case unsupported:
@@ -708,7 +789,7 @@ def analyze_audio_chirplet_complete_frame(
             runtime_scalar_counts=runtime_scalar_counts,
             address_column_counts=torch.full(
                 (document_count,),
-                COMPLETE_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
+                SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
                 dtype=torch.int64,
                 device=rooted.values.device,
             ),
@@ -732,6 +813,7 @@ def analyze_audio_chirplet_complete_frame(
         refinement_schedule,
         _source_geometry(
             sample_counts,
+            clips.sample_ids,
             clips.sample_rate,
             root_epoch_samples,
             common_time_quantum,
@@ -781,7 +863,7 @@ def analyze_audio_chirplet_complete_frame(
         realized_graph=intrinsic_graph,
         address_column_counts=torch.full(
             (document_count,),
-            COMPLETE_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
+            SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
             dtype=torch.int64,
             device=rows.values.device,
         ),
@@ -850,5 +932,8 @@ __all__ = [
     "AudioCompleteFrameRowChunk",
     "analyze_audio_chirplet_complete_frame",
     "analyze_audio_chirplets",
+    "audio_chirplet_assigned_rate_indices",
+    "audio_chirplet_demodulations",
+    "audio_chirplet_rate_assignment_phases",
     "audio_complete_frame_row_chunks",
 ]

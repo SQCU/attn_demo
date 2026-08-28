@@ -22,24 +22,9 @@ class RetainedTaskBasisMicrobatch(NamedTuple):
     source_identity: int
     source_case: object
     prepared: PreparedTaskBasisAutoencoding
-    document_covers: object
-    cover_count: int
-
-
-class PreparedTaskBasisMicrobatchCover(NamedTuple):
-    """One physical cover inside one sampled document microbatch."""
-
-    member_name: str
-    source_identity: int
-    cover_ordinal: int
-    source_case: object
-    full_prepared: PreparedTaskBasisAutoencoding
-    cover_targets: object
-    encoder: BasisEncoderTensorPacket
 
 
 __all__ = [
     "PreparedTaskBasisAutoencoding",
-    "PreparedTaskBasisMicrobatchCover",
     "RetainedTaskBasisMicrobatch",
 ]

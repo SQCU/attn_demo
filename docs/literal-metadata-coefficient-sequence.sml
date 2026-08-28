@@ -357,12 +357,14 @@ fun completeDescendantInterval levelOffset schedule path laterStage =
 
 datatype coefficientProjectionFamily = CoarsestProjection | RefinedProjection
 
+fun coefficientProjectionFamilyForStage 0 = CoarsestProjection
+  | coefficientProjectionFamilyForStage _ = RefinedProjection
+
 type coefficient =
   { address : address
   , refinementStage : int
   , mortonPath : mortonPath
   , graphNodePosition : int
-  , projectionFamily : coefficientProjectionFamily
   , statisticalClass : int
   , resolutionBand : int
   , validCount : int
@@ -372,10 +374,10 @@ type coefficient =
 (** validCount and values are codomain lanes.  They do not contribute digits
  * to address, refinementGraph, branchCount, or Morton ordering.  Statistical
  * class and resolution band are source analysis facts used only to select a
- * population sigma.  Projection family is a separate source-authored scatter/
- * gather operand for the two admitted coefficient affine pairs.  In
- * particular, refinementStage is neither a sigma band nor a projection-family
- * discriminator. *)
+ * population sigma.  The shared model derives its two-family coefficient
+ * scatter solely from refinementStage: stage zero is coarsest and every
+ * positive stage is refined.  No source-authored projection-family field
+ * exists. *)
 
 val float32Tiny = Math.pow (2.0, ~126.0)
 
@@ -1119,8 +1121,10 @@ fun coefficientAffinePairForFamily
     | RefinedProjection => refined
 
 fun coefficientAffinePairForRow affines
-      ({projectionFamily, ...} : coefficient) =
-  coefficientAffinePairForFamily affines projectionFamily
+      ({refinementStage, ...} : coefficient) =
+  coefficientAffinePairForFamily
+    affines
+    (coefficientProjectionFamilyForStage refinementStage)
 
 fun applyCoefficientCIn populationSigmas (coefficient : coefficient) =
   let
@@ -1150,7 +1154,6 @@ fun unembedNormalizedCoefficient
        , refinementStage
        , mortonPath
        , graphNodePosition
-       , projectionFamily
        , statisticalClass
        , resolutionBand
        , validCount
@@ -1161,7 +1164,6 @@ fun unembedNormalizedCoefficient
   , refinementStage = refinementStage
   , mortonPath = mortonPath
   , graphNodePosition = graphNodePosition
-  , projectionFamily = projectionFamily
   , statisticalClass = statisticalClass
   , resolutionBand = resolutionBand
   , validCount = validCount
@@ -1170,7 +1172,9 @@ fun unembedNormalizedCoefficient
         validCount
         (dense
           (#unembedding
-            (coefficientAffinePairForFamily affines projectionFamily))
+            (coefficientAffinePairForFamily
+              affines
+              (coefficientProjectionFamilyForStage refinementStage)))
           hidden)
   }
 
@@ -1179,7 +1183,6 @@ fun restoreCoefficient populationSigmas (coefficient : coefficient) =
   , refinementStage = #refinementStage coefficient
   , mortonPath = #mortonPath coefficient
   , graphNodePosition = #graphNodePosition coefficient
-  , projectionFamily = #projectionFamily coefficient
   , statisticalClass = #statisticalClass coefficient
   , resolutionBand = #resolutionBand coefficient
   , validCount = #validCount coefficient
@@ -1323,10 +1326,10 @@ fun autoembedDocument
  * source case participates.  An empty selected relation has no error value and
  * cannot be represented as a successful zero-error observation.  Production
  * retains one fixed-bound density of each normalized input scalar against its
- * normalized output scalar.  Projection-family evidence uses the explicit
- * source-authored affine-family column, while population evidence uses the
- * independent statistical-class/resolution-band foreign key.  Neither is
- * derived from refinementStage. *)
+ * normalized output scalar.  Projection-family evidence uses the same total
+ * refinement-stage reduction as production embedding and unembedding, while
+ * population evidence uses the independent statistical-class/resolution-band
+ * foreign key. *)
 
 type normalizedCoefficientPair =
   { family : coefficientProjectionFamily
@@ -1468,7 +1471,9 @@ fun normalizedCoefficientPairs populationSigmas (targets, outputs) =
           List.tabulate
             (#validCount target,
              fn lane =>
-               { family = #projectionFamily target
+               { family =
+                   coefficientProjectionFamilyForStage
+                     (#refinementStage target)
                , statisticalClass = #statisticalClass target
                , resolutionBand = #resolutionBand target
                , populationSigma = sigma
@@ -1504,7 +1509,8 @@ fun autoembeddingProjectionEvidence family targets pairs =
     val rows =
       List.filter
         (fn (coefficient : coefficient) =>
-          #projectionFamily coefficient = family)
+          coefficientProjectionFamilyForStage
+            (#refinementStage coefficient) = family)
         targets
     val selectedPairs =
       List.filter

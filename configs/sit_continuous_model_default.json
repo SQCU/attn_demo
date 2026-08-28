@@ -1,7 +1,7 @@
 {
   "name": "sit_continuous_model_default",
   "execution": {
-    "task_basis_covers": {
+    "task_basis_document_continuation": {
       "physical_row_capacity": 65536,
       "backbone_activation_recomputation": false
     }

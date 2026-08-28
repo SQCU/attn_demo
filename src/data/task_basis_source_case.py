@@ -52,7 +52,7 @@ def task_basis_source_case_from_mapping(
 
     match values:
         case {
-            "name": "complete_complex_audio_chirplet_frame_v1",
+            "name": "source_assigned_complex_audio_chirplet_frame_v2",
             "audio_chirplet": Mapping() as configuration,
         }:
             return audio_chirplet_config_from_mapping(configuration)
@@ -97,7 +97,7 @@ def task_basis_source_case_name(source_case: TaskBasisSourceCase) -> str:
 
     match source_case:
         case AudioChirpletConfig():
-            return "complete_complex_audio_chirplet_frame_v1"
+            return "source_assigned_complex_audio_chirplet_frame_v2"
         case HaarTaskBasisConfig():
             return "orthonormal_haar_2d_v1"
         case MotionChirpletConfig():

@@ -9,7 +9,9 @@ from typing import NamedTuple
 
 import torch
 
-from src.data import basis_geometry as basis_geometry_schema
+from codec.production_autoembedding_artifacts import (
+    retain_production_autoembedding_density,
+)
 from codec.task_basis_experiment import (
     DTYPES,
     build_task_basis_codec,
@@ -20,13 +22,10 @@ from codec.task_basis_training_contract import (
     task_basis_training_contract_sha256,
 )
 from codec.task_basis_evaluation import (
-    TaskBasisCoverMetricReceipt,
     TaskMetricRelationArrivalQueue,
-    append_exhaustive_task_basis_cover_metric_receipts,
+    append_task_sequence_rate_relation,
     concatenate_task_metric_relation_receipts,
-    retain_task_basis_cover_metric_receipt,
     serialize_task_metric_relation,
-    task_basis_cover_metric_receipt,
     task_metric_receipt_table,
 )
 from codec.task_basis_formats import (
@@ -54,30 +53,35 @@ from codec.task_basis_source_operations import (
     task_basis_source_metrics,
 )
 from src.data.basis_rows import BasisRejectionPolicy
-from src.data.basis_document_covers import (
-    coefficient_node_basis_document_covers,
-    group_basis_document_covers,
+from src.data.production_autoembedding_relation import (
+    ProductionAutoembeddingEvidence,
 )
-from src.data.task_basis_cover_execution import (
-    TaskBasisCoverOutput,
-    accumulate_task_basis_cover_receipt_relation,
-    allocate_task_basis_cover_receipt_relation,
-    materialize_exhaustive_task_basis_cover_rows,
-    prepare_task_basis_cover_targets,
-    task_basis_cover_encoder_packet,
+from src.data.production_autoembedding_schema import (
+    PRODUCTION_AUTOEMBEDDING_NORMALIZATION_LAW,
+    PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES,
 )
-from src.data.task_basis_cover_schedule import BasisDocumentCoverCursor
+from src.data.task_basis_document_execution import (
+    accumulate_task_basis_document_span_receipt_relation,
+    allocate_task_basis_document_receipt_relation,
+    materialize_task_basis_document_rows,
+    task_basis_document_continuation_schedule,
+    task_basis_document_continuation_span,
+)
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
     task_basis_source_case_name,
     task_basis_source_members_from_mapping,
 )
-from src.data.production_autoembedding_relation import (
-    aligned_coefficient_autoembedding_evidence,
-)
 from src.dnn.modules.task_basis_operations import (
-    autoencode_task_basis,
-    autoembed_normalized_task_basis_rows,
+    decode_task_basis_document_span,
+    execute_task_basis_document_encoding,
+    prepare_task_basis_document_decoding,
+    prepare_task_basis_document_encoding,
+    production_autoembedding_evidence,
+    task_basis_document_execution_workspace,
+)
+from src.dnn.modules.packed_causal_transformer import (
+    packed_causal_recompute_span,
 )
 
 
@@ -181,285 +185,152 @@ def bound_checkpoint_training_contract(
             )
 
 
-def _autoencoding(model, prepared):
-    return autoencode_task_basis(model, prepared.encoder)
+class PhysicalContinuationWork(NamedTuple):
+    span_count: int
+    physical_input_row_total: int
+    physical_input_row_high_water: int
 
 
-class ExhaustiveTaskBasisCoverEvaluation(NamedTuple):
+def _physical_continuation_work(
+    physical_row_counts: tuple[int, ...],
+) -> PhysicalContinuationWork:
+    match physical_row_counts:
+        case ():
+            return PhysicalContinuationWork(0, 0, 0)
+        case (_first, *_remaining):
+            return PhysicalContinuationWork(
+                span_count=len(physical_row_counts),
+                physical_input_row_total=sum(physical_row_counts),
+                physical_input_row_high_water=max(physical_row_counts),
+            )
+
+
+class ExhaustiveTaskBasisDocumentEvaluation(NamedTuple):
     reconstruction_rows: object
-    normalized_autoembedding_rows: object
+    autoembedding: ProductionAutoembeddingEvidence
     decoded_geometry: object
-    cover_metric_receipts: tuple[TaskBasisCoverMetricReceipt, ...]
-    cover_count: int
-    achieved_row_high_water: int
-    metadata_header_copy_count: int
-    metadata_header_integer_scalars_per_copy: int
-    metadata_header_target_mismatch_count: int
-    metadata_header_copy_disagreement_count: int
+    encoder_output: object
+    encoder_continuation: PhysicalContinuationWork
+    epsilon_ztc_encoder_continuation: PhysicalContinuationWork
+    decoder_continuation: PhysicalContinuationWork
+    metadata_header_token_count: int
 
 
-class RepeatedMetadataHeaderReceipt(NamedTuple):
-    copy_count: int
-    integer_scalars_per_copy: int
-    target_mismatch_count: int
-    copy_disagreement_count: int
-
-
-class RepeatedMetadataHeaderAccumulator(NamedTuple):
-    reference_geometry: object
-    reference_invariant_values: torch.Tensor
-    copy_count: int
-    integer_scalars_per_copy: int
-    target_mismatch_count: torch.Tensor
-    copy_disagreement_count: torch.Tensor
-
-
-def _metadata_header_target_values(packet, metadata_tokens) -> torch.Tensor:
-    values = packet.metadata_img_values.clone()
-    summary_positions = packet.metadata_img_document_row_offsets[:-1]
-    values[
-        summary_positions,
-        basis_geometry_schema.SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
-    ] = metadata_tokens.sparsity_token_counts[:, 0]
-    values[
-        summary_positions,
-        basis_geometry_schema.SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
-    ] = metadata_tokens.sparsity_token_counts[:, 1]
-    return values
-
-
-def _metadata_header_source_invariant_values(
-    values: torch.Tensor,
-    document_row_offsets: torch.Tensor,
-) -> torch.Tensor:
-    """Remove only the two cover-local sparsity-code extents."""
-
-    invariant = values.clone()
-    summary_positions = document_row_offsets[:-1]
-    invariant[
-        summary_positions,
-        basis_geometry_schema.SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
-    ] = 0
-    invariant[
-        summary_positions,
-        basis_geometry_schema.SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
-    ] = 0
-    return invariant
-
-
-def _accumulate_repeated_metadata_header(
-    accumulator: RepeatedMetadataHeaderAccumulator | None,
-    packet,
-    encoder_output,
-    decoded_geometry,
-) -> RepeatedMetadataHeaderAccumulator:
-    """Reduce one exact repeated header before freeing its model output."""
-
-    target_values = _metadata_header_target_values(
-        packet,
-        encoder_output.metadata_tokens,
-    )
-    match accumulator:
-        case None:
-            reference = decoded_geometry
-            reference_invariant_values = (
-                _metadata_header_source_invariant_values(
-                    reference.values,
-                    reference.document_row_offsets,
-                )
-            )
-            target_mismatch_count = target_values.new_zeros(())
-            copy_disagreement_count = target_values.new_zeros(())
-            copy_count = 0
-        case RepeatedMetadataHeaderAccumulator() as retained:
-            reference = retained.reference_geometry
-            reference_invariant_values = retained.reference_invariant_values
-            target_mismatch_count = retained.target_mismatch_count
-            copy_disagreement_count = retained.copy_disagreement_count
-            copy_count = retained.copy_count
-    match (
-        decoded_geometry.values.shape == target_values.shape,
-        decoded_geometry.document_row_offsets.shape
-        == packet.metadata_img_document_row_offsets.shape,
-        decoded_geometry.values.shape == reference.values.shape,
-        decoded_geometry.document_row_offsets.shape
-        == reference.document_row_offsets.shape,
-    ):
-        case (True, True, True, True):
-            pass
-        case malformed:
-            raise ValueError(
-                "repeated metadata-img header shape disagreement: "
-                f"{malformed!r}"
-            )
-    recovered_invariant_values = _metadata_header_source_invariant_values(
-        decoded_geometry.values,
-        decoded_geometry.document_row_offsets,
-    )
-    target_mismatch_count = target_mismatch_count + torch.stack(
-        (
-            decoded_geometry.values.ne(target_values).count_nonzero(),
-            decoded_geometry.document_row_offsets.ne(
-                packet.metadata_img_document_row_offsets
-            ).count_nonzero(),
-        )
-    ).sum()
-    copy_disagreement_count = copy_disagreement_count + torch.stack(
-        (
-            recovered_invariant_values.ne(
-                reference_invariant_values
-            ).count_nonzero(),
-            decoded_geometry.document_row_offsets.ne(
-                reference.document_row_offsets
-            ).count_nonzero(),
-        )
-    ).sum()
-    return RepeatedMetadataHeaderAccumulator(
-        reference_geometry=reference,
-        reference_invariant_values=reference_invariant_values,
-        copy_count=copy_count + 1,
-        integer_scalars_per_copy=reference.values.numel(),
-        target_mismatch_count=target_mismatch_count,
-        copy_disagreement_count=copy_disagreement_count,
-    )
-
-
-def _complete_repeated_metadata_header_receipt(
-    accumulator: RepeatedMetadataHeaderAccumulator | None,
-) -> RepeatedMetadataHeaderReceipt:
-    """Cross the host seam once and retain every repeated-header mismatch."""
-
-    match accumulator:
-        case RepeatedMetadataHeaderAccumulator() as retained:
-            mismatch_counts = torch.stack(
-                (
-                    retained.target_mismatch_count,
-                    retained.copy_disagreement_count,
-                )
-            ).to("cpu").tolist()
-        case None:
-            raise ValueError("an exhaustive cover sweep has no metadata header")
-    return RepeatedMetadataHeaderReceipt(
-        copy_count=retained.copy_count,
-        integer_scalars_per_copy=retained.integer_scalars_per_copy,
-        target_mismatch_count=int(mismatch_counts[0]),
-        copy_disagreement_count=int(mismatch_counts[1]),
-    )
-
-
-def _evaluate_complete_cover_sweep(
+def _evaluate_complete_document(
     model,
     prepared,
     source_identity: int,
     physical_row_capacity: int,
-) -> ExhaustiveTaskBasisCoverEvaluation:
-    atomic_covers = coefficient_node_basis_document_covers(
-        prepared.target.complete_rows,
-        prepared.target.intrinsic_graph,
-        prepared.target.geometry,
-    )
-    covers = group_basis_document_covers(
-        atomic_covers,
-        physical_row_capacity,
-    )
-    cover_count = int(covers.document_cover_offsets.diff()[0].to("cpu"))
-    cover_receipts = None
-    cover_metric_receipts = []
-    header_accumulator = None
-    normalized_autoembedding_rows = autoembed_normalized_task_basis_rows(
+) -> ExhaustiveTaskBasisDocumentEvaluation:
+    packet = prepared.encoder
+    autoembedding = production_autoembedding_evidence(
         model,
-        prepared.encoder,
+        packet.rows.document_ids.new_tensor((source_identity,)),
+        packet,
     )
-    for cover_ordinal in range(cover_count):
-        visit = BasisDocumentCoverCursor(
-            source_identity=source_identity,
-            visit_ordinal=cover_ordinal,
-            cover_ordinal=cover_ordinal,
-        )
-        targets = prepare_task_basis_cover_targets(
-            prepared,
-            prepared.target.complete_rows,
-            covers,
-            (visit,),
-        )
-        packet = task_basis_cover_encoder_packet(
-            targets,
-            physical_row_capacity,
-        )
-        autoencoding = autoencode_task_basis(model, packet)
-        reconstruction = autoencoding.decoder.rows
-        output = TaskBasisCoverOutput(
-            selection=targets.selection,
-            rows=reconstruction,
-        )
-        match cover_receipts:
-            case None:
-                cover_receipts = allocate_task_basis_cover_receipt_relation(
-                    output,
-                    prepared.encoder.complete_layout,
-                )
-            case _:
-                pass
-        accumulate_task_basis_cover_receipt_relation(
-            cover_receipts,
-            output,
-        )
-        cover_metric_receipts.append(
-            retain_task_basis_cover_metric_receipt(
-                task_basis_cover_metric_receipt(
-                    packet,
-                    autoencoding.encoder,
-                    reconstruction,
-                    autoencoding.decoder.metadata.geometry,
-                )
-            )
-        )
-        header_accumulator = _accumulate_repeated_metadata_header(
-            header_accumulator,
-            packet,
-            autoencoding.encoder,
-            autoencoding.decoder.metadata.geometry,
-        )
-        del output, reconstruction, autoencoding
-        del packet, targets
-    match cover_receipts:
-        case None:
-            raise ValueError("an exhaustive cover sweep has no outputs")
-        case _:
-            pass
-    reconstruction_rows = materialize_exhaustive_task_basis_cover_rows(
-        cover_receipts,
-        prepared.encoder.complete_layout,
+    encoding = prepare_task_basis_document_encoding(model, packet)
+    workspace = task_basis_document_execution_workspace(
+        model,
+        encoding,
+        physical_row_capacity=physical_row_capacity,
     )
-    header_receipt = _complete_repeated_metadata_header_receipt(
-        header_accumulator
+    encoding_execution = execute_task_basis_document_encoding(
+        model,
+        encoding,
+        workspace.encoder,
+        workspace.epsilon_ztc_encoder,
+        physical_row_capacity=physical_row_capacity,
     )
-    return ExhaustiveTaskBasisCoverEvaluation(
+    encoder_output = encoding_execution.encoder
+    decoding = prepare_task_basis_document_decoding(
+        encoder_output,
+    )
+    metadata_header_token_count = int(
+        decoding.header_document_offsets.diff()[0].detach().to("cpu")
+    )
+    decoder_logical_positions = torch.arange(
+        metadata_header_token_count + decoding.complete_layout.addresses.shape[0],
+        dtype=torch.int64,
+        device=decoding.complete_layout.addresses.device,
+    )
+    schedule = task_basis_document_continuation_schedule(
+        decoder_logical_positions,
+        header_token_count=metadata_header_token_count,
+        body_row_count=decoding.complete_layout.addresses.shape[0],
+        physical_row_capacity=physical_row_capacity,
+        layer_count=model.decoder.backbone.config.num_layers,
+        local_window=model.decoder.backbone.config.context_length,
+    )
+    decoder_span_count = schedule.owned_body_starts.shape[0]
+    decoder_physical_row_counts = []
+    receipts = allocate_task_basis_document_receipt_relation(
+        prepared.target.complete_rows.values,
+        decoding.complete_layout,
+        decoder_span_count,
+    )
+    for span_ordinal in range(decoder_span_count):
+        document_span = task_basis_document_continuation_span(
+            decoder_logical_positions,
+            schedule,
+            span_ordinal,
+        )
+        recompute_span = packed_causal_recompute_span(
+            document_span.available_logical_positions,
+            document_span.owned_logical_positions,
+            layer_count=model.decoder.backbone.config.num_layers,
+            local_window=model.decoder.backbone.config.context_length,
+        )
+        decoder_physical_row_counts.append(
+            recompute_span.input_logical_positions.shape[0]
+        )
+        span_output = decode_task_basis_document_span(
+            model,
+            decoding,
+            recompute_span,
+            workspace.decoder,
+        )
+        accumulate_task_basis_document_span_receipt_relation(
+            receipts,
+            span_ordinal,
+            document_span.owned_body_row_positions,
+            span_output.rows,
+        )
+        del span_output, recompute_span, document_span
+    reconstruction_rows = materialize_task_basis_document_rows(
+        receipts,
+        decoding.complete_layout,
+    )
+    return ExhaustiveTaskBasisDocumentEvaluation(
         reconstruction_rows=reconstruction_rows,
-        normalized_autoembedding_rows=normalized_autoembedding_rows,
-        decoded_geometry=header_accumulator.reference_geometry,
-        cover_metric_receipts=tuple(cover_metric_receipts),
-        cover_count=cover_count,
-        achieved_row_high_water=int(covers.cover_offsets.diff().max().to("cpu")),
-        metadata_header_copy_count=header_receipt.copy_count,
-        metadata_header_integer_scalars_per_copy=(
-            header_receipt.integer_scalars_per_copy
+        autoembedding=autoembedding,
+        decoded_geometry=decoding.metadata.geometry,
+        encoder_output=encoder_output,
+        encoder_continuation=_physical_continuation_work(
+            encoding_execution.encoder_physical_row_counts
         ),
-        metadata_header_target_mismatch_count=(
-            header_receipt.target_mismatch_count
+        epsilon_ztc_encoder_continuation=_physical_continuation_work(
+            encoding_execution.epsilon_ztc_encoder_physical_row_counts
         ),
-        metadata_header_copy_disagreement_count=(
-            header_receipt.copy_disagreement_count
+        decoder_continuation=_physical_continuation_work(
+            tuple(decoder_physical_row_counts)
         ),
+        metadata_header_token_count=metadata_header_token_count,
     )
+
+
+class RepresentativeArtifactPublication(NamedTuple):
+    source_identity: int
+    reconstruction_receipt: object
+    autoembedding_receipt: object
 
 
 class IdentityPolicyEvaluation(NamedTuple):
     task_relation: object
     autoembedding_relation: object
+    autoembedding_density_receipt: Mapping[str, object]
     secondary_relation: object | None
-    artifact_receipt: object | None
-    cover_execution_receipt: Mapping[str, object]
+    artifact_publication: RepresentativeArtifactPublication | None
+    document_continuation_receipt: Mapping[str, object]
 
 
 class PolicyEvaluationAccumulator(NamedTuple):
@@ -468,8 +339,97 @@ class PolicyEvaluationAccumulator(NamedTuple):
     task_relation_arrivals: TaskMetricRelationArrivalQueue
     autoembedding_relation_arrivals: TaskMetricRelationArrivalQueue
     secondary_relation_arrivals: TaskMetricRelationArrivalQueue
+    autoembedding_density_receipts: list
     artifact_receipts: list
-    cover_execution_receipts: list
+    published_representative_source_identities: list
+    document_continuation_receipts: list
+
+
+def _production_autoembedding_density_receipt(
+    source_identity: int,
+    evidence: ProductionAutoembeddingEvidence,
+) -> dict[str, object]:
+    retained_density = retain_production_autoembedding_density(evidence)
+    return {
+        "source_identity": source_identity,
+        "name": evidence.density_name,
+        "coefficient_normalization": (
+            PRODUCTION_AUTOEMBEDDING_NORMALIZATION_LAW
+        ),
+        "projection_families": list(
+            PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES
+        ),
+        "axis_order": [
+            "projection_family",
+            "normalized_target_bin",
+            "normalized_output_bin",
+        ],
+        "bin_count": evidence.density_bin_count,
+        "minimum": evidence.density_minimum,
+        "maximum": evidence.density_maximum,
+        "counts": retained_density[0].tolist(),
+    }
+
+
+def _consume_required_source_form_artifact(
+    source_case,
+    device: torch.device,
+    prepared,
+    rows,
+    interpretation,
+    relation,
+    policy: BasisRejectionPolicy,
+    source_identity: int,
+    presentation_configuration: Mapping[str, object],
+    output_directory: Path,
+) -> object:
+    arrival = publish_task_basis_evaluation_artifacts(
+        source_case,
+        device,
+        prepared,
+        rows,
+        interpretation,
+        relation,
+        policy,
+        (source_identity,),
+        presentation_configuration,
+    )
+    match arrival:
+        case None:
+            raise RuntimeError(
+                "requested source-form artifact publication was empty for "
+                f"source identity {source_identity} at {output_directory}"
+            )
+        case retained_arrival:
+            receipt = consume_task_basis_artifacts(
+                source_case,
+                retained_arrival,
+                str(output_directory),
+            )
+            match receipt:
+                case {
+                    "representatives": [
+                        {
+                            "source_identity": int() as retained_identity,
+                        }
+                    ]
+                }:
+                    match retained_identity == source_identity:
+                        case True:
+                            return receipt
+                        case False:
+                            raise RuntimeError(
+                                "requested source-form artifact publication "
+                                "returned a different source identity: "
+                                f"{retained_identity!r} != "
+                                f"{source_identity!r}"
+                            )
+                case malformed:
+                    raise RuntimeError(
+                        "requested source-form artifact publication retained "
+                        "no singular representative: "
+                        f"{malformed!r}"
+                    )
 
 
 def _evaluate_identity_policy(
@@ -492,83 +452,110 @@ def _evaluate_identity_policy(
         policy,
         coefficient_preconditioning,
     )
-    sweep = _evaluate_complete_cover_sweep(
+    document = _evaluate_complete_document(
         model,
         prepared,
         source_identity,
         physical_row_capacity,
     )
-    reconstruction_rows = sweep.reconstruction_rows
-    normalized_autoembedding_rows = sweep.normalized_autoembedding_rows
-    cover_execution_receipt = {
+    reconstruction_rows = document.reconstruction_rows
+    document_continuation_receipt = {
         "source_identity": source_identity,
-        "cover_count": sweep.cover_count,
-        "achieved_row_high_water": sweep.achieved_row_high_water,
-        "metadata_header_copy_count": sweep.metadata_header_copy_count,
-        "metadata_header_integer_scalars_per_copy": (
-            sweep.metadata_header_integer_scalars_per_copy
-        ),
-        "metadata_header_target_mismatch_count": (
-            sweep.metadata_header_target_mismatch_count
-        ),
-        "metadata_header_copy_disagreement_count": (
-            sweep.metadata_header_copy_disagreement_count
-        ),
+        "metadata_header_logical_count": 1,
+        "metadata_header_token_count": document.metadata_header_token_count,
+        "physical_continuations": {
+            "encoder": dict(document.encoder_continuation._asdict()),
+            "epsilon_ztc_encoder": dict(
+                document.epsilon_ztc_encoder_continuation._asdict()
+            ),
+            "decoder": dict(document.decoder_continuation._asdict()),
+        },
     }
-    task_relation = append_exhaustive_task_basis_cover_metric_receipts(
+    task_relation = append_task_sequence_rate_relation(
         conditioned_task_basis_metric_relation(
             source_case,
             prepared,
             reconstruction_rows,
         ),
-        sweep.cover_metric_receipts,
+        prepared.encoder,
+        document.encoder_output,
+        reconstruction_rows,
+        document.decoded_geometry,
     )
-    autoembedding_relation = aligned_coefficient_autoembedding_evidence(
-        normalized_autoembedding_rows.document_ids.new_tensor(
-            (source_identity,)
-        ),
-        prepared.encoder.rows,
-        prepared.encoder.content_layout,
-        normalized_autoembedding_rows.values,
-    ).relation
+    autoembedding_density_receipt = (
+        _production_autoembedding_density_receipt(
+            source_identity,
+            document.autoembedding,
+        )
+    )
     interpretation = interpret_task_basis_output(
         source_case,
         evaluation_configuration,
         prepared,
         reconstruction_rows,
-        sweep.decoded_geometry,
+        document.decoded_geometry,
     )
     match publish_artifact:
         case True:
-            arrival = publish_task_basis_evaluation_artifacts(
-                source_case,
-                device,
-                prepared,
-                reconstruction_rows,
-                interpretation,
-                task_relation,
-                policy,
-                (source_identity,),
-                presentation_configuration,
+            reconstruction_artifact_receipt = (
+                _consume_required_source_form_artifact(
+                    source_case,
+                    device,
+                    prepared,
+                    reconstruction_rows,
+                    interpretation,
+                    task_relation,
+                    policy,
+                    source_identity,
+                    presentation_configuration,
+                    output_directory / "artifacts",
+                )
             )
-            match arrival:
-                case None:
-                    artifact_receipt = None
-                case _:
-                    artifact_receipt = consume_task_basis_artifacts(
-                        source_case,
-                        arrival,
-                        str(output_directory / "artifacts"),
-                    )
+            autoembedding_task_relation = (
+                conditioned_task_basis_metric_relation(
+                    source_case,
+                    prepared,
+                    document.autoembedding.rows,
+                )
+            )
+            autoembedding_interpretation = interpret_task_basis_output(
+                source_case,
+                evaluation_configuration,
+                prepared,
+                document.autoembedding.rows,
+                prepared.target.geometry,
+            )
+            autoembedding_artifact_receipt = (
+                _consume_required_source_form_artifact(
+                    source_case,
+                    device,
+                    prepared,
+                    document.autoembedding.rows,
+                    autoembedding_interpretation,
+                    autoembedding_task_relation,
+                    policy,
+                    source_identity,
+                    presentation_configuration,
+                    output_directory
+                    / "artifacts"
+                    / "production_autoembedding",
+                )
+            )
+            artifact_publication = RepresentativeArtifactPublication(
+                source_identity=source_identity,
+                reconstruction_receipt=reconstruction_artifact_receipt,
+                autoembedding_receipt=autoembedding_artifact_receipt,
+            )
         case False:
-            artifact_receipt = None
+            artifact_publication = None
     secondary = task_basis_secondary_relation(source_case, interpretation)
     return IdentityPolicyEvaluation(
         task_relation=task_relation,
-        autoembedding_relation=autoembedding_relation,
+        autoembedding_relation=document.autoembedding.relation,
+        autoembedding_density_receipt=autoembedding_density_receipt,
         secondary_relation=secondary,
-        artifact_receipt=artifact_receipt,
-        cover_execution_receipt=cover_execution_receipt,
+        artifact_publication=artifact_publication,
+        document_continuation_receipt=document_continuation_receipt,
     )
 
 
@@ -586,8 +573,10 @@ def _policy_evaluation_accumulator(
         task_relation_arrivals=TaskMetricRelationArrivalQueue(device),
         autoembedding_relation_arrivals=TaskMetricRelationArrivalQueue(device),
         secondary_relation_arrivals=TaskMetricRelationArrivalQueue(device),
+        autoembedding_density_receipts=[],
         artifact_receipts=[],
-        cover_execution_receipts=[],
+        published_representative_source_identities=[],
+        document_continuation_receipts=[],
     )
 
 
@@ -599,24 +588,80 @@ def _accumulate_identity_policy_evaluation(
     accumulator.autoembedding_relation_arrivals.publish(
         evaluation.autoembedding_relation
     )
-    accumulator.cover_execution_receipts.append(
-        evaluation.cover_execution_receipt
+    accumulator.autoembedding_density_receipts.append(
+        evaluation.autoembedding_density_receipt
+    )
+    accumulator.document_continuation_receipts.append(
+        evaluation.document_continuation_receipt
     )
     match evaluation.secondary_relation:
         case None:
             pass
         case relation:
             accumulator.secondary_relation_arrivals.publish(relation)
-    match evaluation.artifact_receipt:
+    match evaluation.artifact_publication:
         case None:
             pass
-        case receipt:
-            accumulator.artifact_receipts.append(receipt)
+        case RepresentativeArtifactPublication() as publication:
+            accumulator.published_representative_source_identities.append(
+                publication.source_identity
+            )
+            accumulator.artifact_receipts.extend(
+                (
+                    {
+                        **publication.reconstruction_receipt,
+                        "publication_case": "model_reconstruction",
+                    },
+                    {
+                        **publication.autoembedding_receipt,
+                        "publication_case": "production_autoembedding",
+                    },
+                )
+            )
+
+
+def _representative_artifact_publication_receipt(
+    accumulator: PolicyEvaluationAccumulator,
+    publish_artifacts: bool,
+) -> dict[str, object]:
+    requested = accumulator.representative_source_identities
+    published = tuple(
+        int(source_identity)
+        for source_identity in (
+            accumulator.published_representative_source_identities
+        )
+    )
+    match publish_artifacts:
+        case False:
+            return {
+                "status": "disabled_by_evaluation_call",
+                "requested_source_identities": list(requested),
+                "published_source_identities": list(published),
+            }
+        case True:
+            match tuple(sorted(published)) == tuple(sorted(requested)):
+                case True:
+                    return {
+                        "status": "complete",
+                        "requested_source_identities": list(requested),
+                        "published_source_identities": list(published),
+                        "source_form_artifact_cases": [
+                            "model_reconstruction",
+                            "production_autoembedding",
+                        ],
+                    }
+                case False:
+                    raise RuntimeError(
+                        "requested representative source-form artifact "
+                        "publication is incomplete: "
+                        f"requested {requested!r}, published {published!r}"
+                    )
 
 
 def _complete_policy_evaluation(
     accumulator: PolicyEvaluationAccumulator,
     physical_row_capacity: int,
+    publish_artifacts: bool,
 ) -> dict[str, object]:
     policy = accumulator.policy
     task_relation = concatenate_task_metric_relation_receipts(
@@ -647,29 +692,38 @@ def _complete_policy_evaluation(
                 .tolist()
             ),
         },
-        "cover_execution": {
+        "document_continuation": {
             "physical_row_capacity": physical_row_capacity,
-            "metadata_header_execution": (
-                "complete_header_repeated_per_cover"
+            "logical_sequence": "one_header_then_complete_coefficient_body",
+            "decoder_execution": (
+                "bounded_absolute_position_exact_causal_recomputation"
             ),
-            "metadata_header_recovery": (
-                "first_decoded_copy_with_target_and_copy_"
-                "disagreement_counts"
-            ),
-            "metric_materialization": "exactly_once_exhaustive_receipts",
+            "metric_materialization": "once_per_logical_document",
             "complete_document_metric_materialization": (
-                "stitch_exactly_once_receipts_before_total_coefficient_mse"
+                "fold_newly_owned_rows_once_before_task_metrics"
             ),
             "source_identity_receipts": (
-                accumulator.cover_execution_receipts
+                accumulator.document_continuation_receipts
             ),
         },
         "task_relation": serialize_task_metric_relation(task_relation),
         "coefficient_autoembedding_relation": serialize_task_metric_relation(
             autoembedding_relation
         ),
+        "coefficient_autoembedding_density": {
+            "materialization": "once_per_logical_document",
+            "source_identity_receipts": (
+                accumulator.autoembedding_density_receipts
+            ),
+        },
         "secondary_synthesis_relation": _optional_secondary_relation_report(
             accumulator.secondary_relation_arrivals
+        ),
+        "representative_artifact_publication": (
+            _representative_artifact_publication_receipt(
+                accumulator,
+                publish_artifacts,
+            )
         ),
         "artifacts": accumulator.artifact_receipts,
     }
@@ -892,7 +946,7 @@ def _evaluate_member(
         device=device,
     )
     physical_row_capacity = int(
-        configuration["execution"]["task_basis_covers"][
+        configuration["execution"]["task_basis_document_continuation"][
             "physical_row_capacity"
         ]
     )
@@ -955,6 +1009,7 @@ def _evaluate_member(
         _complete_policy_evaluation(
             accumulator,
             physical_row_capacity,
+            publish_artifacts,
         )
         for accumulator in accumulators
     ]

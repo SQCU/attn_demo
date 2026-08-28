@@ -60,7 +60,7 @@ def model_free_audio_chirplet_relation(
         device=measured.synthesis_amplitude_mse.device,
     )
     return TaskMetricRelation(
-        basis_name="complete_audio_chirplet_frame_roundtrip_v1",
+        basis_name="source_assigned_audio_chirplet_frame_roundtrip_v2",
         retained_population_tables=("secondary_document",),
         tables=(
             TaskMetricTable(
@@ -70,10 +70,11 @@ def model_free_audio_chirplet_relation(
                 metric_names=(
                     (
                         "secondary_amplitude_mse_after_"
-                        "canonical_dual_audio_chirplet_synthesis"
+                        "source_assigned_canonical_dual_audio_chirplet_"
+                        "synthesis_v2"
                     ),
-                    "complete_frame_coefficient_roundtrip_mse",
-                    "complete_frame_coefficient_scalar_count",
+                    "source_assigned_frame_coefficient_roundtrip_mse_v2",
+                    "source_assigned_frame_coefficient_scalar_count_v2",
                 ),
                 metric_columns=torch.stack(
                     (
@@ -117,7 +118,7 @@ def audio_chirplet_secondary_relation(
     relation = interpretation.relation
     time = relation.time
     return TaskMetricRelation(
-        basis_name="canonical_dual_audio_chirplet_synthesis",
+        basis_name="source_assigned_canonical_dual_audio_chirplet_synthesis_v2",
         retained_population_tables=(
             "secondary_document",
             "secondary_mel_time",

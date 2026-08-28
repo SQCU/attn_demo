@@ -721,53 +721,12 @@ def epsilon_ztc_training_relation(
     )
 
 
-def aggregate_epsilon_ztc_metric_columns(
-    cover_columns: torch.Tensor,
-) -> torch.Tensor:
-    """Reduce disjoint exhaustive covers without averaging unlike populations."""
-
-    candidate_counts = cover_columns[:, :, 9]
-    rate_counts = cover_columns[:, :, 10]
-    candidate_denominator = candidate_counts.sum(0).clamp_min(1)
-    rate_denominator = rate_counts.sum(0).clamp_min(1)
-    candidate_means = (
-        cover_columns[:, :, (0, 2, 3, 7, 8)]
-        * candidate_counts[:, :, None]
-    ).sum(0) / candidate_denominator[:, None]
-    rate_means = (
-        cover_columns[:, :, (1, 4, 5, 6)]
-        * rate_counts[:, :, None]
-    ).sum(0) / rate_denominator[:, None]
-    additive = cover_columns[:, :, 9:].sum(0)
-    return torch.stack(
-        (
-            candidate_means[:, 0],
-            rate_means[:, 0],
-            candidate_means[:, 1],
-            candidate_means[:, 2],
-            rate_means[:, 1],
-            rate_means[:, 2],
-            rate_means[:, 3],
-            candidate_means[:, 3],
-            candidate_means[:, 4],
-            additive[:, 0],
-            additive[:, 1],
-            additive[:, 2],
-            additive[:, 3],
-            additive[:, 4],
-            additive[:, 5],
-        ),
-        dim=1,
-    )
-
-
 __all__ = [
     "ContinuousEpsilonZTCField",
     "EpsilonZTCEstimator",
     "EpsilonZTCEstimatorConfig",
     "EpsilonZTCEstimatorPair",
     "EpsilonZTCTrainingRelation",
-    "aggregate_epsilon_ztc_metric_columns",
     "build_epsilon_ztc_cross_attention_mask",
     "epsilon_ztc_field_logits",
     "epsilon_ztc_training_relation",

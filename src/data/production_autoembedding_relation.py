@@ -59,10 +59,11 @@ def aligned_coefficient_autoembedding_evidence(
 
     ``normalized_output_values`` is the decoder-unprojection result before
     ``c_out``.  This reduction applies the exact population ``c_out`` for raw
-    task-space metrics. Row identity, projection family, statistical class,
-    resolution band, and population sigma remain exclusively those of the
-    source-authored ``target`` and ``layout`` relations; none is inferred from
-    graph stage, coefficient values, source name, or tensor width.
+    task-space metrics. Row identity remains source-authored; projection family
+    is the shared packet boundary's graph-stage scatter; statistical class,
+    resolution band, and population sigma remain the source-bound population
+    relation. Nothing here re-infers any operand from coefficient values,
+    source name, or tensor width.
     """
 
     document_count = source_identities.shape[0]

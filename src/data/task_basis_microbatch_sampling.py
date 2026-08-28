@@ -1,4 +1,4 @@
-"""Permutation-invariant sampling and physical cover coordinates."""
+"""Permutation-invariant sampling of independent task-basis microbatches."""
 
 from __future__ import annotations
 
@@ -10,14 +10,6 @@ from .task_basis_source_case import (
     TaskBasisSourceMember,
     task_basis_source_member_by_name,
 )
-
-
-class BasisDocumentCoverCursor(NamedTuple):
-    """One physical cover visit inside one already sampled document."""
-
-    source_identity: int
-    visit_ordinal: int
-    cover_ordinal: int
 
 
 class TaskBasisMicrobatchSelection(NamedTuple):
@@ -40,11 +32,7 @@ def _source_draw_score(
     microbatch_ordinal: int,
     member_name: str,
 ) -> _TaskBasisSourceDrawScore:
-    """Give every named source an independent score for one uniform draw.
-
-    Selecting the minimum score is rendezvous sampling: mapping/import order
-    cannot alter a draw, and every declared member has the same probability.
-    """
+    """Give every named source an independent score for one uniform draw."""
 
     payload = (
         "task_basis_uniform_source_microbatch_v1\0"
@@ -151,7 +139,6 @@ def uniform_task_basis_microbatch(
 
 
 __all__ = [
-    "BasisDocumentCoverCursor",
     "TaskBasisMicrobatchSelection",
     "task_basis_source_identity_for_visit",
     "uniform_task_basis_microbatch",

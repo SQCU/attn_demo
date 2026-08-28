@@ -337,7 +337,7 @@ def _render_representative(
         layout,
     )
     return {
-        "case": "audio_chirplet_source_form_representative_v1",
+        "case": "source_assigned_audio_chirplet_source_form_representative_v2",
         "representative": name,
         "source_identity": layout.representative_source_identities[position],
         "document_index": int(values["representative_document_indices"][position]),
@@ -405,7 +405,7 @@ def render_audio_chirplet_artifacts(
         block_cursor += block_counts[position]
         mel_block_cursor += mel_block_counts[position]
     return {
-        "case": "audio_chirplet_source_form_artifacts_v1",
+        "case": "source_assigned_audio_chirplet_source_form_artifacts_v2",
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,

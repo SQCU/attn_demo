@@ -78,10 +78,14 @@ def basis_graph_field_document_relation(
 
 
 class PackedBasisLayout(NamedTuple):
-    """Source-authored body relation carried beside encoded latent rows.
+    """Coefficient body relation plus shared model-boundary operands.
 
-    Metadata reconstruction may verify this relation but never infer, replace,
-    or reorder it.  The shared decoder unembeds into these exact rows.
+    Coefficient coordinates and identities remain source-authored. Projection
+    family is derived solely from their graph stage at the shared packet
+    boundary, while population-sigma positions bind source-declared statistical
+    coordinates. Metadata reconstruction may verify this relation but never
+    infer, replace, or reorder it. The shared decoder unembeds into these exact
+    rows.
     """
 
     addresses: torch.Tensor
@@ -97,6 +101,24 @@ class PackedBasisLayout(NamedTuple):
     population_sigma: PackedCoefficientPopulationSigma
 
 
+def coefficient_row_projection_family_ids(
+    rows: PackedBasisRows,
+) -> torch.Tensor:
+    """Scatter the admitted coarse/refined affine pair by graph stage."""
+
+    return torch.where(
+        rows.refinement_stages.eq(0),
+        rows.refinement_stages.new_full(
+            rows.refinement_stages.shape,
+            COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
+        ),
+        rows.refinement_stages.new_full(
+            rows.refinement_stages.shape,
+            REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+        ),
+    )
+
+
 def select_basis_layout_rows(
     complete_layout: PackedBasisLayout,
     rows: PackedBasisRows,
@@ -104,10 +126,11 @@ def select_basis_layout_rows(
     """Select row operands through stable complete-row positions.
 
     Projection family and population-sigma position are explicit columns of
-    the original complete relation.  Physical cover selection transports
-    those columns with coefficient identity and reuses the compact population
-    table verbatim; it never derives either column from an address, graph
-    stage, value, width, or source name.
+    the already lowered complete relation. Conditioning-row selection
+    transports both with coefficient identity and reuses the compact
+    population table verbatim. The packet boundary, not this selection, has
+    already derived projection family from graph stage and bound population
+    coordinates from the source declaration.
     """
 
     positions = rows.complete_row_positions
@@ -183,7 +206,7 @@ def align_basis_layout_values(
     source_layout: PackedBasisLayout,
     target_layout: PackedBasisLayout,
 ) -> torch.Tensor:
-    """Align one covered subset through its stable complete-row identity."""
+    """Align one selected subset through its stable complete-row identity."""
 
     return align_basis_values_by_complete_row_identity(
         source_values,
@@ -333,6 +356,7 @@ __all__ = [
     "align_basis_values_by_complete_row_identity",
     "align_basis_rows",
     "basis_graph_field_document_relation",
+    "coefficient_row_projection_family_ids",
     "expand_basis_layout_values",
     "join_basis_layout_values",
     "select_basis_layout_rows",

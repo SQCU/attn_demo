@@ -17,7 +17,6 @@ from .basis_refinement_graph import refinement_graph
 from .basis_rows import (
     PackedBasisRefinementGraph,
     PackedBasisRows,
-    REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
 )
 from .coefficient_population_preconditioning import (
     PackedCoefficientRowBoundary,
@@ -69,10 +68,6 @@ def finite_product_chirplet_coefficient_row_boundary(
     zeros = rows.addresses.new_zeros(rows.values.shape[0])
     return PackedCoefficientRowBoundary(
         coordinate_law="declared_finite_product_analysis_band",
-        projection_family_ids=torch.full_like(
-            zeros,
-            REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
-        ),
         statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
             statistical_class_ids=zeros,
             resolution_band_ids=zeros,

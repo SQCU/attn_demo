@@ -5,7 +5,8 @@ from .coefficient_population_preconditioning import (
 )
 
 PRODUCTION_AUTOEMBEDDING_BASIS_NAME = (
-    "production_coefficient_autoembedding_v3_population_root_mean_square"
+    "production_coefficient_autoembedding_v4_graph_stage_projection_"
+    "population_root_mean_square"
 )
 PRODUCTION_AUTOEMBEDDING_NORMALIZATION_LAW = (
     COEFFICIENT_POPULATION_PRECONDITIONING_LAW

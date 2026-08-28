@@ -241,7 +241,7 @@ def device_resolution_band_moments(
 def device_audio_resolution_band_chunk_moments(
     chunk: AudioCompleteFrameRowChunk,
 ) -> DeviceResolutionBandMoments:
-    """Immediately reduce one source-owned family/rate row chunk."""
+    """Immediately reduce one source-assigned window-family row chunk."""
 
     values = chunk.values
     lane_ordinals = torch.arange(

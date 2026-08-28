@@ -19,7 +19,10 @@ from .packed_literal_prefix import (
 )
 from .task_basis_graph_field_rvq import GraphFieldResidualVQ
 from .task_basis_tokenizer_config import TaskBasisSITConfig
-from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
+from .task_basis_metadata_types import (
+    DecodedTaskBasisMetadata,
+    PackedTaskBasisMetadataTokens,
+)
 
 
 class TaskBasisEncoding(NamedTuple):
@@ -36,11 +39,11 @@ class PreparedTaskBasisEncoding(NamedTuple):
     """Prepared literal sequence plus its source-authored body relations."""
 
     metadata_tokens: PackedTaskBasisMetadataTokens
+    decoded_metadata: DecodedTaskBasisMetadata
     packed: PackedLiteralPrefixEmbeddingResult
     content_document_offsets: torch.Tensor
     content_layout: PackedBasisLayout
     complete_layout: PackedBasisLayout
-    block_mask: BlockMask
     epsilon_ztc: "PreparedEpsilonZTCEncoding"
 
 
@@ -49,15 +52,13 @@ class PreparedEpsilonZTCEncoding(NamedTuple):
 
     relation: PreparedEpsilonZTCRelation
     packed: PackedLiteralPrefixEmbeddingResult
-    encoder_block_mask: BlockMask
     estimator_block_mask: BlockMask | None
 
 
 class TaskBasisEncoderOutput(NamedTuple):
     encoding: TaskBasisEncoding
     metadata_tokens: PackedTaskBasisMetadataTokens
-    states: torch.Tensor
-    block_mask: BlockMask
+    decoded_metadata: DecodedTaskBasisMetadata
     epsilon_ztc: EpsilonZTCEstimatorPair
 
 

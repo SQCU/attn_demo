@@ -10,10 +10,12 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 from . import basis_geometry as geometry_schema
 from .audio_chirplet_analysis import (
     CHIRPLET_BOUNDARY_RECORD,
+    CHIRPLET_RATE_ASSIGNMENT_RECORD,
     CHIRPLET_RATE_RECORD,
     CHIRPLET_WINDOW_FAMILY_RECORD,
-    COMPLETE_COMPLEX_CHIRPLET_FRAME_RECORD,
-    _chirp_demodulation,
+    SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
+    audio_chirplet_assigned_rate_indices,
+    audio_chirplet_demodulations,
 )
 from .audio_chirplet_types import (
     CHIRP_RATE_ADDRESS_COLUMN,
@@ -42,6 +44,8 @@ class RecoveredAudioChirpletFunctional(NamedTuple):
     chirp_rate_ordinals: torch.Tensor
     chirp_rates_q16: torch.Tensor
     chirp_rate_document_offsets: torch.Tensor
+    chirp_rate_assignment_law_identifiers: torch.Tensor
+    chirp_rate_assignment_phases: torch.Tensor
     time_boundary_identifiers: torch.Tensor
     frequency_boundary_identifiers: torch.Tensor
 
@@ -81,7 +85,7 @@ def recovered_audio_chirplet_functional(
         geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN,
     ]
     header_positions = torch.nonzero(
-        tags.eq(COMPLETE_COMPLEX_CHIRPLET_FRAME_RECORD)
+        tags.eq(SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD)
     ).flatten()
     window_positions = torch.nonzero(
         tags.eq(CHIRPLET_WINDOW_FAMILY_RECORD)
@@ -90,6 +94,9 @@ def recovered_audio_chirplet_functional(
     boundary_positions = torch.nonzero(
         tags.eq(CHIRPLET_BOUNDARY_RECORD)
     ).flatten()
+    assignment_positions = torch.nonzero(
+        tags.eq(CHIRPLET_RATE_ASSIGNMENT_RECORD)
+    ).flatten()
     document_count = geometry.document_row_offsets.shape[0] - 1
     window_documents = documents.index_select(0, window_positions)
     rate_documents = documents.index_select(0, rate_positions)
@@ -97,6 +104,7 @@ def recovered_audio_chirplet_functional(
     windows = sources.values.index_select(0, window_positions)
     rates = sources.values.index_select(0, rate_positions)
     boundaries = sources.values.index_select(0, boundary_positions)
+    assignments = sources.values.index_select(0, assignment_positions)
     summaries = geometry_schema.summary_rows(geometry)
     return RecoveredAudioChirpletFunctional(
         sample_counts=headers[:, 7],
@@ -121,6 +129,8 @@ def recovered_audio_chirplet_functional(
         chirp_rate_document_offsets=exclusive_prefix_offsets(
             torch.bincount(rate_documents, minlength=document_count)
         ),
+        chirp_rate_assignment_law_identifiers=assignments[:, 2],
+        chirp_rate_assignment_phases=headers[:, 8],
         time_boundary_identifiers=boundaries[:, 2],
         frequency_boundary_identifiers=boundaries[:, 3],
     )
@@ -205,8 +215,11 @@ def synthesize_audio_chirplets(
         match (
             int(functional.time_boundary_identifiers[document]),
             int(functional.frequency_boundary_identifiers[document]),
+            int(
+                functional.chirp_rate_assignment_law_identifiers[document]
+            ),
         ):
-            case (1, 2):
+            case (1, 2, 1):
                 pass
             case unsupported:
                 raise TypeError(
@@ -251,61 +264,88 @@ def synthesize_audio_chirplets(
             denominator.index_add_(
                 0,
                 output_positions[live],
-                window.square()[None, :].expand_as(live)[live] * rate_count,
+                window.square()[None, :].expand_as(live)[live],
             )
-
-            for rate_position in range(rate_begin, rate_end):
-                rate_ordinal = int(
-                    functional.chirp_rate_ordinals[rate_position]
+            assigned_rate_ordinals = audio_chirplet_assigned_rate_indices(
+                functional.chirp_rate_assignment_phases[
+                    document : document + 1
+                ],
+                torch.zeros_like(window_ordinals),
+                window_family,
+                window_ordinals,
+                rate_count,
+            )
+            rate_ordinals = functional.chirp_rate_ordinals[
+                rate_begin:rate_end
+            ]
+            rate_values = torch.zeros(
+                rate_count,
+                dtype=torch.float32,
+                device=rows.values.device,
+            ).scatter(
+                0,
+                rate_ordinals,
+                functional.chirp_rates_q16[rate_begin:rate_end].to(
+                    torch.float32
                 )
-                chirp_rate = (
-                    functional.chirp_rates_q16[rate_position].to(torch.float32)
-                    / float(1 << 16)
+                / float(1 << 16),
+            )
+            selected = torch.nonzero(
+                local_addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].eq(
+                    window_family
                 )
-                selected = torch.nonzero(
-                    local_addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].eq(
-                        window_family
+            ).flatten()
+            selected_addresses = local_addresses.index_select(0, selected)
+            selected_windows = selected_addresses[
+                :, WINDOW_ORDINAL_ADDRESS_COLUMN
+            ]
+            selected = selected.index_select(
+                0,
+                torch.nonzero(
+                    selected_addresses[:, CHIRP_RATE_ADDRESS_COLUMN].eq(
+                        assigned_rate_ordinals.index_select(
+                            0,
+                            selected_windows,
+                        )
                     )
-                    & local_addresses[:, CHIRP_RATE_ADDRESS_COLUMN].eq(
-                        rate_ordinal
-                    )
-                ).flatten()
-                dense = torch.zeros(
-                    window_ordinals.shape[0],
-                    length,
-                    channel_capacity,
-                    dtype=torch.complex64,
-                    device=rows.values.device,
-                )
-                selected_addresses = local_addresses.index_select(0, selected)
-                selected_windows = selected_addresses[
-                    :, WINDOW_ORDINAL_ADDRESS_COLUMN
-                ]
-                frequency_indices = torch.remainder(
-                    selected_addresses[:, SIGNED_FREQUENCY_ADDRESS_COLUMN],
-                    length,
-                )
-                dense.view(-1, channel_capacity).index_add_(
-                    0,
-                    selected_windows * length + frequency_indices,
-                    local_coefficients.index_select(0, selected),
-                )
-                remodulation = _chirp_demodulation(
-                    length,
-                    chirp_rate,
-                    functional.sample_rates[document],
-                    device=rows.values.device,
-                ).conj()
-                synthesized = (
-                    torch.fft.ifft(dense, dim=1, norm="ortho")
-                    * remodulation[None, :, None]
-                    * window[None, :, None]
-                ).real
-                output.index_add_(
-                    0,
-                    output_positions[live],
-                    synthesized[live],
-                )
+                ).flatten(),
+            )
+            selected_addresses = local_addresses.index_select(0, selected)
+            selected_windows = selected_addresses[
+                :, WINDOW_ORDINAL_ADDRESS_COLUMN
+            ]
+            frequency_indices = torch.remainder(
+                selected_addresses[:, SIGNED_FREQUENCY_ADDRESS_COLUMN],
+                length,
+            )
+            dense = torch.zeros(
+                window_ordinals.shape[0],
+                length,
+                channel_capacity,
+                dtype=torch.complex64,
+                device=rows.values.device,
+            )
+            dense.view(-1, channel_capacity).index_add_(
+                0,
+                selected_windows * length + frequency_indices,
+                local_coefficients.index_select(0, selected),
+            )
+            remodulations = audio_chirplet_demodulations(
+                length,
+                rate_values.index_select(0, assigned_rate_ordinals),
+                int(functional.sample_rates[document]),
+                device=rows.values.device,
+            ).conj()
+            synthesized = (
+                torch.fft.ifft(dense, dim=1, norm="ortho")
+                * remodulations[:, :, None]
+                * window[None, :, None]
+            ).real
+            output.index_add_(
+                0,
+                output_positions[live],
+                synthesized[live],
+            )
 
     output = output / denominator[:, None]
     return PackedAudioChirpletSynthesis(

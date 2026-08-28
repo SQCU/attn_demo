@@ -4,7 +4,7 @@
   ],
   "name": "sit_joint_haar_audio_motion_pulse_chirplet_population_preconditioned_uniform_source_microbatches_20260828_10min",
   "execution": {
-    "task_basis_covers": {
+    "task_basis_document_continuation": {
       "backbone_activation_recomputation": true
     }
   },

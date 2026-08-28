@@ -92,7 +92,7 @@ counts. Reading these exact document extents is literal parsing. It does not
 authorize semantic dispatch. The complete metadata image and both graph-field
 RVQ streams are prepared once and occupy one literal prefix of the document's
 logical sequence. A physical execution bound never makes these extents
-cover-local, repeats their tokens, or creates a second header target. Header
+span-local, repeats their tokens, or creates a second header target. Header
 transport is evaluated once against that one document target.
 
 The corresponding logical sequence is always exactly
@@ -313,23 +313,28 @@ reverses this order.
 
 Carrier capacity is a physical execution bound, not a serialization rule. Let
 one transformer trunk contain `L` strictly local-causal layers, each with
-window `W` including the query row. For a physical call that owns the new
-absolute logical output range `[first, limit)`, exact continuation supplies the
-raw logical input range
+window `W` including the query row, and let `P` be the ordered set of logical
+positions actually present in this stream. For a physical call owning the new
+output set `O_0 = P intersect [first, limit)`, define the reverse dependency
+sets
 
 ```text
-[max(0, first - L * (W - 1)), limit).
+O_(r+1) = union over q in O_r of {p in P | 0 <= q - p < W}
+raw input = O_L.
 ```
 
-The leading rows are recomputed context. They keep their original absolute
-document positions for RoPE and the causal mask; positions never restart at a
-physical-call boundary. By induction over the local layers, the output on
-`[first, limit)` is the same output the one unbounded logical call would have
-produced. Gradient paths from those new outputs through the recomputed context
-remain live. Outputs for the leading overlap are discarded, and only the new
-range owns coefficient outputs, losses, metric contributions, and receipt
-rows. Adjacent owned ranges partition the logical outputs exactly, while their
-physical input ranges overlap by at most `L * (W - 1)` raw rows.
+`O_L` lies inside the numeric envelope
+`[first - L * (W - 1), limit)`, but holes in `P` are not dependencies and are
+not charged against carrier capacity. The schedule chooses the largest owned
+range whose exact `O_L` cardinality fits that capacity. Recomputed rows keep
+their original absolute document positions for RoPE and the causal mask;
+positions never restart at a physical-call boundary. By induction over the
+local layers, output on `O_0` equals the one unbounded logical call. Gradient
+paths from those new outputs through recomputed context remain live. Outputs
+outside `O_0` are discarded, and only `O_0` owns coefficient outputs, losses,
+metric contributions, and receipt rows. Adjacent owned sets partition the
+logical outputs exactly; their physical inputs may overlap only through this
+same present-row transitive closure.
 
 This overlap is neither another logical transmission nor another document.
 In particular, copying raw prefix rows into a bounded carrier when they lie in
@@ -338,21 +343,24 @@ header-owned loss. Re-running metadata or graph-field RVQ preparation for each
 call, resetting sequence positions, detaching overlap state, or assigning the
 overlap a second output receipt changes the declared computation.
 
-Encoder and decoder continuation ranges are constructed independently. The
-encoder's one logical body is the selected conditioning coefficient relation;
-the decoder's one logical body is the complete decoder coefficient relation.
-They share the decoded literal header contract but generally have different
-body cardinalities and therefore different owned ranges and overlap slices.
-A selected-row identity relation may scatter encoder results into the complete
-decoder layout; it may not make the encoder's physical cover schedule the
-decoder's schedule. A physical cover is only a bounded ownership range within
-one of these logical streams. It is never a document, a new header, or a
-source/rate policy.
+Encoder, epsilon-ZTC censored-encoder, and decoder continuation ranges are
+constructed independently. The encoder's one logical body is the selected
+conditioning coefficient relation; the epsilon-ZTC path consumes its one
+already prepared geometry/selected-coefficient relation; the decoder's one
+logical body is the complete decoder coefficient relation. Their body
+cardinalities and logical position relations differ, so each has its own owned
+ranges and exact overlap slices. A selected-row identity relation scatters
+encoder results into the complete decoder layout; it never supplies a shared
+physical schedule for another stream. A continuation span is only a bounded
+input carrier plus disjoint output ownership inside one logical stream. It is
+never a document, a new header, or a source/rate policy.
 
-This section specifies the required continuation tranche; it does not claim
-that the current Python execution path already implements it. Full training
-and checkpoint evaluation remain blocked until that path constructs the two
-header-once logical streams and applies this ownership reduction.
+This is the current Python execution contract. Metadata and graph RVQ are
+prepared once, the decoded metadata product is reused by the decoder, and
+training and checkpoint evaluation execute the encoder, epsilon-ZTC encoder,
+and decoder through the shared exact-continuation reduction. The former cover
+execution modules that rebuilt header-bearing fragments are deleted and are
+not compatibility APIs.
 
 At any later stage, all descendants of one prefix occupy one contiguous Morton
 interval. In a complete product tree, for prefix `p` at stage `q` and later
@@ -621,20 +629,27 @@ outcomes. Shallow A fits the exact field and detached agreement with B.
 ## Coefficient body
 
 For one coefficient value vector `c` of runtime codomain width C, shared model
-rank H, explicit projection-family operand `p`, and sparse population foreign
-key `(statistical_class, resolution_band) -> sigma`,
+rank H, literal graph refinement stage `s`, and sparse population foreign key
+`(statistical_class, resolution_band) -> sigma`, the projection family is the
+total shared reduction
+
+```text
+p(s) = coarsest when s == 0, else refined
+```
+
+and the coefficient boundary is
 
 ```text
 c_in(c)[i] = c[i] / sigma
 pad_H(c_in(c))[i] = c_in(c)[i] when i < C, else 0
-body_coefficient_embedding(c) = W_embed[p] pad_H(c_in(c)) + b_embed[p]
+body_coefficient_embedding(c) = W_embed[p(s)] pad_H(c_in(c)) + b_embed[p(s)]
 ```
 
 The decoder first emits the normalized coefficient row and then applies the
 exact matching population `c_out`:
 
 ```text
-c_hat_normalized = prefix_C(W_unembed[p] h + b_unembed[p])
+c_hat_normalized = prefix_C(W_unembed[p(s)] h + b_unembed[p(s)])
 c_hat = sigma * c_hat_normalized
 ```
 
@@ -649,13 +664,14 @@ and chirp operands belong to global geometry only when they are literally
 constant for the span; otherwise they obey the same row-coordinate rule.
 Refinement support extent follows from the schedule and path. It is not a
 separate source-side `scale` object. The admitted coarsest-versus-refined
-embedding distinction is an explicit row-aligned scatter/gather operand at the
-production embedding and unembedding boundaries. It is declared by source
-analysis independently of graph refinement stage. For example, Haar graph
-stage zero contains both its approximation rows and first-detail rows, which
-select different affine families; audio, motion, and pulse-echo rows currently
-select the refined pair without pretending that their graph roots are Haar
-approximations.
+embedding distinction is derived once from the literal row-aligned graph-stage
+relation at the shared packet boundary. Stage zero selects the coarsest affine
+pair and every positive stage selects the refined pair for Haar, audio, motion,
+pulse echo, and every later transitive basis. A source analysis cannot select a
+model matrix through an address field, window family, source kind, tensor width,
+or additional projection-family column. Statistical class and resolution band
+remain independent source-declared population coordinates used only for
+`c_in`/`c_out`.
 
 ### Decoded-header execution authority
 
@@ -765,18 +781,30 @@ Configuration selects analysis, synthesis, codec donor, and named secondary
 presentation before lowering; no sequence value reopens that selection.
 
 Documents in one optimizer update remain ragged and execute as independent
-model microbatches. Every update samples one document from every declared
-source, seed-permutes their execution order, exhausts each document's covers,
-and accumulates each equally scaled gradient before the sole optimizer step. It
-never concatenates sources, pads, stacks, or shape-buckets documents to a
-common coefficient count.
+model microbatches. Each microbatch independently selects one configured source
+uniformly, prepares one document, exhausts that document's exact continuation
+spans, and contributes its objective divided by the one configured global
+microbatch count. The sole optimizer step follows that many independent draws.
+Repeated and absent source cases inside one accumulation window are ordinary
+sampling outcomes; there is no source sequence, every-source quota, or
+execution permutation. The implementation never concatenates sources, pads,
+stacks, or shape-buckets documents to a common coefficient count.
 
-### Complete complex audio chirplet source
+### Source-assigned complex audio chirplet source v2
 
-The admitted audio source preserves the last complete multi-window complex
-chirplet frame exactly. For window family `s`, window length `L_s`, hop `H_s`,
-window `w_s`, window ordinal `m`, configured chirp rate `alpha_q`, source
-channel `c`, and
+The admitted audio source preserves one complete multi-window complex chirplet
+frame without materializing a redundant window-by-rate Cartesian product. The
+configuration retains the complete allowed chirp-rate population
+`alpha_0 ... alpha_(Q-1)` and literally declares
+`sample_identity_phase_window_round_robin_v1`. For document sample identity
+`id_d`, window family `s`, and window ordinal `m`, assignment is
+
+```text
+phase_d = unsigned_remainder(mix_uint64(id_d), Q)
+q(d,s,m) = (phase_d + s + m) mod Q.
+```
+
+For window length `L_s`, hop `H_s`, window `w_s`, source channel `c`, and
 
 ```text
 t[n] = (n - (L_s - 1) / 2) / sample_rate,
@@ -785,22 +813,28 @@ t[n] = (n - (L_s - 1) / 2) / sample_rate,
 analysis is
 
 ```text
-A[s,m,q,k,c]
+A[d,s,m,k,c]
   = FFT_ortho(
       x[m H_s + n,c]
       * w_s[n]
-      * exp(-2 pi i (alpha_q / 2) t[n]^2))[k].
+      * exp(-2 pi i (alpha_{q(d,s,m)} / 2) t[n]^2))[k].
 ```
 
 The task address remains literally
 `(window_family, global_window_ordinal, signed_frequency,
-chirp_rate_ordinal)`. One coefficient row carries interleaved real and
-imaginary values of width `2C`; quadrature never doubles sequence length.
+chirp_rate_ordinal)`, with its final coordinate equal to `q(d,s,m)`. One
+coefficient row carries interleaved real and imaginary values of width `2C`;
+quadrature never doubles sequence length. The self-describing source geometry
+retains every allowed chirp-rate ordinal and value, the literal assignment-law
+identifier, and the document phase.
 Synthesis zero-fills absent task addresses, applies the orthonormal inverse
 FFT and conjugate chirp modulation, multiplies by `w_s`, overlap-adds every
-family/rate contribution, and divides by the accumulated
-`sum(w_s^2 * chirp_rate_count)`. Selection changes only which exact addresses
-are present; it does not replace this canonical-dual synthesis.
+window contribution, and divides by the accumulated `sum(w_s^2)`, counting
+each window exactly once. Selection changes only which exact addresses are
+present; it does not replace this canonical-dual synthesis. Model-free
+coefficient reanalysis applies the identical assignment to the original and
+reconstructed clips. Opus refits retain the original sample identities and
+therefore receive the identical assignment before coefficient comparison.
 
 The overcomplete window families have different time/frequency aspect ratios.
 A shorter window is narrower in time and wider in frequency, so it is neither
@@ -844,14 +878,15 @@ are ordered there by the literal task address.
 
 This lowering retains the exact complete-frame coefficient population before
 any rate policy. Critical-epsilon and child-tail decisions operate only on the
-resulting present-edge forest. A context or storage limit may split execution
-into ragged covers, but it may not delete complete coefficients or redefine
-the target before this relation exists. One logical microbatch prepares its
-sampled document, one header prefix, one selected encoder body, and one
+resulting present-edge forest. A context or storage limit may split physical
+execution into exact bounded continuation spans, but it may not delete complete
+coefficients or redefine the target before this relation exists. One logical
+microbatch prepares one sampled document, one header prefix, one selected
+encoder body, one epsilon-ZTC geometry/selected-coefficient view, and one
 complete decoder body. Bounded model calls independently exhaust the owned
-ranges of those two logical body streams with the exact raw-input overlap
-above before the next source draw. They neither reconstruct the header nor
-turn a body range into another document. Exact row and
+ranges of all three model streams with the exact raw-input overlap above before
+the next source draw. They neither reconstruct the header nor turn a body range
+into another document. Exact row and
 selected-autoembedding receipts fold each newly owned row once; the document's
 normalized gradient joins the accumulation window before the one shared
 optimizer step.

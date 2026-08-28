@@ -125,9 +125,10 @@ Read `docs/literal-metadata-coefficient-sequence-revision-plan.md`, the
 executable specification `docs/literal-metadata-coefficient-sequence.sml`, and
 `docs/chirplet-rate-autoembedding-authority-history.md` before changing a
 basis, source, embedding, unembedding, policy, trainer, metric, or artifact
-path. The SML reductions, literal ordering, and transcript-backed dataflow
-history are authoritative; Python classes and signatures do not license
-different behavior.
+path. Read `docs/coefficient-normalization-authority-history.md` before changing
+normalization or any normalized loss or metric. The SML reductions, literal
+ordering, and transcript-backed dataflow history are authoritative; Python
+classes and signatures do not license different behavior.
 
 The sequence is literally
 `[metadata-img A][intrinsic-sparsity A][realized-graph A][basis-A coefficient rows][metadata-img B][intrinsic-sparsity B][realized-graph B][basis-B coefficient rows]...`.
@@ -392,14 +393,16 @@ is not an evaluator backend.
 > — User, 2026-07-29
 
 Coefficient training selects every ragged document's source uniformly and
-independently of configuration order, executes that document and all of its
-physical covers before the next microbatch, scales its shared objective by the
-one global gradient-accumulation microbatch count, and then takes one optimizer
-step after the configured number of draws. Repeated or absent source cases in
-one accumulation window are ordinary sampling outcomes. Gradients and compact
-metric receipts compose across microbatches; input tensors do not. Never
-concatenate sources into one model packet, stack a same-shape document batch,
-shape-bucket examples, or pad documents to a common coefficient count.
+independently of configuration order, executes one literal header and one
+logical coefficient body through bounded exact-causal continuation spans,
+scales its shared objective by the one global gradient-accumulation microbatch
+count, and then takes one optimizer step after the configured number of draws.
+Repeated or absent source cases in one accumulation window are ordinary
+sampling outcomes. Gradients and compact metric receipts compose across
+microbatches; input tensors do not. Never concatenate sources into one model
+packet, repeat a logical header at a carrier boundary, stack a same-shape
+document batch, shape-bucket examples, or pad documents to a common coefficient
+count.
 
 > “i can say tomorrow that all data has to be sampled according to their bouba
 > dimension and kiki dimension and this should work through config chagnes and

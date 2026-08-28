@@ -12,7 +12,7 @@ from codec.literal_numeric import literal_integer
 from codec.sit_configuration_io import merge_configuration
 from codec.task_basis_presentation import task_basis_policy_for_step
 from src.data import production_autoembedding_schema as auto_schema
-from src.data.task_basis_cover_schedule import (
+from src.data.task_basis_microbatch_sampling import (
     task_basis_source_identity_for_visit,
 )
 from src.data.task_basis_source_case import (
@@ -23,7 +23,7 @@ from src.data.task_basis_source_case import (
 
 PRODUCTION_AUTOEMBEDDING_SOURCE_CASES = frozenset(
     {
-        "complete_complex_audio_chirplet_frame_v1",
+        "source_assigned_complex_audio_chirplet_frame_v2",
         "orthonormal_haar_2d_v1",
         "finite_product_motion_chirplet_r3_t1_v1",
         "finite_product_pulse_echo_chirplet_v1",
@@ -235,9 +235,11 @@ def production_autoembedding_source_evidence_schema(
     """Return reporting identities without inspecting rows or artifact fields."""
 
     match source_case:
-        case "complete_complex_audio_chirplet_frame_v1":
+        case "source_assigned_complex_audio_chirplet_frame_v2":
             return ProductionAutoembeddingSourceEvidenceSchema(
-                artifact_case="audio_chirplet_source_form_artifacts_v1",
+                artifact_case=(
+                    "source_assigned_audio_chirplet_source_form_artifacts_v2"
+                ),
                 task_relation=SerializedMetricRelationEvidenceSchema(
                     basis=source_case,
                     retained_tables=(
@@ -328,7 +330,10 @@ def production_autoembedding_source_evidence_schema(
                     ),
                 ),
                 secondary_relation=SerializedMetricRelationEvidenceSchema(
-                    basis="canonical_dual_audio_chirplet_synthesis",
+                    basis=(
+                        "source_assigned_canonical_dual_audio_chirplet_"
+                        "synthesis_v2"
+                    ),
                     retained_tables=(
                         "secondary_document",
                         "secondary_mel_time",
@@ -338,10 +343,22 @@ def production_autoembedding_source_evidence_schema(
                             "secondary_document",
                             ("source_identity",),
                             (
-                                "error_after_complete_chirplet_canonical_dual_mse",
-                                "complete_chirplet_canonical_dual_target_amplitude_power",
-                                "error_after_complete_chirplet_canonical_dual_normalized_mse",
-                                "error_after_complete_chirplet_canonical_dual_snr_db",
+                                (
+                                    "error_after_source_assigned_chirplet_"
+                                    "canonical_dual_mse_v2"
+                                ),
+                                (
+                                    "source_assigned_chirplet_canonical_dual_"
+                                    "target_amplitude_power_v2"
+                                ),
+                                (
+                                    "error_after_source_assigned_chirplet_"
+                                    "canonical_dual_normalized_mse_v2"
+                                ),
+                                (
+                                    "error_after_source_assigned_chirplet_"
+                                    "canonical_dual_snr_db_v2"
+                                ),
                                 "log_mel_spectrogram_mse",
                                 "mel_spectral_convergence",
                                 "mel_energy_symmetric_kl",
@@ -366,7 +383,10 @@ def production_autoembedding_source_evidence_schema(
                     (
                         "synthesis normalized MSE",
                         "secondary_document",
-                        "error_after_complete_chirplet_canonical_dual_normalized_mse",
+                        (
+                            "error_after_source_assigned_chirplet_canonical_"
+                            "dual_normalized_mse_v2"
+                        ),
                     ),
                     (
                         "mel energy symmetric KL",

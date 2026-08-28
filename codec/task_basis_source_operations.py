@@ -56,10 +56,6 @@ from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
 )
-from src.data.basis_document_covers import (
-    coefficient_node_basis_document_covers,
-    group_basis_document_covers,
-)
 from src.data.haar_task_basis import (
     HaarTaskBasisConfig,
     analyze_haar_task_basis_source,
@@ -97,16 +93,8 @@ from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
     task_basis_source_case_name,
 )
-from src.data.task_basis_cover_schedule import (
-    BasisDocumentCoverCursor,
-)
-from src.data.task_basis_cover_execution import (
-    prepare_task_basis_cover_targets,
-    task_basis_cover_encoder_packet,
-)
 from src.data.task_basis_types import (
     PreparedTaskBasisAutoencoding,
-    PreparedTaskBasisMicrobatchCover,
     RetainedTaskBasisMicrobatch,
 )
 from src.data.task_metric_relation import (
@@ -308,7 +296,6 @@ def retain_task_basis_microbatch_document(
     device: torch.device,
     source_identity: int,
     policy: BasisRejectionPolicy,
-    physical_cover_row_capacity: int,
 ) -> RetainedTaskBasisMicrobatch:
     """Prepare one uniformly sampled ragged document exactly once."""
 
@@ -322,56 +309,11 @@ def retain_task_basis_microbatch_document(
         policy,
         source_member.coefficient_preconditioning,
     )
-    atomic_covers = coefficient_node_basis_document_covers(
-        full.target.complete_rows,
-        full.target.intrinsic_graph,
-        full.target.geometry,
-    )
-    covers = group_basis_document_covers(
-        atomic_covers,
-        physical_cover_row_capacity,
-    )
     return RetainedTaskBasisMicrobatch(
         member_name=source_member.name,
         source_identity=source_identity,
         source_case=source_member.source_case,
         prepared=full,
-        document_covers=covers,
-        cover_count=int(
-            covers.document_cover_offsets.diff()[0].detach().to("cpu")
-        ),
-    )
-
-
-def prepare_task_basis_microbatch_cover(
-    document: RetainedTaskBasisMicrobatch,
-    cover_ordinal: int,
-    physical_cover_row_capacity: int,
-) -> PreparedTaskBasisMicrobatchCover:
-    """Lower one cover without concatenating it with another document."""
-
-    cursor = BasisDocumentCoverCursor(
-        source_identity=document.source_identity,
-        visit_ordinal=cover_ordinal,
-        cover_ordinal=cover_ordinal,
-    )
-    cover_targets = prepare_task_basis_cover_targets(
-        document.prepared,
-        document.prepared.target.complete_rows,
-        document.document_covers,
-        (cursor,),
-    )
-    return PreparedTaskBasisMicrobatchCover(
-        member_name=document.member_name,
-        source_identity=document.source_identity,
-        cover_ordinal=cover_ordinal,
-        source_case=document.source_case,
-        full_prepared=document.prepared,
-        cover_targets=cover_targets,
-        encoder=task_basis_cover_encoder_packet(
-            cover_targets,
-            physical_cover_row_capacity,
-        ),
     )
 
 
@@ -650,7 +592,6 @@ __all__ = [
     "interpret_task_basis_output",
     "model_free_task_basis_relation",
     "open_task_basis_source",
-    "prepare_task_basis_microbatch_cover",
     "prepare_analyzed_task_basis_source_autoencoding",
     "prepare_task_basis_source_autoencoding",
     "publish_task_basis_evaluation_artifacts",

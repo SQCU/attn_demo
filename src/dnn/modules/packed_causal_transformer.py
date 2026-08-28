@@ -21,6 +21,10 @@ from de_fault_transformer.counted_terminal import (
 )
 from dc_attention import ProjectedAttention
 
+from src.data.task_basis_document_execution import (
+    present_local_causal_reachability,
+)
+
 from .sparse_packed_attention import (
     build_sparse_packed_local_causal_block_mask,
 )
@@ -28,9 +32,10 @@ from .task_basis_tokenizer_config import TaskBasisTransformerConfig
 
 
 class PackedCausalTransformerWorkspace(NamedTuple):
-    """One caller-owned native MoE route carrier per transformer layer."""
+    """Caller-owned MoE route and exact load carriers for every layer."""
 
     route_storages: tuple[object, ...]
+    expert_load_counts: tuple[torch.Tensor, ...]
 
 
 class PackedCausalRecomputeSpan(NamedTuple):
@@ -38,7 +43,6 @@ class PackedCausalRecomputeSpan(NamedTuple):
 
     input_logical_positions: torch.Tensor
     owned_physical_positions: torch.Tensor
-    next_retained_logical_positions: torch.Tensor
 
 
 def packed_causal_recompute_span(
@@ -48,32 +52,21 @@ def packed_causal_recompute_span(
     layer_count: int,
     local_window: int,
 ) -> PackedCausalRecomputeSpan:
-    """Select the bounded raw rows needed to reproduce an owned suffix.
+    """Select the exact present raw rows that reproduce owned outputs."""
 
-    A stack of ``layer_count`` strictly local-causal layers with window
-    ``local_window`` has raw-input dependency radius
-    ``layer_count * (local_window - 1)``.  Logical-position thresholds retain
-    that exact predecessor interval even when censored ordinals leave holes.
-    """
-
-    dependency_radius = layer_count * (local_window - 1)
-    first_owned = owned_logical_positions[0]
-    last_owned = owned_logical_positions[-1]
-    input_logical_positions = available_logical_positions[
-        available_logical_positions.ge(first_owned - dependency_radius)
-        & available_logical_positions.le(last_owned)
-    ]
+    input_logical_positions = present_local_causal_reachability(
+        available_logical_positions,
+        owned_logical_positions,
+        layer_count=layer_count,
+        local_window=local_window,
+    )
     owned_physical_positions = torch.searchsorted(
         input_logical_positions,
         owned_logical_positions,
     )
-    next_retained_logical_positions = input_logical_positions[
-        input_logical_positions.gt(last_owned - dependency_radius)
-    ]
     return PackedCausalRecomputeSpan(
         input_logical_positions=input_logical_positions,
         owned_physical_positions=owned_physical_positions,
-        next_retained_logical_positions=next_retained_logical_positions,
     )
 
 
@@ -310,7 +303,26 @@ class PackedCausalTransformer(nn.Module):
                     device,
                 )
                 for layer in self.layers
+            ),
+            expert_load_counts=self.allocate_expert_load_counts(
+                device=device,
+            ),
+        )
+
+    def allocate_expert_load_counts(
+        self,
+        *,
+        device: torch.device | str,
+    ) -> tuple[torch.Tensor, ...]:
+        """Allocate exact per-layer counts for one optimizer-update owner."""
+
+        return tuple(
+            torch.zeros(
+                (int(layer.mlp.network.num_experts),),
+                dtype=torch.int64,
+                device=device,
             )
+            for layer in self.layers
         )
 
     def forward(
@@ -323,14 +335,24 @@ class PackedCausalTransformer(nn.Module):
     ) -> torch.Tensor:
         """Run one fixed-capacity carrier under its device row terminal."""
 
-        if len(workspace.route_storages) != len(self.layers):
-            raise ValueError("transformer workspace has the wrong layer count")
+        match (
+            len(workspace.route_storages) == len(self.layers),
+            len(workspace.expert_load_counts) == len(self.layers),
+        ):
+            case (True, True):
+                pass
+            case malformed:
+                raise ValueError(
+                    "transformer workspace has the wrong route/load layer "
+                    f"counts: {malformed!r}"
+                )
         position_basis = self.layers[0].attention.build_position_basis(
             [positions]
         )
-        for layer, route_storage in zip(
+        for layer, route_storage, expert_load_count in zip(
             self.layers,
             workspace.route_storages,
+            workspace.expert_load_counts,
             strict=True,
         ):
             states = transformer_block(
@@ -344,6 +366,18 @@ class PackedCausalTransformer(nn.Module):
                 recompute=self.recompute_layers,
                 preserve_rng_state=False,
             )
+            # This fold is outside the checkpointed block operation: backward
+            # recomputation may overwrite the module's scratch receipt but
+            # cannot count the same physical forward a second time.
+            match self.training:
+                case True:
+                    expert_load_count.add_(
+                        layer.mlp.network._last_loads.detach().to(
+                            dtype=torch.int64
+                        )
+                    )
+                case False:
+                    pass
         return counted_layer_norm(
             states,
             self.output_norm.weight,
@@ -351,6 +385,63 @@ class PackedCausalTransformer(nn.Module):
             self.output_norm.eps,
             terminal,
         )
+
+
+def reset_packed_causal_transformer_expert_load_counts_(
+    workspace: PackedCausalTransformerWorkspace,
+) -> None:
+    """Start one document with empty per-continuation load counts."""
+
+    for expert_load_count in workspace.expert_load_counts:
+        expert_load_count.zero_()
+
+
+def accumulate_packed_causal_transformer_expert_load_counts_(
+    optimizer_expert_load_counts: tuple[torch.Tensor, ...],
+    workspace: PackedCausalTransformerWorkspace,
+) -> None:
+    """Add one document stream into its optimizer-update load population."""
+
+    match len(optimizer_expert_load_counts) == len(
+        workspace.expert_load_counts
+    ):
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "optimizer and execution expert-load layer counts differ"
+            )
+    for optimizer_count, document_count in zip(
+        optimizer_expert_load_counts,
+        workspace.expert_load_counts,
+        strict=True,
+    ):
+        optimizer_count.add_(document_count)
+
+
+def update_packed_causal_transformer_router_bias_(
+    backbone: PackedCausalTransformer,
+    optimizer_expert_load_counts: tuple[torch.Tensor, ...],
+) -> None:
+    """Apply one configured sigmoid-router bias update to every layer."""
+
+    match len(optimizer_expert_load_counts) == len(backbone.layers):
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "optimizer expert-load counts have the wrong layer count"
+            )
+    for layer, expert_load_count in zip(
+        backbone.layers,
+        optimizer_expert_load_counts,
+        strict=True,
+    ):
+        network = layer.mlp.network
+        network._last_loads.copy_(
+            expert_load_count.to(dtype=network._last_loads.dtype)
+        )
+        network.update_expert_bias(network.router_bias_update_rate)
 
 
 def continue_packed_causal_transformer(
@@ -364,14 +455,13 @@ def continue_packed_causal_transformer(
     ``raw_states`` is aligned with ``span.input_logical_positions``.  The span
     must have been constructed with this backbone's layer count and local
     window.  Absolute logical positions are passed unchanged to attention;
-    no hidden state, KV state, or cover-local position reset crosses calls.
+    no hidden state, KV state, or span-local position reset crosses calls.
     """
 
     match span:
         case PackedCausalRecomputeSpan(
             input_logical_positions=input_logical_positions,
             owned_physical_positions=owned_physical_positions,
-            next_retained_logical_positions=_,
         ):
             physical_row_count = input_logical_positions.shape[0]
             document_offsets = torch.tensor(
@@ -405,9 +495,12 @@ def continue_packed_causal_transformer(
 
 
 __all__ = [
+    "accumulate_packed_causal_transformer_expert_load_counts_",
     "PackedCausalRecomputeSpan",
     "PackedCausalTransformer",
     "PackedCausalTransformerWorkspace",
     "continue_packed_causal_transformer",
     "packed_causal_recompute_span",
+    "reset_packed_causal_transformer_expert_load_counts_",
+    "update_packed_causal_transformer_router_bias_",
 ]

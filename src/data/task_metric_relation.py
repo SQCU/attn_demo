@@ -196,7 +196,7 @@ def _basis_histogram_kl(
     minimum: float = _COEFFICIENT_HISTOGRAM_MINIMUM,
     maximum: float = _COEFFICIENT_HISTOGRAM_MAXIMUM,
 ) -> torch.Tensor:
-    """Accumulate the coefficient histogram law in bounded row covers."""
+    """Accumulate the coefficient histogram law in bounded row spans."""
 
     scalar_capacity = union.target_values.shape[1]
     counts = allocate_normalized_group_histogram_counts(
@@ -247,42 +247,29 @@ def _basis_histogram_kl(
     return finalize_normalized_group_histogram_kl(counts)
 
 
-def _nested_complete_row_positions(
-    source: PackedBasisRows,
-    carrier: PackedBasisRows,
+def _basis_union_carrier_column(
+    target_values: torch.Tensor,
+    reconstruction_values: torch.Tensor,
+    target_destinations: torch.Tensor,
+    reconstruction_only_sources: torch.Tensor,
+    reconstruction_only_destinations: torch.Tensor,
+    union_row_count: int,
 ) -> torch.Tensor:
-    """Locate one source-authored row subset inside its ordered carrier."""
+    """Materialize one compact column from the two support members."""
 
-    match source.complete_row_positions.shape[0]:
-        case 0:
-            return source.complete_row_positions
-        case _:
-            pass
-    match carrier.complete_row_positions.shape[0]:
-        case 0:
-            raise ValueError("a nonempty basis relation has an empty carrier")
-        case _:
-            pass
-    positions = torch.searchsorted(
-        carrier.complete_row_positions,
-        source.complete_row_positions,
+    union_values = target_values.new_empty(
+        (union_row_count,) + target_values.shape[1:]
     )
-    in_range = positions.lt(carrier.complete_row_positions.shape[0])
-    safe_positions = positions.clamp_max(
-        carrier.complete_row_positions.shape[0] - 1
-    )
-    matched = in_range & carrier.complete_row_positions.index_select(
+    union_values.index_copy_(0, target_destinations, target_values)
+    union_values.index_copy_(
         0,
-        safe_positions,
-    ).eq(source.complete_row_positions)
-    match bool(matched.all().to("cpu")):
-        case True:
-            return positions
-        case False:
-            raise ValueError(
-                "basis relations are not nested in one source-authored "
-                "complete-row identity"
-            )
+        reconstruction_only_destinations,
+        reconstruction_values.index_select(
+            0,
+            reconstruction_only_sources,
+        ),
+    )
+    return union_values
 
 
 def _basis_union_squared_error(
@@ -331,90 +318,101 @@ def basis_coefficient_union(
     *,
     scalar_capacity: int,
 ) -> BasisCoefficientUnion:
-    """Align nested rows by their source-authored complete-row identity.
+    """Construct the true support union from compact complete-row identities.
 
-    Model outputs are selected from one complete layout.  Consequently target
-    and reconstruction identities are nested subsets of that layout; rebuilding
-    their identity by concatenating every coordinate and sorting a second copy
-    of the document is both semantically redundant and unbounded in memory.
+    ``complete_row_positions`` already names the source-authored coordinate
+    universe. Unioning those scalar ordinals admits equal, nested, disjoint,
+    and partially overlapping supports without rebuilding or sorting wide
+    ``(document, root, address...)`` coordinate tensors.
     """
 
-    same_count = (
-        target.complete_row_positions.shape[0]
-        == reconstruction.complete_row_positions.shape[0]
-    )
-    match (
-        same_count,
-        same_count
-        and torch.equal(
-            target.complete_row_positions,
-            reconstruction.complete_row_positions,
-        ),
-    ):
-        case True, True:
-            carrier = target
-            target_values = target.values[:, :scalar_capacity]
-            reconstruction_values = reconstruction.values[:, :scalar_capacity]
-            target_present = torch.ones(
-                target.values.shape[0],
-                dtype=torch.bool,
-                device=target.values.device,
+    target_row_count = target.complete_row_positions.shape[0]
+    union_positions, member_destinations = torch.unique(
+        torch.cat(
+            (
+                target.complete_row_positions,
+                reconstruction.complete_row_positions,
             )
-            reconstruction_present = torch.ones_like(target_present)
-            scalar_counts = target.valid_counts
-        case _:
-            match target.values.shape[0] >= reconstruction.values.shape[0]:
-                case True:
-                    carrier = target
-                    reconstruction_positions = _nested_complete_row_positions(
-                        reconstruction,
-                        target,
-                    )
-                    target_values = target.values[:, :scalar_capacity]
-                    reconstruction_values = target_values.new_zeros(
-                        target_values.shape
-                    ).index_copy(
-                        0,
-                        reconstruction_positions,
-                        reconstruction.values[:, :scalar_capacity],
-                    )
-                    target_present = torch.ones(
-                        target.values.shape[0],
-                        dtype=torch.bool,
-                        device=target.values.device,
-                    )
-                    reconstruction_present = torch.zeros_like(target_present)
-                    reconstruction_present[reconstruction_positions] = True
-                    scalar_counts = target.valid_counts
-                case False:
-                    carrier = reconstruction
-                    target_positions = _nested_complete_row_positions(
-                        target,
-                        reconstruction,
-                    )
-                    reconstruction_values = reconstruction.values[
-                        :, :scalar_capacity
-                    ]
-                    target_values = reconstruction_values.new_zeros(
-                        reconstruction_values.shape
-                    ).index_copy(
-                        0,
-                        target_positions,
-                        target.values[:, :scalar_capacity],
-                    )
-                    reconstruction_present = torch.ones(
-                        reconstruction.values.shape[0],
-                        dtype=torch.bool,
-                        device=reconstruction.values.device,
-                    )
-                    target_present = torch.zeros_like(reconstruction_present)
-                    target_present[target_positions] = True
-                    scalar_counts = reconstruction.valid_counts
+        ),
+        sorted=True,
+        return_inverse=True,
+    )
+    target_destinations = member_destinations[:target_row_count]
+    reconstruction_destinations = member_destinations[target_row_count:]
+    target_present = torch.zeros(
+        union_positions.shape[0],
+        dtype=torch.bool,
+        device=target.values.device,
+    )
+    target_present.index_fill_(0, target_destinations, True)
+    reconstruction_present = torch.zeros_like(target_present)
+    reconstruction_present.index_fill_(
+        0,
+        reconstruction_destinations,
+        True,
+    )
+    reconstruction_only_sources = torch.nonzero(
+        ~target_present.index_select(0, reconstruction_destinations)
+    ).flatten()
+    reconstruction_only_destinations = (
+        reconstruction_destinations.index_select(
+            0,
+            reconstruction_only_sources,
+        )
+    )
+    union_row_count = union_positions.shape[0]
+    target_values = target.values.new_zeros(
+        union_row_count,
+        scalar_capacity,
+    )
+    target_values.index_copy_(
+        0,
+        target_destinations,
+        target.values[:, :scalar_capacity],
+    )
+    reconstruction_values = reconstruction.values.new_zeros(
+        union_row_count,
+        scalar_capacity,
+    )
+    reconstruction_values.index_copy_(
+        0,
+        reconstruction_destinations,
+        reconstruction.values[:, :scalar_capacity],
+    )
+    scalar_counts = _basis_union_carrier_column(
+        target.valid_counts,
+        reconstruction.valid_counts,
+        target_destinations,
+        reconstruction_only_sources,
+        reconstruction_only_destinations,
+        union_row_count,
+    )
     return BasisCoefficientUnion(
-        document_ids=carrier.document_ids,
-        root_span_positions=carrier.root_span_positions,
-        addresses=carrier.addresses,
-        complete_row_positions=carrier.complete_row_positions,
+        document_ids=_basis_union_carrier_column(
+            target.document_ids,
+            reconstruction.document_ids,
+            target_destinations,
+            reconstruction_only_sources,
+            reconstruction_only_destinations,
+            union_row_count,
+        ),
+        root_span_positions=_basis_union_carrier_column(
+            target.root_span_positions,
+            reconstruction.root_span_positions,
+            target_destinations,
+            reconstruction_only_sources,
+            reconstruction_only_destinations,
+            union_row_count,
+        ),
+        addresses=_basis_union_carrier_column(
+            target.addresses,
+            reconstruction.addresses,
+            target_destinations,
+            reconstruction_only_sources,
+            reconstruction_only_destinations,
+            union_row_count,
+        ),
+        complete_row_positions=union_positions,
         target_values=target_values,
         reconstruction_values=reconstruction_values,
         scalar_counts=scalar_counts,
@@ -599,10 +597,21 @@ def basis_coefficient_document_metrics(
             ).to(torch.float64),
             support_recall,
             support_precision,
-            matched_squared_error / matched_scalars.clamp_min(1.0),
+            torch.where(
+                matched_scalar_counts > 0,
+                matched_squared_error / matched_scalars.clamp_min(1.0),
+                torch.full_like(matched_squared_error, torch.nan),
+            ),
             policy_rejection_squared_error / complete_scalars,
-            conditioning_reconstruction_squared_error
-            / retained_scalars.clamp_min(1.0),
+            torch.where(
+                retained_scalar_counts > 0,
+                conditioning_reconstruction_squared_error
+                / retained_scalars.clamp_min(1.0),
+                torch.full_like(
+                    conditioning_reconstruction_squared_error,
+                    torch.nan,
+                ),
+            ),
             conditioning_reconstruction_squared_error / complete_scalars,
             total_squared_error / complete_scalars,
             population_normalized_total_squared_error / complete_scalars,

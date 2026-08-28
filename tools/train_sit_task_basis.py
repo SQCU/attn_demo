@@ -32,33 +32,30 @@ from codec.task_basis_evaluation import (
     TaskMetricRelationArrivalQueueStatistics,
     TaskMetricRelationHostReceipt,
     TaskMetricTableHostReceipt,
-    append_exhaustive_task_basis_cover_metric_receipts,
-    retain_task_basis_cover_metric_receipt,
-    task_basis_cover_metric_receipt,
+    append_task_sequence_rate_relation,
 )
-from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
+from codec.task_basis_formats import (
+    TASK_BASIS_CHECKPOINT_FORMAT,
+    TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
+)
 from codec.task_basis_presentation import task_basis_policy_for_step
 from codec.task_basis_source_operations import (
     open_task_basis_source,
-    prepare_task_basis_microbatch_cover,
     retain_task_basis_microbatch_document,
     task_basis_source_metrics,
     conditioned_task_basis_metric_relation,
 )
-from src.data.task_basis_cover_execution import (
-    TaskBasisCoverOutput,
-    TaskBasisCoverReceiptRelation,
-    accumulate_task_basis_cover_receipt_relation,
-    allocate_task_basis_cover_receipt_relation,
-    materialize_exhaustive_task_basis_cover_rows,
-    task_basis_cover_contribution_population_normalized_coefficient_mse,
-    task_basis_cover_contribution_population_normalized_selected_autoembedding_mse,
+from src.data.task_basis_document_execution import (
+    accumulate_task_basis_document_span_receipt_relation,
+    allocate_task_basis_document_receipt_relation,
+    materialize_task_basis_document_rows,
+    task_basis_complete_population_normalized_span_error,
+    task_basis_document_continuation_schedule,
+    task_basis_document_continuation_span,
+    task_basis_population_normalized_row_error,
 )
-from src.data.task_basis_cover_schedule import (
+from src.data.task_basis_microbatch_sampling import (
     uniform_task_basis_microbatch,
-)
-from src.data.epsilon_ztc_estimator_relation import (
-    epsilon_ztc_document_counts,
 )
 from src.data.task_basis_source_case import (
     task_basis_source_member_by_name,
@@ -72,10 +69,29 @@ from src.data.task_metric_relation import (
     task_metric_table,
 )
 from src.dnn.modules.task_basis_operations import (
-    autoencode_task_basis,
+    TaskBasisOptimizerRouterLoadCounts,
+    accumulate_task_basis_optimizer_router_load_counts_,
+    allocate_task_basis_optimizer_router_load_counts,
     autoembed_normalized_task_basis_rows,
+    decode_task_basis_document_span,
+    execute_task_basis_document_encoding,
+    prepare_task_basis_document_decoding,
+    prepare_task_basis_document_encoding,
+    reset_task_basis_execution_router_load_counts_,
+    task_basis_document_execution_workspace,
+    update_task_basis_router_bias_,
+)
+from src.dnn.modules.packed_causal_transformer import (
+    packed_causal_recompute_span,
 )
 from tools.retention_context import require_retention_invocation
+
+
+_EXECUTION_STREAM_NAMES = (
+    "encoder",
+    "epsilon_ztc_encoder",
+    "decoder",
+)
 
 
 def _save_checkpoint(
@@ -213,39 +229,11 @@ def _uniform_microbatch_selections(
     return tuple(selections)
 
 
-class _CoverTrainingResult(NamedTuple):
-    output: TaskBasisCoverOutput
-    metric_receipt: object
-    coefficient_normalized_mse: torch.Tensor
-    selected_autoembedding_normalized_squared_error: torch.Tensor
-    selected_autoembedding_matched_row_counts: torch.Tensor
-    selected_autoembedding_matched_scalar_counts: torch.Tensor
-    requested_row_capacity: torch.Tensor
-    achieved_row_high_water: torch.Tensor
-
-
-class _PendingDocumentSweep(NamedTuple):
-    microbatch_ordinal: int
-    member_name: str
-    source_identity: int
-    source_case: object
-    full_prepared: object
-    cover_count: int
-    output_receipts: TaskBasisCoverReceiptRelation | None
-    metric_receipts: tuple[object, ...]
-    coefficient_parts: tuple[torch.Tensor, ...]
-    autoembedding_squared_error_parts: tuple[torch.Tensor, ...]
-    autoembedding_matched_row_count_parts: tuple[torch.Tensor, ...]
-    autoembedding_matched_scalar_count_parts: tuple[torch.Tensor, ...]
-    requested_row_capacities: tuple[torch.Tensor, ...]
-    achieved_row_high_water: tuple[torch.Tensor, ...]
-
-
 class _DocumentSweepResult(NamedTuple):
     microbatch_ordinal: int
     member_name: str
     source_identity: int
-    cover_count: int
+    decoder_span_count: int
     complete_row_count: torch.Tensor
     conditioning_row_count: torch.Tensor
     conditioning_scalar_count: torch.Tensor
@@ -254,15 +242,17 @@ class _DocumentSweepResult(NamedTuple):
     selected_autoembedding_normalized_mse: torch.Tensor
     selected_autoembedding_matched_row_count: torch.Tensor
     selected_autoembedding_matched_scalar_count: torch.Tensor
+    execution_stream_ordinals: tuple[torch.Tensor, ...]
+    execution_stream_span_ordinals: tuple[torch.Tensor, ...]
     requested_row_capacities: tuple[torch.Tensor, ...]
-    achieved_row_high_water: tuple[torch.Tensor, ...]
+    physical_input_row_counts: tuple[torch.Tensor, ...]
 
 
 class _MemberSweepResult(NamedTuple):
     member_name: str
     microbatch_ordinals: tuple[int, ...]
     source_identities: tuple[int, ...]
-    cover_counts: tuple[int, ...]
+    decoder_span_counts: tuple[int, ...]
     complete_row_counts: tuple[torch.Tensor, ...]
     conditioning_row_counts: tuple[torch.Tensor, ...]
     conditioning_scalar_counts: tuple[torch.Tensor, ...]
@@ -271,8 +261,10 @@ class _MemberSweepResult(NamedTuple):
     selected_autoembedding_normalized_mse: torch.Tensor
     selected_autoembedding_matched_row_counts: torch.Tensor
     selected_autoembedding_matched_scalar_counts: torch.Tensor
+    execution_stream_ordinals: tuple[tuple[torch.Tensor, ...], ...]
+    execution_stream_span_ordinals: tuple[tuple[torch.Tensor, ...], ...]
     requested_row_capacities: tuple[tuple[torch.Tensor, ...], ...]
-    achieved_row_high_water: tuple[tuple[torch.Tensor, ...], ...]
+    physical_input_row_counts: tuple[tuple[torch.Tensor, ...], ...]
 
 
 class _LogicalTrainingUpdate(NamedTuple):
@@ -280,15 +272,16 @@ class _LogicalTrainingUpdate(NamedTuple):
     member_relations: tuple[TaskMetricRelation, ...]
     member_loss_coordinate_tables: tuple[TaskMetricTable, ...]
     member_sweeps: tuple[_MemberSweepResult, ...]
-    physical_model_call_count: int
+    physical_backbone_call_count: int
     preparation_seconds: float
+    optimizer_router_load_counts: TaskBasisOptimizerRouterLoadCounts
 
 
 class _TrainingTelemetryMemberLayout(NamedTuple):
     name: str
     task_table_count: int
     retained_population_tables: tuple[str, ...]
-    cover_counts: tuple[int, ...]
+    physical_span_counts: tuple[int, ...]
 
 
 class _TrainingTelemetryPublication(NamedTuple):
@@ -308,7 +301,7 @@ class _TrainingTelemetryMemberReceipt(NamedTuple):
     layout: _TrainingTelemetryMemberLayout
     relation: TaskMetricRelationHostReceipt
     loss_coordinates: TaskMetricTableHostReceipt
-    cover_execution: TaskMetricTableHostReceipt
+    document_execution: TaskMetricTableHostReceipt
     policy_response: TaskMetricTableHostReceipt
 
 
@@ -318,342 +311,348 @@ class _TrainingTelemetryWriteState(NamedTuple):
     last_written_step: int | None
 
 
-def _epsilon_ztc_cover_objective(
-    training_relation,
-    full_counts: tuple[object, ...],
-) -> torch.Tensor:
-    """Reduce owned-edge partitions against exact full-document counts."""
-
-    columns = training_relation.metric_columns
-    candidate_counts = columns[:, 9]
-    rate_counts = columns[:, 10]
-    candidate_denominators = torch.cat(
-        tuple(counts.candidate_counts for counts in full_counts)
-    ).to(columns.dtype)
-    rate_denominators = torch.cat(
-        tuple(counts.rate_observation_counts for counts in full_counts)
-    ).to(columns.dtype)
-    field_numerators = (
-        columns[:, 0] + columns[:, 2] + columns[:, 3]
-    ) * candidate_counts
-    rate_numerators = columns[:, 4] * rate_counts
-    field = torch.where(
-        candidate_denominators > 0,
-        field_numerators / candidate_denominators.clamp_min(1),
-        torch.zeros_like(field_numerators),
-    )
-    rate = torch.where(
-        rate_denominators > 0,
-        rate_numerators / rate_denominators.clamp_min(1),
-        torch.zeros_like(rate_numerators),
-    )
-    return (field + rate).sum()
-
-
-def _metadata_rvq_owned_objective(metadata, packet) -> torch.Tensor:
-    """Sum geometry estimation and exact owned graph-field fit terms."""
-
-    ownership = packet.cover_ownership
-    cover_counts = ownership.cover_counts.to(torch.float32)
-    geometry_fractions = (
-        ownership.metadata_owned_document_offsets.diff().to(torch.float32)
-        / ownership.original_complete_metadata_counts.clamp_min(1).to(
-            torch.float32
-        )
-    )
-    geometry_estimator_weight = (cover_counts * geometry_fractions).mean()
-    tiny = torch.finfo(torch.float32).tiny
-    geometry_fit = (
-        metadata.geometry_rvq_fit_contribution
-        / geometry_estimator_weight.clamp_min(tiny)
-        * geometry_estimator_weight.gt(0).to(torch.float32)
-    )
-    return (
-        geometry_fit * geometry_fractions.sum()
-        + metadata.graph_field_rvq_owned_fit_contribution
-    )
-
-
-def _microbatch_cover_training_round(
-    model,
+def _retained_document_metric_relation(
+    source_case,
     prepared,
+    encoder_output,
+    decoder_metadata,
+    reconstruction,
+) -> TaskMetricRelation:
+    """Retain the source-owned complete task and header metric relation."""
+
+    measured = append_task_sequence_rate_relation(
+        conditioned_task_basis_metric_relation(
+            source_case,
+            prepared,
+            reconstruction,
+        ),
+        prepared.encoder,
+        encoder_output,
+        reconstruction,
+        decoder_metadata.geometry,
+    )
+    retained_tables = []
+    for table in measured.tables:
+        retained = table._replace(
+            metric_columns=table.metric_columns.detach(),
+        )
+        match table.name in measured.retained_population_tables:
+            case True:
+                retained_tables.append(retained)
+            case False:
+                pass
+    return TaskMetricRelation(
+        basis_name=measured.basis_name,
+        retained_population_tables=measured.retained_population_tables,
+        tables=tuple(retained_tables),
+    )
+
+
+def _microbatch_document_training_round(
+    model,
+    document,
+    microbatch_ordinal: int,
     gradient_accumulation_microbatch_count: int,
+    physical_row_capacity: int,
+    optimizer_router_load_counts: TaskBasisOptimizerRouterLoadCounts,
     coefficient_value_weight: float,
     coefficient_autoembedding_weight: float,
     realized_support_weight: float,
     intrinsic_sparsity_field_weight: float,
     epsilon_ztc_estimator_weight: float,
     metadata_rvq_weight: float,
-) -> tuple[torch.Tensor, _CoverTrainingResult]:
-    """Backpropagate one cover of one sampled ragged microbatch."""
+) -> tuple[torch.Tensor, _DocumentSweepResult, int]:
+    """Run one header-once document and its bounded complete decoder stream."""
 
-    autoencoding = autoencode_task_basis(model, prepared.encoder)
+    full = document.prepared
+    packet = full.encoder
+    prepared_encoding = prepare_task_basis_document_encoding(model, packet)
+    workspace = task_basis_document_execution_workspace(
+        model,
+        prepared_encoding,
+        physical_row_capacity=physical_row_capacity,
+    )
+    reset_task_basis_execution_router_load_counts_(workspace)
+    encoding_execution = execute_task_basis_document_encoding(
+        model,
+        prepared_encoding,
+        workspace.encoder,
+        workspace.epsilon_ztc_encoder,
+        physical_row_capacity=physical_row_capacity,
+    )
+    encoder_output = encoding_execution.encoder
+    execution_stream_ordinals = [
+        packet.rows.document_offsets.new_tensor(stream_ordinal)
+        for stream_ordinal, row_counts in enumerate(
+            (
+                encoding_execution.encoder_physical_row_counts,
+                encoding_execution.epsilon_ztc_encoder_physical_row_counts,
+            )
+        )
+        for _ in row_counts
+    ]
+    execution_stream_span_ordinals = [
+        packet.rows.document_offsets.new_tensor(span_ordinal)
+        for row_counts in (
+            encoding_execution.encoder_physical_row_counts,
+            encoding_execution.epsilon_ztc_encoder_physical_row_counts,
+        )
+        for span_ordinal in range(len(row_counts))
+    ]
+    requested_row_capacities = [
+        packet.rows.document_offsets.new_tensor(physical_row_capacity)
+        for row_counts in (
+            encoding_execution.encoder_physical_row_counts,
+            encoding_execution.epsilon_ztc_encoder_physical_row_counts,
+        )
+        for _ in row_counts
+    ]
+    physical_input_row_counts = [
+        packet.rows.document_offsets.new_tensor(row_count)
+        for row_counts in (
+            encoding_execution.encoder_physical_row_counts,
+            encoding_execution.epsilon_ztc_encoder_physical_row_counts,
+        )
+        for row_count in row_counts
+    ]
     normalized_autoembedding = autoembed_normalized_task_basis_rows(
         model,
-        prepared.encoder,
+        packet,
     )
-    reconstruction = autoencoding.decoder.rows
-    normalized_reconstruction = autoencoding.decoder.normalized_rows
-    coefficient_part = (
-        task_basis_cover_contribution_population_normalized_coefficient_mse(
-            prepared.cover_targets.covered_complete_rows,
-            normalized_reconstruction,
-            prepared.encoder.complete_layout,
-            prepared.cover_targets.selection,
+    autoembedding_error = task_basis_population_normalized_row_error(
+        packet.rows,
+        normalized_autoembedding,
+        packet.content_layout,
+    )
+    autoembedding_exact = (
+        autoembedding_error.matched_row_counts.eq(
+            autoembedding_error.target_row_counts
         )
-        / prepared.cover_targets.selection.cover_counts.to(torch.float32)
-    )
-    selected_autoembedding_contribution = (
-        task_basis_cover_contribution_population_normalized_selected_autoembedding_mse(
-            prepared.cover_targets.covered_complete_rows,
-            normalized_autoembedding,
-            prepared.encoder.complete_layout,
-            prepared.cover_targets.selection,
+        & autoembedding_error.matched_row_counts.eq(
+            autoembedding_error.reconstruction_row_counts
+        )
+        & autoembedding_error.matched_scalar_counts.eq(
+            autoembedding_error.target_scalar_counts
+        )
+        & autoembedding_error.matched_scalar_counts.eq(
+            autoembedding_error.reconstruction_scalar_counts
         )
     )
-    selected_autoembedding_part = (
-        selected_autoembedding_contribution.normalized_objective_contribution
-        / prepared.cover_targets.selection.cover_counts.to(torch.float32)
+    autoembedding_nonempty = autoembedding_error.target_scalar_counts.gt(0)
+    autoembedding_mse = (
+        autoembedding_error.normalized_squared_error
+        / autoembedding_error.target_scalar_counts.clamp_min(1).to(
+            autoembedding_error.normalized_squared_error.dtype
+        )
     )
-    metadata = autoencoding.encoder.metadata_tokens
-    cover_counts = prepared.encoder.cover_ownership.cover_counts.to(
-        torch.float32
-    )
+    match bool(autoembedding_exact.all().detach().to("cpu")):
+        case True:
+            autoembedding_objective = torch.where(
+                autoembedding_nonempty,
+                autoembedding_mse,
+                torch.zeros_like(autoembedding_mse),
+            ).sum()
+        case False:
+            raise ValueError(
+                "production autoembedding did not retain the exact selected "
+                "coefficient relation: "
+                f"matched rows={autoembedding_error.matched_row_counts.tolist()}, "
+                f"target rows={autoembedding_error.target_row_counts.tolist()}, "
+                "reconstruction rows="
+                f"{autoembedding_error.reconstruction_row_counts.tolist()}, "
+                "matched scalars="
+                f"{autoembedding_error.matched_scalar_counts.tolist()}, "
+                "target scalars="
+                f"{autoembedding_error.target_scalar_counts.tolist()}, "
+                "reconstruction scalars="
+                f"{autoembedding_error.reconstruction_scalar_counts.tolist()}"
+            )
+    metadata = encoder_output.metadata_tokens
     intrinsic_loss, realized_loss = (
-        metadata.sparsity_metric_columns[:, :2]
-        / cover_counts[:, None]
-    ).sum(0).unbind(0)
-    full_epsilon_ztc_counts = (
-        epsilon_ztc_document_counts(prepared.full_prepared.encoder),
+        metadata.sparsity_metric_columns[:, :2].sum(0).unbind(0)
     )
-    epsilon_ztc_objective = _epsilon_ztc_cover_objective(
-        autoencoding.encoder.epsilon_ztc.training,
-        full_epsilon_ztc_counts,
-    )
-    metadata_rvq_objective = _metadata_rvq_owned_objective(
-        metadata,
-        prepared.encoder,
-    )
-    objective = (
-        coefficient_value_weight * coefficient_part.sum()
-        + coefficient_autoembedding_weight
-        * selected_autoembedding_part.sum()
+    document_objective = (
+        coefficient_autoembedding_weight * autoembedding_objective
         + realized_support_weight * realized_loss
         + intrinsic_sparsity_field_weight * intrinsic_loss
-        + epsilon_ztc_estimator_weight * epsilon_ztc_objective
-        + metadata_rvq_weight * metadata_rvq_objective
+        + epsilon_ztc_estimator_weight
+        * encoder_output.epsilon_ztc.training.objective
+        + metadata_rvq_weight
+        * (
+            metadata.geometry_rvq_fit_contribution
+            + metadata.graph_field_rvq_fit_contribution
+        )
     )
-    scaled_objective = objective / float(
-        gradient_accumulation_microbatch_count
+    prepared_decoding = prepare_task_basis_document_decoding(
+        encoder_output,
     )
-    metric_receipt = task_basis_cover_metric_receipt(
-        prepared.encoder,
-        autoencoding.encoder,
-        autoencoding.decoder.rows,
-        autoencoding.decoder.metadata.geometry,
+    header_token_count = int(
+        prepared_decoding.header_document_offsets.diff()[0]
+        .detach()
+        .to("cpu")
     )
-    scaled_objective.backward()
-    ownership = prepared.encoder.cover_ownership
-    return scaled_objective.detach(), _CoverTrainingResult(
-        output=TaskBasisCoverOutput(
-            selection=prepared.cover_targets.selection,
-            rows=reconstruction._replace(values=reconstruction.values.detach()),
-        ),
-        metric_receipt=retain_task_basis_cover_metric_receipt(metric_receipt),
-        coefficient_normalized_mse=coefficient_part.detach(),
-        selected_autoembedding_normalized_squared_error=(
-            selected_autoembedding_contribution
-            .matched_normalized_squared_error.detach()
-        ),
-        selected_autoembedding_matched_row_counts=(
-            selected_autoembedding_contribution.matched_row_counts.detach()
-        ),
-        selected_autoembedding_matched_scalar_counts=(
-            selected_autoembedding_contribution.matched_scalar_counts.detach()
-        ),
-        requested_row_capacity=(
-            ownership.requested_row_capacities[0].detach()
-        ),
-        achieved_row_high_water=(
-            ownership.achieved_row_high_water[0].detach()
-        ),
+    complete_row_count = prepared_decoding.complete_layout.addresses.shape[0]
+    decoder_logical_positions = torch.arange(
+        header_token_count + complete_row_count,
+        dtype=torch.int64,
+        device=packet.rows.values.device,
     )
-
-
-def _initialize_pending_document_sweep(
-    document,
-    microbatch_ordinal: int,
-) -> _PendingDocumentSweep:
-    return _PendingDocumentSweep(
-        microbatch_ordinal=microbatch_ordinal,
-        member_name=document.member_name,
-        source_identity=document.source_identity,
-        source_case=document.source_case,
-        full_prepared=document.prepared,
-        cover_count=document.cover_count,
-        output_receipts=None,
-        metric_receipts=(),
-        coefficient_parts=(),
-        autoembedding_squared_error_parts=(),
-        autoembedding_matched_row_count_parts=(),
-        autoembedding_matched_scalar_count_parts=(),
-        requested_row_capacities=(),
-        achieved_row_high_water=(),
+    schedule = task_basis_document_continuation_schedule(
+        decoder_logical_positions,
+        header_token_count=header_token_count,
+        body_row_count=complete_row_count,
+        physical_row_capacity=physical_row_capacity,
+        layer_count=model.decoder.backbone.config.num_layers,
+        local_window=model.decoder.backbone.config.context_length,
     )
-
-
-def _append_document_cover_result(
-    pending: _PendingDocumentSweep,
-    result: _CoverTrainingResult,
-) -> _PendingDocumentSweep:
-    match pending.output_receipts:
-        case None:
-            output_receipts = allocate_task_basis_cover_receipt_relation(
-                result.output,
-                pending.full_prepared.encoder.complete_layout,
+    decoder_span_count = schedule.owned_body_starts.shape[0]
+    receipts = allocate_task_basis_document_receipt_relation(
+        full.target.complete_rows.values,
+        prepared_decoding.complete_layout,
+        decoder_span_count,
+    )
+    complete_document_row_counts = (
+        full.target.complete_rows.document_offsets.diff()
+    )
+    complete_document_scalar_counts = (
+        complete_document_row_counts.new_zeros(
+            complete_document_row_counts.shape
+        ).index_add(
+            0,
+            full.target.complete_rows.document_ids,
+            full.target.complete_rows.valid_counts,
+        )
+    )
+    objective_parts = []
+    for span_ordinal in range(decoder_span_count):
+        continuation = task_basis_document_continuation_span(
+            decoder_logical_positions,
+            schedule,
+            span_ordinal,
+        )
+        causal_span = packed_causal_recompute_span(
+            continuation.available_logical_positions,
+            continuation.owned_logical_positions,
+            layer_count=model.decoder.backbone.config.num_layers,
+            local_window=model.decoder.backbone.config.context_length,
+        )
+        decoder_output = decode_task_basis_document_span(
+            model,
+            prepared_decoding,
+            causal_span,
+            workspace.decoder,
+        )
+        coefficient_error = task_basis_complete_population_normalized_span_error(
+            full.target.complete_rows,
+            decoder_output.normalized_rows,
+            prepared_decoding.complete_layout,
+            complete_document_row_counts,
+            complete_document_scalar_counts,
+        )
+        coefficient_objective = (
+            coefficient_error.normalized_squared_error
+            / coefficient_error.target_scalar_counts.clamp_min(1).to(
+                coefficient_error.normalized_squared_error.dtype
             )
-        case TaskBasisCoverReceiptRelation() as output_receipts:
-            pass
-    accumulate_task_basis_cover_receipt_relation(
-        output_receipts,
-        result.output,
-    )
-    return pending._replace(
-        output_receipts=output_receipts,
-        metric_receipts=pending.metric_receipts + (result.metric_receipt,),
-        coefficient_parts=(
-            pending.coefficient_parts + (result.coefficient_normalized_mse,)
-        ),
-        autoembedding_squared_error_parts=(
-            pending.autoembedding_squared_error_parts
-            + (result.selected_autoembedding_normalized_squared_error,)
-        ),
-        autoembedding_matched_row_count_parts=(
-            pending.autoembedding_matched_row_count_parts
-            + (result.selected_autoembedding_matched_row_counts,)
-        ),
-        autoembedding_matched_scalar_count_parts=(
-            pending.autoembedding_matched_scalar_count_parts
-            + (result.selected_autoembedding_matched_scalar_counts,)
-        ),
-        requested_row_capacities=(
-            pending.requested_row_capacities
-            + (result.requested_row_capacity,)
-        ),
-        achieved_row_high_water=(
-            pending.achieved_row_high_water
-            + (result.achieved_row_high_water,)
-        ),
-    )
-
-
-def _finalize_document_sweep(
-    pending: _PendingDocumentSweep,
-) -> _DocumentSweepResult:
-    complete_layout = pending.full_prepared.encoder.complete_layout
-    match pending.output_receipts:
-        case TaskBasisCoverReceiptRelation() as receipts:
-            pass
-        case None:
-            raise ValueError("an exhaustive cover sweep has no receipts")
-    complete_rows = materialize_exhaustive_task_basis_cover_rows(
-        receipts,
-        complete_layout,
-    )
-    measured = append_exhaustive_task_basis_cover_metric_receipts(
-        conditioned_task_basis_metric_relation(
-            pending.source_case,
-            pending.full_prepared,
-            complete_rows,
-        ),
-        pending.metric_receipts,
-    )
-    coefficient_normalized_mse = torch.stack(
-        pending.coefficient_parts
-    ).sum(0)
-    measured_tables = []
-    for table in measured.tables:
-        match table.name:
-            case "document":
-                normalized_position = table.metric_names.index(
-                    "population_normalized_total_coefficient_mse"
-                )
-                columns = table.metric_columns.clone()
-                columns[:, normalized_position] = (
-                    coefficient_normalized_mse.to(columns.dtype)
-                )
-                measured_tables.append(
-                    table._replace(
-                        metric_columns=columns,
-                    )
-                )
-            case _:
-                measured_tables.append(table)
-    measured = measured._replace(tables=tuple(measured_tables))
-    retained_tables = []
-    for table in measured.tables:
-        match table.name in measured.retained_population_tables:
+        ).sum()
+        match span_ordinal + 1 == decoder_span_count:
             case True:
-                retained_tables.append(table)
+                objective = (
+                    coefficient_value_weight * coefficient_objective
+                    + document_objective
+                )
+                retain_graph = False
             case False:
-                pass
-    relation = TaskMetricRelation(
-        basis_name=measured.basis_name,
-        retained_population_tables=measured.retained_population_tables,
-        tables=tuple(retained_tables),
+                objective = coefficient_value_weight * coefficient_objective
+                retain_graph = True
+        scaled_objective = objective / float(
+            gradient_accumulation_microbatch_count
+        )
+        scaled_objective.backward(retain_graph=retain_graph)
+        objective_parts.append(scaled_objective.detach())
+        accumulate_task_basis_document_span_receipt_relation(
+            receipts,
+            span_ordinal,
+            continuation.owned_body_row_positions,
+            decoder_output.rows._replace(
+                values=decoder_output.rows.values.detach()
+            ),
+        )
+        requested_row_capacities.append(
+            packet.rows.document_offsets.new_tensor(physical_row_capacity)
+        )
+        physical_input_row_counts.append(
+            packet.rows.document_offsets.new_tensor(
+                causal_span.input_logical_positions.shape[0]
+            )
+        )
+        execution_stream_ordinals.append(
+            packet.rows.document_offsets.new_tensor(
+                _EXECUTION_STREAM_NAMES.index("decoder")
+            )
+        )
+        execution_stream_span_ordinals.append(
+            packet.rows.document_offsets.new_tensor(span_ordinal)
+        )
+        del continuation, causal_span, decoder_output, coefficient_error
+        del coefficient_objective, objective, scaled_objective
+    accumulate_task_basis_optimizer_router_load_counts_(
+        optimizer_router_load_counts,
+        workspace,
     )
-    target = pending.full_prepared.target
-    conditioning_row_count = target.rows.document_offsets.diff()[0].detach()
-    conditioning_scalar_count = target.rows.valid_counts.sum().detach()
-    shared_policy_row_budget = pending.full_prepared.policy_row_budgets[
-        0
-    ].detach()
-    autoembedding_squared_error = torch.stack(
-        pending.autoembedding_squared_error_parts
-    ).sum(0)
-    autoembedding_matched_row_count = torch.stack(
-        pending.autoembedding_matched_row_count_parts
-    ).sum(0)
-    autoembedding_matched_scalar_count = torch.stack(
-        pending.autoembedding_matched_scalar_count_parts
-    ).sum(0)
+    reconstruction = materialize_task_basis_document_rows(
+        receipts,
+        prepared_decoding.complete_layout,
+    )
     selected_autoembedding_normalized_mse = torch.where(
-        autoembedding_matched_scalar_count.gt(0),
-        autoembedding_squared_error
-        / autoembedding_matched_scalar_count.clamp_min(1).to(
-            autoembedding_squared_error.dtype
-        ),
-        autoembedding_squared_error.new_full(
-            autoembedding_squared_error.shape,
+        autoembedding_exact & autoembedding_nonempty,
+        autoembedding_mse,
+        autoembedding_error.normalized_squared_error.new_full(
+            autoembedding_error.normalized_squared_error.shape,
             torch.nan,
         ),
     )
+    relation = _retained_document_metric_relation(
+        document.source_case,
+        full,
+        encoder_output,
+        prepared_decoding.metadata,
+        reconstruction,
+    )
     result = _DocumentSweepResult(
-        microbatch_ordinal=pending.microbatch_ordinal,
-        member_name=pending.member_name,
-        source_identity=pending.source_identity,
-        cover_count=pending.cover_count,
+        microbatch_ordinal=microbatch_ordinal,
+        member_name=document.member_name,
+        source_identity=document.source_identity,
+        decoder_span_count=decoder_span_count,
         complete_row_count=(
-            complete_layout.document_offsets.diff()[0].detach()
+            prepared_decoding.complete_layout.document_offsets.diff()[0]
+            .detach()
         ),
-        conditioning_row_count=conditioning_row_count,
-        conditioning_scalar_count=conditioning_scalar_count,
-        shared_policy_row_budget=shared_policy_row_budget,
+        conditioning_row_count=packet.rows.document_offsets.diff()[0].detach(),
+        conditioning_scalar_count=packet.rows.valid_counts.sum().detach(),
+        shared_policy_row_budget=full.policy_row_budgets[0].detach(),
         relation=relation,
         selected_autoembedding_normalized_mse=(
-            selected_autoembedding_normalized_mse
+            selected_autoembedding_normalized_mse.detach()
         ),
         selected_autoembedding_matched_row_count=(
-            autoembedding_matched_row_count
+            autoembedding_error.matched_row_counts.detach()
         ),
         selected_autoembedding_matched_scalar_count=(
-            autoembedding_matched_scalar_count
+            autoembedding_error.matched_scalar_counts.detach()
         ),
-        requested_row_capacities=(pending.requested_row_capacities),
-        achieved_row_high_water=(pending.achieved_row_high_water),
+        execution_stream_ordinals=tuple(execution_stream_ordinals),
+        execution_stream_span_ordinals=tuple(
+            execution_stream_span_ordinals
+        ),
+        requested_row_capacities=tuple(requested_row_capacities),
+        physical_input_row_counts=tuple(physical_input_row_counts),
     )
-    del complete_rows, receipts, measured, pending, complete_layout, target
-    return result
+    return (
+        torch.stack(tuple(objective_parts)).sum(),
+        result,
+        len(physical_input_row_counts),
+    )
 
 
 def _document_sweeps_for_member(
@@ -695,8 +694,8 @@ def _aggregate_member_sweeps(
                             document.source_identity
                             for document in member_documents
                         ),
-                        cover_counts=tuple(
-                            document.cover_count
+                        decoder_span_counts=tuple(
+                            document.decoder_span_count
                             for document in member_documents
                         ),
                         complete_row_counts=tuple(
@@ -739,12 +738,20 @@ def _aggregate_member_sweeps(
                                 for document in member_documents
                             )
                         ),
+                        execution_stream_ordinals=tuple(
+                            document.execution_stream_ordinals
+                            for document in member_documents
+                        ),
+                        execution_stream_span_ordinals=tuple(
+                            document.execution_stream_span_ordinals
+                            for document in member_documents
+                        ),
                         requested_row_capacities=tuple(
                             document.requested_row_capacities
                             for document in member_documents
                         ),
-                        achieved_row_high_water=tuple(
-                            document.achieved_row_high_water
+                        physical_input_row_counts=tuple(
+                            document.physical_input_row_counts
                             for document in member_documents
                         ),
                     )
@@ -810,7 +817,7 @@ def _gradient_accumulation_update(
     device,
     microbatch_selections,
     policy,
-    physical_cover_row_capacity: int,
+    physical_row_capacity: int,
     coefficient_value_weight: float,
     coefficient_autoembedding_weight: float,
     realized_support_weight: float,
@@ -823,8 +830,14 @@ def _gradient_accumulation_update(
     preparation_seconds = 0.0
     objective_parts = []
     document_sweeps = []
-    physical_model_call_count = 0
+    physical_backbone_call_count = 0
     microbatch_count = len(microbatch_selections)
+    optimizer_router_load_counts = (
+        allocate_task_basis_optimizer_router_load_counts(
+            model,
+            device,
+        )
+    )
     for selection in microbatch_selections:
         source_member = task_basis_source_member_by_name(
             source_members,
@@ -838,25 +851,16 @@ def _gradient_accumulation_update(
             device,
             selection.source_identity,
             policy,
-            physical_cover_row_capacity,
         )
         preparation_seconds += time.perf_counter() - preparation_started
-        pending = _initialize_pending_document_sweep(
-            document,
-            selection.microbatch_ordinal,
-        )
-        for cover_ordinal in range(document.cover_count):
-            preparation_started = time.perf_counter()
-            prepared_cover = prepare_task_basis_microbatch_cover(
-                document,
-                cover_ordinal,
-                physical_cover_row_capacity,
-            )
-            preparation_seconds += time.perf_counter() - preparation_started
-            objective_part, cover_result = _microbatch_cover_training_round(
+        objective_part, document_sweep, model_call_count = (
+            _microbatch_document_training_round(
                 model,
-                prepared_cover,
+                document,
+                selection.microbatch_ordinal,
                 microbatch_count,
+                physical_row_capacity,
+                optimizer_router_load_counts,
                 coefficient_value_weight,
                 coefficient_autoembedding_weight,
                 realized_support_weight,
@@ -864,12 +868,11 @@ def _gradient_accumulation_update(
                 epsilon_ztc_estimator_weight,
                 metadata_rvq_weight,
             )
-            objective_parts.append(objective_part)
-            pending = _append_document_cover_result(pending, cover_result)
-            del prepared_cover, cover_result
-            physical_model_call_count += 1
-        document_sweeps.append(_finalize_document_sweep(pending))
-        del document, pending
+        )
+        objective_parts.append(objective_part)
+        document_sweeps.append(document_sweep)
+        physical_backbone_call_count += model_call_count
+        del document, document_sweep
     member_sweeps = _aggregate_member_sweeps(
         source_members,
         tuple(document_sweeps),
@@ -883,12 +886,13 @@ def _gradient_accumulation_update(
             member_sweeps
         ),
         member_sweeps=member_sweeps,
-        physical_model_call_count=physical_model_call_count,
+        physical_backbone_call_count=physical_backbone_call_count,
         preparation_seconds=preparation_seconds,
+        optimizer_router_load_counts=optimizer_router_load_counts,
     )
 
 
-def _training_cover_execution_table(
+def _training_document_execution_table(
     member_name: str,
     sweep: _MemberSweepResult,
 ) -> TaskMetricTable:
@@ -899,49 +903,57 @@ def _training_cover_execution_table(
             for value in document_values
         )
     ).to(torch.int64)
-    achieved = torch.stack(
+    physical_input_row_counts = torch.stack(
         tuple(
             value
-            for document_values in sweep.achieved_row_high_water
+            for document_values in sweep.physical_input_row_counts
             for value in document_values
         )
     ).to(torch.int64)
     complete = torch.stack(sweep.complete_row_counts).to(torch.int64)
-    cover_counts = requested.new_tensor(sweep.cover_counts)
+    span_counts = requested.new_tensor(
+        tuple(len(values) for values in sweep.requested_row_capacities)
+    )
     document_ordinals = torch.repeat_interleave(
         torch.arange(
-            cover_counts.shape[0],
+            span_counts.shape[0],
             dtype=torch.int64,
             device=requested.device,
         ),
-        cover_counts,
+        span_counts,
     )
-    cover_ordinals = torch.cat(
+    stream_ordinals = torch.stack(
         tuple(
-            torch.arange(
-                cover_count,
-                dtype=torch.int64,
-                device=requested.device,
-            )
-            for cover_count in sweep.cover_counts
+            value
+            for document_values in sweep.execution_stream_ordinals
+            for value in document_values
         )
-    )
+    ).to(torch.int64)
+    stream_span_ordinals = torch.stack(
+        tuple(
+            value
+            for document_values in sweep.execution_stream_span_ordinals
+            for value in document_values
+        )
+    ).to(torch.int64)
     return TaskMetricTable(
-        name=f"{member_name}.training_cover_execution",
+        name=f"{member_name}.training_document_continuation",
         axis_names=(
             "logical_document_ordinal",
-            "cover_ordinal",
+            "stream_ordinal",
+            "stream_span_ordinal",
             "requested_physical_row_capacity",
-            "achieved_physical_row_high_water",
+            "physical_input_row_count",
             "complete_document_row_count",
         ),
         axis_coordinates=torch.stack(
             (
                 document_ordinals,
-                cover_ordinals,
+                stream_ordinals,
+                stream_span_ordinals,
                 requested,
-                achieved,
-                torch.repeat_interleave(complete, cover_counts),
+                physical_input_row_counts,
+                torch.repeat_interleave(complete, span_counts),
             ),
             dim=1,
         ),
@@ -1002,7 +1014,7 @@ def _training_telemetry_publication(
             strict=True,
         )
     ):
-        cover_execution = _training_cover_execution_table(
+        document_execution = _training_document_execution_table(
             sweep.member_name,
             sweep,
         )
@@ -1012,10 +1024,10 @@ def _training_telemetry_publication(
         )
         tables.extend(relation.tables)
         tables.append(loss_coordinates)
-        tables.append(cover_execution)
+        tables.append(document_execution)
         tables.append(policy_response)
         retained_population_tables.append(loss_coordinates.name)
-        retained_population_tables.append(cover_execution.name)
+        retained_population_tables.append(document_execution.name)
         retained_population_tables.append(policy_response.name)
         member_layouts.append(
             _TrainingTelemetryMemberLayout(
@@ -1024,7 +1036,9 @@ def _training_telemetry_publication(
                 retained_population_tables=(
                     relation.retained_population_tables
                 ),
-                cover_counts=sweep.cover_counts,
+                physical_span_counts=tuple(
+                    len(values) for values in sweep.requested_row_capacities
+                ),
             )
         )
     optimizer_update = TaskMetricTable(
@@ -1067,7 +1081,7 @@ def _training_telemetry_member_receipts(
     for layout in layouts:
         relation_tables = remaining[: layout.task_table_count]
         loss_coordinates = remaining[layout.task_table_count]
-        cover_execution = remaining[layout.task_table_count + 1]
+        document_execution = remaining[layout.task_table_count + 1]
         policy_response = remaining[layout.task_table_count + 2]
         remaining = remaining[layout.task_table_count + 3 :]
         members.append(
@@ -1081,7 +1095,7 @@ def _training_telemetry_member_receipts(
                     tables=relation_tables,
                 ),
                 loss_coordinates=loss_coordinates,
-                cover_execution=cover_execution,
+                document_execution=document_execution,
                 policy_response=policy_response,
             )
         )
@@ -1157,31 +1171,88 @@ def _retained_table_distributions(
     return retained
 
 
-def _ragged_cover_execution_values(
+def _ragged_document_execution_values(
     table: TaskMetricTableHostReceipt,
-    cover_counts: tuple[int, ...],
+    span_counts: tuple[int, ...],
     coordinate_position: int,
 ) -> list[list[int]]:
     values = table.axis_coordinates[:, coordinate_position]
     return [
         values[
-            sum(cover_counts[:document_ordinal])
-            : sum(cover_counts[: document_ordinal + 1])
+            sum(span_counts[:document_ordinal])
+            : sum(span_counts[: document_ordinal + 1])
         ].tolist()
-        for document_ordinal, _cover_count in enumerate(cover_counts)
+        for document_ordinal, _span_count in enumerate(span_counts)
     ]
 
 
-def _document_cover_execution_values(
+def _document_execution_values(
     table: TaskMetricTableHostReceipt,
-    cover_counts: tuple[int, ...],
+    span_counts: tuple[int, ...],
     coordinate_position: int,
 ) -> list[int]:
     values = table.axis_coordinates[:, coordinate_position]
     return [
-        int(values[sum(cover_counts[:document_ordinal])])
-        for document_ordinal, _cover_count in enumerate(cover_counts)
+        int(values[sum(span_counts[:document_ordinal])])
+        for document_ordinal, _span_count in enumerate(span_counts)
     ]
+
+
+def _physical_continuation_work(
+    physical_input_row_counts: tuple[int, ...],
+) -> dict[str, int]:
+    match physical_input_row_counts:
+        case ():
+            return {
+                "span_count": 0,
+                "physical_input_row_total": 0,
+                "physical_input_row_high_water": 0,
+            }
+        case counts:
+            return {
+                "span_count": len(counts),
+                "physical_input_row_total": sum(counts),
+                "physical_input_row_high_water": max(counts),
+            }
+
+
+def _physical_continuation_receipts(
+    table: TaskMetricTableHostReceipt,
+    span_counts: tuple[int, ...],
+    source_identities: tuple[int, ...],
+) -> list[dict[str, object]]:
+    stream_position = table.axis_names.index("stream_ordinal")
+    input_row_position = table.axis_names.index("physical_input_row_count")
+    stream_ordinals = table.axis_coordinates[:, stream_position]
+    physical_input_row_counts = table.axis_coordinates[:, input_row_position]
+    receipts = []
+    span_begin = 0
+    for source_identity, span_count in zip(
+        source_identities,
+        span_counts,
+        strict=True,
+    ):
+        span_end = span_begin + span_count
+        document_stream_ordinals = stream_ordinals[span_begin:span_end]
+        document_physical_input_row_counts = physical_input_row_counts[
+            span_begin:span_end
+        ]
+        continuations = {}
+        for stream_ordinal, stream_name in enumerate(_EXECUTION_STREAM_NAMES):
+            selected = document_physical_input_row_counts[
+                document_stream_ordinals.eq(stream_ordinal)
+            ]
+            continuations[stream_name] = _physical_continuation_work(
+                tuple(int(value) for value in selected.tolist())
+            )
+        receipts.append(
+            {
+                "source_identity": source_identity,
+                "physical_continuations": continuations,
+            }
+        )
+        span_begin = span_end
+    return receipts
 
 
 def _telemetry_envelope(
@@ -1209,24 +1280,28 @@ def _telemetry_envelope(
                 "microbatch_ordinals": list(sweep.microbatch_ordinals),
                 "source_identities": list(sweep.source_identities),
                 "metadata_header_execution": (
-                    "complete_header_repeated_per_physical_cover"
+                    "complete_header_once_per_logical_document"
                 ),
                 "logical_source_preparation": (
                     "once_per_uniformly_sampled_ragged_microbatch"
                 ),
-                "cover_counts": list(sweep.cover_counts),
+                "decoder_span_counts": list(sweep.decoder_span_counts),
+                "physical_span_counts": [
+                    len(values) for values in sweep.requested_row_capacities
+                ],
                 "full_document_receipts": "exactly_once",
             }
         )
     preparation_seconds = logical_update.preparation_seconds
     return _TrainingTelemetryEnvelope(
         record={
+            "format": TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
             "step": step,
             "training_seconds": training_seconds,
             "presented_documents": presented,
             "training_objective_semantics": (
                 "population_normalized_coefficient_and_autoembedding_error_"
-                "before_c_out_with_exhaustive_owned_cover_reduction"
+                "before_c_out_with_exhaustive_owned_span_reduction"
             ),
             "coefficient_task_metric_semantics": (
                 "raw_task_coefficient_units_after_population_c_out"
@@ -1244,12 +1319,12 @@ def _telemetry_envelope(
                     len(sweep.source_identities)
                     for sweep in logical_update.member_sweeps
                 ),
-                "physical_cover_execution_count": sum(
-                    sum(sweep.cover_counts)
+                "decoder_continuation_span_count": sum(
+                    sum(sweep.decoder_span_counts)
                     for sweep in logical_update.member_sweeps
                 ),
-                "physical_model_call_count": (
-                    logical_update.physical_model_call_count
+                "physical_backbone_call_count": (
+                    logical_update.physical_backbone_call_count
                 ),
                 "physical_forward_semantics": (
                     "one_sampled_ragged_document_exhausted_before_next_microbatch"
@@ -1318,23 +1393,42 @@ def _telemetry_record(
         source_receipt
         | {
             "requested_physical_row_capacities": (
-                _ragged_cover_execution_values(
-                    member.cover_execution,
-                    member.layout.cover_counts,
-                    2,
+                _ragged_document_execution_values(
+                    member.document_execution,
+                    member.layout.physical_span_counts,
+                    member.document_execution.axis_names.index(
+                        "requested_physical_row_capacity"
+                    ),
                 )
             ),
-            "achieved_physical_row_high_water": (
-                _ragged_cover_execution_values(
-                    member.cover_execution,
-                    member.layout.cover_counts,
-                    3,
+            "physical_input_row_counts": (
+                _ragged_document_execution_values(
+                    member.document_execution,
+                    member.layout.physical_span_counts,
+                    member.document_execution.axis_names.index(
+                        "physical_input_row_count"
+                    ),
                 )
             ),
-            "complete_row_counts": _document_cover_execution_values(
-                member.cover_execution,
-                member.layout.cover_counts,
-                4,
+            "document_continuation": {
+                "stream_names_by_ordinal": {
+                    str(stream_ordinal): stream_name
+                    for stream_ordinal, stream_name in enumerate(
+                        _EXECUTION_STREAM_NAMES
+                    )
+                },
+                "source_identity_receipts": _physical_continuation_receipts(
+                    member.document_execution,
+                    member.layout.physical_span_counts,
+                    tuple(source_receipt["source_identities"]),
+                ),
+            },
+            "complete_row_counts": _document_execution_values(
+                member.document_execution,
+                member.layout.physical_span_counts,
+                member.document_execution.axis_names.index(
+                    "complete_document_row_count"
+                ),
             ),
             "selected_autoembedding_matched_coefficient_rows": (
                 member.loss_coordinates.metric_columns[:, 0]
@@ -1416,7 +1510,7 @@ def _telemetry_record(
             "transport": "paired_int64_float64_cuda_double_buffered_arrival",
             "maximum_live_arrivals": 2,
             "task_population_rows_retained": False,
-            "exact_cover_execution_axes_retained": True,
+            "exact_document_continuation_axes_retained": True,
             "publication_seconds": envelope.publication_seconds,
             "publication_backpressure_wait_count": (
                 envelope.publication_backpressure_wait_count
@@ -1606,8 +1700,10 @@ def train(configuration_path: str | Path) -> Path:
         )
         for member in source_members
     }
-    cover_execution = configuration["execution"]["task_basis_covers"]
-    match cover_execution["backbone_activation_recomputation"]:
+    document_execution = configuration["execution"][
+        "task_basis_document_continuation"
+    ]
+    match document_execution["backbone_activation_recomputation"]:
         case True:
             model.encoder.backbone.enable_layer_recomputation_()
             model.decoder.backbone.enable_layer_recomputation_()
@@ -1640,8 +1736,8 @@ def train(configuration_path: str | Path) -> Path:
     )
     maximum_seconds = float(training["maximum_training_seconds"])
     telemetry_every_steps = int(training["telemetry_every_steps"])
-    physical_cover_row_capacity = int(
-        cover_execution["physical_row_capacity"]
+    physical_row_capacity = int(
+        document_execution["physical_row_capacity"]
     )
     gradient_accumulation_microbatch_count = int(
         training_population["microbatches_per_optimizer_update"]
@@ -1713,7 +1809,7 @@ def train(configuration_path: str | Path) -> Path:
                 device,
                 microbatch_selections,
                 policy,
-                physical_cover_row_capacity,
+                physical_row_capacity,
                 coefficient_value_weight,
                 coefficient_autoembedding_weight,
                 realized_support_weight,
@@ -1733,6 +1829,10 @@ def train(configuration_path: str | Path) -> Path:
             # Every document above has already passed the public exactly-once
             # receipt materializer. This is the sole optimizer boundary.
             optimizer.step()
+            update_task_basis_router_bias_(
+                model,
+                logical_update.optimizer_router_load_counts,
+            )
             update_seconds = time.perf_counter() - update_started
             step += 1
             source_after = tuple(

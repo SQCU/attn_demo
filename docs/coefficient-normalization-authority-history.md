@@ -200,9 +200,9 @@ never the normalized rows.
 
 The sigma table is fixed for a declared source population and retained in the
 resolved source configuration and checkpoint contract.  It is never estimated
-from a selected document, selected support, physical cover, decoder output, or
-evaluation sample.  Changing the population statistic creates a new training
-and comparison series.
+from a selected document, selected support, continuation span, decoder output,
+or evaluation sample.  Changing the population statistic creates a new
+training and comparison series.
 
 ## Resolution band is explicit data, not model inference
 
@@ -232,6 +232,15 @@ alternate model embedders.  The current implementation has one shared
 coefficient path and two already-admitted affine families selected only by
 coarsest versus refined row scatter/gather.  Normalization does not add another
 family.
+
+The population band is also independent of the admitted two-family projection
+scatter. By the user-authored 2026-08-27 instruction at JSONL line 39976 of
+the Codex transcript cited above, `refinement_stage == 0` selects the coarsest
+embedding/unembedding matrix and every positive graph stage selects the other
+matrix. The shared packet boundary derives that exact scatter from literal
+Morton-tree metadata for every basis. A Haar basis-round address and an audio
+window-family address remain population coordinates only; neither may select
+an architectural projection family.
 
 ## Retained population measurement
 
@@ -283,9 +292,11 @@ branch. The binding correction is present as follows:
    `src/data/coefficient_population_preconditioning.py` binds those coordinates
    to one positive configured population RMS with no identity or inferred
    fallback.
-3. `src/data/basis_rows.py`, `src/data/model_tensor_packets.py`, and
-   `src/data/task_basis_cover_execution.py` carry population-sigma positions
-   through the same selected/complete layouts and covers as row identities.
+3. `src/data/basis_rows.py`, `src/data/model_tensor_packets.py`,
+   `src/dnn/modules/task_basis_operations.py`, and
+   `src/data/task_basis_document_execution.py` carry population-sigma positions
+   through the same selected/complete layouts and owned continuation spans as
+   stable row identities.
 4. `src/dnn/modules/task_basis_operations.py` applies `c_in` before the shared
    production embedding and matching `c_out` immediately after production
    unembedding. `tools/train_sit_task_basis.py` computes coefficient and

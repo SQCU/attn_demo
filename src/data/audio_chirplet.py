@@ -1,4 +1,4 @@
-"""Public functional surface of the complete audio chirplet frame."""
+"""Public functional surface of the source-assigned audio chirplet frame."""
 
 from .audio_chirplet_analysis import analyze_audio_chirplets
 from .audio_chirplet_frame import complete_audio_chirplet_frame_roundtrip

@@ -10,9 +10,9 @@ from importlib import import_module
 
 _MODULE_EXPORTS = {
     "task_basis_decoder": (
-        "PreparedTaskBasisDecoding",
         "TaskBasisDecoder",
-        "TaskBasisDecoding",
+        "TaskBasisDecoderSpanOutput",
+        "TaskBasisDocumentDecoding",
     ),
     "task_basis_encoder": (
         "PreparedTaskBasisEncoding",
@@ -21,21 +21,20 @@ _MODULE_EXPORTS = {
         "TaskBasisEncoding",
     ),
     "task_basis_operations": (
-        "PreparedLiteralSequence",
-        "TaskBasisAutoencoding",
+        "TaskBasisDocumentEncodingOutput",
         "TaskBasisExecutionWorkspace",
-        "autoencode_task_basis",
         "autoembed_normalized_task_basis_rows",
         "autoembed_task_basis_rows",
-        "decode_task_basis_prepared",
+        "decode_task_basis_document_span",
         "decode_task_basis_metadata",
         "embed_task_basis_rows",
         "encode_task_basis_metadata",
-        "encode_task_basis_prepared",
-        "execute_task_basis_autoencoding",
-        "prepare_literal_sequence",
-        "prepare_task_basis_decoding",
-        "prepare_task_basis_encoding",
+        "execute_task_basis_document_encoding",
+        "materialize_task_basis_decoder_span",
+        "prepare_task_basis_document_decoding",
+        "prepare_task_basis_document_encoding",
+        "production_autoembedding_evidence",
+        "task_basis_document_execution_workspace",
     ),
     "task_basis_tokenizer": (
         "TaskBasisSpectralTokenizer",

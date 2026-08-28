@@ -9,35 +9,36 @@ from de_fault_transformer.factorized_projection import (
 )
 from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQTokenLayout
 from torch import nn
-from torch.nn.attention.flex_attention import BlockMask
-
 from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
 
 from .packed_causal_transformer import PackedCausalTransformer
-from .packed_literal_prefix import (
-    PackedLiteralPrefixEmbedding,
-    PackedLiteralPrefixEmbeddingResult,
-)
+from .packed_literal_prefix import PackedLiteralPrefixEmbedding
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import DecodedTaskBasisMetadata
 
 
-class PreparedTaskBasisDecoding(NamedTuple):
+class TaskBasisDocumentDecoding(NamedTuple):
+    """One decoded header and the two row relations of its decoder stream.
+
+    The selected content latents remain compact.  Complete coefficient rows
+    acquire decoder inputs only when a bounded logical span is materialized;
+    this product therefore never owns an ``N x H`` complete-body carrier.
+    """
+
     metadata: DecodedTaskBasisMetadata
-    layout: PackedBasisLayout
-    packed: PackedLiteralPrefixEmbeddingResult
-    target_continuous_positions: torch.Tensor
-    block_mask: BlockMask
+    complete_layout: PackedBasisLayout
+    header_token_ids: torch.Tensor
+    header_document_offsets: torch.Tensor
+    selected_content_latents: torch.Tensor
+    selected_content_layout: PackedBasisLayout
 
 
-class TaskBasisDecoding(NamedTuple):
-    """Decoder rows before and after the explicit population ``c_out``."""
+class TaskBasisDecoderSpanOutput(NamedTuple):
+    """Newly owned coefficient rows from one exact continuation span."""
 
     normalized_rows: PackedBasisRows
     rows: PackedBasisRows
-    metadata: DecodedTaskBasisMetadata
-    states: torch.Tensor
-    block_mask: BlockMask
+    owned_hidden_rows: torch.Tensor
 
 
 class TaskBasisDecoder(nn.Module):
@@ -96,7 +97,7 @@ class TaskBasisDecoder(nn.Module):
 
 
 __all__ = [
-    "PreparedTaskBasisDecoding",
     "TaskBasisDecoder",
-    "TaskBasisDecoding",
+    "TaskBasisDecoderSpanOutput",
+    "TaskBasisDocumentDecoding",
 ]

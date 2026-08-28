@@ -471,7 +471,6 @@ def prepare_analyzed_motion_chirplet_autoencoding(
                 target.rows.document_offsets,
                 target.intrinsic_graph.critical_log_epsilon
             ),
-            boundary.projection_family_ids,
             bind_configured_coefficient_preconditioning(
                 coefficient_preconditioning,
                 boundary,
