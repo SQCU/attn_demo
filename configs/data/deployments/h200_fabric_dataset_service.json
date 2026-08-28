@@ -3,11 +3,11 @@
     "audio_chirplet": {
       "source": {
         "discovery": {
-          "seed_endpoints": ["100.102.120.16:49751"]
+          "seed_endpoints": ["89.169.99.98:49751"]
         },
         "rate_authority": {
           "donor_discovery": {
-            "seed_endpoints": ["100.102.120.16:49752"]
+            "seed_endpoints": ["89.169.99.98:49752"]
           }
         }
       }
