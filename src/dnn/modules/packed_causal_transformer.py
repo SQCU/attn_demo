@@ -21,6 +21,9 @@ from de_fault_transformer.counted_terminal import (
 )
 from dc_attention import ProjectedAttention
 
+from .sparse_packed_attention import (
+    build_sparse_packed_local_causal_block_mask,
+)
 from .task_basis_tokenizer_config import TaskBasisTransformerConfig
 
 
@@ -28,6 +31,50 @@ class PackedCausalTransformerWorkspace(NamedTuple):
     """One caller-owned native MoE route carrier per transformer layer."""
 
     route_storages: tuple[object, ...]
+
+
+class PackedCausalRecomputeSpan(NamedTuple):
+    """Exact raw-input carrier and ownership relation for one suffix."""
+
+    input_logical_positions: torch.Tensor
+    owned_physical_positions: torch.Tensor
+    next_retained_logical_positions: torch.Tensor
+
+
+def packed_causal_recompute_span(
+    available_logical_positions: torch.Tensor,
+    owned_logical_positions: torch.Tensor,
+    *,
+    layer_count: int,
+    local_window: int,
+) -> PackedCausalRecomputeSpan:
+    """Select the bounded raw rows needed to reproduce an owned suffix.
+
+    A stack of ``layer_count`` strictly local-causal layers with window
+    ``local_window`` has raw-input dependency radius
+    ``layer_count * (local_window - 1)``.  Logical-position thresholds retain
+    that exact predecessor interval even when censored ordinals leave holes.
+    """
+
+    dependency_radius = layer_count * (local_window - 1)
+    first_owned = owned_logical_positions[0]
+    last_owned = owned_logical_positions[-1]
+    input_logical_positions = available_logical_positions[
+        available_logical_positions.ge(first_owned - dependency_radius)
+        & available_logical_positions.le(last_owned)
+    ]
+    owned_physical_positions = torch.searchsorted(
+        input_logical_positions,
+        owned_logical_positions,
+    )
+    next_retained_logical_positions = input_logical_positions[
+        input_logical_positions.gt(last_owned - dependency_radius)
+    ]
+    return PackedCausalRecomputeSpan(
+        input_logical_positions=input_logical_positions,
+        owned_physical_positions=owned_physical_positions,
+        next_retained_logical_positions=next_retained_logical_positions,
+    )
 
 
 class _PackedSequenceMLP(nn.Module):
@@ -306,7 +353,61 @@ class PackedCausalTransformer(nn.Module):
         )
 
 
+def continue_packed_causal_transformer(
+    backbone: PackedCausalTransformer,
+    raw_states: torch.Tensor,
+    span: PackedCausalRecomputeSpan,
+    workspace: PackedCausalTransformerWorkspace,
+) -> torch.Tensor:
+    """Recompute one exact suffix from bounded raw inputs.
+
+    ``raw_states`` is aligned with ``span.input_logical_positions``.  The span
+    must have been constructed with this backbone's layer count and local
+    window.  Absolute logical positions are passed unchanged to attention;
+    no hidden state, KV state, or cover-local position reset crosses calls.
+    """
+
+    match span:
+        case PackedCausalRecomputeSpan(
+            input_logical_positions=input_logical_positions,
+            owned_physical_positions=owned_physical_positions,
+            next_retained_logical_positions=_,
+        ):
+            physical_row_count = input_logical_positions.shape[0]
+            document_offsets = torch.tensor(
+                (0, physical_row_count),
+                dtype=torch.int64,
+                device=input_logical_positions.device,
+            )
+            document_ids = torch.zeros(
+                physical_row_count,
+                dtype=torch.int64,
+                device=input_logical_positions.device,
+            )
+            block_mask = build_sparse_packed_local_causal_block_mask(
+                document_offsets=document_offsets,
+                document_ids=document_ids,
+                positions=input_logical_positions,
+                local_window=backbone.config.context_length,
+            )
+            states = backbone(
+                raw_states,
+                input_logical_positions,
+                block_mask,
+                torch.tensor(
+                    physical_row_count,
+                    dtype=torch.int32,
+                    device=input_logical_positions.device,
+                ),
+                workspace,
+            )
+            return states.index_select(0, owned_physical_positions)
+
+
 __all__ = [
+    "PackedCausalRecomputeSpan",
     "PackedCausalTransformer",
     "PackedCausalTransformerWorkspace",
+    "continue_packed_causal_transformer",
+    "packed_causal_recompute_span",
 ]

@@ -11,7 +11,7 @@ type ordinal = IntInf.int
 
 datatype epsilonSupportNormalization = DocumentCoefficientRowL2RMSV1
 datatype coefficientPreconditioning =
-  EDMPopulationStandardDeviationByStatisticalClassAndResolutionBandV1
+  EDMPopulationRootMeanSquareByStatisticalClassAndResolutionBandV1
 
 type coefficientPopulationSigma =
   { statisticalClass : int
@@ -22,8 +22,8 @@ type coefficientPopulationSigma =
 (** Both literals and the sparse table are selected by every imported source
  * configuration and retained verbatim in the checkpoint training contract.
  * Document support RMS belongs only to epsilon/ZTC.  Network c_in/c_out comes
- * only from the population sigma row selected by an explicit source-declared
- * statistical-class/resolution-band pair. *)
+ * only from the uncentered population RMS row selected by an explicit
+ * source-declared statistical-class/resolution-band pair. *)
 type taskBasisSourceContract =
   { epsilonSupportNormalization : epsilonSupportNormalization
   , coefficientPreconditioning : coefficientPreconditioning

@@ -88,13 +88,23 @@ sums rounded selected atoms and the residual exactly. Learned stages improve
 rate; parser correctness does not depend on their fit.
 
 The decoded geometry contains the intrinsic-field and realized-graph token
-counts. Reading these exact extents is literal parsing. It does not authorize
-semantic dispatch. During an exhaustive physical-cover execution, these two
-extents are cover-local because each cover encodes its own intrinsic and
-realized graph fields. Evaluation compares every recovered header with that
-cover's exact target, including both extents. Copy-to-copy agreement compares
-the source-invariant projection that excludes only those two summary cells;
-all remaining metadata integers and row offsets must agree across covers.
+counts. Reading these exact document extents is literal parsing. It does not
+authorize semantic dispatch. The complete metadata image and both graph-field
+RVQ streams are prepared once and occupy one literal prefix of the document's
+logical sequence. A physical execution bound never makes these extents
+cover-local, repeats their tokens, or creates a second header target. Header
+transport is evaluated once against that one document target.
+
+The corresponding logical sequence is always exactly
+
+```text
+[metadata_img][intrinsic_sparsity][realized_graph][coefficient body]
+```
+
+and every row has one absolute position in that sequence. Bounded physical
+calls are continuation calls over ranges of this one position space; they are
+not independently lowered `[header][body-fragment]` documents and their local
+tensor offsets never replace absolute positions for RoPE or causal masking.
 
 For the Haar source, the source-synthesis suffix contains one policy record
 carrying Q16 `log2(critical_epsilon)` and Q16
@@ -298,6 +308,51 @@ a child or descendant cannot influence its parent. Morton order adds a stable
 order only among already available, same-stage incomparable nodes. A sparse or
 local causal mask may remove allowed pairs, but it may never add a pair that
 reverses this order.
+
+### Exact bounded continuation of the one logical sequence
+
+Carrier capacity is a physical execution bound, not a serialization rule. Let
+one transformer trunk contain `L` strictly local-causal layers, each with
+window `W` including the query row. For a physical call that owns the new
+absolute logical output range `[first, limit)`, exact continuation supplies the
+raw logical input range
+
+```text
+[max(0, first - L * (W - 1)), limit).
+```
+
+The leading rows are recomputed context. They keep their original absolute
+document positions for RoPE and the causal mask; positions never restart at a
+physical-call boundary. By induction over the local layers, the output on
+`[first, limit)` is the same output the one unbounded logical call would have
+produced. Gradient paths from those new outputs through the recomputed context
+remain live. Outputs for the leading overlap are discarded, and only the new
+range owns coefficient outputs, losses, metric contributions, and receipt
+rows. Adjacent owned ranges partition the logical outputs exactly, while their
+physical input ranges overlap by at most `L * (W - 1)` raw rows.
+
+This overlap is neither another logical transmission nor another document.
+In particular, copying raw prefix rows into a bounded carrier when they lie in
+the dependency cone does not add header tokens, header rate, header targets, or
+header-owned loss. Re-running metadata or graph-field RVQ preparation for each
+call, resetting sequence positions, detaching overlap state, or assigning the
+overlap a second output receipt changes the declared computation.
+
+Encoder and decoder continuation ranges are constructed independently. The
+encoder's one logical body is the selected conditioning coefficient relation;
+the decoder's one logical body is the complete decoder coefficient relation.
+They share the decoded literal header contract but generally have different
+body cardinalities and therefore different owned ranges and overlap slices.
+A selected-row identity relation may scatter encoder results into the complete
+decoder layout; it may not make the encoder's physical cover schedule the
+decoder's schedule. A physical cover is only a bounded ownership range within
+one of these logical streams. It is never a document, a new header, or a
+source/rate policy.
+
+This section specifies the required continuation tranche; it does not claim
+that the current Python execution path already implements it. Full training
+and checkpoint evaluation remain blocked until that path constructs the two
+header-once logical streams and applies this ownership reduction.
 
 At any later stage, all descendants of one prefix occupy one contiguous Morton
 interval. In a complete product tree, for prefix `p` at stage `q` and later
@@ -792,10 +847,13 @@ any rate policy. Critical-epsilon and child-tail decisions operate only on the
 resulting present-edge forest. A context or storage limit may split execution
 into ragged covers, but it may not delete complete coefficients or redefine
 the target before this relation exists. One logical microbatch prepares its
-sampled document and constructs its grouped cover relation once. Bounded model
-calls lower and exhaust that document's cover ordinals before the next source
-draw. Exact row and selected-autoembedding receipts reconstruct the document;
-its normalized gradient joins the accumulation window before the one shared
+sampled document, one header prefix, one selected encoder body, and one
+complete decoder body. Bounded model calls independently exhaust the owned
+ranges of those two logical body streams with the exact raw-input overlap
+above before the next source draw. They neither reconstruct the header nor
+turn a body range into another document. Exact row and
+selected-autoembedding receipts fold each newly owned row once; the document's
+normalized gradient joins the accumulation window before the one shared
 optimizer step.
 The execution bound never changes coefficient membership, source identity,
 or the scientific complete-document objective.

@@ -491,14 +491,21 @@ The source corrections correspond one-for-one to the ledger:
     retains or replays a tuple of coefficient-sized cover outputs.
 18. Header-once execution remains a blocking correction. The current whole-
     carrier transformer has no continuation state, but its `L` strictly local-
-    causal layers admit an exact bounded construction: suffix `k` recomputes
-    only the preceding `L * (W - 1)` raw logical rows, emits and loss-owns only
-    its new rows, and retains the next overlap. Metadata and graph RVQ tokens
-    must first be prepared once in the document prefix; merely relabeling or
-    dividing repeated-cover telemetry is forbidden. No further full training
-    run precedes this source tranche. The independent production-autoembedding
-    diagnostic is already removed from that loop and now applies the shared
-    embedding/unembedding once to the complete selected row relation.
+    causal layers admit an exact bounded construction. A call owning absolute
+    logical output range `[first, limit)` recomputes raw input beginning at
+    `max(0, first - L * (W - 1))`, preserves absolute RoPE/mask positions,
+    and emits and loss-owns only `[first, limit)`. Overlap output is discarded
+    while its gradient path into the newly owned output remains live. Metadata
+    and graph RVQ tokens must first be prepared once in the document prefix;
+    overlap recomputation does not transmit, rate-count, or evaluate another
+    header. The selected encoder body and complete decoder body are distinct
+    logical streams with independently constructed owned ranges and overlaps;
+    a cover is an output/loss ownership range, never a document. Merely
+    relabeling or dividing repeated-cover telemetry is forbidden. No further
+    full training run precedes this source tranche. The independent
+    production-autoembedding diagnostic is already removed from that loop and
+    now applies the shared embedding/unembedding once to the complete selected
+    row relation.
 19. The encoder, epsilon-ZTC encoder, and decoder now own independent capacity
     caches. Growing one carrier releases and replaces only that carrier.
 20. Matched-wallclock references are a declarative subset. Every supplied
