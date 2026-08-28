@@ -119,6 +119,29 @@ support/value/rate relation. Rendered images, videos, and audio are selected
 interpretive artifacts; they do not establish canonicity and may not redefine
 the training task.
 
+## The one signal-processing header
+
+`src/data/header.py` is the single import surface for coefficient
+processing: refinement/serialization orders (including the 2-D
+`plane_morton_order`), document-to-coefficient lowering, policy
+realization, the encoder packet, complete-row alignment, and support/value
+measurement. Every consumer — sources, codec, trainers, evaluators, data
+generation and rendering tools — imports these names from the header.
+Neural embedding/unembedding of coefficient rows exists exactly once, on
+`TaskBasisSpectralTokenizer` via `embed_task_basis_rows`; there is no other
+model family. A module that re-implements any header concept is a defect to
+delete on sight, not an alternative, a wrapper, a legacy path, or a
+fallback. Do not re-add root-level transform or ordering modules (the
+former `wavelets.py`, `morton.py`, `mortcoder.py`, and the `highdim.py`
+block-DCT codec are deleted); the archival brick cell order of pre-existing
+packed datasets survives only as private `_format_v1_*` functions inside
+`coefficients.py` and may not be imported. A change to how signals are
+processed or presented to the transformer is a change to the header's
+exports, made once, with the four-source coefficient-in/coefficient-out
+round-trip evidence retained in the same commit. This clause exists to end
+edit/restore wars: there is nothing to restore because there is only one
+definition.
+
 ## Mandatory basis integration boundary
 
 Read `docs/literal-metadata-coefficient-sequence-revision-plan.md`, the
