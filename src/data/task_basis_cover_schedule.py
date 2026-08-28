@@ -8,7 +8,6 @@ from typing import NamedTuple
 
 from .task_basis_source_case import (
     TaskBasisSourceMember,
-    task_basis_source_member_by_name,
 )
 
 
@@ -21,36 +20,36 @@ class BasisDocumentCoverCursor(NamedTuple):
 
 
 class TaskBasisMicrobatchSelection(NamedTuple):
-    """One uniformly sampled source document for gradient accumulation."""
+    """One member's sampled source document in an update cover."""
 
     microbatch_ordinal: int
     member_name: str
     source_identity: int
 
 
-class _TaskBasisSourceDrawScore(NamedTuple):
-    """One order-independent score in the configured source sample space."""
+class _TaskBasisUpdateExecutionScore(NamedTuple):
+    """One order-independent execution score inside an optimizer update."""
 
     digest: str
     member_name: str
 
 
-def _source_draw_score(
+def _update_execution_score(
     sampling_seed: int,
-    microbatch_ordinal: int,
+    optimizer_update_ordinal: int,
     member_name: str,
-) -> _TaskBasisSourceDrawScore:
-    """Give every named source an independent score for one uniform draw.
+) -> _TaskBasisUpdateExecutionScore:
+    """Give every declared source one unbiased execution position.
 
-    Selecting the minimum score is rendezvous sampling: mapping/import order
-    cannot alter a draw, and every declared member has the same probability.
+    Sorting independent hash scores makes each permutation equiprobable while
+    configuration/import order has no authority over execution order.
     """
 
     payload = (
-        "task_basis_uniform_source_microbatch_v1\0"
-        f"{sampling_seed}\0{microbatch_ordinal}\0{member_name}"
+        "task_basis_seed_permuted_update_cover_v1\0"
+        f"{sampling_seed}\0{optimizer_update_ordinal}\0{member_name}"
     ).encode("utf-8")
-    return _TaskBasisSourceDrawScore(
+    return _TaskBasisUpdateExecutionScore(
         digest=hashlib.sha256(payload).hexdigest(),
         member_name=member_name,
     )
@@ -63,13 +62,13 @@ def task_basis_source_identity_for_visit(
 ) -> int:
     match population:
         case {
-            "case": "uniform_task_basis_source_microbatches_v1",
+            "case": "seed_permuted_task_basis_source_update_cover_v1",
             "members": Mapping() as population_members,
         }:
             population_member = population_members[member_name]
         case unsupported:
             raise TypeError(
-                f"unsupported task-basis microbatch population {unsupported!r}"
+                f"unsupported task-basis update-cover population {unsupported!r}"
             )
     match population_member:
         case {
@@ -88,18 +87,19 @@ def task_basis_source_identity_for_visit(
             )
 
 
-def uniform_task_basis_microbatch(
+def task_basis_update_cover(
     population: Mapping[str, object],
     members: tuple[TaskBasisSourceMember, ...],
     presented_documents_by_source: Mapping[str, int],
-    microbatch_ordinal: int,
-) -> TaskBasisMicrobatchSelection:
-    """Select one source uniformly without constructing a source sequence."""
+    optimizer_update_ordinal: int,
+    first_microbatch_ordinal: int,
+) -> tuple[TaskBasisMicrobatchSelection, ...]:
+    """Select one document per member in a seeded random execution order."""
 
     match population, members:
         case (
             {
-                "case": "uniform_task_basis_source_microbatches_v1",
+                "case": "seed_permuted_task_basis_source_update_cover_v1",
                 "sampling_seed": int() as sampling_seed,
                 "members": Mapping() as population_members,
             },
@@ -120,39 +120,35 @@ def uniform_task_basis_microbatch(
                         "task-basis sampler operands name different source sets: "
                         f"declared={declared_names!r}, operands={binding!r}"
                     )
-            selected_score = min(
-                _source_draw_score(
+            execution_order = sorted(
+                _update_execution_score(
                     sampling_seed,
-                    microbatch_ordinal,
+                    optimizer_update_ordinal,
                     member.name,
                 )
                 for member in declared_members
             )
-            selected = task_basis_source_member_by_name(
-                declared_members,
-                selected_score.member_name,
-            )
-            visit_ordinal = int(
-                presented_documents_by_source[selected.name]
-            )
-            return TaskBasisMicrobatchSelection(
-                microbatch_ordinal=microbatch_ordinal,
-                member_name=selected.name,
-                source_identity=task_basis_source_identity_for_visit(
-                    population,
-                    selected.name,
-                    visit_ordinal,
-                ),
+            return tuple(
+                TaskBasisMicrobatchSelection(
+                    microbatch_ordinal=first_microbatch_ordinal + local_ordinal,
+                    member_name=score.member_name,
+                    source_identity=task_basis_source_identity_for_visit(
+                        population,
+                        score.member_name,
+                        int(presented_documents_by_source[score.member_name]),
+                    ),
+                )
+                for local_ordinal, score in enumerate(execution_order)
             )
         case unsupported:
             raise TypeError(
-                f"unsupported task-basis microbatch population {unsupported!r}"
+                f"unsupported task-basis update-cover population {unsupported!r}"
             )
 
 
 __all__ = [
     "BasisDocumentCoverCursor",
     "TaskBasisMicrobatchSelection",
+    "task_basis_update_cover",
     "task_basis_source_identity_for_visit",
-    "uniform_task_basis_microbatch",
 ]

@@ -220,12 +220,13 @@ complexity and passed all three user acceptance gates.
 
 Acceptance for the arbitrary-support-rank unification is defined by
 `docs/joint-source-acceptance-revision-plan.md` and is ONE training run
-whose logical microbatches sample uniformly from all four declared sources
-(image Haar, audio chirplet, motion, pulse-echo) through one model, one
-optimizer, and one policy distribution. Each sampled ragged document is a
-separate model microbatch; its normalized gradient contributes to the one
-configured accumulation window and sole optimizer step. No source order,
-phase, cycle, per-source quota, or every-source-per-update condition exists.
+whose every optimizer update contains one independently sampled document from
+all four declared sources (image Haar, audio chirplet, motion, pulse-echo)
+through one model, one optimizer, and one policy distribution. Each sampled
+ragged document is a separate model microbatch; a seeded hash permutation
+removes configuration-order authority, and all four normalized gradients
+contribute to the sole optimizer step. No source phase, fixed member order,
+configured member count, or source-specific weight exists.
 Acceptance still requires loss and evaluation improvement for all four over
 the retained run. Per-source runs — including
 the existing sibling `sit_*_10min` configurations — are development
@@ -241,9 +242,9 @@ kind" must be refused as not testing the claim:
 
 Per-source loss weights, learning rates, parameters, or codebooks convert
 the joint run back into independent policies sharing a process and are
-forbidden. Source-case selection is uniform and may not be reweighted;
-declared per-document normalization and one global gradient-accumulation
-microbatch count are the admitted balance operands.
+forbidden. Each declared source contributes once per update and may not be
+reweighted; the accumulation count is derived from membership rather than
+configured independently.
 
 ## Test embargo
 
@@ -370,10 +371,11 @@ is not an evaluator backend.
 >
 > — User, 2026-07-29
 
-Coefficient training samples one source case uniformly for each logical
-microbatch, executes that ragged document and all of its physical covers
-before the next microbatch, scales its shared objective by the global
-accumulation count, and then takes one optimizer step. Gradients and compact
+Coefficient training samples one document from each declared source per
+optimizer update, seed-permutes their execution order, executes each ragged
+document and all of its physical covers before the next microbatch, scales its
+shared objective by the declared member count, and then takes one optimizer
+step. Gradients and compact
 metric receipts compose across microbatches; input tensors do not. Never
 concatenate sources into one model packet, stack a same-shape document batch,
 shape-bucket examples, or pad documents to a common coefficient count.

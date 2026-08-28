@@ -710,10 +710,11 @@ Configuration selects analysis, synthesis, codec donor, and named secondary
 presentation before lowering; no sequence value reopens that selection.
 
 Documents in one optimizer update remain ragged and execute as independent
-model microbatches. Training uniformly selects one source case per microbatch,
-exhausts that document's covers, scales and accumulates its gradient, and only
-then advances to the next draw. It never concatenates sources, pads, stacks,
-or shape-buckets documents to a common coefficient count.
+model microbatches. Every update samples one document from every declared
+source, seed-permutes their execution order, exhausts each document's covers,
+and accumulates each equally scaled gradient before the sole optimizer step. It
+never concatenates sources, pads, stacks, or shape-buckets documents to a
+common coefficient count.
 
 ### Complete complex audio chirplet source
 

@@ -1,6 +1,6 @@
 {
   "imports": [
-    {"merge": "configs/data/populations/uniform_task_basis_source_microbatches_v1.json"}
+    {"merge": "configs/data/populations/seed_permuted_task_basis_source_update_cover_v1.json"}
   ],
   "population": {
     "training": {
