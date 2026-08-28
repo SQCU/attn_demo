@@ -29,10 +29,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.sit_configuration_io import load_configuration
-from codec.production_autoembedding_contract import (
-    production_autoembedding_contract,
-    production_autoembedding_contract_sha256,
-)
 from codec.production_autoembedding_binding import (
     CHECKPOINT_NAMES as PRODUCTION_AUTOEMBEDDING_CHECKPOINT_NAMES,
     ProductionAutoembeddingCheckpointBinding,
@@ -297,6 +293,11 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
 def _production_autoembedding_paths(
     training: ExperimentPaths,
 ) -> ProductionAutoembeddingPaths:
+    from codec.production_autoembedding_contract import (
+        production_autoembedding_contract,
+        production_autoembedding_contract_sha256,
+    )
+
     configuration = json.loads(training.configuration_payload)
     match configuration:
         case {
