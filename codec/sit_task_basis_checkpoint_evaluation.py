@@ -18,10 +18,13 @@ from codec.task_basis_experiment import (
     task_basis_training_contract_sha256,
 )
 from codec.task_basis_evaluation import (
+    TaskBasisCoverMetricReceipt,
     TaskMetricRelationArrivalQueue,
-    append_exhaustive_cover_sequence_rate_relation,
+    append_exhaustive_task_basis_cover_metric_receipts,
     concatenate_task_metric_relation_receipts,
+    retain_task_basis_cover_metric_receipt,
     serialize_task_metric_relation,
+    task_basis_cover_metric_receipt,
     task_metric_receipt_table,
 )
 from codec.task_basis_formats import (
@@ -50,13 +53,13 @@ from src.data.basis_document_covers import (
 )
 from src.data.task_basis_cover_execution import (
     TaskBasisCoverOutput,
+    accumulate_task_basis_cover_receipt_relation,
+    allocate_task_basis_cover_receipt_relation,
     materialize_exhaustive_task_basis_cover_rows,
     prepare_task_basis_cover_targets,
     task_basis_cover_encoder_packet,
-    task_basis_cover_receipt_relation,
 )
 from src.data.task_basis_cover_schedule import BasisDocumentCoverCursor
-from src.data.model_tensor_packets import explicit_basis_layout
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
     task_basis_source_case_name,
@@ -173,14 +176,10 @@ def _autoencoding(model, prepared):
 
 
 class ExhaustiveTaskBasisCoverEvaluation(NamedTuple):
-    prepared: object
     reconstruction_rows: object
     autoembedding_rows: object
-    decoded_metadata: object
-    packets: tuple[object, ...]
-    encoder_outputs: tuple[object, ...]
-    cover_reconstruction_rows: tuple[object, ...]
-    cover_decoded_geometries: tuple[object, ...]
+    decoded_geometry: object
+    cover_metric_receipts: tuple[TaskBasisCoverMetricReceipt, ...]
     cover_count: int
     achieved_row_high_water: int
     metadata_header_copy_count: int
@@ -194,6 +193,15 @@ class RepeatedMetadataHeaderReceipt(NamedTuple):
     integer_scalars_per_copy: int
     target_mismatch_count: int
     copy_disagreement_count: int
+
+
+class RepeatedMetadataHeaderAccumulator(NamedTuple):
+    reference_geometry: object
+    reference_invariant_values: torch.Tensor
+    copy_count: int
+    integer_scalars_per_copy: int
+    target_mismatch_count: torch.Tensor
+    copy_disagreement_count: torch.Tensor
 
 
 def _metadata_header_target_values(packet, metadata_tokens) -> torch.Tensor:
@@ -229,91 +237,103 @@ def _metadata_header_source_invariant_values(
     return invariant
 
 
-def _repeated_metadata_header_receipt(
-    packets: tuple[object, ...],
-    encoder_outputs: tuple[object, ...],
-    decoded_metadata: tuple[object, ...],
-) -> RepeatedMetadataHeaderReceipt:
-    """Require exact local receipts and invariant agreement across covers."""
+def _accumulate_repeated_metadata_header(
+    accumulator: RepeatedMetadataHeaderAccumulator | None,
+    packet,
+    encoder_output,
+    decoded_geometry,
+) -> RepeatedMetadataHeaderAccumulator:
+    """Reduce one exact repeated header before freeing its model output."""
 
-    match decoded_metadata:
-        case (first, *rest):
-            del rest
-            reference = first.geometry
+    target_values = _metadata_header_target_values(
+        packet,
+        encoder_output.metadata_tokens,
+    )
+    match accumulator:
+        case None:
+            reference = decoded_geometry
             reference_invariant_values = (
                 _metadata_header_source_invariant_values(
                     reference.values,
                     reference.document_row_offsets,
                 )
             )
-        case ():
-            raise ValueError("an exhaustive cover sweep has no metadata header")
-    target_mismatch_count = 0
-    copy_disagreement_count = 0
-    for packet, encoder_output, decoded in zip(
-        packets,
-        encoder_outputs,
-        decoded_metadata,
-        strict=True,
+            target_mismatch_count = target_values.new_zeros(())
+            copy_disagreement_count = target_values.new_zeros(())
+            copy_count = 0
+        case RepeatedMetadataHeaderAccumulator() as retained:
+            reference = retained.reference_geometry
+            reference_invariant_values = retained.reference_invariant_values
+            target_mismatch_count = retained.target_mismatch_count
+            copy_disagreement_count = retained.copy_disagreement_count
+            copy_count = retained.copy_count
+    match (
+        decoded_geometry.values.shape == target_values.shape,
+        decoded_geometry.document_row_offsets.shape
+        == packet.metadata_img_document_row_offsets.shape,
+        decoded_geometry.values.shape == reference.values.shape,
+        decoded_geometry.document_row_offsets.shape
+        == reference.document_row_offsets.shape,
     ):
-        target_values = _metadata_header_target_values(
-            packet,
-            encoder_output.metadata_tokens,
-        )
-        recovered = decoded.geometry
-        match (
-            recovered.values.shape == target_values.shape,
-            recovered.document_row_offsets.shape
-            == packet.metadata_img_document_row_offsets.shape,
-            recovered.values.shape == reference.values.shape,
-            recovered.document_row_offsets.shape
-            == reference.document_row_offsets.shape,
-        ):
-            case (True, True, True, True):
-                pass
-            case malformed:
-                raise ValueError(
-                    "repeated metadata-img header shape disagreement: "
-                    f"{malformed!r}"
-                )
-        match (
-            bool(
-                recovered.document_row_offsets.eq(
-                    packet.metadata_img_document_row_offsets
-                ).all().to("cpu")
-            ),
-            bool(
-                recovered.document_row_offsets.eq(
-                    reference.document_row_offsets
-                ).all().to("cpu")
-            ),
-        ):
-            case (True, True):
-                pass
-            case malformed:
-                raise ValueError(
-                    "repeated metadata-img header offset disagreement: "
-                    f"{malformed!r}"
-                )
-        target_mismatch_count += int(
-            recovered.values.ne(target_values).count_nonzero().to("cpu")
-        )
-        recovered_invariant_values = (
-            _metadata_header_source_invariant_values(
-                recovered.values,
-                recovered.document_row_offsets,
+        case (True, True, True, True):
+            pass
+        case malformed:
+            raise ValueError(
+                "repeated metadata-img header shape disagreement: "
+                f"{malformed!r}"
             )
+    recovered_invariant_values = _metadata_header_source_invariant_values(
+        decoded_geometry.values,
+        decoded_geometry.document_row_offsets,
+    )
+    target_mismatch_count = target_mismatch_count + torch.stack(
+        (
+            decoded_geometry.values.ne(target_values).count_nonzero(),
+            decoded_geometry.document_row_offsets.ne(
+                packet.metadata_img_document_row_offsets
+            ).count_nonzero(),
         )
-        copy_disagreement_count += int(
-            recovered_invariant_values.ne(reference_invariant_values)
-            .count_nonzero()
-            .to("cpu")
+    ).sum()
+    copy_disagreement_count = copy_disagreement_count + torch.stack(
+        (
+            recovered_invariant_values.ne(
+                reference_invariant_values
+            ).count_nonzero(),
+            decoded_geometry.document_row_offsets.ne(
+                reference.document_row_offsets
+            ).count_nonzero(),
         )
-    receipt = RepeatedMetadataHeaderReceipt(
-        copy_count=len(decoded_metadata),
+    ).sum()
+    return RepeatedMetadataHeaderAccumulator(
+        reference_geometry=reference,
+        reference_invariant_values=reference_invariant_values,
+        copy_count=copy_count + 1,
         integer_scalars_per_copy=reference.values.numel(),
         target_mismatch_count=target_mismatch_count,
         copy_disagreement_count=copy_disagreement_count,
+    )
+
+
+def _complete_repeated_metadata_header_receipt(
+    accumulator: RepeatedMetadataHeaderAccumulator | None,
+) -> RepeatedMetadataHeaderReceipt:
+    """Cross the host seam once after every repeated header was reduced."""
+
+    match accumulator:
+        case RepeatedMetadataHeaderAccumulator() as retained:
+            mismatch_counts = torch.stack(
+                (
+                    retained.target_mismatch_count,
+                    retained.copy_disagreement_count,
+                )
+            ).to("cpu").tolist()
+        case None:
+            raise ValueError("an exhaustive cover sweep has no metadata header")
+    receipt = RepeatedMetadataHeaderReceipt(
+        copy_count=retained.copy_count,
+        integer_scalars_per_copy=retained.integer_scalars_per_copy,
+        target_mismatch_count=int(mismatch_counts[0]),
+        copy_disagreement_count=int(mismatch_counts[1]),
     )
     match (
         receipt.target_mismatch_count,
@@ -344,11 +364,9 @@ def _evaluate_complete_cover_sweep(
         physical_row_capacity,
     )
     cover_count = int(covers.document_cover_offsets.diff()[0].to("cpu"))
-    outputs = []
-    packets = []
-    encoder_outputs = []
-    cover_reconstructions = []
-    decoded_metadata = []
+    cover_receipts = None
+    cover_metric_receipts = []
+    header_accumulator = None
     selected_values = prepared.encoder.rows.values.new_zeros(
         prepared.encoder.rows.values.shape
     )
@@ -374,16 +392,39 @@ def _evaluate_complete_cover_sweep(
         )
         autoencoding = autoencode_task_basis(model, packet)
         reconstruction = autoencoding.decoder.rows
-        outputs.append(
-            TaskBasisCoverOutput(
-                selection=targets.selection,
-                rows=reconstruction,
+        output = TaskBasisCoverOutput(
+            selection=targets.selection,
+            rows=reconstruction,
+        )
+        match cover_receipts:
+            case None:
+                cover_receipts = allocate_task_basis_cover_receipt_relation(
+                    output,
+                    prepared.encoder.complete_layout,
+                )
+            case _:
+                pass
+        accumulate_task_basis_cover_receipt_relation(
+            cover_receipts,
+            output,
+        )
+        cover_metric_receipts.append(
+            retain_task_basis_cover_metric_receipt(
+                task_basis_cover_metric_receipt(
+                    packet,
+                    autoencoding.encoder,
+                    reconstruction,
+                    autoencoding.decoder.metadata.geometry,
+                )
             )
         )
-        packets.append(packet)
-        encoder_outputs.append(autoencoding.encoder)
-        cover_reconstructions.append(reconstruction)
-        decoded_metadata.append(autoencoding.decoder.metadata)
+        header_accumulator = _accumulate_repeated_metadata_header(
+            header_accumulator,
+            packet,
+            autoencoding.encoder,
+            autoencoding.decoder.metadata.geometry,
+        )
+        del output, reconstruction, autoencoding
         autoembedding = autoembed_task_basis_rows(model, packet)
         target_identities = targets.covered_complete_rows.complete_row_positions
         target_insertion = torch.searchsorted(
@@ -416,12 +457,14 @@ def _evaluate_complete_cover_sweep(
             selected_positions,
             torch.ones_like(selected_positions),
         )
-    receipts = task_basis_cover_receipt_relation(
-        tuple(outputs),
-        prepared.encoder.complete_layout,
-    )
+        del autoembedding, packet, targets
+    match cover_receipts:
+        case None:
+            raise ValueError("an exhaustive cover sweep has no outputs")
+        case _:
+            pass
     reconstruction_rows = materialize_exhaustive_task_basis_cover_rows(
-        receipts,
+        cover_receipts,
         prepared.encoder.complete_layout,
     )
     match bool(selected_receipts.eq(1).all().to("cpu")):
@@ -433,30 +476,14 @@ def _evaluate_complete_cover_sweep(
             raise ValueError(
                 "selected autoembedding cover sweep is not exactly once"
             )
-    header_receipt = _repeated_metadata_header_receipt(
-        tuple(packets),
-        tuple(encoder_outputs),
-        tuple(decoded_metadata),
-    )
-    first_metadata = decoded_metadata[0]
-    complete_metadata = first_metadata._replace(
-        complete_layout=prepared.encoder.complete_layout,
-        layout=explicit_basis_layout(
-            prepared.encoder.rows,
-            prepared.encoder.complete_layout.normalization_scales,
-        ),
+    header_receipt = _complete_repeated_metadata_header_receipt(
+        header_accumulator
     )
     return ExhaustiveTaskBasisCoverEvaluation(
-        prepared=prepared,
         reconstruction_rows=reconstruction_rows,
         autoembedding_rows=autoembedding_rows,
-        decoded_metadata=complete_metadata,
-        packets=tuple(packets),
-        encoder_outputs=tuple(encoder_outputs),
-        cover_reconstruction_rows=tuple(cover_reconstructions),
-        cover_decoded_geometries=tuple(
-            metadata.geometry for metadata in decoded_metadata
-        ),
+        decoded_geometry=header_accumulator.reference_geometry,
+        cover_metric_receipts=tuple(cover_metric_receipts),
         cover_count=cover_count,
         achieved_row_high_water=int(covers.cover_offsets.diff().max().to("cpu")),
         metadata_header_copy_count=header_receipt.copy_count,
@@ -533,16 +560,13 @@ def _evaluate_identity_policy(
             sweep.metadata_header_copy_disagreement_count
         ),
     }
-    task_relation = append_exhaustive_cover_sequence_rate_relation(
+    task_relation = append_exhaustive_task_basis_cover_metric_receipts(
         conditioned_task_basis_metric_relation(
             source_case,
             prepared,
             reconstruction_rows,
         ),
-        sweep.packets,
-        sweep.encoder_outputs,
-        sweep.cover_reconstruction_rows,
-        sweep.cover_decoded_geometries,
+        sweep.cover_metric_receipts,
     )
     autoembedding_relation = selected_task_basis_autoembedding_metric_relation(
         source_case,
@@ -554,7 +578,7 @@ def _evaluate_identity_policy(
         evaluation_configuration,
         prepared,
         reconstruction_rows,
-        sweep.decoded_metadata.geometry,
+        sweep.decoded_geometry,
     )
     autoembedding_interpretation = interpret_task_basis_output(
         source_case,

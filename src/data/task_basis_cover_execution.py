@@ -738,44 +738,73 @@ def task_basis_cover_receipt_relation(
 
     match outputs:
         case (first, *rest):
-            sweep = (first,) + tuple(rest)
+            pass
         case ():
             raise ValueError("an exhaustive cover sweep has no outputs")
-    row_positions = torch.cat(
-        tuple(
-            output.selection.covered_complete_row_positions
-            for output in sweep
-        )
+    receipts = allocate_task_basis_cover_receipt_relation(
+        first,
+        complete_layout,
     )
-    row_values = torch.cat(tuple(output.rows.values for output in sweep))
-    stitched_values = row_values.new_zeros(
-        complete_layout.addresses.shape[0],
-        row_values.shape[1],
-    ).index_add(0, row_positions, row_values)
-    row_receipts = row_positions.new_zeros(
-        complete_layout.addresses.shape[0]
-    ).index_add(0, row_positions, torch.ones_like(row_positions))
+    accumulate_task_basis_cover_receipt_relation(receipts, first)
+    for output in rest:
+        accumulate_task_basis_cover_receipt_relation(receipts, output)
+    return receipts
+
+
+def allocate_task_basis_cover_receipt_relation(
+    first: TaskBasisCoverOutput,
+    complete_layout: PackedBasisLayout,
+) -> TaskBasisCoverReceiptRelation:
+    """Allocate the one complete-document receipt owned by a cover sweep."""
+
     cover_counts = first.selection.cover_counts
     document_cover_offsets = _exclusive_offsets(cover_counts)
-    cover_documents = torch.cat(
-        tuple(output.selection.original_document_ids for output in sweep)
-    )
-    cover_ordinals = torch.cat(
-        tuple(output.selection.cover_ordinals for output in sweep)
-    )
-    cover_slots = (
-        document_cover_offsets.index_select(0, cover_documents)
-        + cover_ordinals
-    )
-    cover_receipts = cover_slots.new_zeros(
-        document_cover_offsets[-1]
-    ).index_add(0, cover_slots, torch.ones_like(cover_slots))
     return TaskBasisCoverReceiptRelation(
-        summed_values=stitched_values,
-        row_receipt_counts=row_receipts,
-        cover_receipt_counts=cover_receipts,
+        summed_values=first.rows.values.new_zeros(
+            complete_layout.addresses.shape[0],
+            first.rows.values.shape[1],
+        ),
+        row_receipt_counts=(
+            first.selection.covered_complete_row_positions.new_zeros(
+                complete_layout.addresses.shape[0]
+            )
+        ),
+        cover_receipt_counts=first.selection.cover_ordinals.new_zeros(
+            document_cover_offsets[-1]
+        ),
         document_cover_offsets=document_cover_offsets,
         original_source_identities=first.selection.original_source_identities,
+    )
+
+
+def accumulate_task_basis_cover_receipt_relation(
+    receipts: TaskBasisCoverReceiptRelation,
+    output: TaskBasisCoverOutput,
+) -> None:
+    """Record one physical cover without retaining its packet or H-rank state."""
+
+    row_positions = output.selection.covered_complete_row_positions
+    receipts.summed_values.index_add_(
+        0,
+        row_positions,
+        output.rows.values,
+    )
+    receipts.row_receipt_counts.index_add_(
+        0,
+        row_positions,
+        torch.ones_like(row_positions),
+    )
+    cover_slots = (
+        receipts.document_cover_offsets.index_select(
+            0,
+            output.selection.original_document_ids,
+        )
+        + output.selection.cover_ordinals
+    )
+    receipts.cover_receipt_counts.index_add_(
+        0,
+        cover_slots,
+        torch.ones_like(cover_slots),
     )
 
 
@@ -816,6 +845,8 @@ __all__ = [
     "TaskBasisCoverReceiptRelation",
     "TaskBasisCoverOutput",
     "prepare_task_basis_cover_targets",
+    "accumulate_task_basis_cover_receipt_relation",
+    "allocate_task_basis_cover_receipt_relation",
     "materialize_exhaustive_task_basis_cover_rows",
     "select_task_basis_document_cover_rows",
     "select_task_basis_document_cover_ownership",

@@ -704,35 +704,6 @@ def append_exhaustive_task_basis_cover_metric_receipts(
     )
 
 
-def append_exhaustive_cover_sequence_rate_relation(
-    relation: TaskMetricRelation,
-    packets: tuple[object, ...],
-    encoder_outputs: tuple[object, ...],
-    reconstructions: tuple[object, ...],
-    decoded_geometries: tuple[object, ...],
-) -> TaskMetricRelation:
-    """Attach exact metrics and summed physical costs after a cover sweep."""
-
-    return append_exhaustive_task_basis_cover_metric_receipts(
-        relation,
-        tuple(
-            task_basis_cover_metric_receipt(
-                packet,
-                encoder_output,
-                reconstruction,
-                decoded_geometry,
-            )
-            for packet, encoder_output, reconstruction, decoded_geometry in zip(
-                packets,
-                encoder_outputs,
-                reconstructions,
-                decoded_geometries,
-                strict=True,
-            )
-        ),
-    )
-
-
 def task_metric_loss(
     relation: TaskMetricRelation,
     *,
@@ -1440,7 +1411,6 @@ __all__ = [
     "TaskMetricRelation",
     "TaskPolicyMeasurement",
     "TaskPolicyOutput",
-    "append_exhaustive_cover_sequence_rate_relation",
     "append_exhaustive_task_basis_cover_metric_receipts",
     "append_task_sequence_rate_relation",
     "concatenate_task_metric_relation_receipts",
