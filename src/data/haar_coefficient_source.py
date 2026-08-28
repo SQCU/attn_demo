@@ -18,7 +18,10 @@ from .chirplet_source_documents import (
 )
 from .coefficients import CoefficientBatch, unpack_subbands
 from .haar_coefficient_types import HaarCoefficientRelation
-from .morton import plane_order
+# CONSOLIDATION (2026-08-28): root ordering comes from the one header-owned
+# declared-schedule order; the deleted fixed-2-D morton module is not a
+# permissible source of orderings.
+from .header import plane_morton_order
 from .product_refinement import (
     PackedCausalRootSpans,
     dyadic_product_schedule,
@@ -59,7 +62,7 @@ def _document_reduction(
     channels = source.layout.channels
     root_height, root_width = approximation.shape[-2:]
     root_count = root_height * root_width
-    root_order, root_inverse = plane_order(
+    root_order, root_inverse = plane_morton_order(
         root_height,
         root_width,
         approximation.device,

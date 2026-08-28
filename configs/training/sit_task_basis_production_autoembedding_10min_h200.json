@@ -1,0 +1,24 @@
+{
+  "training": {
+    "maximum_training_seconds": 600.0,
+    "telemetry_every_steps": 1,
+    "policy_distribution": {
+      "name": "critical_epsilon_child_logit_tail_v1",
+      "sampling_seed": 92756,
+      "critical_epsilon_minimum": 0.125,
+      "critical_epsilon_maximum": 4.0,
+      "critical_epsilon_log_mean": 0.0,
+      "critical_epsilon_log_std": 1.0,
+      "child_logit_tail_mass_minimum": 0.0,
+      "child_logit_tail_mass_maximum": 0.35
+    },
+    "optimizer": {
+      "learning_rate": 0.001,
+      "betas": [0.9, 0.95],
+      "epsilon": 0.00000001,
+      "weight_decay": 0.0,
+      "fp32_gradient_bucket_megabytes": 32,
+      "maximum_gradient_norm": 8.0
+    }
+  }
+}
