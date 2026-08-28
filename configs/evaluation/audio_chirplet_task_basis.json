@@ -36,11 +36,6 @@
           {
             "name": "critical_epsilon_child_logit_tail_v1",
             "critical_epsilon": 1.0,
-            "child_logit_tail_mass": 0.0
-          },
-          {
-            "name": "critical_epsilon_child_logit_tail_v1",
-            "critical_epsilon": 1.0,
             "child_logit_tail_mass": 0.25
           }
         ]
