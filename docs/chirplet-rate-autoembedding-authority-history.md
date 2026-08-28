@@ -643,6 +643,16 @@ The source corrections correspond one-for-one to the ledger:
     bias nudge exactly once after the sole optimizer step. Activation
     recomputation can overwrite the dependency's scratch load buffer but cannot
     re-add to the outer accumulator, and evaluation mode does not accumulate.
+31. Physical decoder spans no longer retain an AOT-compiled backward graph.
+    The once-ordered selected content latents form the sole differentiable
+    encoder-to-decoder boundary. Each bounded decoder span backpropagates once
+    into a detached leaf and the shared decoder parameters, then releases its
+    compiled graph. The accumulated leaf cotangent and the document objective
+    traverse the original encoder graph together in one final backward call.
+    This is the exact chain rule over the same summed objective; it does not
+    retain all decoder spans, disable donated buffers, or introduce another
+    loss. The document objective is now applied even when a document has no
+    decoder body span.
 
 The failed execution is retained rather than relabeled. Revision
 `811eb2746e1771dcbcc6cc47a6254fd717c0cfba` produced the local receipt at
@@ -671,3 +681,12 @@ selection poisoned a finite aggregate to `null`, and the physical cover path
 restarted the compact audio header 317 times. The retained checkpoints and
 telemetry are diagnostic receipts for these source errors; none of their loss
 values is a baseline for the corrected series.
+
+Revision `b71c9a40295d4e77c84151e73af8603a12dcf673` produced the separately
+retained series04 receipt at
+`figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_header_once_autoembedding_series04_20260828_10min/remote_execution/retention_receipt.json`.
+It reached the first bounded decoder-span backward but completed no optimizer
+update and retained an empty telemetry relation. The terminal log records that
+the compiled backward owned donated buffers while the trainer requested
+`retain_graph=True`. This is execution-schedule evidence for correction 31,
+not model-quality evidence.

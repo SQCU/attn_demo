@@ -81,6 +81,7 @@ from src.dnn.modules.task_basis_operations import (
     task_basis_document_execution_workspace,
     update_task_basis_router_bias_,
 )
+from src.dnn.modules.task_basis_decoder import TaskBasisDocumentDecoding
 from src.dnn.modules.packed_causal_transformer import (
     packed_causal_recompute_span,
 )
@@ -486,6 +487,26 @@ def _microbatch_document_training_round(
     prepared_decoding = prepare_task_basis_document_decoding(
         encoder_output,
     )
+    match prepared_decoding:
+        case TaskBasisDocumentDecoding(
+            metadata=decoded_metadata,
+            complete_layout=complete_layout,
+            header_token_ids=header_token_ids,
+            header_document_offsets=header_document_offsets,
+            selected_content_latents=encoder_selected_content_latents,
+            selected_content_layout=selected_content_layout,
+        ):
+            decoder_selected_content_latents = (
+                encoder_selected_content_latents.detach().requires_grad_(True)
+            )
+            prepared_decoding = TaskBasisDocumentDecoding(
+                metadata=decoded_metadata,
+                complete_layout=complete_layout,
+                header_token_ids=header_token_ids,
+                header_document_offsets=header_document_offsets,
+                selected_content_latents=decoder_selected_content_latents,
+                selected_content_layout=selected_content_layout,
+            )
     header_token_count = int(
         prepared_decoding.header_document_offsets.diff()[0]
         .detach()
@@ -555,21 +576,13 @@ def _microbatch_document_training_round(
                 coefficient_error.normalized_squared_error.dtype
             )
         ).sum()
-        match span_ordinal + 1 == decoder_span_count:
-            case True:
-                objective = (
-                    coefficient_value_weight * coefficient_objective
-                    + document_objective
-                )
-                retain_graph = False
-            case False:
-                objective = coefficient_value_weight * coefficient_objective
-                retain_graph = True
-        scaled_objective = objective / float(
+        scaled_coefficient_objective = (
+            coefficient_value_weight * coefficient_objective
+        ) / float(
             gradient_accumulation_microbatch_count
         )
-        scaled_objective.backward(retain_graph=retain_graph)
-        objective_parts.append(scaled_objective.detach())
+        scaled_coefficient_objective.backward()
+        objective_parts.append(scaled_coefficient_objective.detach())
         accumulate_task_basis_document_span_receipt_relation(
             receipts,
             span_ordinal,
@@ -595,7 +608,28 @@ def _microbatch_document_training_round(
             packet.rows.document_offsets.new_tensor(span_ordinal)
         )
         del continuation, causal_span, decoder_output, coefficient_error
-        del coefficient_objective, objective, scaled_objective
+        del coefficient_objective, scaled_coefficient_objective
+    match decoder_selected_content_latents.grad:
+        case None:
+            decoder_content_cotangent = torch.zeros_like(
+                encoder_selected_content_latents
+            )
+        case gradient:
+            decoder_content_cotangent = gradient.detach()
+    scaled_document_objective = document_objective / float(
+        gradient_accumulation_microbatch_count
+    )
+    torch.autograd.backward(
+        (
+            scaled_document_objective,
+            encoder_selected_content_latents,
+        ),
+        (
+            None,
+            decoder_content_cotangent,
+        ),
+    )
+    objective_parts.append(scaled_document_objective.detach())
     accumulate_task_basis_optimizer_router_load_counts_(
         optimizer_router_load_counts,
         workspace,
