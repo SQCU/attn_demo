@@ -64,7 +64,7 @@ class PulseEchoConfig(NamedTuple):
     block_extents: tuple[int, int, int, int]
     chirp_rates_cycles_per_block: tuple[float, float, float, float]
     boundary_law: str
-    normalization: str
+    support_rms_law: str
 
 
 class PulseEchoSource(NamedTuple):
@@ -130,7 +130,7 @@ class PackedPulseEchoDocuments(NamedTuple):
     complete_coefficient_counts: torch.Tensor
     complete_coefficient_energy: torch.Tensor
     retained_coefficient_energy: torch.Tensor
-    coefficient_rms: torch.Tensor
+    support_rms: torch.Tensor
     source_identities: torch.Tensor
 
 
@@ -163,7 +163,9 @@ def pulse_echo_config_from_mapping(
             "block_extents": list() as block_extents,
             "chirp_rates_cycles_per_block": list() as chirp_rates,
             "boundary_law": str() as boundary_law,
-            "normalization": "coefficient_row_l2_rms_v1" as normalization,
+            "support_rms_law": (
+                "document_coefficient_row_l2_rms_v1" as support_rms_law
+            ),
             **remaining,
         }:
             match tuple(remaining):
@@ -192,7 +194,7 @@ def pulse_echo_config_from_mapping(
                 block_extents=selected_extents,
                 chirp_rates_cycles_per_block=selected_rates,
                 boundary_law=boundary_law,
-                normalization=normalization,
+                support_rms_law=support_rms_law,
             )
         case unsupported:
             raise TypeError(f"unsupported pulse boundary law {unsupported!r}")
@@ -581,7 +583,7 @@ def analyze_pulse_echo_chirplets(
             fields.source_identities.shape[0],
             fields.values.device,
         ),
-        normalization=basis.normalization,
+        support_rms_law=basis.support_rms_law,
         descriptor_width=descriptor_width,
     )
     return PackedPulseEchoDocuments(
@@ -599,7 +601,7 @@ def analyze_pulse_echo_chirplets(
         complete_coefficient_counts=generic.complete_coefficient_counts,
         complete_coefficient_energy=generic.complete_coefficient_energy,
         retained_coefficient_energy=generic.complete_coefficient_energy,
-        coefficient_rms=generic.coefficient_rms,
+        support_rms=generic.support_rms,
         source_identities=fields.source_identities,
     )
 
@@ -632,7 +634,7 @@ def _selected_pulse_documents(
         complete_coefficient_counts=complete.complete_coefficient_counts,
         complete_coefficient_energy=complete.complete_coefficient_energy,
         retained_coefficient_energy=selected.retained_coefficient_energy,
-        coefficient_rms=complete.coefficient_rms,
+        support_rms=complete.support_rms,
         source_identities=complete.source_identities,
     )
 

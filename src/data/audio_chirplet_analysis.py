@@ -557,11 +557,11 @@ def analyze_audio_chirplets(
 ) -> PackedAudioChirpletDocuments:
     """Emit the exact complete frame and its shared 2D causal refinement forest."""
 
-    match (config.window_law, config.boundary_law, config.normalization):
+    match (config.window_law, config.boundary_law, config.support_rms_law):
         case (
             ("rectangular_v1" | "sqrt_hann_periodic_v1"),
             "zero_extension_v1",
-            "coefficient_row_l2_rms_v1",
+            "document_coefficient_row_l2_rms_v1",
         ):
             pass
         case unsupported:
@@ -604,11 +604,11 @@ def analyze_audio_chirplets(
         device=rooted.values.device,
     ).index_add(0, rooted.document_ids, row_energy)
     complete_counts = rooted.document_offsets.diff()
-    coefficient_rms = torch.sqrt(
+    support_rms = torch.sqrt(
         complete_energy / complete_counts.to(torch.float32).clamp_min(1.0)
     ).clamp_min(torch.finfo(torch.float32).tiny)
-    normalization_log2_q16 = torch.round(
-        torch.log2(coefficient_rms) * (1 << 16)
+    support_rms_log2_q16 = torch.round(
+        torch.log2(support_rms) * (1 << 16)
     ).to(torch.int64)
     selected_schedule = dyadic_product_schedule(
         torch.tensor(
@@ -666,7 +666,7 @@ def analyze_audio_chirplets(
                 dtype=torch.int64,
                 device=rooted.values.device,
             ),
-            normalization_log2_q16=normalization_log2_q16,
+            support_rms_log2_q16=support_rms_log2_q16,
         ),
         rooted.root_spans,
         torch.ones(
@@ -711,7 +711,7 @@ def analyze_audio_chirplets(
     serialized_log_epsilon = torch.log(
         (
             serialized_row_energy.sqrt()
-            / coefficient_rms.index_select(0, rows.document_ids)
+            / support_rms.index_select(0, rows.document_ids)
         ).clamp_min(torch.finfo(torch.float32).tiny)
     )
     source_log_epsilon = _source_order_values(
@@ -757,7 +757,7 @@ def analyze_audio_chirplets(
         complete_coefficient_counts=complete_counts,
         complete_coefficient_energy=complete_energy,
         retained_coefficient_energy=complete_energy,
-        coefficient_rms=coefficient_rms,
+        support_rms=support_rms,
         sample_ids=clips.sample_ids,
         duration_indices=clips.duration_indices,
         media_indices=clips.media_indices,

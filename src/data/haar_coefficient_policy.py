@@ -39,7 +39,7 @@ def reject_haar_coefficients(
         complete_coefficient_counts=relation.rows.document_offsets.diff(),
         complete_coefficient_energy=relation.coefficient_energy,
         retained_coefficient_energy=selected.retained_coefficient_energy,
-        coefficient_rms=relation.coefficient_rms,
+        support_rms=relation.support_rms,
         sample_ids=relation.sample_ids,
     )
 

@@ -111,6 +111,8 @@ class ExplicitChirpletCoefficientDocuments(NamedTuple):
     separately supplied causal-root relation, and ``refinement_stages`` names
     the represented schedule prefix. Runtime scalar counts own coefficient
     codomain width; storage capacity is not another support axis.
+    ``support_rms_log2_q16`` records the complete-document epsilon/ZTC support
+    statistic. It is not an encoder or decoder preconditioning operand.
     """
 
     values: torch.Tensor
@@ -122,7 +124,7 @@ class ExplicitChirpletCoefficientDocuments(NamedTuple):
     document_offsets: torch.Tensor
     runtime_scalar_counts: torch.Tensor
     address_column_counts: torch.Tensor
-    normalization_log2_q16: torch.Tensor
+    support_rms_log2_q16: torch.Tensor
 
 
 class PreparedChirpletSourceDocuments(NamedTuple):
@@ -443,7 +445,7 @@ def lower_declared_chirplet_documents(
             document_counts,
             coefficients.runtime_scalar_counts,
             root_counts,
-            coefficients.normalization_log2_q16,
+            coefficients.support_rms_log2_q16,
             torch.zeros_like(document_counts),
             torch.zeros_like(document_counts),
         ),

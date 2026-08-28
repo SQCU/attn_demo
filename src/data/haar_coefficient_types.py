@@ -22,7 +22,7 @@ class HaarCoefficientRelation(NamedTuple):
     channel_capacity: int
     levels: torch.Tensor
     coefficient_energy: torch.Tensor
-    coefficient_rms: torch.Tensor
+    support_rms: torch.Tensor
     sample_ids: torch.Tensor
 
 
@@ -43,7 +43,7 @@ class PackedHaarDocuments(NamedTuple):
     complete_coefficient_counts: torch.Tensor
     complete_coefficient_energy: torch.Tensor
     retained_coefficient_energy: torch.Tensor
-    coefficient_rms: torch.Tensor
+    support_rms: torch.Tensor
     sample_ids: torch.Tensor
 
 

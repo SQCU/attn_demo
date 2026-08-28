@@ -68,7 +68,7 @@ def _audio_documents_from_realized_selection(
             complete_documents.complete_coefficient_energy
         ),
         retained_coefficient_energy=realized.retained_coefficient_energy,
-        coefficient_rms=complete_documents.coefficient_rms,
+        support_rms=complete_documents.support_rms,
         sample_ids=complete_documents.sample_ids,
         duration_indices=complete_documents.duration_indices,
         media_indices=complete_documents.media_indices,

@@ -46,14 +46,14 @@ class _HaarDocumentReduction(NamedTuple):
     event_rows: torch.Tensor
     stage_count: int
     coefficient_energy: torch.Tensor
-    coefficient_rms: torch.Tensor
+    support_rms: torch.Tensor
     root_addresses: torch.Tensor
 
 
 def _document_reduction(
     coefficients: CoefficientBatch,
     document: int,
-    normalization: str,
+    support_rms_law: str,
 ) -> _HaarDocumentReduction:
     source = coefficients.document(document)
     bands = unpack_subbands(source.bricks, source.layout)
@@ -150,14 +150,14 @@ def _document_reduction(
     packed_roots = torch.cat(coefficient_root_spans)
     packed_stages = torch.cat(refinement_stages)
     energy = packed_values.to(torch.float32).square().sum()
-    match normalization:
-        case "coefficient_row_l2_rms_v1":
-            rms = torch.sqrt(
+    match support_rms_law:
+        case "document_coefficient_row_l2_rms_v1":
+            support_rms = torch.sqrt(
                 energy / packed_values.shape[0]
             ).clamp_min(torch.finfo(torch.float32).tiny)
         case unsupported:
             raise TypeError(
-                f"unsupported Haar coefficient normalization {unsupported!r}"
+                f"unsupported Haar support RMS law {unsupported!r}"
             )
     stage_zero_rows = torch.nonzero(packed_stages.eq(0)).flatten()
     root_addresses = packed_addresses.new_zeros((root_span_count, 4))
@@ -201,7 +201,7 @@ def _document_reduction(
         ),
         stage_count=stage_count,
         coefficient_energy=energy,
-        coefficient_rms=rms,
+        support_rms=support_rms,
         root_addresses=root_addresses,
     )
 
@@ -234,12 +234,12 @@ def coefficient_batch_haar_relation(
     sample_ids: Sequence[int] | torch.Tensor,
     *,
     descriptor_width: int,
-    normalization: str,
+    support_rms_law: str,
 ) -> HaarCoefficientRelation:
     """Publish ``R=2,T=0`` Haar rows through the common source lowerer."""
 
     documents = tuple(
-        _document_reduction(coefficients, document, normalization)
+        _document_reduction(coefficients, document, support_rms_law)
         for document in range(coefficients.document_count)
     )
     device = coefficients.bricks.device
@@ -302,12 +302,12 @@ def coefficient_batch_haar_relation(
         dtype=torch.int64,
         device=device,
     )
-    coefficient_rms = torch.stack(
-        tuple(document.coefficient_rms for document in documents)
+    support_rms = torch.stack(
+        tuple(document.support_rms for document in documents)
     )
     channel_capacity = max(layout.channels for layout in coefficients.layouts)
-    normalization_log2_q16 = torch.round(
-        torch.log2(coefficient_rms) * (1 << 16)
+    support_rms_log2_q16 = torch.round(
+        torch.log2(support_rms) * (1 << 16)
     ).to(torch.int64)
     explicit = ExplicitChirpletCoefficientDocuments(
         values=torch.cat(
@@ -334,7 +334,7 @@ def coefficient_batch_haar_relation(
         document_offsets=exclusive_prefix_offsets(document_counts),
         runtime_scalar_counts=channel_counts,
         address_column_counts=torch.full_like(document_counts, 4),
-        normalization_log2_q16=normalization_log2_q16,
+        support_rms_log2_q16=support_rms_log2_q16,
     )
     prepared = lower_declared_chirplet_documents(
         explicit,
@@ -393,7 +393,7 @@ def coefficient_batch_haar_relation(
     serialized_log_epsilon = torch.log(
         (
             row_energy.sqrt()
-            / coefficient_rms.index_select(0, rows.document_ids)
+            / support_rms.index_select(0, rows.document_ids)
         ).clamp_min(torch.finfo(torch.float32).tiny)
     )
     graph = refinement_graph(
@@ -436,7 +436,7 @@ def coefficient_batch_haar_relation(
         coefficient_energy=torch.stack(
             tuple(document.coefficient_energy for document in documents)
         ),
-        coefficient_rms=coefficient_rms,
+        support_rms=support_rms,
         sample_ids=torch.as_tensor(sample_ids, dtype=torch.int64, device=device),
     )
 

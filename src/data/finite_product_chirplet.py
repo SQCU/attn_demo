@@ -48,7 +48,7 @@ FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD = 7200
 PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY = 7201
 FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD = 7202
 CHIRP_RATE_Q16_DENOMINATOR = 1 << 16
-NORMALIZATION_LOG2_Q16_DENOMINATOR = 1 << 16
+SUPPORT_RMS_LOG2_Q16_DENOMINATOR = 1 << 16
 FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN = 0
 
 
@@ -80,9 +80,10 @@ class PackedFiniteProductBlockCoordinates(NamedTuple):
 class PackedFiniteProductChirpletRows(NamedTuple):
     """Complete real coefficient rows before source-specific addressing.
 
-    ``coefficient_rms`` is the exact per-document
-    ``coefficient_row_l2_rms_v1`` tensor over the live interleaved complex
-    lanes. The geometry Q16 summary is derived from this tensor downstream.
+    ``support_rms`` is the exact
+    ``document_coefficient_row_l2_rms_v1`` tensor over the live interleaved
+    complex lanes. It supplies only epsilon/ZTC support significance and its
+    geometry Q16 summary; it is not neural input/output preconditioning.
     """
 
     values: torch.Tensor
@@ -93,7 +94,7 @@ class PackedFiniteProductChirpletRows(NamedTuple):
     root_span_positions: torch.Tensor
     document_offsets: torch.Tensor
     padded_domain_extents: torch.Tensor
-    coefficient_rms: torch.Tensor
+    support_rms: torch.Tensor
 
 
 class RecoveredFiniteProductChirpletFunctional(NamedTuple):
@@ -335,11 +336,11 @@ def _analyze_document(
     return torch.fft.fftshift(coefficients, dim=transform_axes)
 
 
-def _coefficient_row_l2_rms(
+def _document_support_rms(
     coefficient_values: torch.Tensor,
     runtime_field_scalar_count: torch.Tensor,
 ) -> torch.Tensor:
-    """Reduce complete complex rows over live ``2C`` lanes and row count."""
+    """Reduce complete rows to the document's epsilon/ZTC support statistic."""
 
     live_scalar_count = runtime_field_scalar_count.to(torch.int64) * 2
     live = (
@@ -386,7 +387,7 @@ def analyze_finite_product_chirplets(
     chirp_parts: list[torch.Tensor] = []
     block_ordinal_parts: list[torch.Tensor] = []
     root_span_parts: list[torch.Tensor] = []
-    coefficient_rms_parts: list[torch.Tensor] = []
+    support_rms_parts: list[torch.Tensor] = []
     row_counts: list[int] = []
     document_count = fields.document_offsets.shape[0] - 1
     for document in range(document_count):
@@ -428,8 +429,8 @@ def analyze_finite_product_chirplets(
         chirp_parts.append(base_rates)
         block_ordinal_parts.append(base_blocks)
         root_span_parts.append(base_root_spans)
-        coefficient_rms_parts.append(
-            _coefficient_row_l2_rms(
+        support_rms_parts.append(
+            _document_support_rms(
                 scalar_values,
                 fields.runtime_scalar_counts[document],
             )
@@ -450,7 +451,7 @@ def analyze_finite_product_chirplets(
             )
         ),
         padded_domain_extents=padded_extents,
-        coefficient_rms=torch.stack(coefficient_rms_parts),
+        support_rms=torch.stack(support_rms_parts),
     )
 
 
@@ -514,9 +515,9 @@ def explicit_finite_product_chirplet_documents(
             dtype=torch.int64,
             device=rows.values.device,
         ),
-        normalization_log2_q16=torch.round(
-            torch.log2(rows.coefficient_rms)
-            * NORMALIZATION_LOG2_Q16_DENOMINATOR
+        support_rms_log2_q16=torch.round(
+            torch.log2(rows.support_rms)
+            * SUPPORT_RMS_LOG2_Q16_DENOMINATOR
         ).to(torch.int64),
     )
 

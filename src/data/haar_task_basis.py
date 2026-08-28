@@ -41,7 +41,7 @@ class HaarTaskBasisConfig(NamedTuple):
     levels: int
     cells_per_brick: int
     ordering: str
-    normalization: str
+    support_rms_law: str
 
 
 def haar_task_basis_config_from_mapping(
@@ -53,7 +53,9 @@ def haar_task_basis_config_from_mapping(
             "levels": int() as levels,
             "cells_per_brick": int() as cells_per_brick,
             "ordering": "refinement_stage_major_morton_minor" as ordering,
-            "normalization": "coefficient_row_l2_rms_v1" as normalization,
+            "support_rms_law": (
+                "document_coefficient_row_l2_rms_v1" as support_rms_law
+            ),
             **remaining,
         }:
             match tuple(remaining):
@@ -63,7 +65,7 @@ def haar_task_basis_config_from_mapping(
                         levels=levels,
                         cells_per_brick=cells_per_brick,
                         ordering=ordering,
-                        normalization=normalization,
+                        support_rms_law=support_rms_law,
                     )
                 case unsupported:
                     raise TypeError(
@@ -279,7 +281,7 @@ def analyze_haar_task_basis_source(
         sample_haar_task_basis_source(source, identities),
         identities,
         descriptor_width=int(metadata["descriptor_width"]),
-        normalization=task_basis.normalization,
+        support_rms_law=task_basis.support_rms_law,
     )
 
 

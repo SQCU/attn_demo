@@ -58,7 +58,7 @@ class MotionChirpletConfig(NamedTuple):
     block_extents: tuple[int, int, int]
     chirp_rates_cycles_per_block: tuple[float, float, float]
     boundary_law: str
-    normalization: str
+    support_rms_law: str
 
 
 class MotionChirpletSource(NamedTuple):
@@ -92,7 +92,7 @@ class PackedMotionChirpletDocuments(NamedTuple):
     complete_coefficient_counts: torch.Tensor
     complete_coefficient_energy: torch.Tensor
     retained_coefficient_energy: torch.Tensor
-    coefficient_rms: torch.Tensor
+    support_rms: torch.Tensor
     source_identities: torch.Tensor
 
 
@@ -109,7 +109,9 @@ def motion_chirplet_config_from_mapping(
             "block_extents": list() as block_extents,
             "chirp_rates_cycles_per_block": list() as chirp_rates,
             "boundary_law": "periodic_block_zero_extended_terminal_v1" as boundary,
-            "normalization": "coefficient_row_l2_rms_v1" as normalization,
+            "support_rms_law": (
+                "document_coefficient_row_l2_rms_v1" as support_rms_law
+            ),
             **remaining,
         }:
             match tuple(remaining):
@@ -142,7 +144,7 @@ def motion_chirplet_config_from_mapping(
         block_extents=selected_extents,
         chirp_rates_cycles_per_block=selected_rates,
         boundary_law=boundary,
-        normalization=normalization,
+        support_rms_law=support_rms_law,
     )
 
 
@@ -363,7 +365,7 @@ def analyze_motion_chirplets(
             fields.source_identities.shape[0],
             fields.values.device,
         ),
-        normalization=basis.normalization,
+        support_rms_law=basis.support_rms_law,
         descriptor_width=descriptor_width,
     )
     return PackedMotionChirpletDocuments(
@@ -381,7 +383,7 @@ def analyze_motion_chirplets(
         complete_coefficient_counts=complete.complete_coefficient_counts,
         complete_coefficient_energy=complete.complete_coefficient_energy,
         retained_coefficient_energy=complete.complete_coefficient_energy,
-        coefficient_rms=complete.coefficient_rms,
+        support_rms=complete.support_rms,
         source_identities=fields.source_identities,
     )
 
@@ -414,7 +416,7 @@ def _select_motion_chirplets(
         complete_coefficient_counts=complete.complete_coefficient_counts,
         complete_coefficient_energy=complete.complete_coefficient_energy,
         retained_coefficient_energy=selected.retained_coefficient_energy,
-        coefficient_rms=complete.coefficient_rms,
+        support_rms=complete.support_rms,
         source_identities=complete.source_identities,
     )
 

@@ -50,7 +50,7 @@ class PackedFiniteProductChirpletDocuments(NamedTuple):
     runtime_scalar_counts: torch.Tensor
     complete_coefficient_counts: torch.Tensor
     complete_coefficient_energy: torch.Tensor
-    coefficient_rms: torch.Tensor
+    support_rms: torch.Tensor
 
 
 def _finite_product_synthesis_geometry(
@@ -370,10 +370,10 @@ def prepare_complete_finite_product_chirplet_documents(
     axis_spacing_denominators: torch.Tensor,
     additional_synthesis_geometry: PackedGeometryPayloadRows,
     *,
-    normalization: str,
+    support_rms_law: str,
     descriptor_width: int,
 ) -> PackedFiniteProductChirpletDocuments:
-    """Apply one normalization-bound finite-product analysis/lowering."""
+    """Apply one support-RMS-bound finite-product analysis/lowering."""
 
     extents = block_extents.to(dtype=torch.int64, device=fields.values.device)
     rates = chirp_rates_q16.to(dtype=torch.int64, device=fields.values.device)
@@ -396,12 +396,12 @@ def prepare_complete_finite_product_chirplet_documents(
         temporal_axis_count,
         root_block_extents,
     )
-    match normalization:
-        case "coefficient_row_l2_rms_v1":
+    match support_rms_law:
+        case "document_coefficient_row_l2_rms_v1":
             analyzed = analyze_finite_product_chirplets(fields, blocks, extents)
         case unsupported:
             raise TypeError(
-                "unsupported finite-product coefficient normalization "
+                "unsupported finite-product support RMS law "
                 f"{unsupported!r}"
             )
     event_parts: list[torch.Tensor] = []
@@ -482,14 +482,14 @@ def prepare_complete_finite_product_chirplet_documents(
     ).sum(1)
     complete_energy = sum_by(row_energy, rows.document_ids, document_count)
     complete_counts = rows.document_offsets.diff()
-    # Normalize each row L2 norm by the document RMS of row L2 norms.  Complex
-    # quadrature and runtime channels are value lanes, so 2C cannot rescale the
-    # shared epsilon coordinate.
-    coefficient_rms = analyzed.coefficient_rms
+    # Express each row's epsilon/ZTC support against the complete-document RMS
+    # of row L2 norms. Complex quadrature and runtime channels are value lanes,
+    # so 2C cannot rescale the shared epsilon coordinate.
+    support_rms = analyzed.support_rms
     serialized_log_epsilon = torch.log(
         (
             row_energy.sqrt()
-            / coefficient_rms.index_select(0, rows.document_ids)
+            / support_rms.index_select(0, rows.document_ids)
         ).clamp_min(torch.finfo(torch.float32).tiny)
     )
     intrinsic_graph = refinement_graph(
@@ -524,7 +524,7 @@ def prepare_complete_finite_product_chirplet_documents(
         runtime_scalar_counts=fields.runtime_scalar_counts,
         complete_coefficient_counts=complete_counts,
         complete_coefficient_energy=complete_energy,
-        coefficient_rms=coefficient_rms,
+        support_rms=support_rms,
     )
 
 

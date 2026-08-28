@@ -27,7 +27,7 @@ class AudioChirpletConfig(NamedTuple):
     chirp_rates_hz_per_second: tuple[float, ...]
     window_law: str
     boundary_law: str
-    normalization: str
+    support_rms_law: str
 
 
 def audio_chirplet_config_from_mapping(
@@ -40,7 +40,9 @@ def audio_chirplet_config_from_mapping(
             "chirp_rates_hz_per_second": list() as chirp_rates,
             "window_law": str() as window_law,
             "boundary_law": str() as boundary_law,
-            "normalization": "coefficient_row_l2_rms_v1" as normalization,
+            "support_rms_law": (
+                "document_coefficient_row_l2_rms_v1" as support_rms_law
+            ),
             **remaining,
         }:
             match tuple(remaining):
@@ -55,7 +57,7 @@ def audio_chirplet_config_from_mapping(
                         ),
                         window_law=window_law,
                         boundary_law=boundary_law,
-                        normalization=normalization,
+                        support_rms_law=support_rms_law,
                     )
                 case unsupported:
                     raise TypeError(
@@ -93,7 +95,7 @@ class PackedAudioChirpletDocuments(NamedTuple):
     complete_coefficient_counts: torch.Tensor
     complete_coefficient_energy: torch.Tensor
     retained_coefficient_energy: torch.Tensor
-    coefficient_rms: torch.Tensor
+    support_rms: torch.Tensor
     sample_ids: torch.Tensor
     duration_indices: torch.Tensor
     media_indices: torch.Tensor

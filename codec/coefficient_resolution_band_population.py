@@ -40,7 +40,7 @@ from src.data.task_basis_source_case import (
 )
 
 
-RECEIPT_FORMAT = "coefficient_resolution_band_population_v1"
+RECEIPT_FORMAT = "coefficient_resolution_band_population_v2_sparse_class_band"
 
 
 class SourceResolutionBandRows(NamedTuple):
@@ -48,12 +48,14 @@ class SourceResolutionBandRows(NamedTuple):
 
     coordinate_law: str
     rows: PackedBasisRows
+    statistical_class_coordinates: torch.Tensor
     band_coordinates: torch.Tensor
 
 
 class DeviceResolutionBandMoments(NamedTuple):
     """Compact sufficient statistics retained on the analysis device."""
 
+    statistical_class_coordinates: torch.Tensor
     band_coordinates: torch.Tensor
     complete_row_counts: torch.Tensor
     live_scalar_counts: torch.Tensor
@@ -71,6 +73,7 @@ class DeviceSourceBandPopulation(NamedTuple):
 
 
 class RetainedResolutionBand(NamedTuple):
+    statistical_class_id: int
     coordinate: int
     complete_row_count: int
     live_scalar_count: int
@@ -100,10 +103,14 @@ def source_resolution_band_rows(
 
     match source_case, analyzed:
         case HaarTaskBasisConfig(), HaarCoefficientRelation(rows=rows):
+            basis_rounds = rows.addresses[:, 0].to(torch.int64)
             return SourceResolutionBandRows(
                 coordinate_law="basis_round_address_column_0",
                 rows=rows,
-                band_coordinates=rows.addresses[:, 0].to(torch.int64),
+                statistical_class_coordinates=basis_rounds.ne(0).to(
+                    torch.int64
+                ),
+                band_coordinates=basis_rounds,
             )
         case (
             AudioChirpletConfig(),
@@ -113,6 +120,11 @@ def source_resolution_band_rows(
             return SourceResolutionBandRows(
                 coordinate_law="window_family_address_column_0",
                 rows=rows,
+                statistical_class_coordinates=torch.zeros(
+                    rows.values.shape[0],
+                    dtype=torch.int64,
+                    device=rows.values.device,
+                ),
                 band_coordinates=rows.addresses[
                     :, WINDOW_FAMILY_ADDRESS_COLUMN
                 ].to(torch.int64),
@@ -125,6 +137,11 @@ def source_resolution_band_rows(
             return SourceResolutionBandRows(
                 coordinate_law="declared_finite_product_analysis_band",
                 rows=rows,
+                statistical_class_coordinates=torch.zeros(
+                    rows.values.shape[0],
+                    dtype=torch.int64,
+                    device=rows.values.device,
+                ),
                 band_coordinates=torch.zeros(
                     rows.values.shape[0],
                     dtype=torch.int64,
@@ -139,6 +156,11 @@ def source_resolution_band_rows(
             return SourceResolutionBandRows(
                 coordinate_law="declared_finite_product_analysis_band",
                 rows=rows,
+                statistical_class_coordinates=torch.zeros(
+                    rows.values.shape[0],
+                    dtype=torch.int64,
+                    device=rows.values.device,
+                ),
                 band_coordinates=torch.zeros(
                     rows.values.shape[0],
                     dtype=torch.int64,
@@ -157,11 +179,20 @@ def device_resolution_band_moments(
 ) -> DeviceResolutionBandMoments:
     """Reduce complete raw live scalars without leaving the device."""
 
-    band_coordinates, inverse = torch.unique(
-        relation.band_coordinates,
+    population_coordinates, inverse = torch.unique(
+        torch.stack(
+            (
+                relation.statistical_class_coordinates,
+                relation.band_coordinates,
+            ),
+            dim=1,
+        ),
+        dim=0,
         sorted=True,
         return_inverse=True,
     )
+    statistical_class_coordinates = population_coordinates[:, 0]
+    band_coordinates = population_coordinates[:, 1]
     band_count = band_coordinates.shape[0]
     values = relation.rows.values
     lane_ordinals = torch.arange(
@@ -192,6 +223,7 @@ def device_resolution_band_moments(
         row_squared_sums,
     )
     return DeviceResolutionBandMoments(
+        statistical_class_coordinates,
         band_coordinates,
         complete_row_counts,
         live_scalar_counts,
@@ -206,13 +238,25 @@ def combine_device_resolution_band_moments(
     """Combine identity-local sufficient statistics on their source device."""
 
     coordinates = torch.cat(
-        tuple(population.band_coordinates for population in populations)
+        tuple(
+            torch.stack(
+                (
+                    population.statistical_class_coordinates,
+                    population.band_coordinates,
+                ),
+                dim=1,
+            )
+            for population in populations
+        )
     )
-    band_coordinates, inverse = torch.unique(
+    population_coordinates, inverse = torch.unique(
         coordinates,
+        dim=0,
         sorted=True,
         return_inverse=True,
     )
+    statistical_class_coordinates = population_coordinates[:, 0]
+    band_coordinates = population_coordinates[:, 1]
     band_count = band_coordinates.shape[0]
     first = populations[0]
     complete_row_counts = torch.zeros(
@@ -259,6 +303,7 @@ def combine_device_resolution_band_moments(
             population.live_scalar_squared_sums,
         )
     return DeviceResolutionBandMoments(
+        statistical_class_coordinates,
         band_coordinates,
         complete_row_counts,
         live_scalar_counts,
@@ -309,6 +354,9 @@ def retain_source_band_population(
     variances = (
         moments.live_scalar_squared_sums / scalar_counts - means.square()
     ).clamp_min(0.0)
+    class_coordinates = (
+        moments.statistical_class_coordinates.to("cpu").tolist()
+    )
     coordinates = moments.band_coordinates.to("cpu").tolist()
     row_counts = moments.complete_row_counts.to("cpu").tolist()
     retained_scalar_counts = moments.live_scalar_counts.to("cpu").tolist()
@@ -320,13 +368,22 @@ def retain_source_band_population(
         population.source_identities,
         tuple(
             RetainedResolutionBand(
+                int(statistical_class_id),
                 int(coordinate),
                 int(row_count),
                 int(scalar_count),
                 float(mean),
                 float(standard_deviation),
             )
-            for coordinate, row_count, scalar_count, mean, standard_deviation in zip(
+            for (
+                statistical_class_id,
+                coordinate,
+                row_count,
+                scalar_count,
+                mean,
+                standard_deviation,
+            ) in zip(
+                class_coordinates,
                 coordinates,
                 row_counts,
                 retained_scalar_counts,
@@ -363,6 +420,7 @@ def source_band_population_receipt(
                 "source_identities": list(population.source_identities),
                 "bands": [
                     {
+                        "statistical_class_id": band.statistical_class_id,
                         "coordinate": band.coordinate,
                         "complete_row_count": band.complete_row_count,
                         "live_scalar_count": band.live_scalar_count,
@@ -456,6 +514,7 @@ def source_band_population_svg(
                 source_label = escape(row.source_member)
                 preceding_source_ordinal = row.source_ordinal
         band_label = escape(
+            f"class {row.band.statistical_class_id}; "
             f"{row.coordinate_law} = {row.band.coordinate}"
         )
         metric_label = escape(
