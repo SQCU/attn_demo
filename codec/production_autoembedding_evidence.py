@@ -1256,17 +1256,12 @@ def production_autoembedding_evidence_references(
             raise ValueError(f"manifest identity is unbound: {malformed!r}")
     match retained_autoembedding_contract:
         case {
-            "policy_step": policy_step_value,
             "policy": {
                 "name": str() as policy_name,
                 "critical_epsilon": critical_epsilon_value,
                 "child_logit_tail_mass": tail_mass_value,
             },
         }:
-            policy_step = literal_integer(
-                policy_step_value,
-                "production-autoembedding policy step",
-            )
             policy = _PolicyCoordinate(
                 policy_name,
                 literal_real(critical_epsilon_value, "critical epsilon"),
@@ -1274,15 +1269,17 @@ def production_autoembedding_evidence_references(
             )
         case malformed:
             raise ValueError(
-                "production autoembedding policy step is malformed: "
+                "production autoembedding policy is malformed: "
                 f"{malformed!r}"
             )
     expected_shared = {
         "document_relation": "PackedBasisRows",
         "source_execution": "separate_ragged_document_calls",
         "model_calls_per_checkpoint": 4,
-        "input_relation": "training_policy_selected_coefficient_rows",
-        "representative_policy_step": policy_step,
+        "input_relation": "configured_policy_selected_coefficient_rows",
+        "selection_authority": (
+            "literal_configured_policy_and_source_identities"
+        ),
         "figure_order_semantics": "presentation_only",
         "production_function": (
             "src.dnn.modules.task_basis_operations."

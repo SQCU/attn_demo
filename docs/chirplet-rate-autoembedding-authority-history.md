@@ -253,6 +253,61 @@ These user turns occur at `2026-08-24T21:07:25.556Z` and
 `2026-08-25T02:53:46.840Z` in the Codex transcript cited above. The exhaustive
 cover direction is at `2026-08-27T00:29:27.149Z`.
 
+### 2026-08-23 through 2026-08-28: presentation is compact, representative, and time-native
+
+The artifact contract is not an exhaustive Cartesian product of every metric,
+policy, checkpoint, evidence path, and source. The user required enough
+selected examples to interpret statistical movement while explicitly rejecting
+an artifact dump:
+
+> "we don't need to necesasrily dump 23,000 figures into the figures dir to
+> report on d_perf/d_train but we do need to have at least a few representative
+> samples showing what a change in a metric meant in tersm of autoencoding
+> behavior, as ae outputs (videos) and possibly as video metrics"
+
+That turn is at `2026-08-23T20:37:48.944Z`, JSONL line 15657, in the Codex
+transcript cited above. The user later rejected both 312 informationally empty
+files and more than 30 materialized metric pages at
+`2026-08-26T21:24:50.873Z`, line 36744, and
+`2026-08-26T23:52:48.613Z`, line 39708. These are exact count rejections, not
+authority for a different arbitrary count. Their positive requirement is a
+compact selection whose members explain the retained metric distributions and
+their movement over training.
+
+Temporal source forms retain their temporal type:
+
+> "IF YOU WERE TRAINING A CHIRPLET BASIS THE OUTPUT WOULD BE A TIME SERIES AND
+> THEREFORE BE RENDERED VIDEOS NOT DENSE MATERIALIZED LISTS COMPARISON VIEWS"
+
+This is at `2026-08-23T07:46:01.862Z`, line 11285. The associated request for
+spatial error and color KL as time series is at
+`2026-08-23T20:24:31.736Z`, line 15493. The later cross-source restatement asks
+literally for "mp4s? audio files? video corresponding to views of the recovered
+pulsed phased chirplets?" at `2026-08-28T09:24:41.856Z`, line 74016. A static
+flattened coefficient comparison is therefore not a substitute for motion or
+pulse-echo source-time evidence.
+
+Metric coverage remains invariant even when artifact publication is selected.
+The user stated that metrics are "as invariant in meaning and application as
+losses" at `2026-08-24T21:07:25.556Z`, line 21914, and enumerated channel
+histogram KL divergence, spatial covariance of errors, and selected false-color
+input/reconstruction differences at `2026-08-25T02:53:46.840Z`, line 25807.
+Every evaluated policy consequently receives the same compact metric
+functional. That does not require publishing every policy as a separate media
+bundle.
+
+Finally, the production autoembedding relation is one shared cross-source
+diagnostic, not four source-specific substitutes:
+
+> "demonstrating autoembedding must work the same way for all 4 modalities
+> without any specialized 'renderers'"
+
+This is at `2026-08-28T06:01:21.661Z`, line 68973. “Without specialized
+renderers” constrains the embedding/unembedding operation; it does not erase
+the already declared source-owned inverse synthesis required to interpret the
+same recovered coefficient rows as image, WAV, motion video, or pulse-echo
+video.
+
 ## Binding reduction
 
 For one sampled source document, the ordered computation is:
@@ -702,6 +757,41 @@ The source corrections correspond one-for-one to the ledger:
     launch or resume a workload; it exists so a corrected Mac-side receipt
     reduction can acknowledge already-produced immutable evidence without
     repeating accelerator work.
+34. The selected production-autoembedding receipt retains its additive
+    normalized target, output, and squared-error energies together with the
+    live-scalar population. Per-document and per-source RMS, MSE, and
+    error-to-target-energy ratios are derived from those sums. The trainer no
+    longer retains a complete selected-document C-lane reconstruction merely
+    to report this relation; each bounded production span backpropagates and
+    releases its H-rank carrier before the compact sums are folded. The
+    differentiable squared-error reduction stays in the model dtype solely for
+    backward, while a separately reduced detached float64 squared-error moment
+    supplies the retained energy relation; casting a model-dtype sum after its
+    reduction is not equivalent evidence.
+35. The standalone production-autoembedding contract no longer derives an
+    evidence rate from a random training-policy step or derives source
+    identities from training-population visit ordinals. Its imported config
+    literally declares `epsilon = 1`, child-logit tail mass `0.1`, and the four
+    representative source identities. Those are the coefficient rows passed
+    through the one shared production embedding/unembedding pair at every
+    checkpoint.
+36. Presentation now selects one representative policy coordinate per source
+    while evaluation still computes every configured policy relation. Motion
+    and pulse echo publish time-native target/reconstruction/false-color-
+    difference videos and time-indexed metrics, not flattened coefficient-row
+    PNGs. Their exact target-owned source-form amplitude denominators and
+    difference magnification are receipt data, so a reconstruction cannot
+    redefine the display scale and the same identity has one scale across
+    checkpoints. Audio receipts retain pre-clamp WAV clipped scalar counts and
+    the numeric coefficient-video contrast law. These source changes are not
+    execution evidence until a committed standalone series is retained on the
+    Mac.
+37. The compact training overview names target normalized RMS, output
+    normalized RMS, normalized MSE, and error-to-target-energy ratio together.
+    MSE cannot be plotted alone and then interpreted across sampled documents
+    whose selected coefficient populations and signal energies differ. These
+    are columns in the existing overview image, not authority for another page
+    family.
 
 The failed execution is retained rather than relabeled. Revision
 `811eb2746e1771dcbcc6cc47a6254fd717c0cfba` produced the local receipt at
@@ -755,3 +845,55 @@ item 32, not evidence that the scientific coefficient document or sampled rate
 must be reduced. The five telemetry rows are execution receipts only: the run
 stopped before its middle/final checkpoints and checkpoint evaluation, so it
 supplies no model-quality or joint-source acceptance result.
+
+Revision `f146c0aae55b4a98208d0fc54530e07a344b7ae4` then produced series06 from
+`configs/sit_joint_haar_audio_motion_pulse_chirplet_bounded_h_rank_series06_20260828_10min.json`
+under invocation digest
+`3c26622bf3ac40e4d63af11309896a31b0abbe04da7bc52375e860a0622afdae` on
+`ws-1`, machine identity `952aa2e958234bd3a78272e7a5a03fcc`. The retained
+facts are seven optimizer updates, 28 independently sampled ragged documents,
+and `initial.pt`, `middle.pt`, and `final.pt`. The final telemetry record has
+`training_seconds = 876.4341954449774`; its cumulative source counts are eight
+Haar, five audio, nine motion, and six pulse-echo documents. This is direct
+evidence that the bounded H-rank execution correction completed training and
+exercised every source. It is not evidence of joint-source model-quality
+acceptance because the required initial/middle/final evaluation did not
+complete.
+
+The evaluator was intentionally stopped after training, during the initial
+checkpoint, rather than allowed to materialize a configuration-induced
+artifact explosion. Static enumeration of that presentation relation found
+108 source files per checkpoint: the four publishers emitted
+`6 + 4 + 4 + 4 = 18` files per representative bundle, three presentation
+coordinates were selected, and both the model output and production-
+autoembedding output repeated those bundles. Across initial, middle, and final
+that was 324 source files and 356 files after aggregate reports and receipts.
+This was the same class of output the user had already rejected at lines 15657,
+36744, and 39708 above. It was not permissible to spend the rest of evaluation
+constructing that tree merely because the configuration described it.
+
+The Mac-side retention receipt at
+`figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_bounded_h_rank_series06_20260828_10min/remote_execution/retention_receipt.json`
+therefore records `status = failed_evidence_retained`, producer return code
+143, and 69 retained artifacts. The sibling `evaluation_series.json` records
+`status = incomplete`. Return code 143 records the deliberate SIGTERM of the
+evaluator; it does not relabel the completed seven-update training phase as a
+training crash. Conversely, the three checkpoints and partial initial
+evaluation may not be relabeled as a completed experiment. A new compact
+evaluation mapping must reuse those immutable checkpoints and publish selected
+representative evidence without repeating the optimizer run.
+
+Series06 also exposes a missing statistical operand. Its sampled audio
+documents reported selected-production-autoembedding normalized coefficient
+MSEs of `193.496994`, `234.716263`, `125.759377`, `20.391874`, and `6.349295`
+on updates 1, 3, 4, 6, and 7 while their matched selected-row populations were
+respectively 1,300, 2,688, 11,292, 25,345, and 387,930. Those numbers are
+retained measurements, but the telemetry omitted normalized target energy and
+normalized reconstruction energy. Because both the sampled document/policy
+and selected population changed, the MSE sequence alone cannot distinguish
+improved transport from a changed signal-energy population, gain error, or
+output collapse. It therefore supports no descent or autoembedding-quality
+claim. The next admissible compact relation must retain normalized target RMS,
+normalized reconstruction RMS, normalized MSE, and their error-to-target-
+energy ratio for the same selected row identity before `c_out`; task-space
+metrics still apply after the matching population `c_out`.

@@ -182,8 +182,8 @@ def publish_audio_chirplet_evaluation_artifacts(
         coefficient_atlas_size=int(
             configuration["coefficient_atlas_size"]
         ),
-        coefficient_error_magnification=float(
-            configuration["coefficient_error_magnification"]
+        coefficient_atlas_contrast_magnification=float(
+            configuration["coefficient_atlas_contrast_magnification"]
         ),
         metric_figure_layout=metric_figure_layout_from_mapping(
             configuration["metric_figures"]

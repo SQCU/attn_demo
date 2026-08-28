@@ -9,6 +9,7 @@ import torch
 from .basis_rows import PackedBasisLayout, PackedBasisRows
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
+    precondition_coefficient_values,
     restore_coefficient_values,
 )
 from .production_autoembedding_schema import (
@@ -47,6 +48,31 @@ def _group_sum(
 
 def _undefined_like(values: torch.Tensor) -> torch.Tensor:
     return values.new_full(values.shape, torch.nan, dtype=torch.float64)
+
+
+def _root_mean_square(
+    squared_sum: torch.Tensor,
+    count: torch.Tensor,
+    defined: torch.Tensor,
+) -> torch.Tensor:
+    return torch.where(
+        defined,
+        torch.sqrt(squared_sum / count.to(torch.float64).clamp_min(1.0)),
+        _undefined_like(squared_sum),
+    )
+
+
+def _error_to_target_energy(
+    squared_error: torch.Tensor,
+    target_squared_sum: torch.Tensor,
+    defined: torch.Tensor,
+) -> torch.Tensor:
+    return torch.where(
+        defined & target_squared_sum.gt(0),
+        squared_error
+        / target_squared_sum.clamp_min(torch.finfo(torch.float64).tiny),
+        _undefined_like(squared_error),
+    )
 
 
 def aligned_coefficient_autoembedding_evidence(
@@ -101,9 +127,10 @@ def aligned_coefficient_autoembedding_evidence(
         layout.population_sigma_positions,
         target.values,
     )
-    normalized_target_values = (
-        target.values.to(torch.float64) / row_sigmas[:, None].to(torch.float64)
-    )
+    normalized_target_values = precondition_coefficient_values(
+        target.values,
+        row_sigmas,
+    ).to(torch.float64)
     restored_output_values = restore_coefficient_values(
         normalized_output_values,
         row_sigmas,
@@ -118,9 +145,29 @@ def aligned_coefficient_autoembedding_evidence(
     finite_groups = scalar_groups[finite]
     finite_target = normalized_target[finite]
     finite_output = normalized_output[finite]
+    target_finite_groups = scalar_groups[target_finite]
+    output_finite_groups = scalar_groups[output_finite]
+    target_finite_counts = torch.bincount(
+        target_finite_groups,
+        minlength=projection_group_count,
+    )
+    output_finite_counts = torch.bincount(
+        output_finite_groups,
+        minlength=projection_group_count,
+    )
     finite_counts = torch.bincount(
         finite_groups,
         minlength=projection_group_count,
+    )
+    normalized_target_squared_sum = _group_sum(
+        normalized_target[target_finite].square(),
+        target_finite_groups,
+        projection_group_count,
+    )
+    normalized_output_squared_sum = _group_sum(
+        normalized_output[output_finite].square(),
+        output_finite_groups,
+        projection_group_count,
     )
     normalized_square_error = _group_sum(
         (finite_target - finite_output).square(),
@@ -177,6 +224,14 @@ def aligned_coefficient_autoembedding_evidence(
     )
 
     projection_denominator = selected_scalar_counts.to(torch.float64)
+    projection_target_defined = (
+        selected_scalar_counts.gt(0)
+        & target_finite_counts.eq(selected_scalar_counts)
+    )
+    projection_output_defined = (
+        selected_scalar_counts.gt(0)
+        & output_finite_counts.eq(selected_scalar_counts)
+    )
     projection_defined = (
         selected_scalar_counts.gt(0)
         & finite_counts.eq(selected_scalar_counts)
@@ -209,7 +264,37 @@ def aligned_coefficient_autoembedding_evidence(
             out_of_bound_counts.to(torch.float64),
             nonfinite_counts.to(torch.float64),
             projection_raw_mse,
+            torch.where(
+                projection_target_defined,
+                normalized_target_squared_sum,
+                _undefined_like(normalized_target_squared_sum),
+            ),
+            torch.where(
+                projection_output_defined,
+                normalized_output_squared_sum,
+                _undefined_like(normalized_output_squared_sum),
+            ),
+            torch.where(
+                projection_defined,
+                normalized_square_error,
+                _undefined_like(normalized_square_error),
+            ),
+            _root_mean_square(
+                normalized_target_squared_sum,
+                selected_scalar_counts,
+                projection_target_defined,
+            ),
+            _root_mean_square(
+                normalized_output_squared_sum,
+                selected_scalar_counts,
+                projection_output_defined,
+            ),
             projection_normalized_mse,
+            _error_to_target_energy(
+                normalized_square_error,
+                normalized_target_squared_sum,
+                projection_defined,
+            ),
         ),
         dim=1,
     )
@@ -247,6 +332,16 @@ def aligned_coefficient_autoembedding_evidence(
         minlength=population_group_count,
     )
     population_finite_groups = population_scalar_groups[finite]
+    population_target_finite_groups = population_scalar_groups[target_finite]
+    population_output_finite_groups = population_scalar_groups[output_finite]
+    population_target_finite_counts = torch.bincount(
+        population_target_finite_groups,
+        minlength=population_group_count,
+    )
+    population_output_finite_counts = torch.bincount(
+        population_output_finite_groups,
+        minlength=population_group_count,
+    )
     population_finite_counts = torch.bincount(
         population_finite_groups,
         minlength=population_group_count,
@@ -261,12 +356,30 @@ def aligned_coefficient_autoembedding_evidence(
         population_finite_groups,
         population_group_count,
     )
+    population_normalized_target_squared_sum = _group_sum(
+        normalized_target[target_finite].square(),
+        population_target_finite_groups,
+        population_group_count,
+    )
+    population_normalized_output_squared_sum = _group_sum(
+        normalized_output[output_finite].square(),
+        population_output_finite_groups,
+        population_group_count,
+    )
     population_raw_square_error = _group_sum(
         (raw_target[finite] - raw_output[finite]).square(),
         population_finite_groups,
         population_group_count,
     )
     population_denominator = population_scalar_counts.to(torch.float64)
+    population_target_defined = (
+        population_scalar_counts.gt(0)
+        & population_target_finite_counts.eq(population_scalar_counts)
+    )
+    population_output_defined = (
+        population_scalar_counts.gt(0)
+        & population_output_finite_counts.eq(population_scalar_counts)
+    )
     population_defined = (
         population_scalar_counts.gt(0)
         & population_finite_counts.eq(population_scalar_counts)
@@ -294,10 +407,40 @@ def aligned_coefficient_autoembedding_evidence(
                 _undefined_like(population_raw_square_error),
             ),
             torch.where(
+                population_target_defined,
+                population_normalized_target_squared_sum,
+                _undefined_like(population_normalized_target_squared_sum),
+            ),
+            torch.where(
+                population_output_defined,
+                population_normalized_output_squared_sum,
+                _undefined_like(population_normalized_output_squared_sum),
+            ),
+            torch.where(
+                population_defined,
+                population_normalized_square_error,
+                _undefined_like(population_normalized_square_error),
+            ),
+            _root_mean_square(
+                population_normalized_target_squared_sum,
+                population_scalar_counts,
+                population_target_defined,
+            ),
+            _root_mean_square(
+                population_normalized_output_squared_sum,
+                population_scalar_counts,
+                population_output_defined,
+            ),
+            torch.where(
                 population_defined,
                 population_normalized_square_error
                 / population_denominator.clamp_min(1.0),
                 _undefined_like(population_normalized_square_error),
+            ),
+            _error_to_target_energy(
+                population_normalized_square_error,
+                population_normalized_target_squared_sum,
+                population_defined,
             ),
         ),
         dim=1,
@@ -331,6 +474,16 @@ def aligned_coefficient_autoembedding_evidence(
     )
     raw_output_square_sum = _group_sum(
         raw_output[output_finite].square(),
+        scalar_documents[output_finite],
+        document_count,
+    )
+    normalized_target_square_sum = _group_sum(
+        normalized_target[target_finite].square(),
+        scalar_documents[target_finite],
+        document_count,
+    )
+    normalized_output_square_sum = _group_sum(
+        normalized_output[output_finite].square(),
         scalar_documents[output_finite],
         document_count,
     )
@@ -380,10 +533,40 @@ def aligned_coefficient_autoembedding_evidence(
                 document_undefined,
             ),
             torch.where(
+                target_defined,
+                normalized_target_square_sum,
+                document_undefined,
+            ),
+            torch.where(
+                output_defined,
+                normalized_output_square_sum,
+                document_undefined,
+            ),
+            torch.where(
+                pair_defined,
+                grouped_normalized_square_error,
+                document_undefined,
+            ),
+            _root_mean_square(
+                normalized_target_square_sum,
+                document_scalars,
+                target_defined,
+            ),
+            _root_mean_square(
+                normalized_output_square_sum,
+                document_scalars,
+                output_defined,
+            ),
+            torch.where(
                 pair_defined,
                 grouped_normalized_square_error
                 / document_denominator.clamp_min(1.0),
                 document_undefined,
+            ),
+            _error_to_target_energy(
+                grouped_normalized_square_error,
+                normalized_target_square_sum,
+                pair_defined,
             ),
         ),
         dim=1,

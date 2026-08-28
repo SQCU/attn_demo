@@ -10,11 +10,8 @@ from typing import NamedTuple
 
 from codec.literal_numeric import literal_integer
 from codec.sit_configuration_io import merge_configuration
-from codec.task_basis_presentation import task_basis_policy_for_step
+from codec.task_basis_presentation import basis_rejection_policy_from_mapping
 from src.data import production_autoembedding_schema as auto_schema
-from src.data.task_basis_microbatch_sampling import (
-    task_basis_source_identity_for_visit,
-)
 from src.data.task_basis_source_case import (
     task_basis_source_case_name,
     task_basis_source_members_from_mapping,
@@ -113,6 +110,23 @@ def production_autoembedding_member_name(value: object) -> str:
         "production-autoembedding member name is not one literal portable "
         f"path component: {name!r}"
     )
+
+
+def _configured_representative_identity(
+    value: object,
+    member_name: str,
+) -> int:
+    match value:
+        case {"source_identity": source_identity}:
+            return literal_integer(
+                source_identity,
+                f"{member_name} production-autoembedding source identity",
+            )
+        case malformed:
+            raise TypeError(
+                "production-autoembedding representative is malformed for "
+                f"{member_name!r}: {malformed!r}"
+            )
 
 
 def _metric_table_schema(
@@ -238,7 +252,7 @@ def production_autoembedding_source_evidence_schema(
         case "source_assigned_complex_audio_chirplet_frame_v2":
             return ProductionAutoembeddingSourceEvidenceSchema(
                 artifact_case=(
-                    "source_assigned_audio_chirplet_source_form_artifacts_v2"
+                    "source_assigned_audio_chirplet_source_form_artifacts_v3"
                 ),
                 task_relation=SerializedMetricRelationEvidenceSchema(
                     basis=source_case,
@@ -456,7 +470,7 @@ def production_autoembedding_source_evidence_schema(
             )
         case "finite_product_motion_chirplet_r3_t1_v1":
             return ProductionAutoembeddingSourceEvidenceSchema(
-                artifact_case="motion_chirplet_source_form_artifacts_v1",
+                artifact_case="motion_chirplet_source_form_artifacts_v2",
                 task_relation=_finite_product_task_relation_schema(
                     source_case,
                     (
@@ -492,7 +506,7 @@ def production_autoembedding_source_evidence_schema(
             )
         case "finite_product_pulse_echo_chirplet_v1":
             return ProductionAutoembeddingSourceEvidenceSchema(
-                artifact_case="pulse_echo_chirplet_source_form_artifacts_v1",
+                artifact_case="pulse_echo_chirplet_source_form_artifacts_v2",
                 task_relation=_finite_product_task_relation_schema(
                     source_case,
                     (
@@ -649,15 +663,13 @@ def production_autoembedding_contract(
         case {
             "production_autoembedding": {
                 "runtime_deployment": str() as retained_deployment,
-                "input_relation": "training_policy_selected_coefficient_rows",
-                "policy_step": policy_step_value,
-                "representative_visit_ordinal": visit_ordinal_value,
+                "input_relation": "configured_policy_selected_coefficient_rows",
+                "policy": Mapping() as policy_values,
+                "representatives": Mapping() as configured_representatives,
                 "density": {
                     "name": auto_schema.PRODUCTION_AUTOEMBEDDING_DENSITY_NAME,
                 },
             },
-            "training": Mapping() as training,
-            "population": {"training": Mapping() as population},
         }:
             pass
         case malformed:
@@ -665,14 +677,7 @@ def production_autoembedding_contract(
                 "production-autoembedding configuration is malformed: "
                 f"{malformed!r}"
             )
-    policy_step = literal_integer(
-        policy_step_value,
-        "production-autoembedding policy step",
-    )
-    visit_ordinal = literal_integer(
-        visit_ordinal_value,
-        "production-autoembedding representative visit ordinal",
-    )
+    policy = basis_rejection_policy_from_mapping(policy_values)
     match retained_deployment == deployment_reference:
         case True:
             pass
@@ -700,22 +705,27 @@ def production_autoembedding_contract(
                 "each source case: "
                 f"{malformed!r}"
             )
+    member_names = frozenset(member.name for member in members)
+    match frozenset(configured_representatives) == member_names:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "production autoembedding representatives name a different "
+                "source-member relation"
+            )
     retained_members = {
         production_autoembedding_member_name(member.name): {
             "source_case": task_basis_source_case_name(member.source_case),
-            "source_identity": task_basis_source_identity_for_visit(
-                population,
+            "source_identity": _configured_representative_identity(
+                configured_representatives[member.name],
                 member.name,
-                visit_ordinal,
             )
         }
         for member in members
     }
-    policy = task_basis_policy_for_step(training, policy_step)
     return {
-        "input_relation": "training_policy_selected_coefficient_rows",
-        "policy_step": policy_step,
-        "representative_visit_ordinal": visit_ordinal,
+        "input_relation": "configured_policy_selected_coefficient_rows",
         "representatives": retained_members,
         "policy": {
             "name": policy.name,

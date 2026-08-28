@@ -36,7 +36,7 @@ class AudioChirpletArtifactLayout(NamedTuple):
     coefficient_atlas_frame_count: int
     coefficient_atlas_size: int
     coefficient_atlas_rate: int
-    coefficient_error_magnification: float
+    coefficient_atlas_contrast_magnification: float
     metric_figure_layout: MetricFigureLayout
 
 
@@ -86,8 +86,11 @@ def _write_waveform(
     *,
     channel_count: int,
     sample_rate: int,
-) -> None:
+) -> int:
     samples = torch.tensor(values, dtype=torch.float32).view(-1, channel_count)
+    clipped_scalar_count = int(
+        torch.count_nonzero((samples < -1.0) | (samples > 1.0))
+    )
     pcm = (
         samples.clamp(-1.0, 1.0)
         .mul(32767.0)
@@ -101,6 +104,7 @@ def _write_waveform(
         output.setsampwidth(2)
         output.setframerate(sample_rate)
         output.writeframes(pcm)
+    return clipped_scalar_count
 
 
 def _complete_metric_layout(
@@ -182,7 +186,8 @@ def _write_coefficient_atlas_comparison(
                 "red: positive real\n"
                 "green: negative real\n"
                 "blue: imaginary magnitude\n\n"
-                f"difference magnification: {layout.coefficient_error_magnification:g}x"
+                "atlas contrast magnification: "
+                f"{layout.coefficient_atlas_contrast_magnification:g}x"
             ),
             fill=(230, 230, 230),
             spacing=6,
@@ -228,13 +233,13 @@ def _render_representative(
     )
     target_path = output / f"{prefix}_target.wav"
     reconstruction_path = output / f"{prefix}_reconstruction.wav"
-    _write_waveform(
+    target_wav_clipped_scalar_count = _write_waveform(
         target_path,
         values["target_waveforms"][target_scalar_begin:target_scalar_end],
         channel_count=layout.target_channel_count,
         sample_rate=layout.target_sample_rate,
     )
-    _write_waveform(
+    reconstruction_wav_clipped_scalar_count = _write_waveform(
         reconstruction_path,
         values["reconstruction_waveforms"][
             reconstruction_scalar_begin:reconstruction_scalar_end
@@ -337,7 +342,7 @@ def _render_representative(
         layout,
     )
     return {
-        "case": "source_assigned_audio_chirplet_source_form_representative_v2",
+        "case": "source_assigned_audio_chirplet_source_form_representative_v3",
         "representative": name,
         "source_identity": layout.representative_source_identities[position],
         "document_index": int(values["representative_document_indices"][position]),
@@ -345,6 +350,10 @@ def _render_representative(
         "reconstruction_audio": repository_reference(reconstruction_path),
         "target_sample_count": target_sample_count,
         "reconstruction_sample_count": reconstruction_sample_count,
+        "target_wav_clipped_scalar_count": target_wav_clipped_scalar_count,
+        "reconstruction_wav_clipped_scalar_count": (
+            reconstruction_wav_clipped_scalar_count
+        ),
         "task_metric_time_relation": metric_receipts,
         "secondary_metric_time_relation": mel_metric_receipts,
         "metric_time_figure": repository_reference(metric_path),
@@ -405,7 +414,7 @@ def render_audio_chirplet_artifacts(
         block_cursor += block_counts[position]
         mel_block_cursor += mel_block_counts[position]
     return {
-        "case": "source_assigned_audio_chirplet_source_form_artifacts_v2",
+        "case": "source_assigned_audio_chirplet_source_form_artifacts_v3",
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,
@@ -415,6 +424,17 @@ def render_audio_chirplet_artifacts(
         "reconstruction_channel_count": layout.reconstruction_channel_count,
         "coefficient_atlas_normalization": (
             COEFFICIENT_POPULATION_PRECONDITIONING_LAW
+        ),
+        "coefficient_atlas_contrast_magnification": (
+            layout.coefficient_atlas_contrast_magnification
+        ),
+        "coefficient_atlas_contrast_law": (
+            "log1p_population_normalized_color_times_magnification_divided_"
+            "by_log1p_magnification_v1"
+        ),
+        "wav_clipping_law": (
+            "scalar_amplitude_strictly_outside_closed_interval_negative_"
+            "one_positive_one_before_int16_clamp_v1"
         ),
         "representatives": records,
     }

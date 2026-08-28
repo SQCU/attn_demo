@@ -114,6 +114,7 @@ def _representative_artifact_receipt(
             literal_integer_fields = (
                 (document_index_value, "Haar representative document index"),
             )
+            literal_real_fields = ()
             references = (
                 target,
                 reconstruction,
@@ -123,11 +124,11 @@ def _representative_artifact_receipt(
                 difference_source_form,
             )
         case (
-            "source_assigned_audio_chirplet_source_form_artifacts_v2",
+            "source_assigned_audio_chirplet_source_form_artifacts_v3",
             {
                 "case": (
                     "source_assigned_audio_chirplet_source_form_"
-                    "representative_v2"
+                    "representative_v3"
                 ),
                 "representative": str(),
                 "source_identity": source_identity_value,
@@ -136,6 +137,10 @@ def _representative_artifact_receipt(
                 "reconstruction_audio": str() as reconstruction_audio,
                 "target_sample_count": target_sample_count_value,
                 "reconstruction_sample_count": reconstruction_sample_count_value,
+                "target_wav_clipped_scalar_count": target_clipped_count_value,
+                "reconstruction_wav_clipped_scalar_count": (
+                    reconstruction_clipped_count_value
+                ),
                 "task_metric_time_relation": Mapping() as task_metrics,
                 "secondary_metric_time_relation": Mapping() as secondary_metrics,
                 "metric_time_figure": str() as metric_figure,
@@ -150,7 +155,16 @@ def _representative_artifact_receipt(
                     reconstruction_sample_count_value,
                     "audio reconstruction sample count",
                 ),
+                (
+                    target_clipped_count_value,
+                    "audio target WAV clipped scalar count",
+                ),
+                (
+                    reconstruction_clipped_count_value,
+                    "audio reconstruction WAV clipped scalar count",
+                ),
             )
+            literal_real_fields = ()
             metric_figures = tuple(
                 metric["figure"]
                 for relation in (task_metrics, secondary_metrics)
@@ -172,16 +186,17 @@ def _representative_artifact_receipt(
                         "audio metric receipts do not name their shared figure"
                     )
         case (
-            "motion_chirplet_source_form_artifacts_v1",
+            "motion_chirplet_source_form_artifacts_v2",
             {
-                "case": "motion_chirplet_source_form_representative_v1",
+                "case": "motion_chirplet_source_form_representative_v2",
                 "representative": str(),
                 "source_identity": source_identity_value,
                 "document_index": document_index_value,
                 "motion_reconstruction_video": str() as reconstruction_video,
                 "video_layout": str(),
-                "coefficient_difference_false_color": str() as coefficient_difference,
-                "coefficient_difference_layout": str(),
+                "motion_video_amplitude_denominator": (
+                    amplitude_denominator_value
+                ),
                 "coefficient_metric_trajectory": str() as coefficient_trajectory,
                 "named_synthesis_metric_trajectory": str() as synthesis_trajectory,
             },
@@ -189,23 +204,29 @@ def _representative_artifact_receipt(
             literal_integer_fields = (
                 (document_index_value, "motion representative document index"),
             )
+            literal_real_fields = (
+                (
+                    amplitude_denominator_value,
+                    "motion video amplitude denominator",
+                ),
+            )
             references = (
                 reconstruction_video,
-                coefficient_difference,
                 coefficient_trajectory,
                 synthesis_trajectory,
             )
         case (
-            "pulse_echo_chirplet_source_form_artifacts_v1",
+            "pulse_echo_chirplet_source_form_artifacts_v2",
             {
-                "case": "pulse_echo_chirplet_source_form_representative_v1",
+                "case": "pulse_echo_chirplet_source_form_representative_v2",
                 "representative": str(),
                 "source_identity": source_identity_value,
                 "document_index": document_index_value,
                 "slow_time_reconstruction_video": str() as reconstruction_video,
                 "slow_time_video_layout": str(),
-                "coefficient_difference_false_color": str() as coefficient_difference,
-                "coefficient_difference_layout": str(),
+                "slow_time_video_amplitude_denominator": (
+                    amplitude_denominator_value
+                ),
                 "coefficient_metric_trajectory": str() as coefficient_trajectory,
                 "coefficient_metric_trajectory_reduction": str(),
                 "named_synthesis_metric_trajectory": str() as synthesis_trajectory,
@@ -218,9 +239,14 @@ def _representative_artifact_receipt(
                     "pulse-echo representative document index",
                 ),
             )
+            literal_real_fields = (
+                (
+                    amplitude_denominator_value,
+                    "pulse-echo slow-time video amplitude denominator",
+                ),
+            )
             references = (
                 reconstruction_video,
-                coefficient_difference,
                 coefficient_trajectory,
                 synthesis_trajectory,
             )
@@ -231,6 +257,10 @@ def _representative_artifact_receipt(
     tuple(
         literal_integer(value, scope)
         for value, scope in literal_integer_fields
+    )
+    tuple(
+        literal_real(value, scope)
+        for value, scope in literal_real_fields
     )
     return _RepresentativeArtifactReceipt(
         source_identity=literal_integer(
@@ -265,46 +295,83 @@ def task_basis_artifact_receipt(
             source_case = "orthonormal_haar_2d_v1"
             artifact_case = "haar_task_basis_source_form_artifacts_v1"
         case {
-            "case": "source_assigned_audio_chirplet_source_form_artifacts_v2",
+            "case": "source_assigned_audio_chirplet_source_form_artifacts_v3",
             "publication_case": (
                 "model_reconstruction" | "production_autoembedding"
             ) as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
+            "coefficient_atlas_contrast_magnification": (
+                coefficient_atlas_contrast_value
+            ),
+            "coefficient_atlas_contrast_law": (
+                "log1p_population_normalized_color_times_magnification_"
+                "divided_by_log1p_magnification_v1"
+            ),
+            "wav_clipping_law": (
+                "scalar_amplitude_strictly_outside_closed_interval_negative_"
+                "one_positive_one_before_int16_clamp_v1"
+            ),
             "representatives": list() as representatives,
             **_receipt_metadata,
         }:
+            literal_real(
+                coefficient_atlas_contrast_value,
+                "audio coefficient atlas contrast magnification",
+            )
             source_case = "source_assigned_complex_audio_chirplet_frame_v2"
             artifact_case = (
-                "source_assigned_audio_chirplet_source_form_artifacts_v2"
+                "source_assigned_audio_chirplet_source_form_artifacts_v3"
             )
         case {
-            "case": "motion_chirplet_source_form_artifacts_v1",
+            "case": "motion_chirplet_source_form_artifacts_v2",
             "publication_case": (
                 "model_reconstruction" | "production_autoembedding"
             ) as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
+            "video_difference_magnification": (
+                video_difference_magnification_value
+            ),
+            "video_amplitude_denominator_law": (
+                "maximum_absolute_target_source_form_"
+                "amplitude_clamped_to_float32_tiny_v1"
+            ),
             "representatives": list() as representatives,
             **_receipt_metadata,
         }:
+            literal_real(
+                video_difference_magnification_value,
+                "motion video difference magnification",
+            )
             source_case = "finite_product_motion_chirplet_r3_t1_v1"
-            artifact_case = "motion_chirplet_source_form_artifacts_v1"
+            artifact_case = "motion_chirplet_source_form_artifacts_v2"
         case {
-            "case": "pulse_echo_chirplet_source_form_artifacts_v1",
+            "case": "pulse_echo_chirplet_source_form_artifacts_v2",
             "publication_case": (
                 "model_reconstruction" | "production_autoembedding"
             ) as publication_case,
             "policy": str() as policy_name,
             "critical_epsilon": critical_epsilon_value,
             "child_logit_tail_mass": tail_mass_value,
+            "video_difference_magnification": (
+                video_difference_magnification_value
+            ),
+            "video_amplitude_denominator_law": (
+                "maximum_target_chromatic_range_beam_"
+                "projection_amplitude_clamped_to_float32_tiny_v1"
+            ),
             "representatives": list() as representatives,
             **_receipt_metadata,
         }:
+            literal_real(
+                video_difference_magnification_value,
+                "pulse-echo video difference magnification",
+            )
             source_case = "finite_product_pulse_echo_chirplet_v1"
-            artifact_case = "pulse_echo_chirplet_source_form_artifacts_v1"
+            artifact_case = "pulse_echo_chirplet_source_form_artifacts_v2"
         case malformed:
             raise TypeError(
                 f"evaluation artifact receipt is malformed: {malformed!r}"

@@ -1,9 +1,18 @@
 {
   "production_autoembedding": {
     "runtime_deployment": "configs/data/deployments/h200_fabric_dataset_service.json",
-    "input_relation": "training_policy_selected_coefficient_rows",
-    "policy_step": 0,
-    "representative_visit_ordinal": 0,
+    "input_relation": "configured_policy_selected_coefficient_rows",
+    "policy": {
+      "name": "critical_epsilon_child_logit_tail_v1",
+      "critical_epsilon": 1.0,
+      "child_logit_tail_mass": 0.1
+    },
+    "representatives": {
+      "haar_dragon": {"source_identity": 5000000},
+      "audio_chirplet": {"source_identity": 6000001},
+      "motion_chirplet": {"source_identity": 10000000},
+      "pulse_echo": {"source_identity": 8000000}
+    },
     "density": {
       "name": "normalized_coefficient_transport_density_v1"
     }

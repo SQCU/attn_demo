@@ -519,10 +519,6 @@ def evaluate_production_autoembedding_series(
         production_autoembedding_contract_sha256(autoembedding_contract)
     )
     input_relation = str(autoembedding_contract["input_relation"])
-    policy_step = literal_integer(
-        autoembedding_contract["policy_step"],
-        "production-autoembedding policy step",
-    )
     output = Path(output_directory).expanduser().resolve()
     expected_output = (
         ROOT
@@ -903,7 +899,9 @@ def evaluate_production_autoembedding_series(
                 "source_execution": "separate_ragged_document_calls",
                 "model_calls_per_checkpoint": len(prepared_members),
                 "input_relation": input_relation,
-                "representative_policy_step": policy_step,
+                "selection_authority": (
+                    "literal_configured_policy_and_source_identities"
+                ),
                 "figure_order_semantics": "presentation_only",
                 "production_function": (
                     "src.dnn.modules.task_basis_operations."

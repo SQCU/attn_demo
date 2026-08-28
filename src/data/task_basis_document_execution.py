@@ -45,9 +45,12 @@ class TaskBasisDocumentReceiptRelation(NamedTuple):
 
 
 class TaskBasisNormalizedRowError(NamedTuple):
-    """Population-coordinate error with exact relation cardinalities."""
+    """Population-coordinate moments plus the model-dtype backward operand."""
 
+    normalized_target_squared_sum: torch.Tensor
+    normalized_reconstruction_squared_sum: torch.Tensor
     normalized_squared_error: torch.Tensor
+    differentiable_normalized_squared_error: torch.Tensor
     matched_row_counts: torch.Tensor
     matched_scalar_counts: torch.Tensor
     target_row_counts: torch.Tensor
@@ -307,7 +310,7 @@ def select_task_basis_rows(
     )
 
 
-def _task_basis_population_normalized_row_error_at_positions(
+def task_basis_population_normalized_row_error_at_positions(
     target: PackedBasisRows,
     normalized_reconstruction: PackedBasisRows,
     target_layout: PackedBasisLayout,
@@ -335,15 +338,33 @@ def _task_basis_population_normalized_row_error_at_positions(
     lanes = torch.arange(scalar_capacity, device=target.values.device)
     valid_counts = target.valid_counts.index_select(0, target_positions)
     live = lanes[None, :] < valid_counts[:, None]
-    squared_error = (
-        (
-            normalized_target
-            - normalized_reconstruction.values.index_select(
-                0,
-                reconstruction_positions,
-            )[:, :scalar_capacity]
-        ).square()
-        * live
+    normalized_output = normalized_reconstruction.values.index_select(
+        0,
+        reconstruction_positions,
+    )[:, :scalar_capacity]
+    zero = torch.zeros_like(normalized_target)
+    normalized_target_energy = normalized_target.detach().to(torch.float64)
+    normalized_output_energy = normalized_output.detach().to(torch.float64)
+    zero_energy = torch.zeros_like(normalized_target_energy)
+    target_squared = torch.where(
+        live,
+        normalized_target_energy.square(),
+        zero_energy,
+    ).sum(1)
+    reconstruction_squared = torch.where(
+        live,
+        normalized_output_energy.square(),
+        zero_energy,
+    ).sum(1)
+    squared_error_energy = torch.where(
+        live,
+        (normalized_target_energy - normalized_output_energy).square(),
+        zero_energy,
+    ).sum(1)
+    squared_error = torch.where(
+        live,
+        (normalized_target - normalized_output).square(),
+        zero,
     ).sum(1)
     matched_documents = target.document_ids.index_select(0, target_positions)
     document_count = target.document_offsets.shape[0] - 1
@@ -352,7 +373,22 @@ def _task_basis_population_normalized_row_error_at_positions(
         minlength=document_count,
     )
     return TaskBasisNormalizedRowError(
+        normalized_target_squared_sum=sum_by(
+            target_squared,
+            matched_documents,
+            document_count,
+        ),
+        normalized_reconstruction_squared_sum=sum_by(
+            reconstruction_squared,
+            matched_documents,
+            document_count,
+        ),
         normalized_squared_error=sum_by(
+            squared_error_energy,
+            matched_documents,
+            document_count,
+        ),
+        differentiable_normalized_squared_error=sum_by(
             squared_error,
             matched_documents,
             document_count,
@@ -403,7 +439,7 @@ def task_basis_population_normalized_row_error(
         0,
         insertion.index_select(0, reconstruction_positions),
     )
-    return _task_basis_population_normalized_row_error_at_positions(
+    return task_basis_population_normalized_row_error_at_positions(
         target,
         normalized_reconstruction,
         target_layout,
@@ -441,7 +477,7 @@ def task_basis_complete_population_normalized_span_error(
         dtype=torch.int64,
         device=normalized_span.values.device,
     )
-    return _task_basis_population_normalized_row_error_at_positions(
+    return task_basis_population_normalized_row_error_at_positions(
         complete_target,
         normalized_span,
         complete_layout,
@@ -540,4 +576,5 @@ __all__ = [
     "task_basis_document_continuation_schedule",
     "task_basis_document_continuation_span",
     "task_basis_population_normalized_row_error",
+    "task_basis_population_normalized_row_error_at_positions",
 ]

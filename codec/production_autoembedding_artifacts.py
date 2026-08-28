@@ -280,7 +280,7 @@ def _draw_panel(
 ) -> None:
     origin_x, origin_y = origin
     draw.rectangle(
-        (origin_x, origin_y, origin_x + PANEL_WIDTH, origin_y + 465),
+        (origin_x, origin_y, origin_x + PANEL_WIDTH, origin_y + PANEL_HEIGHT),
         fill=(14, 14, 18),
         outline=(54, 58, 68),
     )
@@ -326,6 +326,21 @@ def _draw_panel(
         document,
         "selected_autoembedding_normalized_coefficient_mse_before_c_out",
     )
+    normalized_target_rms = _metric(
+        PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
+        document,
+        "selected_autoembedding_target_normalized_coefficient_rms_before_c_out",
+    )
+    normalized_output_rms = _metric(
+        PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
+        document,
+        "selected_autoembedding_output_normalized_coefficient_rms_before_c_out",
+    )
+    error_to_target_energy = _metric(
+        PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
+        document,
+        "selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out",
+    )
     draw.text(
         (origin_x + 10, origin_y + 332),
         f"rows {rows:.0f} | live scalars {scalars:.0f}",
@@ -342,8 +357,18 @@ def _draw_panel(
     draw.text(
         (origin_x + 10, origin_y + 362),
         (
+            "normalized RMS target "
+            f"{_display_number(normalized_target_rms)} | output "
+            f"{_display_number(normalized_output_rms)}"
+        ),
+        fill=(220, 224, 232),
+    )
+    draw.text(
+        (origin_x + 10, origin_y + 377),
+        (
             f"MSE raw after c_out {_display_number(raw_mse)} | "
-            f"normalized before c_out {_display_number(normalized_mse)}"
+            f"normalized {_display_number(normalized_mse)} | "
+            f"error/target {_display_number(error_to_target_energy)}"
         ),
         fill=(220, 224, 232),
     )
@@ -372,7 +397,7 @@ def _draw_panel(
                 f"{_display_number(max(population_sigmas))}"
             )
     draw.text(
-        (origin_x + 10, origin_y + 377),
+        (origin_x + 10, origin_y + 392),
         (
             f"density overflow {out_of_bound:.0f} | nonfinite {nonfinite:.0f}"
             f" | class×band {len(panel.population_coordinates)} "
@@ -398,12 +423,12 @@ def _draw_panel(
             "selected_autoembedding_normalized_coefficient_mse_before_c_out",
         )
         draw.text(
-            (origin_x + 10, origin_y + 392 + family_ordinal * 15),
+            (origin_x + 10, origin_y + 407 + family_ordinal * 15),
             f"{name} n={count:.0f} mse={_display_number(mse)}",
             fill=(176, 184, 198),
         )
     draw.text(
-        (origin_x + 10, origin_y + 422),
+        (origin_x + 10, origin_y + 437),
         (
             "complete C population-normalized MSE "
             f"{_display_number(panel.complete_task_normalized_mse)}"
@@ -412,7 +437,7 @@ def _draw_panel(
     )
     for position, (name, value) in enumerate(panel.secondary_headlines):
         draw.text(
-            (origin_x + 10, origin_y + 437 + position * 15),
+            (origin_x + 10, origin_y + 452 + position * 15),
             f"{name} {_display_number(value)}",
             fill=(196, 208, 226),
         )

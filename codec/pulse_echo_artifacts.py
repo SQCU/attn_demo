@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from PIL import Image
 import torch
 import torch.nn.functional as F
 from de_fault_transformer.arrival import Arrival
@@ -20,15 +19,10 @@ from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
 from codec.pulse_echo_presentation import chromatic_range_beam_projection
 from codec.repository_paths import repository_reference
 from codec.task_basis_artifacts import (
-    coefficient_difference_atlases,
     mean_metric_rows_over_trailing_coordinates,
     representative_document_ordinals,
     selected_metric_rows,
     task_metric_table,
-)
-from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
-from src.data.coefficient_population_preconditioning import (
-    COEFFICIENT_POPULATION_PRECONDITIONING_LAW,
 )
 from src.data.pulse_echo_source_documents import (
     PULSE_ECHO_RUNTIME_SCALAR_COUNT,
@@ -62,8 +56,7 @@ class PulseEchoArtifactLayout(NamedTuple):
     secondary_metric_names: tuple[str, ...]
     video_size: int
     video_frame_rate: int
-    coefficient_atlas_size: int
-    coefficient_error_magnification: float
+    video_difference_magnification: float
     metric_figure_layout: MetricFigureLayout
 
 
@@ -81,8 +74,8 @@ def _presentation_montage(
     reconstruction: torch.Tensor,
     *,
     size: int,
-    error_magnification: float,
-) -> torch.Tensor:
+    difference_magnification: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
     target_projection = chromatic_range_beam_projection(target)
     reconstruction_projection = chromatic_range_beam_projection(reconstruction)
     difference = target_projection - reconstruction_projection
@@ -94,17 +87,16 @@ def _presentation_montage(
         ),
         dim=-1,
     )
-    signal_scale = torch.maximum(
-        target_projection.amax(),
-        reconstruction_projection.amax(),
-    ).clamp_min(torch.finfo(torch.float32).tiny)
+    signal_scale = target_projection.amax().clamp_min(
+        torch.finfo(torch.float32).tiny
+    )
     panels = torch.cat(
         (
             target_projection / signal_scale,
             reconstruction_projection / signal_scale,
             (
                 difference_false_color
-                * error_magnification
+                * difference_magnification
                 / signal_scale
             ).clamp(0.0, 1.0),
         )
@@ -128,7 +120,7 @@ def _presentation_montage(
         target_panel,
         reconstruction_panel,
     )
-    return montage.permute(0, 2, 3, 1)
+    return montage.permute(0, 2, 3, 1), signal_scale
 
 
 def _selected_field_montages(
@@ -137,10 +129,11 @@ def _selected_field_montages(
     selected_documents: tuple[int, ...],
     *,
     size: int,
-    error_magnification: float,
-) -> tuple[torch.Tensor, torch.Tensor]:
+    difference_magnification: float,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     montages = []
     frame_counts = []
+    amplitude_denominators = []
     for document in selected_documents:
         target_extents = tuple(
             int(value) for value in target.domain_extents[document]
@@ -163,15 +156,15 @@ def _selected_field_montages(
             reconstruction_begin:reconstruction_end,
             :PULSE_ECHO_RUNTIME_SCALAR_COUNT,
         ].reshape(*reconstruction_extents, PULSE_ECHO_RUNTIME_SCALAR_COUNT)
-        montages.append(
-            _presentation_montage(
-                target_field,
-                reconstruction_field,
-                size=size,
-                error_magnification=error_magnification,
-            )
+        montage, amplitude_denominator = _presentation_montage(
+            target_field,
+            reconstruction_field,
+            size=size,
+            difference_magnification=difference_magnification,
         )
+        montages.append(montage)
         frame_counts.append(target_extents[0])
+        amplitude_denominators.append(amplitude_denominator)
     return (
         torch.cat(tuple(montages)),
         torch.tensor(
@@ -179,6 +172,7 @@ def _selected_field_montages(
             dtype=torch.int64,
             device=target.values.device,
         ),
+        torch.stack(tuple(amplitude_denominators)),
     )
 
 
@@ -212,9 +206,6 @@ def _publish_pulse_echo_artifacts(
     publisher: CudaNamedTensorArrivalPublisher,
     target_fields,
     reconstruction_fields,
-    target_documents,
-    reconstruction_rows: PackedBasisRows,
-    complete_layout: PackedBasisLayout,
     relation: TaskMetricRelation,
     secondary_relation: TaskMetricRelation,
     *,
@@ -224,8 +215,7 @@ def _publish_pulse_echo_artifacts(
     representative_source_identities: tuple[int, ...],
     video_size: int,
     video_frame_rate: int,
-    coefficient_atlas_size: int,
-    coefficient_error_magnification: float,
+    video_difference_magnification: float,
     metric_figure_layout: MetricFigureLayout,
 ) -> PulseEchoArtifactArrival | None:
     document_relation = task_metric_table(relation, "document")
@@ -242,12 +232,12 @@ def _publish_pulse_echo_artifacts(
         selected,
         0,
     ]
-    montages, frame_counts = _selected_field_montages(
+    montages, frame_counts, amplitude_denominators = _selected_field_montages(
         target_fields,
         reconstruction_fields,
         selected_documents,
         size=video_size,
-        error_magnification=coefficient_error_magnification,
+        difference_magnification=video_difference_magnification,
     )
     metric_counts, metric_coordinates, metric_columns, metric_names = (
         _selected_slow_time_mean_metric_trajectory(
@@ -266,26 +256,18 @@ def _publish_pulse_echo_artifacts(
         secondary_metric_coordinates,
         secondary_metric_columns,
     ) = mean_metric_rows_over_trailing_coordinates(*secondary_rows)
-    difference_atlases = coefficient_difference_atlases(
-        target_documents.complete_rows,
-        reconstruction_rows,
-        complete_layout,
-        selected_documents,
-        size=coefficient_atlas_size,
-        magnification=coefficient_error_magnification,
-    )
     arrival = publisher.publish(
         (
             ("representative_document_indices", selected),
             ("frame_counts", frame_counts),
             ("slow_time_montages", montages),
+            ("video_amplitude_denominators", amplitude_denominators),
             ("metric_counts", metric_counts),
             ("metric_coordinates", metric_coordinates),
             ("metric_columns", metric_columns),
             ("secondary_metric_counts", secondary_metric_counts),
             ("secondary_metric_coordinates", secondary_metric_coordinates),
             ("secondary_metric_columns", secondary_metric_columns),
-            ("coefficient_difference_atlases", difference_atlases),
         )
     )
     match arrival:
@@ -311,32 +293,12 @@ def _publish_pulse_echo_artifacts(
                     ),
                     video_size=video_size,
                     video_frame_rate=video_frame_rate,
-                    coefficient_atlas_size=coefficient_atlas_size,
-                    coefficient_error_magnification=(
-                        coefficient_error_magnification
+                    video_difference_magnification=(
+                        video_difference_magnification
                     ),
                     metric_figure_layout=metric_figure_layout,
                 ),
             )
-
-
-def _write_coefficient_difference_atlas(
-    path: Path,
-    values: Sequence[float | int],
-    *,
-    size: int,
-) -> None:
-    pixels = (
-        torch.tensor(values, dtype=torch.float32)
-        .view(3, size, size)
-        .permute(1, 2, 0)
-        .clamp(0.0, 1.0)
-        .mul(255.0)
-        .round()
-        .to(torch.uint8)
-        .numpy()
-    )
-    Image.fromarray(pixels, mode="RGB").save(path)
 
 
 def _metric_series(
@@ -379,7 +341,6 @@ def consume_pulse_echo_artifacts(
     frame_cursor = 0
     metric_cursor = 0
     secondary_metric_cursor = 0
-    atlas_scalar_count = 3 * layout.coefficient_atlas_size**2
     video_frame_scalar_count = 3 * layout.video_size**2
     records = []
     for position, name in enumerate(layout.representative_names):
@@ -396,15 +357,6 @@ def consume_pulse_echo_artifacts(
         ).view(frame_count, layout.video_size, layout.video_size, 3)
         video_path = output / f"{prefix}_slow_time_reconstruction.mp4"
         write_rgb_video(video_path, montage, rate=layout.video_frame_rate)
-
-        atlas_begin = position * atlas_scalar_count
-        atlas_end = atlas_begin + atlas_scalar_count
-        atlas_path = output / f"{prefix}_coefficient_difference.png"
-        _write_coefficient_difference_atlas(
-            atlas_path,
-            values["coefficient_difference_atlases"][atlas_begin:atlas_end],
-            size=layout.coefficient_atlas_size,
-        )
 
         metric_count = metric_counts[position]
         metric_width = len(layout.metric_names)
@@ -467,7 +419,7 @@ def consume_pulse_echo_artifacts(
         )
         records.append(
             {
-                "case": "pulse_echo_chirplet_source_form_representative_v1",
+                "case": "pulse_echo_chirplet_source_form_representative_v2",
                 "representative": name,
                 "source_identity": layout.representative_source_identities[
                     position
@@ -482,12 +434,8 @@ def consume_pulse_echo_artifacts(
                     "target_top_left_reconstruction_top_right_"
                     "difference_bottom_left_channelwise_maximum_bottom_right"
                 ),
-                "coefficient_difference_false_color": repository_reference(
-                    atlas_path
-                ),
-                "coefficient_difference_layout": (
-                    "lexicographic_task_coordinate_union_row_by_"
-                    "runtime_scalar_lane"
+                "slow_time_video_amplitude_denominator": float(
+                    values["video_amplitude_denominators"][position]
                 ),
                 "coefficient_metric_trajectory": repository_reference(
                     metric_path
@@ -507,15 +455,16 @@ def consume_pulse_echo_artifacts(
         metric_cursor += metric_count
         secondary_metric_cursor += secondary_metric_count
     return {
-        "case": "pulse_echo_chirplet_source_form_artifacts_v1",
+        "case": "pulse_echo_chirplet_source_form_artifacts_v2",
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,
-        "coefficient_error_magnification": (
-            layout.coefficient_error_magnification
+        "video_difference_magnification": (
+            layout.video_difference_magnification
         ),
-        "coefficient_difference_normalization": (
-            COEFFICIENT_POPULATION_PRECONDITIONING_LAW
+        "video_amplitude_denominator_law": (
+            "maximum_target_chromatic_range_beam_"
+            "projection_amplitude_clamped_to_float32_tiny_v1"
         ),
         "representatives": records,
     }

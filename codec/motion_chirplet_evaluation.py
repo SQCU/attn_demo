@@ -129,9 +129,6 @@ def publish_motion_chirplet_evaluation_artifacts(
         device,
         prepared.source_reference,
         interpretation.reconstruction,
-        prepared.target,
-        rows,
-        prepared.encoder.complete_layout,
         relation,
         interpretation.relation,
         policy_name=policy.name,
@@ -140,9 +137,8 @@ def publish_motion_chirplet_evaluation_artifacts(
         representative_source_identities=representative_source_identities,
         video_size=int(configuration["video_size"]),
         video_frame_rate=int(configuration["video_frame_rate"]),
-        coefficient_atlas_size=int(configuration["coefficient_atlas_size"]),
-        coefficient_error_magnification=float(
-            configuration["coefficient_error_magnification"]
+        video_difference_magnification=float(
+            configuration["video_difference_magnification"]
         ),
         metric_figure_layout=metric_figure_layout_from_mapping(
             configuration["metric_figures"]

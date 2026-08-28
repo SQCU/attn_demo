@@ -997,10 +997,12 @@ outside `C_R` is not called an invention merely because the encoder did not
 receive it. Only the explicitly named conditioning/reconstruction columns use
 `C_R` versus `C_hat`. The production autoembedding diagnostic is a separate
 selected-to-selected relation. Training telemetry retains
-`selected_autoembedding_population_normalized_coefficient_mse`; production
-evaluation retains
+the additive normalized target, output, and squared-error sums, then derives
 `selected_autoembedding_normalized_coefficient_mse_before_c_out` and
-`selected_autoembedding_raw_coefficient_mse_after_c_out` as distinct columns.
+`selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out`.
+Production evaluation retains the same normalized energy context and
+`selected_autoembedding_raw_coefficient_mse_after_c_out` as a distinct
+post-`c_out` column.
 
 Production autoembedding uses the exact source-declared sparse population
 table in `complete_layout`. Every complete coefficient row carries one

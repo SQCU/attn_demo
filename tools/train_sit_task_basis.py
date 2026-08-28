@@ -46,13 +46,14 @@ from codec.task_basis_source_operations import (
     conditioned_task_basis_metric_relation,
 )
 from src.data.task_basis_document_execution import (
+    TaskBasisNormalizedRowError,
     accumulate_task_basis_document_span_receipt_relation,
     allocate_task_basis_document_receipt_relation,
     materialize_task_basis_document_rows,
     task_basis_complete_population_normalized_span_error,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
-    task_basis_population_normalized_row_error,
+    task_basis_population_normalized_row_error_at_positions,
 )
 from src.data.task_basis_microbatch_sampling import (
     uniform_task_basis_microbatch,
@@ -254,9 +255,7 @@ class _DocumentSweepResult(NamedTuple):
     conditioning_scalar_count: torch.Tensor
     shared_policy_row_budget: torch.Tensor
     relation: TaskMetricRelation
-    selected_autoembedding_normalized_mse: torch.Tensor
-    selected_autoembedding_matched_row_count: torch.Tensor
-    selected_autoembedding_matched_scalar_count: torch.Tensor
+    autoembedding_error: TaskBasisNormalizedRowError
     execution_stream_ordinals: tuple[torch.Tensor, ...]
     execution_stream_span_ordinals: tuple[torch.Tensor, ...]
     requested_row_capacities: tuple[torch.Tensor, ...]
@@ -273,9 +272,7 @@ class _MemberSweepResult(NamedTuple):
     conditioning_scalar_counts: tuple[torch.Tensor, ...]
     shared_policy_row_budgets: tuple[torch.Tensor, ...]
     relation: TaskMetricRelation
-    selected_autoembedding_normalized_mse: torch.Tensor
-    selected_autoembedding_matched_row_counts: torch.Tensor
-    selected_autoembedding_matched_scalar_counts: torch.Tensor
+    autoembedding_error: TaskBasisNormalizedRowError
     execution_stream_ordinals: tuple[tuple[torch.Tensor, ...], ...]
     execution_stream_span_ordinals: tuple[tuple[torch.Tensor, ...], ...]
     requested_row_capacities: tuple[tuple[torch.Tensor, ...], ...]
@@ -364,7 +361,7 @@ def _retained_document_metric_relation(
 
 
 class _BoundedAutoembeddingTraining(NamedTuple):
-    normalized_rows: object
+    error: TaskBasisNormalizedRowError
     scaled_objective_parts: tuple[torch.Tensor, ...]
 
 
@@ -382,13 +379,22 @@ def _train_bounded_production_autoembedding(
     row_capacity: int,
     objective_scale: float,
 ) -> _BoundedAutoembeddingTraining:
-    """Backpropagate and fold each production C-to-H-to-C span immediately."""
+    """Backpropagate and reduce each production C-to-H-to-C span immediately."""
 
-    normalized_values = packet.rows.values.new_empty(
-        packet.rows.values.shape,
-        dtype=torch.float32,
+    document_count = packet.rows.document_offsets.shape[0] - 1
+    target_row_counts = torch.bincount(
+        packet.rows.document_ids,
+        minlength=document_count,
+    )
+    target_scalar_counts = packet.rows.document_offsets.new_zeros(
+        document_count
+    ).index_add(
+        0,
+        packet.rows.document_ids,
+        packet.rows.valid_counts,
     )
     scaled_objective_parts = []
+    error_parts = []
     row_count = packet.rows.values.shape[0]
     for row_start in range(0, row_count, row_capacity):
         row_stop = min(row_count, row_start + row_capacity)
@@ -403,29 +409,127 @@ def _train_bounded_production_autoembedding(
             packet,
             row_positions,
         )
-        span_error = task_basis_population_normalized_row_error(
+        reconstruction_positions = torch.arange(
+            row_positions.shape[0],
+            dtype=torch.int64,
+            device=row_positions.device,
+        )
+        span_error = task_basis_population_normalized_row_error_at_positions(
             packet.rows,
             normalized_span,
             packet.content_layout,
+            row_positions,
+            reconstruction_positions,
+            target_row_counts,
+            target_scalar_counts,
         )
         span_objective = (
-            span_error.normalized_squared_error
+            span_error.differentiable_normalized_squared_error
             / span_error.target_scalar_counts.clamp_min(1).to(
-                span_error.normalized_squared_error.dtype
+                span_error.differentiable_normalized_squared_error.dtype
             )
         ).sum()
         scaled_span_objective = objective_scale * span_objective
         scaled_span_objective.backward()
         scaled_objective_parts.append(scaled_span_objective.detach())
-        normalized_values.index_copy_(
-            0,
-            row_positions,
-            normalized_span.values.detach(),
+        error_parts.append(
+            TaskBasisNormalizedRowError(
+                normalized_target_squared_sum=(
+                    span_error.normalized_target_squared_sum.detach()
+                ),
+                normalized_reconstruction_squared_sum=(
+                    span_error.normalized_reconstruction_squared_sum.detach()
+                ),
+                normalized_squared_error=(
+                    span_error.normalized_squared_error.detach()
+                ),
+                differentiable_normalized_squared_error=(
+                    span_error.differentiable_normalized_squared_error.detach()
+                ),
+                matched_row_counts=span_error.matched_row_counts.detach(),
+                matched_scalar_counts=(
+                    span_error.matched_scalar_counts.detach()
+                ),
+                target_row_counts=span_error.target_row_counts.detach(),
+                target_scalar_counts=(
+                    span_error.target_scalar_counts.detach()
+                ),
+                reconstruction_row_counts=(
+                    span_error.reconstruction_row_counts.detach()
+                ),
+                reconstruction_scalar_counts=(
+                    span_error.reconstruction_scalar_counts.detach()
+                ),
+            )
         )
         del normalized_span, span_error, span_objective
         del scaled_span_objective
+    match tuple(error_parts):
+        case ():
+            zero_float = packet.rows.values.new_zeros(
+                document_count,
+                dtype=torch.float32,
+            )
+            zero_energy = packet.rows.values.new_zeros(
+                document_count,
+                dtype=torch.float64,
+            )
+            zero_count = packet.rows.document_offsets.new_zeros(
+                document_count
+            )
+            error = TaskBasisNormalizedRowError(
+                normalized_target_squared_sum=zero_energy,
+                normalized_reconstruction_squared_sum=zero_energy.clone(),
+                normalized_squared_error=zero_energy.clone(),
+                differentiable_normalized_squared_error=zero_float,
+                matched_row_counts=zero_count,
+                matched_scalar_counts=zero_count.clone(),
+                target_row_counts=target_row_counts,
+                target_scalar_counts=target_scalar_counts,
+                reconstruction_row_counts=zero_count.clone(),
+                reconstruction_scalar_counts=zero_count.clone(),
+            )
+        case parts:
+            error = TaskBasisNormalizedRowError(
+                normalized_target_squared_sum=torch.stack(
+                    tuple(
+                        part.normalized_target_squared_sum for part in parts
+                    )
+                ).sum(0),
+                normalized_reconstruction_squared_sum=torch.stack(
+                    tuple(
+                        part.normalized_reconstruction_squared_sum
+                        for part in parts
+                    )
+                ).sum(0),
+                normalized_squared_error=torch.stack(
+                    tuple(part.normalized_squared_error for part in parts)
+                ).sum(0),
+                differentiable_normalized_squared_error=torch.stack(
+                    tuple(
+                        part.differentiable_normalized_squared_error
+                        for part in parts
+                    )
+                ).sum(0),
+                matched_row_counts=torch.stack(
+                    tuple(part.matched_row_counts for part in parts)
+                ).sum(0),
+                matched_scalar_counts=torch.stack(
+                    tuple(part.matched_scalar_counts for part in parts)
+                ).sum(0),
+                target_row_counts=target_row_counts,
+                target_scalar_counts=target_scalar_counts,
+                reconstruction_row_counts=torch.stack(
+                    tuple(part.reconstruction_row_counts for part in parts)
+                ).sum(0),
+                reconstruction_scalar_counts=torch.stack(
+                    tuple(
+                        part.reconstruction_scalar_counts for part in parts
+                    )
+                ).sum(0),
+            )
     return _BoundedAutoembeddingTraining(
-        normalized_rows=packet.rows._replace(values=normalized_values),
+        error=error,
         scaled_objective_parts=tuple(scaled_objective_parts),
     )
 
@@ -704,12 +808,7 @@ def _microbatch_document_training_round(
         ),
     )
     objective_parts.extend(bounded_autoembedding.scaled_objective_parts)
-    normalized_autoembedding = bounded_autoembedding.normalized_rows
-    autoembedding_error = task_basis_population_normalized_row_error(
-        packet.rows,
-        normalized_autoembedding,
-        packet.content_layout,
-    )
+    autoembedding_error = bounded_autoembedding.error
     autoembedding_exact = (
         autoembedding_error.matched_row_counts.eq(
             autoembedding_error.target_row_counts
@@ -724,20 +823,9 @@ def _microbatch_document_training_round(
             autoembedding_error.reconstruction_scalar_counts
         )
     )
-    autoembedding_nonempty = autoembedding_error.target_scalar_counts.gt(0)
-    autoembedding_mse = (
-        autoembedding_error.normalized_squared_error
-        / autoembedding_error.target_scalar_counts.clamp_min(1).to(
-            autoembedding_error.normalized_squared_error.dtype
-        )
-    )
     match bool(autoembedding_exact.all().detach().to("cpu")):
         case True:
-            autoembedding_objective = torch.where(
-                autoembedding_nonempty,
-                autoembedding_mse,
-                torch.zeros_like(autoembedding_mse),
-            ).sum()
+            pass
         case False:
             raise ValueError(
                 "production autoembedding did not retain the exact selected "
@@ -753,7 +841,6 @@ def _microbatch_document_training_round(
                 "reconstruction scalars="
                 f"{autoembedding_error.reconstruction_scalar_counts.tolist()}"
             )
-    del autoembedding_objective
     prepared_decoding = prepare_task_basis_document_decoding(
         encoder_output,
     )
@@ -887,9 +974,9 @@ def _microbatch_document_training_round(
             complete_document_scalar_counts,
         )
         coefficient_objective = (
-            coefficient_error.normalized_squared_error
+            coefficient_error.differentiable_normalized_squared_error
             / coefficient_error.target_scalar_counts.clamp_min(1).to(
-                coefficient_error.normalized_squared_error.dtype
+                coefficient_error.differentiable_normalized_squared_error.dtype
             )
         ).sum()
         scaled_coefficient_objective = (
@@ -987,14 +1074,6 @@ def _microbatch_document_training_round(
         receipts,
         prepared_decoding.complete_layout,
     )
-    selected_autoembedding_normalized_mse = torch.where(
-        autoembedding_exact & autoembedding_nonempty,
-        autoembedding_mse,
-        autoembedding_error.normalized_squared_error.new_full(
-            autoembedding_error.normalized_squared_error.shape,
-            torch.nan,
-        ),
-    )
     relation = _retained_document_metric_relation(
         document.source_case,
         full,
@@ -1015,15 +1094,7 @@ def _microbatch_document_training_round(
         conditioning_scalar_count=packet.rows.valid_counts.sum().detach(),
         shared_policy_row_budget=full.policy_row_budgets[0].detach(),
         relation=relation,
-        selected_autoembedding_normalized_mse=(
-            selected_autoembedding_normalized_mse.detach()
-        ),
-        selected_autoembedding_matched_row_count=(
-            autoembedding_error.matched_row_counts.detach()
-        ),
-        selected_autoembedding_matched_scalar_count=(
-            autoembedding_error.matched_scalar_counts.detach()
-        ),
+        autoembedding_error=autoembedding_error,
         execution_stream_ordinals=tuple(execution_stream_ordinals),
         execution_stream_span_ordinals=tuple(
             execution_stream_span_ordinals
@@ -1050,6 +1121,62 @@ def _document_sweeps_for_member(
             case False:
                 pass
     return tuple(selected)
+
+
+def _concatenate_normalized_row_errors(
+    errors: tuple[TaskBasisNormalizedRowError, ...],
+) -> TaskBasisNormalizedRowError:
+    """Concatenate compact per-document autoembedding sufficient statistics."""
+
+    match errors:
+        case ():
+            raise ValueError("cannot concatenate an empty row-error relation")
+        case _:
+            return TaskBasisNormalizedRowError(
+                normalized_target_squared_sum=torch.cat(
+                    tuple(
+                        error.normalized_target_squared_sum for error in errors
+                    )
+                ),
+                normalized_reconstruction_squared_sum=torch.cat(
+                    tuple(
+                        error.normalized_reconstruction_squared_sum
+                        for error in errors
+                    )
+                ),
+                normalized_squared_error=torch.cat(
+                    tuple(error.normalized_squared_error for error in errors)
+                ),
+                differentiable_normalized_squared_error=torch.cat(
+                    tuple(
+                        error.differentiable_normalized_squared_error
+                        for error in errors
+                    )
+                ),
+                matched_row_counts=torch.cat(
+                    tuple(error.matched_row_counts for error in errors)
+                ),
+                matched_scalar_counts=torch.cat(
+                    tuple(error.matched_scalar_counts for error in errors)
+                ),
+                target_row_counts=torch.cat(
+                    tuple(error.target_row_counts for error in errors)
+                ),
+                target_scalar_counts=torch.cat(
+                    tuple(error.target_scalar_counts for error in errors)
+                ),
+                reconstruction_row_counts=torch.cat(
+                    tuple(
+                        error.reconstruction_row_counts for error in errors
+                    )
+                ),
+                reconstruction_scalar_counts=torch.cat(
+                    tuple(
+                        error.reconstruction_scalar_counts
+                        for error in errors
+                    )
+                ),
+            )
 
 
 def _aggregate_member_sweeps(
@@ -1103,21 +1230,9 @@ def _aggregate_member_sweeps(
                                 for document in member_documents
                             )
                         ),
-                        selected_autoembedding_normalized_mse=torch.cat(
+                        autoembedding_error=_concatenate_normalized_row_errors(
                             tuple(
-                                document.selected_autoembedding_normalized_mse
-                                for document in member_documents
-                            )
-                        ),
-                        selected_autoembedding_matched_row_counts=torch.cat(
-                            tuple(
-                                document.selected_autoembedding_matched_row_count
-                                for document in member_documents
-                            )
-                        ),
-                        selected_autoembedding_matched_scalar_counts=torch.cat(
-                            tuple(
-                                document.selected_autoembedding_matched_scalar_count
+                                document.autoembedding_error
                                 for document in member_documents
                             )
                         ),
@@ -1147,29 +1262,48 @@ def _member_loss_coordinate_tables(
 ) -> tuple[TaskMetricTable, ...]:
     tables = []
     for sweep in sweeps:
-        row_counts = sweep.selected_autoembedding_matched_row_counts.to(
+        error = sweep.autoembedding_error
+        row_counts = error.matched_row_counts.to(torch.float64)
+        scalar_counts = error.matched_scalar_counts.to(torch.float64)
+        target_squared_sum = error.normalized_target_squared_sum.to(
             torch.float64
         )
-        scalar_counts = sweep.selected_autoembedding_matched_scalar_counts.to(
-            torch.float64
+        output_squared_sum = (
+            error.normalized_reconstruction_squared_sum.to(torch.float64)
         )
-        autoembedding_mse = sweep.selected_autoembedding_normalized_mse.to(
-            torch.float64
+        squared_error_sum = error.normalized_squared_error.to(torch.float64)
+        denominator = scalar_counts.clamp_min(1.0)
+        defined = scalar_counts.gt(0)
+        undefined = scalar_counts.new_full(scalar_counts.shape, torch.nan)
+        target_rms = torch.where(
+            defined,
+            torch.sqrt(target_squared_sum / denominator),
+            undefined,
         )
+        output_rms = torch.where(
+            defined,
+            torch.sqrt(output_squared_sum / denominator),
+            undefined,
+        )
+        autoembedding_mse = squared_error_sum / denominator
         reported_autoembedding_mse = torch.where(
-            scalar_counts.gt(0),
+            defined,
             autoembedding_mse,
-            autoembedding_mse.new_full(
-                autoembedding_mse.shape,
-                torch.nan,
+            undefined,
+        )
+        error_to_target_energy = torch.where(
+            defined & target_squared_sum.gt(0),
+            squared_error_sum / target_squared_sum.clamp_min(
+                torch.finfo(torch.float64).tiny
             ),
+            undefined,
         )
         tables.append(
             TaskMetricTable(
                 name=f"{sweep.member_name}.autoembedding_loss_coordinates",
                 axis_names=("source_identity",),
                 axis_coordinates=(
-                    sweep.selected_autoembedding_normalized_mse.new_tensor(
+                    error.normalized_squared_error.new_tensor(
                         sweep.source_identities,
                         dtype=torch.int64,
                     )[:, None]
@@ -1177,13 +1311,25 @@ def _member_loss_coordinate_tables(
                 metric_names=(
                     "selected_autoembedding_matched_coefficient_rows",
                     "selected_autoembedding_matched_coefficient_scalars",
-                    "selected_autoembedding_population_normalized_coefficient_mse",
+                    "selected_autoembedding_target_normalized_coefficient_squared_sum_before_c_out",
+                    "selected_autoembedding_output_normalized_coefficient_squared_sum_before_c_out",
+                    "selected_autoembedding_normalized_coefficient_squared_error_sum_before_c_out",
+                    "selected_autoembedding_target_normalized_coefficient_rms_before_c_out",
+                    "selected_autoembedding_output_normalized_coefficient_rms_before_c_out",
+                    "selected_autoembedding_normalized_coefficient_mse_before_c_out",
+                    "selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out",
                 ),
                 metric_columns=torch.stack(
                     (
                         row_counts,
                         scalar_counts,
+                        target_squared_sum,
+                        output_squared_sum,
+                        squared_error_sum,
+                        target_rms,
+                        output_rms,
                         reported_autoembedding_mse,
+                        error_to_target_energy,
                     ),
                     dim=1,
                 ),
@@ -1754,6 +1900,104 @@ def _telemetry_envelope(
     )
 
 
+def _host_metric_column(
+    table: TaskMetricTableHostReceipt,
+    metric_name: str,
+) -> torch.Tensor:
+    """Select one declared compact host-arrival metric column by name."""
+
+    return table.metric_columns[:, table.metric_names.index(metric_name)]
+
+
+def _autoembedding_energy_receipt(
+    table: TaskMetricTableHostReceipt,
+) -> dict[str, float | int | None]:
+    """Reduce per-document normalized moments to one source receipt."""
+
+    scalar_counts = _host_metric_column(
+        table,
+        "selected_autoembedding_matched_coefficient_scalars",
+    ).to(torch.float64)
+    target_squared_sum = _host_metric_column(
+        table,
+        "selected_autoembedding_target_normalized_coefficient_squared_sum_before_c_out",
+    ).to(torch.float64)
+    output_squared_sum = _host_metric_column(
+        table,
+        "selected_autoembedding_output_normalized_coefficient_squared_sum_before_c_out",
+    ).to(torch.float64)
+    squared_error_sum = _host_metric_column(
+        table,
+        "selected_autoembedding_normalized_coefficient_squared_error_sum_before_c_out",
+    ).to(torch.float64)
+    nonempty = scalar_counts.gt(0)
+    finite = (
+        torch.isfinite(target_squared_sum[nonempty]).all()
+        & torch.isfinite(output_squared_sum[nonempty]).all()
+        & torch.isfinite(squared_error_sum[nonempty]).all()
+    )
+    total_scalar_count = int(scalar_counts.sum())
+    match int(nonempty.sum()), bool(finite):
+        case 0, _:
+            return {
+                "selected_autoembedding_matched_coefficient_scalars": 0,
+                "selected_autoembedding_target_normalized_coefficient_squared_sum_before_c_out": None,
+                "selected_autoembedding_output_normalized_coefficient_squared_sum_before_c_out": None,
+                "selected_autoembedding_normalized_coefficient_squared_error_sum_before_c_out": None,
+                "selected_autoembedding_target_normalized_coefficient_rms_before_c_out": None,
+                "selected_autoembedding_output_normalized_coefficient_rms_before_c_out": None,
+                "selected_autoembedding_normalized_coefficient_mse_before_c_out": None,
+                "selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out": None,
+            }
+        case _, True:
+            total_target_squared_sum = target_squared_sum[nonempty].sum()
+            total_output_squared_sum = output_squared_sum[nonempty].sum()
+            total_squared_error_sum = squared_error_sum[nonempty].sum()
+            denominator = scalar_counts.new_tensor(total_scalar_count)
+            match bool(total_target_squared_sum.gt(0)):
+                case True:
+                    error_to_target_energy = float(
+                        total_squared_error_sum / total_target_squared_sum
+                    )
+                case False:
+                    error_to_target_energy = None
+            return {
+                "selected_autoembedding_matched_coefficient_scalars": total_scalar_count,
+                "selected_autoembedding_target_normalized_coefficient_squared_sum_before_c_out": float(
+                    total_target_squared_sum
+                ),
+                "selected_autoembedding_output_normalized_coefficient_squared_sum_before_c_out": float(
+                    total_output_squared_sum
+                ),
+                "selected_autoembedding_normalized_coefficient_squared_error_sum_before_c_out": float(
+                    total_squared_error_sum
+                ),
+                "selected_autoembedding_target_normalized_coefficient_rms_before_c_out": float(
+                    torch.sqrt(total_target_squared_sum / denominator)
+                ),
+                "selected_autoembedding_output_normalized_coefficient_rms_before_c_out": float(
+                    torch.sqrt(total_output_squared_sum / denominator)
+                ),
+                "selected_autoembedding_normalized_coefficient_mse_before_c_out": float(
+                    total_squared_error_sum / denominator
+                ),
+                "selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out": (
+                    error_to_target_energy
+                ),
+            }
+        case _, False:
+            return {
+                "selected_autoembedding_matched_coefficient_scalars": total_scalar_count,
+                "selected_autoembedding_target_normalized_coefficient_squared_sum_before_c_out": None,
+                "selected_autoembedding_output_normalized_coefficient_squared_sum_before_c_out": None,
+                "selected_autoembedding_normalized_coefficient_squared_error_sum_before_c_out": None,
+                "selected_autoembedding_target_normalized_coefficient_rms_before_c_out": None,
+                "selected_autoembedding_output_normalized_coefficient_rms_before_c_out": None,
+                "selected_autoembedding_normalized_coefficient_mse_before_c_out": None,
+                "selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out": None,
+            }
+
+
 def _telemetry_record(
     envelope: _TrainingTelemetryEnvelope,
     receipt: TaskMetricRelationHostReceipt,
@@ -1814,14 +2058,62 @@ def _telemetry_record(
                 ),
             ),
             "selected_autoembedding_matched_coefficient_rows": (
-                member.loss_coordinates.metric_columns[:, 0]
+                _host_metric_column(
+                    member.loss_coordinates,
+                    "selected_autoembedding_matched_coefficient_rows",
+                )
                 .to(torch.int64)
                 .tolist()
             ),
             "selected_autoembedding_matched_coefficient_scalars": (
-                member.loss_coordinates.metric_columns[:, 1]
+                _host_metric_column(
+                    member.loss_coordinates,
+                    "selected_autoembedding_matched_coefficient_scalars",
+                )
                 .to(torch.int64)
                 .tolist()
+            ),
+            "selected_autoembedding_target_normalized_coefficient_squared_sum_before_c_out": (
+                _host_metric_column(
+                    member.loss_coordinates,
+                    "selected_autoembedding_target_normalized_coefficient_squared_sum_before_c_out",
+                ).tolist()
+            ),
+            "selected_autoembedding_output_normalized_coefficient_squared_sum_before_c_out": (
+                _host_metric_column(
+                    member.loss_coordinates,
+                    "selected_autoembedding_output_normalized_coefficient_squared_sum_before_c_out",
+                ).tolist()
+            ),
+            "selected_autoembedding_normalized_coefficient_squared_error_sum_before_c_out": (
+                _host_metric_column(
+                    member.loss_coordinates,
+                    "selected_autoembedding_normalized_coefficient_squared_error_sum_before_c_out",
+                ).tolist()
+            ),
+            "selected_autoembedding_target_normalized_coefficient_rms_before_c_out": (
+                _host_metric_column(
+                    member.loss_coordinates,
+                    "selected_autoembedding_target_normalized_coefficient_rms_before_c_out",
+                ).tolist()
+            ),
+            "selected_autoembedding_output_normalized_coefficient_rms_before_c_out": (
+                _host_metric_column(
+                    member.loss_coordinates,
+                    "selected_autoembedding_output_normalized_coefficient_rms_before_c_out",
+                ).tolist()
+            ),
+            "selected_autoembedding_normalized_coefficient_mse_before_c_out": (
+                _host_metric_column(
+                    member.loss_coordinates,
+                    "selected_autoembedding_normalized_coefficient_mse_before_c_out",
+                ).tolist()
+            ),
+            "selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out": (
+                _host_metric_column(
+                    member.loss_coordinates,
+                    "selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out",
+                ).tolist()
             ),
             "policy_response": {
                 "source_identities": (
@@ -1867,6 +2159,12 @@ def _telemetry_record(
         "coefficient_autoembedding_loss_coordinate_columns_by_source": {
             member.layout.name: _column_distributions(
                 (member.loss_coordinates,)
+            )
+            for member in members
+        },
+        "coefficient_autoembedding_energy_by_source": {
+            member.layout.name: _autoembedding_energy_receipt(
+                member.loss_coordinates
             )
             for member in members
         },

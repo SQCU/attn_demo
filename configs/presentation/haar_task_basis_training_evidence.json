@@ -20,22 +20,6 @@
               "child_logit_tail_mass": 0.1
             },
             "source_identities": [5000000]
-          },
-          {
-            "policy": {
-              "name": "critical_epsilon_child_logit_tail_v1",
-              "critical_epsilon": 4.0,
-              "child_logit_tail_mass": 0.1
-            },
-            "source_identities": [5000000]
-          },
-          {
-            "policy": {
-              "name": "critical_epsilon_child_logit_tail_v1",
-              "critical_epsilon": 1.0,
-              "child_logit_tail_mass": 0.25
-            },
-            "source_identities": [5000000]
           }
         ]
       }

@@ -129,7 +129,7 @@ def _coefficient_atlas(
     *,
     frame_count: int,
     size: int,
-    magnification: float,
+    contrast_magnification: float,
 ) -> torch.Tensor:
     selected_positions = (
         document_ids[:, None] == selected_documents[None, :]
@@ -199,8 +199,8 @@ def _coefficient_atlas(
         3,
     ).permute(0, 3, 1, 2)
     atlas = F.interpolate(atlas, size=(size, size), mode="nearest")
-    atlas = torch.log1p(atlas * magnification) / torch.log1p(
-        atlas.new_tensor(magnification)
+    atlas = torch.log1p(atlas * contrast_magnification) / torch.log1p(
+        atlas.new_tensor(contrast_magnification)
     )
     return atlas.view(selected_documents.shape[0], frame_count, 3, size, size)
 
@@ -213,7 +213,7 @@ def _coefficient_atlases(
     *,
     frame_count: int,
     size: int,
-    magnification: float,
+    contrast_magnification: float,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     scalar_capacity = target.channel_capacity * 2
     target_rows = target.complete_rows
@@ -262,7 +262,7 @@ def _coefficient_atlases(
     operands = {
         "frame_count": frame_count,
         "size": size,
-        "magnification": magnification,
+        "contrast_magnification": contrast_magnification,
     }
     return (
         _coefficient_atlas(
@@ -308,7 +308,7 @@ def _publish_audio_chirplet_artifacts(
     representative_source_identities: tuple[int, ...],
     coefficient_atlas_frame_count: int,
     coefficient_atlas_size: int,
-    coefficient_error_magnification: float,
+    coefficient_atlas_contrast_magnification: float,
     metric_figure_layout: MetricFigureLayout,
 ) -> AudioChirpletArtifactArrival | None:
     """Publish bounded representative waveforms and retained time columns."""
@@ -339,7 +339,7 @@ def _publish_audio_chirplet_artifacts(
         selected,
         frame_count=coefficient_atlas_frame_count,
         size=coefficient_atlas_size,
-        magnification=coefficient_error_magnification,
+        contrast_magnification=coefficient_atlas_contrast_magnification,
     )
     arrival = publisher.publish(
         (
@@ -389,8 +389,8 @@ def _publish_audio_chirplet_artifacts(
                     coefficient_atlas_frame_count=coefficient_atlas_frame_count,
                     coefficient_atlas_size=coefficient_atlas_size,
                     coefficient_atlas_rate=24,
-                    coefficient_error_magnification=(
-                        coefficient_error_magnification
+                    coefficient_atlas_contrast_magnification=(
+                        coefficient_atlas_contrast_magnification
                     ),
                     metric_figure_layout=metric_figure_layout,
                 ),

@@ -42,7 +42,10 @@
       "task_columns.conditioning_reconstruction_coefficient_mse",
       "task_columns.policy_rejection_coefficient_mse",
       "task_columns.policy_conditioning_reconstruction_error_cross_term",
-      "coefficient_autoembedding_loss_coordinate_columns.selected_autoembedding_population_normalized_coefficient_mse",
+      "coefficient_autoembedding_loss_coordinate_columns.selected_autoembedding_target_normalized_coefficient_rms_before_c_out",
+      "coefficient_autoembedding_loss_coordinate_columns.selected_autoembedding_output_normalized_coefficient_rms_before_c_out",
+      "coefficient_autoembedding_loss_coordinate_columns.selected_autoembedding_normalized_coefficient_mse_before_c_out",
+      "coefficient_autoembedding_loss_coordinate_columns.selected_autoembedding_normalized_coefficient_error_to_target_energy_ratio_before_c_out",
       "learning_rate",
       "gradient_norm",
       "preparation_seconds"

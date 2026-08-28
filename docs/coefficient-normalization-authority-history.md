@@ -317,6 +317,18 @@ branch. The binding correction is present as follows:
 8. `src/data/product_refinement.py` constructs generalized-Morton ancestry one
    refinement stage at a time and retains present CSR edge digits and the final
    row permutation instead of allocating a dense `N x E` code object.
+9. The bounded production autoembedding reduction retains additive normalized
+   target squared sum, normalized output squared sum, normalized squared-error
+   sum, and live-scalar count for every selected document. RMS, MSE, and
+   error-to-target-energy ratio are derived only after those sums are reduced.
+   The retained three energy moments are detached float64 reductions; the
+   separate model-dtype squared-error reduction exists only long enough to
+   apply the unchanged differentiable objective.
+   This is the same selected row relation used by the loss; it adds no source
+   branch, auxiliary objective, or artifact page. The bounded trainer releases
+   each `C -> H -> C` span after backward and retains only these compact
+   sufficient statistics rather than a complete selected-document C-lane
+   reconstruction buffer.
 
 After this migration, an autoembedding failure means that the shared production
 affine pair failed to transport normalized coefficient signal.  A raw
