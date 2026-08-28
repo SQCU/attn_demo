@@ -984,10 +984,12 @@ every configured source. It applies the actual
 encoder coefficient embedding followed immediately by the actual decoder
 coefficient unembedding, with both transformer trunks omitted, separately to
 each representative's ragged `PackedBasisRows` relation. Only compact metric
-receipts and the bounded figure compose afterward; there is no cross-source
-model packet. The comparison
-uses no source synthesis, modality branch, task-address interpretation, or
-source-specific renderer.  For each identical representative document at the
+receipts and bounded selected artifacts compose afterward; there is no
+cross-source model packet. The shared comparison uses no modality branch or
+source-specific autoembedding operation. After that shared coefficient
+relation, the existing source-owned task-address interpretation and inverse
+synthesis publish bounded WAV, image, motion-video, and pulse-echo-video
+evidence from the same post-`c_out` rows. For each identical representative document at the
 initial, middle, and final checkpoints it retains exactly:
 
 - selected coefficient-row and live-scalar counts;
@@ -1014,11 +1016,12 @@ two admitted coefficient projection pairs.  A separate sparse observed
 population table retains source identity, statistical class, resolution band,
 configured sigma, row/scalar count, raw post-`c_out` MSE, and normalized
 pre-`c_out` MSE; it is not the Cartesian product of every configured axis.
-One bounded joint figure contains
-the four source rows crossed with the three checkpoint columns.  This is the
-autoembedding demonstration; source-owned inverse synthesis remains optional
-secondary interpretation and cannot be required to establish the shared
-coefficient ingress/egress relation.
+One bounded joint coefficient figure contains the four source rows crossed
+with the three checkpoint columns. It is accompanied by the invariant task
+metric relation and selected source-owned inverse-synthesis artifacts for the
+same rows and checkpoints. Coefficient evidence establishes the primary
+ingress/egress relation; source-form artifacts are mandatory secondary
+evidence that the recovered coefficients retain interpretable source signal.
 
 For a retained training run, the representative input is an orderless mapping
 from each configured source-case name to one source-owned population identity,

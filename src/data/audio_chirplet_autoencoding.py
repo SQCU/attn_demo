@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 import torch
 
-from .audio_chirplet import analyze_audio_chirplets
+from .audio_chirplet_analysis import analyze_audio_chirplet_complete_frame
 from .audio_chirplet_rate_authority import (
     AudioChirpletRateAuthorityPopulation,
     PackedAudioChirpletDonorEvidence,
@@ -83,6 +83,7 @@ def audio_chirplet_coefficient_row_boundary(
 class AnalyzedAudioChirpletSource(NamedTuple):
     source_clips: PackedAudioClips
     complete: PackedAudioChirpletDocuments
+    coefficient_child_log_priority: torch.Tensor
     donor_evidence: PackedAudioChirpletDonorEvidence
 
 
@@ -151,30 +152,33 @@ def analyze_audio_chirplet_source(
         sample_ids,
     )
     metadata = model_configuration["metadata_rvq"]
-    complete = analyze_audio_chirplets(
+    complete_analysis = analyze_audio_chirplet_complete_frame(
         clips,
         chirplet,
         descriptor_width=int(metadata["descriptor_width"]),
     )
+    complete = complete_analysis.documents
     match (source_configuration, population):
         case (
             {"case": "audio_chirplet_codec_rate_authority_v1"},
-            AudioChirpletRateAuthorityPopulation(authority=authority),
+            AudioChirpletRateAuthorityPopulation(),
         ):
             observation = sample_opus_packet_donor_observation(
                 population,
                 sample_ids,
                 device=device,
             )
-            refit = analyze_audio_chirplets(
-                observation.refit_clips,
+            donor = audio_chirplet_donor_evidence(
+                complete,
+                complete_analysis.generator_to_serialized_row_positions,
                 chirplet,
-                descriptor_width=int(metadata["descriptor_width"]),
+                observation,
             )
             return AnalyzedAudioChirpletSource(
                 clips,
                 complete,
-                audio_chirplet_donor_evidence(complete, refit, observation),
+                donor.coefficient_child_log_priority,
+                donor.evidence,
             )
         case values:
             raise TypeError(f"unsupported audio rate preparation {values!r}")
@@ -188,6 +192,7 @@ def prepare_analyzed_audio_chirplet_autoencoding(
     example = audio_chirplet_rate_example(
         analyzed.source_clips,
         analyzed.complete,
+        analyzed.coefficient_child_log_priority,
         analyzed.donor_evidence,
         policy,
     )

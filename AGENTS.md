@@ -121,11 +121,13 @@ the training task.
 
 ## Mandatory basis integration boundary
 
-Read `docs/literal-metadata-coefficient-sequence-revision-plan.md` and the
-executable specification `docs/literal-metadata-coefficient-sequence.sml`
-before changing a basis, source, embedding, unembedding, policy, trainer,
-metric, or artifact path.  The SML reductions and literal ordering are authoritative;
-Python classes and signatures do not license different behavior.
+Read `docs/literal-metadata-coefficient-sequence-revision-plan.md`, the
+executable specification `docs/literal-metadata-coefficient-sequence.sml`, and
+`docs/chirplet-rate-autoembedding-authority-history.md` before changing a
+basis, source, embedding, unembedding, policy, trainer, metric, or artifact
+path. The SML reductions, literal ordering, and transcript-backed dataflow
+history are authoritative; Python classes and signatures do not license
+different behavior.
 
 The sequence is literally
 `[metadata-img A][intrinsic-sparsity A][realized-graph A][basis-A coefficient rows][metadata-img B][intrinsic-sparsity B][realized-graph B][basis-B coefficient rows]...`.

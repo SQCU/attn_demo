@@ -284,29 +284,6 @@ def align_basis_rows(
     )
 
 
-def align_basis_rows_to_target(
-    source: PackedBasisRows,
-    target: PackedBasisRows,
-) -> PackedBasisRows:
-    """Join reanalyzed values onto one exact target coordinate authority."""
-
-    return PackedBasisRows(
-        values=align_basis_values_by_complete_row_identity(
-            source.values,
-            source.complete_row_positions,
-            target.complete_row_positions,
-        ),
-        addresses=target.addresses,
-        root_span_positions=target.root_span_positions,
-        refinement_stages=target.refinement_stages,
-        refinement_node_positions=target.refinement_node_positions,
-        complete_row_positions=target.complete_row_positions,
-        valid_counts=target.valid_counts,
-        document_ids=target.document_ids,
-        document_offsets=target.document_offsets,
-    )
-
-
 class BasisRefinementSelection(NamedTuple):
     """One accepted frontier and its pre-read subtree suppression relation.
 
@@ -355,7 +332,6 @@ __all__ = [
     "align_basis_layout_values",
     "align_basis_values_by_complete_row_identity",
     "align_basis_rows",
-    "align_basis_rows_to_target",
     "basis_graph_field_document_relation",
     "expand_basis_layout_values",
     "join_basis_layout_values",

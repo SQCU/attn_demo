@@ -30,6 +30,10 @@ evaluation path, read
 [`docs/literal-metadata-coefficient-sequence-revision-plan.md`](docs/literal-metadata-coefficient-sequence-revision-plan.md)
 and its executable specification
 [`docs/literal-metadata-coefficient-sequence.sml`](docs/literal-metadata-coefficient-sequence.sml).
+The transcript-backed history connecting complete chirplet targets, codec-rate
+conditioning, epsilon-ZTC, population normalization, production
+autoembedding, and retained source-form evidence is
+[`docs/chirplet-rate-autoembedding-authority-history.md`](docs/chirplet-rate-autoembedding-authority-history.md).
 The shared SiT autoencoder and invariant task-relation evaluator are the only
 admitted path; source-local substitute models and evaluators are rejected.
 Those specifications also define the one dimension-generic generalized-Morton
@@ -101,6 +105,8 @@ See:
 
 - `docs/representation-ontology-and-metric-authority.md`
 - `docs/literal-metadata-coefficient-sequence-revision-plan.md`
+- `docs/chirplet-rate-autoembedding-authority-history.md`
+- `docs/coefficient-normalization-authority-history.md`
 - `docs/joint-source-acceptance-revision-plan.md`
 - `docs/evaluator-statistical-dataflow.md`
 - `docs/remote-experiment-evidence-durability.md`

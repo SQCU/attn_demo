@@ -7,11 +7,15 @@ from typing import NamedTuple
 
 import torch
 
+from .audio_chirplet_analysis import audio_complete_frame_row_chunks
 from .audio_chirplet_policy import (
     audio_chirplet_policy_row_budgets,
     select_audio_chirplet_conditioning,
 )
-from .audio_chirplet_types import PackedAudioChirpletDocuments
+from .audio_chirplet_types import (
+    AudioChirpletConfig,
+    PackedAudioChirpletDocuments,
+)
 from .audio_opus_donor import (
     AudioOpusDonorPopulation,
     AudioOpusDonorTransportTelemetry,
@@ -26,16 +30,11 @@ from .basis_refinement_graph import (
     refinement_log_epsilon_rate_coordinates,
     select_refinement_nodes_from_coefficient_mask,
 )
-from .basis_rows import (
-    BasisRejectionPolicy,
-    PackedBasisRows,
-    align_basis_rows_to_target,
-)
+from .basis_rows import BasisRejectionPolicy
 from .dataset_service import (
     DatasetDiscoveryConfig,
     dataset_discovery_config_from_mapping,
 )
-from .source_sampling import exclusive_prefix_offsets
 
 
 class OpusPacketReanalysisRateAuthorityConfig(NamedTuple):
@@ -70,17 +69,22 @@ class PackedAudioCodecDonorObservation(NamedTuple):
 
 
 class PackedAudioChirpletDonorEvidence(NamedTuple):
-    refit_rows: PackedBasisRows
-    comparator_coefficient_positions: torch.Tensor
-    comparator_document_offsets: torch.Tensor
-    zero_reconstruction_coefficient_distortion: torch.Tensor
+    """Document-level Opus donor measurements retained after selection."""
+
+    comparator_coefficient_counts: torch.Tensor
     coefficient_distortion: torch.Tensor
     positive_distortion_reduction: torch.Tensor
-    coefficient_child_log_priority: torch.Tensor
     encoded_byte_counts: torch.Tensor
     configured_bitrate_bits_per_second: torch.Tensor
     actual_bitrate_bits_per_second: torch.Tensor
     transport: AudioOpusDonorTransportTelemetry
+
+
+class AudioChirpletDonorAnalysis(NamedTuple):
+    """Transient row priority plus compact retained donor evidence."""
+
+    coefficient_child_log_priority: torch.Tensor
+    evidence: PackedAudioChirpletDonorEvidence
 
 
 class PackedAudioChirpletRateExample(NamedTuple):
@@ -235,86 +239,129 @@ def sample_opus_packet_donor_observation(
 
 def audio_chirplet_donor_evidence(
     complete: PackedAudioChirpletDocuments,
-    refit: PackedAudioChirpletDocuments,
+    generator_to_serialized_row_positions: torch.Tensor,
+    chirplet: AudioChirpletConfig,
     observation: PackedAudioCodecDonorObservation,
-) -> PackedAudioChirpletDonorEvidence:
-    """Retain Opus refit/distortion evidence without changing complete C."""
+) -> AudioChirpletDonorAnalysis:
+    """Stream Opus refit coefficients against C without a second graph."""
 
     target_rows = complete.complete_rows
-    refit_rows = align_basis_rows_to_target(
-        refit.complete_rows,
-        target_rows,
+    document_count = target_rows.document_offsets.shape[0] - 1
+    coefficient_child_log_priority = torch.full(
+        (target_rows.values.shape[0],),
+        -torch.inf,
+        dtype=torch.float32,
+        device=target_rows.values.device,
     )
-    live = (
-        torch.arange(
-            target_rows.values.shape[1],
-            dtype=torch.int64,
-            device=target_rows.values.device,
-        )[None, :]
-        < target_rows.valid_counts[:, None]
+    coefficient_distortion = torch.zeros(
+        document_count,
+        dtype=torch.float32,
+        device=target_rows.values.device,
     )
-    live_values = live.to(torch.float32)
-    zero_distortion = (
-        target_rows.values.to(torch.float32).square() * live_values
-    ).sum(1)
-    coefficient_distortion = (
-        (target_rows.values - refit_rows.values)
-        .to(torch.float32)
-        .square()
-        .mul(live_values)
-        .sum(1)
-    )
-    positive_reduction = (zero_distortion - coefficient_distortion).clamp_min(
-        0.0
-    )
-    document_energy = complete.complete_coefficient_energy.index_select(
-        0,
-        target_rows.document_ids,
-    ).clamp_min(torch.finfo(torch.float32).tiny)
-    normalized_reduction = positive_reduction / document_energy
-    coefficient_child_log_priority = torch.where(
-        positive_reduction > 0,
-        torch.log(
-            normalized_reduction.clamp_min(torch.finfo(torch.float32).tiny)
-        ),
-        torch.full_like(normalized_reduction, -torch.inf),
-    )
+    positive_distortion_reduction = torch.zeros_like(coefficient_distortion)
+    generator_begin = 0
+
+    for refit_chunk in audio_complete_frame_row_chunks(
+        observation.refit_clips,
+        chirplet,
+    ):
+        generator_end = generator_begin + refit_chunk.values.shape[0]
+        target_positions = generator_to_serialized_row_positions[
+            generator_begin:generator_end
+        ]
+        target_values = target_rows.values.index_select(0, target_positions)
+        valid_counts = target_rows.valid_counts.index_select(
+            0,
+            target_positions,
+        )
+        live = (
+            torch.arange(
+                target_values.shape[1],
+                dtype=torch.int64,
+                device=target_values.device,
+            )[None, :]
+            < valid_counts[:, None]
+        ).to(torch.float32)
+        zero_row_distortion = (
+            target_values.to(torch.float32).square() * live
+        ).sum(1)
+        refit_row_distortion = (
+            (target_values - refit_chunk.values)
+            .to(torch.float32)
+            .square()
+            .mul(live)
+            .sum(1)
+        )
+        positive_row_reduction = (
+            zero_row_distortion - refit_row_distortion
+        ).clamp_min(0.0)
+        target_documents = target_rows.document_ids.index_select(
+            0,
+            target_positions,
+        )
+        document_energy = complete.complete_coefficient_energy.index_select(
+            0,
+            target_documents,
+        ).clamp_min(torch.finfo(torch.float32).tiny)
+        normalized_reduction = positive_row_reduction / document_energy
+        coefficient_child_log_priority.index_copy_(
+            0,
+            target_positions,
+            torch.where(
+                positive_row_reduction > 0,
+                torch.log(
+                    normalized_reduction.clamp_min(
+                        torch.finfo(torch.float32).tiny
+                    )
+                ),
+                torch.full_like(normalized_reduction, -torch.inf),
+            ),
+        )
+        coefficient_distortion.index_add_(
+            0,
+            target_documents,
+            refit_row_distortion,
+        )
+        positive_distortion_reduction.index_add_(
+            0,
+            target_documents,
+            positive_row_reduction,
+        )
+        generator_begin = generator_end
+
     comparator_selection = select_refinement_nodes_from_coefficient_mask(
         complete.intrinsic_graph,
-        positive_reduction > 0,
+        torch.isfinite(coefficient_child_log_priority),
     )
-    comparator_positions = comparator_selection.coefficient_positions
     comparator_documents = target_rows.document_ids.index_select(
         0,
-        comparator_positions,
+        comparator_selection.coefficient_positions,
     )
-    return PackedAudioChirpletDonorEvidence(
-        refit_rows=refit_rows,
-        comparator_coefficient_positions=comparator_positions,
-        comparator_document_offsets=exclusive_prefix_offsets(
-            torch.bincount(
-                comparator_documents,
-                minlength=target_rows.document_offsets.shape[0] - 1,
-            )
-        ),
-        zero_reconstruction_coefficient_distortion=zero_distortion,
-        coefficient_distortion=coefficient_distortion,
-        positive_distortion_reduction=positive_reduction,
+    return AudioChirpletDonorAnalysis(
         coefficient_child_log_priority=coefficient_child_log_priority,
-        encoded_byte_counts=observation.encoded_byte_counts,
-        configured_bitrate_bits_per_second=(
-            observation.configured_bitrate_bits_per_second
+        evidence=PackedAudioChirpletDonorEvidence(
+            comparator_coefficient_counts=torch.bincount(
+                comparator_documents,
+                minlength=document_count,
+            ),
+            coefficient_distortion=coefficient_distortion,
+            positive_distortion_reduction=positive_distortion_reduction,
+            encoded_byte_counts=observation.encoded_byte_counts,
+            configured_bitrate_bits_per_second=(
+                observation.configured_bitrate_bits_per_second
+            ),
+            actual_bitrate_bits_per_second=(
+                observation.actual_bitrate_bits_per_second
+            ),
+            transport=observation.transport,
         ),
-        actual_bitrate_bits_per_second=(
-            observation.actual_bitrate_bits_per_second
-        ),
-        transport=observation.transport,
     )
 
 
 def audio_chirplet_rate_example(
     source_clips: PackedAudioClips,
     complete: PackedAudioChirpletDocuments,
+    coefficient_child_log_priority: torch.Tensor,
     donor_evidence: PackedAudioChirpletDonorEvidence,
     policy: BasisRejectionPolicy,
 ) -> PackedAudioChirpletRateExample:
@@ -326,7 +373,7 @@ def audio_chirplet_rate_example(
     )
     conditioning = select_audio_chirplet_conditioning(
         complete,
-        donor_evidence.coefficient_child_log_priority,
+        coefficient_child_log_priority,
         budgets,
     )
     epsilon_rate = refinement_log_epsilon_rate_coordinates(
@@ -350,6 +397,7 @@ def audio_chirplet_rate_example(
 
 
 __all__ = [
+    "AudioChirpletDonorAnalysis",
     "AudioChirpletRateAuthorityPopulation",
     "OpusPacketReanalysisRateAuthorityConfig",
     "PackedAudioChirpletDonorEvidence",

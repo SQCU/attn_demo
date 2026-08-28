@@ -8,7 +8,7 @@ from .audio_chirplet_relation import measure_audio_chirplet_relation
 from .audio_chirplet_rate_authority import PackedAudioChirpletRateExample
 from .basis_rows import PackedBasisRows
 from .audio_chirplet_types import AudioChirpletConfig
-from .task_metric_relation import TaskMetricRelation, TaskMetricTable, sum_by
+from .task_metric_relation import TaskMetricRelation, TaskMetricTable
 from .task_basis_types import PreparedTaskBasisAutoencoding
 
 
@@ -23,23 +23,6 @@ def _audio_codec_donor_rate_table(
             raise TypeError(
                 f"audio task relation has no codec donor evidence {unsupported!r}"
             )
-    document_count = target.sample_ids.shape[0]
-    coefficient_documents = target.complete_rows.document_ids
-    zero_distortion = sum_by(
-        evidence.zero_reconstruction_coefficient_distortion,
-        coefficient_documents,
-        document_count,
-    )
-    opus_distortion = sum_by(
-        evidence.coefficient_distortion,
-        coefficient_documents,
-        document_count,
-    )
-    positive_reduction = sum_by(
-        evidence.positive_distortion_reduction,
-        coefficient_documents,
-        document_count,
-    )
     return TaskMetricTable(
         name="codec_donor_rate",
         axis_names=("source_identity",),
@@ -61,13 +44,13 @@ def _audio_codec_donor_rate_table(
                 example.policy_row_budgets,
                 example.achieved_conditioning_rows,
                 example.mandatory_row_floor,
-                evidence.comparator_document_offsets.diff(),
+                evidence.comparator_coefficient_counts,
                 evidence.encoded_byte_counts,
                 evidence.configured_bitrate_bits_per_second,
                 evidence.actual_bitrate_bits_per_second,
-                zero_distortion,
-                opus_distortion,
-                positive_reduction,
+                target.complete_coefficient_energy,
+                evidence.coefficient_distortion,
+                evidence.positive_distortion_reduction,
             ),
             dim=1,
         ).to(torch.float64),

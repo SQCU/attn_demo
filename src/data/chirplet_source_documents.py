@@ -128,11 +128,12 @@ class ExplicitChirpletCoefficientDocuments(NamedTuple):
 
 
 class PreparedChirpletSourceDocuments(NamedTuple):
-    """Serialized coefficient rows, literal geometry, and their shared graph."""
+    """Serialized rows, geometry, graph, and the literal input-row swizzle."""
 
     rows: PackedBasisRows
     geometry: PackedIntegerDescriptorRows
     refinement_index: ProductRefinementIndex
+    serialized_input_row_positions: torch.Tensor
 
 
 def _exclusive_offsets(counts: torch.Tensor) -> torch.Tensor:
@@ -242,6 +243,7 @@ def lower_declared_chirplet_documents(
     document_count = coefficients.document_offsets.shape[0] - 1
     canonical_value_parts: list[torch.Tensor] = []
     canonical_address_parts: list[torch.Tensor] = []
+    canonical_input_position_parts: list[torch.Tensor] = []
     canonical_axis_parts: list[torch.Tensor] = []
     event_parts: list[torch.Tensor] = []
     indices: list[ProductRefinementIndex] = []
@@ -313,12 +315,14 @@ def lower_declared_chirplet_documents(
             )
         )
         canonical_address_parts.append(canonical_addresses)
+        canonical_input_position_parts.append(row_begin + canonical_order)
         canonical_axis_parts.append(local_axes)
         event_parts.append(local_events)
         indices.append(index)
 
     canonical_values = torch.cat(canonical_value_parts)
     canonical_addresses = torch.cat(canonical_address_parts)
+    canonical_input_positions = torch.cat(canonical_input_position_parts)
     packed_indices = tuple(indices)
     packed_index = pack_product_refinement_indices(
         packed_indices,
@@ -392,6 +396,10 @@ def lower_declared_chirplet_documents(
         rows=rows,
         geometry=geometry,
         refinement_index=packed_index,
+        serialized_input_row_positions=canonical_input_positions.index_select(
+            0,
+            serialized_positions,
+        ),
     )
 
 

@@ -62,6 +62,13 @@ class AudioCompleteFrameRowChunk(NamedTuple):
     runtime_scalar_counts: torch.Tensor
 
 
+class AnalyzedAudioChirpletDocuments(NamedTuple):
+    """Complete documents plus the source generator-to-serialized swizzle."""
+
+    documents: PackedAudioChirpletDocuments
+    generator_to_serialized_row_positions: torch.Tensor
+
+
 class _RootedCompleteFrameRows(NamedTuple):
     values: torch.Tensor
     addresses: torch.Tensor
@@ -71,6 +78,7 @@ class _RootedCompleteFrameRows(NamedTuple):
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
     root_spans: PackedCausalRootSpans
+    generator_row_positions: torch.Tensor
 
 
 def _window_values(
@@ -408,6 +416,7 @@ def _root_complete_frame_rows(
         document_ids=ordered_documents,
         document_offsets=document_offsets,
         root_spans=root_spans,
+        generator_row_positions=row_order,
     )
 
 
@@ -584,13 +593,13 @@ def _source_order_values(
     return source_values
 
 
-def analyze_audio_chirplets(
+def analyze_audio_chirplet_complete_frame(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
     *,
     descriptor_width: int,
-) -> PackedAudioChirpletDocuments:
-    """Emit the exact complete frame and its shared 2D causal refinement forest."""
+) -> AnalyzedAudioChirpletDocuments:
+    """Emit the exact frame, causal forest, and unchanged-analysis row swizzle."""
 
     match (config.window_law, config.boundary_law, config.support_rms_law):
         case (
@@ -764,7 +773,7 @@ def analyze_audio_chirplets(
         coefficient_own_log_epsilon=source_log_epsilon,
         coefficient_child_log_priority=source_log_epsilon,
     )
-    return PackedAudioChirpletDocuments(
+    documents = PackedAudioChirpletDocuments(
         rows=rows,
         complete_rows=rows,
         geometry=prepared.geometry,
@@ -801,10 +810,45 @@ def analyze_audio_chirplets(
         media_start_samples=clips.media_start_samples,
         artifact_ids=clips.artifact_ids,
     )
+    serialized_generator_positions = rooted.generator_row_positions.index_select(
+        0,
+        prepared.serialized_input_row_positions,
+    )
+    generator_to_serialized = torch.empty_like(serialized_generator_positions)
+    generator_to_serialized.scatter_(
+        0,
+        serialized_generator_positions,
+        torch.arange(
+            serialized_generator_positions.shape[0],
+            dtype=torch.int64,
+            device=serialized_generator_positions.device,
+        ),
+    )
+    return AnalyzedAudioChirpletDocuments(
+        documents,
+        generator_to_serialized,
+    )
+
+
+def analyze_audio_chirplets(
+    clips: PackedAudioClips,
+    config: AudioChirpletConfig,
+    *,
+    descriptor_width: int,
+) -> PackedAudioChirpletDocuments:
+    """Emit the exact complete frame and its shared 2D causal refinement forest."""
+
+    return analyze_audio_chirplet_complete_frame(
+        clips,
+        config,
+        descriptor_width=descriptor_width,
+    ).documents
 
 
 __all__ = [
+    "AnalyzedAudioChirpletDocuments",
     "AudioCompleteFrameRowChunk",
+    "analyze_audio_chirplet_complete_frame",
     "analyze_audio_chirplets",
     "audio_complete_frame_row_chunks",
 ]
