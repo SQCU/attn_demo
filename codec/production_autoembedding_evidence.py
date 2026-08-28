@@ -31,6 +31,7 @@ from src.data.production_autoembedding_schema import (
     PRODUCTION_AUTOEMBEDDING_DENSITY_MAXIMUM,
     PRODUCTION_AUTOEMBEDDING_DENSITY_MINIMUM,
     PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
+    PRODUCTION_AUTOEMBEDDING_POPULATION_METRICS,
     PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES,
     PRODUCTION_AUTOEMBEDDING_PROJECTION_METRICS,
 )
@@ -46,7 +47,7 @@ class _TrainingPoint(NamedTuple):
     seconds: float
 
 
-class _ProjectionCoverage(NamedTuple):
+class _RelationCoverage(NamedTuple):
     selected_scalars: tuple[int, ...]
     out_of_bound_scalars: tuple[int, ...]
     nonfinite_scalars: tuple[int, ...]
@@ -164,23 +165,28 @@ def _metric_columns(
     return retained
 
 
-def _nonempty_signal_relation(
+def _coefficient_signal_relation(
     value: object,
     source_identity: int,
-) -> _ProjectionCoverage:
+) -> _RelationCoverage:
     match value:
         case {
-            "basis": "production_coefficient_autoembedding_v1",
+            "basis": auto_schema.PRODUCTION_AUTOEMBEDDING_BASIS_NAME,
             "retained_population_tables": [
                 "document",
                 "projection_family",
+                "population_coordinate",
             ],
-            "tables": [Mapping() as document, Mapping() as projection],
+            "tables": [
+                Mapping() as document,
+                Mapping() as projection,
+                Mapping() as population,
+            ],
         }:
             pass
         case malformed:
             raise ValueError(f"coefficient relation is malformed: {malformed!r}")
-    match document, projection:
+    match document, projection, population:
         case (
             {
                 "name": "document",
@@ -198,6 +204,17 @@ def _nonempty_signal_relation(
                 "population_row_count": int() as projection_count,
                 "coordinates": list() as projection_coordinates,
                 "columns": Mapping() as projection_columns,
+            },
+            {
+                "name": "population_coordinate",
+                "axes": [
+                    "source_identity",
+                    "statistical_class_id",
+                    "resolution_band_id",
+                ],
+                "population_row_count": int() as population_count,
+                "coordinates": list() as population_coordinates,
+                "columns": Mapping() as population_columns,
             },
         ):
             binding = (
@@ -231,6 +248,46 @@ def _nonempty_signal_relation(
             pass
         case False:
             raise ValueError("coefficient relation schema or coordinates shifted")
+    match (
+        len(population_coordinates) == population_count,
+        tuple(population_columns) == PRODUCTION_AUTOEMBEDDING_POPULATION_METRICS,
+    ):
+        case True, True:
+            pass
+        case malformed:
+            raise ValueError(
+                "coefficient population table schema shifted: "
+                f"{malformed!r}"
+            )
+    retained_population_coordinates = []
+    for coordinate in population_coordinates:
+        match coordinate:
+            case [
+                int() as retained_source_identity,
+                int() as statistical_class_id,
+                int() as resolution_band_id,
+            ]:
+                match retained_source_identity == source_identity:
+                    case True:
+                        retained_population_coordinates.append(
+                            (statistical_class_id, resolution_band_id)
+                        )
+                    case False:
+                        raise ValueError(
+                            "coefficient population source identity shifted"
+                        )
+            case malformed:
+                raise ValueError(
+                    "coefficient population coordinate is malformed: "
+                    f"{malformed!r}"
+                )
+    match len(retained_population_coordinates) == len(
+        set(retained_population_coordinates)
+    ):
+        case True:
+            pass
+        case False:
+            raise ValueError("coefficient population coordinates repeat")
     document_values = _metric_columns(
         document_columns,
         PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
@@ -240,6 +297,11 @@ def _nonempty_signal_relation(
         projection_columns,
         PRODUCTION_AUTOEMBEDDING_PROJECTION_METRICS,
         len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES),
+    )
+    population_values = _metric_columns(
+        population_columns,
+        PRODUCTION_AUTOEMBEDDING_POPULATION_METRICS,
+        population_count,
     )
     document_rows = tuple(
         _count_value(value)
@@ -277,48 +339,67 @@ def _nonempty_signal_relation(
             "selected_autoembedding_nonfinite_scalars"
         ]
     )
+    population_rows = tuple(
+        _count_value(value)
+        for value in population_values[
+            "selected_autoembedding_coefficient_rows"
+        ]
+    )
+    population_scalars = tuple(
+        _count_value(value)
+        for value in population_values[
+            "selected_autoembedding_coefficient_scalars"
+        ]
+    )
+    population_sigmas = tuple(
+        _metric_number(value)
+        for value in population_values["population_standard_deviation"]
+    )
     family_count = len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES)
     for document_ordinal, signal in enumerate(
-        document_values["selected_autoembedding_target_coefficient_rms"]
+        document_values[
+            "selected_autoembedding_target_coefficient_rms_after_c_out"
+        ]
     ):
         begin = document_ordinal * family_count
         end = begin + family_count
         family_rows = projection_rows[begin:end]
         family_scalars = projection_scalars[begin:end]
+        document_nonempty = (
+            sum(family_rows) > 0
+            and sum(family_scalars) > 0
+            and all(rows > 0 for rows in population_rows)
+            and all(scalars > 0 for scalars in population_scalars)
+            and all(
+                math.isfinite(sigma) and sigma > 0.0
+                for sigma in population_sigmas
+            )
+            and math.isfinite(signal)
+            and signal > 0.0
+        )
+        document_empty = (
+            sum(family_rows) == 0
+            and sum(family_scalars) == 0
+            and population_rows == ()
+            and population_scalars == ()
+            and population_sigmas == ()
+            and math.isnan(signal)
+        )
         match (
             document_rows[document_ordinal] == sum(family_rows),
             document_scalars[document_ordinal] == sum(family_scalars),
-            sum(family_rows) > 0,
-            sum(family_scalars) > 0,
-            math.isfinite(signal),
-            signal > 0.0,
+            document_rows[document_ordinal] == sum(population_rows),
+            document_scalars[document_ordinal] == sum(population_scalars),
+            document_nonempty or document_empty,
         ):
-            case True, True, True, True, True, True:
+            case True, True, True, True, True:
                 pass
             case malformed:
                 raise ValueError(
                     "autoembedding document signal is incomplete: "
                     f"{malformed!r}"
                 )
-    projection_family_coverage = (
-        tuple(
-            sum(projection_rows[family::family_count]) > 0
-            for family in range(family_count)
-        ),
-        tuple(
-            sum(projection_scalars[family::family_count]) > 0
-            for family in range(family_count)
-        ),
-    )
-    match projection_family_coverage:
-        case (True, True), (True, True):
-            pass
-        case malformed:
-            raise ValueError(
-                "autoembedding projection coverage is incomplete: "
-                f"{malformed!r}"
-            )
-    return _ProjectionCoverage(
+    return _RelationCoverage(
         projection_scalars,
         out_of_bound,
         nonfinite,
@@ -358,12 +439,14 @@ def _count_tensor(value: object, shape: tuple[int, ...]) -> int:
 
 def _density(
     value: object,
-    coverage: _ProjectionCoverage,
+    coverage: _RelationCoverage,
 ) -> None:
     match value:
         case {
             "name": auto_schema.PRODUCTION_AUTOEMBEDDING_DENSITY_NAME,
-            "coefficient_normalization": "coefficient_row_l2_rms_v1",
+            "coefficient_normalization": (
+                auto_schema.PRODUCTION_AUTOEMBEDDING_NORMALIZATION_LAW
+            ),
             "projection_families": list() as families,
             "axis_order": list() as axes,
             "bin_count": auto_schema.PRODUCTION_AUTOEMBEDDING_DENSITY_BIN_COUNT,
@@ -591,7 +674,7 @@ def _checkpoint_observations(
                     "serialized_coefficient_relation": relation,
                     "density": density,
                 }:
-                    coverage = _nonempty_signal_relation(
+                    coverage = _coefficient_signal_relation(
                         relation,
                         source_identity,
                     )

@@ -1045,18 +1045,10 @@ def _rate_quality_series(
         case {
             "rate_quality": {
                 "rate": Mapping() as rate_selection,
-                "qualities": [
-                    Mapping() as first_quality,
-                    Mapping() as second_quality,
-                    Mapping() as third_quality,
-                ],
+                "qualities": list() as quality_values,
             }
         }:
-            qualities = (
-                first_quality,
-                second_quality,
-                third_quality,
-            )
+            qualities = tuple(quality_values)
         case malformed:
             raise TypeError(
                 f"unsupported rate-quality presentation {malformed!r}"
@@ -1546,7 +1538,7 @@ def write_task_basis_training_trajectory(
             tuple(_rate_quality_panel(item) for item in member_rate_quality),
             MetricFigureLayout(
                 columns=3,
-                rows=3,
+                rows=(len(member_rate_quality) + 2) // 3,
                 panel_width=layout.panel_width,
                 panel_height=layout.panel_height,
             ),

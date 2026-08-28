@@ -7,7 +7,10 @@ from typing import NamedTuple
 
 import torch
 
-from .basis_rows import PackedBasisRows
+from .basis_rows import PackedBasisLayout, PackedBasisRows
+from .coefficient_population_preconditioning import (
+    coefficient_population_sigmas,
+)
 
 
 BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES = (
@@ -24,6 +27,7 @@ BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES = (
     "conditioning_reconstruction_coefficient_mse_per_retained_scalar",
     "conditioning_reconstruction_coefficient_mse",
     "total_coefficient_mse",
+    "population_normalized_total_coefficient_mse",
     "policy_conditioning_reconstruction_error_cross_term",
 )
 
@@ -32,6 +36,7 @@ class BasisCoefficientUnion(NamedTuple):
     document_ids: torch.Tensor
     root_span_positions: torch.Tensor
     addresses: torch.Tensor
+    complete_row_positions: torch.Tensor
     target_values: torch.Tensor
     reconstruction_values: torch.Tensor
     scalar_counts: torch.Tensor
@@ -181,6 +186,15 @@ def basis_coefficient_union(
         document_ids=coordinates[:, 0],
         root_span_positions=coordinates[:, 1],
         addresses=coordinates[:, 2:],
+        complete_row_positions=(
+            target.complete_row_positions.new_full((union_count,), -1)
+            .index_copy(0, target_positions, target.complete_row_positions)
+            .index_copy(
+                0,
+                reconstruction_positions,
+                reconstruction.complete_row_positions,
+            )
+        ),
         target_values=target_values,
         reconstruction_values=reconstruction_values,
         scalar_counts=scalar_counts,
@@ -192,9 +206,43 @@ def basis_coefficient_union(
     )
 
 
+def basis_rows_population_sigmas(
+    rows: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
+) -> torch.Tensor:
+    """Gather the source-authored population sigma for explicit rows."""
+
+    sigma_positions = complete_layout.population_sigma_positions.index_select(
+        0,
+        rows.complete_row_positions,
+    )
+    return coefficient_population_sigmas(
+        complete_layout.population_sigma,
+        sigma_positions,
+        rows.values,
+    )
+
+
+def basis_coefficient_union_population_sigmas(
+    union: BasisCoefficientUnion,
+    complete_layout: PackedBasisLayout,
+) -> torch.Tensor:
+    """Gather the source-authored population sigma for every union row."""
+
+    sigma_positions = complete_layout.population_sigma_positions.index_select(
+        0,
+        union.complete_row_positions,
+    )
+    return coefficient_population_sigmas(
+        complete_layout.population_sigma,
+        sigma_positions,
+        union.target_values,
+    )
+
+
 def basis_scalar_histogram_kl(
     union: BasisCoefficientUnion,
-    normalization_scales: torch.Tensor,
+    complete_layout: PackedBasisLayout,
     active_scalar_counts: torch.Tensor,
     *,
     scalar_capacity: int,
@@ -206,7 +254,11 @@ def basis_scalar_histogram_kl(
     documents = union.document_ids[:, None].expand_as(live)[live]
     scalar_lanes = lanes[None, :].expand_as(live)[live]
     groups = documents * scalar_capacity + scalar_lanes
-    scale = normalization_scales.index_select(0, documents)
+    row_sigmas = basis_coefficient_union_population_sigmas(
+        union,
+        complete_layout,
+    )
+    scale = row_sigmas[:, None].expand_as(live)[live]
     group_count = active_scalar_counts.shape[0] * scalar_capacity
     divergence = normalized_group_histogram_kl(
         union.target_values[:, :scalar_capacity][live],
@@ -233,6 +285,7 @@ def basis_coefficient_document_metrics(
     conditioning_reconstruction_squared_error: torch.Tensor,
     policy_rejection_squared_error: torch.Tensor,
     total_squared_error: torch.Tensor,
+    population_normalized_total_squared_error: torch.Tensor,
 ) -> tuple[tuple[str, ...], torch.Tensor, torch.Tensor]:
     """Measure complete-task quality and its conditioning decomposition."""
 
@@ -312,6 +365,7 @@ def basis_coefficient_document_metrics(
             / retained_scalar_counts.clamp_min(1.0),
             conditioning_reconstruction_squared_error / complete_scalar_counts,
             total_squared_error / complete_scalar_counts,
+            population_normalized_total_squared_error / complete_scalar_counts,
             cross_term / complete_scalar_counts,
         ),
         dim=1,
@@ -452,6 +506,8 @@ __all__ = [
     "basis_coefficient_union",
     "basis_coefficient_document_metrics",
     "basis_coordinate_error_covariance",
+    "basis_coefficient_union_population_sigmas",
+    "basis_rows_population_sigmas",
     "basis_scalar_histogram_kl",
     "concatenate_task_metric_relations",
     "normalized_group_histogram_kl",

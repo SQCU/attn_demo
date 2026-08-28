@@ -184,10 +184,34 @@ coefficient path and two already-admitted affine families selected only by
 coarsest versus refined row scatter/gather.  Normalization does not add another
 family.
 
+## Retained population measurement
+
+The corrected source-side population program was executed from revision
+`7ff2fcc743a1410b197f4b187612786e58abb2ac` on `ws-1`, and its complete
+device-produced relation was retained on the local Mac at
+`figures/data_evidence/sit_joint_coefficient_resolution_band_population_20260828_ws1_streamed/`.
+The retained sparse rows are:
+
+| source | statistical class | resolution band | population sigma |
+| --- | ---: | ---: | ---: |
+| Haar | 0 | 0 | 1.852264775075248 |
+| Haar | 1 | 1 | 0.28625864614158386 |
+| Haar | 1 | 2 | 0.11547130392231864 |
+| Haar | 1 | 3 | 0.04785033748740175 |
+| audio chirplet | 0 | 0 | 0.060163220230297236 |
+| audio chirplet | 0 | 1 | 0.060138529850682965 |
+| audio chirplet | 0 | 2 | 0.060045278949417955 |
+| motion chirplet | 0 | 0 | 0.11392086566848102 |
+| pulse echo chirplet | 0 | 0 | 0.009042503401626047 |
+
+These rows are corpus measurements over complete raw coefficient relations,
+not values estimated from a training example, selected support, or decoder
+output. The resolved source fragments carry these exact sparse tables.
+
 ## Required source correction
 
-The current single `coefficient_rms` authority must be split without a legacy
-branch:
+The regressed single `coefficient_rms` authority is replaced without a legacy
+branch. The binding correction consists of:
 
 1. Rename and retain complete-document RMS solely as `support_rms` throughout
    analysis, epsilon/ZTC preparation, and its metadata summary.

@@ -16,6 +16,26 @@
           "support_rms_law": "document_coefficient_row_l2_rms_v1"
         }
       },
+      "coefficient_preconditioning": {
+        "law": "edm_population_standard_deviation_by_statistical_class_and_resolution_band_v1",
+        "entries": [
+          {
+            "statistical_class_id": 0,
+            "resolution_band_id": 0,
+            "population_standard_deviation": 0.060163220230297236
+          },
+          {
+            "statistical_class_id": 0,
+            "resolution_band_id": 1,
+            "population_standard_deviation": 0.060138529850682965
+          },
+          {
+            "statistical_class_id": 0,
+            "resolution_band_id": 2,
+            "population_standard_deviation": 0.060045278949417955
+          }
+        ]
+      },
       "source": {
         "case": "audio_chirplet_codec_rate_authority_v1",
         "manifest_blob": "manifest.json",

@@ -168,6 +168,7 @@ def publish_audio_chirplet_evaluation_artifacts(
         interpretation.reconstruction,
         prepared.target,
         rows,
+        prepared.encoder.complete_layout,
         relation,
         interpretation.relation.time,
         policy_name=policy.name,

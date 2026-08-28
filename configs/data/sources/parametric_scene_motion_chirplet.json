@@ -13,6 +13,16 @@
           "support_rms_law": "document_coefficient_row_l2_rms_v1"
         }
       },
+      "coefficient_preconditioning": {
+        "law": "edm_population_standard_deviation_by_statistical_class_and_resolution_band_v1",
+        "entries": [
+          {
+            "statistical_class_id": 0,
+            "resolution_band_id": 0,
+            "population_standard_deviation": 0.11392086566848102
+          }
+        ]
+      },
       "source": {
         "case": "parametric_scene_motion_chirplet_v1",
         "scene": {

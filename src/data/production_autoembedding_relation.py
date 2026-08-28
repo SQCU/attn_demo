@@ -6,13 +6,19 @@ from typing import NamedTuple
 
 import torch
 
-from .basis_rows import PackedBasisRows
+from .basis_rows import PackedBasisLayout, PackedBasisRows
+from .coefficient_population_preconditioning import (
+    coefficient_population_sigmas,
+    restore_coefficient_values,
+)
 from .production_autoembedding_schema import (
+    PRODUCTION_AUTOEMBEDDING_BASIS_NAME,
     PRODUCTION_AUTOEMBEDDING_DENSITY_BIN_COUNT,
     PRODUCTION_AUTOEMBEDDING_DENSITY_MAXIMUM,
     PRODUCTION_AUTOEMBEDDING_DENSITY_MINIMUM,
     PRODUCTION_AUTOEMBEDDING_DENSITY_NAME,
     PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
+    PRODUCTION_AUTOEMBEDDING_POPULATION_METRICS,
     PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES,
     PRODUCTION_AUTOEMBEDDING_PROJECTION_METRICS,
 )
@@ -45,14 +51,17 @@ def _undefined_like(values: torch.Tensor) -> torch.Tensor:
 def aligned_coefficient_autoembedding_evidence(
     source_identities: torch.Tensor,
     target: PackedBasisRows,
-    output_values: torch.Tensor,
-    normalization_scales: torch.Tensor,
+    layout: PackedBasisLayout,
+    normalized_output_values: torch.Tensor,
 ) -> ProductionAutoembeddingEvidence:
-    """Measure value transport on one source-owned coefficient layout.
+    """Measure the production affine pair on one coefficient layout.
 
-    Output contributes values only. Row identity, order, document ownership,
-    live-lane width, and refinement stage remain exclusively those of
-    ``target``; this reduction cannot accept, join, or infer a second geometry.
+    ``normalized_output_values`` is the decoder-unprojection result before
+    ``c_out``.  This reduction applies the exact population ``c_out`` for raw
+    task-space metrics. Row identity, projection family, statistical class,
+    resolution band, and population sigma remain exclusively those of the
+    source-authored ``target`` and ``layout`` relations; none is inferred from
+    graph stage, coefficient values, source name, or tensor width.
     """
 
     document_count = source_identities.shape[0]
@@ -64,7 +73,7 @@ def aligned_coefficient_autoembedding_evidence(
     density_minimum = PRODUCTION_AUTOEMBEDDING_DENSITY_MINIMUM
     density_maximum = PRODUCTION_AUTOEMBEDDING_DENSITY_MAXIMUM
     scalar_capacity = target.values.shape[1]
-    row_families = target.refinement_stages.ne(0).to(torch.int64)
+    row_families = layout.projection_family_ids
     row_groups = (
         target.document_ids * projection_family_count + row_families
     )
@@ -85,17 +94,21 @@ def aligned_coefficient_autoembedding_evidence(
         minlength=projection_group_count,
     )
 
-    row_scales = normalization_scales.index_select(
-        0,
-        target.document_ids,
+    row_sigmas = coefficient_population_sigmas(
+        layout.population_sigma,
+        layout.population_sigma_positions,
+        target.values,
     )
-    normalized_target = (
-        target.values.to(torch.float64) / row_scales[:, None].to(torch.float64)
-    )[live]
-    normalized_output = (
-        output_values.to(torch.float64)
-        / row_scales[:, None].to(torch.float64)
-    )[live]
+    normalized_target_values = (
+        target.values.to(torch.float64) / row_sigmas[:, None].to(torch.float64)
+    )
+    normalized_output_values_f64 = normalized_output_values.to(torch.float64)
+    raw_output_values = restore_coefficient_values(
+        normalized_output_values_f64,
+        row_sigmas.to(torch.float64),
+    )
+    normalized_target = normalized_target_values[live]
+    normalized_output = normalized_output_values_f64[live]
     target_finite = torch.isfinite(normalized_target)
     output_finite = torch.isfinite(normalized_output)
     finite = target_finite & output_finite
@@ -152,6 +165,14 @@ def aligned_coefficient_autoembedding_evidence(
     out_of_bound_counts = finite_counts - in_bound_counts
     nonfinite_counts = selected_scalar_counts - finite_counts
 
+    raw_target = target.values.to(torch.float64)[live]
+    raw_output = raw_output_values[live]
+    raw_square_error = _group_sum(
+        (raw_target[finite] - raw_output[finite]).square(),
+        finite_groups,
+        projection_group_count,
+    )
+
     projection_denominator = selected_scalar_counts.to(torch.float64)
     projection_defined = (
         selected_scalar_counts.gt(0)
@@ -161,6 +182,11 @@ def aligned_coefficient_autoembedding_evidence(
         projection_defined,
         normalized_square_error / projection_denominator.clamp_min(1.0),
         _undefined_like(normalized_square_error),
+    )
+    projection_raw_mse = torch.where(
+        projection_defined,
+        raw_square_error / projection_denominator.clamp_min(1.0),
+        _undefined_like(raw_square_error),
     )
     projection_coordinates = torch.stack(
         (
@@ -179,7 +205,97 @@ def aligned_coefficient_autoembedding_evidence(
             selected_scalar_counts.to(torch.float64),
             out_of_bound_counts.to(torch.float64),
             nonfinite_counts.to(torch.float64),
+            projection_raw_mse,
             projection_normalized_mse,
+        ),
+        dim=1,
+    )
+
+    row_population_coordinates = torch.stack(
+        (
+            source_identities.index_select(0, target.document_ids),
+            layout.population_sigma.statistical_class_ids.index_select(
+                0,
+                layout.population_sigma_positions,
+            ),
+            layout.population_sigma.resolution_band_ids.index_select(
+                0,
+                layout.population_sigma_positions,
+            ),
+        ),
+        dim=1,
+    )
+    population_coordinates, row_population_groups = torch.unique(
+        row_population_coordinates,
+        dim=0,
+        sorted=True,
+        return_inverse=True,
+    )
+    population_group_count = population_coordinates.shape[0]
+    population_row_counts = torch.bincount(
+        row_population_groups,
+        minlength=population_group_count,
+    )
+    population_scalar_groups = row_population_groups[:, None].expand_as(live)[
+        live
+    ]
+    population_scalar_counts = torch.bincount(
+        population_scalar_groups,
+        minlength=population_group_count,
+    )
+    population_finite_groups = population_scalar_groups[finite]
+    population_finite_counts = torch.bincount(
+        population_finite_groups,
+        minlength=population_group_count,
+    )
+    population_in_bound_groups = population_scalar_groups[in_bound]
+    population_in_bound_counts = torch.bincount(
+        population_in_bound_groups,
+        minlength=population_group_count,
+    )
+    population_normalized_square_error = _group_sum(
+        (normalized_target[finite] - normalized_output[finite]).square(),
+        population_finite_groups,
+        population_group_count,
+    )
+    population_raw_square_error = _group_sum(
+        (raw_target[finite] - raw_output[finite]).square(),
+        population_finite_groups,
+        population_group_count,
+    )
+    population_denominator = population_scalar_counts.to(torch.float64)
+    population_defined = (
+        population_scalar_counts.gt(0)
+        & population_finite_counts.eq(population_scalar_counts)
+    )
+    population_sigma = _group_sum(
+        row_sigmas.to(torch.float64),
+        row_population_groups,
+        population_group_count,
+    ) / population_row_counts.clamp_min(1).to(torch.float64)
+    population_columns = torch.stack(
+        (
+            population_row_counts.to(torch.float64),
+            population_scalar_counts.to(torch.float64),
+            population_sigma,
+            (
+                population_finite_counts - population_in_bound_counts
+            ).to(torch.float64),
+            (
+                population_scalar_counts - population_finite_counts
+            ).to(torch.float64),
+            torch.where(
+                population_defined,
+                population_raw_square_error
+                / population_denominator.clamp_min(1.0),
+                _undefined_like(population_raw_square_error),
+            ),
+            torch.where(
+                population_defined,
+                population_normalized_square_error
+                / population_denominator.clamp_min(1.0),
+                _undefined_like(population_normalized_square_error),
+            ),
         ),
         dim=1,
     )
@@ -204,8 +320,6 @@ def aligned_coefficient_autoembedding_evidence(
         scalar_documents[finite],
         minlength=document_count,
     )
-    raw_target = target.values.to(torch.float64)[live]
-    raw_output = output_values.to(torch.float64)[live]
     finite_documents = scalar_documents[finite]
     raw_target_square_sum = _group_sum(
         raw_target[target_finite].square(),
@@ -217,7 +331,7 @@ def aligned_coefficient_autoembedding_evidence(
         scalar_documents[output_finite],
         document_count,
     )
-    raw_square_error = _group_sum(
+    document_raw_square_error = _group_sum(
         (raw_target[finite] - raw_output[finite]).square(),
         finite_documents,
         document_count,
@@ -258,7 +372,8 @@ def aligned_coefficient_autoembedding_evidence(
             ),
             torch.where(
                 pair_defined,
-                raw_square_error / document_denominator.clamp_min(1.0),
+                document_raw_square_error
+                / document_denominator.clamp_min(1.0),
                 document_undefined,
             ),
             torch.where(
@@ -271,8 +386,12 @@ def aligned_coefficient_autoembedding_evidence(
         dim=1,
     )
     relation = TaskMetricRelation(
-        basis_name="production_coefficient_autoembedding_v1",
-        retained_population_tables=("document", "projection_family"),
+        basis_name=PRODUCTION_AUTOEMBEDDING_BASIS_NAME,
+        retained_population_tables=(
+            "document",
+            "projection_family",
+            "population_coordinate",
+        ),
         tables=(
             TaskMetricTable(
                 name="document",
@@ -291,6 +410,17 @@ def aligned_coefficient_autoembedding_evidence(
                 metric_names=PRODUCTION_AUTOEMBEDDING_PROJECTION_METRICS,
                 metric_columns=projection_columns,
             ),
+            TaskMetricTable(
+                name="population_coordinate",
+                axis_names=(
+                    "source_identity",
+                    "statistical_class_id",
+                    "resolution_band_id",
+                ),
+                axis_coordinates=population_coordinates,
+                metric_names=PRODUCTION_AUTOEMBEDDING_POPULATION_METRICS,
+                metric_columns=population_columns,
+            ),
         ),
     )
     return ProductionAutoembeddingEvidence(
@@ -304,6 +434,7 @@ def aligned_coefficient_autoembedding_evidence(
 
 
 __all__ = [
+    "PRODUCTION_AUTOEMBEDDING_BASIS_NAME",
     "PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS",
     "PRODUCTION_AUTOEMBEDDING_DENSITY_BIN_COUNT",
     "PRODUCTION_AUTOEMBEDDING_DENSITY_MAXIMUM",
@@ -311,6 +442,7 @@ __all__ = [
     "PRODUCTION_AUTOEMBEDDING_DENSITY_NAME",
     "PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES",
     "PRODUCTION_AUTOEMBEDDING_PROJECTION_METRICS",
+    "PRODUCTION_AUTOEMBEDDING_POPULATION_METRICS",
     "ProductionAutoembeddingEvidence",
     "aligned_coefficient_autoembedding_evidence",
 ]

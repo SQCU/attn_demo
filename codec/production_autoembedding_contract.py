@@ -188,7 +188,9 @@ def production_autoembedding_contract(
         },
         "density": {
             "name": auto_schema.PRODUCTION_AUTOEMBEDDING_DENSITY_NAME,
-            "coefficient_normalization": "coefficient_row_l2_rms_v1",
+            "coefficient_normalization": (
+                auto_schema.PRODUCTION_AUTOEMBEDDING_NORMALIZATION_LAW
+            ),
             "bin_count": auto_schema.PRODUCTION_AUTOEMBEDDING_DENSITY_BIN_COUNT,
             "minimum": auto_schema.PRODUCTION_AUTOEMBEDDING_DENSITY_MINIMUM,
             "maximum": auto_schema.PRODUCTION_AUTOEMBEDDING_DENSITY_MAXIMUM,

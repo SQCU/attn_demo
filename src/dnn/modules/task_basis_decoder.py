@@ -31,6 +31,9 @@ class PreparedTaskBasisDecoding(NamedTuple):
 
 
 class TaskBasisDecoding(NamedTuple):
+    """Decoder rows before and after the explicit population ``c_out``."""
+
+    normalized_rows: PackedBasisRows
     rows: PackedBasisRows
     metadata: DecodedTaskBasisMetadata
     states: torch.Tensor

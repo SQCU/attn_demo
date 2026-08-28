@@ -12,6 +12,10 @@ from .coefficient_population_preconditioning import (
 from .product_refinement import ProductRefinementIndex
 
 
+COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID = 0
+REFINED_BASIS_ROW_PROJECTION_FAMILY_ID = 1
+
+
 class PackedBasisRows(NamedTuple):
     """One ragged coefficient relation at the neural model boundary.
 
@@ -340,12 +344,14 @@ class PackedBasisRefinementGraph(NamedTuple):
 
 __all__ = [
     "BasisLayoutValueJoin",
+    "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
     "PackedBasisGraphField",
     "PackedBasisLayout",
     "PackedBasisRefinementGraph",
     "PackedBasisRows",
     "BasisRejectionPolicy",
     "BasisRefinementSelection",
+    "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "align_basis_layout_values",
     "align_basis_values_by_complete_row_identity",
     "align_basis_rows",

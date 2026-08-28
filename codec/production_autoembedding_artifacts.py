@@ -12,6 +12,7 @@ import torch
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
 from src.data.production_autoembedding_schema import (
     PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
+    PRODUCTION_AUTOEMBEDDING_POPULATION_METRICS,
     PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES,
     PRODUCTION_AUTOEMBEDDING_PROJECTION_METRICS,
 )
@@ -32,6 +33,8 @@ class ProductionAutoembeddingPanel(NamedTuple):
     source_identity: int
     document_metrics: tuple[float, ...]
     projection_metrics: tuple[tuple[float, ...], tuple[float, ...]]
+    population_coordinates: tuple[tuple[int, int], ...]
+    population_metrics: tuple[tuple[float, ...], ...]
     density_counts: torch.Tensor
     density_minimum: float
     density_maximum: float
@@ -258,12 +261,12 @@ def _draw_density(
         )
     draw.text(
         (plot_x + 62, plot_y + plot_size + 17),
-        "target / coefficient_row_l2_rms_v1",
+        "target / population sigma",
         fill=(205, 210, 220),
     )
     draw.text(
         (plot_x - 42, plot_y - 18),
-        "output / RMS",
+        "output / population sigma",
         fill=(205, 210, 220),
     )
 
@@ -304,17 +307,22 @@ def _draw_panel(
     target_rms = _metric(
         PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
         document,
-        "selected_autoembedding_target_coefficient_rms",
+        "selected_autoembedding_target_coefficient_rms_after_c_out",
     )
     output_rms = _metric(
         PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
         document,
-        "selected_autoembedding_output_coefficient_rms",
+        "selected_autoembedding_output_coefficient_rms_after_c_out",
+    )
+    raw_mse = _metric(
+        PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
+        document,
+        "selected_autoembedding_raw_coefficient_mse_after_c_out",
     )
     normalized_mse = _metric(
         PRODUCTION_AUTOEMBEDDING_DOCUMENT_METRICS,
         document,
-        "selected_autoembedding_normalized_coefficient_mse",
+        "selected_autoembedding_normalized_coefficient_mse_before_c_out",
     )
     draw.text(
         (origin_x + 10, origin_y + 332),
@@ -331,7 +339,10 @@ def _draw_panel(
     )
     draw.text(
         (origin_x + 10, origin_y + 362),
-        f"normalized coefficient MSE {_display_number(normalized_mse)}",
+        (
+            f"MSE raw after c_out {_display_number(raw_mse)} | "
+            f"normalized before c_out {_display_number(normalized_mse)}"
+        ),
         fill=(220, 224, 232),
     )
     out_of_bound = _projection_total(
@@ -342,9 +353,29 @@ def _draw_panel(
         panel,
         "selected_autoembedding_nonfinite_scalars",
     )
+    population_sigmas = tuple(
+        _metric(
+            PRODUCTION_AUTOEMBEDDING_POPULATION_METRICS,
+            values,
+            "population_standard_deviation",
+        )
+        for values in panel.population_metrics
+    )
+    match population_sigmas:
+        case ():
+            sigma_extent = "undefined"
+        case _:
+            sigma_extent = (
+                f"{_display_number(min(population_sigmas))}.."
+                f"{_display_number(max(population_sigmas))}"
+            )
     draw.text(
         (origin_x + 10, origin_y + 377),
-        f"density overflow {out_of_bound:.0f} | nonfinite {nonfinite:.0f}",
+        (
+            f"density overflow {out_of_bound:.0f} | nonfinite {nonfinite:.0f}"
+            f" | class×band {len(panel.population_coordinates)} "
+            f"sigma {sigma_extent}"
+        ),
         fill=(176, 184, 198),
     )
     for family_ordinal, (name, values) in enumerate(
@@ -362,7 +393,7 @@ def _draw_panel(
         mse = _metric(
             PRODUCTION_AUTOEMBEDDING_PROJECTION_METRICS,
             values,
-            "selected_autoembedding_normalized_coefficient_mse",
+            "selected_autoembedding_normalized_coefficient_mse_before_c_out",
         )
         draw.text(
             (origin_x + 10, origin_y + 392 + family_ordinal * 15),

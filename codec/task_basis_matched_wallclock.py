@@ -26,12 +26,13 @@ EVALUATION_SERIES_CHECKPOINT_NAMES = ("initial", "middle", "final")
 MATCHED_WALLCLOCK_TASK_DOCUMENT_METRICS = (
     "conditioning_reconstruction_coefficient_mse",
     "total_coefficient_mse",
+    "population_normalized_total_coefficient_mse",
     "reconstruction_coefficient_rows",
     "support_recall",
     "support_precision",
 )
 MATCHED_WALLCLOCK_AUTOEMBEDDING_DOCUMENT_METRICS = (
-    "selected_autoembedding_coefficient_mse",
+    "selected_autoembedding_normalized_coefficient_mse_before_c_out",
 )
 MATCHED_WALLCLOCK_HISTOGRAM_METRIC = "coefficient_histogram_kl"
 

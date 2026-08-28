@@ -18,6 +18,10 @@ from .model_tensor_packets import (
     BasisEncoderTensorPacket,
     BasisPacketCoverOwnership,
 )
+from .coefficient_population_preconditioning import (
+    coefficient_population_sigmas,
+    precondition_coefficient_values,
+)
 from .product_refinement import (
     ProductRefinementIndex,
     reindex_product_refinement,
@@ -641,12 +645,32 @@ def task_basis_cover_encoder_packet(
     )
 
 
-def task_basis_cover_contribution_coefficient_mse(
+def _population_normalized_target_rows(
     target: PackedBasisRows,
-    reconstruction: PackedBasisRows,
+    layout: PackedBasisLayout,
+) -> PackedBasisRows:
+    """Apply the exact target-row ``c_in`` relation used by the model."""
+
+    population_sigmas = coefficient_population_sigmas(
+        layout.population_sigma,
+        layout.population_sigma_positions,
+        target.values,
+    )
+    return target._replace(
+        values=precondition_coefficient_values(
+            target.values,
+            population_sigmas,
+        )
+    )
+
+
+def task_basis_cover_contribution_population_normalized_coefficient_mse(
+    target: PackedBasisRows,
+    normalized_reconstruction: PackedBasisRows,
+    target_layout: PackedBasisLayout,
     selection: PackedTaskBasisCoverSelection,
 ) -> torch.Tensor:
-    """Return one unbiased full-document objective contribution per cover.
+    """Return one before-``c_out`` document objective contribution per cover.
 
     If document ``d`` has ``K_d`` covers and complete scalar count ``N_d``,
     one visit contributes ``K_d * SSE[d, cover] / N_d``.  Averaging the
@@ -657,8 +681,8 @@ def task_basis_cover_contribution_coefficient_mse(
 
     scalar_capacity = target.values.shape[1]
     union = basis_coefficient_union(
-        target,
-        reconstruction,
+        _population_normalized_target_rows(target, target_layout),
+        normalized_reconstruction,
         scalar_capacity=scalar_capacity,
     )
     cover_squared_error = sum_by(
@@ -675,14 +699,19 @@ def task_basis_cover_contribution_coefficient_mse(
     )
 
 
-def task_basis_cover_contribution_selected_autoembedding_mse(
+def task_basis_cover_contribution_population_normalized_selected_autoembedding_mse(
     target: PackedBasisRows,
-    autoembedding: PackedBasisRows,
+    normalized_autoembedding: PackedBasisRows,
+    target_layout: PackedBasisLayout,
     selection: PackedTaskBasisCoverSelection,
 ) -> torch.Tensor:
-    """Return the disjoint selected-row autoembedding contribution."""
+    """Return the disjoint before-``c_out`` autoembedding contribution."""
 
-    source_identities = autoembedding.complete_row_positions
+    normalized_target = _population_normalized_target_rows(
+        target,
+        target_layout,
+    )
+    source_identities = normalized_autoembedding.complete_row_positions
     target_identities = target.complete_row_positions
     insertion = torch.searchsorted(source_identities, target_identities)
     searchable = torch.cat(
@@ -700,8 +729,11 @@ def task_basis_cover_contribution_selected_autoembedding_mse(
     live = lanes[None, :] < valid_counts[:, None]
     squared_error = (
         (
-            target.values.index_select(0, target_positions)
-            - autoembedding.values.index_select(0, source_positions)
+            normalized_target.values.index_select(0, target_positions)
+            - normalized_autoembedding.values.index_select(
+                0,
+                source_positions,
+            )
         ).square()
         * live
     ).sum(1)
@@ -849,6 +881,6 @@ __all__ = [
     "select_task_basis_document_cover_ownership",
     "task_basis_cover_encoder_packet",
     "task_basis_cover_receipt_relation",
-    "task_basis_cover_contribution_coefficient_mse",
-    "task_basis_cover_contribution_selected_autoembedding_mse",
+    "task_basis_cover_contribution_population_normalized_coefficient_mse",
+    "task_basis_cover_contribution_population_normalized_selected_autoembedding_mse",
 ]

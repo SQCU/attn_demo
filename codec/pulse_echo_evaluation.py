@@ -138,6 +138,7 @@ def publish_pulse_echo_evaluation_artifacts(
         interpretation.reconstruction,
         prepared.target,
         rows,
+        prepared.encoder.complete_layout,
         relation,
         interpretation.relation,
         policy_name=policy.name,

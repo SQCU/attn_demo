@@ -123,6 +123,7 @@ def audio_chirplet_task_metric_relation(
         conditioning_rows,
         conditioning_energy,
         reconstruction,
+        prepared.encoder.complete_layout,
     )
     frame_sample_ids = target.sample_ids[measured.frame_document_ids]
     component_sample_ids = target.sample_ids[measured.component_document_ids]

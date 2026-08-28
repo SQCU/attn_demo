@@ -53,6 +53,9 @@ from src.data.audio_chirplet_types import (
     AudioChirpletConfig,
 )
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
+from src.data.coefficient_population_preconditioning import (
+    CoefficientPopulationPreconditioning,
+)
 from src.data.basis_document_covers import (
     coefficient_node_basis_document_covers,
     group_basis_document_covers,
@@ -196,6 +199,7 @@ def prepare_task_basis_source_autoencoding(
     device: torch.device,
     sample_ids: Sequence[int],
     policy: BasisRejectionPolicy,
+    coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     analyzed = analyze_task_basis_source(
         source_case,
@@ -209,6 +213,7 @@ def prepare_task_basis_source_autoencoding(
         source_case,
         analyzed,
         policy,
+        coefficient_preconditioning,
     )
 
 
@@ -263,27 +268,32 @@ def prepare_analyzed_task_basis_source_autoencoding(
     source_case: TaskBasisSourceCase,
     analyzed: object,
     policy: BasisRejectionPolicy,
+    coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     match source_case, analyzed:
         case AudioChirpletConfig(), AnalyzedAudioChirpletSource():
             return prepare_analyzed_audio_chirplet_autoencoding(
                 analyzed,
                 policy,
+                coefficient_preconditioning,
             )
         case HaarTaskBasisConfig(), HaarCoefficientRelation():
             return prepare_analyzed_haar_task_basis_autoencoding(
                 analyzed,
                 policy,
+                coefficient_preconditioning,
             )
         case MotionChirpletConfig(), AnalyzedMotionChirpletSource():
             return prepare_analyzed_motion_chirplet_autoencoding(
                 analyzed,
                 policy,
+                coefficient_preconditioning,
             )
         case PulseEchoConfig(), AnalyzedPulseEchoSource():
             return prepare_analyzed_pulse_echo_autoencoding(
                 analyzed,
                 policy,
+                coefficient_preconditioning,
             )
         case unsupported:
             raise TypeError(
@@ -310,6 +320,7 @@ def retain_task_basis_microbatch_document(
         device,
         (source_identity,),
         policy,
+        source_member.coefficient_preconditioning,
     )
     atomic_covers = coefficient_node_basis_document_covers(
         full.target.complete_rows,

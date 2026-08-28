@@ -21,6 +21,11 @@
         {
           "relation": "task_relation",
           "table": "document",
+          "metric": "population_normalized_total_coefficient_mse"
+        },
+        {
+          "relation": "task_relation",
+          "table": "document",
           "metric": "conditioning_reconstruction_coefficient_mse"
         },
         {
@@ -33,10 +38,11 @@
     "training_overview_columns": [
       "objective",
       "task_columns.total_coefficient_mse",
+      "task_columns.population_normalized_total_coefficient_mse",
       "task_columns.conditioning_reconstruction_coefficient_mse",
       "task_columns.policy_rejection_coefficient_mse",
       "task_columns.policy_conditioning_reconstruction_error_cross_term",
-      "coefficient_autoembedding_task_columns.selected_autoembedding_coefficient_mse",
+      "coefficient_autoembedding_loss_coordinate_columns.selected_autoembedding_population_normalized_coefficient_mse",
       "learning_rate",
       "gradient_norm",
       "preparation_seconds"

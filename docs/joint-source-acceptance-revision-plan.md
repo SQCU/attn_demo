@@ -64,8 +64,11 @@ already requires):
    as their target. The separately named
    `conditioning_reconstruction_coefficient_mse` measures the zero-extended
    conditioning-to-decoder relation. The production embedding/unembedding
-   diagnostic remains selected-to-selected and retains
-   `selected_autoembedding_coefficient_mse` separately.
+   diagnostic remains selected-to-selected. Training telemetry retains
+   `selected_autoembedding_population_normalized_coefficient_mse`; production
+   evaluation retains
+   `selected_autoembedding_normalized_coefficient_mse_before_c_out` and its
+   separately named raw post-`c_out` relation.
 4. Initial/middle/final checkpoints of that run, evaluated with the existing
    identical-identity checkpoint series, improve every source's primary
    coefficient-task metrics from initial to final. Secondary named

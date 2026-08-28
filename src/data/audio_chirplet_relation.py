@@ -11,11 +11,12 @@ from .audio_chirplet_types import (
     WINDOW_ORDINAL_ADDRESS_COLUMN,
     PackedAudioChirpletDocuments,
 )
-from .basis_rows import PackedBasisRows
+from .basis_rows import PackedBasisLayout, PackedBasisRows
 from .task_metric_relation import (
     BasisCoefficientUnion,
     basis_coefficient_document_metrics,
     basis_coefficient_union,
+    basis_coefficient_union_population_sigmas,
     basis_coordinate_error_covariance,
     basis_scalar_histogram_kl,
     normalized_group_histogram_kl,
@@ -63,10 +64,20 @@ def _document_columns(
     conditioning_union: BasisCoefficientUnion,
     conditioning_rows: PackedBasisRows,
     conditioning_energy: torch.Tensor,
+    complete_layout: PackedBasisLayout,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
     document_count = target.sample_counts.shape[0]
     total_error = sum_by(
         task_union.squared_error,
+        task_union.document_ids,
+        document_count,
+    )
+    task_population_sigmas = basis_coefficient_union_population_sigmas(
+        task_union,
+        complete_layout,
+    )
+    population_normalized_total_error = sum_by(
+        task_union.squared_error / task_population_sigmas.square(),
         task_union.document_ids,
         document_count,
     )
@@ -100,6 +111,9 @@ def _document_columns(
         conditioning_reconstruction_squared_error=conditioning_error,
         policy_rejection_squared_error=rejected_error,
         total_squared_error=total_error,
+        population_normalized_total_squared_error=(
+            population_normalized_total_error
+        ),
     )
     duration_seconds = target.sample_counts / target.sample_rate
     extra = torch.stack(
@@ -154,6 +168,7 @@ def _presentation_time_samples(
 def _frame_relation(
     target: PackedAudioChirpletDocuments,
     union: BasisCoefficientUnion,
+    complete_layout: PackedBasisLayout,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     time_bins = torch.div(
         _presentation_time_samples(target, union.addresses) * 24,
@@ -183,12 +198,15 @@ def _frame_relation(
     lanes = torch.arange(scalar_capacity, device=union.target_values.device)
     live = lanes[None, :] < union.scalar_counts[:, None]
     scalar_groups = groups[:, None].expand_as(live)[live]
-    scalar_documents = union.document_ids[:, None].expand_as(live)[live]
+    row_sigmas = basis_coefficient_union_population_sigmas(
+        union,
+        complete_layout,
+    )
     histogram_kl = normalized_group_histogram_kl(
         union.target_values[:, :scalar_capacity][live],
         union.reconstruction_values[:, :scalar_capacity][live],
         scalar_groups,
-        target.coefficient_rms.index_select(0, scalar_documents),
+        row_sigmas[:, None].expand_as(live)[live],
         group_count=count,
     )
     return coordinates, torch.stack(
@@ -208,11 +226,12 @@ def _frame_relation(
 def _component_histogram_relation(
     target: PackedAudioChirpletDocuments,
     union: BasisCoefficientUnion,
+    complete_layout: PackedBasisLayout,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     scalar_capacity = target.channel_capacity * 2
     document_ids, scalar_lanes, divergence = basis_scalar_histogram_kl(
         union,
-        target.coefficient_rms,
+        complete_layout,
         target.channel_counts * 2,
         scalar_capacity=scalar_capacity,
     )
@@ -268,6 +287,7 @@ def measure_audio_chirplet_relation(
     conditioning_rows: PackedBasisRows,
     conditioning_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
 ) -> AudioChirpletMeasurementRelation:
     """Measure support, values, and rate in the declared chirplet frame."""
 
@@ -281,9 +301,13 @@ def measure_audio_chirplet_relation(
         target.complete_rows,
         reconstruction,
     )
-    frame_coordinates, frame_columns = _frame_relation(target, task_union)
+    frame_coordinates, frame_columns = _frame_relation(
+        target,
+        task_union,
+        complete_layout,
+    )
     component_documents, channels, complex_parts, histogram_kl = (
-        _component_histogram_relation(target, task_union)
+        _component_histogram_relation(target, task_union, complete_layout)
     )
     covariance_names, covariance = _coordinate_error_covariance(
         target,
@@ -295,6 +319,7 @@ def measure_audio_chirplet_relation(
         conditioning_union,
         conditioning_rows,
         conditioning_energy,
+        complete_layout,
     )
     return AudioChirpletMeasurementRelation(
         sample_ids=target.sample_ids,

@@ -24,9 +24,14 @@ from src.data.audio_chirplet_synthesis import PackedAudioChirpletSynthesis
 from src.data.audio_chirplet_types import PackedAudioChirpletDocuments
 from src.data.audio_chirplet_relation import audio_chirplet_coefficient_union
 from src.data.audio_waveform_relation import AudioMelTimeRelation
-from src.data.basis_rows import PackedBasisRows
+from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
 from src.data.source_sampling import exclusive_prefix_offsets
-from src.data.task_metric_relation import TaskMetricRelation, TaskMetricTable
+from src.data.task_metric_relation import (
+    TaskMetricRelation,
+    TaskMetricTable,
+    basis_coefficient_union_population_sigmas,
+    basis_rows_population_sigmas,
+)
 
 
 class AudioChirpletArtifactArrival(NamedTuple):
@@ -203,6 +208,7 @@ def _coefficient_atlas(
 def _coefficient_atlases(
     target: PackedAudioChirpletDocuments,
     reconstruction: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
     selected_documents: torch.Tensor,
     *,
     frame_count: int,
@@ -217,13 +223,13 @@ def _coefficient_atlases(
     reconstruction_values = reconstruction.values[:, :scalar_capacity].to(
         torch.float32
     ).view(reconstruction.values.shape[0], target.channel_capacity, 2)
-    target_scale = target.coefficient_rms.index_select(
-        0,
-        target_rows.document_ids,
+    target_scale = basis_rows_population_sigmas(
+        target_rows,
+        complete_layout,
     )
-    reconstruction_scale = target.coefficient_rms.index_select(
-        0,
-        reconstruction.document_ids,
+    reconstruction_scale = basis_rows_population_sigmas(
+        reconstruction,
+        complete_layout,
     )
     target_colors = _coefficient_colors(
         target_values / target_scale[:, None, None]
@@ -246,7 +252,10 @@ def _coefficient_atlases(
         target.channel_capacity,
         2,
     )
-    union_scale = target.coefficient_rms.index_select(0, union.document_ids)
+    union_scale = basis_coefficient_union_population_sigmas(
+        union,
+        complete_layout,
+    )
     difference_colors = _coefficient_colors(
         (union_target - union_reconstruction) / union_scale[:, None, None]
     )
@@ -289,6 +298,7 @@ def _publish_audio_chirplet_artifacts(
     reconstruction: PackedAudioChirpletSynthesis,
     target_coefficients: PackedAudioChirpletDocuments,
     reconstruction_coefficient_rows: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
     relation: TaskMetricRelation,
     secondary_time_relation: AudioMelTimeRelation,
     *,
@@ -325,6 +335,7 @@ def _publish_audio_chirplet_artifacts(
     target_atlas, reconstruction_atlas, difference_atlas = _coefficient_atlases(
         target_coefficients,
         reconstruction_coefficient_rows,
+        complete_layout,
         selected,
         frame_count=coefficient_atlas_frame_count,
         size=coefficient_atlas_size,

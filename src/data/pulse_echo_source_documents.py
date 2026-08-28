@@ -23,6 +23,10 @@ from .basis_rows import (
     PackedBasisRefinementGraph,
     PackedBasisRows,
 )
+from .coefficient_population_preconditioning import (
+    CoefficientPopulationPreconditioning,
+    bind_configured_coefficient_preconditioning,
+)
 from .chirplet_source_documents import empty_geometry_payload_rows
 from .finite_product_chirplet import (
     CHIRP_RATE_Q16_DENOMINATOR,
@@ -31,6 +35,7 @@ from .finite_product_chirplet import (
     synthesize_finite_product_chirplets,
 )
 from .finite_product_chirplet_documents import (
+    finite_product_chirplet_coefficient_row_boundary,
     prepare_complete_finite_product_chirplet_documents,
 )
 from .finite_product_chirplet_relation import (
@@ -667,8 +672,12 @@ def analyze_pulse_echo_source(
 def prepare_analyzed_pulse_echo_autoencoding(
     analyzed: AnalyzedPulseEchoSource,
     policy: BasisRejectionPolicy,
+    coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     target = _selected_pulse_documents(analyzed.complete, policy)
+    boundary = finite_product_chirplet_coefficient_row_boundary(
+        target.complete_rows
+    )
     return PreparedTaskBasisAutoencoding(
         source_reference=analyzed.fields,
         target=target,
@@ -677,6 +686,12 @@ def prepare_analyzed_pulse_echo_autoencoding(
             empty_basis_rate_observations(
                 target.rows.document_offsets,
                 target.intrinsic_graph.critical_log_epsilon
+            ),
+            boundary.projection_family_ids,
+            bind_configured_coefficient_preconditioning(
+                coefficient_preconditioning,
+                boundary,
+                target.complete_rows.values,
             ),
         ),
         policy=policy,
@@ -692,6 +707,7 @@ def prepare_pulse_echo_autoencoding(
     device: torch.device,
     sample_ids: Sequence[int],
     policy: BasisRejectionPolicy,
+    coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     return prepare_analyzed_pulse_echo_autoencoding(
         analyze_pulse_echo_source(
@@ -703,6 +719,7 @@ def prepare_pulse_echo_autoencoding(
             sample_ids,
         ),
         policy,
+        coefficient_preconditioning,
     )
 
 
@@ -731,6 +748,7 @@ def pulse_echo_task_metric_relation(
         conditioning_rows,
         conditioning_energy,
         reconstruction,
+        prepared.encoder.complete_layout,
         basis_name="finite_product_pulse_echo_chirplet_v1",
         address_names=(
             "block_ordinal",
@@ -754,6 +772,7 @@ def pulse_echo_task_metric_relation(
                 target,
                 target.complete_rows,
                 reconstruction,
+                prepared.encoder.complete_layout,
                 temporal_axis_names=(
                     "slow_time_sample",
                     "fast_time_sample",

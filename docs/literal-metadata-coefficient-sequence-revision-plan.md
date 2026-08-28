@@ -560,18 +560,22 @@ outcomes. Shallow A fits the exact field and detached agreement with B.
 
 ## Coefficient body
 
-For one coefficient value vector `c` of runtime codomain width C and shared
-model rank H,
+For one coefficient value vector `c` of runtime codomain width C, shared model
+rank H, explicit projection-family operand `p`, and sparse population foreign
+key `(statistical_class, resolution_band) -> sigma`,
 
 ```text
-pad_H(c)[i] = c[i] when i < C, else 0
-body_coefficient_embedding(c) = W_embed pad_H(c) + b_embed
+c_in(c)[i] = c[i] / sigma
+pad_H(c_in(c))[i] = c_in(c)[i] when i < C, else 0
+body_coefficient_embedding(c) = W_embed[p] pad_H(c_in(c)) + b_embed[p]
 ```
 
-The decoder uses the ordinary shared affine unembedding:
+The decoder first emits the normalized coefficient row and then applies the
+exact matching population `c_out`:
 
 ```text
-c_hat = prefix_C(W_unembed h + b_unembed)
+c_hat_normalized = prefix_C(W_unembed[p] h + b_unembed[p])
+c_hat = sigma * c_hat_normalized
 ```
 
 Encoder and decoder transformer trunks consume the same header/body lowering.
@@ -584,9 +588,14 @@ refinement law follows the path as an explicit row coordinate. Window, gauge,
 and chirp operands belong to global geometry only when they are literally
 constant for the span; otherwise they obey the same row-coordinate rule.
 Refinement support extent follows from the schedule and path. It is not a
-separate source-side `scale` object. The admitted coarsest-versus-other
-embedding distinction is selected only by scatter/gather on refinement stage
-zero at the production embedding and unembedding boundaries.
+separate source-side `scale` object. The admitted coarsest-versus-refined
+embedding distinction is an explicit row-aligned scatter/gather operand at the
+production embedding and unembedding boundaries. It is declared by source
+analysis independently of graph refinement stage. For example, Haar graph
+stage zero contains both its approximation rows and first-detail rows, which
+select different affine families; audio, motion, and pulse-echo rows currently
+select the refined pair without pretending that their graph roots are Haar
+approximations.
 
 ### Decoded-header execution authority
 
@@ -872,8 +881,11 @@ complete `C` versus `C_hat` task union. Consequently a coefficient recovered
 outside `C_R` is not called an invention merely because the encoder did not
 receive it. Only the explicitly named conditioning/reconstruction columns use
 `C_R` versus `C_hat`. The production autoembedding diagnostic is a separate
-selected-to-selected relation and retains its own
-`selected_autoembedding_coefficient_mse` name.
+selected-to-selected relation. Training telemetry retains
+`selected_autoembedding_population_normalized_coefficient_mse`; production
+evaluation retains
+`selected_autoembedding_normalized_coefficient_mse_before_c_out` and
+`selected_autoembedding_raw_coefficient_mse_after_c_out` as distinct columns.
 
 Production autoembedding uses the exact source-declared sparse population
 table in `complete_layout`. Every complete coefficient row carries one
@@ -990,9 +1002,13 @@ selected support has undefined error and zero retained rows/scalars; it is
 never reported as perfect zero error.  The device relation lowers that
 mathematical optional value to JSON `NaN`, and the presentation spells it
 `undefined`.  A non-finite output does not erase the independently measured
-finite target RMS.  Coarsest and non-coarsest row counts
+finite target RMS.  Coarsest and refined row counts
 and normalized errors are retained separately because they exercise the only
-two admitted coefficient projection pairs.  One bounded joint figure contains
+two admitted coefficient projection pairs.  A separate sparse observed
+population table retains source identity, statistical class, resolution band,
+configured sigma, row/scalar count, raw post-`c_out` MSE, and normalized
+pre-`c_out` MSE; it is not the Cartesian product of every configured axis.
+One bounded joint figure contains
 the four source rows crossed with the three checkpoint columns.  This is the
 autoembedding demonstration; source-owned inverse synthesis remains optional
 secondary interpretation and cannot be required to establish the shared

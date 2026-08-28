@@ -76,7 +76,7 @@ from src.data.production_autoembedding_relation import (
 )
 from src.dnn.modules.task_basis_operations import (
     autoencode_task_basis,
-    autoembed_task_basis_rows,
+    autoembed_normalized_task_basis_rows,
 )
 
 
@@ -186,7 +186,7 @@ def _autoencoding(model, prepared):
 
 class ExhaustiveTaskBasisCoverEvaluation(NamedTuple):
     reconstruction_rows: object
-    autoembedding_rows: object
+    normalized_autoembedding_rows: object
     decoded_geometry: object
     cover_metric_receipts: tuple[TaskBasisCoverMetricReceipt, ...]
     cover_count: int
@@ -434,7 +434,7 @@ def _evaluate_complete_cover_sweep(
             autoencoding.decoder.metadata.geometry,
         )
         del output, reconstruction, autoencoding
-        autoembedding = autoembed_task_basis_rows(model, packet)
+        autoembedding = autoembed_normalized_task_basis_rows(model, packet)
         target_identities = targets.covered_complete_rows.complete_row_positions
         target_insertion = torch.searchsorted(
             target_identities,
@@ -478,7 +478,7 @@ def _evaluate_complete_cover_sweep(
     )
     match bool(selected_receipts.eq(1).all().to("cpu")):
         case True:
-            autoembedding_rows = prepared.encoder.rows._replace(
+            normalized_autoembedding_rows = prepared.encoder.rows._replace(
                 values=selected_values
             )
         case False:
@@ -490,7 +490,7 @@ def _evaluate_complete_cover_sweep(
     )
     return ExhaustiveTaskBasisCoverEvaluation(
         reconstruction_rows=reconstruction_rows,
-        autoembedding_rows=autoembedding_rows,
+        normalized_autoembedding_rows=normalized_autoembedding_rows,
         decoded_geometry=header_accumulator.reference_geometry,
         cover_metric_receipts=tuple(cover_metric_receipts),
         cover_count=cover_count,
@@ -534,6 +534,7 @@ def _evaluate_identity_policy(
     device: torch.device,
     source_identity: int,
     policy: BasisRejectionPolicy,
+    coefficient_preconditioning,
     output_directory: Path,
     publish_artifact: bool,
     presentation_configuration: Mapping[str, object],
@@ -543,6 +544,7 @@ def _evaluate_identity_policy(
         source_case,
         analyzed,
         policy,
+        coefficient_preconditioning,
     )
     sweep = _evaluate_complete_cover_sweep(
         model,
@@ -551,7 +553,7 @@ def _evaluate_identity_policy(
         physical_row_capacity,
     )
     reconstruction_rows = sweep.reconstruction_rows
-    autoembedding_rows = sweep.autoembedding_rows
+    normalized_autoembedding_rows = sweep.normalized_autoembedding_rows
     cover_execution_receipt = {
         "source_identity": source_identity,
         "cover_count": sweep.cover_count,
@@ -576,10 +578,12 @@ def _evaluate_identity_policy(
         sweep.cover_metric_receipts,
     )
     autoembedding_relation = aligned_coefficient_autoembedding_evidence(
-        autoembedding_rows.document_ids.new_tensor((source_identity,)),
+        normalized_autoembedding_rows.document_ids.new_tensor(
+            (source_identity,)
+        ),
         prepared.encoder.rows,
-        autoembedding_rows.values,
-        prepared.encoder.complete_layout.normalization_scales,
+        prepared.encoder.content_layout,
+        normalized_autoembedding_rows.values,
     ).relation
     interpretation = interpret_task_basis_output(
         source_case,
@@ -1011,6 +1015,7 @@ def _evaluate_member(
                     device,
                     source_identity,
                     accumulator.policy,
+                    member.coefficient_preconditioning,
                     output_directory,
                     publish_artifact,
                     presentation,

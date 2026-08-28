@@ -9,6 +9,10 @@ from .audio_chirplet_types import (
     AudioChirpletConfig,
     audio_chirplet_config_from_mapping,
 )
+from .coefficient_population_preconditioning import (
+    CoefficientPopulationPreconditioning,
+    coefficient_population_preconditioning_from_mapping,
+)
 from .haar_task_basis import (
     HaarTaskBasisConfig,
     haar_task_basis_config_from_mapping,
@@ -38,6 +42,7 @@ class TaskBasisSourceMember(NamedTuple):
     source_case: TaskBasisSourceCase
     dataset_configuration: Mapping[str, object]
     source_configuration: Mapping[str, object]
+    coefficient_preconditioning: CoefficientPopulationPreconditioning
 
 
 def task_basis_source_case_from_mapping(
@@ -110,12 +115,16 @@ def _task_basis_source_member(
             "task_basis_source": Mapping() as source_case,
             "dataset": Mapping() as dataset,
             "source": Mapping() as source,
+            "coefficient_preconditioning": Mapping() as preconditioning,
         }:
             return TaskBasisSourceMember(
                 name,
                 task_basis_source_case_from_mapping(source_case),
                 dataset,
                 source,
+                coefficient_population_preconditioning_from_mapping(
+                    preconditioning
+                ),
             )
         case unsupported:
             raise TypeError(

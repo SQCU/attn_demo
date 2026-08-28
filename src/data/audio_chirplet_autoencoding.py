@@ -20,14 +20,64 @@ from .audio_media import (
     PackedAudioClips,
     load_audio_media_population,
 )
-from .audio_chirplet_types import PackedAudioChirpletDocuments
+from .audio_chirplet_types import (
+    WINDOW_FAMILY_ADDRESS_COLUMN,
+    PackedAudioChirpletDocuments,
+)
+from .basis_rows import (
+    BasisRejectionPolicy,
+    PackedBasisRows,
+    REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+)
+from .coefficient_population_preconditioning import (
+    CoefficientPopulationPreconditioning,
+    CoefficientRowPopulationCoordinateLaw,
+    PackedCoefficientRowBoundary,
+    PackedCoefficientRowStatisticalCoordinates,
+    bind_configured_coefficient_preconditioning,
+)
 from .dataset_service import dataset_client_metrics
 from .task_basis_types import PreparedTaskBasisAutoencoding
 from .model_tensor_packets import (
     PackedBasisRateObservations,
     task_basis_encoder_packet,
 )
-from .basis_rows import BasisRejectionPolicy
+
+
+AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW: CoefficientRowPopulationCoordinateLaw = (
+    "window_family_address_column_0"
+)
+
+
+def audio_chirplet_row_statistical_coordinates(
+    window_family_ids: torch.Tensor,
+) -> PackedCoefficientRowStatisticalCoordinates:
+    """Map explicit window-family ordinals to the configured population row."""
+
+    return PackedCoefficientRowStatisticalCoordinates(
+        statistical_class_ids=torch.zeros_like(window_family_ids),
+        resolution_band_ids=window_family_ids,
+    )
+
+
+def audio_chirplet_coefficient_row_boundary(
+    rows: PackedBasisRows,
+) -> PackedCoefficientRowBoundary:
+    """Declare audio window-family population bands on the shared row path."""
+
+    window_families = rows.addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].to(
+        torch.int64
+    )
+    return PackedCoefficientRowBoundary(
+        coordinate_law=AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW,
+        projection_family_ids=torch.full_like(
+            window_families,
+            REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+        ),
+        statistical_coordinates=audio_chirplet_row_statistical_coordinates(
+            window_families
+        ),
+    )
 
 
 class AnalyzedAudioChirpletSource(NamedTuple):
@@ -133,12 +183,16 @@ def analyze_audio_chirplet_source(
 def prepare_analyzed_audio_chirplet_autoencoding(
     analyzed: AnalyzedAudioChirpletSource,
     policy: BasisRejectionPolicy,
+    coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     example = audio_chirplet_rate_example(
         analyzed.source_clips,
         analyzed.complete,
         analyzed.donor_evidence,
         policy,
+    )
+    boundary = audio_chirplet_coefficient_row_boundary(
+        example.conditioning.complete_rows
     )
     return PreparedTaskBasisAutoencoding(
         source_reference=example,
@@ -148,6 +202,12 @@ def prepare_analyzed_audio_chirplet_autoencoding(
             PackedBasisRateObservations(
                 observed=example.rate_observed,
                 sampled_log_epsilon=example.sampled_log_epsilon,
+            ),
+            boundary.projection_family_ids,
+            bind_configured_coefficient_preconditioning(
+                coefficient_preconditioning,
+                boundary,
+                example.conditioning.complete_rows.values,
             ),
         ),
         policy=policy,
@@ -163,6 +223,7 @@ def prepare_audio_chirplet_autoencoding(
     device: torch.device,
     sample_ids: Sequence[int],
     policy: BasisRejectionPolicy,
+    coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     return prepare_analyzed_audio_chirplet_autoencoding(
         analyze_audio_chirplet_source(
@@ -174,6 +235,7 @@ def prepare_audio_chirplet_autoencoding(
             sample_ids,
         ),
         policy,
+        coefficient_preconditioning,
     )
 
 
@@ -202,8 +264,11 @@ def audio_chirplet_source_metrics(source) -> Mapping[str, float | int]:
 
 
 __all__ = [
+    "AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW",
     "AnalyzedAudioChirpletSource",
     "analyze_audio_chirplet_source",
+    "audio_chirplet_coefficient_row_boundary",
+    "audio_chirplet_row_statistical_coordinates",
     "audio_chirplet_source_metrics",
     "open_audio_chirplet_source",
     "prepare_analyzed_audio_chirplet_autoencoding",

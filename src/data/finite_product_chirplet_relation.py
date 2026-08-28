@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import torch
 
-from .basis_rows import PackedBasisRows
+from .basis_rows import PackedBasisLayout, PackedBasisRows
 from .finite_product_chirplet import finite_product_block_coordinates
 from .task_metric_relation import (
     TaskMetricRelation,
     TaskMetricTable,
     basis_coefficient_document_metrics,
     basis_coefficient_union,
+    basis_coefficient_union_population_sigmas,
     basis_coordinate_error_covariance,
     basis_scalar_histogram_kl,
     normalized_group_histogram_kl,
@@ -42,6 +43,7 @@ def finite_product_chirplet_temporal_metric_table(
     target,
     task_target_rows: PackedBasisRows,
     reconstruction: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
     *,
     temporal_axis_names: tuple[str, ...],
 ) -> TaskMetricTable:
@@ -97,12 +99,15 @@ def finite_product_chirplet_temporal_metric_table(
     lanes = torch.arange(scalar_capacity, device=union.target_values.device)
     live = lanes[None] < union.scalar_counts[:, None]
     scalar_groups = groups[:, None].expand_as(live)[live]
-    scalar_documents = union.document_ids[:, None].expand_as(live)[live]
+    row_sigmas = basis_coefficient_union_population_sigmas(
+        union,
+        complete_layout,
+    )
     histogram_kl = normalized_group_histogram_kl(
         union.target_values[:, :scalar_capacity][live],
         union.reconstruction_values[:, :scalar_capacity][live],
         scalar_groups,
-        target.coefficient_rms.index_select(0, scalar_documents),
+        row_sigmas[:, None].expand_as(live)[live],
         group_count=group_count,
     )
     group_documents = group_coordinates[:, 0]
@@ -143,6 +148,7 @@ def finite_product_chirplet_task_metric_relation(
     conditioning_rows: PackedBasisRows,
     conditioning_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
     *,
     basis_name: str,
     address_names: tuple[str, ...],
@@ -175,6 +181,15 @@ def finite_product_chirplet_task_metric_relation(
     )
     total_squared_error = sum_by(
         task_union.squared_error,
+        task_union.document_ids,
+        document_count,
+    )
+    task_population_sigmas = basis_coefficient_union_population_sigmas(
+        task_union,
+        complete_layout,
+    )
+    population_normalized_total_squared_error = sum_by(
+        task_union.squared_error / task_population_sigmas.square(),
         task_union.document_ids,
         document_count,
     )
@@ -213,6 +228,9 @@ def finite_product_chirplet_task_metric_relation(
             ),
             policy_rejection_squared_error=policy_rejection_squared_error,
             total_squared_error=total_squared_error,
+            population_normalized_total_squared_error=(
+                population_normalized_total_squared_error
+            ),
         )
     )
     coordinate_scales = _document_coordinate_scales(
@@ -230,7 +248,7 @@ def finite_product_chirplet_task_metric_relation(
     histogram_documents, histogram_lanes, histogram_kl = (
         basis_scalar_histogram_kl(
             task_union,
-            target.coefficient_rms,
+            complete_layout,
             active_scalar_counts,
             scalar_capacity=scalar_capacity,
         )

@@ -157,6 +157,7 @@ def publish_haar_task_basis_evaluation_artifacts(
         device,
         prepared.target,
         rows,
+        prepared.encoder.complete_layout,
         interpretation.reconstruction_geometry,
         relation,
         policy_name=policy.name,

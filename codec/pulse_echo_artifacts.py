@@ -26,7 +26,10 @@ from codec.task_basis_artifacts import (
     selected_metric_rows,
     task_metric_table,
 )
-from src.data.basis_rows import PackedBasisRows
+from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
+from src.data.coefficient_population_preconditioning import (
+    COEFFICIENT_POPULATION_PRECONDITIONING_LAW,
+)
 from src.data.pulse_echo_source_documents import (
     PULSE_ECHO_RUNTIME_SCALAR_COUNT,
 )
@@ -210,6 +213,7 @@ def _publish_pulse_echo_artifacts(
     reconstruction_fields,
     target_documents,
     reconstruction_rows: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
     relation: TaskMetricRelation,
     secondary_relation: TaskMetricRelation,
     *,
@@ -264,6 +268,7 @@ def _publish_pulse_echo_artifacts(
     difference_atlases = coefficient_difference_atlases(
         target_documents.complete_rows,
         reconstruction_rows,
+        complete_layout,
         selected_documents,
         size=coefficient_atlas_size,
         magnification=coefficient_error_magnification,
@@ -499,6 +504,9 @@ def consume_pulse_echo_artifacts(
         "child_logit_tail_mass": layout.child_logit_tail_mass,
         "coefficient_error_magnification": (
             layout.coefficient_error_magnification
+        ),
+        "coefficient_difference_normalization": (
+            COEFFICIENT_POPULATION_PRECONDITIONING_LAW
         ),
         "representatives": records,
     }

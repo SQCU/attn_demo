@@ -232,6 +232,7 @@ def _prepared_members(
                     device,
                     (source_identity,),
                     policy,
+                    member.coefficient_preconditioning,
                 ),
             )
         )
@@ -262,7 +263,9 @@ def _source_observation(
         "serialized_coefficient_relation": dict(serialized_relation),
         "density": {
             "name": density_name,
-            "coefficient_normalization": "coefficient_row_l2_rms_v1",
+            "coefficient_normalization": (
+                auto_schema.PRODUCTION_AUTOEMBEDDING_NORMALIZATION_LAW
+            ),
             "projection_families": list(
                 PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES
             ),
@@ -513,6 +516,10 @@ def evaluate_production_autoembedding_series(
                     relation_receipt,
                     "projection_family",
                 )
+                population_table = task_metric_receipt_table(
+                    relation_receipt,
+                    "population_coordinate",
+                )
                 panels.append(
                     ProductionAutoembeddingPanel(
                         checkpoint_name=checkpoint.checkpoint,
@@ -525,6 +532,14 @@ def evaluate_production_autoembedding_series(
                         projection_metrics=tuple(
                             tuple(float(value) for value in row.tolist())
                             for row in projection_table.metric_columns
+                        ),
+                        population_coordinates=tuple(
+                            (int(row[1]), int(row[2]))
+                            for row in population_table.axis_coordinates.tolist()
+                        ),
+                        population_metrics=tuple(
+                            tuple(float(value) for value in row.tolist())
+                            for row in population_table.metric_columns
                         ),
                         density_counts=density[0],
                         density_minimum=evidence.density_minimum,

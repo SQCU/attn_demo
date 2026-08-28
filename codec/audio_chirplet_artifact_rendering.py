@@ -15,6 +15,9 @@ from codec.metric_figure_rendering import (
     write_metric_grid,
 )
 from codec.repository_paths import repository_reference
+from src.data.coefficient_population_preconditioning import (
+    COEFFICIENT_POPULATION_PRECONDITIONING_LAW,
+)
 from src.data.video_export import open_video_sink
 
 
@@ -174,6 +177,7 @@ def _write_coefficient_atlas_comparison(
             (size + 12, size + 16),
             (
                 "SIGNED COMPLEX CHIRPLET COEFFICIENTS\n\n"
+                "values divided by population sigma\n"
                 "red: positive real\n"
                 "green: negative real\n"
                 "blue: imaginary magnitude\n\n"
@@ -405,6 +409,9 @@ def render_audio_chirplet_artifacts(
         "reconstruction_sample_rate": layout.reconstruction_sample_rate,
         "target_channel_count": layout.target_channel_count,
         "reconstruction_channel_count": layout.reconstruction_channel_count,
+        "coefficient_atlas_normalization": (
+            COEFFICIENT_POPULATION_PRECONDITIONING_LAW
+        ),
         "representatives": records,
     }
 

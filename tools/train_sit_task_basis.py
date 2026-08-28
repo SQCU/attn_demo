@@ -49,8 +49,8 @@ from src.data.task_basis_cover_execution import (
     TaskBasisCoverOutput,
     materialize_exhaustive_task_basis_cover_rows,
     task_basis_cover_receipt_relation,
-    task_basis_cover_contribution_coefficient_mse,
-    task_basis_cover_contribution_selected_autoembedding_mse,
+    task_basis_cover_contribution_population_normalized_coefficient_mse,
+    task_basis_cover_contribution_population_normalized_selected_autoembedding_mse,
 )
 from src.data.task_basis_cover_schedule import (
     uniform_task_basis_microbatch,
@@ -71,7 +71,7 @@ from src.data.task_metric_relation import (
 )
 from src.dnn.modules.task_basis_operations import (
     autoencode_task_basis,
-    autoembed_task_basis_rows,
+    autoembed_normalized_task_basis_rows,
 )
 from tools.retention_context import require_retention_invocation
 
@@ -214,7 +214,8 @@ def _uniform_microbatch_selections(
 class _CoverTrainingResult(NamedTuple):
     output: TaskBasisCoverOutput
     metric_receipt: object
-    selected_autoembedding_mse: torch.Tensor
+    coefficient_normalized_mse: torch.Tensor
+    selected_autoembedding_normalized_mse: torch.Tensor
     requested_row_capacity: torch.Tensor
     achieved_row_high_water: torch.Tensor
 
@@ -228,6 +229,7 @@ class _PendingDocumentSweep(NamedTuple):
     cover_count: int
     outputs: tuple[TaskBasisCoverOutput, ...]
     metric_receipts: tuple[object, ...]
+    coefficient_parts: tuple[torch.Tensor, ...]
     autoembedding_parts: tuple[torch.Tensor, ...]
     requested_row_capacities: tuple[torch.Tensor, ...]
     achieved_row_high_water: tuple[torch.Tensor, ...]
@@ -243,7 +245,7 @@ class _DocumentSweepResult(NamedTuple):
     conditioning_scalar_count: torch.Tensor
     shared_policy_row_budget: torch.Tensor
     relation: TaskMetricRelation
-    selected_autoembedding_mse: torch.Tensor
+    selected_autoembedding_normalized_mse: torch.Tensor
     requested_row_capacities: tuple[torch.Tensor, ...]
     achieved_row_high_water: tuple[torch.Tensor, ...]
 
@@ -258,7 +260,7 @@ class _MemberSweepResult(NamedTuple):
     conditioning_scalar_counts: tuple[torch.Tensor, ...]
     shared_policy_row_budgets: tuple[torch.Tensor, ...]
     relation: TaskMetricRelation
-    selected_autoembedding_mse: torch.Tensor
+    selected_autoembedding_normalized_mse: torch.Tensor
     requested_row_capacities: tuple[tuple[torch.Tensor, ...], ...]
     achieved_row_high_water: tuple[tuple[torch.Tensor, ...], ...]
 
@@ -266,7 +268,7 @@ class _MemberSweepResult(NamedTuple):
 class _LogicalTrainingUpdate(NamedTuple):
     objective: torch.Tensor
     member_relations: tuple[TaskMetricRelation, ...]
-    member_autoembedding_tables: tuple[TaskMetricTable, ...]
+    member_loss_coordinate_tables: tuple[TaskMetricTable, ...]
     member_sweeps: tuple[_MemberSweepResult, ...]
     physical_model_call_count: int
     preparation_seconds: float
@@ -295,7 +297,7 @@ class _TrainingTelemetryEnvelope(NamedTuple):
 class _TrainingTelemetryMemberReceipt(NamedTuple):
     layout: _TrainingTelemetryMemberLayout
     relation: TaskMetricRelationHostReceipt
-    autoembedding: TaskMetricTableHostReceipt
+    loss_coordinates: TaskMetricTableHostReceipt
     cover_execution: TaskMetricTableHostReceipt
     policy_response: TaskMetricTableHostReceipt
 
@@ -376,20 +378,26 @@ def _microbatch_cover_training_round(
     """Backpropagate one cover of one sampled ragged microbatch."""
 
     autoencoding = autoencode_task_basis(model, prepared.encoder)
-    autoembedding = autoembed_task_basis_rows(model, prepared.encoder)
+    normalized_autoembedding = autoembed_normalized_task_basis_rows(
+        model,
+        prepared.encoder,
+    )
     reconstruction = autoencoding.decoder.rows
+    normalized_reconstruction = autoencoding.decoder.normalized_rows
     coefficient_part = (
-        task_basis_cover_contribution_coefficient_mse(
+        task_basis_cover_contribution_population_normalized_coefficient_mse(
             prepared.cover_targets.covered_complete_rows,
-            reconstruction,
+            normalized_reconstruction,
+            prepared.encoder.complete_layout,
             prepared.cover_targets.selection,
         )
         / prepared.cover_targets.selection.cover_counts.to(torch.float32)
     )
     selected_autoembedding_part = (
-        task_basis_cover_contribution_selected_autoembedding_mse(
+        task_basis_cover_contribution_population_normalized_selected_autoembedding_mse(
             prepared.cover_targets.covered_complete_rows,
-            autoembedding,
+            normalized_autoembedding,
+            prepared.encoder.complete_layout,
             prepared.cover_targets.selection,
         )
         / prepared.cover_targets.selection.cover_counts.to(torch.float32)
@@ -439,7 +447,10 @@ def _microbatch_cover_training_round(
             rows=reconstruction._replace(values=reconstruction.values.detach()),
         ),
         metric_receipt=retain_task_basis_cover_metric_receipt(metric_receipt),
-        selected_autoembedding_mse=selected_autoembedding_part.detach(),
+        coefficient_normalized_mse=coefficient_part.detach(),
+        selected_autoembedding_normalized_mse=(
+            selected_autoembedding_part.detach()
+        ),
         requested_row_capacity=(
             ownership.requested_row_capacities[0].detach()
         ),
@@ -462,6 +473,7 @@ def _initialize_pending_document_sweep(
         cover_count=document.cover_count,
         outputs=(),
         metric_receipts=(),
+        coefficient_parts=(),
         autoembedding_parts=(),
         requested_row_capacities=(),
         achieved_row_high_water=(),
@@ -475,8 +487,12 @@ def _append_document_cover_result(
     return pending._replace(
         outputs=pending.outputs + (result.output,),
         metric_receipts=pending.metric_receipts + (result.metric_receipt,),
+        coefficient_parts=(
+            pending.coefficient_parts + (result.coefficient_normalized_mse,)
+        ),
         autoembedding_parts=(
-            pending.autoembedding_parts + (result.selected_autoembedding_mse,)
+            pending.autoembedding_parts
+            + (result.selected_autoembedding_normalized_mse,)
         ),
         requested_row_capacities=(
             pending.requested_row_capacities
@@ -509,6 +525,28 @@ def _finalize_document_sweep(
         ),
         pending.metric_receipts,
     )
+    coefficient_normalized_mse = torch.stack(
+        pending.coefficient_parts
+    ).sum(0)
+    measured_tables = []
+    for table in measured.tables:
+        match table.name:
+            case "document":
+                normalized_position = table.metric_names.index(
+                    "population_normalized_total_coefficient_mse"
+                )
+                columns = table.metric_columns.clone()
+                columns[:, normalized_position] = (
+                    coefficient_normalized_mse.to(columns.dtype)
+                )
+                measured_tables.append(
+                    table._replace(
+                        metric_columns=columns,
+                    )
+                )
+            case _:
+                measured_tables.append(table)
+    measured = measured._replace(tables=tuple(measured_tables))
     retained_tables = []
     for table in measured.tables:
         match table.name in measured.retained_population_tables:
@@ -539,7 +577,7 @@ def _finalize_document_sweep(
         conditioning_scalar_count=conditioning_scalar_count,
         shared_policy_row_budget=shared_policy_row_budget,
         relation=relation,
-        selected_autoembedding_mse=torch.stack(
+        selected_autoembedding_normalized_mse=torch.stack(
             pending.autoembedding_parts
         ).sum(0),
         requested_row_capacities=(pending.requested_row_capacities),
@@ -612,9 +650,9 @@ def _aggregate_member_sweeps(
                                 for document in member_documents
                             )
                         ),
-                        selected_autoembedding_mse=torch.cat(
+                        selected_autoembedding_normalized_mse=torch.cat(
                             tuple(
-                                document.selected_autoembedding_mse
+                                document.selected_autoembedding_normalized_mse
                                 for document in member_documents
                             )
                         ),
@@ -631,40 +669,46 @@ def _aggregate_member_sweeps(
     return tuple(sweeps)
 
 
-def _member_autoembedding_tables(
+def _member_loss_coordinate_tables(
     sweeps: tuple[_MemberSweepResult, ...],
 ) -> tuple[TaskMetricTable, ...]:
     tables = []
     for sweep in sweeps:
         row_counts = torch.stack(sweep.conditioning_row_counts).to(
-            sweep.selected_autoembedding_mse.dtype
+            sweep.selected_autoembedding_normalized_mse.dtype
         )
         scalar_counts = torch.stack(sweep.conditioning_scalar_counts).to(
-            sweep.selected_autoembedding_mse.dtype
+            sweep.selected_autoembedding_normalized_mse.dtype
         )
-        reported_mse = torch.where(
+        reported_autoembedding_mse = torch.where(
             scalar_counts.gt(0),
-            sweep.selected_autoembedding_mse,
-            sweep.selected_autoembedding_mse.new_full(
-                sweep.selected_autoembedding_mse.shape,
+            sweep.selected_autoembedding_normalized_mse,
+            sweep.selected_autoembedding_normalized_mse.new_full(
+                sweep.selected_autoembedding_normalized_mse.shape,
                 torch.nan,
             ),
         )
         tables.append(
             TaskMetricTable(
-                name=f"{sweep.member_name}.document",
+                name=f"{sweep.member_name}.autoembedding_loss_coordinates",
                 axis_names=("source_identity",),
-                axis_coordinates=sweep.selected_autoembedding_mse.new_tensor(
-                    sweep.source_identities,
-                    dtype=torch.int64,
-                )[:, None],
+                axis_coordinates=(
+                    sweep.selected_autoembedding_normalized_mse.new_tensor(
+                        sweep.source_identities,
+                        dtype=torch.int64,
+                    )[:, None]
+                ),
                 metric_names=(
                     "selected_autoembedding_coefficient_rows",
                     "selected_autoembedding_coefficient_scalars",
-                    "selected_autoembedding_coefficient_mse",
+                    "selected_autoembedding_population_normalized_coefficient_mse",
                 ),
                 metric_columns=torch.stack(
-                    (row_counts, scalar_counts, reported_mse),
+                    (
+                        row_counts,
+                        scalar_counts,
+                        reported_autoembedding_mse,
+                    ),
                     dim=1,
                 ),
             )
@@ -747,7 +791,9 @@ def _gradient_accumulation_update(
         member_relations=tuple(
             sweep.relation for sweep in member_sweeps
         ),
-        member_autoembedding_tables=_member_autoembedding_tables(member_sweeps),
+        member_loss_coordinate_tables=_member_loss_coordinate_tables(
+            member_sweeps
+        ),
         member_sweeps=member_sweeps,
         physical_model_call_count=physical_model_call_count,
         preparation_seconds=preparation_seconds,
@@ -860,10 +906,10 @@ def _training_telemetry_publication(
     tables = []
     retained_population_tables = []
     member_layouts = []
-    for relation, autoembedding, sweep in (
+    for relation, loss_coordinates, sweep in (
         zip(
             logical_update.member_relations,
-            logical_update.member_autoembedding_tables,
+            logical_update.member_loss_coordinate_tables,
             logical_update.member_sweeps,
             strict=True,
         )
@@ -877,9 +923,10 @@ def _training_telemetry_publication(
             sweep,
         )
         tables.extend(relation.tables)
-        tables.append(autoembedding)
+        tables.append(loss_coordinates)
         tables.append(cover_execution)
         tables.append(policy_response)
+        retained_population_tables.append(loss_coordinates.name)
         retained_population_tables.append(cover_execution.name)
         retained_population_tables.append(policy_response.name)
         member_layouts.append(
@@ -931,7 +978,7 @@ def _training_telemetry_member_receipts(
     members = []
     for layout in layouts:
         relation_tables = remaining[: layout.task_table_count]
-        autoembedding = remaining[layout.task_table_count]
+        loss_coordinates = remaining[layout.task_table_count]
         cover_execution = remaining[layout.task_table_count + 1]
         policy_response = remaining[layout.task_table_count + 2]
         remaining = remaining[layout.task_table_count + 3 :]
@@ -945,7 +992,7 @@ def _training_telemetry_member_receipts(
                     ),
                     tables=relation_tables,
                 ),
-                autoembedding=autoembedding,
+                loss_coordinates=loss_coordinates,
                 cover_execution=cover_execution,
                 policy_response=policy_response,
             )
@@ -955,19 +1002,26 @@ def _training_telemetry_member_receipts(
 
 def _column_distribution(
     tables: tuple[TaskMetricTableHostReceipt, ...],
-    metric_position: int,
+    metric_name: str,
 ) -> dict[str, float]:
+    metric_positions = tuple(
+        table.metric_names.index(metric_name) for table in tables
+    )
     finite_count = sum(
-        int(table.finite_counts[metric_position]) for table in tables
+        int(table.finite_counts[position])
+        for table, position in zip(tables, metric_positions, strict=True)
     )
     undefined_count = sum(
-        int(table.undefined_counts[metric_position]) for table in tables
+        int(table.undefined_counts[position])
+        for table, position in zip(tables, metric_positions, strict=True)
     )
     finite_sum = sum(
-        float(table.finite_sums[metric_position]) for table in tables
+        float(table.finite_sums[position])
+        for table, position in zip(tables, metric_positions, strict=True)
     )
     finite_square_sum = sum(
-        float(table.finite_square_sums[metric_position]) for table in tables
+        float(table.finite_square_sums[position])
+        for table, position in zip(tables, metric_positions, strict=True)
     )
     match finite_count, undefined_count:
         case 0, _:
@@ -988,9 +1042,15 @@ def _column_distribution(
 def _column_distributions(
     tables: tuple[TaskMetricTableHostReceipt, ...],
 ) -> dict[str, object]:
+    return _selected_column_distributions(tables, tables[0].metric_names)
+
+
+def _selected_column_distributions(
+    tables: tuple[TaskMetricTableHostReceipt, ...],
+    metric_names: tuple[str, ...],
+) -> dict[str, object]:
     return {
-        name: _column_distribution(tables, metric_position)
-        for metric_position, name in enumerate(tables[0].metric_names)
+        name: _column_distribution(tables, name) for name in metric_names
     }
 
 
@@ -1075,7 +1135,11 @@ def _telemetry_envelope(
             "training_seconds": training_seconds,
             "presented_documents": presented,
             "training_objective_semantics": (
-                "exhaustive_owned_cover_objective_over_complete_document_rows"
+                "population_normalized_coefficient_and_autoembedding_error_"
+                "before_c_out_with_exhaustive_owned_cover_reduction"
+            ),
+            "coefficient_task_metric_semantics": (
+                "raw_task_coefficient_units_after_population_c_out"
             ),
             "complete_document_metric_materialization": (
                 "exactly_once_full_document_receipts_before_optimizer_step"
@@ -1212,17 +1276,20 @@ def _telemetry_record(
         "source_members": source_receipts,
         "objective": objective,
         "gradient_norm": gradient_norm,
-        "task_columns": _column_distributions(document_tables),
+        "task_columns": _selected_column_distributions(
+            document_tables,
+            BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES,
+        ),
         "task_columns_by_source": {
             member.layout.name: _column_distributions((table,))
             for member, table in zip(members, document_tables, strict=True)
         },
-        "coefficient_autoembedding_task_columns": _column_distributions(
-            tuple(member.autoembedding for member in members)
+        "coefficient_autoembedding_loss_coordinate_columns": _column_distributions(
+            tuple(member.loss_coordinates for member in members)
         ),
-        "coefficient_autoembedding_task_columns_by_source": {
+        "coefficient_autoembedding_loss_coordinate_columns_by_source": {
             member.layout.name: _column_distributions(
-                (member.autoembedding,)
+                (member.loss_coordinates,)
             )
             for member in members
         },

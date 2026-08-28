@@ -26,6 +26,7 @@ _MODULE_EXPORTS = {
         "TaskBasisExecutionWorkspace",
         "allocate_task_basis_workspace",
         "autoencode_task_basis",
+        "autoembed_normalized_task_basis_rows",
         "autoembed_task_basis_rows",
         "decode_task_basis_prepared",
         "decode_task_basis_metadata",

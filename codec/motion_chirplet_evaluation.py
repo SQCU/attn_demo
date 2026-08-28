@@ -131,6 +131,7 @@ def publish_motion_chirplet_evaluation_artifacts(
         interpretation.reconstruction,
         prepared.target,
         rows,
+        prepared.encoder.complete_layout,
         relation,
         interpretation.relation,
         policy_name=policy.name,

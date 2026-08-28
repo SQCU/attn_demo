@@ -361,11 +361,14 @@ fun completeDescendantInterval levelOffset schedule path laterStage =
  * simply omit exhausted axes.  Bounded-domain valid descendant counts replace
  * stageProduct without changing the prefix interval law. *)
 
+datatype coefficientProjectionFamily = CoarsestProjection | RefinedProjection
+
 type coefficient =
   { address : address
   , refinementStage : int
   , mortonPath : mortonPath
   , graphNodePosition : int
+  , projectionFamily : coefficientProjectionFamily
   , statisticalClass : int
   , resolutionBand : int
   , validCount : int
@@ -375,7 +378,10 @@ type coefficient =
 (** validCount and values are codomain lanes.  They do not contribute digits
  * to address, refinementGraph, branchCount, or Morton ordering.  Statistical
  * class and resolution band are source analysis facts used only to select a
- * population sigma.  In particular, refinementStage is not a sigma band. *)
+ * population sigma.  Projection family is a separate source-authored scatter/
+ * gather operand for the two admitted coefficient affine pairs.  In
+ * particular, refinementStage is neither a sigma band nor a projection-family
+ * discriminator. *)
 
 val float32Tiny = Math.pow (2.0, ~126.0)
 
@@ -1100,11 +1106,27 @@ fun padH hiddenDim input =
 fun prefix count input =
   Vector.tabulate (count, fn index => Vector.sub (input, index))
 
-type coefficientAffines =
-  { hiddenDim : int
-  , embedding : affine
+type coefficientAffinePair =
+  { embedding : affine
   , unembedding : affine
   }
+
+type coefficientAffines =
+  { hiddenDim : int
+  , coarsest : coefficientAffinePair
+  , refined : coefficientAffinePair
+  }
+
+fun coefficientAffinePairForFamily
+      ({coarsest, refined, ...} : coefficientAffines)
+      projectionFamily =
+  case projectionFamily of
+      CoarsestProjection => coarsest
+    | RefinedProjection => refined
+
+fun coefficientAffinePairForRow affines
+      ({projectionFamily, ...} : coefficient) =
+  coefficientAffinePairForFamily affines projectionFamily
 
 fun applyCoefficientCIn populationSigmas (coefficient : coefficient) =
   let
@@ -1121,17 +1143,20 @@ fun applyCoefficientCOut populationSigmas coefficient normalizedValues =
   end
 
 fun embedCoefficient
-      ({hiddenDim, embedding, ...} : coefficientAffines)
+      (affines as {hiddenDim, ...} : coefficientAffines)
       populationSigmas
       coefficient =
-  dense embedding (padH hiddenDim (applyCoefficientCIn populationSigmas coefficient))
+  dense
+    (#embedding (coefficientAffinePairForRow affines coefficient))
+    (padH hiddenDim (applyCoefficientCIn populationSigmas coefficient))
 
 fun unembedNormalizedCoefficient
-      ({unembedding, ...} : coefficientAffines)
+      affines
       ({ address
        , refinementStage
        , mortonPath
        , graphNodePosition
+       , projectionFamily
        , statisticalClass
        , resolutionBand
        , validCount
@@ -1142,10 +1167,17 @@ fun unembedNormalizedCoefficient
   , refinementStage = refinementStage
   , mortonPath = mortonPath
   , graphNodePosition = graphNodePosition
+  , projectionFamily = projectionFamily
   , statisticalClass = statisticalClass
   , resolutionBand = resolutionBand
   , validCount = validCount
-  , values = prefix validCount (dense unembedding hidden)
+  , values =
+      prefix
+        validCount
+        (dense
+          (#unembedding
+            (coefficientAffinePairForFamily affines projectionFamily))
+          hidden)
   }
 
 fun restoreCoefficient populationSigmas (coefficient : coefficient) =
@@ -1153,6 +1185,7 @@ fun restoreCoefficient populationSigmas (coefficient : coefficient) =
   , refinementStage = #refinementStage coefficient
   , mortonPath = #mortonPath coefficient
   , graphNodePosition = #graphNodePosition coefficient
+  , projectionFamily = #projectionFamily coefficient
   , statisticalClass = #statisticalClass coefficient
   , resolutionBand = #resolutionBand coefficient
   , validCount = #validCount coefficient
@@ -1295,13 +1328,19 @@ fun autoembedDocument
  * is mapped over every configured source document; no synthesis functional or
  * source case participates.  An empty selected relation has no error value and
  * cannot be represented as a successful zero-error observation.  Production
- * additionally retains one fixed-bound density of each normalized input scalar
- * against its normalized output scalar and partitions counts/error only by the
- * admitted refinementStage = 0 versus refinementStage > 0 projection pairs. *)
-datatype coefficientProjectionFamily = CoarsestProjection | RefinedProjection
+ * retains one fixed-bound density of each normalized input scalar against its
+ * normalized output scalar.  Projection-family evidence uses the explicit
+ * source-authored affine-family column, while population evidence uses the
+ * independent statistical-class/resolution-band foreign key.  Neither is
+ * derived from refinementStage. *)
 
 type normalizedCoefficientPair =
   { family : coefficientProjectionFamily
+  , statisticalClass : int
+  , resolutionBand : int
+  , populationSigma : scalar
+  , rawTarget : scalar
+  , rawOutput : scalar
   , target : scalar
   , output : scalar
   }
@@ -1312,17 +1351,31 @@ type autoembeddingProjectionEvidence =
   , selectedCoefficientScalars : int
   , densityOutOfBoundScalars : int
   , nonfiniteScalars : int
-  , normalizedCoefficientMSE : scalar option
+  , rawCoefficientMSEAfterCOut : scalar option
+  , normalizedCoefficientMSEBeforeCOut : scalar option
+  }
+
+type autoembeddingPopulationEvidence =
+  { statisticalClass : int
+  , resolutionBand : int
+  , populationSigma : scalar
+  , selectedCoefficientRows : int
+  , selectedCoefficientScalars : int
+  , densityOutOfBoundScalars : int
+  , nonfiniteScalars : int
+  , rawCoefficientMSEAfterCOut : scalar option
+  , normalizedCoefficientMSEBeforeCOut : scalar option
   }
 
 type autoembeddingEvidence =
   { selectedCoefficientRows : int
   , selectedCoefficientScalars : int
-  , targetCoefficientRMS : scalar option
-  , autoembeddedCoefficientRMS : scalar option
-  , coefficientMSE : scalar option
-  , normalizedCoefficientMSE : scalar option
+  , targetCoefficientRMSAfterCOut : scalar option
+  , autoembeddedCoefficientRMSAfterCOut : scalar option
+  , rawCoefficientMSEAfterCOut : scalar option
+  , normalizedCoefficientMSEBeforeCOut : scalar option
   , projectionEvidence : autoembeddingProjectionEvidence list
+  , populationEvidence : autoembeddingPopulationEvidence list
   , densityName : string
   , densityMinimum : scalar
   , densityMaximum : scalar
@@ -1334,12 +1387,6 @@ val autoembeddingDensityName = "normalized_coefficient_transport_density_v1"
 val autoembeddingDensityMinimum = ~8.0
 val autoembeddingDensityMaximum = 8.0
 val autoembeddingDensityBinCount = 64
-
-fun coefficientProjectionFamily
-      ({refinementStage, ...} : coefficient) =
-  case refinementStage of
-      0 => CoarsestProjection
-    | _ => RefinedProjection
 
 fun selectedScalarCount coefficients =
   List.foldl
@@ -1427,7 +1474,12 @@ fun normalizedCoefficientPairs populationSigmas (targets, outputs) =
           List.tabulate
             (#validCount target,
              fn lane =>
-               { family = coefficientProjectionFamily target
+               { family = #projectionFamily target
+               , statisticalClass = #statisticalClass target
+               , resolutionBand = #resolutionBand target
+               , populationSigma = sigma
+               , rawTarget = Vector.sub (#values target, lane)
+               , rawOutput = Vector.sub (#values output, lane)
                , target = Vector.sub (#values target, lane) / sigma
                , output = Vector.sub (#values output, lane) / sigma
                })
@@ -1457,7 +1509,8 @@ fun autoembeddingProjectionEvidence family targets pairs =
   let
     val rows =
       List.filter
-        (fn coefficient => coefficientProjectionFamily coefficient = family)
+        (fn (coefficient : coefficient) =>
+          #projectionFamily coefficient = family)
         targets
     val selectedPairs =
       List.filter
@@ -1478,16 +1531,94 @@ fun autoembeddingProjectionEvidence family targets pairs =
           end)
         0.0
         finitePairs
+    val rawSquareError =
+      List.foldl
+        (fn ({rawTarget, rawOutput, ...} : normalizedCoefficientPair, sum) =>
+          let
+            val difference = rawTarget - rawOutput
+          in
+            sum + difference * difference
+          end)
+        0.0
+        finitePairs
   in
     { family = family
     , selectedCoefficientRows = List.length rows
     , selectedCoefficientScalars = scalars
     , densityOutOfBoundScalars = finite - List.length inBoundPairs
     , nonfiniteScalars = scalars - finite
-    , normalizedCoefficientMSE =
+    , rawCoefficientMSEAfterCOut =
+        case (scalars, finite = scalars) of
+            (0, _) => NONE
+          | (_, true) => SOME (rawSquareError / Real.fromInt scalars)
+          | (_, false) => NONE
+    , normalizedCoefficientMSEBeforeCOut =
         case (scalars, finite = scalars) of
             (0, _) => NONE
           | (_, true) => SOME (squareError / Real.fromInt scalars)
+          | (_, false) => NONE
+    }
+  end
+
+fun coefficientHasPopulationCoordinate
+      ({statisticalClass, resolutionBand, ...} : coefficientPopulationSigma)
+      (coefficient : coefficient) =
+  #statisticalClass coefficient = statisticalClass
+  andalso #resolutionBand coefficient = resolutionBand
+
+fun pairHasPopulationCoordinate
+      ({statisticalClass, resolutionBand, ...} : coefficientPopulationSigma)
+      (pair : normalizedCoefficientPair) =
+  #statisticalClass pair = statisticalClass
+  andalso #resolutionBand pair = resolutionBand
+
+fun autoembeddingPopulationEvidence population targets pairs =
+  let
+    val selectedRows =
+      List.filter (coefficientHasPopulationCoordinate population) targets
+    val selectedPairs =
+      List.filter (pairHasPopulationCoordinate population) pairs
+    val finitePairs = List.filter pairIsFinite selectedPairs
+    val inBoundPairs = List.filter pairIsInDensityBounds selectedPairs
+    val scalars = List.length selectedPairs
+    val finite = List.length finitePairs
+    val normalizedSquareError =
+      List.foldl
+        (fn ({target, output, ...} : normalizedCoefficientPair, sum) =>
+          let
+            val difference = target - output
+          in
+            sum + difference * difference
+          end)
+        0.0
+        finitePairs
+    val rawSquareError =
+      List.foldl
+        (fn ({rawTarget, rawOutput, ...} : normalizedCoefficientPair, sum) =>
+          let
+            val difference = rawTarget - rawOutput
+          in
+            sum + difference * difference
+          end)
+        0.0
+        finitePairs
+  in
+    { statisticalClass = #statisticalClass population
+    , resolutionBand = #resolutionBand population
+    , populationSigma = #sigma population
+    , selectedCoefficientRows = List.length selectedRows
+    , selectedCoefficientScalars = scalars
+    , densityOutOfBoundScalars = finite - List.length inBoundPairs
+    , nonfiniteScalars = scalars - finite
+    , rawCoefficientMSEAfterCOut =
+        case (scalars, finite = scalars) of
+            (0, _) => NONE
+          | (_, true) => SOME (rawSquareError / Real.fromInt scalars)
+          | (_, false) => NONE
+    , normalizedCoefficientMSEBeforeCOut =
+        case (scalars, finite = scalars) of
+            (0, _) => NONE
+          | (_, true) => SOME (normalizedSquareError / Real.fromInt scalars)
           | (_, false) => NONE
     }
   end
@@ -1561,19 +1692,19 @@ fun autoembeddingEvidence affines populationSigmas document =
   in
     { selectedCoefficientRows = List.length targets
     , selectedCoefficientScalars = scalars
-    , targetCoefficientRMS =
+    , targetCoefficientRMSAfterCOut =
         case targetDefined of
             true => SOME (Math.sqrt (targetEnergy / denominator))
           | false => NONE
-    , autoembeddedCoefficientRMS =
+    , autoembeddedCoefficientRMSAfterCOut =
         case outputDefined of
             true => SOME (Math.sqrt (outputEnergy / denominator))
           | false => NONE
-    , coefficientMSE =
+    , rawCoefficientMSEAfterCOut =
         case pairDefined of
             true => SOME (error / denominator)
           | false => NONE
-    , normalizedCoefficientMSE =
+    , normalizedCoefficientMSEBeforeCOut =
         case pairDefined of
             true => SOME (normalizedError / denominator)
           | false => NONE
@@ -1582,6 +1713,16 @@ fun autoembeddingEvidence affines populationSigmas document =
           (fn family =>
             autoembeddingProjectionEvidence family targets pairs)
           [CoarsestProjection, RefinedProjection]
+    , populationEvidence =
+        List.map
+          (fn population =>
+            autoembeddingPopulationEvidence population targets pairs)
+          (List.filter
+            (fn population =>
+              List.exists
+                (coefficientHasPopulationCoordinate population)
+                targets)
+            populationSigmas)
     , densityName = autoembeddingDensityName
     , densityMinimum = autoembeddingDensityMinimum
     , densityMaximum = autoembeddingDensityMaximum

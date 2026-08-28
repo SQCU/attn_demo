@@ -5,11 +5,12 @@ from collections.abc import Sequence
 import torch
 import torch.nn.functional as F
 
-from src.data.basis_rows import PackedBasisRows
+from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
 from src.data.task_metric_relation import (
     TaskMetricRelation,
     TaskMetricTable,
     basis_coefficient_union,
+    basis_coefficient_union_population_sigmas,
     task_metric_table,
 )
 
@@ -180,6 +181,7 @@ def mean_metric_rows_over_trailing_coordinates(
 def coefficient_difference_atlases(
     target_rows: PackedBasisRows,
     reconstruction: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
     selected_documents: Sequence[int],
     *,
     size: int,
@@ -193,6 +195,10 @@ def coefficient_difference_atlases(
         reconstruction,
         scalar_capacity=scalar_capacity,
     )
+    population_sigmas = basis_coefficient_union_population_sigmas(
+        union,
+        complete_layout,
+    )
     atlases = []
     for document in selected_documents:
         union_positions = torch.nonzero(
@@ -203,13 +209,11 @@ def coefficient_difference_atlases(
             union.target_values.index_select(0, selected)
             - union.reconstruction_values.index_select(0, selected)
         ).to(torch.float32)
-        target_scale = (
-            union.target_values.index_select(0, selected)
-            .abs()
-            .amax()
-            .clamp_min(torch.finfo(torch.float32).tiny)
+        selected_sigmas = population_sigmas.index_select(
+            0,
+            selected,
         )
-        normalized = (difference * magnification / target_scale).clamp(
+        normalized = (difference * magnification / selected_sigmas[:, None]).clamp(
             -1.0,
             1.0,
         )

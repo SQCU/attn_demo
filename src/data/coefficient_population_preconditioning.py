@@ -24,6 +24,15 @@ import torch
 CoefficientPopulationPreconditioningLaw = Literal[
     "edm_population_standard_deviation_by_statistical_class_and_resolution_band_v1"
 ]
+COEFFICIENT_POPULATION_PRECONDITIONING_LAW = (
+    "edm_population_standard_deviation_by_"
+    "statistical_class_and_resolution_band_v1"
+)
+CoefficientRowPopulationCoordinateLaw = Literal[
+    "basis_round_address_column_0",
+    "window_family_address_column_0",
+    "declared_finite_product_analysis_band",
+]
 
 
 class CoefficientPopulationSigmaEntry(NamedTuple):
@@ -54,6 +63,14 @@ class PackedCoefficientRowStatisticalCoordinates(NamedTuple):
 
     statistical_class_ids: torch.Tensor
     resolution_band_ids: torch.Tensor
+
+
+class PackedCoefficientRowBoundary(NamedTuple):
+    """Source-declared affine operands aligned with complete coefficient rows."""
+
+    coordinate_law: CoefficientRowPopulationCoordinateLaw
+    projection_family_ids: torch.Tensor
+    statistical_coordinates: PackedCoefficientRowStatisticalCoordinates
 
 
 class PackedCoefficientPreconditioning(NamedTuple):
@@ -261,6 +278,19 @@ def bind_coefficient_population_preconditioning(
     )
 
 
+def bind_configured_coefficient_preconditioning(
+    configuration: CoefficientPopulationPreconditioning,
+    boundary: PackedCoefficientRowBoundary,
+    reference_values: torch.Tensor,
+) -> PackedCoefficientPreconditioning:
+    """Lower and bind one configured sparse sigma relation on its row device."""
+
+    return bind_coefficient_population_preconditioning(
+        pack_coefficient_population_sigma(configuration, reference_values),
+        boundary.statistical_coordinates,
+    )
+
+
 def selected_coefficient_sigma_positions(
     preconditioning: PackedCoefficientPreconditioning,
     complete_row_positions: torch.Tensor,
@@ -305,13 +335,17 @@ def restore_coefficient_values(
 
 
 __all__: Sequence[str] = (
+    "COEFFICIENT_POPULATION_PRECONDITIONING_LAW",
     "CoefficientPopulationPreconditioning",
     "CoefficientPopulationPreconditioningLaw",
     "CoefficientPopulationSigmaEntry",
+    "CoefficientRowPopulationCoordinateLaw",
     "PackedCoefficientPopulationSigma",
     "PackedCoefficientPreconditioning",
+    "PackedCoefficientRowBoundary",
     "PackedCoefficientRowStatisticalCoordinates",
     "bind_coefficient_population_preconditioning",
+    "bind_configured_coefficient_preconditioning",
     "coefficient_population_preconditioning_from_mapping",
     "coefficient_population_sigmas",
     "pack_coefficient_population_sigma",

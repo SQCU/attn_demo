@@ -22,11 +22,21 @@ from src.data.audio_chirplet_analysis import (
     AudioCompleteFrameRowChunk,
     audio_complete_frame_row_chunks,
 )
-from src.data.audio_chirplet_autoencoding import sample_audio_chirplet_source
+from src.data.audio_chirplet_autoencoding import (
+    AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW,
+    AnalyzedAudioChirpletSource,
+    audio_chirplet_coefficient_row_boundary,
+    audio_chirplet_row_statistical_coordinates,
+    sample_audio_chirplet_source,
+)
 from src.data.audio_chirplet_types import AudioChirpletConfig
 from src.data.basis_rows import PackedBasisRows
 from src.data.haar_coefficient_types import HaarCoefficientRelation
 from src.data.haar_task_basis import HaarTaskBasisConfig
+from src.data.haar_task_basis import haar_coefficient_row_boundary
+from src.data.finite_product_chirplet_documents import (
+    finite_product_chirplet_coefficient_row_boundary,
+)
 from src.data.motion_chirplet_source_documents import (
     AnalyzedMotionChirpletSource,
     MotionChirpletConfig,
@@ -103,33 +113,48 @@ def source_resolution_band_rows(
     """Select the source-declared resolution coordinate exactly once."""
 
     match source_case, analyzed:
-        case HaarTaskBasisConfig(), HaarCoefficientRelation(rows=rows):
-            basis_rounds = rows.addresses[:, 0].to(torch.int64)
+        case (
+            AudioChirpletConfig(),
+            AnalyzedAudioChirpletSource(complete=complete),
+        ):
+            rows = complete.complete_rows
+            boundary = audio_chirplet_coefficient_row_boundary(rows)
             return SourceResolutionBandRows(
-                coordinate_law="basis_round_address_column_0",
+                coordinate_law=boundary.coordinate_law,
                 rows=rows,
-                statistical_class_coordinates=basis_rounds.ne(0).to(
-                    torch.int64
+                statistical_class_coordinates=(
+                    boundary.statistical_coordinates.statistical_class_ids
                 ),
-                band_coordinates=basis_rounds,
+                band_coordinates=(
+                    boundary.statistical_coordinates.resolution_band_ids
+                ),
+            )
+        case HaarTaskBasisConfig(), HaarCoefficientRelation(rows=rows):
+            boundary = haar_coefficient_row_boundary(rows)
+            return SourceResolutionBandRows(
+                coordinate_law=boundary.coordinate_law,
+                rows=rows,
+                statistical_class_coordinates=(
+                    boundary.statistical_coordinates.statistical_class_ids
+                ),
+                band_coordinates=(
+                    boundary.statistical_coordinates.resolution_band_ids
+                ),
             )
         case (
             MotionChirpletConfig(),
             AnalyzedMotionChirpletSource(complete=complete),
         ):
             rows = complete.complete_rows
+            boundary = finite_product_chirplet_coefficient_row_boundary(rows)
             return SourceResolutionBandRows(
-                coordinate_law="declared_finite_product_analysis_band",
+                coordinate_law=boundary.coordinate_law,
                 rows=rows,
-                statistical_class_coordinates=torch.zeros(
-                    rows.values.shape[0],
-                    dtype=torch.int64,
-                    device=rows.values.device,
+                statistical_class_coordinates=(
+                    boundary.statistical_coordinates.statistical_class_ids
                 ),
-                band_coordinates=torch.zeros(
-                    rows.values.shape[0],
-                    dtype=torch.int64,
-                    device=rows.values.device,
+                band_coordinates=(
+                    boundary.statistical_coordinates.resolution_band_ids
                 ),
             )
         case (
@@ -137,18 +162,15 @@ def source_resolution_band_rows(
             AnalyzedPulseEchoSource(complete=complete),
         ):
             rows = complete.complete_rows
+            boundary = finite_product_chirplet_coefficient_row_boundary(rows)
             return SourceResolutionBandRows(
-                coordinate_law="declared_finite_product_analysis_band",
+                coordinate_law=boundary.coordinate_law,
                 rows=rows,
-                statistical_class_coordinates=torch.zeros(
-                    rows.values.shape[0],
-                    dtype=torch.int64,
-                    device=rows.values.device,
+                statistical_class_coordinates=(
+                    boundary.statistical_coordinates.statistical_class_ids
                 ),
-                band_coordinates=torch.zeros(
-                    rows.values.shape[0],
-                    dtype=torch.int64,
-                    device=rows.values.device,
+                band_coordinates=(
+                    boundary.statistical_coordinates.resolution_band_ids
                 ),
             )
         case unsupported:
@@ -233,18 +255,17 @@ def device_audio_resolution_band_chunk_moments(
     )
     live_lanes = lane_ordinals[None, :].lt(valid_counts[:, None])
     live_values = torch.where(live_lanes, values, 0.0)
-    return DeviceResolutionBandMoments(
-        statistical_class_coordinates=torch.zeros(
-            1,
-            dtype=torch.int64,
-            device=values.device,
-        ),
-        band_coordinates=torch.full(
+    coordinates = audio_chirplet_row_statistical_coordinates(
+        torch.full(
             (1,),
             chunk.window_family,
             dtype=torch.int64,
             device=values.device,
-        ),
+        )
+    )
+    return DeviceResolutionBandMoments(
+        statistical_class_coordinates=coordinates.statistical_class_ids,
+        band_coordinates=coordinates.resolution_band_ids,
         complete_row_counts=torch.full(
             (1,),
             values.shape[0],
@@ -370,7 +391,7 @@ def measure_source_resolution_band_population(
                 )
             return DeviceSourceBandPopulation(
                 member.name,
-                "window_family_address_column_0",
+                AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW,
                 tuple(int(value) for value in source_identities),
                 combine_device_resolution_band_moments(audio_identity_moments),
             )

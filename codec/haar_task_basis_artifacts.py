@@ -18,11 +18,16 @@ from codec.task_basis_artifacts import (
     task_metric_table,
 )
 from codec.repository_paths import repository_reference
-from src.data.basis_rows import PackedBasisRows
+from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
+from src.data.coefficient_population_preconditioning import (
+    COEFFICIENT_POPULATION_PRECONDITIONING_LAW,
+)
 from src.data.haar_task_basis import PackedHaarDocuments
 from src.data.task_metric_relation import (
     TaskMetricRelation,
     basis_coefficient_union,
+    basis_coefficient_union_population_sigmas,
+    basis_rows_population_sigmas,
 )
 
 
@@ -141,6 +146,7 @@ def _mallat_atlas(
 def _artifact_atlases(
     target: PackedHaarDocuments,
     reconstruction: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
     reconstruction_geometry,
     selected_documents: torch.Tensor,
     *,
@@ -148,13 +154,13 @@ def _artifact_atlases(
     magnification: float,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     target_rows = target.complete_rows
-    target_normalization = target.coefficient_rms.index_select(
-        0,
-        target_rows.document_ids,
+    target_normalization = basis_rows_population_sigmas(
+        target_rows,
+        complete_layout,
     )
-    reconstruction_normalization = target.coefficient_rms.index_select(
-        0,
-        reconstruction.document_ids,
+    reconstruction_normalization = basis_rows_population_sigmas(
+        reconstruction,
+        complete_layout,
     )
     target_colors = _signed_false_color(
         target_rows.values,
@@ -175,7 +181,7 @@ def _artifact_atlases(
     difference_colors = _signed_false_color(
         difference_values,
         union.scalar_counts,
-        target.coefficient_rms.index_select(0, union.document_ids),
+        basis_coefficient_union_population_sigmas(union, complete_layout),
     )
     operands = {
         "selected_documents": selected_documents,
@@ -217,6 +223,7 @@ def _publish_haar_task_basis_artifacts(
     publisher: CudaNamedTensorArrivalPublisher,
     target: PackedHaarDocuments,
     reconstruction: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
     reconstruction_geometry,
     relation: TaskMetricRelation,
     *,
@@ -235,6 +242,7 @@ def _publish_haar_task_basis_artifacts(
     target_atlas, reconstruction_atlas, difference_atlas = _artifact_atlases(
         target,
         reconstruction,
+        complete_layout,
         reconstruction_geometry,
         selected,
         size=coefficient_atlas_size,
@@ -327,7 +335,13 @@ def consume_haar_task_basis_artifacts(
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,
         "coordinate_layout": "haar_mallat_coefficient_plane",
-        "color_law": "signed_coefficient_false_color_positive_abs_negative",
+        "color_law": (
+            "population_sigma_normalized_signed_coefficient_false_color_"
+            "positive_abs_negative"
+        ),
+        "coefficient_plane_normalization": (
+            COEFFICIENT_POPULATION_PRECONDITIONING_LAW
+        ),
         "error_magnification": layout.error_magnification,
         "representatives": representatives,
     }

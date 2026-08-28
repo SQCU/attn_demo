@@ -14,7 +14,15 @@ from typing import NamedTuple
 import torch
 
 from .basis_refinement_graph import refinement_graph
-from .basis_rows import PackedBasisRefinementGraph, PackedBasisRows
+from .basis_rows import (
+    PackedBasisRefinementGraph,
+    PackedBasisRows,
+    REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+)
+from .coefficient_population_preconditioning import (
+    PackedCoefficientRowBoundary,
+    PackedCoefficientRowStatisticalCoordinates,
+)
 from .chirplet_source_documents import (
     PackedGeometryPayloadRows,
     concatenate_geometry_payload_rows,
@@ -51,6 +59,25 @@ class PackedFiniteProductChirpletDocuments(NamedTuple):
     complete_coefficient_counts: torch.Tensor
     complete_coefficient_energy: torch.Tensor
     support_rms: torch.Tensor
+
+
+def finite_product_chirplet_coefficient_row_boundary(
+    rows: PackedBasisRows,
+) -> PackedCoefficientRowBoundary:
+    """Declare the current single finite-product analysis population band."""
+
+    zeros = rows.addresses.new_zeros(rows.values.shape[0])
+    return PackedCoefficientRowBoundary(
+        coordinate_law="declared_finite_product_analysis_band",
+        projection_family_ids=torch.full_like(
+            zeros,
+            REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+        ),
+        statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
+            statistical_class_ids=zeros,
+            resolution_band_ids=zeros,
+        ),
+    )
 
 
 def _finite_product_synthesis_geometry(
@@ -530,5 +557,6 @@ def prepare_complete_finite_product_chirplet_documents(
 
 __all__ = [
     "PackedFiniteProductChirpletDocuments",
+    "finite_product_chirplet_coefficient_row_boundary",
     "prepare_complete_finite_product_chirplet_documents",
 ]
