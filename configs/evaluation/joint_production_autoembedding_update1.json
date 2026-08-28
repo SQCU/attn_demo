@@ -1,0 +1,10 @@
+{
+  "production_autoembedding": {
+    "runtime_deployment": "configs/data/deployments/h200_fabric_dataset_service.json",
+    "input_relation": "training_policy_selected_coefficient_rows",
+    "training_update": 1,
+    "density": {
+      "name": "normalized_coefficient_transport_density_v1"
+    }
+  }
+}

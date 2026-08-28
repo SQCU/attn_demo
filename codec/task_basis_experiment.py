@@ -1,5 +1,7 @@
 """Construction and configuration authority for the literal task-basis SiT."""
 
+from collections.abc import Mapping
+
 import torch
 
 from codec.sit_configuration_io import load_configuration

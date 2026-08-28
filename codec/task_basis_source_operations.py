@@ -51,7 +51,6 @@ from src.data.audio_chirplet_task_relation import (
 )
 from src.data.audio_chirplet_types import (
     AudioChirpletConfig,
-    PackedAudioChirpletDocuments,
 )
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.basis_document_covers import (
@@ -69,12 +68,10 @@ from src.data.haar_task_basis import (
 )
 from src.data.haar_coefficient_types import (
     HaarCoefficientRelation,
-    PackedHaarDocuments,
 )
 from src.data.motion_chirplet_source_documents import (
     AnalyzedMotionChirpletSource,
     MotionChirpletConfig,
-    PackedMotionChirpletDocuments,
     analyze_motion_chirplet_source,
     motion_chirplet_source_metrics,
     motion_chirplet_task_metric_relation,
@@ -84,7 +81,6 @@ from src.data.motion_chirplet_source_documents import (
 )
 from src.data.pulse_echo_source_documents import (
     AnalyzedPulseEchoSource,
-    PackedPulseEchoDocuments,
     PulseEchoConfig,
     analyze_pulse_echo_source,
     open_pulse_echo_source,
@@ -116,7 +112,6 @@ from src.data.task_basis_types import (
 )
 from src.data.task_metric_relation import (
     TaskMetricRelation,
-    selected_autoembedding_coefficient_relation,
 )
 
 
@@ -505,35 +500,6 @@ def conditioned_task_basis_metric_relation(
     )
 
 
-def selected_task_basis_autoembedding_metric_relation(
-    source_case: TaskBasisSourceCase,
-    prepared: PreparedTaskBasisAutoencoding,
-    autoembedding: PackedBasisRows,
-) -> TaskMetricRelation:
-    """Measure only selected rows through production embed/unembed weights."""
-
-    match source_case, prepared.target:
-        case AudioChirpletConfig(), PackedAudioChirpletDocuments() as target:
-            source_identities = target.sample_ids
-        case HaarTaskBasisConfig(), PackedHaarDocuments() as target:
-            source_identities = target.sample_ids
-        case MotionChirpletConfig(), PackedMotionChirpletDocuments() as target:
-            source_identities = target.source_identities
-        case PulseEchoConfig(), PackedPulseEchoDocuments() as target:
-            source_identities = target.source_identities
-        case unsupported:
-            raise TypeError(
-                "unsupported selected-autoembedding source relation "
-                f"{unsupported!r}"
-            )
-    return selected_autoembedding_coefficient_relation(
-        source_identities,
-        prepared.encoder.rows,
-        autoembedding,
-        basis_name=task_basis_source_case_name(source_case),
-    )
-
-
 def task_basis_evaluation_context(
     source_case: TaskBasisSourceCase,
 ) -> Mapping[str, object]:
@@ -741,7 +707,6 @@ __all__ = [
     "retain_joint_task_basis_documents",
     "sample_task_basis_source",
     "conditioned_task_basis_metric_relation",
-    "selected_task_basis_autoembedding_metric_relation",
     "task_basis_evaluation_context",
     "task_basis_retained_cover_visits",
     "task_basis_secondary_relation",

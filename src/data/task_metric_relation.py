@@ -444,50 +444,6 @@ def concatenate_task_metric_relations(
     )
 
 
-def selected_autoembedding_coefficient_relation(
-    source_identities: torch.Tensor,
-    target: PackedBasisRows,
-    autoembedding: PackedBasisRows,
-    *,
-    basis_name: str,
-) -> TaskMetricRelation:
-    """Measure the production embedding/unembedding relation on ``C_R``."""
-
-    scalar_capacity = target.values.shape[1]
-    selected_union = basis_coefficient_union(
-        target,
-        autoembedding,
-        scalar_capacity=scalar_capacity,
-    )
-    document_count = source_identities.shape[0]
-    squared_error = sum_by(
-        selected_union.squared_error,
-        selected_union.document_ids,
-        document_count,
-    )
-    scalar_counts = sum_by(
-        selected_union.scalar_counts.to(torch.float64),
-        selected_union.document_ids,
-        document_count,
-    )
-    return TaskMetricRelation(
-        basis_name=f"{basis_name}.selected_production_autoembedding_v1",
-        retained_population_tables=("document",),
-        tables=(
-            TaskMetricTable(
-                name="document",
-                axis_names=("source_identity",),
-                axis_coordinates=source_identities[:, None],
-                metric_names=("selected_autoembedding_coefficient_mse",),
-                metric_columns=(
-                    squared_error.to(torch.float64)
-                    / scalar_counts.clamp_min(1.0)
-                )[:, None],
-            ),
-        ),
-    )
-
-
 __all__ = [
     "BasisCoefficientUnion",
     "BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES",
@@ -499,7 +455,6 @@ __all__ = [
     "basis_scalar_histogram_kl",
     "concatenate_task_metric_relations",
     "normalized_group_histogram_kl",
-    "selected_autoembedding_coefficient_relation",
     "sum_by",
     "task_metric_table",
 ]

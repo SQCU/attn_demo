@@ -1217,6 +1217,263 @@ fun autoembedDocument
         coefficients
   }
 
+(** Autoembedding evidence is coefficient-native.  The exact same reduction
+ * is mapped over every configured source document; no synthesis functional or
+ * source case participates.  An empty selected relation has no error value and
+ * cannot be represented as a successful zero-error observation.  Production
+ * additionally retains one fixed-bound density of each normalized input scalar
+ * against its normalized output scalar and partitions counts/error only by the
+ * admitted refinementStage = 0 versus refinementStage > 0 projection pairs. *)
+datatype coefficientProjectionFamily = CoarsestProjection | RefinedProjection
+
+type normalizedCoefficientPair =
+  { family : coefficientProjectionFamily
+  , target : scalar
+  , output : scalar
+  }
+
+type autoembeddingProjectionEvidence =
+  { family : coefficientProjectionFamily
+  , selectedCoefficientRows : int
+  , selectedCoefficientScalars : int
+  , densityOutOfBoundScalars : int
+  , nonfiniteScalars : int
+  , normalizedCoefficientMSE : scalar option
+  }
+
+type autoembeddingEvidence =
+  { selectedCoefficientRows : int
+  , selectedCoefficientScalars : int
+  , targetCoefficientRMS : scalar option
+  , autoembeddedCoefficientRMS : scalar option
+  , coefficientMSE : scalar option
+  , normalizedCoefficientMSE : scalar option
+  , projectionEvidence : autoembeddingProjectionEvidence list
+  , densityName : string
+  , densityMinimum : scalar
+  , densityMaximum : scalar
+  , densityBinCount : int
+  , densityCounts : int list list list
+  }
+
+val autoembeddingDensityName = "normalized_coefficient_transport_density_v1"
+val autoembeddingDensityMinimum = ~8.0
+val autoembeddingDensityMaximum = 8.0
+val autoembeddingDensityBinCount = 64
+
+fun coefficientProjectionFamily
+      ({refinementStage, ...} : coefficient) =
+  case refinementStage of
+      0 => CoarsestProjection
+    | _ => RefinedProjection
+
+fun selectedScalarCount coefficients =
+  List.foldl
+    (fn ({validCount, ...} : coefficient, count) => count + validCount)
+    0
+    coefficients
+
+fun selectedSquaredEnergy coefficients =
+  List.foldl
+    (fn (coefficient, energy) => coefficientRowSquaredL2 coefficient + energy)
+    0.0
+    coefficients
+
+fun selectedScalarsAreFinite coefficients =
+  List.all
+    (fn ({validCount, values, ...} : coefficient) =>
+      List.all
+        Real.isFinite
+        (List.tabulate
+          (validCount, fn lane => Vector.sub (values, lane))))
+    coefficients
+
+fun pairedSquaredError (targets, outputs) =
+  List.foldl
+    (fn ((target : coefficient, output : coefficient), energy) =>
+      let
+        val live = #validCount target
+        val rowError =
+          List.foldl
+            op+
+            0.0
+            (List.tabulate
+              (live,
+               fn lane =>
+                 let
+                   val difference =
+                     Vector.sub (#values target, lane)
+                     - Vector.sub (#values output, lane)
+                 in
+                   difference * difference
+                 end))
+      in
+        energy + rowError
+      end)
+    0.0
+    (ListPair.zipEq (targets, outputs))
+
+fun normalizedCoefficientPairs normalization (targets, outputs) =
+  List.concat
+    (ListPair.mapEq
+      (fn (target : coefficient, output : coefficient) =>
+        List.tabulate
+          (#validCount target,
+           fn lane =>
+             { family = coefficientProjectionFamily target
+             , target = Vector.sub (#values target, lane) / normalization
+             , output = Vector.sub (#values output, lane) / normalization
+             }))
+      (targets, outputs))
+
+fun pairIsFinite ({target, output, ...} : normalizedCoefficientPair) =
+  Real.isFinite target andalso Real.isFinite output
+
+fun pairIsInDensityBounds (pair : normalizedCoefficientPair) =
+  pairIsFinite pair
+  andalso #target pair >= autoembeddingDensityMinimum
+  andalso #target pair < autoembeddingDensityMaximum
+  andalso #output pair >= autoembeddingDensityMinimum
+  andalso #output pair < autoembeddingDensityMaximum
+
+fun densityBin value =
+  Real.floor
+    ((value - autoembeddingDensityMinimum)
+     * Real.fromInt autoembeddingDensityBinCount
+     / (autoembeddingDensityMaximum - autoembeddingDensityMinimum))
+
+fun projectionFamilyOrdinal CoarsestProjection = 0
+  | projectionFamilyOrdinal RefinedProjection = 1
+
+fun autoembeddingProjectionEvidence family targets pairs =
+  let
+    val rows =
+      List.filter
+        (fn coefficient => coefficientProjectionFamily coefficient = family)
+        targets
+    val selectedPairs =
+      List.filter
+        (fn ({family = pairFamily, ...} : normalizedCoefficientPair) =>
+          pairFamily = family)
+        pairs
+    val finitePairs = List.filter pairIsFinite selectedPairs
+    val inBoundPairs = List.filter pairIsInDensityBounds selectedPairs
+    val scalars = List.length selectedPairs
+    val finite = List.length finitePairs
+    val squareError =
+      List.foldl
+        (fn ({target, output, ...} : normalizedCoefficientPair, sum) =>
+          let
+            val difference = target - output
+          in
+            sum + difference * difference
+          end)
+        0.0
+        finitePairs
+  in
+    { family = family
+    , selectedCoefficientRows = List.length rows
+    , selectedCoefficientScalars = scalars
+    , densityOutOfBoundScalars = finite - List.length inBoundPairs
+    , nonfiniteScalars = scalars - finite
+    , normalizedCoefficientMSE =
+        case (scalars, finite = scalars) of
+            (0, _) => NONE
+          | (_, true) => SOME (squareError / Real.fromInt scalars)
+          | (_, false) => NONE
+    }
+  end
+
+fun autoembeddingDensityCounts pairs =
+  let
+    val bins = autoembeddingDensityBinCount
+    val counts = Array.array (2 * bins * bins, 0)
+    fun accumulate (pair : normalizedCoefficientPair) =
+      case pairIsInDensityBounds pair of
+          false => ()
+        | true =>
+            let
+              val position =
+                projectionFamilyOrdinal (#family pair) * bins * bins
+                + densityBin (#target pair) * bins
+                + densityBin (#output pair)
+            in
+              Array.update (counts, position, Array.sub (counts, position) + 1)
+            end
+    val _ = List.app accumulate pairs
+  in
+    List.tabulate
+      (2,
+       fn family =>
+         List.tabulate
+           (bins,
+            fn targetBin =>
+              List.tabulate
+                (bins,
+                 fn outputBin =>
+                   Array.sub
+                     ( counts
+                     , family * bins * bins + targetBin * bins + outputBin))))
+  end
+
+fun autoembeddingEvidence affines normalization document =
+  let
+    val {coefficients = rootedTargets, ...} : basisDocument = document
+    val {coefficients = rootedOutputs, ...} : basisDocument =
+      autoembedDocument affines document
+    val targets =
+      List.map
+        (fn ({coefficient, ...} : rootedCoefficient) => coefficient)
+        rootedTargets
+    val outputs =
+      List.map
+        (fn ({coefficient, ...} : rootedCoefficient) => coefficient)
+        rootedOutputs
+    val pairs = normalizedCoefficientPairs normalization (targets, outputs)
+    val scalars = selectedScalarCount targets
+    val finite = List.length (List.filter pairIsFinite pairs)
+    val targetEnergy = selectedSquaredEnergy targets
+    val outputEnergy = selectedSquaredEnergy outputs
+    val error = pairedSquaredError (targets, outputs)
+    val denominator = Real.fromInt (Int.max (scalars, 1))
+    val nonempty = scalars > 0
+    val targetDefined = nonempty andalso selectedScalarsAreFinite targets
+    val outputDefined = nonempty andalso selectedScalarsAreFinite outputs
+    val pairDefined = nonempty andalso finite = scalars
+  in
+    { selectedCoefficientRows = List.length targets
+    , selectedCoefficientScalars = scalars
+    , targetCoefficientRMS =
+        case targetDefined of
+            true => SOME (Math.sqrt (targetEnergy / denominator))
+          | false => NONE
+    , autoembeddedCoefficientRMS =
+        case outputDefined of
+            true => SOME (Math.sqrt (outputEnergy / denominator))
+          | false => NONE
+    , coefficientMSE =
+        case pairDefined of
+            true => SOME (error / denominator)
+          | false => NONE
+    , normalizedCoefficientMSE =
+        case pairDefined of
+            true =>
+              SOME
+                (error / (denominator * normalization * normalization))
+          | false => NONE
+    , projectionEvidence =
+        List.map
+          (fn family =>
+            autoembeddingProjectionEvidence family targets pairs)
+          [CoarsestProjection, RefinedProjection]
+    , densityName = autoembeddingDensityName
+    , densityMinimum = autoembeddingDensityMinimum
+    , densityMaximum = autoembeddingDensityMaximum
+    , densityBinCount = autoembeddingDensityBinCount
+    , densityCounts = autoembeddingDensityCounts pairs
+    }
+  end
+
 type policyOutput =
   { policyCoordinates : real vector
   , completeTarget : basisDocument

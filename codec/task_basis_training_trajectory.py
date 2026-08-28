@@ -358,15 +358,6 @@ def _evaluation_series(
         relation_key="secondary_synthesis_relation",
         relation_name="secondary_synthesis",
     )
-    _append_complete_secondary_relation_series(
-        retained,
-        reports,
-        output_index=output_index,
-        relation_key=(
-            "coefficient_autoembedding_secondary_synthesis_relation"
-        ),
-        relation_name="coefficient_autoembedding_secondary_synthesis",
-    )
     return tuple(retained)
 
 
@@ -853,11 +844,6 @@ def _member_evaluation_schema(
             ),
             _serialized_metric_relation_schema(
                 output["secondary_synthesis_relation"]
-            ),
-            _serialized_metric_relation_schema(
-                output[
-                    "coefficient_autoembedding_secondary_synthesis_relation"
-                ]
             ),
         )
         for output in report["outputs"]

@@ -1,0 +1,16 @@
+{
+  "task_basis_source_members": {
+    "audio_chirplet": {
+      "source": {
+        "discovery": {
+          "seed_endpoints": ["100.102.120.16:49751"]
+        },
+        "rate_authority": {
+          "donor_discovery": {
+            "seed_endpoints": ["100.102.120.16:49752"]
+          }
+        }
+      }
+    }
+  }
+}

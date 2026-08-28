@@ -928,6 +928,59 @@ variances for all metric columns, training wallclock, presented documents,
 header/body rates, dataset service counters, and accelerator transfer/stall
 measurements.
 
+Production autoembedding has one coefficient-native evidence relation whose
+ragged document axis contains every configured source.  It applies the actual
+encoder coefficient embedding followed immediately by the actual decoder
+coefficient unembedding, with both transformer trunks omitted, to one jointly
+packed `PackedBasisRows` relation.  The comparison
+uses no source synthesis, modality branch, task-address interpretation, or
+source-specific renderer.  For each identical representative document at the
+initial, middle, and final checkpoints it retains exactly:
+
+- selected coefficient-row and live-scalar counts;
+- target and autoembedded coefficient RMS in the task coefficient units;
+- raw coefficient MSE;
+- coefficient MSE after division by the exact source-owned
+  `coefficient_row_l2_rms_v1` tensor; and
+- one fixed-bound two-dimensional density of normalized target scalar versus
+  normalized autoembedded scalar, with the identity diagonal and out-of-bound
+  and non-finite counts shown explicitly.
+
+The density bounds and bins are shared across all sources and checkpoints, so
+a diagonal population means that input coefficient signal survived the
+production affine pair, a horizontal population at zero means that it did
+not, and a diffuse population means that the pair changed the signal.  Empty
+selected support has undefined error and zero retained rows/scalars; it is
+never reported as perfect zero error.  The device relation lowers that
+mathematical optional value to JSON `NaN`, and the presentation spells it
+`undefined`.  A non-finite output does not erase the independently measured
+finite target RMS.  Coarsest and non-coarsest row counts
+and normalized errors are retained separately because they exercise the only
+two admitted coefficient projection pairs.  One bounded joint figure contains
+the four source rows crossed with the three checkpoint columns.  This is the
+autoembedding demonstration; source-owned inverse synthesis remains optional
+secondary interpretation and cannot be required to establish the shared
+coefficient ingress/egress relation.
+
+For a retained training run, the representative input is one literal joint
+update whose four policy-selected relations are all nonempty.  Its source
+identities and sampled policy coordinates are derived by the same update-zero
+population-cursor and training-policy reductions used by the trainer.  They
+are retained in one content-addressed observation contract rather than being
+repeated as evaluator literals.  Source-local identities are paired with the
+declared source-member ordinal on every relation axis, so equal integer
+identities from different sources remain distinct observations.  Runtime
+deployment may replace only dataset-service discovery endpoint leaves; it
+cannot alter the source, population, policy, density, or presentation
+semantics bound by that contract.  The
+same four prepared coefficient relations are reused at the initial, middle,
+and final checkpoints.  The evaluator packs the four packets and invokes
+`production_autoembedding_evidence` once per checkpoint; that shared operation
+invokes `autoembed_task_basis_rows` exactly once over the joint packet.  It does
+not search for a convenient policy, infer a source case from row values, or
+replace an empty
+relation with complete coefficients after observing the result.
+
 Representative audio artifacts are time-indexed media. They include target
 and reconstructed audio, coefficient atlases over time, false-color magnified
 coefficient differences, and metric trajectories. Image evaluations use the

@@ -38,6 +38,7 @@ from codec.task_basis_evaluation import (
     task_basis_cover_metric_receipt,
 )
 from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
+from codec.task_basis_presentation import task_basis_policy_for_step
 from codec.task_basis_source_operations import (
     open_task_basis_source,
     prepare_joint_task_basis_cover_tranche,
@@ -46,7 +47,6 @@ from codec.task_basis_source_operations import (
     task_basis_source_metrics,
     conditioned_task_basis_metric_relation,
 )
-from src.data.basis_rows import BasisRejectionPolicy
 from src.data.task_basis_cover_execution import (
     TaskBasisCoverOutput,
     materialize_exhaustive_task_basis_cover_rows,
@@ -143,30 +143,6 @@ def _save_checkpoint(
         checkpoint_stream.flush()
         os.fsync(checkpoint_stream.fileno())
     os.replace(pending, path)
-
-
-def _sample_policy(training, step: int) -> BasisRejectionPolicy:
-    values = training["policy_distribution"]
-    generator = torch.Generator(device="cpu")
-    generator.manual_seed(int(values["sampling_seed"]) + step)
-    critical_epsilon = torch.exp(
-        torch.randn((), generator=generator)
-        * float(values["critical_epsilon_log_std"])
-        + float(values["critical_epsilon_log_mean"])
-    ).clamp(
-        float(values["critical_epsilon_minimum"]),
-        float(values["critical_epsilon_maximum"]),
-    )
-    tail_minimum = float(values["child_logit_tail_mass_minimum"])
-    tail_maximum = float(values["child_logit_tail_mass_maximum"])
-    tail_mass = tail_minimum + float(torch.rand((), generator=generator)) * (
-        tail_maximum - tail_minimum
-    )
-    return BasisRejectionPolicy(
-        str(values["name"]),
-        float(critical_epsilon),
-        tail_mass,
-    )
 
 
 def _optimizer_parameter_groups(model, optimizer_values):
@@ -273,6 +249,7 @@ class _DocumentSweepResult(NamedTuple):
     cover_count: int
     complete_row_count: torch.Tensor
     conditioning_row_count: torch.Tensor
+    conditioning_scalar_count: torch.Tensor
     shared_policy_row_budget: torch.Tensor
     relation: TaskMetricRelation
     selected_autoembedding_mse: torch.Tensor
@@ -287,6 +264,7 @@ class _MemberSweepResult(NamedTuple):
     cover_counts: tuple[int, ...]
     complete_row_counts: tuple[torch.Tensor, ...]
     conditioning_row_counts: tuple[torch.Tensor, ...]
+    conditioning_scalar_counts: tuple[torch.Tensor, ...]
     shared_policy_row_budgets: tuple[torch.Tensor, ...]
     relation: TaskMetricRelation
     selected_autoembedding_mse: torch.Tensor
@@ -645,6 +623,7 @@ def _finalize_document_sweep(
     )
     target = pending.full_prepared.target
     conditioning_row_count = target.rows.document_offsets.diff()[0].detach()
+    conditioning_scalar_count = target.rows.valid_counts.sum().detach()
     shared_policy_row_budget = pending.full_prepared.policy_row_budgets[
         0
     ].detach()
@@ -659,6 +638,7 @@ def _finalize_document_sweep(
             complete_layout.document_offsets.diff()[0].detach()
         ),
         conditioning_row_count=conditioning_row_count,
+        conditioning_scalar_count=conditioning_scalar_count,
         shared_policy_row_budget=shared_policy_row_budget,
         relation=relation,
         selected_autoembedding_mse=torch.stack(
@@ -711,6 +691,10 @@ def _aggregate_member_sweeps(
                     document.conditioning_row_count
                     for document in member_documents
                 ),
+                conditioning_scalar_counts=tuple(
+                    document.conditioning_scalar_count
+                    for document in member_documents
+                ),
                 shared_policy_row_budgets=tuple(
                     document.shared_policy_row_budget
                     for document in member_documents
@@ -743,19 +727,42 @@ def _member_autoembedding_tables(
     source_members,
     sweeps: tuple[_MemberSweepResult, ...],
 ) -> tuple[TaskMetricTable, ...]:
-    return tuple(
-        TaskMetricTable(
-            name=f"{member.name}.document",
-            axis_names=("source_identity",),
-            axis_coordinates=sweep.selected_autoembedding_mse.new_tensor(
-                sweep.source_identities,
-                dtype=torch.int64,
-            )[:, None],
-            metric_names=("selected_autoembedding_coefficient_mse",),
-            metric_columns=sweep.selected_autoembedding_mse[:, None],
+    tables = []
+    for member, sweep in zip(source_members, sweeps, strict=True):
+        row_counts = torch.stack(sweep.conditioning_row_counts).to(
+            sweep.selected_autoembedding_mse.dtype
         )
-        for member, sweep in zip(source_members, sweeps, strict=True)
-    )
+        scalar_counts = torch.stack(sweep.conditioning_scalar_counts).to(
+            sweep.selected_autoembedding_mse.dtype
+        )
+        reported_mse = torch.where(
+            scalar_counts.gt(0),
+            sweep.selected_autoembedding_mse,
+            sweep.selected_autoembedding_mse.new_full(
+                sweep.selected_autoembedding_mse.shape,
+                torch.nan,
+            ),
+        )
+        tables.append(
+            TaskMetricTable(
+                name=f"{member.name}.document",
+                axis_names=("source_identity",),
+                axis_coordinates=sweep.selected_autoembedding_mse.new_tensor(
+                    sweep.source_identities,
+                    dtype=torch.int64,
+                )[:, None],
+                metric_names=(
+                    "selected_autoembedding_coefficient_rows",
+                    "selected_autoembedding_coefficient_scalars",
+                    "selected_autoembedding_coefficient_mse",
+                ),
+                metric_columns=torch.stack(
+                    (row_counts, scalar_counts, reported_mse),
+                    dim=1,
+                ),
+            )
+        )
+    return tuple(tables)
 
 
 def _prepared_cover_counts(
@@ -1657,7 +1664,7 @@ def train(configuration_path: str | Path) -> Path:
                     break
                 case False:
                     pass
-            policy = _sample_policy(training, step)
+            policy = task_basis_policy_for_step(training, step)
             update_started = time.perf_counter()
             optimizer.zero_grad(set_to_none=True)
             source_before = tuple(

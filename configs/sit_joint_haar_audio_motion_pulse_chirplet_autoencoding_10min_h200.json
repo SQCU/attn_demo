@@ -15,6 +15,7 @@
     {"merge": "configs/evaluation/motion_chirplet_task_basis.json"},
     {"merge": "configs/evaluation/pulse_echo_task_basis.json"},
     {"merge": "configs/evaluation/joint_matched_wallclock_references.json"},
+    {"merge": "configs/evaluation/joint_production_autoembedding_update1.json"},
     {"merge": "configs/presentation/haar_task_basis_training_evidence.json"},
     {"merge": "configs/presentation/audio_chirplet_training_evidence.json"},
     {"merge": "configs/presentation/motion_chirplet_training_evidence.json"},

@@ -22,6 +22,10 @@ from src.data.model_tensor_packets import (
     BasisEncoderTensorPacket,
     explicit_basis_layout,
 )
+from src.data.production_autoembedding_relation import (
+    ProductionAutoembeddingEvidence,
+    aligned_coefficient_autoembedding_evidence,
+)
 from src.data.epsilon_ztc_estimator_relation import (
     prepare_epsilon_ztc_relation,
 )
@@ -382,6 +386,21 @@ def autoembed_task_basis_rows(
             rows.valid_counts,
             torch.arange(rows.values.shape[1], device=normalized.device),
         )
+    )
+
+
+def production_autoembedding_evidence(
+    model: "TaskBasisSpectralTokenizer",
+    source_identities: torch.Tensor,
+    packet: BasisEncoderTensorPacket,
+) -> ProductionAutoembeddingEvidence:
+    """Measure the production affine pair over one packed row relation."""
+
+    return aligned_coefficient_autoembedding_evidence(
+        source_identities,
+        packet.rows,
+        autoembed_task_basis_rows(model, packet).values,
+        packet.complete_layout.normalization_scales,
     )
 
 
@@ -1278,5 +1297,6 @@ __all__ = [
     "prepare_literal_sequence",
     "prepare_task_basis_decoding",
     "prepare_task_basis_encoding",
+    "production_autoembedding_evidence",
     "task_basis_decoded_geometry_metric_columns",
 ]

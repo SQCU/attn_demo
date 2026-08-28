@@ -33,6 +33,11 @@ from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_EVALUATION_FORMAT,
 )
+from codec.task_basis_presentation import (
+    basis_rejection_policy_from_mapping,
+    task_basis_member_presentation,
+    task_basis_presentation_source_identities,
+)
 from codec.repository_paths import repository_reference
 from codec.task_basis_source_operations import (
     analyze_task_basis_source,
@@ -43,7 +48,6 @@ from codec.task_basis_source_operations import (
     prepare_analyzed_task_basis_source_autoencoding,
     publish_task_basis_evaluation_artifacts,
     conditioned_task_basis_metric_relation,
-    selected_task_basis_autoembedding_metric_relation,
     task_basis_evaluation_context,
     task_basis_secondary_relation,
     task_basis_source_metrics,
@@ -67,6 +71,9 @@ from src.data.task_basis_source_case import (
     task_basis_source_case_name,
     task_basis_source_members_from_mapping,
 )
+from src.data.production_autoembedding_relation import (
+    aligned_coefficient_autoembedding_evidence,
+)
 from src.dnn.modules.task_basis_operations import (
     autoencode_task_basis,
     autoembed_task_basis_rows,
@@ -85,7 +92,7 @@ class CheckpointModelStateFiniteness(NamedTuple):
     nonfinite_element_count: int
 
 
-def _finite_checkpoint_model_state(
+def finite_checkpoint_model_state(
     model_state: Mapping[str, object],
 ) -> CheckpointModelStateFiniteness:
     floating_tensor_count = 0
@@ -133,7 +140,7 @@ def _finite_checkpoint_model_state(
             )
 
 
-def _bound_checkpoint_training_contract(
+def bound_checkpoint_training_contract(
     envelope: Mapping[str, object],
     evaluation_configuration: Mapping[str, object],
 ) -> Mapping[str, object]:
@@ -505,7 +512,6 @@ class IdentityPolicyEvaluation(NamedTuple):
     task_relation: object
     autoembedding_relation: object
     secondary_relation: object | None
-    autoembedding_secondary_relation: object | None
     artifact_receipt: object | None
     cover_execution_receipt: Mapping[str, object]
 
@@ -516,7 +522,6 @@ class PolicyEvaluationAccumulator(NamedTuple):
     task_relation_arrivals: TaskMetricRelationArrivalQueue
     autoembedding_relation_arrivals: TaskMetricRelationArrivalQueue
     secondary_relation_arrivals: TaskMetricRelationArrivalQueue
-    autoembedding_secondary_relation_arrivals: TaskMetricRelationArrivalQueue
     artifact_receipts: list
     cover_execution_receipts: list
 
@@ -570,24 +575,18 @@ def _evaluate_identity_policy(
         ),
         sweep.cover_metric_receipts,
     )
-    autoembedding_relation = selected_task_basis_autoembedding_metric_relation(
-        source_case,
-        prepared,
-        autoembedding_rows,
-    )
+    autoembedding_relation = aligned_coefficient_autoembedding_evidence(
+        autoembedding_rows.document_ids.new_tensor((source_identity,)),
+        prepared.encoder.rows,
+        autoembedding_rows.values,
+        prepared.encoder.complete_layout.normalization_scales,
+    ).relation
     interpretation = interpret_task_basis_output(
         source_case,
         evaluation_configuration,
         prepared,
         reconstruction_rows,
         sweep.decoded_geometry,
-    )
-    autoembedding_interpretation = interpret_task_basis_output(
-        source_case,
-        evaluation_configuration,
-        prepared,
-        autoembedding_rows,
-        prepared.target.geometry,
     )
     match publish_artifact:
         case True:
@@ -614,15 +613,10 @@ def _evaluate_identity_policy(
         case False:
             artifact_receipt = None
     secondary = task_basis_secondary_relation(source_case, interpretation)
-    autoembedding_secondary = task_basis_secondary_relation(
-        source_case,
-        autoembedding_interpretation,
-    )
     return IdentityPolicyEvaluation(
         task_relation=task_relation,
         autoembedding_relation=autoembedding_relation,
         secondary_relation=secondary,
-        autoembedding_secondary_relation=autoembedding_secondary,
         artifact_receipt=artifact_receipt,
         cover_execution_receipt=cover_execution_receipt,
     )
@@ -635,16 +629,13 @@ def _policy_evaluation_accumulator(
 ) -> PolicyEvaluationAccumulator:
     return PolicyEvaluationAccumulator(
         policy=policy,
-        representative_source_identities=_presentation_source_identities(
+        representative_source_identities=task_basis_presentation_source_identities(
             presentation_configuration,
             policy,
         ),
         task_relation_arrivals=TaskMetricRelationArrivalQueue(device),
         autoembedding_relation_arrivals=TaskMetricRelationArrivalQueue(device),
         secondary_relation_arrivals=TaskMetricRelationArrivalQueue(device),
-        autoembedding_secondary_relation_arrivals=(
-            TaskMetricRelationArrivalQueue(device)
-        ),
         artifact_receipts=[],
         cover_execution_receipts=[],
     )
@@ -666,13 +657,6 @@ def _accumulate_identity_policy_evaluation(
             pass
         case relation:
             accumulator.secondary_relation_arrivals.publish(relation)
-    match evaluation.autoembedding_secondary_relation:
-        case None:
-            pass
-        case relation:
-            accumulator.autoembedding_secondary_relation_arrivals.publish(
-                relation
-            )
     match evaluation.artifact_receipt:
         case None:
             pass
@@ -737,11 +721,6 @@ def _complete_policy_evaluation(
         "secondary_synthesis_relation": _optional_secondary_relation_report(
             accumulator.secondary_relation_arrivals
         ),
-        "coefficient_autoembedding_secondary_synthesis_relation": (
-            _optional_secondary_relation_report(
-                accumulator.autoembedding_secondary_relation_arrivals
-            )
-        ),
         "artifacts": accumulator.artifact_receipts,
     }
 
@@ -757,35 +736,6 @@ def _optional_secondary_relation_report(
             return serialize_task_metric_relation(
                 concatenate_task_metric_relation_receipts(relations)
             )
-
-
-def _presentation_source_identities(
-    presentation: Mapping[str, object],
-    policy: BasisRejectionPolicy,
-) -> tuple[int, ...]:
-    identities = []
-    for values in presentation["cases"]:
-        match values:
-            case {
-                "policy": {
-                    "name": str() as name,
-                    "critical_epsilon": (float() | int()) as critical_epsilon,
-                    "child_logit_tail_mass": (float() | int()) as tail_mass,
-                },
-                "source_identities": list() as source_identities,
-            }:
-                match (
-                    name == policy.name,
-                    float(critical_epsilon) == policy.critical_epsilon,
-                    float(tail_mass) == policy.child_logit_tail_mass,
-                ):
-                    case (True, True, True):
-                        identities.extend(int(value) for value in source_identities)
-                    case _:
-                        pass
-            case malformed:
-                raise TypeError(f"unsupported presentation case {malformed!r}")
-    return tuple(identities)
 
 
 def _policy_response_axis_receipt(
@@ -936,48 +886,12 @@ def _named_member_mapping(
             raise TypeError(f"unsupported {scope} configuration {malformed!r}")
 
 
-def _member_presentation(
-    presentation: Mapping[str, object],
-    member_name: str,
-) -> Mapping[str, object]:
-    match presentation:
-        case {"members": Mapping() as members}:
-            common = dict(presentation)
-            common.pop("members")
-            match members[member_name]:
-                case Mapping() as member:
-                    return common | dict(member)
-                case malformed:
-                    raise TypeError(
-                        f"unsupported presentation member {member_name!r}: "
-                        f"{malformed!r}"
-                    )
-        case malformed:
-            raise TypeError(f"unsupported presentation configuration {malformed!r}")
-
-
 def _checkpoint_output_name(path: Path, output_suffix: str | None) -> str:
     match output_suffix:
         case None:
             return path.stem
         case str() as suffix:
             return f"{path.stem}_{suffix}"
-
-
-def _evaluation_policy(values: object) -> BasisRejectionPolicy:
-    match values:
-        case {
-            "name": str() as name,
-            "critical_epsilon": (float() | int()) as critical_epsilon,
-            "child_logit_tail_mass": (float() | int()) as tail_mass,
-        }:
-            return BasisRejectionPolicy(
-                name,
-                float(critical_epsilon),
-                float(tail_mass),
-            )
-        case malformed:
-            raise TypeError(f"unsupported evaluation policy {malformed!r}")
 
 
 def _evaluate_member(
@@ -1017,7 +931,7 @@ def _evaluate_member(
         member.name,
         "evaluation population",
     )
-    presentation = _member_presentation(
+    presentation = task_basis_member_presentation(
         configuration["presentation"],
         member.name,
     )
@@ -1052,7 +966,7 @@ def _evaluate_member(
     )
     accumulators = tuple(
         _policy_evaluation_accumulator(
-            _evaluation_policy(values),
+            basis_rejection_policy_from_mapping(values),
             presentation,
             device,
         )
@@ -1164,11 +1078,11 @@ def evaluate_checkpoint_envelope(
 ) -> Path:
     """Evaluate every configured source member against one checkpoint."""
 
-    retained_training_contract = _bound_checkpoint_training_contract(
+    retained_training_contract = bound_checkpoint_training_contract(
         envelope,
         configuration,
     )
-    checkpoint_finiteness = _finite_checkpoint_model_state(
+    checkpoint_finiteness = finite_checkpoint_model_state(
         envelope["model_state"]
     )
     model_values = complete_checkpoint_model_configuration(
@@ -1282,6 +1196,8 @@ def evaluate_checkpoint(
 
 __all__ = [
     "CHECKPOINT_FORMAT",
+    "bound_checkpoint_training_contract",
     "evaluate_checkpoint",
     "evaluate_checkpoint_envelope",
+    "finite_checkpoint_model_state",
 ]
