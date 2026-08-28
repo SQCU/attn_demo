@@ -1164,26 +1164,6 @@ def _telemetry_records(
     return tuple(records)
 
 
-def _direct_telemetry_series(
-    records: tuple[Mapping[str, object], ...],
-) -> tuple[TelemetryMetricSeries, ...]:
-    times = tuple(float(record["training_seconds"]) for record in records)
-    return tuple(
-        TelemetryMetricSeries(
-            name,
-            times,
-            tuple(float(record[name]) for record in records),
-            None,
-        )
-        for name in (
-            "objective",
-            "learning_rate",
-            "gradient_norm",
-            "preparation_seconds",
-        )
-    )
-
-
 def _telemetry_path_value(
     record: Mapping[str, object],
     path: tuple[str, ...],
@@ -1248,25 +1228,22 @@ def _nested_telemetry_series(
 
 def _telemetry_series(
     records: tuple[Mapping[str, object], ...],
+    names: Sequence[str],
 ) -> tuple[TelemetryMetricSeries, ...]:
-    return (
-        *_direct_telemetry_series(records),
-        *(
-            series
-            for group in (
-                "task_columns",
-                "coefficient_autoembedding_task_columns",
-                "sequence_rate_columns",
-                "task_columns_by_source",
-                "coefficient_autoembedding_task_columns_by_source",
-                "sequence_rate_columns_by_source",
-                "policy_response_columns_by_source",
-                "retained_task_tables_by_source",
-                "source_data_relations",
-            )
-            for series in _nested_telemetry_series(records, (group,))
-        ),
-    )
+    retained = []
+    for declared_name in names:
+        path = tuple(str(declared_name).split("."))
+        match _nested_telemetry_series(records, path):
+            case (TelemetryMetricSeries(name=observed_name) as series,) if (
+                observed_name == declared_name
+            ):
+                retained.append(series)
+            case produced:
+                raise ValueError(
+                    "training overview column must name exactly one retained "
+                    f"telemetry series: {declared_name!r} produced {produced!r}"
+                )
+    return tuple(retained)
 
 
 def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
@@ -1374,7 +1351,7 @@ def _write_training_overview(
             raise ValueError(f"training telemetry is empty at {telemetry_path}")
         case _:
             pass
-    telemetry = _telemetry_series(telemetry_records)
+    telemetry = _telemetry_series(telemetry_records, overview_names)
     telemetry_receipt = json.dumps(
         telemetry_records,
         sort_keys=True,
