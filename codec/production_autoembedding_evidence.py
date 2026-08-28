@@ -293,18 +293,36 @@ def _nonempty_signal_relation(
         match (
             document_rows[source_ordinal] == sum(family_rows),
             document_scalars[source_ordinal] == sum(family_scalars),
-            tuple(count > 0 for count in family_rows),
-            tuple(count > 0 for count in family_scalars),
+            sum(family_rows) > 0,
+            sum(family_scalars) > 0,
             math.isfinite(signal),
             signal > 0.0,
         ):
-            case True, True, (True, True), (True, True), True, True:
+            case True, True, True, True, True, True:
                 pass
             case malformed:
                 raise ValueError(
-                    "autoembedding projection coverage is incomplete: "
+                    "autoembedding document signal is incomplete: "
                     f"{malformed!r}"
                 )
+    joint_family_coverage = (
+        tuple(
+            sum(projection_rows[family::family_count]) > 0
+            for family in range(family_count)
+        ),
+        tuple(
+            sum(projection_scalars[family::family_count]) > 0
+            for family in range(family_count)
+        ),
+    )
+    match joint_family_coverage:
+        case (True, True), (True, True):
+            pass
+        case malformed:
+            raise ValueError(
+                "joint autoembedding projection coverage is incomplete: "
+                f"{malformed!r}"
+            )
     return _ProjectionCoverage(
         projection_scalars,
         out_of_bound,
