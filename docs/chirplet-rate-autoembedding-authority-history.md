@@ -139,10 +139,22 @@ one training run:
 > correctly presented embedding and unembedding and encoding and decoding
 > methods"
 
-The accepted source set subsequently includes Haar as the fourth source. One
-optimizer update receives one independently sampled ragged microbatch from
-each source by gradient accumulation; source names do not order or stack a
-same-shaped batch.
+The accepted source set subsequently includes Haar as the fourth source.
+Logical microbatches select a source uniformly and independently of
+configuration order, then gradient accumulation composes their objectives.
+An accumulation window may repeat or omit a source; it never constructs a
+source sequence, per-source quota, or same-shaped tensor batch. This is the
+user's explicit correction at `2026-08-28T08:39:18.456Z`, JSONL line 72569,
+in the Codex transcript above.
+
+The source content retained at Git object
+`9b0eb0d1a850a260b89c723a5981432352b50332` implemented that direction as one
+rendezvous-style uniform draw per global microbatch ordinal plus one configured
+global accumulation count. The later source content at
+`78d1474008c05ab1824f1a2179b27ecc7fc5f91e` replaced it with a sorted copy of
+every declared member in every update and removed the global sampling count.
+These hashes identify the two source states; their commit names do not supply
+semantic authority. The user turn and literal source behavior do.
 
 On 2026-08-28 the user made the validation relation explicit:
 
@@ -259,6 +271,13 @@ The recovered history identifies these source-level errors:
    later run could replace an output tree and its manifest together, while a
    remote worker could disappear before its evidence reached the Mac. Digesting
    only the surviving tree could not distinguish either event.
+10. **Uniform source draws were replaced by an every-source update quota.**
+    The replacement sorted one copy of every declared member per optimizer
+    update and described the result as order-independent sampling. It removed
+    configuration-order authority only from execution position while retaining
+    the forbidden source cover itself. The user explicitly required uniform
+    source sampling, independent ragged microbatches, and gradient accumulation;
+    repeated or absent cases in one accumulation window are ordinary outcomes.
 
 The 20,754,432-row eight-second stereo audio target is not itself a regression.
 It is the declared complete population of three half-overlap window families,
@@ -309,9 +328,13 @@ The source corrections correspond one-for-one to the ledger:
    supplied to the decoder, never from whichever reconstructed rows survived a
    rate policy. It never reopens target-side pre-tokenization fields. Haar
    source-form metrics compare only identical decoded/target domain extents,
-   document offsets, and runtime codomain widths; a mismatch retains the exact
-   secondary schema with undefined measurements rather than cropping,
-   broadcasting, resizing, or substituting target geometry. Audio, Haar,
+   document offsets, and runtime codomain widths; a synthesized mismatch
+   retains the exact secondary schema with undefined measurements rather than
+   cropping, broadcasting, resizing, or substituting target geometry. The
+   checkpoint boundary separately retains decoded-header disagreement instead
+   of aborting before source interpretation, and malformed decoded axis
+   cardinality lowers to invalid geometry rather than a fixed-shape reshape.
+   Audio, Haar,
    motion, and pulse echo now emit named secondary relations and source-form
    evidence from the same recovered coefficient rows.
 8. `codec/task_basis_formats.py`,
@@ -331,3 +354,11 @@ The source corrections correspond one-for-one to the ledger:
    declared roots on the Mac and requires its separate local receipt before a
    remote run is complete. The evidence closure additionally requires the
    source-owned receipts to equal the complete local artifact tree.
+10. `src/data/task_basis_cover_schedule.py` again performs one
+    permutation-invariant uniform source draw per global microbatch ordinal.
+    `tools/train_sit_task_basis.py` draws the configured global accumulation
+    count independently, updates per-source visit ordinals only when selected,
+    exhausts each ragged document's covers, and takes one optimizer step after
+    their objective mean. Population fragments carry the one global count;
+    there is no member-derived count, source cycle, execution permutation, or
+    every-source-per-update condition.

@@ -36,26 +36,68 @@ class PackedHaarRasterSynthesis(NamedTuple):
 def haar_synthesis_geometry(
     geometry: PackedIntegerDescriptorRows,
     complete_layout: PackedBasisLayout,
-) -> HaarSynthesisGeometry:
-    """Reduce decoded metadata and the complete task coordinates to operands."""
+) -> HaarSynthesisGeometry | None:
+    """Reduce a well-formed decoded Haar domain without cardinality assumptions."""
 
     summaries = geometry_schema.summary_rows(geometry)
     document_count = summaries.shape[0]
-    axis_rows = geometry_schema.axis_record_rows(geometry).reshape(
-        document_count,
-        2,
-        geometry_schema.AXIS_VALUE_COUNT,
+    layout_document_count = complete_layout.document_offsets.shape[0] - 1
+    axis_records = geometry_schema.select_records(
+        geometry,
+        geometry_schema.BASIS_GEOMETRY_AXIS_RECORD,
     )
-    axis_extents = torch.empty(
-        document_count,
-        2,
-        dtype=axis_rows.dtype,
+    axis_rows = axis_records.values[
+        :,
+        geometry_schema.AXIS_LOCAL_ORDINAL_COLUMN:
+        geometry_schema.AXIS_RECORD_USED_COLUMN_COUNT,
+    ]
+    axis_counts = axis_records.document_row_offsets.diff()
+    axis_documents = torch.repeat_interleave(
+        torch.arange(
+            document_count,
+            dtype=torch.int64,
+            device=axis_rows.device,
+        ),
+        axis_counts,
+        output_size=axis_rows.shape[0],
+    )
+    axis_ordinals = axis_rows[:, geometry_schema.AXIS_VALUE_LOCAL_ORDINAL]
+    admitted_axes = axis_ordinals.ge(0) & axis_ordinals.lt(2)
+    admitted_documents = axis_documents[admitted_axes]
+    admitted_ordinals = axis_ordinals[admitted_axes]
+    axis_positions = admitted_documents * 2 + admitted_ordinals
+    axis_extents = axis_rows.new_zeros(document_count * 2).index_add(
+        0,
+        axis_positions,
+        axis_rows[admitted_axes, geometry_schema.AXIS_VALUE_EXTENT],
+    ).view(document_count, 2)
+    ordinal_counts = torch.zeros(
+        document_count * 2,
+        dtype=torch.int64,
         device=axis_rows.device,
-    ).scatter(
-        1,
-        axis_rows[:, :, geometry_schema.AXIS_VALUE_LOCAL_ORDINAL],
-        axis_rows[:, :, geometry_schema.AXIS_VALUE_EXTENT],
+    ).index_add(
+        0,
+        axis_positions,
+        torch.ones_like(axis_positions),
+    ).view(document_count, 2)
+    summary_records = geometry_schema.select_records(
+        geometry,
+        geometry_schema.BASIS_GEOMETRY_SUMMARY_RECORD,
     )
+    domain_is_well_formed = (
+        axis_counts.eq(2)
+        & ordinal_counts.eq(1).all(1)
+        & summary_records.document_row_offsets.diff().eq(1)
+        & summaries[:, geometry_schema.SUMMARY_AXIS_RECORD_COUNT_COLUMN].eq(2)
+    )
+    match (
+        document_count == layout_document_count,
+        bool(domain_is_well_formed.all().to("cpu")),
+    ):
+        case True, True:
+            pass
+        case _:
+            return None
     levels = torch.zeros(
         document_count,
         dtype=torch.int64,

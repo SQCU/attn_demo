@@ -53,7 +53,7 @@ from src.data.task_basis_cover_execution import (
     task_basis_cover_contribution_population_normalized_selected_autoembedding_mse,
 )
 from src.data.task_basis_cover_schedule import (
-    task_basis_update_cover,
+    uniform_task_basis_microbatch,
 )
 from src.data.epsilon_ztc_estimator_relation import (
     epsilon_ztc_document_counts,
@@ -186,6 +186,29 @@ def _update_learning_rate(optimizer, optimizer_values, step: int) -> float:
     for group in optimizer.param_groups:
         group["lr"] = learning_rate * float(group["lr_multiplier"])
     return learning_rate
+
+
+def _uniform_microbatch_selections(
+    population,
+    source_members,
+    presented_documents_by_source,
+    first_microbatch_ordinal: int,
+    microbatch_count: int,
+):
+    """Draw an order-independent uniform source for each microbatch."""
+
+    sampled_counts = dict(presented_documents_by_source)
+    selections = []
+    for local_ordinal in range(microbatch_count):
+        selection = uniform_task_basis_microbatch(
+            population,
+            source_members,
+            sampled_counts,
+            first_microbatch_ordinal + local_ordinal,
+        )
+        selections.append(selection)
+        sampled_counts[selection.member_name] += 1
+    return tuple(selections)
 
 
 class _CoverTrainingResult(NamedTuple):
@@ -709,7 +732,7 @@ def _gradient_accumulation_update(
     epsilon_ztc_estimator_weight: float,
     metadata_rvq_weight: float,
 ) -> _LogicalTrainingUpdate:
-    """Accumulate one seed-permuted ragged microbatch per declared member."""
+    """Accumulate independently sampled ragged source microbatches."""
 
     preparation_seconds = 0.0
     objective_parts = []
@@ -1099,7 +1122,7 @@ def _telemetry_envelope(
                     "complete_header_repeated_per_physical_cover"
                 ),
                 "logical_source_preparation": (
-                    "once_per_member_in_seed_permuted_update_cover"
+                    "once_per_uniformly_sampled_ragged_microbatch"
                 ),
                 "cover_counts": list(sweep.cover_counts),
                 "full_document_receipts": "exactly_once",
@@ -1520,6 +1543,9 @@ def train(configuration_path: str | Path) -> Path:
     physical_cover_row_capacity = int(
         cover_execution["physical_row_capacity"]
     )
+    gradient_accumulation_microbatch_count = int(
+        training_population["microbatches_per_optimizer_update"]
+    )
     checkpoint_directory = ROOT / str(configuration["checkpoint"]["directory"])
     telemetry_path = ROOT / str(configuration["telemetry"]["path"])
     checkpoint_directory.mkdir(parents=True, exist_ok=True)
@@ -1563,12 +1589,12 @@ def train(configuration_path: str | Path) -> Path:
                 case False:
                     pass
             policy = task_basis_policy_for_step(training, step)
-            microbatch_selections = task_basis_update_cover(
+            microbatch_selections = _uniform_microbatch_selections(
                 training_population,
                 source_members,
                 presented_documents_by_source,
-                step,
                 presented,
+                gradient_accumulation_microbatch_count,
             )
             update_started = time.perf_counter()
             optimizer.zero_grad(set_to_none=True)

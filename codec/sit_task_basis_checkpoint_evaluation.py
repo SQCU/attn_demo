@@ -327,7 +327,7 @@ def _accumulate_repeated_metadata_header(
 def _complete_repeated_metadata_header_receipt(
     accumulator: RepeatedMetadataHeaderAccumulator | None,
 ) -> RepeatedMetadataHeaderReceipt:
-    """Cross the host seam once after every repeated header was reduced."""
+    """Cross the host seam once and retain every repeated-header mismatch."""
 
     match accumulator:
         case RepeatedMetadataHeaderAccumulator() as retained:
@@ -339,23 +339,12 @@ def _complete_repeated_metadata_header_receipt(
             ).to("cpu").tolist()
         case None:
             raise ValueError("an exhaustive cover sweep has no metadata header")
-    receipt = RepeatedMetadataHeaderReceipt(
+    return RepeatedMetadataHeaderReceipt(
         copy_count=retained.copy_count,
         integer_scalars_per_copy=retained.integer_scalars_per_copy,
         target_mismatch_count=int(mismatch_counts[0]),
         copy_disagreement_count=int(mismatch_counts[1]),
     )
-    match (
-        receipt.target_mismatch_count,
-        receipt.copy_disagreement_count,
-    ):
-        case (0, 0):
-            return receipt
-        case malformed:
-            raise ValueError(
-                "metadata-img header copies are not exact recoveries: "
-                f"{malformed!r}"
-            )
 
 
 def _evaluate_complete_cover_sweep(
@@ -708,8 +697,8 @@ def _complete_policy_evaluation(
                 "complete_header_repeated_per_cover"
             ),
             "metadata_header_recovery": (
-                "first_copy_after_exact_local_receipt_and_"
-                "source_invariant_agreement"
+                "first_decoded_copy_with_target_and_copy_"
+                "disagreement_counts"
             ),
             "metric_materialization": "exactly_once_exhaustive_receipts",
             "complete_document_metric_materialization": (

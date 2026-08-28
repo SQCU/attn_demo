@@ -174,12 +174,21 @@ def _ordered_training_point(
                 point.step == 0 and point.training_seconds == 0.0
             )
         case (
-            "middle" | "final",
+            "middle",
             ProductionAutoembeddingTrainingPoint() as preceding,
             True,
         ):
             admissible = (
                 point.step > preceding.step
+                and point.training_seconds > preceding.training_seconds
+            )
+        case (
+            "final",
+            ProductionAutoembeddingTrainingPoint() as preceding,
+            True,
+        ):
+            admissible = (
+                point.step >= preceding.step
                 and point.training_seconds > preceding.training_seconds
             )
         case malformed:
@@ -193,7 +202,8 @@ def _ordered_training_point(
         case False:
             raise ValueError(
                 "production-autoembedding training states must begin at "
-                "step/time zero and then strictly increase: "
+                "step/time zero, advance at middle, and then increase in "
+                "wallclock without step regression: "
                 f"{previous!r} -> {point!r}"
             )
 

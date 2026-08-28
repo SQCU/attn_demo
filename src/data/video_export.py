@@ -13,6 +13,8 @@ class VideoSink:
 
     def __init__(self, path: Path, size: int, rate: int = 24) -> None:
         self.size = size
+        self._path = path
+        self._pending = path.with_name(f".{path.stem}.pending{path.suffix}")
         self._child = subprocess.Popen(
             [
                 "ffmpeg",
@@ -35,7 +37,7 @@ class VideoSink:
                 "yuv420p",
                 "-crf",
                 "18",
-                str(path),
+                str(self._pending),
             ],
             stdin=subprocess.PIPE,
         )
@@ -48,7 +50,16 @@ class VideoSink:
 
     def close(self) -> None:
         self._child.stdin.close()
-        self._child.wait()
+        returncode = self._child.wait()
+        match returncode:
+            case 0:
+                self._pending.replace(self._path)
+            case _:
+                self._pending.unlink(missing_ok=True)
+                raise subprocess.CalledProcessError(
+                    returncode,
+                    self._child.args,
+                )
 
 
 def open_video_sink(path: str | Path, size: int, rate: int = 24) -> VideoSink:

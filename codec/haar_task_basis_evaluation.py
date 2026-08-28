@@ -38,10 +38,10 @@ _HAAR_SOURCE_FORM_FUNCTIONAL = (
 
 
 class HaarTaskBasisInterpretation(NamedTuple):
-    target_geometry: HaarSynthesisGeometry
-    reconstruction_geometry: HaarSynthesisGeometry
-    target: PackedHaarRasterSynthesis
-    reconstruction: PackedHaarRasterSynthesis
+    target_geometry: HaarSynthesisGeometry | None
+    reconstruction_geometry: HaarSynthesisGeometry | None
+    target: PackedHaarRasterSynthesis | None
+    reconstruction: PackedHaarRasterSynthesis | None
     relation: TaskMetricRelation
 
 
@@ -85,6 +85,18 @@ def _haar_raster_amplitude_relation(
             )
         case _:
             pass
+    return _undefined_haar_raster_amplitude_relation(
+        source_identities,
+        target.values,
+    )
+
+
+def _undefined_haar_raster_amplitude_relation(
+    source_identities: torch.Tensor,
+    reference_values: torch.Tensor,
+) -> TaskMetricRelation:
+    """Retain the exact secondary schema when decoded geometry is undefined."""
+
     amplitude_metric = f"error_after_{_HAAR_SOURCE_FORM_FUNCTIONAL}_mse"
     color_metric = (
         f"channel_histogram_kl_after_{_HAAR_SOURCE_FORM_FUNCTIONAL}"
@@ -95,7 +107,7 @@ def _haar_raster_amplitude_relation(
         "spatial_error_covariance_horizontal_horizontal",
     )
     document_count = source_identities.shape[0]
-    undefined = target.values.new_full(
+    undefined = reference_values.new_full(
         (document_count, 1),
         torch.nan,
         dtype=torch.float32,
@@ -213,24 +225,47 @@ def interpret_haar_task_basis_output(
         geometry,
         prepared.encoder.complete_layout,
     )
-    target = synthesize_haar_raster_amplitudes(
-        prepared.target.complete_rows,
-        target_geometry,
-    )
-    reconstruction = synthesize_haar_raster_amplitudes(
-        rows,
-        reconstruction_geometry,
-    )
+    match target_geometry, reconstruction_geometry:
+        case HaarSynthesisGeometry() as target_domain, HaarSynthesisGeometry() as reconstructed_domain:
+            domains_match = (
+                torch.equal(target_domain.heights, reconstructed_domain.heights)
+                and torch.equal(target_domain.widths, reconstructed_domain.widths)
+                and torch.equal(target_domain.levels, reconstructed_domain.levels)
+                and torch.equal(
+                    target_domain.channel_counts,
+                    reconstructed_domain.channel_counts,
+                )
+            )
+        case _:
+            domains_match = False
+    match domains_match:
+        case True:
+            target = synthesize_haar_raster_amplitudes(
+                prepared.target.complete_rows,
+                target_domain,
+            )
+            reconstruction = synthesize_haar_raster_amplitudes(
+                rows,
+                reconstructed_domain,
+            )
+            relation = _haar_raster_amplitude_relation(
+                prepared.target.sample_ids,
+                target,
+                reconstruction,
+            )
+        case False:
+            target = None
+            reconstruction = None
+            relation = _undefined_haar_raster_amplitude_relation(
+                prepared.target.sample_ids,
+                prepared.target.complete_rows.values,
+            )
     return HaarTaskBasisInterpretation(
-        target_geometry=target_geometry,
-        reconstruction_geometry=reconstruction_geometry,
-        target=target,
-        reconstruction=reconstruction,
-        relation=_haar_raster_amplitude_relation(
-            prepared.target.sample_ids,
-            target,
-            reconstruction,
-        ),
+        target_geometry,
+        reconstruction_geometry,
+        target,
+        reconstruction,
+        relation,
     )
 
 
@@ -250,25 +285,29 @@ def publish_haar_task_basis_evaluation_artifacts(
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ):
-    return publish_haar_task_basis_artifacts(
-        device,
-        prepared.target,
-        rows,
-        prepared.encoder.complete_layout,
-        interpretation.target,
-        interpretation.reconstruction,
-        relation,
-        policy_name=policy.name,
-        critical_epsilon=policy.critical_epsilon,
-        child_logit_tail_mass=policy.child_logit_tail_mass,
-        representative_source_identities=representative_source_identities,
-        coefficient_atlas_size=int(
-            configuration["coefficient_atlas_size"]
-        ),
-        coefficient_error_magnification=float(
-            configuration["coefficient_error_magnification"]
-        ),
-    )
+    match interpretation.target, interpretation.reconstruction:
+        case PackedHaarRasterSynthesis() as target, PackedHaarRasterSynthesis() as reconstruction:
+            return publish_haar_task_basis_artifacts(
+                device,
+                prepared.target,
+                rows,
+                prepared.encoder.complete_layout,
+                target,
+                reconstruction,
+                relation,
+                policy_name=policy.name,
+                critical_epsilon=policy.critical_epsilon,
+                child_logit_tail_mass=policy.child_logit_tail_mass,
+                representative_source_identities=representative_source_identities,
+                coefficient_atlas_size=int(
+                    configuration["coefficient_atlas_size"]
+                ),
+                coefficient_error_magnification=float(
+                    configuration["coefficient_error_magnification"]
+                ),
+            )
+        case _:
+            return None
 
 
 __all__ = [
