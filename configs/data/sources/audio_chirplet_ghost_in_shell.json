@@ -17,22 +17,22 @@
         }
       },
       "coefficient_preconditioning": {
-        "law": "edm_population_standard_deviation_by_statistical_class_and_resolution_band_v1",
+        "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
         "entries": [
           {
             "statistical_class_id": 0,
             "resolution_band_id": 0,
-            "population_standard_deviation": 0.060163220230297236
+            "population_root_mean_square": 0.0601632202941713
           },
           {
             "statistical_class_id": 0,
             "resolution_band_id": 1,
-            "population_standard_deviation": 0.060138529850682965
+            "population_root_mean_square": 0.060138531080130044
           },
           {
             "statistical_class_id": 0,
             "resolution_band_id": 2,
-            "population_standard_deviation": 0.060045278949417955
+            "population_root_mean_square": 0.060045278966540314
           }
         ]
       },

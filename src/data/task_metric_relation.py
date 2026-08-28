@@ -45,6 +45,11 @@ class BasisCoefficientUnion(NamedTuple):
     squared_error: torch.Tensor
 
 
+class NormalizedGroupHistogramCounts(NamedTuple):
+    target: torch.Tensor
+    reconstruction: torch.Tensor
+
+
 def sum_by(
     values: torch.Tensor,
     groups: torch.Tensor,
@@ -56,42 +61,44 @@ def sum_by(
 
 
 _TASK_METRIC_REDUCTION_CHUNK_ROWS = 65536
+_COEFFICIENT_HISTOGRAM_BIN_COUNT = 64
+_COEFFICIENT_HISTOGRAM_MINIMUM = -8.0
+_COEFFICIENT_HISTOGRAM_MAXIMUM = 8.0
 
 
-def _histogram_kl(
-    target_histogram: torch.Tensor,
-    reconstruction_histogram: torch.Tensor,
-) -> torch.Tensor:
-    """Compute KL only after exact integer histogram accumulation."""
+def allocate_normalized_group_histogram_counts(
+    reference: torch.Tensor,
+    group_count: int,
+    *,
+    bin_count: int = _COEFFICIENT_HISTOGRAM_BIN_COUNT,
+) -> NormalizedGroupHistogramCounts:
+    """Allocate exact integer counts for the one coefficient histogram law."""
 
-    bin_count = target_histogram.shape[1]
-    target_counts = target_histogram.to(torch.float64)
-    reconstruction_counts = reconstruction_histogram.to(torch.float64)
-    target_probability = (target_counts + 1.0e-6) / (
-        target_counts.sum(1, keepdim=True) + bin_count * 1.0e-6
+    target = torch.zeros(
+        group_count,
+        bin_count,
+        dtype=torch.int64,
+        device=reference.device,
     )
-    reconstruction_probability = (reconstruction_counts + 1.0e-6) / (
-        reconstruction_counts.sum(1, keepdim=True) + bin_count * 1.0e-6
+    return NormalizedGroupHistogramCounts(
+        target=target,
+        reconstruction=torch.zeros_like(target),
     )
-    return (
-        target_probability
-        * torch.log(target_probability / reconstruction_probability)
-    ).sum(1)
 
 
-def normalized_group_histogram_kl(
+def accumulate_normalized_group_histogram_counts_(
+    counts: NormalizedGroupHistogramCounts,
     target: torch.Tensor,
     reconstruction: torch.Tensor,
     groups: torch.Tensor,
     normalization: torch.Tensor,
     *,
-    group_count: int,
-    bin_count: int = 64,
-    minimum: float = -8.0,
-    maximum: float = 8.0,
-) -> torch.Tensor:
-    """Apply the coefficient histogram law to an already bounded relation."""
+    minimum: float = _COEFFICIENT_HISTOGRAM_MINIMUM,
+    maximum: float = _COEFFICIENT_HISTOGRAM_MAXIMUM,
+) -> None:
+    """Fold one bounded scalar relation into exact shared histogram counts."""
 
+    bin_count = counts.target.shape[1]
     bin_scale = bin_count / (maximum - minimum)
     target_bins = torch.floor(
         (
@@ -113,16 +120,69 @@ def normalized_group_histogram_kl(
         )
         * bin_scale
     ).to(torch.int64)
-    return _histogram_kl(
+    histogram_length = counts.target.numel()
+    counts.target.view(-1).add_(
         torch.bincount(
             groups * bin_count + target_bins,
-            minlength=group_count * bin_count,
-        ).view(group_count, bin_count),
+            minlength=histogram_length,
+        )
+    )
+    counts.reconstruction.view(-1).add_(
         torch.bincount(
             groups * bin_count + reconstruction_bins,
-            minlength=group_count * bin_count,
-        ).view(group_count, bin_count),
+            minlength=histogram_length,
+        )
     )
+
+
+def finalize_normalized_group_histogram_kl(
+    counts: NormalizedGroupHistogramCounts,
+) -> torch.Tensor:
+    """Compute KL only after exact integer histogram accumulation."""
+
+    bin_count = counts.target.shape[1]
+    target_counts = counts.target.to(torch.float64)
+    reconstruction_counts = counts.reconstruction.to(torch.float64)
+    target_probability = (target_counts + 1.0e-6) / (
+        target_counts.sum(1, keepdim=True) + bin_count * 1.0e-6
+    )
+    reconstruction_probability = (reconstruction_counts + 1.0e-6) / (
+        reconstruction_counts.sum(1, keepdim=True) + bin_count * 1.0e-6
+    )
+    return (
+        target_probability
+        * torch.log(target_probability / reconstruction_probability)
+    ).sum(1)
+
+
+def normalized_group_histogram_kl(
+    target: torch.Tensor,
+    reconstruction: torch.Tensor,
+    groups: torch.Tensor,
+    normalization: torch.Tensor,
+    *,
+    group_count: int,
+    bin_count: int = _COEFFICIENT_HISTOGRAM_BIN_COUNT,
+    minimum: float = _COEFFICIENT_HISTOGRAM_MINIMUM,
+    maximum: float = _COEFFICIENT_HISTOGRAM_MAXIMUM,
+) -> torch.Tensor:
+    """Apply the coefficient histogram law to an already bounded relation."""
+
+    counts = allocate_normalized_group_histogram_counts(
+        target,
+        group_count,
+        bin_count=bin_count,
+    )
+    accumulate_normalized_group_histogram_counts_(
+        counts,
+        target,
+        reconstruction,
+        groups,
+        normalization,
+        minimum=minimum,
+        maximum=maximum,
+    )
+    return finalize_normalized_group_histogram_kl(counts)
 
 
 def _basis_histogram_kl(
@@ -132,26 +192,23 @@ def _basis_histogram_kl(
     *,
     group_count: int,
     grouping: Literal["row", "scalar_lane"],
-    bin_count: int = 64,
-    minimum: float = -8.0,
-    maximum: float = 8.0,
+    bin_count: int = _COEFFICIENT_HISTOGRAM_BIN_COUNT,
+    minimum: float = _COEFFICIENT_HISTOGRAM_MINIMUM,
+    maximum: float = _COEFFICIENT_HISTOGRAM_MAXIMUM,
 ) -> torch.Tensor:
     """Accumulate the coefficient histogram law in bounded row covers."""
 
     scalar_capacity = union.target_values.shape[1]
-    histogram_length = group_count * bin_count
-    target_histogram = torch.zeros(
-        histogram_length,
-        dtype=torch.int64,
-        device=union.target_values.device,
+    counts = allocate_normalized_group_histogram_counts(
+        union.target_values,
+        group_count,
+        bin_count=bin_count,
     )
-    reconstruction_histogram = torch.zeros_like(target_histogram)
     lanes = torch.arange(
         scalar_capacity,
         dtype=torch.int64,
         device=union.target_values.device,
     )
-    bin_scale = bin_count / (maximum - minimum)
     for begin in range(
         0,
         union.target_values.shape[0],
@@ -178,43 +235,16 @@ def _basis_histogram_kl(
                     f"unsupported coefficient histogram grouping {unsupported!r}"
                 )
         scale = normalization[row_slice, None]
-        normalized_target = union.target_values[row_slice] / scale
-        normalized_reconstruction = (
-            union.reconstruction_values[row_slice] / scale
+        accumulate_normalized_group_histogram_counts_(
+            counts,
+            union.target_values[row_slice][live],
+            union.reconstruction_values[row_slice][live],
+            scalar_groups,
+            scale.expand_as(live)[live],
+            minimum=minimum,
+            maximum=maximum,
         )
-        target_bins = torch.floor(
-            (
-                normalized_target.clamp(minimum, maximum - 1.0e-6)
-                - minimum
-            )
-            * bin_scale
-        ).to(torch.int64)[live]
-        reconstruction_bins = torch.floor(
-            (
-                normalized_reconstruction.clamp(
-                    minimum,
-                    maximum - 1.0e-6,
-                )
-                - minimum
-            )
-            * bin_scale
-        ).to(torch.int64)[live]
-        target_histogram.add_(
-            torch.bincount(
-                scalar_groups * bin_count + target_bins,
-                minlength=histogram_length,
-            )
-        )
-        reconstruction_histogram.add_(
-            torch.bincount(
-                scalar_groups * bin_count + reconstruction_bins,
-                minlength=histogram_length,
-            )
-        )
-    return _histogram_kl(
-        target_histogram.view(group_count, bin_count),
-        reconstruction_histogram.view(group_count, bin_count),
-    )
+    return finalize_normalized_group_histogram_kl(counts)
 
 
 def _nested_complete_row_positions(
@@ -711,8 +741,11 @@ def concatenate_task_metric_relations(
 __all__ = [
     "BasisCoefficientUnion",
     "BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES",
+    "NormalizedGroupHistogramCounts",
     "TaskMetricRelation",
     "TaskMetricTable",
+    "accumulate_normalized_group_histogram_counts_",
+    "allocate_normalized_group_histogram_counts",
     "basis_coefficient_union",
     "basis_coefficient_document_metrics",
     "basis_coordinate_error_covariance",
@@ -721,6 +754,7 @@ __all__ = [
     "basis_rows_population_sigmas",
     "basis_scalar_histogram_kl",
     "concatenate_task_metric_relations",
+    "finalize_normalized_group_histogram_kl",
     "normalized_group_histogram_kl",
     "sum_by",
     "task_metric_table",

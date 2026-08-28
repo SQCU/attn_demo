@@ -51,7 +51,7 @@ from src.data.task_basis_source_case import (
 )
 
 
-RECEIPT_FORMAT = "coefficient_resolution_band_population_v2_sparse_class_band"
+RECEIPT_FORMAT = "coefficient_resolution_band_population_v3_root_mean_square"
 
 
 class SourceResolutionBandRows(NamedTuple):
@@ -89,7 +89,7 @@ class RetainedResolutionBand(NamedTuple):
     complete_row_count: int
     live_scalar_count: int
     mean: float
-    population_standard_deviation: float
+    population_root_mean_square: float
 
 
 class RetainedSourceBandPopulation(NamedTuple):
@@ -428,9 +428,9 @@ def retain_source_band_population(
     moments = population.moments
     scalar_counts = moments.live_scalar_counts.to(torch.float64)
     means = moments.live_scalar_sums / scalar_counts
-    variances = (
-        moments.live_scalar_squared_sums / scalar_counts - means.square()
-    ).clamp_min(0.0)
+    root_mean_squares = (
+        moments.live_scalar_squared_sums / scalar_counts
+    ).clamp_min(0.0).sqrt()
     class_coordinates = (
         moments.statistical_class_coordinates.to("cpu").tolist()
     )
@@ -438,7 +438,7 @@ def retain_source_band_population(
     row_counts = moments.complete_row_counts.to("cpu").tolist()
     retained_scalar_counts = moments.live_scalar_counts.to("cpu").tolist()
     retained_means = means.to("cpu").tolist()
-    standard_deviations = variances.sqrt().to("cpu").tolist()
+    retained_root_mean_squares = root_mean_squares.to("cpu").tolist()
     return RetainedSourceBandPopulation(
         population.source_member,
         population.coordinate_law,
@@ -450,7 +450,7 @@ def retain_source_band_population(
                 int(row_count),
                 int(scalar_count),
                 float(mean),
-                float(standard_deviation),
+                float(root_mean_square),
             )
             for (
                 statistical_class_id,
@@ -458,14 +458,14 @@ def retain_source_band_population(
                 row_count,
                 scalar_count,
                 mean,
-                standard_deviation,
+                root_mean_square,
             ) in zip(
                 class_coordinates,
                 coordinates,
                 row_counts,
                 retained_scalar_counts,
                 retained_means,
-                standard_deviations,
+                retained_root_mean_squares,
                 strict=True,
             )
         ),
@@ -502,8 +502,8 @@ def source_band_population_receipt(
                         "complete_row_count": band.complete_row_count,
                         "live_scalar_count": band.live_scalar_count,
                         "mean": band.mean,
-                        "population_standard_deviation": (
-                            band.population_standard_deviation
+                        "population_root_mean_square": (
+                            band.population_root_mean_square
                         ),
                     }
                     for band in population.bands
@@ -545,12 +545,12 @@ def source_band_population_svg(
     bottom = 54.0
     rows = _figure_band_rows(populations)
     row_pitch = (height - top - bottom) / max(len(rows), 1)
-    logarithmic_standard_deviations = tuple(
-        math.log10(max(row.band.population_standard_deviation, 1.0e-30))
+    logarithmic_root_mean_squares = tuple(
+        math.log10(max(row.band.population_root_mean_square, 1.0e-30))
         for row in rows
     )
-    minimum_logarithm = min(logarithmic_standard_deviations)
-    maximum_logarithm = max(logarithmic_standard_deviations)
+    minimum_logarithm = min(logarithmic_root_mean_squares)
+    maximum_logarithm = max(logarithmic_root_mean_squares)
     logarithm_span = max(maximum_logarithm - minimum_logarithm, 1.0e-12)
     colors = ("#4fb3ff", "#ff7ab6", "#ffd166", "#68d391")
     fragments = [
@@ -566,8 +566,8 @@ def source_band_population_svg(
         ),
         (
             '<text x="42" y="72" fill="#b7c2d0" font-size="14" '
-            'font-family="sans-serif">bar length = log10 population standard '
-            'deviation; labels retain exact mean, standard deviation, live '
+            'font-family="sans-serif">bar length = log10 population RMS; '
+            'labels retain exact mean, root mean square, live '
             'scalar count, and complete row count</text>'
         ),
         (
@@ -577,7 +577,7 @@ def source_band_population_svg(
     ]
     preceding_source_ordinal = -1
     for ordinal, (row, log_std) in enumerate(
-        zip(rows, logarithmic_standard_deviations, strict=True)
+        zip(rows, logarithmic_root_mean_squares, strict=True)
     ):
         y = top + (ordinal + 0.5) * row_pitch
         bar_limit = left + (
@@ -595,8 +595,8 @@ def source_band_population_svg(
             f"{row.coordinate_law} = {row.band.coordinate}"
         )
         metric_label = escape(
-            f"mean {row.band.mean:.7g}   std "
-            f"{row.band.population_standard_deviation:.7g}   "
+            f"mean {row.band.mean:.7g}   RMS "
+            f"{row.band.population_root_mean_square:.7g}   "
             f"n {row.band.live_scalar_count:,} scalars / "
             f"{row.band.complete_row_count:,} rows"
         )

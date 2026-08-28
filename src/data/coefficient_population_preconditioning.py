@@ -1,7 +1,7 @@
 """Sparse population preconditioning for explicit coefficient row classes.
 
 The source configuration declares only observed ``(statistical class,
-resolution band)`` rows and one measured population standard deviation for
+resolution band)`` rows and one measured population root-mean-square for
 each row.  Complete coefficient rows carry the two declared coordinates, and
 binding lowers those coordinates to a foreign key into the sparse population
 relation.  Neither graph refinement stage nor any model-visible source tag is
@@ -22,10 +22,10 @@ import torch
 
 
 CoefficientPopulationPreconditioningLaw = Literal[
-    "edm_population_standard_deviation_by_statistical_class_and_resolution_band_v1"
+    "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
 ]
 COEFFICIENT_POPULATION_PRECONDITIONING_LAW = (
-    "edm_population_standard_deviation_by_"
+    "edm_population_root_mean_square_by_"
     "statistical_class_and_resolution_band_v1"
 )
 CoefficientRowPopulationCoordinateLaw = Literal[
@@ -40,7 +40,7 @@ class CoefficientPopulationSigmaEntry(NamedTuple):
 
     statistical_class_id: int
     resolution_band_id: int
-    population_standard_deviation: float
+    population_root_mean_square: float
 
 
 class CoefficientPopulationPreconditioning(NamedTuple):
@@ -55,7 +55,7 @@ class PackedCoefficientPopulationSigma(NamedTuple):
 
     statistical_class_ids: torch.Tensor
     resolution_band_ids: torch.Tensor
-    population_standard_deviations: torch.Tensor
+    population_root_mean_squares: torch.Tensor
 
 
 class PackedCoefficientRowStatisticalCoordinates(NamedTuple):
@@ -88,21 +88,21 @@ def _population_sigma_entry(
         case {
             "statistical_class_id": int() as statistical_class_id,
             "resolution_band_id": int() as resolution_band_id,
-            "population_standard_deviation": (
-                int() | float() as population_standard_deviation
+            "population_root_mean_square": (
+                int() | float() as population_root_mean_square
             ),
         }:
-            sigma = float(population_standard_deviation)
+            sigma = float(population_root_mean_square)
             match (sigma > 0.0, math.isfinite(sigma)):
                 case (True, True):
                     return CoefficientPopulationSigmaEntry(
                         statistical_class_id=statistical_class_id,
                         resolution_band_id=resolution_band_id,
-                        population_standard_deviation=sigma,
+                        population_root_mean_square=sigma,
                     )
                 case _:
                     raise ValueError(
-                        "coefficient population standard deviation must be "
+                        "coefficient population root mean square must be "
                         f"positive, received {sigma!r}"
                     )
         case unsupported:
@@ -120,7 +120,7 @@ def coefficient_population_preconditioning_from_mapping(
     match values:
         case {
             "law": (
-                "edm_population_standard_deviation_by_statistical_class_and_resolution_band_v1"
+                "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
             ),
             "entries": list() as entry_values,
         }:
@@ -150,7 +150,7 @@ def coefficient_population_preconditioning_from_mapping(
         case True:
             return CoefficientPopulationPreconditioning(
                 law=(
-                    "edm_population_standard_deviation_by_statistical_class_and_resolution_band_v1"
+                    "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
                 ),
                 entries=entries,
             )
@@ -181,9 +181,9 @@ def pack_coefficient_population_sigma(
             dtype=torch.int64,
             device=reference_values.device,
         ),
-        population_standard_deviations=torch.tensor(
+        population_root_mean_squares=torch.tensor(
             tuple(
-                entry.population_standard_deviation
+                entry.population_root_mean_square
                 for entry in preconditioning.entries
             ),
             dtype=torch.float64,
@@ -206,7 +206,7 @@ def bind_coefficient_population_preconditioning(
     match (
         population.statistical_class_ids.ndim,
         population.resolution_band_ids.ndim,
-        population.population_standard_deviations.ndim,
+        population.population_root_mean_squares.ndim,
         complete_row_coordinates.statistical_class_ids.ndim,
         complete_row_coordinates.resolution_band_ids.ndim,
     ):
@@ -221,7 +221,7 @@ def bind_coefficient_population_preconditioning(
     match (
         population.statistical_class_ids.shape
         == population.resolution_band_ids.shape
-        == population.population_standard_deviations.shape
+        == population.population_root_mean_squares.shape
     ):
         case True:
             pass
@@ -310,7 +310,7 @@ def coefficient_population_sigmas(
 ) -> torch.Tensor:
     """Gather population sigmas in the coefficient value dtype and device."""
 
-    return population.population_standard_deviations.index_select(
+    return population.population_root_mean_squares.index_select(
         0,
         sigma_positions,
     ).to(device=reference_values.device, dtype=reference_values.dtype)

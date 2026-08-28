@@ -357,6 +357,16 @@ transform metadata may establish whether an artifact is compatible with a
 model, but it may never override the model-owned serialization. A mismatch is
 not a request to reinterpret coefficients or silently revise the model.
 
+Document-local coefficient RMS belongs only to epsilon-ZTC support
+significance.  Neural coefficient preconditioning uses one fixed, corpus-
+measured root mean square per source-declared statistical class and resolution
+band.  Because the boundary applies no mean subtraction, a centered standard
+deviation is not this operand.  Complete rows carry the exact population
+foreign key; `c_in` divides by that row's population RMS, the training value
+loss is computed before `c_out`, and `c_out` multiplies by the same RMS before
+task-space metrics or source synthesis.  Do not infer the population from a
+document, selected support, graph depth, source name, or decoder output.
+
 Do not restore an executable trainer around an alternate loader, sampled RGB
 tensor, or raster-first preprocessing path. A procedural source may use a
 bounded transient raster tile or one source-owned rendered input field during

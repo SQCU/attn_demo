@@ -359,7 +359,7 @@ def _draw_panel(
         _metric(
             PRODUCTION_AUTOEMBEDDING_POPULATION_METRICS,
             values,
-            "population_standard_deviation",
+            "population_root_mean_square",
         )
         for values in panel.population_metrics
     )

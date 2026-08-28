@@ -692,7 +692,7 @@ def _coefficient_signal_relation(
     )
     population_sigmas = tuple(
         _metric_number(value)
-        for value in population_values["population_standard_deviation"]
+        for value in population_values["population_root_mean_square"]
     )
     family_count = len(PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES)
     for document_ordinal, signal in enumerate(

@@ -103,6 +103,21 @@ class TaskBasisCoverReceiptRelation(NamedTuple):
     original_source_identities: torch.Tensor
 
 
+class TaskBasisSelectedAutoembeddingContribution(NamedTuple):
+    """One cover's affine-pair loss beside its exact matched cardinalities.
+
+    The objective contribution retains the complete selected-document
+    denominator so disjoint covers compose into the configured document loss.
+    The matched squared error and exact int64 cardinalities let the document
+    sweep form one finite MSE only after all disjoint covers are accumulated.
+    """
+
+    normalized_objective_contribution: torch.Tensor
+    matched_normalized_squared_error: torch.Tensor
+    matched_row_counts: torch.Tensor
+    matched_scalar_counts: torch.Tensor
+
+
 def _exclusive_offsets(counts: torch.Tensor) -> torch.Tensor:
     return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
 
@@ -704,8 +719,8 @@ def task_basis_cover_contribution_population_normalized_selected_autoembedding_m
     normalized_autoembedding: PackedBasisRows,
     target_layout: PackedBasisLayout,
     selection: PackedTaskBasisCoverSelection,
-) -> torch.Tensor:
-    """Return the disjoint before-``c_out`` autoembedding contribution."""
+) -> TaskBasisSelectedAutoembeddingContribution:
+    """Return the disjoint affine-pair contribution and exact matched counts."""
 
     normalized_target = _population_normalized_target_rows(
         target,
@@ -738,46 +753,32 @@ def task_basis_cover_contribution_population_normalized_selected_autoembedding_m
         * live
     ).sum(1)
     documents = target.document_ids.index_select(0, target_positions)
+    document_count = selection.original_document_ids.shape[0]
     cover_sse = sum_by(
         squared_error,
         documents,
-        selection.original_document_ids.shape[0],
+        document_count,
     )
-    return (
-        selection.cover_counts.to(cover_sse.dtype)
-        * cover_sse
-        / selection.original_selected_scalar_counts.clamp_min(1).to(
-            cover_sse.dtype
-        )
+    matched_scalar_counts = sum_by(
+        valid_counts,
+        documents,
+        document_count,
     )
-
-
-def task_basis_cover_receipt_relation(
-    outputs: tuple[TaskBasisCoverOutput, ...],
-    complete_layout: PackedBasisLayout,
-) -> TaskBasisCoverReceiptRelation:
-    """Accumulate output values and exact receipts without claiming a stitch.
-
-    The exhaustive evaluator owns construction of the canonical ragged cover
-    slot relation and may then materialize complete rows.  This lower-level
-    reduction cannot turn an omitted or duplicated collection into a
-    ``PackedBasisRows`` value, so partial execution cannot accidentally enter
-    the complete-document metric path.
-    """
-
-    match outputs:
-        case (first, *rest):
-            pass
-        case ():
-            raise ValueError("an exhaustive cover sweep has no outputs")
-    receipts = allocate_task_basis_cover_receipt_relation(
-        first,
-        complete_layout,
+    return TaskBasisSelectedAutoembeddingContribution(
+        normalized_objective_contribution=(
+            selection.cover_counts.to(cover_sse.dtype)
+            * cover_sse
+            / selection.original_selected_scalar_counts.clamp_min(1).to(
+                cover_sse.dtype
+            )
+        ),
+        matched_normalized_squared_error=cover_sse,
+        matched_row_counts=torch.bincount(
+            documents,
+            minlength=document_count,
+        ),
+        matched_scalar_counts=matched_scalar_counts,
     )
-    accumulate_task_basis_cover_receipt_relation(receipts, first)
-    for output in rest:
-        accumulate_task_basis_cover_receipt_relation(receipts, output)
-    return receipts
 
 
 def allocate_task_basis_cover_receipt_relation(
@@ -873,6 +874,7 @@ __all__ = [
     "PreparedTaskBasisCoverTargets",
     "TaskBasisCoverReceiptRelation",
     "TaskBasisCoverOutput",
+    "TaskBasisSelectedAutoembeddingContribution",
     "prepare_task_basis_cover_targets",
     "accumulate_task_basis_cover_receipt_relation",
     "allocate_task_basis_cover_receipt_relation",
@@ -880,7 +882,6 @@ __all__ = [
     "select_task_basis_document_cover_rows",
     "select_task_basis_document_cover_ownership",
     "task_basis_cover_encoder_packet",
-    "task_basis_cover_receipt_relation",
     "task_basis_cover_contribution_population_normalized_coefficient_mse",
     "task_basis_cover_contribution_population_normalized_selected_autoembedding_mse",
 ]

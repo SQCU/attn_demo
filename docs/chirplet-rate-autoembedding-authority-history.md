@@ -322,6 +322,58 @@ The recovered history identifies these source-level errors:
     masks and `N*C` integer group vectors before reducing them. Histogram bins
     were accumulated exactly as integers but then converted to float32 before
     probability normalization.
+14. **A centered deviation was used for an uncentered affine boundary.** The
+    retained population reducer computed `sqrt(E[x^2] - E[x]^2)`, while model
+    ingress divided raw coefficients without subtracting `E[x]`. This differs
+    materially for the nonzero-mean coarsest Haar population: centered
+    deviation `1.852264775...` versus root mean square `4.189556610...`. The
+    user-authorized operand is per-resolution RMS, so the centered statistic
+    cannot define `c_in` or `c_out`.
+15. **Selected refinement-node ordinals changed namespaces without being
+    translated back.** Rejection correctly constructed an induced graph and
+    assigned its local node ordinals to selected rows. The shared packet then
+    placed those rows beside the complete intrinsic graph and searched the
+    local ordinals as though they were complete ordinals. Scattered audio rows
+    consequently had an empty selected-autoembedding identity intersection;
+    the first telemetry row misleadingly paired 19,161 intended selected rows
+    with an exact `0.0` MSE. This was neither convergence nor an identity
+    transport result.
+16. **One empty selected document erased finite source evidence.** The
+    per-document metric correctly used undefined MSE for zero selected scalars,
+    but the retained distribution replaced the entire source mean and variance
+    with undefined whenever any one member was undefined. It also reported
+    intended selection cardinality beside an independently empty matched set.
+17. **Cover outputs were retained and replayed instead of folded.** The trainer
+    detached every physical cover but stored all reconstructed rows and their
+    layouts until the complete document ended. For the observed audio document
+    this retained approximately 2.16 GiB that the already existing exact
+    receipt accumulator could have consumed immediately.
+18. **Physical covers restarted the logical header.** The audio source header
+    itself is compact: 35 rows. The cover boundary transmitted and RVQ-encoded
+    it 317 times, reporting 11,095 metadata-image rows and 414,317 metadata RVQ
+    tokens. Physical execution covers do not create 317 logical documents and
+    do not license changing `[header][body]` into repeated
+    `[header][body-fragment]` sequences. The same loop also reran the row-local
+    production autoembedding on cover-local conditioning subsets even though
+    that affine pair has no transformer-cover dependency.
+19. **Workspace growth replaced an unrelated product of three workspaces.** A
+    larger encoder, epsilon-estimator, or decoder carrier caused all three
+    cached carriers to be reallocated while the old product was still live.
+    The retained nonfatal 2 MiB allocator warning is exactly the size of one
+    65,536-row by eight-expert FP32 route carrier and records this peak, not a
+    terminal training failure.
+20. **Absent comparison evidence aborted primary evaluation.** All four
+    standalone series references were explicitly absent, yet matched-wallclock
+    preflight treated the first unordered absent value it encountered as a
+    type error. Initial/middle/final task evaluation therefore never began,
+    although comparison evidence is an optional downstream relation over the
+    common realized wallclock prefix.
+21. **Audio time and covariance reducers still rebuilt coefficient-sized
+    scratch.** Frame grouping created a full two-column time relation and a
+    global unique/inverse relation; covariance created full coordinate and
+    centered arrays. These exact reductions have compact integer bins and
+    mergeable float64 moments and do not require population-sized grouping
+    objects.
 
 The 20,754,432-row eight-second stereo audio target is not itself a regression.
 It is the declared complete population of three half-overlap window families,
@@ -421,6 +473,45 @@ The source corrections correspond one-for-one to the ledger:
 13. Coefficient histogram reducers consume bounded row chunks, accumulate
     int64 bins, and perform only the compact probability/KL calculation in
     float64. They no longer allocate complete-population scalar group vectors.
+14. `codec/coefficient_resolution_band_population.py` now retains uncentered
+    `sqrt(E[x^2])` directly, and the four source fragments carry the resulting
+    `population_root_mean_square` values under one new literal law. The former
+    centered-deviation law and key have no parser or compatibility path.
+15. `src/data/model_tensor_packets.py` transports selected rows through
+    `realized_graph.index.original_node_positions` exactly once before pairing
+    them with the complete intrinsic graph. Physical cover lowering is now the
+    sole operation that localizes those complete ordinals.
+16. The selected-autoembedding reduction retains its actual identity-
+    intersection row count, live-scalar count, and squared error. A zero match
+    is undefined, never zero error; retained distributions report finite and
+    undefined counts separately and reduce finite members even when another
+    sampled document has empty selected support.
+17. The trainer allocates the exact complete-document receipt on the first
+    physical cover and folds every detached output immediately. It no longer
+    retains or replays a tuple of coefficient-sized cover outputs.
+18. Header-once execution remains a blocking correction. The current whole-
+    carrier transformer has no continuation state, but its `L` strictly local-
+    causal layers admit an exact bounded construction: suffix `k` recomputes
+    only the preceding `L * (W - 1)` raw logical rows, emits and loss-owns only
+    its new rows, and retains the next overlap. Metadata and graph RVQ tokens
+    must first be prepared once in the document prefix; merely relabeling or
+    dividing repeated-cover telemetry is forbidden. No further full training
+    run precedes this source tranche. The independent production-autoembedding
+    diagnostic is already removed from that loop and now applies the shared
+    embedding/unembedding once to the complete selected row relation.
+19. The encoder, epsilon-ZTC encoder, and decoder now own independent capacity
+    caches. Growing one carrier releases and replaces only that carrier.
+20. Matched-wallclock references are a declarative subset. Every supplied
+    reference is preflighted deterministically; primary checkpoint evaluation
+    proceeds when references are absent, and the four-member comparison is
+    emitted only after all four exist, over their common realized-time support.
+    Absence is an omitted mapping member; the removed explicit-null form is not
+    accepted as a compatibility path.
+21. Audio frame histograms use compact 24 Hz document bins and bounded int64
+    accumulation through the same shared coefficient histogram law as every
+    other task relation. Coordinate-error covariance uses bounded float64
+    weighted moments and the parallel central-moment merge, with no global
+    frame unique relation or complete-population centered-coordinate tensor.
 
 The failed execution is retained rather than relabeled. Revision
 `811eb2746e1771dcbcc6cc47a6254fd717c0cfba` produced the local receipt at
@@ -430,3 +521,22 @@ and its one telemetry row records the exact `2^24` count ceiling. Its model
 checkpoint and unaffected loss values remain historical artifacts, but its
 support-count telemetry is rejected evidence and is not imported into the next
 series.
+
+The next executed source state is retained separately rather than replacing
+that evidence. Revision `013b75169a569e6106e29fdde57c519780a10ab3`
+produced the local receipt at
+`figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_population_preconditioned_uniform_source_microbatches_exact_nested_row_metrics_series02_20260828_10min/remote_execution/retention_receipt.json`.
+Its three retained telemetry updates exercise all four sources and its first
+audio document reports the corrected exact equality
+`complete = reconstructed = matched = 20,754,432`, with zero missed or
+invented rows. Training returned three checkpoints. Evaluation then stopped
+before loading them because every optional standalone comparison reference
+was absent and the preflight treated absence as a type error.
+
+That second series is also rejected as model-quality evidence. It used the
+centered-deviation normalization, its selected-row node namespace produced an
+empty audio autoembedding intersection reported as `0.0`, one empty pulse
+selection poisoned a finite aggregate to `null`, and the physical cover path
+restarted the compact audio header 317 times. The retained checkpoints and
+telemetry are diagnostic receipts for these source errors; none of their loss
+values is a baseline for the corrected series.

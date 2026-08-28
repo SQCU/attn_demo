@@ -17,7 +17,6 @@ from codec.task_basis_matched_wallclock import (
     EVALUATION_SERIES_CHECKPOINT_NAMES,
     preflight_task_basis_matched_wallclock_configuration,
     task_basis_evaluation_series_scope,
-    tombstone_task_basis_matched_wallclock_relation,
     write_task_basis_matched_wallclock_relation,
 )
 from codec.repository_paths import repository_reference
@@ -56,7 +55,6 @@ def evaluate_training_series(
         },
         indent=2,
     )
-    tombstone_task_basis_matched_wallclock_relation(output_directory)
     preflight_task_basis_matched_wallclock_configuration(configuration)
     checkpoints = {
         name: checkpoint_directory / f"{name}.pt"

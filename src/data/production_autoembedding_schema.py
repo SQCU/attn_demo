@@ -5,7 +5,7 @@ from .coefficient_population_preconditioning import (
 )
 
 PRODUCTION_AUTOEMBEDDING_BASIS_NAME = (
-    "production_coefficient_autoembedding_v2_population_coordinates"
+    "production_coefficient_autoembedding_v3_population_root_mean_square"
 )
 PRODUCTION_AUTOEMBEDDING_NORMALIZATION_LAW = (
     COEFFICIENT_POPULATION_PRECONDITIONING_LAW
@@ -29,7 +29,7 @@ PRODUCTION_AUTOEMBEDDING_PROJECTION_METRICS = (
 PRODUCTION_AUTOEMBEDDING_POPULATION_METRICS = (
     "selected_autoembedding_coefficient_rows",
     "selected_autoembedding_coefficient_scalars",
-    "population_standard_deviation",
+    "population_root_mean_square",
     "selected_autoembedding_density_out_of_bound_scalars",
     "selected_autoembedding_nonfinite_scalars",
     "selected_autoembedding_raw_coefficient_mse_after_c_out",

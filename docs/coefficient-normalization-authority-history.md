@@ -182,7 +182,7 @@ from the complete coefficient document before selection.  It is not `c_in`,
 
 Let `band(d,r)` be the source-declared coefficient statistical class and
 resolution band for row `r`, and let `sigma[band]` be its positive population
-standard deviation measured from a declared corpus:
+root mean square measured from a declared corpus:
 
 ```text
 normalized[d,r]       = v[d,r] / sigma[band(d,r)]
@@ -235,27 +235,34 @@ family.
 
 ## Retained population measurement
 
-The corrected source-side population program was executed from revision
+The source-side population program was executed from revision
 `7ff2fcc743a1410b197f4b187612786e58abb2ac` on `ws-1`, and its complete
 device-produced relation was retained on the local Mac at
 `figures/data_evidence/sit_joint_coefficient_resolution_band_population_20260828_ws1_streamed/`.
-The retained sparse rows are:
+That v2 receipt retained `mean` and centered population standard deviation
+from the same `sum(x)` and `sum(x^2)` sufficient statistics.  The neural
+boundary does not subtract the mean, so using the centered deviation as
+`sigma` fails to unit-condition the second moment.  The required uncentered
+population RMS is exactly `sqrt(mean^2 + standard_deviation^2)`.  Applying
+that reduction to the retained sufficient statistics gives:
 
-| source | statistical class | resolution band | population sigma |
+| source | statistical class | resolution band | population RMS |
 | --- | ---: | ---: | ---: |
-| Haar | 0 | 0 | 1.852264775075248 |
-| Haar | 1 | 1 | 0.28625864614158386 |
-| Haar | 1 | 2 | 0.11547130392231864 |
-| Haar | 1 | 3 | 0.04785033748740175 |
-| audio chirplet | 0 | 0 | 0.060163220230297236 |
-| audio chirplet | 0 | 1 | 0.060138529850682965 |
-| audio chirplet | 0 | 2 | 0.060045278949417955 |
-| motion chirplet | 0 | 0 | 0.11392086566848102 |
-| pulse echo chirplet | 0 | 0 | 0.009042503401626047 |
+| Haar | 0 | 0 | 4.189556610675744 |
+| Haar | 1 | 1 | 0.28626069999139975 |
+| Haar | 1 | 2 | 0.11547247806291219 |
+| Haar | 1 | 3 | 0.04785037752987594 |
+| audio chirplet | 0 | 0 | 0.0601632202941713 |
+| audio chirplet | 0 | 1 | 0.060138531080130044 |
+| audio chirplet | 0 | 2 | 0.060045278966540314 |
+| motion chirplet | 0 | 0 | 0.11395574093823253 |
+| pulse echo chirplet | 0 | 0 | 0.00904259036076719 |
 
 These rows are corpus measurements over complete raw coefficient relations,
 not values estimated from a training example, selected support, or decoder
-output. The resolved source fragments carry these exact sparse tables.
+output. The resolved source fragments carry these exact sparse tables.  The
+v3 population program now retains this RMS directly; its fresh receipt must
+use a new output mapping before another training result is admitted.
 
 ## Implemented source correction
 
@@ -274,7 +281,7 @@ branch. The binding correction is present as follows:
    `finite_product_chirplet_coefficient_row_boundary` in
    `src/data/finite_product_chirplet_documents.py` for motion and pulse echo.
    `src/data/coefficient_population_preconditioning.py` binds those coordinates
-   to one positive configured population sigma with no identity or inferred
+   to one positive configured population RMS with no identity or inferred
    fallback.
 3. `src/data/basis_rows.py`, `src/data/model_tensor_packets.py`, and
    `src/data/task_basis_cover_execution.py` carry population-sigma positions

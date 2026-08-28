@@ -13,12 +13,7 @@
         "motion_chirplet": "configs/sit_motion_chirplet_autoencoding_10min_h200.json",
         "pulse_echo": "configs/sit_pulse_echo_chirplet_autoencoding_10min_h200.json"
       },
-      "standalone_evaluation_series": {
-        "haar_dragon": null,
-        "audio_chirplet": null,
-        "motion_chirplet": null,
-        "pulse_echo": null
-      }
+      "standalone_evaluation_series": {}
     }
   }
 }

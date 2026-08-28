@@ -66,6 +66,7 @@ match TYPE_CHECKING:
     case True:
         from de_fault_transformer.factorized_projection import ConfiguredProjection
 
+        from .packed_causal_transformer import PackedCausalTransformer
         from .task_basis_encoder import TaskBasisEncoder
         from .task_basis_tokenizer import TaskBasisSpectralTokenizer
     case False:
@@ -86,6 +87,11 @@ class TaskBasisExecutionWorkspace(NamedTuple):
     encoder: PackedCausalTransformerWorkspace
     epsilon_ztc_encoder: PackedCausalTransformerWorkspace
     decoder: PackedCausalTransformerWorkspace
+
+
+class _CapacityOwnedTransformerWorkspace(NamedTuple):
+    row_capacity: int
+    workspace: PackedCausalTransformerWorkspace
 
 
 class TaskBasisAutoencoding(NamedTuple):
@@ -1217,38 +1223,6 @@ def decode_task_basis_prepared(
     )
 
 
-def allocate_task_basis_workspace(
-    model: "TaskBasisSpectralTokenizer",
-    prepared: PreparedTaskBasisEncoding,
-    device: torch.device | str,
-) -> TaskBasisExecutionWorkspace:
-    encoder_row_capacity = prepared.packed.values.shape[0]
-    epsilon_ztc_encoder_row_capacity = (
-        prepared.epsilon_ztc.packed.values.shape[0]
-    )
-    decoder_row_capacity = (
-        prepared.metadata_tokens.token_ids.shape[0]
-        + prepared.content_layout.addresses.shape[0]
-        + prepared.complete_layout.addresses.shape[0]
-    )
-    return TaskBasisExecutionWorkspace(
-        encoder=model.encoder.backbone.allocate_execution_workspace(
-            row_capacity=encoder_row_capacity,
-            device=device,
-        ),
-        epsilon_ztc_encoder=(
-            model.encoder.backbone.allocate_execution_workspace(
-                row_capacity=epsilon_ztc_encoder_row_capacity,
-                device=device,
-            )
-        ),
-        decoder=model.decoder.backbone.allocate_execution_workspace(
-            row_capacity=decoder_row_capacity,
-            device=device,
-        ),
-    )
-
-
 def execute_task_basis_autoencoding(
     model: "TaskBasisSpectralTokenizer",
     prepared: PreparedTaskBasisEncoding,
@@ -1271,6 +1245,43 @@ def execute_task_basis_autoencoding(
     )
 
 
+def _capacity_owned_transformer_workspace(
+    cache_by_device: dict[
+        torch.device | str,
+        _CapacityOwnedTransformerWorkspace,
+    ],
+    backbone: "PackedCausalTransformer",
+    device: torch.device | str,
+    required_row_capacity: int,
+) -> PackedCausalTransformerWorkspace:
+    """Replace only one exhausted route-storage product before reallocating."""
+
+    cached = cache_by_device.pop(device, None)
+    match cached:
+        case None:
+            pass
+        case _CapacityOwnedTransformerWorkspace(
+            row_capacity=cached_row_capacity,
+            workspace=cached_workspace,
+        ):
+            match required_row_capacity <= cached_row_capacity:
+                case True:
+                    cache_by_device[device] = cached
+                    return cached_workspace
+                case False:
+                    del cached_workspace
+                    del cached
+    workspace = backbone.allocate_execution_workspace(
+        row_capacity=required_row_capacity,
+        device=device,
+    )
+    cache_by_device[device] = _CapacityOwnedTransformerWorkspace(
+        row_capacity=required_row_capacity,
+        workspace=workspace,
+    )
+    return workspace
+
+
 def autoencode_task_basis(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
@@ -1286,42 +1297,26 @@ def autoencode_task_basis(
         + prepared.content_layout.addresses.shape[0]
         + prepared.complete_layout.addresses.shape[0]
     )
-    cached = model._workspace_by_device.get(device)
-    match cached:
-        case None:
-            workspace = allocate_task_basis_workspace(model, prepared, device)
-            model._workspace_by_device[device] = (
-                required_encoder_capacity,
-                required_epsilon_ztc_encoder_capacity,
-                required_decoder_capacity,
-                workspace,
-            )
-        case (
-            cached_encoder_capacity,
-            cached_epsilon_ztc_encoder_capacity,
-            cached_decoder_capacity,
-            cached_workspace,
-        ):
-            match (
-                required_encoder_capacity > cached_encoder_capacity,
-                required_epsilon_ztc_encoder_capacity
-                > cached_epsilon_ztc_encoder_capacity,
-                required_decoder_capacity > cached_decoder_capacity,
-            ):
-                case (False, False, False):
-                    workspace = cached_workspace
-                case _:
-                    workspace = allocate_task_basis_workspace(
-                        model,
-                        prepared,
-                        device,
-                    )
-                    model._workspace_by_device[device] = (
-                        required_encoder_capacity,
-                        required_epsilon_ztc_encoder_capacity,
-                        required_decoder_capacity,
-                        workspace,
-                    )
+    workspace = TaskBasisExecutionWorkspace(
+        encoder=_capacity_owned_transformer_workspace(
+            model._encoder_workspace_by_device,
+            model.encoder.backbone,
+            device,
+            required_encoder_capacity,
+        ),
+        epsilon_ztc_encoder=_capacity_owned_transformer_workspace(
+            model._epsilon_ztc_encoder_workspace_by_device,
+            model.encoder.backbone,
+            device,
+            required_epsilon_ztc_encoder_capacity,
+        ),
+        decoder=_capacity_owned_transformer_workspace(
+            model._decoder_workspace_by_device,
+            model.decoder.backbone,
+            device,
+            required_decoder_capacity,
+        ),
+    )
     return execute_task_basis_autoencoding(model, prepared, workspace)
 
 
@@ -1330,7 +1325,6 @@ __all__ = [
     "PreparedLiteralSequence",
     "TaskBasisAutoencoding",
     "TaskBasisExecutionWorkspace",
-    "allocate_task_basis_workspace",
     "autoencode_task_basis",
     "autoembed_normalized_task_basis_rows",
     "autoembed_task_basis_rows",

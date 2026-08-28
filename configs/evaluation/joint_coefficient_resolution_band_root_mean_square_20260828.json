@@ -1,0 +1,7 @@
+{
+  "imports": [
+    {"merge": "configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_h200.json"},
+    {"merge": "configs/data/deployments/h200_fabric_dataset_service.json"}
+  ],
+  "name": "joint_coefficient_resolution_band_root_mean_square_20260828"
+}

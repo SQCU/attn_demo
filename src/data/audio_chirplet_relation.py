@@ -12,16 +12,24 @@ from .audio_chirplet_types import (
     PackedAudioChirpletDocuments,
 )
 from .basis_rows import PackedBasisLayout, PackedBasisRows
+from .coefficient_population_preconditioning import (
+    coefficient_population_sigmas,
+)
 from .task_metric_relation import (
     BasisCoefficientUnion,
+    accumulate_normalized_group_histogram_counts_,
+    allocate_normalized_group_histogram_counts,
     basis_coefficient_document_metrics,
     basis_coefficient_union,
     basis_coefficient_union_population_sigmas,
-    basis_coordinate_error_covariance,
-    basis_row_group_histogram_kl,
     basis_scalar_histogram_kl,
+    finalize_normalized_group_histogram_kl,
     sum_by,
 )
+
+
+_AUDIO_METRIC_REDUCTION_CHUNK_ROWS = 65536
+_AUDIO_PRESENTATION_BINS_PER_SECOND = 24
 
 
 class AudioChirpletMeasurementRelation(NamedTuple):
@@ -38,6 +46,26 @@ class AudioChirpletMeasurementRelation(NamedTuple):
     component_histogram_kl: torch.Tensor
     coordinate_covariance_names: tuple[str, ...]
     coordinate_error_covariance: torch.Tensor
+
+
+class _AudioPresentationOperands(NamedTuple):
+    window_lengths: torch.Tensor
+    hop_lengths: torch.Tensor
+    window_start_samples: torch.Tensor
+    chirp_rates_hz_per_second: torch.Tensor
+
+
+class _CompactAudioTimeBins(NamedTuple):
+    minimum_by_document: torch.Tensor
+    group_offsets: torch.Tensor
+    document_ids: torch.Tensor
+    time_bins: torch.Tensor
+
+
+class _WeightedCoordinateMoments(NamedTuple):
+    weight: torch.Tensor
+    mean: torch.Tensor
+    centered_products: torch.Tensor
 
 
 def audio_chirplet_coefficient_union(
@@ -127,30 +155,170 @@ def _document_columns(
     )
 
 
-def _presentation_time_samples(
+def _audio_presentation_operands(
     target: PackedAudioChirpletDocuments,
+    device: torch.device,
+) -> _AudioPresentationOperands:
+    return _AudioPresentationOperands(
+        window_lengths=torch.tensor(
+            target.window_lengths,
+            dtype=torch.int64,
+            device=device,
+        ),
+        hop_lengths=torch.tensor(
+            target.hop_lengths,
+            dtype=torch.int64,
+            device=device,
+        ),
+        window_start_samples=torch.tensor(
+            target.window_start_samples,
+            dtype=torch.int64,
+            device=device,
+        ),
+        chirp_rates_hz_per_second=torch.tensor(
+            target.chirp_rates_hz_per_second,
+            dtype=torch.float64,
+            device=device,
+        ),
+    )
+
+
+def _presentation_time_samples(
+    operands: _AudioPresentationOperands,
     addresses: torch.Tensor,
 ) -> torch.Tensor:
     window_families = addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN]
-    window_lengths = torch.tensor(
-        target.window_lengths,
-        dtype=torch.int64,
-        device=addresses.device,
-    ).index_select(0, window_families)
-    hop_lengths = torch.tensor(
-        target.hop_lengths,
-        dtype=torch.int64,
-        device=addresses.device,
-    ).index_select(0, window_families)
-    window_starts = torch.tensor(
-        target.window_start_samples,
-        dtype=torch.int64,
-        device=addresses.device,
-    ).index_select(0, window_families)
+    window_lengths = operands.window_lengths.index_select(0, window_families)
+    hop_lengths = operands.hop_lengths.index_select(0, window_families)
+    window_starts = operands.window_start_samples.index_select(
+        0,
+        window_families,
+    )
     return (
         window_starts
         + addresses[:, WINDOW_ORDINAL_ADDRESS_COLUMN] * hop_lengths
         + torch.div(window_lengths, 2, rounding_mode="floor")
+    )
+
+
+def _presentation_time_bins(
+    target: PackedAudioChirpletDocuments,
+    operands: _AudioPresentationOperands,
+    addresses: torch.Tensor,
+) -> torch.Tensor:
+    return torch.div(
+        _presentation_time_samples(operands, addresses)
+        * _AUDIO_PRESENTATION_BINS_PER_SECOND,
+        target.sample_rate,
+        rounding_mode="floor",
+    )
+
+
+def _compact_audio_time_bins(
+    target: PackedAudioChirpletDocuments,
+    union: BasisCoefficientUnion,
+    operands: _AudioPresentationOperands,
+) -> _CompactAudioTimeBins:
+    """Discover the compact per-document bin ranges in bounded row covers."""
+
+    document_count = target.sample_counts.shape[0]
+    integer_range = torch.iinfo(torch.int64)
+    minimum_by_document = torch.full(
+        (document_count,),
+        integer_range.max,
+        dtype=torch.int64,
+        device=union.addresses.device,
+    )
+    maximum_by_document = torch.full(
+        (document_count,),
+        integer_range.min,
+        dtype=torch.int64,
+        device=union.addresses.device,
+    )
+    for begin in range(
+        0,
+        union.addresses.shape[0],
+        _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
+    ):
+        length = min(
+            _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
+            union.addresses.shape[0] - begin,
+        )
+        row_slice = slice(begin, begin + length)
+        document_ids = union.document_ids[row_slice]
+        time_bins = _presentation_time_bins(
+            target,
+            operands,
+            union.addresses[row_slice],
+        )
+        minimum_by_document = minimum_by_document.scatter_reduce(
+            0,
+            document_ids,
+            time_bins,
+            reduce="amin",
+            include_self=True,
+        )
+        maximum_by_document = maximum_by_document.scatter_reduce(
+            0,
+            document_ids,
+            time_bins,
+            reduce="amax",
+            include_self=True,
+        )
+    occupied = minimum_by_document <= maximum_by_document
+    minimum_by_document = torch.where(
+        occupied,
+        minimum_by_document,
+        torch.zeros_like(minimum_by_document),
+    )
+    maximum_by_document = torch.where(
+        occupied,
+        maximum_by_document,
+        minimum_by_document,
+    )
+    group_counts = (
+        maximum_by_document
+        - minimum_by_document
+        + occupied.to(torch.int64)
+    )
+    group_offsets = torch.cat(
+        (group_counts.new_zeros(1), group_counts.cumsum(0))
+    )
+    document_ids = torch.repeat_interleave(
+        torch.arange(
+            document_count,
+            dtype=torch.int64,
+            device=union.addresses.device,
+        ),
+        group_counts,
+    )
+    group_positions = torch.arange(
+        document_ids.shape[0],
+        dtype=torch.int64,
+        device=union.addresses.device,
+    )
+    time_bins = (
+        minimum_by_document.index_select(0, document_ids)
+        + group_positions
+        - group_offsets.index_select(0, document_ids)
+    )
+    return _CompactAudioTimeBins(
+        minimum_by_document=minimum_by_document,
+        group_offsets=group_offsets,
+        document_ids=document_ids,
+        time_bins=time_bins,
+    )
+
+
+def _time_bin_groups(
+    compact: _CompactAudioTimeBins,
+    document_ids: torch.Tensor,
+    time_bins: torch.Tensor,
+) -> torch.Tensor:
+    return (
+        compact.group_offsets.index_select(0, document_ids)
+        + time_bins
+        - compact.minimum_by_document.index_select(0, document_ids)
     )
 
 
@@ -159,36 +327,107 @@ def _frame_relation(
     union: BasisCoefficientUnion,
     complete_layout: PackedBasisLayout,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    time_bins = torch.div(
-        _presentation_time_samples(target, union.addresses) * 24,
-        target.sample_rate,
-        rounding_mode="floor",
+    operands = _audio_presentation_operands(
+        target,
+        union.addresses.device,
     )
-    relation = torch.stack((union.document_ids, time_bins), dim=1)
-    coordinates, groups = torch.unique(
-        relation,
-        dim=0,
-        sorted=True,
-        return_inverse=True,
+    compact = _compact_audio_time_bins(target, union, operands)
+    group_count = compact.document_ids.shape[0]
+    target_rows = torch.zeros(
+        group_count,
+        dtype=torch.int64,
+        device=union.addresses.device,
     )
-    count = coordinates.shape[0]
-    target_present = union.target_present.to(torch.int64)
-    reconstruction_present = union.reconstruction_present.to(torch.int64)
-    target_rows = sum_by(target_present, groups, count)
-    reconstruction_rows = sum_by(reconstruction_present, groups, count)
-    matched = sum_by(
-        (union.target_present & union.reconstruction_present).to(torch.int64),
-        groups,
-        count,
+    reconstruction_rows = torch.zeros_like(target_rows)
+    matched = torch.zeros_like(target_rows)
+    scalar_count = torch.zeros_like(target_rows)
+    error = torch.zeros(
+        group_count,
+        dtype=union.squared_error.dtype,
+        device=union.squared_error.device,
     )
-    scalar_count = sum_by(union.scalar_counts, groups, count)
-    error = sum_by(union.squared_error, groups, count)
-    histogram_kl = basis_row_group_histogram_kl(
-        union,
-        complete_layout,
-        groups,
-        group_count=count,
+    histogram_counts = allocate_normalized_group_histogram_counts(
+        union.target_values,
+        group_count,
     )
+    scalar_lanes = torch.arange(
+        union.target_values.shape[1],
+        dtype=torch.int64,
+        device=union.target_values.device,
+    )
+    for begin in range(
+        0,
+        union.addresses.shape[0],
+        _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
+    ):
+        length = min(
+            _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
+            union.addresses.shape[0] - begin,
+        )
+        row_slice = slice(begin, begin + length)
+        document_ids = union.document_ids[row_slice]
+        time_bins = _presentation_time_bins(
+            target,
+            operands,
+            union.addresses[row_slice],
+        )
+        groups = _time_bin_groups(compact, document_ids, time_bins)
+        target_present = union.target_present[row_slice].to(torch.int64)
+        reconstruction_present = union.reconstruction_present[row_slice].to(
+            torch.int64
+        )
+        target_rows.index_add_(0, groups, target_present)
+        reconstruction_rows.index_add_(0, groups, reconstruction_present)
+        matched.index_add_(
+            0,
+            groups,
+            (
+                union.target_present[row_slice]
+                & union.reconstruction_present[row_slice]
+            ).to(torch.int64),
+        )
+        scalar_count.index_add_(0, groups, union.scalar_counts[row_slice])
+        error.index_add_(0, groups, union.squared_error[row_slice])
+
+        live = (
+            scalar_lanes[None, :]
+            < union.scalar_counts[row_slice, None]
+        )
+        scalar_groups = groups[:, None].expand_as(live)[live]
+        sigma_positions = (
+            complete_layout.population_sigma_positions.index_select(
+                0,
+                union.complete_row_positions[row_slice],
+            )
+        )
+        normalization = coefficient_population_sigmas(
+            complete_layout.population_sigma,
+            sigma_positions,
+            union.target_values[row_slice],
+        )[:, None]
+        accumulate_normalized_group_histogram_counts_(
+            histogram_counts,
+            union.target_values[row_slice][live],
+            union.reconstruction_values[row_slice][live],
+            scalar_groups,
+            normalization.expand_as(live)[live],
+        )
+    occupied = (target_rows + reconstruction_rows) > 0
+    coordinates = torch.stack(
+        (
+            compact.document_ids[occupied],
+            compact.time_bins[occupied],
+        ),
+        dim=1,
+    )
+    target_rows = target_rows[occupied]
+    reconstruction_rows = reconstruction_rows[occupied]
+    matched = matched[occupied]
+    scalar_count = scalar_count[occupied]
+    error = error[occupied]
+    histogram_kl = finalize_normalized_group_histogram_kl(
+        histogram_counts
+    )[occupied]
     target_rows_float = target_rows.to(torch.float64)
     reconstruction_rows_float = reconstruction_rows.to(torch.float64)
     matched_float = matched.to(torch.float64)
@@ -231,38 +470,141 @@ def _coordinate_error_covariance(
     target: PackedAudioChirpletDocuments,
     union: BasisCoefficientUnion,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
-    window_family = union.addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN]
-    window_lengths = torch.tensor(
-        target.window_lengths,
-        dtype=torch.float32,
-        device=union.addresses.device,
-    ).index_select(0, window_family)
-    chirp_rates = torch.tensor(
-        target.chirp_rates_hz_per_second,
-        dtype=torch.float32,
-        device=union.addresses.device,
+    coordinate_names = (
+        "window_family",
+        "time",
+        "signed_frequency",
+        "chirp_rate",
     )
-    coordinates = torch.stack(
-        (
-            window_family.to(torch.float32)
-            / max(len(target.window_lengths) - 1, 1),
-            _presentation_time_samples(target, union.addresses).to(torch.float32)
-            / target.sample_counts.index_select(0, union.document_ids).clamp_min(1),
-            union.addresses[:, SIGNED_FREQUENCY_ADDRESS_COLUMN].to(torch.float32)
-            / (0.5 * window_lengths),
-            chirp_rates.index_select(
-                0,
-                union.addresses[:, CHIRP_RATE_ADDRESS_COLUMN],
-            )
-            / chirp_rates.abs().amax().clamp_min(1.0),
+    coordinate_pairs = tuple(
+        (left, right)
+        for left in range(len(coordinate_names))
+        for right in range(left, len(coordinate_names))
+    )
+    document_count = target.sample_counts.shape[0]
+    coordinate_count = len(coordinate_names)
+    operands = _audio_presentation_operands(
+        target,
+        union.addresses.device,
+    )
+    moments = _WeightedCoordinateMoments(
+        weight=torch.zeros(
+            document_count,
+            dtype=torch.float64,
+            device=union.squared_error.device,
         ),
-        dim=1,
+        mean=torch.zeros(
+            document_count,
+            coordinate_count,
+            dtype=torch.float64,
+            device=union.squared_error.device,
+        ),
+        centered_products=torch.zeros(
+            document_count,
+            len(coordinate_pairs),
+            dtype=torch.float64,
+            device=union.squared_error.device,
+        ),
     )
-    return basis_coordinate_error_covariance(
-        union,
-        coordinates,
-        ("window_family", "time", "signed_frequency", "chirp_rate"),
-        document_count=target.sample_counts.shape[0],
+    for begin in range(
+        0,
+        union.addresses.shape[0],
+        _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
+    ):
+        length = min(
+            _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
+            union.addresses.shape[0] - begin,
+        )
+        row_slice = slice(begin, begin + length)
+        addresses = union.addresses[row_slice]
+        document_ids = union.document_ids[row_slice]
+        window_family = addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN]
+        window_lengths = operands.window_lengths.index_select(
+            0,
+            window_family,
+        ).to(torch.float64)
+        coordinates = torch.stack(
+            (
+                window_family.to(torch.float64)
+                / max(len(target.window_lengths) - 1, 1),
+                _presentation_time_samples(operands, addresses).to(
+                    torch.float64
+                )
+                / target.sample_counts.index_select(
+                    0,
+                    document_ids,
+                ).clamp_min(1),
+                addresses[:, SIGNED_FREQUENCY_ADDRESS_COLUMN].to(
+                    torch.float64
+                )
+                / (0.5 * window_lengths),
+                operands.chirp_rates_hz_per_second.index_select(
+                    0,
+                    addresses[:, CHIRP_RATE_ADDRESS_COLUMN],
+                )
+                / operands.chirp_rates_hz_per_second.abs().amax().clamp_min(
+                    1.0
+                ),
+            ),
+            dim=1,
+        )
+        weight = union.squared_error[row_slice].to(torch.float64)
+        chunk_weight = torch.zeros_like(moments.weight).index_add(
+            0,
+            document_ids,
+            weight,
+        )
+        chunk_mean = torch.zeros_like(moments.mean).index_add(
+            0,
+            document_ids,
+            weight[:, None] * coordinates,
+        ) / chunk_weight.clamp_min(torch.finfo(torch.float64).tiny)[:, None]
+        centered = coordinates - chunk_mean.index_select(0, document_ids)
+        chunk_centered_products = torch.stack(
+            tuple(
+                torch.zeros_like(chunk_weight).index_add(
+                    0,
+                    document_ids,
+                    weight * centered[:, left] * centered[:, right],
+                )
+                for left, right in coordinate_pairs
+            ),
+            dim=1,
+        )
+        total_weight = moments.weight + chunk_weight
+        delta = chunk_mean - moments.mean
+        chunk_share = chunk_weight / total_weight.clamp_min(
+            torch.finfo(torch.float64).tiny
+        )
+        merge_weight = (
+            moments.weight
+            * chunk_weight
+            / total_weight.clamp_min(torch.finfo(torch.float64).tiny)
+        )
+        delta_products = torch.stack(
+            tuple(
+                delta[:, left] * delta[:, right]
+                for left, right in coordinate_pairs
+            ),
+            dim=1,
+        )
+        moments = _WeightedCoordinateMoments(
+            weight=total_weight,
+            mean=moments.mean + delta * chunk_share[:, None],
+            centered_products=(
+                moments.centered_products
+                + chunk_centered_products
+                + merge_weight[:, None] * delta_products
+            ),
+        )
+    return (
+        tuple(
+            f"coefficient_error_covariance_{coordinate_names[left]}_"
+            f"{coordinate_names[right]}"
+            for left, right in coordinate_pairs
+        ),
+        moments.centered_products
+        / moments.weight.clamp_min(torch.finfo(torch.float32).tiny)[:, None],
     )
 
 

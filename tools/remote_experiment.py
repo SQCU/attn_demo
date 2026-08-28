@@ -77,7 +77,7 @@ COEFFICIENT_POPULATION_RECEIPT_SCHEMA = (
     "attn-demo.coefficient-resolution-band-population-local-receipt/v1"
 )
 COEFFICIENT_POPULATION_FORMAT = (
-    "coefficient_resolution_band_population_v2_sparse_class_band"
+    "coefficient_resolution_band_population_v3_root_mean_square"
 )
 COEFFICIENT_POPULATION_RECEIPT_FILENAME = (
     "coefficient_resolution_band_population.json"

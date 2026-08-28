@@ -26,7 +26,9 @@ class TaskBasisSpectralTokenizer(nn.Module):
         super().__init__()
         self.encoder = TaskBasisEncoder(config, device=device, dtype=dtype)
         self.decoder = TaskBasisDecoder(config, device=device, dtype=dtype)
-        self._workspace_by_device = {}
+        self._encoder_workspace_by_device = {}
+        self._epsilon_ztc_encoder_workspace_by_device = {}
+        self._decoder_workspace_by_device = {}
         self.config = config
         bind_model_execution_(self)
 

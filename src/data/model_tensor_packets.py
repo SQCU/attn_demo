@@ -131,6 +131,14 @@ def task_basis_encoder_packet(
 ) -> "BasisEncoderTensorPacket":
     """Apply the one production header/body packet construction."""
 
+    rows = documents.rows._replace(
+        refinement_node_positions=(
+            documents.realized_graph.index.original_node_positions.index_select(
+                0,
+                documents.rows.refinement_node_positions,
+            )
+        )
+    )
     intrinsic = intrinsic_refinement_field(documents.intrinsic_graph)
     realized = realized_refinement_field(
         documents.intrinsic_graph,
@@ -155,10 +163,10 @@ def task_basis_encoder_packet(
         coefficient_preconditioning.population,
     )
     return BasisEncoderTensorPacket(
-        rows=documents.rows,
+        rows=rows,
         content_layout=select_basis_layout_rows(
             complete_layout,
-            documents.rows,
+            rows,
         ),
         complete_layout=complete_layout,
         metadata_img_values=documents.geometry.values,

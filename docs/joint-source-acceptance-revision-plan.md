@@ -89,7 +89,7 @@ already requires):
    carrying any retained population values; variance is not fabricated by
    interpolation. A bounded per-source figure shows both transported means
    and the original observed knots. Before loading a joint checkpoint, the
-   evaluator resolves every standalone series and compares the model,
+   evaluator resolves every supplied standalone series and compares the model,
    duration-independent training algebra, execution, selected source, and
    selected training-population operands. Each series' declared duration must
    agree with its own retained training contract; durations need not agree
@@ -149,6 +149,16 @@ not testing the claim.
    Pre-change and post-change results are explicitly non-comparable and may not
    be placed on one acceptance curve by relabeling, analytic conversion, or
    decoder-side compensation.
+
+Standalone comparison evidence is an optional declarative reference while it
+is being collected. Every supplied reference is resolved and checked against
+the joint configuration before any joint checkpoint is loaded. An absent
+reference does not invalidate or prevent the initial/middle/final task
+evaluation; it means that no matched-wallclock relation exists yet. Once all
+four references are present, the evaluator publishes the complete four-member
+relation using each pair's intersection of realized training-time support.
+No equality or tolerance rule over nominal budgets or realized endpoints is
+introduced by reference availability.
 
 ## Work items
 
@@ -216,7 +226,7 @@ of joint-packet padding.
 Every imported Haar, audio, motion, and pulse-echo source configuration
 declares the epsilon/ZTC support literal
 `document_coefficient_row_l2_rms_v1` and the network-preconditioning literal
-`edm_population_standard_deviation_by_statistical_class_and_resolution_band_v1`;
+`edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1`;
 the resolved
 source mappings are retained verbatim in the checkpoint training contract and
 therefore in its digest. For complete coefficient rows

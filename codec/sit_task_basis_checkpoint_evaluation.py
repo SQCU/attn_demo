@@ -366,13 +366,10 @@ def _evaluate_complete_cover_sweep(
     cover_receipts = None
     cover_metric_receipts = []
     header_accumulator = None
-    selected_values = prepared.encoder.rows.values.new_zeros(
-        prepared.encoder.rows.values.shape
+    normalized_autoembedding_rows = autoembed_normalized_task_basis_rows(
+        model,
+        prepared.encoder,
     )
-    selected_receipts = prepared.encoder.rows.complete_row_positions.new_zeros(
-        prepared.encoder.rows.values.shape[0]
-    )
-    selected_identities = prepared.encoder.rows.complete_row_positions
     for cover_ordinal in range(cover_count):
         visit = BasisDocumentCoverCursor(
             source_identity=source_identity,
@@ -424,39 +421,7 @@ def _evaluate_complete_cover_sweep(
             autoencoding.decoder.metadata.geometry,
         )
         del output, reconstruction, autoencoding
-        autoembedding = autoembed_normalized_task_basis_rows(model, packet)
-        target_identities = targets.covered_complete_rows.complete_row_positions
-        target_insertion = torch.searchsorted(
-            target_identities,
-            autoembedding.complete_row_positions,
-        )
-        searchable_targets = torch.cat(
-            (target_identities, target_identities.new_full((1,), -1))
-        )
-        in_cover = searchable_targets.index_select(
-            0,
-            target_insertion.clamp_max(target_identities.shape[0]),
-        ).eq(autoembedding.complete_row_positions)
-        autoembedding_positions = torch.nonzero(in_cover).flatten()
-        complete_identities = autoembedding.complete_row_positions.index_select(
-            0,
-            autoembedding_positions,
-        )
-        selected_positions = torch.searchsorted(
-            selected_identities,
-            complete_identities,
-        )
-        selected_values.index_add_(
-            0,
-            selected_positions,
-            autoembedding.values.index_select(0, autoembedding_positions),
-        )
-        selected_receipts.index_add_(
-            0,
-            selected_positions,
-            torch.ones_like(selected_positions),
-        )
-        del autoembedding, packet, targets
+        del packet, targets
     match cover_receipts:
         case None:
             raise ValueError("an exhaustive cover sweep has no outputs")
@@ -466,15 +431,6 @@ def _evaluate_complete_cover_sweep(
         cover_receipts,
         prepared.encoder.complete_layout,
     )
-    match bool(selected_receipts.eq(1).all().to("cpu")):
-        case True:
-            normalized_autoembedding_rows = prepared.encoder.rows._replace(
-                values=selected_values
-            )
-        case False:
-            raise ValueError(
-                "selected autoembedding cover sweep is not exactly once"
-            )
     header_receipt = _complete_repeated_metadata_header_receipt(
         header_accumulator
     )

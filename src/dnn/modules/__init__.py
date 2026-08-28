@@ -24,7 +24,6 @@ _MODULE_EXPORTS = {
         "PreparedLiteralSequence",
         "TaskBasisAutoencoding",
         "TaskBasisExecutionWorkspace",
-        "allocate_task_basis_workspace",
         "autoencode_task_basis",
         "autoembed_normalized_task_basis_rows",
         "autoembed_task_basis_rows",

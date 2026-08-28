@@ -1101,8 +1101,9 @@ def _matched_wallclock_operands(
         all(value is True for value in required_cases.values()),
         frozenset(str(name) for name in configurations)
         == required_source_cases,
-        frozenset(str(name) for name in references)
-        == required_source_cases,
+        frozenset(str(name) for name in references).issubset(
+            required_source_cases
+        ),
     ):
         case 4, True, True, True:
             return MatchedWallclockOperands(
@@ -1112,18 +1113,37 @@ def _matched_wallclock_operands(
             )
         case malformed:
             raise ValueError(
-                "matched-wallclock operands do not declare the same four "
-                f"source cases: {malformed!r}; "
+                "matched-wallclock operands do not declare four required "
+                "source cases, one configuration per case, and only optional "
+                f"references for those cases: {malformed!r}; "
                 f"required={required_source_cases!r}, "
                 f"configurations={tuple(configurations)!r}, "
                 f"references={tuple(references)!r}"
             )
 
 
+def _available_standalone_reference_members(
+    operands: MatchedWallclockOperands,
+) -> tuple[str, ...]:
+    available = []
+    for member_name in sorted(str(name) for name in operands.references):
+        match operands.references[member_name]:
+            case str():
+                available.append(member_name)
+            case malformed:
+                raise TypeError(
+                    f"standalone evaluation-series reference for "
+                    f"{member_name!r} must be a repository path; absence is "
+                    "represented by omitting the member: "
+                    f"{malformed!r}"
+                )
+    return tuple(available)
+
+
 def preflight_task_basis_matched_wallclock_configuration(
     configuration: Mapping[str, object],
 ) -> None:
-    """Resolve comparison series before loading any joint model checkpoint."""
+    """Resolve every supplied comparison before loading a joint checkpoint."""
 
     match configuration:
         case {
@@ -1150,7 +1170,7 @@ def preflight_task_basis_matched_wallclock_configuration(
                 f"operands={operands.required_source_cases!r}"
             )
     joint_contract = task_basis_training_contract(configuration)
-    for member_name in operands.required_source_cases:
+    for member_name in _available_standalone_reference_members(operands):
         evidence = _standalone_evaluation_series(
             member_name,
             operands.configurations[member_name],
@@ -1488,16 +1508,24 @@ def write_task_basis_matched_wallclock_relation(
     evaluation: Mapping[str, object],
     presentation: Mapping[str, object],
     declared_training_seconds: float,
-) -> Path:
-    """Retain honest per-source comparisons without entering the objective."""
+) -> Path | None:
+    """Retain complete comparisons, or no relation while evidence is absent."""
 
+    operands = _matched_wallclock_operands(evaluation)
+    available_reference_members = frozenset(
+        _available_standalone_reference_members(operands)
+    )
+    match available_reference_members == operands.required_source_cases:
+        case True:
+            pass
+        case False:
+            return None
     path = tombstone_task_basis_matched_wallclock_relation(output_directory)
     joint_bindings = _evaluation_series_bindings(
         str(joint_checkpoint_directory),
         joint_checkpoint_references,
         joint_report_references,
     )
-    operands = _matched_wallclock_operands(evaluation)
     required_source_cases = operands.required_source_cases
     configurations = operands.configurations
     references = operands.references

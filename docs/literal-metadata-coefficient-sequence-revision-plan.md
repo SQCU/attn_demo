@@ -896,7 +896,7 @@ evaluation retains
 Production autoembedding uses the exact source-declared sparse population
 table in `complete_layout`. Every complete coefficient row carries one
 statistical-class/resolution-band foreign key whose unique table row supplies
-the fixed positive population standard deviation `sigma_r`. Statistical class
+the fixed positive population root mean square `sigma_r`. Statistical class
 and resolution band are source analysis facts, not model routes. In particular,
 refinement-graph stage is not a resolution band and may not be used to infer
 `sigma_r`.
