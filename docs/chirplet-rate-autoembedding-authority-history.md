@@ -688,6 +688,20 @@ The source corrections correspond one-for-one to the ledger:
     autoembedding folds bounded `C -> H -> C` row spans without a header or
     trunk. No former cover packet, repeated header, repeated RVQ target, or
     cover-local rate/evaluator authority is restored.
+33. Evaluation policy coverage and presentation selection are distinct literal
+    relations. Every configured policy receives the invariant task and
+    production-autoembedding metrics, while only explicitly selected policy
+    coordinates publish source-form artifacts. An empty requested/published
+    representative population is therefore the complete receipt for one
+    metric-only policy, not evidence loss and not authority to manufacture an
+    additional figure set. A member report still must contain at least one
+    nonempty representative artifact population across its selected policy
+    coordinates. The remote controller also admits a retention-only recovery
+    operation bound to the original revision, invocation digest,
+    configuration, command, machine identity, and producer manifest. It cannot
+    launch or resume a workload; it exists so a corrected Mac-side receipt
+    reduction can acknowledge already-produced immutable evidence without
+    repeating accelerator work.
 
 The failed execution is retained rather than relabeled. Revision
 `811eb2746e1771dcbcc6cc47a6254fd717c0cfba` produced the local receipt at

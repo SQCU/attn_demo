@@ -384,12 +384,12 @@ def _complete_representative_artifact_publication(
         len(requested) == len(set(requested)),
         tuple(sorted(published)) == tuple(sorted(requested)),
     ):
-        case ((_first, *_remaining), True, True):
+        case (_, True, True):
             return requested
         case binding:
             raise ValueError(
                 "representative artifact publication does not name one "
-                f"complete nonempty identity population: {binding!r}"
+                f"complete identity population: {binding!r}"
             )
 
 

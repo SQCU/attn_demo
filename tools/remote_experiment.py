@@ -2763,6 +2763,106 @@ def _run_controller(
                 time.sleep(min(interval, 1.0))
 
 
+def _recover_controller(
+    arguments: argparse.Namespace,
+    case: ControllerCase,
+) -> int:
+    """Retain one completed producer after controller-side receipt repair.
+
+    Recovery never launches or resumes workload execution.  The caller names
+    the original source revision and invocation digest; the current committed
+    controller recomputes that digest from the unchanged configuration and
+    command before attaching to the producer's awaiting-retention state.
+    """
+
+    _controller_admit_renderer(case)
+    local_repository = _repository_state()
+    match local_repository.status:
+        case "":
+            pass
+        case status:
+            raise RuntimeError(
+                "remote receipt recovery requires a committed local "
+                f"worktree:\n{status}"
+            )
+    source_revision = str(arguments.source_revision)
+    invocation_sha256 = str(arguments.invocation_sha256)
+    command = _controller_command(
+        case,
+        arguments.cuda_visible_device,
+    )
+    expected_invocation_sha256 = _controller_invocation_sha256(
+        case,
+        source_revision,
+        command,
+    )
+    match invocation_sha256 == expected_invocation_sha256:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "receipt recovery invocation does not match the declared "
+                "source revision, configuration, and command: "
+                f"{invocation_sha256!r} != "
+                f"{expected_invocation_sha256!r}"
+            )
+    transport = resolve_transport(
+        arguments.transport,
+        expected_identity=arguments.expected_machine_id,
+        island=arguments.island,
+    )
+    job = RemoteJob(
+        arguments.island,
+        _controller_job_name(case, invocation_sha256),
+        arguments.remote_project_directory,
+        tuple(
+            root.as_posix()
+            for root in _controller_retained_roots(case)
+        ),
+        invocation_sha256,
+        source_revision,
+        RETENTION_LEASE_TIMEOUT_SECONDS,
+    )
+    match job_state(transport, job):
+        case AwaitingRetentionJob(expected_manifest_sha256):
+            verify_read_only_input_artifacts(
+                transport,
+                job.remote_root,
+                _controller_input_artifacts(case),
+            )
+            _sync_experiment(
+                transport,
+                job,
+                _controller_retained_roots(case),
+            )
+            manifest, manifest_sha256 = _retain_final(
+                job,
+                case,
+                expected_manifest_sha256,
+                None,
+                command,
+                arguments.expected_machine_id,
+            )
+            acknowledge_retention(
+                transport,
+                job,
+                manifest_sha256,
+            )
+            return int(manifest["producer_returncode"])
+        case ExitedJob():
+            return _local_receipt_returncode(
+                case,
+                job,
+                command,
+                arguments.expected_machine_id,
+            )
+        case state:
+            raise RuntimeError(
+                "receipt recovery requires a completed producer awaiting "
+                f"retention or an already retained job, received {state!r}"
+            )
+
+
 def _add_controller_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument("configuration", type=Path)
     command.add_argument("--island", required=True)
@@ -2780,6 +2880,10 @@ def _parser() -> argparse.ArgumentParser:
     _add_controller_arguments(
         commands.add_parser("production-autoembedding")
     )
+    recover = commands.add_parser("recover")
+    _add_controller_arguments(recover)
+    recover.add_argument("--source-revision", required=True)
+    recover.add_argument("--invocation-sha256", required=True)
     coefficient_population = commands.add_parser("coefficient-population")
     _add_controller_arguments(coefficient_population)
     coefficient_population.add_argument(
@@ -2807,6 +2911,10 @@ def main() -> None:
         ):
             raise SystemExit(
                 _run_controller(arguments, _controller_case(arguments))
+            )
+        case "recover":
+            raise SystemExit(
+                _recover_controller(arguments, _controller_case(arguments))
             )
         case "produce":
             raise SystemExit(_produce(arguments))
