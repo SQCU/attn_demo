@@ -74,11 +74,16 @@ from src.data.task_basis_source_case import (
 )
 from src.dnn.modules.task_basis_operations import (
     decode_task_basis_document_span,
-    execute_task_basis_document_encoding,
+    encode_task_basis_content_dependencies,
+    execute_epsilon_ztc_candidate_spans,
+    execute_epsilon_ztc_encoder_logical_receipt,
+    execute_task_basis_encoder_logical_receipt,
+    finalize_task_basis_document_encoding,
     prepare_task_basis_document_decoding,
     prepare_task_basis_document_encoding,
     production_autoembedding_evidence,
     task_basis_document_execution_workspace,
+    task_basis_decoder_encoder_dependency_spans,
 )
 from src.dnn.modules.packed_causal_transformer import (
     packed_causal_recompute_span,
@@ -212,6 +217,8 @@ class ExhaustiveTaskBasisDocumentEvaluation(NamedTuple):
     encoder_output: object
     encoder_continuation: PhysicalContinuationWork
     epsilon_ztc_encoder_continuation: PhysicalContinuationWork
+    encoder_dependency_replay: PhysicalContinuationWork
+    epsilon_ztc_dependency_replay: PhysicalContinuationWork
     decoder_continuation: PhysicalContinuationWork
     metadata_header_token_count: int
 
@@ -227,6 +234,7 @@ def _evaluate_complete_document(
         model,
         packet.rows.document_ids.new_tensor((source_identity,)),
         packet,
+        row_capacity=physical_row_capacity,
     )
     encoding = prepare_task_basis_document_encoding(model, packet)
     workspace = task_basis_document_execution_workspace(
@@ -234,12 +242,35 @@ def _evaluate_complete_document(
         encoding,
         physical_row_capacity=physical_row_capacity,
     )
-    encoding_execution = execute_task_basis_document_encoding(
+    encoder_physical_row_counts = execute_task_basis_encoder_logical_receipt(
         model,
         encoding,
-        workspace.encoder,
+        physical_row_capacity=physical_row_capacity,
+        workspace=workspace.encoder,
+    )
+    epsilon_ztc_encoder_physical_row_counts = (
+        execute_epsilon_ztc_encoder_logical_receipt(
+            model,
+            encoding,
+            physical_row_capacity=physical_row_capacity,
+            workspace=workspace.epsilon_ztc_encoder,
+        )
+    )
+    epsilon_ztc_execution = execute_epsilon_ztc_candidate_spans(
+        model,
+        encoding,
         workspace.epsilon_ztc_encoder,
         physical_row_capacity=physical_row_capacity,
+    )
+    encoding_execution = finalize_task_basis_document_encoding(
+        model,
+        encoding,
+        epsilon_ztc_execution.shallow,
+        epsilon_ztc_execution.deep,
+        encoder_physical_row_counts=encoder_physical_row_counts,
+        epsilon_ztc_encoder_physical_row_counts=(
+            epsilon_ztc_encoder_physical_row_counts
+        ),
     )
     encoder_output = encoding_execution.encoder
     decoding = prepare_task_basis_document_decoding(
@@ -263,6 +294,7 @@ def _evaluate_complete_document(
     )
     decoder_span_count = schedule.owned_body_starts.shape[0]
     decoder_physical_row_counts = []
+    encoder_dependency_physical_row_counts = []
     receipts = allocate_task_basis_document_receipt_relation(
         prepared.target.complete_rows.values,
         decoding.complete_layout,
@@ -283,11 +315,53 @@ def _evaluate_complete_document(
         decoder_physical_row_counts.append(
             recompute_span.input_logical_positions.shape[0]
         )
+        dependency_spans = task_basis_decoder_encoder_dependency_spans(
+            model,
+            encoding,
+            decoding,
+            recompute_span,
+            physical_row_capacity=physical_row_capacity,
+        )
+        dependency_latent_parts = []
+        dependency_body_position_parts = []
+        for dependency_span in dependency_spans:
+            encoded_dependency = encode_task_basis_content_dependencies(
+                model,
+                encoding,
+                dependency_span.encoder_content_row_positions,
+                workspace.encoder,
+            )
+            dependency_latent_parts.append(
+                encoded_dependency.content_latents
+            )
+            encoder_dependency_physical_row_counts.append(
+                encoded_dependency.physical_input_row_count
+            )
+            dependency_body_position_parts.append(
+                dependency_span.decoder_body_positions
+            )
+        match tuple(dependency_latent_parts):
+            case ():
+                selected_content_latents = (
+                    model.decoder.metadata_embedding.embedding.weight.new_empty(
+                        (0, model.config.latent_dim)
+                    )
+                )
+                selected_decoder_body_positions = (
+                    recompute_span.input_logical_positions.new_empty(0)
+                )
+            case latent_parts:
+                selected_content_latents = torch.cat(latent_parts)
+                selected_decoder_body_positions = torch.cat(
+                    tuple(dependency_body_position_parts)
+                )
         span_output = decode_task_basis_document_span(
             model,
             decoding,
             recompute_span,
             workspace.decoder,
+            selected_content_latents,
+            selected_decoder_body_positions,
         )
         accumulate_task_basis_document_span_receipt_relation(
             receipts,
@@ -296,6 +370,9 @@ def _evaluate_complete_document(
             span_output.rows,
         )
         del span_output, recompute_span, document_span
+        del dependency_spans, dependency_latent_parts
+        del dependency_body_position_parts, selected_content_latents
+        del selected_decoder_body_positions
     reconstruction_rows = materialize_task_basis_document_rows(
         receipts,
         decoding.complete_layout,
@@ -310,6 +387,12 @@ def _evaluate_complete_document(
         ),
         epsilon_ztc_encoder_continuation=_physical_continuation_work(
             encoding_execution.epsilon_ztc_encoder_physical_row_counts
+        ),
+        encoder_dependency_replay=_physical_continuation_work(
+            tuple(encoder_dependency_physical_row_counts)
+        ),
+        epsilon_ztc_dependency_replay=_physical_continuation_work(
+            epsilon_ztc_execution.dependency_physical_row_counts
         ),
         decoder_continuation=_physical_continuation_work(
             tuple(decoder_physical_row_counts)
@@ -467,6 +550,12 @@ def _evaluate_identity_policy(
             "encoder": dict(document.encoder_continuation._asdict()),
             "epsilon_ztc_encoder": dict(
                 document.epsilon_ztc_encoder_continuation._asdict()
+            ),
+            "encoder_dependency_replay": dict(
+                document.encoder_dependency_replay._asdict()
+            ),
+            "epsilon_ztc_dependency_replay": dict(
+                document.epsilon_ztc_dependency_replay._asdict()
             ),
             "decoder": dict(document.decoder_continuation._asdict()),
         },

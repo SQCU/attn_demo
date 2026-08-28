@@ -504,6 +504,12 @@ def evaluate_production_autoembedding_series(
         training_configuration,
         deployment_configuration,
     )
+    physical_row_capacity = literal_integer(
+        training_configuration["execution"][
+            "task_basis_document_continuation"
+        ]["physical_row_capacity"],
+        "production-autoembedding physical row capacity",
+    )
     autoembedding_contract = production_autoembedding_contract(
         training_configuration,
         deployment_reference,
@@ -667,6 +673,7 @@ def evaluate_production_autoembedding_series(
                     model,
                     source_identities,
                     packet,
+                    row_capacity=physical_row_capacity,
                 )
                 task_relation = conditioned_task_basis_metric_relation(
                     prepared_member.member.source_case,

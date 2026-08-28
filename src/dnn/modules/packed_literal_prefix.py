@@ -13,14 +13,6 @@ class PackedLiteralPrefixLayout(NamedTuple):
     continuous_positions: torch.Tensor
 
 
-class PackedLiteralPrefixEmbeddingResult(NamedTuple):
-    values: torch.Tensor
-    document_offsets: torch.Tensor
-    local_ordinals: torch.Tensor
-    literal_positions: torch.Tensor
-    continuous_positions: torch.Tensor
-
-
 def prepare_packed_literal_prefix_layout(
     literal_document_offsets: torch.Tensor,
     continuous_document_offsets: torch.Tensor,
@@ -77,7 +69,7 @@ def prepare_packed_literal_prefix_layout(
 
 
 class PackedLiteralPrefixEmbedding(nn.Module):
-    """Embed literal IDs and interleave them with already-H-rank rows."""
+    """Own the one shared literal-token embedding table."""
 
     def __init__(
         self,
@@ -95,35 +87,8 @@ class PackedLiteralPrefixEmbedding(nn.Module):
             dtype=dtype,
         )
 
-    def forward_prepared(
-        self,
-        literal_token_ids: torch.Tensor,
-        continuous_rows: torch.Tensor,
-        layout: PackedLiteralPrefixLayout,
-    ) -> PackedLiteralPrefixEmbeddingResult:
-        literal_rows = self.embedding(literal_token_ids)
-        values = continuous_rows.new_empty(
-            literal_token_ids.numel() + continuous_rows.shape[0],
-            continuous_rows.shape[1],
-        )
-        values.index_copy_(
-            0,
-            layout.literal_positions,
-            literal_rows.to(continuous_rows.dtype),
-        )
-        values.index_copy_(0, layout.continuous_positions, continuous_rows)
-        return PackedLiteralPrefixEmbeddingResult(
-            values=values,
-            document_offsets=layout.document_offsets,
-            local_ordinals=layout.local_ordinals,
-            literal_positions=layout.literal_positions,
-            continuous_positions=layout.continuous_positions,
-        )
-
-
 __all__ = [
     "PackedLiteralPrefixEmbedding",
-    "PackedLiteralPrefixEmbeddingResult",
     "PackedLiteralPrefixLayout",
     "prepare_packed_literal_prefix_layout",
 ]

@@ -20,17 +20,17 @@ from .task_basis_metadata_types import DecodedTaskBasisMetadata
 class TaskBasisDocumentDecoding(NamedTuple):
     """One decoded header and the two row relations of its decoder stream.
 
-    The selected content latents remain compact.  Complete coefficient rows
-    acquire decoder inputs only when a bounded logical span is materialized;
-    this product therefore never owns an ``N x H`` complete-body carrier.
+    Complete coefficient rows acquire decoder inputs only when a bounded
+    logical span requests the corresponding selected encoder dependencies.
+    This product owns neither a selected nor a complete ``N x H`` carrier.
     """
 
     metadata: DecodedTaskBasisMetadata
     complete_layout: PackedBasisLayout
     header_token_ids: torch.Tensor
     header_document_offsets: torch.Tensor
-    selected_content_latents: torch.Tensor
     selected_content_layout: PackedBasisLayout
+    selected_encoder_body_positions: torch.Tensor
 
 
 class TaskBasisDecoderSpanOutput(NamedTuple):

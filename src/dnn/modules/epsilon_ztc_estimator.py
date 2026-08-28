@@ -62,6 +62,13 @@ class EpsilonZTCTrainingRelation(NamedTuple):
     objective: torch.Tensor
 
 
+class EpsilonZTCSpanObjectives(NamedTuple):
+    """Additive shallow/deep objectives under full-document denominators."""
+
+    shallow: torch.Tensor
+    deep: torch.Tensor
+
+
 class EpsilonZTCEstimatorPair(NamedTuple):
     """The identical shallow/deep operation and its shared training relation."""
 
@@ -431,6 +438,154 @@ def epsilon_ztc_field_logits(
     )
 
 
+def _epsilon_ztc_candidate_denominators(
+    relation: PreparedEpsilonZTCRelation,
+    candidate_positions: torch.Tensor,
+) -> torch.Tensor:
+    candidates = relation.sequence.candidates
+    candidate_documents = candidates.document_ids.index_select(
+        0,
+        candidate_positions,
+    )
+    candidate_counts = candidates.document_offsets.diff()
+    active_document_count = candidate_counts.gt(0).sum().clamp_min(1)
+    return candidate_counts.index_select(
+        0,
+        candidate_documents,
+    ).clamp_min(1).to(torch.float32) * active_document_count.to(torch.float32)
+
+
+def epsilon_ztc_shallow_span_objective(
+    shallow: ContinuousEpsilonZTCField,
+    deep: ContinuousEpsilonZTCField,
+    relation: PreparedEpsilonZTCRelation,
+    candidate_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Return one additive shallow field span under document denominators."""
+
+    targets = relation.targets
+    candidate_denominators = _epsilon_ztc_candidate_denominators(
+        relation,
+        candidate_positions,
+    )
+    target_field = targets.log_critical_epsilon.index_select(
+        0,
+        candidate_positions,
+    )
+    shallow_field_error = (
+        shallow.log_critical_epsilon - target_field
+    ).square()
+    shallow_deep_agreement = (
+        shallow.log_critical_epsilon
+        - deep.log_critical_epsilon.detach()
+    ).square() + (
+        shallow.positive_precision.log()
+        - deep.positive_precision.detach().log()
+    ).square()
+    return (
+        (shallow_field_error + shallow_deep_agreement)
+        / candidate_denominators
+    ).sum()
+
+
+def epsilon_ztc_deep_span_objective(
+    deep: ContinuousEpsilonZTCField,
+    relation: PreparedEpsilonZTCRelation,
+    candidate_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Return one additive deep field/rate span under document denominators."""
+
+    candidates = relation.sequence.candidates
+    targets = relation.targets
+    candidate_denominators = _epsilon_ztc_candidate_denominators(
+        relation,
+        candidate_positions,
+    )
+    target_field = targets.log_critical_epsilon.index_select(
+        0,
+        candidate_positions,
+    )
+    deep_field_error = (deep.log_critical_epsilon - target_field).square()
+
+    rate = targets.rate
+    insertion = torch.searchsorted(
+        candidate_positions,
+        rate.candidate_positions,
+    )
+    searchable = torch.cat(
+        (candidate_positions, candidate_positions.new_full((1,), -1))
+    )
+    rate_present = searchable.index_select(
+        0,
+        insertion.clamp_max(candidate_positions.shape[0]),
+    ).eq(rate.candidate_positions)
+    rate_positions = torch.nonzero(rate_present).flatten()
+    local_rate_positions = insertion.index_select(0, rate_positions)
+    observed_candidate_positions = rate.candidate_positions.index_select(
+        0,
+        rate_positions,
+    )
+    rate_documents = candidates.document_ids.index_select(
+        0,
+        observed_candidate_positions,
+    )
+    full_rate_documents = candidates.document_ids.index_select(
+        0,
+        rate.candidate_positions,
+    )
+    candidate_counts = candidates.document_offsets.diff()
+    rate_counts = torch.bincount(
+        full_rate_documents,
+        minlength=candidate_counts.shape[0],
+    )
+    active_rate_document_count = rate_counts.gt(0).sum().clamp_min(1)
+    rate_denominators = rate_counts.index_select(
+        0,
+        rate_documents,
+    ).clamp_min(1).to(torch.float32) * active_rate_document_count.to(
+        torch.float32
+    )
+    deep_rate_field = ContinuousEpsilonZTCField(
+        deep.log_critical_epsilon.index_select(0, local_rate_positions),
+        deep.positive_precision.index_select(0, local_rate_positions),
+    )
+    deep_rate_logits = epsilon_ztc_field_logits(
+        deep_rate_field,
+        rate.sampled_log_epsilon.index_select(0, rate_positions),
+    )
+    deep_realized_bce = F.binary_cross_entropy_with_logits(
+        deep_rate_logits,
+        rate.realized_present.index_select(0, rate_positions).to(torch.float32),
+        reduction="none",
+    )
+    return (deep_field_error / candidate_denominators).sum() + (
+        deep_realized_bce / rate_denominators
+    ).sum()
+
+
+def epsilon_ztc_span_objectives(
+    shallow: ContinuousEpsilonZTCField,
+    deep: ContinuousEpsilonZTCField,
+    relation: PreparedEpsilonZTCRelation,
+    candidate_positions: torch.Tensor,
+) -> EpsilonZTCSpanObjectives:
+    """Partition the unchanged document objective over candidate spans."""
+
+    return EpsilonZTCSpanObjectives(
+        shallow=epsilon_ztc_shallow_span_objective(
+            shallow,
+            deep,
+            relation,
+            candidate_positions,
+        ),
+        deep=epsilon_ztc_deep_span_objective(
+            deep,
+            relation,
+            candidate_positions,
+        ),
+    )
+
+
 def _document_mean(
     values: torch.Tensor,
     document_ids: torch.Tensor,
@@ -726,8 +881,12 @@ __all__ = [
     "EpsilonZTCEstimator",
     "EpsilonZTCEstimatorConfig",
     "EpsilonZTCEstimatorPair",
+    "EpsilonZTCSpanObjectives",
     "EpsilonZTCTrainingRelation",
     "build_epsilon_ztc_cross_attention_mask",
     "epsilon_ztc_field_logits",
+    "epsilon_ztc_deep_span_objective",
+    "epsilon_ztc_shallow_span_objective",
+    "epsilon_ztc_span_objectives",
     "epsilon_ztc_training_relation",
 ]

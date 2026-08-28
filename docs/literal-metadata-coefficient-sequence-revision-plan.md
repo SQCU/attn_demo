@@ -362,6 +362,22 @@ and decoder through the shared exact-continuation reduction. The former cover
 execution modules that rebuilt header-bearing fragments are deleted and are
 not compatibility APIs.
 
+The same capacity bounds materialization, not merely transformer invocation.
+For an active dependency cone, literal IDs are embedded and coefficient
+`C`-lane rows are normalized/projected to `H` only after their exact physical
+positions have been selected. No preparation step may first construct a whole
+body `N x H` tensor, no continuation reducer may concatenate all owned hidden
+spans back into one `N x H` tensor, and no estimator may project a complete
+censored stream to `N x 3H` before selecting its candidate/K/V span. The
+epsilon-ZTC execution unit owns a bounded set of candidate edges plus the union
+of their parent-bounded K/V positions; parent positions are remapped only
+inside that physical carrier. A decoder span requests only the selected
+encoder latents present in its exact dependency cone. Training immediately
+folds each span's loss and cotangent before releasing that span's H-rank graph.
+Production autoembedding is the row-local production affine relation and uses
+the same bounded `C -> H -> C` materialization, folding recovered C-lane rows
+and compact metric sufficient statistics without a whole-document H carrier.
+
 At any later stage, all descendants of one prefix occupy one contiguous Morton
 interval. In a complete product tree, for prefix `p` at stage `q` and later
 stage `l`,

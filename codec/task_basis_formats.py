@@ -13,10 +13,10 @@ TASK_BASIS_TRAINING_TRAJECTORY_FORMAT = (
     "task_basis_training_trajectory_v24_header_once_exact_continuation_population_rms"
 )
 TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT = (
-    "task_basis_training_telemetry_record_v1_header_once_exact_continuation_population_rms"
+    "task_basis_training_telemetry_record_v2_bounded_h_rank_span_replay_population_rms"
 )
 TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT = (
-    "task_basis_training_telemetry_relation_v1_header_once_exact_continuation_population_rms"
+    "task_basis_training_telemetry_relation_v2_bounded_h_rank_span_replay_population_rms"
 )
 TASK_BASIS_MATCHED_WALLCLOCK_RELATION_FORMAT = (
     "task_basis_matched_wallclock_relation_v9_population_rms"

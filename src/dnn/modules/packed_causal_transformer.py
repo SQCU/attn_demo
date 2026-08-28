@@ -494,6 +494,32 @@ def continue_packed_causal_transformer(
             return states.index_select(0, owned_physical_positions)
 
 
+def recompute_packed_causal_transformer_without_load_receipt(
+    backbone: PackedCausalTransformer,
+    raw_states: torch.Tensor,
+    span: PackedCausalRecomputeSpan,
+    workspace: PackedCausalTransformerWorkspace,
+) -> torch.Tensor:
+    """Replay one bounded dependency cone without a second router receipt."""
+
+    retained_loads = tuple(
+        counts.clone() for counts in workspace.expert_load_counts
+    )
+    states = continue_packed_causal_transformer(
+        backbone,
+        raw_states,
+        span,
+        workspace,
+    )
+    for counts, retained in zip(
+        workspace.expert_load_counts,
+        retained_loads,
+        strict=True,
+    ):
+        counts.copy_(retained)
+    return states
+
+
 __all__ = [
     "accumulate_packed_causal_transformer_expert_load_counts_",
     "PackedCausalRecomputeSpan",
@@ -501,6 +527,7 @@ __all__ = [
     "PackedCausalTransformerWorkspace",
     "continue_packed_causal_transformer",
     "packed_causal_recompute_span",
+    "recompute_packed_causal_transformer_without_load_receipt",
     "reset_packed_causal_transformer_expert_load_counts_",
     "update_packed_causal_transformer_router_bias_",
 ]

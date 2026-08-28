@@ -6,16 +6,15 @@ import torch
 from de_fault_transformer.factorized_projection import ConfiguredProjection
 from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQ
 from torch import nn
-from torch.nn.attention.flex_attention import BlockMask
 
-from src.data.basis_rows import PackedBasisLayout
+from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
 from src.data.epsilon_ztc_estimator_relation import PreparedEpsilonZTCRelation
 
 from .packed_causal_transformer import PackedCausalTransformer
 from .epsilon_ztc_estimator import EpsilonZTCEstimator, EpsilonZTCEstimatorPair
 from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
-    PackedLiteralPrefixEmbeddingResult,
+    PackedLiteralPrefixLayout,
 )
 from .task_basis_graph_field_rvq import GraphFieldResidualVQ
 from .task_basis_tokenizer_config import TaskBasisSITConfig
@@ -26,33 +25,32 @@ from .task_basis_metadata_types import (
 
 
 class TaskBasisEncoding(NamedTuple):
-    """Latents paired with explicit body relations, never another header."""
+    """Compact logical sequence identity, never a whole latent body."""
 
     metadata_token_ids: torch.Tensor
     metadata_document_offsets: torch.Tensor
-    content_latents: torch.Tensor
     content_layout: PackedBasisLayout
     complete_layout: PackedBasisLayout
+    latent_scalar_width: int
 
 
 class PreparedTaskBasisEncoding(NamedTuple):
-    """Prepared literal sequence plus its source-authored body relations."""
+    """Once-prepared literal IDs and C-lane source-authored body relations."""
 
     metadata_tokens: PackedTaskBasisMetadataTokens
     decoded_metadata: DecodedTaskBasisMetadata
-    packed: PackedLiteralPrefixEmbeddingResult
-    content_document_offsets: torch.Tensor
+    aligned_rows: PackedBasisRows
+    sequence_layout: PackedLiteralPrefixLayout
     content_layout: PackedBasisLayout
     complete_layout: PackedBasisLayout
     epsilon_ztc: "PreparedEpsilonZTCEncoding"
 
 
 class PreparedEpsilonZTCEncoding(NamedTuple):
-    """Label-censored view and masks for both estimator placements."""
+    """Compact label-censored relation and its literal geometry IDs."""
 
     relation: PreparedEpsilonZTCRelation
-    packed: PackedLiteralPrefixEmbeddingResult
-    estimator_block_mask: BlockMask | None
+    geometry_token_ids: torch.Tensor
 
 
 class TaskBasisEncoderOutput(NamedTuple):

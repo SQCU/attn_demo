@@ -116,6 +116,22 @@ authorize the subsequently rejected source implementation in which every
 physical slice became a separately prepared header-bearing document. The
 present implementation names those physical slices exact continuation spans.
 
+The later surgical direction was explicit about materialization:
+
+> "the repo already *did* image encoding of super high resolution images too"
+>
+> "chunked blocks of many at a time) of coefficients to run them through a
+> dnn."
+
+That user turn is JSONL line 46059 in the same Codex transcript. Source content
+introduced bounded C-lane gathers after this direction and an executed state
+processed a 20,754,432-row audio document in 317 physical calls. That source
+also repeated the logical header and document-owned work per call, so it is
+evidence for bounded gather/materialize/fold mechanics only. No historical
+source state combined those mechanics with the later header-once correction;
+the required source is their direct composition under the literal sequence
+law, not a checkout of either incomplete state.
+
 For audio, the bootstrap law was then made concrete:
 
 > "as long as this is by unsupervised learning that comes from looking at
@@ -573,8 +589,9 @@ The source corrections correspond one-for-one to the ledger:
     or evaluate another header. The selected encoder stream, the epsilon-ZTC
     censored-encoder stream, and the complete decoder stream have independently
     constructed owned ranges and predecessor closures. The deleted cover
-    implementation has no compatibility path. Production autoembedding applies
-    the shared embedding/unembedding once to the complete selected row relation.
+    implementation has no compatibility path. Production autoembedding is one
+    logical shared embedding/unembedding relation over the complete selected
+    rows, physically folded from bounded row spans.
 19. The encoder, epsilon-ZTC encoder, and decoder now own independent capacity
     caches. Growing one carrier releases and replaces only that carrier.
 20. Matched-wallclock references are a declarative subset. Every supplied
@@ -643,16 +660,34 @@ The source corrections correspond one-for-one to the ledger:
     bias nudge exactly once after the sole optimizer step. Activation
     recomputation can overwrite the dependency's scratch load buffer but cannot
     re-add to the outer accumulator, and evaluation mode does not accumulate.
-31. Physical decoder spans no longer retain an AOT-compiled backward graph.
-    The once-ordered selected content latents form the sole differentiable
-    encoder-to-decoder boundary. Each bounded decoder span backpropagates once
-    into a detached leaf and the shared decoder parameters, then releases its
-    compiled graph. The accumulated leaf cotangent and the document objective
-    traverse the original encoder graph together in one final backward call.
-    This is the exact chain rule over the same summed objective; it does not
-    retain all decoder spans, disable donated buffers, or introduce another
-    loss. The document objective is now applied even when a document has no
-    decoder body span.
+31. Physical decoder spans no longer retain an AOT-compiled backward graph or
+    a whole selected-latent encoder graph. Each decoder span requests only its
+    selected encoder dependencies, treats those bounded latents as one detached
+    differentiable leaf, backpropagates once through the decoder, and releases
+    that graph. Each bounded encoder dependency is then recomputed and receives
+    the corresponding leaf-cotangent slice immediately. This is the exact chain
+    rule over the same summed objective; it does not retain all decoder spans,
+    disable donated buffers, or introduce another loss. The canonical logical
+    encoder sweep owns router accounting once; dependency replays do not add a
+    second receipt. The document objective is still applied when a document has
+    no decoder body span.
+32. The header-once correction now applies before H-rank materialization, not
+    only at transformer invocation. The first header-once source embedded every
+    selected coefficient row before scheduling either stream, packed the same
+    complete coefficient embedding into both the selected encoder sequence and
+    censored epsilon-ZTC sequence, retained every owned continuation output,
+    concatenated those outputs back into whole-document hidden tensors, and ran
+    production autoembedding through another complete selected `N x H`
+    product. The estimator separately normalized and QKV-projected its entire
+    censored stream. The compliant composition keeps the current absolute-
+    position, exact-present-row continuation schedule and places the earlier
+    bounded gather/materialize/backward/fold mechanics underneath it. Literal
+    and C-lane source relations remain document-owned; only the active causal
+    dependency cone becomes H-rank. Epsilon-ZTC candidate/K/V subsets remap
+    parent positions only inside their physical carrier, and production
+    autoembedding folds bounded `C -> H -> C` row spans without a header or
+    trunk. No former cover packet, repeated header, repeated RVQ target, or
+    cover-local rate/evaluator authority is restored.
 
 The failed execution is retained rather than relabeled. Revision
 `811eb2746e1771dcbcc6cc47a6254fd717c0cfba` produced the local receipt at
@@ -690,3 +725,19 @@ update and retained an empty telemetry relation. The terminal log records that
 the compiled backward owned donated buffers while the trainer requested
 `retain_graph=True`. This is execution-schedule evidence for correction 31,
 not model-quality evidence.
+
+Revision `636b6e53eb28b5bae8c39d247091406599244793` produced the separately
+retained series05 telemetry and figure at
+`figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_header_once_autoembedding_series05_20260828_10min/`.
+It completed five optimizer updates and exercised every source, confirming the
+decoder-cotangent correction, then failed during the sixth update when the
+first sampled audio policy below one-quarter child-tail mass made all four
+siblings simultaneously admissible. The failed update reached the complete
+65,536-row physical carrier. Its log requested exactly
+`3,099,590,656 = 3,026,944 * 512 * 2` bytes for one whole BF16 H-rank stream;
+the terminal 128 MiB request is exactly one 65,536-row, top-k-two, H=512 routed
+expert product. This is the materialization/lifetime regression corrected by
+item 32, not evidence that the scientific coefficient document or sampled rate
+must be reduced. The five telemetry rows are execution receipts only: the run
+stopped before its middle/final checkpoints and checkpoint evaluation, so it
+supplies no model-quality or joint-source acceptance result.

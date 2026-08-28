@@ -163,7 +163,7 @@ def task_basis_sequence_rate_columns(
     realized_nodes = realized_offsets.diff()
     encoder_attention_positions = metadata_tokens + conditioning_rows
     decoder_attention_positions = metadata_tokens + complete_output_rows
-    latent_scalars = conditioning_rows * encoding.content_latents.shape[1]
+    latent_scalars = conditioning_rows * encoding.latent_scalar_width
     return torch.stack(
         (
             packet.metadata_img_document_row_offsets.diff(),

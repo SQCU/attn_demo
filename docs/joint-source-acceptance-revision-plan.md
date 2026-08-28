@@ -187,6 +187,10 @@ bucket.
 `execution.task_basis_document_continuation.physical_row_capacity` bounds one
 raw-input continuation carrier. It never bounds or partitions the scientific
 coefficient document.
+It also bounds every H-rank intermediate that implements that carrier:
+embedding cannot precede span selection, owned span outputs cannot be
+concatenated into a whole-document hidden tensor, and epsilon-ZTC cannot form a
+whole censored-stream QKV product before selecting candidate/K/V spans.
 Every span contributes only its newly owned coefficient rows; exact receipts
 reconstruct the one complete logical document. Production autoembedding,
 metadata, graph fields, epsilon-ZTC, and their metrics are each evaluated once
