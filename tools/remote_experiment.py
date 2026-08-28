@@ -1142,7 +1142,12 @@ def _controller_command(
             return (
                 "env",
                 f"CUDA_VISIBLE_DEVICES={cuda_visible_device}",
-                "python3",
+                "uv",
+                "run",
+                "--frozen",
+                "--extra",
+                "viz",
+                "python",
                 "tools/eval_sit_task_basis_autoembedding_series.py",
                 paths.configuration_reference.as_posix(),
                 *checkpoint_arguments,
