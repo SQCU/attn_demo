@@ -192,6 +192,30 @@ retaining that evidence on the Mac because a worker may disappear immediately
 after process exit. Line 68040 records that a later run may never displace an
 earlier run's artifacts.
 
+### 2026-08-24 through 2026-08-28: invariant metrics are compact reductions
+
+The user made metric application coequal with loss application on
+2026-08-24:
+
+> "metrics are as invariant in meaning and application as losses, and cannot
+> be defined happenstance by coincidence"
+
+The requested invariant examples were then enumerated on 2026-08-25:
+
+> "channel histogram kl divergence spatial covariance of errors and at least
+> rendering of false color multiplied diffs of input,reconstruction. done."
+
+This requires exact task-space reductions and selected interpretive artifacts.
+It does not require a second materialized copy of every coefficient address or
+a retained per-row comparison table. The same transcript authorizes exhaustive
+physical covers for a complete document that exceeds one model call, and the
+repository boundary permits only compact retained relation columns and
+explicitly selected display artifacts to cross the host seam.
+
+These user turns occur at `2026-08-24T21:07:25.556Z` and
+`2026-08-25T02:53:46.840Z` in the Codex transcript cited above. The exhaustive
+cover direction is at `2026-08-27T00:29:27.149Z`.
+
 ## Binding reduction
 
 For one sampled source document, the ordered computation is:
@@ -278,6 +302,26 @@ The recovered history identifies these source-level errors:
     the forbidden source cover itself. The user explicitly required uniform
     source sampling, independent ragged microbatches, and gradient accumulation;
     repeated or absent cases in one accumulation window are ordinary outcomes.
+11. **Evaluation rebuilt source identity from a global coordinate union.**
+    `basis_coefficient_union` concatenated target and reconstruction
+    `(document, root, address...)` tensors and globally uniqued them even though
+    both relations already carry stable source-authored `complete_row_positions`.
+    For the observed 20,754,432-row stereo audio document, the three coordinate
+    concatenations alone required at least 3.711 GiB before the sort/unique
+    workspace. The evaluator then constructed an approximately 1.16 GiB
+    `coefficient_union` table whose population was explicitly suppressed at the
+    host boundary. No user-authored metric requirement names that table.
+12. **Support cardinalities were accumulated in float32.** Presence indicators
+    and live scalar counts were converted before `index_add`. The retained
+    audio report consequently stopped `reconstruction_coefficient_rows` and
+    `matched_coefficient_rows` at exactly `2^24 = 16,777,216` while the exact
+    complete population was 20,754,432. This corrupted support ratios and the
+    matched-scalar MSE denominator; it was not a learned-model result.
+13. **Histogram grouping expanded the complete scalar population.** Audio and
+    finite-product time/component metrics materialized relation-sized live
+    masks and `N*C` integer group vectors before reducing them. Histogram bins
+    were accumulated exactly as integers but then converted to float32 before
+    probability normalization.
 
 The 20,754,432-row eight-second stereo audio target is not itself a regression.
 It is the declared complete population of three half-overlap window families,
@@ -340,7 +384,7 @@ The source corrections correspond one-for-one to the ledger:
 8. `codec/task_basis_formats.py`,
    `codec/production_autoembedding_contract.py`,
    `codec/production_autoembedding_evidence.py`, and
-   `codec/production_autoembedding_artifacts.py` define the v4 format, exact
+   `codec/production_autoembedding_artifacts.py` define the v5 format, exact
    source/evidence schema, and joint presentation. They admit only the new
    population-normalized task relation and named synthesis evidence. The old
    document-RMS audio number is not imported, compared, or named as a baseline.
@@ -362,3 +406,27 @@ The source corrections correspond one-for-one to the ledger:
     their objective mean. Population fragments carry the one global count;
     there is no member-derived count, source cycle, execution permutation, or
     every-source-per-update condition.
+11. `src/data/task_metric_relation.py` now aligns nested coefficient relations
+    only by their stable source-authored complete-row identity. Equal complete
+    layouts reuse existing coordinate and value tensors; a selected subset uses
+    `searchsorted` against the complete ordinal relation and zero-fills only its
+    missing value side. Row error is folded in physical-sized chunks. The
+    non-retained `coefficient_union` table has been deleted from Haar, audio,
+    finite-product, and production-evidence schemas; document, temporal,
+    histogram, covariance, rate, and source-synthesis relations remain.
+12. Row and scalar cardinalities remain int64 through grouped reduction.
+    Compact counts convert once to float64 at quotient and retained-table
+    construction, so the active exact range is `2^53`, not a repeated-addition
+    ceiling at `2^24`.
+13. Coefficient histogram reducers consume bounded row chunks, accumulate
+    int64 bins, and perform only the compact probability/KL calculation in
+    float64. They no longer allocate complete-population scalar group vectors.
+
+The failed execution is retained rather than relabeled. Revision
+`811eb2746e1771dcbcc6cc47a6254fd717c0cfba` produced the local receipt at
+`figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_population_preconditioned_uniform_source_microbatches_20260828_10min/remote_execution/retention_receipt.json`.
+Its `workload.log` records the 3.71 GiB allocation failure in the global union,
+and its one telemetry row records the exact `2^24` count ceiling. Its model
+checkpoint and unaffected loss values remain historical artifacts, but its
+support-count telemetry is rejected evidence and is not imported into the next
+series.

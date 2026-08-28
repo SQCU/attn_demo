@@ -177,38 +177,6 @@ def audio_chirplet_task_metric_relation(
                 metric_names=measured.coordinate_covariance_names,
                 metric_columns=measured.coordinate_error_covariance,
             ),
-            TaskMetricTable(
-                name="coefficient_union",
-                axis_names=(
-                    "source_identity",
-                    "causal_root_span_position",
-                    "window_family",
-                    "window_ordinal",
-                    "signed_frequency",
-                    "chirp_rate_index",
-                ),
-                axis_coordinates=torch.cat(
-                    (
-                        target.sample_ids[measured.union_document_ids, None],
-                        measured.union_root_span_positions[:, None],
-                        measured.union_addresses,
-                    ),
-                    dim=1,
-                ),
-                metric_names=(
-                    "target_present",
-                    "reconstruction_present",
-                    "squared_error",
-                ),
-                metric_columns=torch.stack(
-                    (
-                        measured.union_target_present.to(torch.float32),
-                        measured.union_reconstruction_present.to(torch.float32),
-                        measured.union_squared_error,
-                    ),
-                    dim=1,
-                ),
-            ),
         ),
     )
 

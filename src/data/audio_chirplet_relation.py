@@ -18,8 +18,8 @@ from .task_metric_relation import (
     basis_coefficient_union,
     basis_coefficient_union_population_sigmas,
     basis_coordinate_error_covariance,
+    basis_row_group_histogram_kl,
     basis_scalar_histogram_kl,
-    normalized_group_histogram_kl,
     sum_by,
 )
 
@@ -38,12 +38,6 @@ class AudioChirpletMeasurementRelation(NamedTuple):
     component_histogram_kl: torch.Tensor
     coordinate_covariance_names: tuple[str, ...]
     coordinate_error_covariance: torch.Tensor
-    union_document_ids: torch.Tensor
-    union_root_span_positions: torch.Tensor
-    union_addresses: torch.Tensor
-    union_target_present: torch.Tensor
-    union_reconstruction_present: torch.Tensor
-    union_squared_error: torch.Tensor
 
 
 def audio_chirplet_coefficient_union(
@@ -61,9 +55,9 @@ def audio_chirplet_coefficient_union(
 def _document_columns(
     target: PackedAudioChirpletDocuments,
     task_union: BasisCoefficientUnion,
-    conditioning_union: BasisCoefficientUnion,
     conditioning_rows: PackedBasisRows,
     conditioning_energy: torch.Tensor,
+    conditioning_error: torch.Tensor,
     complete_layout: PackedBasisLayout,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
     document_count = target.sample_counts.shape[0]
@@ -81,23 +75,18 @@ def _document_columns(
         task_union.document_ids,
         document_count,
     )
-    conditioning_error = sum_by(
-        conditioning_union.squared_error,
-        conditioning_union.document_ids,
-        document_count,
-    )
     retained_rows = torch.bincount(
         conditioning_rows.document_ids,
         minlength=document_count,
     )
     retained_scalars = sum_by(
-        conditioning_rows.valid_counts.to(torch.float32),
+        conditioning_rows.valid_counts,
         conditioning_rows.document_ids,
         document_count,
     )
     complete_scalar_count = (
         target.complete_coefficient_counts * target.channel_counts * 2
-    ).to(torch.float32)
+    )
     rejected_error = (
         target.complete_coefficient_energy - conditioning_energy
     )
@@ -183,41 +172,36 @@ def _frame_relation(
         return_inverse=True,
     )
     count = coordinates.shape[0]
-    target_present = union.target_present.to(torch.float32)
-    reconstruction_present = union.reconstruction_present.to(torch.float32)
+    target_present = union.target_present.to(torch.int64)
+    reconstruction_present = union.reconstruction_present.to(torch.int64)
     target_rows = sum_by(target_present, groups, count)
     reconstruction_rows = sum_by(reconstruction_present, groups, count)
     matched = sum_by(
-        (union.target_present & union.reconstruction_present).to(torch.float32),
+        (union.target_present & union.reconstruction_present).to(torch.int64),
         groups,
         count,
     )
-    scalar_count = sum_by(union.scalar_counts.to(torch.float32), groups, count)
+    scalar_count = sum_by(union.scalar_counts, groups, count)
     error = sum_by(union.squared_error, groups, count)
-    scalar_capacity = target.channel_capacity * 2
-    lanes = torch.arange(scalar_capacity, device=union.target_values.device)
-    live = lanes[None, :] < union.scalar_counts[:, None]
-    scalar_groups = groups[:, None].expand_as(live)[live]
-    row_sigmas = basis_coefficient_union_population_sigmas(
+    histogram_kl = basis_row_group_histogram_kl(
         union,
         complete_layout,
-    )
-    histogram_kl = normalized_group_histogram_kl(
-        union.target_values[:, :scalar_capacity][live],
-        union.reconstruction_values[:, :scalar_capacity][live],
-        scalar_groups,
-        row_sigmas[:, None].expand_as(live)[live],
+        groups,
         group_count=count,
     )
+    target_rows_float = target_rows.to(torch.float64)
+    reconstruction_rows_float = reconstruction_rows.to(torch.float64)
+    matched_float = matched.to(torch.float64)
+    scalar_count_float = scalar_count.to(torch.float64)
     return coordinates, torch.stack(
         (
-            error / scalar_count.clamp_min(1.0),
+            error / scalar_count_float.clamp_min(1.0),
             histogram_kl,
             error,
-            matched / target_rows.clamp_min(1.0),
-            matched / reconstruction_rows.clamp_min(1.0),
-            target_rows,
-            reconstruction_rows,
+            matched_float / target_rows_float.clamp_min(1.0),
+            matched_float / reconstruction_rows_float.clamp_min(1.0),
+            target_rows_float,
+            reconstruction_rows_float,
         ),
         dim=1,
     )
@@ -296,6 +280,12 @@ def measure_audio_chirplet_relation(
         conditioning_rows,
         reconstruction,
     )
+    conditioning_error = sum_by(
+        conditioning_union.squared_error,
+        conditioning_union.document_ids,
+        target.sample_counts.shape[0],
+    )
+    del conditioning_union
     task_union = audio_chirplet_coefficient_union(
         target,
         target.complete_rows,
@@ -316,9 +306,9 @@ def measure_audio_chirplet_relation(
     document_names, document_columns = _document_columns(
         target,
         task_union,
-        conditioning_union,
         conditioning_rows,
         conditioning_energy,
+        conditioning_error,
         complete_layout,
     )
     return AudioChirpletMeasurementRelation(
@@ -343,12 +333,6 @@ def measure_audio_chirplet_relation(
         component_histogram_kl=histogram_kl,
         coordinate_covariance_names=covariance_names,
         coordinate_error_covariance=covariance,
-        union_document_ids=task_union.document_ids,
-        union_root_span_positions=task_union.root_span_positions,
-        union_addresses=task_union.addresses,
-        union_target_present=task_union.target_present,
-        union_reconstruction_present=task_union.reconstruction_present,
-        union_squared_error=task_union.squared_error,
     )
 
 

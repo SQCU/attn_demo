@@ -13,8 +13,8 @@ from .task_metric_relation import (
     basis_coefficient_union,
     basis_coefficient_union_population_sigmas,
     basis_coordinate_error_covariance,
+    basis_row_group_histogram_kl,
     basis_scalar_histogram_kl,
-    normalized_group_histogram_kl,
     sum_by,
 )
 
@@ -79,11 +79,11 @@ def finite_product_chirplet_temporal_metric_table(
         return_inverse=True,
     )
     group_count = group_coordinates.shape[0]
-    target_present = union.target_present.to(torch.float32)
-    reconstruction_present = union.reconstruction_present.to(torch.float32)
+    target_present = union.target_present.to(torch.int64)
+    reconstruction_present = union.reconstruction_present.to(torch.int64)
     matched_present = (
         union.target_present & union.reconstruction_present
-    ).to(torch.float32)
+    ).to(torch.int64)
     target_rows = sum_by(target_present, groups, group_count)
     reconstruction_rows = sum_by(
         reconstruction_present,
@@ -92,24 +92,20 @@ def finite_product_chirplet_temporal_metric_table(
     )
     matched_rows = sum_by(matched_present, groups, group_count)
     scalar_counts = sum_by(
-        union.scalar_counts.to(torch.float32),
+        union.scalar_counts,
         groups,
         group_count,
     )
-    lanes = torch.arange(scalar_capacity, device=union.target_values.device)
-    live = lanes[None] < union.scalar_counts[:, None]
-    scalar_groups = groups[:, None].expand_as(live)[live]
-    row_sigmas = basis_coefficient_union_population_sigmas(
+    histogram_kl = basis_row_group_histogram_kl(
         union,
         complete_layout,
-    )
-    histogram_kl = normalized_group_histogram_kl(
-        union.target_values[:, :scalar_capacity][live],
-        union.reconstruction_values[:, :scalar_capacity][live],
-        scalar_groups,
-        row_sigmas[:, None].expand_as(live)[live],
+        groups,
         group_count=group_count,
     )
+    target_rows_float = target_rows.to(torch.float64)
+    reconstruction_rows_float = reconstruction_rows.to(torch.float64)
+    matched_rows_float = matched_rows.to(torch.float64)
+    scalar_counts_float = scalar_counts.to(torch.float64)
     group_documents = group_coordinates[:, 0]
     return TaskMetricTable(
         name="coefficient_time",
@@ -133,9 +129,10 @@ def finite_product_chirplet_temporal_metric_table(
         metric_columns=torch.stack(
             (
                 sum_by(union.squared_error, groups, group_count)
-                / scalar_counts.clamp_min(1.0),
-                matched_rows / target_rows.clamp_min(1.0),
-                matched_rows / reconstruction_rows.clamp_min(1.0),
+                / scalar_counts_float.clamp_min(1.0),
+                matched_rows_float / target_rows_float.clamp_min(1.0),
+                matched_rows_float
+                / reconstruction_rows_float.clamp_min(1.0),
                 histogram_kl,
             ),
             dim=1,
@@ -174,6 +171,12 @@ def finite_product_chirplet_task_metric_relation(
         scalar_capacity=scalar_capacity,
     )
     document_count = target.source_identities.shape[0]
+    conditioning_reconstruction_squared_error = sum_by(
+        conditioning_union.squared_error,
+        conditioning_union.document_ids,
+        document_count,
+    )
+    del conditioning_union
     task_union = basis_coefficient_union(
         target.complete_rows,
         reconstruction,
@@ -193,17 +196,12 @@ def finite_product_chirplet_task_metric_relation(
         task_union.document_ids,
         document_count,
     )
-    conditioning_reconstruction_squared_error = sum_by(
-        conditioning_union.squared_error,
-        conditioning_union.document_ids,
-        document_count,
-    )
     retained_coefficient_rows = torch.bincount(
         conditioning_rows.document_ids,
         minlength=document_count,
     )
     retained_scalar_counts = sum_by(
-        conditioning_rows.valid_counts.to(torch.float32),
+        conditioning_rows.valid_counts,
         conditioning_rows.document_ids,
         document_count,
     )
@@ -214,7 +212,7 @@ def finite_product_chirplet_task_metric_relation(
     active_scalar_counts = target.runtime_scalar_counts * 2
     complete_scalar_counts = (
         target.complete_coefficient_counts * active_scalar_counts
-    ).to(torch.float32)
+    )
     document_names, document_columns, _ = (
         basis_coefficient_document_metrics(
             task_union,
@@ -286,38 +284,6 @@ def finite_product_chirplet_task_metric_relation(
                 ),
                 metric_names=("coefficient_histogram_kl",),
                 metric_columns=histogram_kl[:, None],
-            ),
-            TaskMetricTable(
-                name="coefficient_union",
-                axis_names=(
-                    "source_identity",
-                    "causal_root_span_position",
-                )
-                + address_names,
-                axis_coordinates=torch.cat(
-                    (
-                        target.source_identities.index_select(
-                            0,
-                            task_union.document_ids,
-                        )[:, None],
-                        task_union.root_span_positions[:, None],
-                        task_union.addresses,
-                    ),
-                    dim=1,
-                ),
-                metric_names=(
-                    "target_present",
-                    "reconstruction_present",
-                    "squared_error",
-                ),
-                metric_columns=torch.stack(
-                    (
-                        task_union.target_present.to(torch.float32),
-                        task_union.reconstruction_present.to(torch.float32),
-                        task_union.squared_error,
-                    ),
-                    dim=1,
-                ),
             ),
         )
         + additional_tables,

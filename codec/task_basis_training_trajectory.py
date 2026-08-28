@@ -394,8 +394,6 @@ def _metric_family_name(series: TrainingMetricSeries) -> str:
             family = "coefficient_distribution"
         case "coefficient_time":
             family = "coefficient_time"
-        case "coefficient_union":
-            family = "coefficient_support_rows"
         case (
             "secondary_document"
             | "secondary_mel_time"

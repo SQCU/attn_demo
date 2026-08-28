@@ -48,12 +48,6 @@ _COEFFICIENT_DOCUMENT_METRICS = (
     "policy_conditioning_reconstruction_error_cross_term",
 )
 
-_COEFFICIENT_UNION_METRICS = (
-    "target_present",
-    "reconstruction_present",
-    "squared_error",
-)
-
 _FINITE_PRODUCT_TIME_METRICS = (
     "autoencoding_coefficient_mse",
     "support_recall",
@@ -180,16 +174,6 @@ def _finite_product_task_relation_schema(
                 ("source_identity", "scalar_lane"),
                 ("coefficient_histogram_kl",),
                 True,
-            ),
-            _metric_table_schema(
-                "coefficient_union",
-                (
-                    "source_identity",
-                    "causal_root_span_position",
-                )
-                + address_names,
-                _COEFFICIENT_UNION_METRICS,
-                False,
             ),
             _metric_table_schema(
                 "coefficient_time",
@@ -341,19 +325,6 @@ def production_autoembedding_source_evidence_schema(
                             ),
                             True,
                         ),
-                        _metric_table_schema(
-                            "coefficient_union",
-                            (
-                                "source_identity",
-                                "causal_root_span_position",
-                                "window_family",
-                                "window_ordinal",
-                                "signed_frequency",
-                                "chirp_rate_index",
-                            ),
-                            _COEFFICIENT_UNION_METRICS,
-                            False,
-                        ),
                     ),
                 ),
                 secondary_relation=SerializedMetricRelationEvidenceSchema(
@@ -440,18 +411,6 @@ def production_autoembedding_source_evidence_schema(
                             ("source_identity", "channel"),
                             ("coefficient_histogram_kl",),
                             True,
-                        ),
-                        _metric_table_schema(
-                            "coefficient_union",
-                            (
-                                "source_identity",
-                                "basis_round",
-                                "row_ordinal",
-                                "column_ordinal",
-                                "orientation",
-                            ),
-                            _COEFFICIENT_UNION_METRICS,
-                            False,
                         ),
                     ),
                 ),

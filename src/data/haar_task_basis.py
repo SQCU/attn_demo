@@ -126,6 +126,12 @@ def haar_task_metric_relation(
         scalar_capacity=target.channel_capacity,
     )
     document_count = target.heights.shape[0]
+    conditioning_error = sum_by(
+        conditioning_union.squared_error,
+        conditioning_union.document_ids,
+        document_count,
+    )
+    del conditioning_union
     task_union = basis_coefficient_union(
         target.complete_rows,
         reconstruction,
@@ -145,24 +151,19 @@ def haar_task_metric_relation(
         task_union.document_ids,
         document_count,
     )
-    conditioning_error = sum_by(
-        conditioning_union.squared_error,
-        conditioning_union.document_ids,
-        document_count,
-    )
     retained_rows = torch.bincount(
         conditioning_rows.document_ids,
         minlength=document_count,
     )
     retained_scalars = sum_by(
-        conditioning_rows.valid_counts.to(torch.float32),
+        conditioning_rows.valid_counts,
         conditioning_rows.document_ids,
         document_count,
     )
     rejected = target.complete_coefficient_energy - conditioning_energy
     complete_scalars = (
         target.complete_coefficient_counts * target.channel_counts
-    ).to(torch.float32)
+    )
     document_names, document_columns, _ = basis_coefficient_document_metrics(
         task_union,
         document_count=document_count,
@@ -237,36 +238,6 @@ def haar_task_metric_relation(
                 ),
                 metric_names=("coefficient_histogram_kl",),
                 metric_columns=histogram_kl[:, None],
-            ),
-            TaskMetricTable(
-                name="coefficient_union",
-                axis_names=(
-                    "source_identity",
-                    "basis_round",
-                    "row_ordinal",
-                    "column_ordinal",
-                    "orientation",
-                ),
-                axis_coordinates=torch.cat(
-                    (
-                        target.sample_ids[task_union.document_ids, None],
-                        task_union.addresses,
-                    ),
-                    dim=1,
-                ),
-                metric_names=(
-                    "target_present",
-                    "reconstruction_present",
-                    "squared_error",
-                ),
-                metric_columns=torch.stack(
-                    (
-                        task_union.target_present.to(torch.float32),
-                        task_union.reconstruction_present.to(torch.float32),
-                        task_union.squared_error,
-                    ),
-                    dim=1,
-                ),
             ),
         ),
     )

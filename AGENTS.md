@@ -328,6 +328,15 @@ it does not add a model path.
 Physical high-water storage is never task semantics; only the device logical
 row relation and its offsets are observed by the model and evaluator.
 
+Task metrics align target and reconstruction only through the stable
+source-authored `complete_row_positions` relation. Never reconstruct that
+identity by concatenating and globally uniquing document/root/address columns,
+and never materialize a suppressed per-coefficient comparison table. Row and
+scalar cardinalities remain int64 through reduction; compact quotients and
+retained metric columns use float64. Histogram bins reduce in bounded device
+row covers; compact covariance and representative false-color outputs do not
+license retaining a per-coefficient population.
+
 Temporal precedence is literal ragged source-side geometry. Each causal root
 span has a stable source ordinal and a ragged temporal key in the retained
 `ProductRefinementIndex`; neither relation is copied row-for-row into
