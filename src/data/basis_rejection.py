@@ -23,6 +23,27 @@ class RealizedBasisRejection(NamedTuple):
     document_row_counts: torch.Tensor
 
 
+def basis_policy_row_budgets(
+    complete: PackedBasisRows,
+    intrinsic_graph: PackedBasisRefinementGraph,
+    policy: BasisRejectionPolicy,
+) -> torch.Tensor:
+    """Lower one shared graph policy to a row ceiling per document."""
+
+    selected = select_refinement_nodes(
+        intrinsic_graph,
+        critical_epsilon=policy.critical_epsilon,
+        child_logit_tail_mass=policy.child_logit_tail_mass,
+    )
+    selected_documents = complete.document_ids.index_select(
+        0,
+        selected.coefficient_positions,
+    )
+    return selected_documents.bincount(
+        minlength=complete.document_offsets.shape[0] - 1
+    )
+
+
 def realize_basis_selection(
     complete: PackedBasisRows,
     intrinsic_graph: PackedBasisRefinementGraph,
@@ -105,6 +126,7 @@ def realize_basis_rejection(
 
 __all__ = [
     "RealizedBasisRejection",
+    "basis_policy_row_budgets",
     "realize_basis_rejection",
     "realize_basis_selection",
 ]

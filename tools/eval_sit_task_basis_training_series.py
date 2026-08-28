@@ -16,6 +16,7 @@ from codec.sit_configuration_io import load_configuration
 from codec.task_basis_formats import TASK_BASIS_EVALUATION_SERIES_FORMAT
 from codec.task_basis_matched_wallclock import (
     EVALUATION_SERIES_CHECKPOINT_NAMES,
+    preflight_task_basis_matched_wallclock_configuration,
     task_basis_evaluation_series_scope,
     tombstone_task_basis_matched_wallclock_relation,
     write_task_basis_matched_wallclock_relation,
@@ -58,6 +59,7 @@ def main() -> None:
         + "\n"
     )
     tombstone_task_basis_matched_wallclock_relation(output_directory)
+    preflight_task_basis_matched_wallclock_configuration(configuration)
     checkpoints = {
         name: checkpoint_directory / f"{name}.pt"
         for name in EVALUATION_SERIES_CHECKPOINT_NAMES
@@ -106,6 +108,7 @@ def main() -> None:
                 report_references,
                 output_directory,
                 configuration["evaluation"],
+                configuration["presentation"],
                 float(configuration["training"]["maximum_training_seconds"]),
             )
         case "single_source":

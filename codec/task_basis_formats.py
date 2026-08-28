@@ -10,10 +10,10 @@ TASK_BASIS_EVALUATION_SERIES_FORMAT = (
     "sit_task_basis_evaluation_series_v16_bound_checkpoint_reports"
 )
 TASK_BASIS_TRAINING_TRAJECTORY_FORMAT = (
-    "task_basis_training_trajectory_v16_generic_rate_coordinates"
+    "task_basis_training_trajectory_v17_policy_response_receipts"
 )
 TASK_BASIS_MATCHED_WALLCLOCK_RELATION_FORMAT = (
-    "task_basis_matched_wallclock_relation_v2_separate_autoembedding"
+    "task_basis_matched_wallclock_relation_v3_common_time_trajectory"
 )
 
 

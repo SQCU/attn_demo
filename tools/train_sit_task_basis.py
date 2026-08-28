@@ -263,6 +263,8 @@ class _DocumentSweepResult(NamedTuple):
     source_identity: int
     cover_count: int
     complete_row_count: torch.Tensor
+    conditioning_row_count: torch.Tensor
+    shared_policy_row_budget: torch.Tensor
     relation: TaskMetricRelation
     selected_autoembedding_mse: torch.Tensor
     requested_row_capacities: tuple[torch.Tensor, ...]
@@ -275,6 +277,8 @@ class _MemberSweepResult(NamedTuple):
     source_identities: tuple[int, ...]
     cover_counts: tuple[int, ...]
     complete_row_counts: tuple[torch.Tensor, ...]
+    conditioning_row_counts: tuple[torch.Tensor, ...]
+    shared_policy_row_budgets: tuple[torch.Tensor, ...]
     relation: TaskMetricRelation
     selected_autoembedding_mse: torch.Tensor
     requested_row_capacities: tuple[tuple[torch.Tensor, ...], ...]
@@ -316,6 +320,7 @@ class _TrainingTelemetryMemberReceipt(NamedTuple):
     relation: TaskMetricRelationHostReceipt
     autoembedding: TaskMetricTableHostReceipt
     cover_execution: TaskMetricTableHostReceipt
+    policy_response: TaskMetricTableHostReceipt
 
 
 class _TrainingTelemetryWriteState(NamedTuple):
@@ -629,6 +634,11 @@ def _finalize_document_sweep(
         retained_population_tables=measured.retained_population_tables,
         tables=tuple(retained_tables),
     )
+    target = pending.full_prepared.target
+    conditioning_row_count = target.rows.document_offsets.diff()[0].detach()
+    shared_policy_row_budget = pending.full_prepared.policy_row_budgets[
+        0
+    ].detach()
     return _DocumentSweepResult(
         document_ordinal=pending.document_ordinal,
         member_ordinal=pending.member_ordinal,
@@ -639,6 +649,8 @@ def _finalize_document_sweep(
         complete_row_count=(
             complete_layout.document_offsets.diff()[0].detach()
         ),
+        conditioning_row_count=conditioning_row_count,
+        shared_policy_row_budget=shared_policy_row_budget,
         relation=relation,
         selected_autoembedding_mse=torch.stack(
             pending.autoembedding_parts
@@ -684,6 +696,14 @@ def _aggregate_member_sweeps(
                 ),
                 complete_row_counts=tuple(
                     document.complete_row_count
+                    for document in member_documents
+                ),
+                conditioning_row_counts=tuple(
+                    document.conditioning_row_count
+                    for document in member_documents
+                ),
+                shared_policy_row_budgets=tuple(
+                    document.shared_policy_row_budget
                     for document in member_documents
                 ),
                 relation=concatenate_task_metric_relations(
@@ -926,6 +946,39 @@ def _training_cover_execution_table(
     )
 
 
+def _training_policy_response_table(
+    member_ordinal: int,
+    sweep: _MemberSweepResult,
+) -> TaskMetricTable:
+    """Retain same-document shared-policy budgets beside realized rows."""
+
+    conditioning = torch.stack(sweep.conditioning_row_counts).to(torch.float64)
+    budget = torch.stack(sweep.shared_policy_row_budgets).to(torch.float64)
+    return TaskMetricTable(
+        name=f"training_policy_response_{member_ordinal}",
+        axis_names=("source_identity",),
+        axis_coordinates=conditioning.new_tensor(
+            sweep.source_identities,
+            dtype=torch.int64,
+        )[:, None],
+        metric_names=(
+            "conditioning_selected_coefficient_rows",
+            "shared_policy_row_budget",
+            "shared_policy_row_budget_slack",
+            "shared_policy_row_budget_violation",
+        ),
+        metric_columns=torch.stack(
+            (
+                conditioning,
+                budget,
+                budget - conditioning,
+                (conditioning - budget).clamp_min(0.0),
+            ),
+            dim=1,
+        ),
+    )
+
+
 def _training_telemetry_publication(
     logical_update: _LogicalTrainingUpdate,
     gradient_norm: torch.Tensor,
@@ -945,10 +998,16 @@ def _training_telemetry_publication(
             member_ordinal,
             sweep,
         )
+        policy_response = _training_policy_response_table(
+            member_ordinal,
+            sweep,
+        )
         tables.extend(relation.tables)
         tables.append(autoembedding)
         tables.append(cover_execution)
+        tables.append(policy_response)
         retained_population_tables.append(cover_execution.name)
+        retained_population_tables.append(policy_response.name)
         member_layouts.append(
             _TrainingTelemetryMemberLayout(
                 name=sweep.member_name,
@@ -1000,7 +1059,8 @@ def _training_telemetry_member_receipts(
         relation_tables = remaining[: layout.task_table_count]
         autoembedding = remaining[layout.task_table_count]
         cover_execution = remaining[layout.task_table_count + 1]
-        remaining = remaining[layout.task_table_count + 2 :]
+        policy_response = remaining[layout.task_table_count + 2]
+        remaining = remaining[layout.task_table_count + 3 :]
         members.append(
             _TrainingTelemetryMemberReceipt(
                 layout=layout,
@@ -1013,6 +1073,7 @@ def _training_telemetry_member_receipts(
                 ),
                 autoembedding=autoembedding,
                 cover_execution=cover_execution,
+                policy_response=policy_response,
             )
         )
     return tuple(members), remaining[0]
@@ -1247,6 +1308,25 @@ def _telemetry_record(
                 member.layout.cover_counts,
                 4,
             ),
+            "policy_response": {
+                "source_identities": (
+                    member.policy_response.axis_coordinates[:, 0]
+                    .to(torch.int64)
+                    .tolist()
+                ),
+                **{
+                    metric_name: (
+                        member.policy_response.metric_columns[
+                            :, metric_position
+                        ]
+                        .to(torch.int64)
+                        .tolist()
+                    )
+                    for metric_position, metric_name in enumerate(
+                        member.policy_response.metric_names
+                    )
+                },
+            },
         }
         for source_receipt, member in zip(
             envelope.record["source_members"],
@@ -1280,6 +1360,12 @@ def _telemetry_record(
                 sequence_rate_tables,
                 strict=True,
             )
+        },
+        "policy_response_columns_by_source": {
+            member.layout.name: _column_distributions(
+                (member.policy_response,)
+            )
+            for member in members
         },
         "retained_task_tables_by_source": {
             member.layout.name: _retained_table_distributions(member.relation)

@@ -6,10 +6,10 @@ from .basis_geometry import basis_geometry_with_body_row_counts
 from .basis_refinement_graph import (
     refinement_graph_with_coefficient_child_log_priority,
     select_finest_lattice_nodes_by_coefficient_row_budget,
-    select_refinement_nodes,
 )
 from .basis_rejection import (
     RealizedBasisRejection,
+    basis_policy_row_budgets,
     realize_basis_rejection,
     realize_basis_selection,
 )
@@ -23,17 +23,11 @@ def audio_chirplet_policy_row_budgets(
 ):
     """Lower one shared graph policy to attainable rows per document."""
 
-    selected = select_refinement_nodes(
+    return basis_policy_row_budgets(
+        complete_documents.complete_rows,
         complete_documents.intrinsic_graph,
-        critical_epsilon=policy.critical_epsilon,
-        child_logit_tail_mass=policy.child_logit_tail_mass,
+        policy,
     )
-    selected_documents = complete_documents.complete_rows.document_ids.index_select(
-        0,
-        selected.coefficient_positions,
-    )
-    document_count = complete_documents.complete_rows.document_offsets.shape[0] - 1
-    return selected_documents.bincount(minlength=document_count)
 
 
 def _audio_documents_from_realized_selection(

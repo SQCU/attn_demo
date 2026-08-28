@@ -1,6 +1,7 @@
 """One prepared operand product shared by every task basis."""
 
 from typing import NamedTuple
+import torch
 
 from .basis_rows import BasisRejectionPolicy
 from .model_tensor_packets import BasisEncoderTensorPacket
@@ -11,6 +12,7 @@ class PreparedTaskBasisAutoencoding(NamedTuple):
     target: object
     encoder: BasisEncoderTensorPacket
     policy: BasisRejectionPolicy
+    policy_row_budgets: torch.Tensor
 
 
 class RetainedTaskBasisDocument(NamedTuple):

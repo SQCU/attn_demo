@@ -302,6 +302,7 @@ def prepare_analyzed_haar_task_basis_autoencoding(
             ),
         ),
         policy=policy,
+        policy_row_budgets=target.rows.document_offsets.diff(),
     )
 
 

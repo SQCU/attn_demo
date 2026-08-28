@@ -1237,6 +1237,7 @@ def _telemetry_series(
                 "task_columns_by_source",
                 "coefficient_autoembedding_task_columns_by_source",
                 "sequence_rate_columns_by_source",
+                "policy_response_columns_by_source",
                 "retained_task_tables_by_source",
                 "source_data_relations",
             )

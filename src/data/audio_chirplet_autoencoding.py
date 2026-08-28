@@ -151,6 +151,7 @@ def prepare_analyzed_audio_chirplet_autoencoding(
             ),
         ),
         policy=policy,
+        policy_row_budgets=example.policy_row_budgets,
     )
 
 

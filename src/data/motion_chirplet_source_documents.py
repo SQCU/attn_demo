@@ -462,6 +462,7 @@ def prepare_analyzed_motion_chirplet_autoencoding(
             ),
         ),
         policy=policy,
+        policy_row_budgets=target.rows.document_offsets.diff(),
     )
 
 

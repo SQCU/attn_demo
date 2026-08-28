@@ -65,10 +65,24 @@ already requires):
    animation) are per-source evidence, not the pass criterion.
 5. Under the existing iso-comparison rule in `AGENTS.md`, the joint
    checkpoint is compared per-source against the standalone single-source
-   baselines at matched wallclock. The joint run is not required to beat
-   every baseline, but the comparison must be retained and reported; a
-   collapse on any source is a finding, not something to hide by re-running
-   that source alone.
+   baselines over their shared wallclock support. A 10-minute trajectory and
+   a 12-minute trajectory are iso-wallclock comparable on `[0, 10 minutes]`;
+   equality of nominal budgets or final timestamps is neither required nor
+   meaningful. Initial/middle/final evaluation means are retained at their
+   realized time coordinates and compared after piecewise-linear transport
+   onto the union of knots inside that pairwise intersection. The joint run
+   is not required to beat every baseline, but the comparison must be retained
+   and reported; a collapse on any source is a finding, not something to hide
+   by re-running that source alone. Each observed knot retains its population
+   count, undefined count, mean, variance, extrema, and the report reference
+   carrying any retained population values; variance is not fabricated by
+   interpolation. A bounded per-source figure shows both transported means
+   and the original observed knots. Before loading a joint checkpoint, the
+   evaluator resolves every standalone series and compares the model,
+   duration-independent training algebra, execution, selected source, and
+   selected training-population operands. Each series' declared duration must
+   agree with its own retained training contract; durations need not agree
+   across series.
 
 A report of the form "N passing runs, one per field kind" must be refused as
 not testing the claim.
@@ -87,9 +101,15 @@ not testing the claim.
    (`realize_basis_rejection` / `select_refinement_nodes`) or an explicitly
    declared, retained policy-to-budget functional — never be discarded.
    The same run-level consequence must be checked in training telemetry:
-   with one shared policy draw per update, a member whose retained rows do
-   not respond to that draw is policy-unconditioned, which reintroduces a
-   per-source policy family — the rejected shape.
+   for every retained document and shared policy draw, telemetry carries the
+   actual conditioning-row count beside the policy-row budget produced by that
+   same preparation. Standard shared graph rejection retains its achieved row
+   count as the budget receipt; audio retains the shared-policy ceiling before
+   donor-priority allocation. Budget slack and budget violation are derived on
+   that same document; successive updates with different source identities are
+   not treated as a monotonicity experiment. A positive violation, or a member
+   whose same-document preparation does not respect the shared budget,
+   reintroduces a per-source policy family — the rejected shape.
 
 7. Coefficient-support metrics are measured on the true support union. For
    target support `A` and reconstruction support `B`, the retained relation

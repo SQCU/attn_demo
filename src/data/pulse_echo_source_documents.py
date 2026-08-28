@@ -678,6 +678,7 @@ def prepare_analyzed_pulse_echo_autoencoding(
             ),
         ),
         policy=policy,
+        policy_row_budgets=target.rows.document_offsets.diff(),
     )
 
 
