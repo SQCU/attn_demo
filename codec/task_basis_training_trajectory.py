@@ -17,10 +17,12 @@ from codec.metric_figure_rendering import (
     metric_figure_layout_from_mapping,
     write_metric_grid,
 )
-from codec.task_basis_experiment import task_basis_training_contract_sha256
 from codec.task_basis_formats import (
     TASK_BASIS_EVALUATION_FORMAT,
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
+)
+from codec.task_basis_training_contract import (
+    task_basis_training_contract_sha256,
 )
 from codec.repository_paths import repository_reference
 from tools.direct_style import write_json_atomic

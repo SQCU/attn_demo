@@ -15,7 +15,7 @@ from codec.metric_figure_rendering import (
     write_metric_comparison_grid,
 )
 from codec.repository_paths import repository_reference
-from codec.task_basis_experiment import (
+from codec.task_basis_training_contract import (
     task_basis_training_contract,
     task_basis_training_contract_sha256,
 )

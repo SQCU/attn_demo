@@ -22,6 +22,8 @@ from codec.task_basis_experiment import (
     DTYPES,
     build_task_basis_codec,
     load_configuration,
+)
+from codec.task_basis_training_contract import (
     task_basis_training_contract,
     task_basis_training_contract_sha256,
 )
