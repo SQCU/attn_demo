@@ -298,7 +298,7 @@ def _production_autoembedding_paths(
         production_autoembedding_contract_sha256,
     )
 
-    configuration = json.loads(training.configuration_payload)
+    configuration = load_configuration(training.configuration)
     match configuration:
         case {
             "task_basis_source_members": Mapping() as members,
