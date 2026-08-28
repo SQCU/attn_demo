@@ -1103,7 +1103,7 @@ def construct_product_refinement_index(
     for stage in range(maximum_stage + 1):
         prefix_length = int(stage_offsets[stage].to("cpu"))
         owners = torch.nonzero(stages >= stage).flatten()
-        owner_digits = digits.index_select(0, owners)[:, :prefix_length]
+        owner_digits = digits[:, :prefix_length].index_select(0, owners)
         keys = torch.cat(
             (root_positions.index_select(0, owners)[:, None], owner_digits),
             dim=1,
