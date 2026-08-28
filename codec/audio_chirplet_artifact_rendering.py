@@ -32,6 +32,7 @@ class AudioChirpletArtifactLayout(NamedTuple):
     metric_names: tuple[str, ...]
     mel_metric_names: tuple[str, ...]
     representative_names: tuple[str, ...]
+    representative_source_identities: tuple[int, ...]
     coefficient_atlas_frame_count: int
     coefficient_atlas_size: int
     coefficient_atlas_rate: int
@@ -336,7 +337,9 @@ def _render_representative(
         layout,
     )
     return {
+        "case": "audio_chirplet_source_form_representative_v1",
         "representative": name,
+        "source_identity": layout.representative_source_identities[position],
         "document_index": int(values["representative_document_indices"][position]),
         "target_audio": repository_reference(target_path),
         "reconstruction_audio": repository_reference(reconstruction_path),
@@ -402,6 +405,7 @@ def render_audio_chirplet_artifacts(
         block_cursor += block_counts[position]
         mel_block_cursor += mel_block_counts[position]
     return {
+        "case": "audio_chirplet_source_form_artifacts_v1",
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,

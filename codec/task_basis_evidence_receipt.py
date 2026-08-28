@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
+from codec.literal_numeric import literal_integer, literal_real
 from codec.task_basis_formats import TASK_BASIS_EVALUATION_SERIES_FORMAT
 
 
@@ -17,6 +18,23 @@ class AggregateEvidence(NamedTuple):
     references: tuple[Path, ...]
     member_names: tuple[str, ...]
     member_reports: tuple[Path, ...]
+
+
+class TaskBasisArtifactReceipt(NamedTuple):
+    """Literal source case, policy coordinate, and retained artifact paths."""
+
+    source_case: str
+    artifact_case: str
+    policy_name: str
+    critical_epsilon: float
+    child_logit_tail_mass: float
+    source_identities: tuple[int, ...]
+    paths: tuple[Path, ...]
+
+
+class _RepresentativeArtifactReceipt(NamedTuple):
+    source_identity: int
+    paths: tuple[Path, ...]
 
 
 def _repository_reference(reference: object) -> Path:
@@ -59,34 +77,68 @@ def _mapping_paths(
             )
 
 
-def _representative_paths(
+def _representative_artifact_receipt(
+    artifact_case: str,
     representative: object,
     presentation_root: Path,
-) -> tuple[Path, ...]:
-    match representative:
-        case {
-            "representative": str(),
-            "document_index": int(),
-            "coefficient_planes": {
-                "target": str() as target,
-                "reconstruction": str() as reconstruction,
-                "difference": str() as difference,
+) -> _RepresentativeArtifactReceipt:
+    match (artifact_case, representative):
+        case (
+            "haar_task_basis_source_form_artifacts_v1",
+            {
+                "case": "haar_task_basis_source_form_representative_v1",
+                "representative": str(),
+                "source_identity": source_identity_value,
+                "document_index": document_index_value,
+                "coefficient_planes": {
+                    "target": str() as target,
+                    "reconstruction": str() as reconstruction,
+                    "difference": str() as difference,
+                },
+                "source_form_images": {
+                    "target": str() as target_source_form,
+                    "reconstruction": str() as reconstruction_source_form,
+                    "difference": str() as difference_source_form,
+                },
             },
-        }:
-            references = (target, reconstruction, difference)
-        case {
-            "representative": str(),
-            "document_index": int(),
-            "target_audio": str() as target_audio,
-            "reconstruction_audio": str() as reconstruction_audio,
-            "target_sample_count": int(),
-            "reconstruction_sample_count": int(),
-            "task_metric_time_relation": Mapping() as task_metrics,
-            "secondary_metric_time_relation": Mapping() as secondary_metrics,
-            "metric_time_figure": str() as metric_figure,
-            "coefficient_atlas_comparison_video": str() as atlas_video,
-            "coefficient_atlas_panel_order": Mapping(),
-        }:
+        ):
+            literal_integer_fields = (
+                (document_index_value, "Haar representative document index"),
+            )
+            references = (
+                target,
+                reconstruction,
+                difference,
+                target_source_form,
+                reconstruction_source_form,
+                difference_source_form,
+            )
+        case (
+            "audio_chirplet_source_form_artifacts_v1",
+            {
+                "case": "audio_chirplet_source_form_representative_v1",
+                "representative": str(),
+                "source_identity": source_identity_value,
+                "document_index": document_index_value,
+                "target_audio": str() as target_audio,
+                "reconstruction_audio": str() as reconstruction_audio,
+                "target_sample_count": target_sample_count_value,
+                "reconstruction_sample_count": reconstruction_sample_count_value,
+                "task_metric_time_relation": Mapping() as task_metrics,
+                "secondary_metric_time_relation": Mapping() as secondary_metrics,
+                "metric_time_figure": str() as metric_figure,
+                "coefficient_atlas_comparison_video": str() as atlas_video,
+                "coefficient_atlas_panel_order": Mapping(),
+            },
+        ):
+            literal_integer_fields = (
+                (document_index_value, "audio representative document index"),
+                (target_sample_count_value, "audio target sample count"),
+                (
+                    reconstruction_sample_count_value,
+                    "audio reconstruction sample count",
+                ),
+            )
             metric_figures = tuple(
                 metric["figure"]
                 for relation in (task_metrics, secondary_metrics)
@@ -107,34 +159,53 @@ def _representative_paths(
                     raise ValueError(
                         "audio metric receipts do not name their shared figure"
                     )
-        case {
-            "representative": str(),
-            "document_index": int(),
-            "motion_reconstruction_video": str() as reconstruction_video,
-            "video_layout": str(),
-            "coefficient_difference_false_color": str() as coefficient_difference,
-            "coefficient_difference_layout": str(),
-            "coefficient_metric_trajectory": str() as coefficient_trajectory,
-            "named_synthesis_metric_trajectory": str() as synthesis_trajectory,
-        }:
+        case (
+            "motion_chirplet_source_form_artifacts_v1",
+            {
+                "case": "motion_chirplet_source_form_representative_v1",
+                "representative": str(),
+                "source_identity": source_identity_value,
+                "document_index": document_index_value,
+                "motion_reconstruction_video": str() as reconstruction_video,
+                "video_layout": str(),
+                "coefficient_difference_false_color": str() as coefficient_difference,
+                "coefficient_difference_layout": str(),
+                "coefficient_metric_trajectory": str() as coefficient_trajectory,
+                "named_synthesis_metric_trajectory": str() as synthesis_trajectory,
+            },
+        ):
+            literal_integer_fields = (
+                (document_index_value, "motion representative document index"),
+            )
             references = (
                 reconstruction_video,
                 coefficient_difference,
                 coefficient_trajectory,
                 synthesis_trajectory,
             )
-        case {
-            "representative": str(),
-            "document_index": int(),
-            "slow_time_reconstruction_video": str() as reconstruction_video,
-            "slow_time_video_layout": str(),
-            "coefficient_difference_false_color": str() as coefficient_difference,
-            "coefficient_difference_layout": str(),
-            "coefficient_metric_trajectory": str() as coefficient_trajectory,
-            "coefficient_metric_trajectory_reduction": str(),
-            "named_synthesis_metric_trajectory": str() as synthesis_trajectory,
-            "named_synthesis_metric_trajectory_reduction": str(),
-        }:
+        case (
+            "pulse_echo_chirplet_source_form_artifacts_v1",
+            {
+                "case": "pulse_echo_chirplet_source_form_representative_v1",
+                "representative": str(),
+                "source_identity": source_identity_value,
+                "document_index": document_index_value,
+                "slow_time_reconstruction_video": str() as reconstruction_video,
+                "slow_time_video_layout": str(),
+                "coefficient_difference_false_color": str() as coefficient_difference,
+                "coefficient_difference_layout": str(),
+                "coefficient_metric_trajectory": str() as coefficient_trajectory,
+                "coefficient_metric_trajectory_reduction": str(),
+                "named_synthesis_metric_trajectory": str() as synthesis_trajectory,
+                "named_synthesis_metric_trajectory_reduction": str(),
+            },
+        ):
+            literal_integer_fields = (
+                (
+                    document_index_value,
+                    "pulse-echo representative document index",
+                ),
+            )
             references = (
                 reconstruction_video,
                 coefficient_difference,
@@ -145,9 +216,107 @@ def _representative_paths(
             raise TypeError(
                 f"unsupported representative artifact receipt: {malformed!r}"
             )
-    return tuple(
-        _presentation_reference(reference, presentation_root)
-        for reference in references
+    tuple(
+        literal_integer(value, scope)
+        for value, scope in literal_integer_fields
+    )
+    return _RepresentativeArtifactReceipt(
+        source_identity=literal_integer(
+            source_identity_value,
+            "representative source identity",
+        ),
+        paths=tuple(
+            _presentation_reference(reference, presentation_root)
+            for reference in references
+        ),
+    )
+
+
+def task_basis_artifact_receipt(
+    artifact: object,
+    presentation_root: Path,
+) -> TaskBasisArtifactReceipt:
+    """Interpret one source-owned artifact receipt through explicit cases."""
+
+    match artifact:
+        case {
+            "case": "haar_task_basis_source_form_artifacts_v1",
+            "policy": str() as policy_name,
+            "critical_epsilon": critical_epsilon_value,
+            "child_logit_tail_mass": tail_mass_value,
+            "representatives": list() as representatives,
+            **_receipt_metadata,
+        }:
+            source_case = "orthonormal_haar_2d_v1"
+            artifact_case = "haar_task_basis_source_form_artifacts_v1"
+        case {
+            "case": "audio_chirplet_source_form_artifacts_v1",
+            "policy": str() as policy_name,
+            "critical_epsilon": critical_epsilon_value,
+            "child_logit_tail_mass": tail_mass_value,
+            "representatives": list() as representatives,
+            **_receipt_metadata,
+        }:
+            source_case = "complete_complex_audio_chirplet_frame_v1"
+            artifact_case = "audio_chirplet_source_form_artifacts_v1"
+        case {
+            "case": "motion_chirplet_source_form_artifacts_v1",
+            "policy": str() as policy_name,
+            "critical_epsilon": critical_epsilon_value,
+            "child_logit_tail_mass": tail_mass_value,
+            "representatives": list() as representatives,
+            **_receipt_metadata,
+        }:
+            source_case = "finite_product_motion_chirplet_r3_t1_v1"
+            artifact_case = "motion_chirplet_source_form_artifacts_v1"
+        case {
+            "case": "pulse_echo_chirplet_source_form_artifacts_v1",
+            "policy": str() as policy_name,
+            "critical_epsilon": critical_epsilon_value,
+            "child_logit_tail_mass": tail_mass_value,
+            "representatives": list() as representatives,
+            **_receipt_metadata,
+        }:
+            source_case = "finite_product_pulse_echo_chirplet_v1"
+            artifact_case = "pulse_echo_chirplet_source_form_artifacts_v1"
+        case malformed:
+            raise TypeError(
+                f"evaluation artifact receipt is malformed: {malformed!r}"
+            )
+    match representatives:
+        case [_first, *_remaining]:
+            retained_representatives = tuple(
+                _representative_artifact_receipt(
+                    artifact_case,
+                    representative,
+                    presentation_root,
+                )
+                for representative in representatives
+            )
+            paths = tuple(
+                retained_path
+                for representative in retained_representatives
+                for retained_path in representative.paths
+            )
+        case []:
+            raise ValueError("evaluation artifact receipt is empty")
+    return TaskBasisArtifactReceipt(
+        source_case=source_case,
+        artifact_case=artifact_case,
+        policy_name=policy_name,
+        critical_epsilon=literal_real(
+            critical_epsilon_value,
+            "artifact critical epsilon",
+        ),
+        child_logit_tail_mass=literal_real(
+            tail_mass_value,
+            "artifact child-logit tail mass",
+        ),
+        source_identities=tuple(
+            representative.source_identity
+            for representative in retained_representatives
+        ),
+        paths=paths,
     )
 
 
@@ -184,33 +353,32 @@ def _member_report_paths(
         match output:
             case {
                 "policy": str() as policy,
-                "critical_epsilon": float() | int() as critical_epsilon,
-                "child_logit_tail_mass": float() | int() as tail_mass,
+                "critical_epsilon": critical_epsilon_value,
+                "child_logit_tail_mass": tail_mass_value,
                 "artifacts": list() as artifacts,
             }:
-                pass
+                critical_epsilon = literal_real(
+                    critical_epsilon_value,
+                    "evaluation critical epsilon",
+                )
+                tail_mass = literal_real(
+                    tail_mass_value,
+                    "evaluation child-logit tail mass",
+                )
             case malformed:
                 raise TypeError(
                     f"member evaluation output is malformed: {malformed!r}"
                 )
         for artifact in artifacts:
-            match artifact:
-                case {
-                    "policy": str() as artifact_policy,
-                    "critical_epsilon": float() | int() as artifact_epsilon,
-                    "child_logit_tail_mass": float() | int() as artifact_tail,
-                    "representatives": list() as representatives,
-                }:
-                    pass
-                case malformed:
-                    raise TypeError(
-                        f"evaluation artifact receipt is malformed: {malformed!r}"
-                    )
+            receipt = task_basis_artifact_receipt(
+                artifact,
+                presentation_root,
+            )
             match (
-                artifact_policy == policy,
-                float(artifact_epsilon) == float(critical_epsilon),
-                float(artifact_tail) == float(tail_mass),
-                tuple(representatives),
+                receipt.policy_name == policy,
+                receipt.critical_epsilon == float(critical_epsilon),
+                receipt.child_logit_tail_mass == float(tail_mass),
+                receipt.paths,
             ):
                 case (True, True, True, (_first, *_remaining)):
                     artifact_receipt_count += 1
@@ -219,14 +387,7 @@ def _member_report_paths(
                         "representative artifact receipt is empty or not policy "
                         f"bound: {binding!r}"
                     )
-            retained.extend(
-                path
-                for representative in representatives
-                for path in _representative_paths(
-                    representative,
-                    presentation_root,
-                )
-            )
+            retained.extend(receipt.paths)
     match artifact_receipt_count > 0:
         case True:
             return tuple(retained)
@@ -524,4 +685,8 @@ def task_basis_evidence_references(
     return tuple(dict.fromkeys(retained))
 
 
-__all__ = ["task_basis_evidence_references"]
+__all__ = [
+    "TaskBasisArtifactReceipt",
+    "task_basis_artifact_receipt",
+    "task_basis_evidence_references",
+]

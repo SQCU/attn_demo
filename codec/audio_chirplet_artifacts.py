@@ -382,6 +382,10 @@ def _publish_audio_chirplet_artifacts(
                         f"source_identity_{source_identity}"
                         for source_identity in representative_source_identities
                     ),
+                    representative_source_identities=tuple(
+                        int(source_identity)
+                        for source_identity in representative_source_identities
+                    ),
                     coefficient_atlas_frame_count=coefficient_atlas_frame_count,
                     coefficient_atlas_size=coefficient_atlas_size,
                     coefficient_atlas_rate=24,

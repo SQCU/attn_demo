@@ -30,15 +30,19 @@ representations:
 > injecting noise lol) so that we can have something more consistent in scale
 > and so on between audio, motion, image wavelet"
 
-The resulting in-session specification stated `c_in = 1 / sigma`,
-`c_out = sigma`, and loss in normalized coordinates, with a measured
-population sigma for each coefficient class and resolution band.  It expressly
-kept document RMS as the separate content-adaptive epsilon/ZTC support metric.
-The user then ordered a ten-minute run "while using the edm style input
-normalization" on 2026-08-21.
+The exact `c_in = 1 / sigma`, `c_out = sigma`, normalized-loss reduction was
+written by the assistant in the immediately following response, not by the
+user. The user then ordered a ten-minute run "while using the edm style input
+normalization" on 2026-08-21. That sequence authorizes the EDM-style direction;
+it does not turn every operand in the assistant response into a verbatim user
+statement. The later user correction below supplies the decisive additional
+constraint: a complete-document statistic cannot replace distinct
+within-media resolution-band factors. The fixed population-sigma relation and
+the separation of document-local support RMS are the source-evidenced
+implementation reduction of those two requirements.
 
 On 2026-08-28 the user rejected the later complete-document interpretation and
-restated the within-document requirement:
+then restated the within-document requirement:
 
 > "the eps ztc structure clearly demonstrated that different coefficeint
 > resolution bands in the same media need different rms scale nromalization
@@ -49,7 +53,16 @@ The transcript records are:
 - `/Users/mdot/.codex/sessions/2026/08/05/rollout-2026-08-05T17-17-07-019fd46e-5057-7942-aab3-c94575fab836.jsonl`, beginning at
   `2026-08-06T06:05:11.618Z`;
 - `/Users/mdot/.claude-personal/projects/-Users-mdot-attn-demo/dac5ee8f-5640-44cf-8383-ec5f8ff00479.jsonl`, beginning at
-  `2026-08-20T23:47:19.196Z`.
+  `2026-08-20T23:47:19.196Z`; the user request is JSONL line 868, the
+  assistant-derived algebra is line 871, and the later run direction is line
+  897;
+- `/Users/mdot/.codex/sessions/2026/08/22/rollout-2026-08-22T16-10-39-01a02bbd-919c-7b33-a3b8-ff0aaf76cb26.jsonl`, JSONL lines 74245 and
+  74290, timestamps `2026-08-28T09:32:42.903Z` and
+  `2026-08-28T09:33:38.045Z`, for the original complete-document rejection and
+  resolution-band restatement;
+- `/Users/mdot/.codex/sessions/2026/08/28/rollout-2026-08-28T04-21-18-01a0481a-4d21-7431-8de5-a92e3b88d5a9.jsonl`, JSONL line 5,
+  timestamp `2026-08-28T11:21:18.414Z`, for the continued resolution-band
+  direction in the present session.
 
 ## Recovered implementation history
 
@@ -141,7 +154,13 @@ relation, not a transmitted code object. Construction must therefore advance
 one refinement stage at a time from parent identity plus that stage's digit
 tuple, retaining only present CSR edge digits and the final row permutation.
 
-## The two-scale algebra
+## Derived and source-evidenced two-scale algebra
+
+The following exact algebra is the recovered implementation reduction, not a
+user-verbatim quotation. It combines the user-authorized EDM-style boundary
+and per-resolution requirement with the former population measurement source,
+the retained four-source population relation, and the present shared model
+boundary.
 
 Let document `d` contain complete coefficient rows `v[d,r]`, with each norm
 restricted to the row's live scalar lanes.
@@ -238,32 +257,48 @@ These rows are corpus measurements over complete raw coefficient relations,
 not values estimated from a training example, selected support, or decoder
 output. The resolved source fragments carry these exact sparse tables.
 
-## Required source correction
+## Implemented source correction
 
 The regressed single `coefficient_rms` authority is replaced without a legacy
-branch. The binding correction consists of:
+branch. The binding correction is present as follows:
 
-1. Rename and retain complete-document RMS solely as `support_rms` throughout
-   analysis, epsilon/ZTC preparation, and its metadata summary.
-2. Add one explicit normalization-band ordinal per complete coefficient row.
-3. Resolve one positive, corpus-measured EDM sigma per declared band from the
-   source configuration, and lower it to one exact scale per row.
-4. Carry selected and complete row scales through the same row selection,
-   cover, scatter, and decoder-layout relations as coefficient identities.
-5. Apply `c_in` before the production embedding and `c_out` immediately after
-   production unembedding, including autoembedding.
-6. Train coefficient value reconstruction in normalized coordinates.  Retain
-   separately named normalized loss telemetry and raw task-basis metrics after
-   `c_out`.
-7. Normalize coefficient histograms and autoembedding densities with the same
-   row scale.  Partition retained evidence by declared normalization band as
-   well as by the coarsest/refined projection family.
-8. Replace the one-document normalization literal in every source fragment,
-   checkpoint contract, geometry description, SML reduction, acceptance plan,
-   and presentation column that currently assigns it network authority.
-9. Measure and retain the four-source population sigma tables before the next
-   joint training run.  Identity placeholder scales do not constitute the EDM
-   experiment.
+1. `src/data/haar_coefficient_source.py`,
+   `src/data/audio_chirplet_analysis.py`, and the shared finite-product source
+   preparation retain complete-document `support_rms` only for epsilon/ZTC
+   significance and its compact metadata summary.
+2. Three source boundary functions cover the four source cases and declare each
+   complete row's statistical class and resolution band:
+   `haar_coefficient_row_boundary` in `src/data/haar_task_basis.py`,
+   `audio_chirplet_coefficient_row_boundary` in
+   `src/data/audio_chirplet_autoencoding.py`, and the shared
+   `finite_product_chirplet_coefficient_row_boundary` in
+   `src/data/finite_product_chirplet_documents.py` for motion and pulse echo.
+   `src/data/coefficient_population_preconditioning.py` binds those coordinates
+   to one positive configured population sigma with no identity or inferred
+   fallback.
+3. `src/data/basis_rows.py`, `src/data/model_tensor_packets.py`, and
+   `src/data/task_basis_cover_execution.py` carry population-sigma positions
+   through the same selected/complete layouts and covers as row identities.
+4. `src/dnn/modules/task_basis_operations.py` applies `c_in` before the shared
+   production embedding and matching `c_out` immediately after production
+   unembedding. `tools/train_sit_task_basis.py` computes coefficient and
+   autoembedding objectives from the normalized decoder rows.
+5. `src/data/task_metric_relation.py` and the source-owned task relations retain
+   complete-target raw task metrics after `c_out` and separately named
+   population-normalized error. `src/data/production_autoembedding_relation.py`
+   partitions the affine-pair evidence by declared population coordinate and
+   projection family.
+6. The source configuration fragments carry the measured sparse population
+   tables retained under
+   `figures/data_evidence/sit_joint_coefficient_resolution_band_population_20260828_ws1_streamed/`;
+   no identity placeholder is part of the joint configuration.
+7. `src/data/basis_geometry.py` and
+   `src/data/chirplet_source_documents.py` keep the neural header compact:
+   generated root/key/edge relations remain in the refinement index rather
+   than being retransmitted as metadata tokens.
+8. `src/data/product_refinement.py` constructs generalized-Morton ancestry one
+   refinement stage at a time and retains present CSR edge digits and the final
+   row permutation instead of allocating a dense `N x E` code object.
 
 After this migration, an autoembedding failure means that the shared production
 affine pair failed to transport normalized coefficient signal.  A raw

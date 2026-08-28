@@ -1,0 +1,202 @@
+"""Source-owned orthonormal Haar synthesis from explicit coefficient rows."""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import torch
+import wavelets
+from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
+
+from . import basis_geometry as geometry_schema
+from .basis_rows import PackedBasisRows
+from .haar import haar_idwt2
+from .source_sampling import exclusive_prefix_offsets
+
+
+class HaarSynthesisGeometry(NamedTuple):
+    """Decoded-header operands of the two-dimensional Haar functional."""
+
+    heights: torch.Tensor
+    widths: torch.Tensor
+    levels: torch.Tensor
+    channel_counts: torch.Tensor
+
+
+class PackedHaarRasterSynthesis(NamedTuple):
+    """Ragged raster amplitudes after the declared inverse Haar functional."""
+
+    values: torch.Tensor
+    document_offsets: torch.Tensor
+    heights: torch.Tensor
+    widths: torch.Tensor
+    channel_counts: torch.Tensor
+
+
+def haar_synthesis_geometry(
+    geometry: PackedIntegerDescriptorRows,
+    rows: PackedBasisRows,
+) -> HaarSynthesisGeometry:
+    """Reduce decoded metadata and explicit row addresses to Haar operands."""
+
+    summaries = geometry_schema.summary_rows(geometry)
+    document_count = summaries.shape[0]
+    axis_rows = geometry_schema.axis_record_rows(geometry).reshape(
+        document_count,
+        2,
+        geometry_schema.AXIS_VALUE_COUNT,
+    )
+    axis_extents = torch.empty(
+        document_count,
+        2,
+        dtype=axis_rows.dtype,
+        device=axis_rows.device,
+    ).scatter(
+        1,
+        axis_rows[:, :, geometry_schema.AXIS_VALUE_LOCAL_ORDINAL],
+        axis_rows[:, :, geometry_schema.AXIS_VALUE_EXTENT],
+    )
+    levels = torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=rows.addresses.device,
+    ).scatter_reduce(
+        0,
+        rows.document_ids,
+        rows.addresses[:, 0],
+        reduce="amax",
+        include_self=True,
+    )
+    return HaarSynthesisGeometry(
+        heights=axis_extents[:, 0],
+        widths=axis_extents[:, 1],
+        levels=levels,
+        channel_counts=summaries[
+            :, geometry_schema.SUMMARY_RUNTIME_SCALAR_COUNT_COLUMN
+        ],
+    )
+
+
+def _document_mallat_plane(
+    rows: PackedBasisRows,
+    document: int,
+    geometry: HaarSynthesisGeometry,
+    channel_capacity: int,
+) -> torch.Tensor:
+    """Scatter one explicit row relation into its source Mallat coordinates."""
+
+    height = int(geometry.heights[document])
+    width = int(geometry.widths[document])
+    level_count = int(geometry.levels[document])
+    row_begin = int(rows.document_offsets[document])
+    row_end = int(rows.document_offsets[document + 1])
+    addresses = rows.addresses[row_begin:row_end]
+    values = rows.values[row_begin:row_end, :channel_capacity].to(torch.float32)
+    slices = wavelets.band_slices(height, width, level_count)
+    plane = values.new_zeros(height * width, channel_capacity)
+
+    for basis_round in range(level_count + 1):
+        match basis_round:
+            case 0:
+                orientations = (0,)
+            case _:
+                orientations = (1, 2, 3)
+        for orientation in orientations:
+            match basis_round:
+                case 0:
+                    band = slices["approx"]
+                case _:
+                    band = slices[
+                        (
+                            ("lh", "hl", "hh")[orientation - 1],
+                            basis_round - 1,
+                        )
+                    ]
+            active = addresses[:, 0].eq(basis_round) & addresses[:, 3].eq(
+                orientation
+            )
+            positions = torch.nonzero(active).flatten()
+            coordinates = addresses.index_select(0, positions)
+            destinations = (
+                (coordinates[:, 1] + band[0].start) * width
+                + coordinates[:, 2]
+                + band[1].start
+            )
+            plane.index_copy_(
+                0,
+                destinations,
+                values.index_select(0, positions),
+            )
+    return plane.view(height, width, channel_capacity).permute(2, 0, 1)
+
+
+def _inverse_orthonormal_haar(
+    mallat_plane: torch.Tensor,
+    *,
+    levels: int,
+) -> torch.Tensor:
+    """Apply the existing source analysis functional's exact inverse."""
+
+    height, width = tuple(int(value) for value in mallat_plane.shape[-2:])
+    slices = wavelets.band_slices(height, width, levels)
+    approximation_rows, approximation_columns = slices["approx"]
+    reconstruction = mallat_plane[
+        ...,
+        approximation_rows,
+        approximation_columns,
+    ]
+    for level in range(levels):
+        lh_rows, lh_columns = slices[("lh", level)]
+        hl_rows, hl_columns = slices[("hl", level)]
+        hh_rows, hh_columns = slices[("hh", level)]
+        lh = mallat_plane[..., lh_rows, lh_columns]
+        hl = mallat_plane[..., hl_rows, hl_columns]
+        hh = mallat_plane[..., hh_rows, hh_columns]
+        reconstruction = haar_idwt2(reconstruction, lh, hl, hh)
+    return reconstruction
+
+
+def synthesize_haar_raster_amplitudes(
+    rows: PackedBasisRows,
+    geometry: HaarSynthesisGeometry,
+) -> PackedHaarRasterSynthesis:
+    """Synthesize every ragged document without reopening its source.
+
+    Missing explicit rows remain zero coefficients.  The only coefficient
+    address interpretation here is the one authored by the Haar source:
+    ``(basis_round, row, column, orientation)`` in a Mallat plane.
+    """
+
+    channel_capacity = int(geometry.channel_counts.max())
+    document_count = geometry.heights.shape[0]
+    documents = []
+    for document in range(document_count):
+        mallat_plane = _document_mallat_plane(
+            rows,
+            document,
+            geometry,
+            channel_capacity,
+        )
+        raster = _inverse_orthonormal_haar(
+            mallat_plane,
+            levels=int(geometry.levels[document]),
+        )
+        documents.append(
+            raster.permute(1, 2, 0).reshape(-1, channel_capacity)
+        )
+    sample_counts = geometry.heights * geometry.widths
+    return PackedHaarRasterSynthesis(
+        values=torch.cat(tuple(documents)),
+        document_offsets=exclusive_prefix_offsets(sample_counts),
+        heights=geometry.heights,
+        widths=geometry.widths,
+        channel_counts=geometry.channel_counts,
+    )
+
+
+__all__ = [
+    "HaarSynthesisGeometry",
+    "PackedHaarRasterSynthesis",
+    "haar_synthesis_geometry",
+    "synthesize_haar_raster_amplitudes",
+]

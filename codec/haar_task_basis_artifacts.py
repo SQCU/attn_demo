@@ -1,4 +1,4 @@
-"""False-color coefficient-plane evidence for atomic Haar rows."""
+"""Bounded coefficient-plane and source-form evidence for atomic Haar rows."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from src.data.coefficient_population_preconditioning import (
     COEFFICIENT_POPULATION_PRECONDITIONING_LAW,
 )
 from src.data.haar_task_basis import PackedHaarDocuments
+from src.data.haar_source_form import PackedHaarRasterSynthesis
 from src.data.task_metric_relation import (
     TaskMetricRelation,
     basis_coefficient_union,
@@ -36,6 +37,7 @@ class HaarTaskBasisArtifactLayout(NamedTuple):
     critical_epsilon: float
     child_logit_tail_mass: float
     representative_names: tuple[str, ...]
+    representative_source_identities: tuple[int, ...]
     atlas_size: int
     error_magnification: float
 
@@ -147,7 +149,6 @@ def _artifact_atlases(
     target: PackedHaarDocuments,
     reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
-    reconstruction_geometry,
     selected_documents: torch.Tensor,
     *,
     size: int,
@@ -199,18 +200,18 @@ def _artifact_atlases(
             **operands,
         ),
         _mallat_atlas(
-            reconstruction_geometry.heights,
-            reconstruction_geometry.widths,
-            reconstruction_geometry.levels,
+            target.heights,
+            target.widths,
+            target.levels,
             reconstruction.addresses,
             reconstruction.document_ids,
             reconstruction_colors,
             **operands,
         ),
         _mallat_atlas(
-            reconstruction_geometry.heights,
-            reconstruction_geometry.widths,
-            reconstruction_geometry.levels,
+            target.heights,
+            target.widths,
+            target.levels,
             union.addresses,
             union.document_ids,
             difference_colors,
@@ -219,12 +220,88 @@ def _artifact_atlases(
     )
 
 
+def _bounded_rgb_rasters(
+    fields: PackedHaarRasterSynthesis,
+    selected_documents: torch.Tensor,
+    *,
+    size: int,
+) -> torch.Tensor:
+    """Select and resize source-declared RGB fields on the device."""
+
+    rasters = []
+    for document in selected_documents.tolist():
+        height = int(fields.heights[document])
+        width = int(fields.widths[document])
+        channel_count = int(fields.channel_counts[document])
+        match channel_count:
+            case 3:
+                pass
+            case unsupported:
+                raise TypeError(
+                    "Haar RGB evidence requires a source-declared three-lane "
+                    f"raster presentation, received {unsupported!r}"
+                )
+        begin = int(fields.document_offsets[document])
+        end = int(fields.document_offsets[document + 1])
+        raster = fields.values[begin:end, :channel_count].reshape(
+            height,
+            width,
+            channel_count,
+        ).permute(2, 0, 1)
+        rasters.append(
+            F.interpolate(
+                raster[None],
+                size=(size, size),
+                mode="bilinear",
+                align_corners=False,
+            )[0].permute(1, 2, 0)
+        )
+    return torch.stack(tuple(rasters))
+
+
+def _artifact_raster_images(
+    target: PackedHaarRasterSynthesis,
+    reconstruction: PackedHaarRasterSynthesis,
+    selected_documents: torch.Tensor,
+    *,
+    size: int,
+    magnification: float,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Produce bounded target, reconstruction, and signed-difference images."""
+
+    target_images = _bounded_rgb_rasters(
+        target,
+        selected_documents,
+        size=size,
+    )
+    reconstruction_images = _bounded_rgb_rasters(
+        reconstruction,
+        selected_documents,
+        size=size,
+    )
+    difference = target_images - reconstruction_images
+    difference_images = torch.stack(
+        (
+            difference.clamp_min(0.0).mean(-1),
+            0.35 * difference.abs().mean(-1),
+            (-difference).clamp_min(0.0).mean(-1),
+        ),
+        dim=-1,
+    ) * magnification
+    return (
+        target_images.permute(0, 3, 1, 2).clamp(0.0, 1.0),
+        reconstruction_images.permute(0, 3, 1, 2).clamp(0.0, 1.0),
+        difference_images.permute(0, 3, 1, 2).clamp(0.0, 1.0),
+    )
+
+
 def _publish_haar_task_basis_artifacts(
     publisher: CudaNamedTensorArrivalPublisher,
     target: PackedHaarDocuments,
     reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
-    reconstruction_geometry,
+    target_source_form: PackedHaarRasterSynthesis,
+    reconstruction_source_form: PackedHaarRasterSynthesis,
     relation: TaskMetricRelation,
     *,
     policy_name: str,
@@ -243,10 +320,18 @@ def _publish_haar_task_basis_artifacts(
         target,
         reconstruction,
         complete_layout,
-        reconstruction_geometry,
         selected,
         size=coefficient_atlas_size,
         magnification=coefficient_error_magnification,
+    )
+    target_image, reconstruction_image, difference_image = (
+        _artifact_raster_images(
+            target_source_form,
+            reconstruction_source_form,
+            selected,
+            size=coefficient_atlas_size,
+            magnification=coefficient_error_magnification,
+        )
     )
     arrival = publisher.publish(
         (
@@ -254,6 +339,9 @@ def _publish_haar_task_basis_artifacts(
             ("target_coefficient_plane", target_atlas),
             ("reconstruction_coefficient_plane", reconstruction_atlas),
             ("difference_coefficient_plane", difference_atlas),
+            ("target_source_form_image", target_image),
+            ("reconstruction_source_form_image", reconstruction_image),
+            ("difference_source_form_image", difference_image),
         )
     )
     match arrival:
@@ -269,6 +357,9 @@ def _publish_haar_task_basis_artifacts(
                     representative_names=tuple(
                         f"source_identity_{value}"
                         for value in representative_source_identities
+                    ),
+                    representative_source_identities=tuple(
+                        int(value) for value in representative_source_identities
                     ),
                     atlas_size=coefficient_atlas_size,
                     error_magnification=coefficient_error_magnification,
@@ -321,16 +412,34 @@ def consume_haar_task_basis_artifacts(
                 size=layout.atlas_size,
             )
             paths[variant] = repository_reference(path)
+        source_form_paths = {}
+        for variant in ("target", "reconstruction", "difference"):
+            path = output / (
+                f"{prefix}_{variant}_raster_amplitude_after_"
+                "orthonormal_haar_2d_inverse_synthesis.png"
+            )
+            _write_rgb_plane(
+                path,
+                values[f"{variant}_source_form_image"][begin:end],
+                size=layout.atlas_size,
+            )
+            source_form_paths[variant] = repository_reference(path)
         representatives.append(
             {
+                "case": "haar_task_basis_source_form_representative_v1",
                 "representative": name,
+                "source_identity": layout.representative_source_identities[
+                    position
+                ],
                 "document_index": int(
                     values["representative_document_indices"][position]
                 ),
                 "coefficient_planes": paths,
+                "source_form_images": source_form_paths,
             }
         )
     return {
+        "case": "haar_task_basis_source_form_artifacts_v1",
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,
@@ -341,6 +450,15 @@ def consume_haar_task_basis_artifacts(
         ),
         "coefficient_plane_normalization": (
             COEFFICIENT_POPULATION_PRECONDITIONING_LAW
+        ),
+        "source_form_functional": (
+            "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
+        ),
+        "source_form_color_law": (
+            "source_declared_rgb_raster_amplitude_clamped_to_unit_interval"
+        ),
+        "source_form_difference_law": (
+            "magnified_signed_mean_rgb_error_positive_abs_negative"
         ),
         "error_magnification": layout.error_magnification,
         "representatives": representatives,

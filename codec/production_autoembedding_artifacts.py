@@ -22,7 +22,7 @@ from src.data.production_autoembedding_relation import (
 
 
 PANEL_WIDTH = 460
-PANEL_HEIGHT = 435
+PANEL_HEIGHT = 480
 
 
 class ProductionAutoembeddingPanel(NamedTuple):
@@ -35,6 +35,8 @@ class ProductionAutoembeddingPanel(NamedTuple):
     projection_metrics: tuple[tuple[float, ...], tuple[float, ...]]
     population_coordinates: tuple[tuple[int, int], ...]
     population_metrics: tuple[tuple[float, ...], ...]
+    complete_task_normalized_mse: float
+    secondary_headlines: tuple[tuple[str, float], tuple[str, float]]
     density_counts: torch.Tensor
     density_minimum: float
     density_maximum: float
@@ -278,7 +280,7 @@ def _draw_panel(
 ) -> None:
     origin_x, origin_y = origin
     draw.rectangle(
-        (origin_x, origin_y, origin_x + PANEL_WIDTH, origin_y + 420),
+        (origin_x, origin_y, origin_x + PANEL_WIDTH, origin_y + 465),
         fill=(14, 14, 18),
         outline=(54, 58, 68),
     )
@@ -399,6 +401,20 @@ def _draw_panel(
             (origin_x + 10, origin_y + 392 + family_ordinal * 15),
             f"{name} n={count:.0f} mse={_display_number(mse)}",
             fill=(176, 184, 198),
+        )
+    draw.text(
+        (origin_x + 10, origin_y + 422),
+        (
+            "complete C population-normalized MSE "
+            f"{_display_number(panel.complete_task_normalized_mse)}"
+        ),
+        fill=(220, 224, 232),
+    )
+    for position, (name, value) in enumerate(panel.secondary_headlines):
+        draw.text(
+            (origin_x + 10, origin_y + 437 + position * 15),
+            f"{name} {_display_number(value)}",
+            fill=(196, 208, 226),
         )
 
 

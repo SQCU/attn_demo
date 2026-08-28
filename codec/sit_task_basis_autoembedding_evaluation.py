@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 import torch
 
+from codec.literal_numeric import literal_integer, literal_real
 from codec.production_autoembedding_artifacts import (
     ProductionAutoembeddingPanel,
     retain_production_autoembedding_density,
@@ -19,6 +20,8 @@ from codec.production_autoembedding_contract import (
     dataset_service_runtime_configuration,
     production_autoembedding_contract,
     production_autoembedding_contract_sha256,
+    production_autoembedding_member_name,
+    production_autoembedding_source_evidence_schema,
 )
 from codec.repository_paths import repository_reference
 from codec.sit_configuration_io import load_configuration
@@ -31,6 +34,9 @@ from codec.task_basis_evaluation import (
     serialize_task_metric_relation,
     task_metric_receipt_table,
 )
+from codec.task_basis_evidence_receipt import (
+    task_basis_artifact_receipt,
+)
 from codec.task_basis_experiment import (
     DTYPES,
     build_task_basis_codec,
@@ -39,16 +45,27 @@ from codec.task_basis_experiment import (
 from codec.task_basis_formats import (
     TASK_BASIS_PRODUCTION_AUTOEMBEDDING_SERIES_FORMAT,
 )
-from codec.task_basis_presentation import basis_rejection_policy_from_mapping
+from codec.task_basis_presentation import (
+    basis_rejection_policy_from_mapping,
+    task_basis_member_configuration,
+    task_basis_member_presentation,
+)
 from codec.task_basis_source_operations import (
+    conditioned_task_basis_metric_relation,
+    consume_task_basis_artifacts,
+    interpret_task_basis_output,
     open_task_basis_source,
     prepare_task_basis_source_autoencoding,
+    publish_task_basis_evaluation_artifacts,
+    task_basis_secondary_relation,
 )
+from src.data import production_autoembedding_schema as auto_schema
 from src.data.production_autoembedding_schema import (
     PRODUCTION_AUTOEMBEDDING_PROJECTION_FAMILIES,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
+    task_basis_source_case_name,
     task_basis_source_members_from_mapping,
 )
 from src.dnn.modules.task_basis_operations import (
@@ -132,12 +149,15 @@ def _ordered_training_point(
 ) -> ProductionAutoembeddingTrainingPoint:
     match training_state:
         case {
-            "step": int() as step,
-            "training_seconds": (float() | int()) as training_seconds,
+            "step": step_value,
+            "training_seconds": training_seconds_value,
         }:
             point = ProductionAutoembeddingTrainingPoint(
-                step,
-                float(training_seconds),
+                literal_integer(step_value, "checkpoint training step"),
+                literal_real(
+                    training_seconds_value,
+                    "checkpoint training seconds",
+                ),
             )
         case malformed:
             raise TypeError(
@@ -205,9 +225,12 @@ def _prepared_members(
     for member in members:
         match representatives[member.name]:
             case {
-                "source_identity": int() as source_identity,
+                "source_identity": source_identity_value,
             }:
-                pass
+                source_identity = literal_integer(
+                    source_identity_value,
+                    "production-autoembedding source identity",
+                )
             case malformed:
                 raise TypeError(
                     "production autoembedding member contract is malformed: "
@@ -252,6 +275,9 @@ def _checkpoint_input_mapping(
 
 def _source_observation(
     serialized_relation: Mapping[str, object],
+    task_relation: Mapping[str, object],
+    secondary_relation: Mapping[str, object],
+    artifacts: Mapping[str, object],
     density: torch.Tensor,
     *,
     density_name: str,
@@ -261,6 +287,9 @@ def _source_observation(
 ) -> dict[str, object]:
     return {
         "serialized_coefficient_relation": dict(serialized_relation),
+        "task_relation": dict(task_relation),
+        "secondary_synthesis_relation": dict(secondary_relation),
+        "artifacts": dict(artifacts),
         "density": {
             "name": density_name,
             "coefficient_normalization": (
@@ -282,6 +311,136 @@ def _source_observation(
     }
 
 
+def _serialized_task_metric_relation(
+    device: torch.device,
+    relation,
+) -> dict[str, object]:
+    arrivals = TaskMetricRelationArrivalQueue(device)
+    arrivals.publish(relation)
+    match arrivals.finish():
+        case (receipt,):
+            return serialize_task_metric_relation(receipt)
+        case malformed:
+            raise RuntimeError(
+                "production autoembedding metric arrival is not singular: "
+                f"{malformed!r}"
+            )
+
+
+def _serialized_secondary_relation(
+    device: torch.device,
+    relation,
+) -> dict[str, object]:
+    return _serialized_task_metric_relation(device, relation)
+
+
+def _serialized_metric_mean(
+    relation: Mapping[str, object],
+    table_name: str,
+    metric_name: str,
+) -> float:
+    """Select one retained distribution mean by its literal table and metric."""
+
+    match relation:
+        case {"tables": list() as tables}:
+            pass
+        case malformed:
+            raise TypeError(
+                f"serialized metric relation is malformed: {malformed!r}"
+            )
+    retained = []
+    for table in tables:
+        match table:
+            case {
+                "name": str() as retained_table,
+                "distributions": Mapping() as distributions,
+            }:
+                pass
+            case malformed:
+                raise TypeError(
+                    f"serialized metric table is malformed: {malformed!r}"
+                )
+        match retained_table == table_name:
+            case True:
+                match distributions[metric_name]:
+                    case {"mean": mean_value}:
+                        retained.append(
+                            literal_real(
+                                mean_value,
+                                "serialized metric distribution mean",
+                            )
+                        )
+                    case malformed:
+                        raise TypeError(
+                            "serialized metric distribution is malformed: "
+                            f"{table_name!r}/{metric_name!r}: {malformed!r}"
+                        )
+            case False:
+                pass
+    match tuple(retained):
+        case (mean,):
+            return mean
+        case malformed:
+            raise ValueError(
+                "serialized metric relation does not contain one exact "
+                f"{table_name!r}/{metric_name!r} mean: {malformed!r}"
+            )
+
+
+def _source_artifact_inventory(
+    output: Path,
+    references: tuple[Path, ...],
+) -> list[dict[str, object]]:
+    artifact_root = output / "artifacts"
+    match artifact_root.is_dir(), artifact_root.is_symlink():
+        case True, False:
+            pass
+        case malformed:
+            raise FileNotFoundError(
+                "production autoembedding source artifact root is absent or "
+                f"not ordinary: {malformed!r}"
+            )
+    receipt_paths = tuple(ROOT / reference for reference in references)
+    actual_paths = []
+    for path in sorted(artifact_root.rglob("*")):
+        match path.is_file(), path.is_symlink():
+            case True, False:
+                actual_paths.append(path)
+            case False, False:
+                pass
+            case malformed:
+                raise ValueError(
+                    "production autoembedding source artifact is not an "
+                    f"ordinary file or directory: {path}: {malformed!r}"
+                )
+    match receipt_paths:
+        case ():
+            raise ValueError(
+                "source-owned artifact receipts contain no paths"
+            )
+        case _:
+            pass
+    match (
+        len(set(receipt_paths)) == len(receipt_paths),
+        tuple(sorted(receipt_paths)) == tuple(actual_paths),
+        all(path.is_relative_to(artifact_root) for path in receipt_paths),
+    ):
+        case (True, True, True):
+            return [
+                {
+                    "path": repository_reference(path),
+                    "size": path.stat().st_size,
+                    "sha256": _sha256_path(path),
+                }
+                for path in receipt_paths
+            ]
+        case malformed:
+            raise ValueError(
+                "source-owned artifact receipts are duplicated, "
+                f"outside the mapping, or incomplete: {malformed!r}"
+            )
+
+
 def _checkpoint_observation(
     checkpoint: ProductionAutoembeddingCheckpointInput,
     training_state: object,
@@ -299,6 +458,9 @@ def _member_mapping(
     prepared: PreparedProductionAutoembeddingMember,
 ) -> dict[str, object]:
     return {
+        "source_case": task_basis_source_case_name(
+            prepared.member.source_case
+        ),
         "source_identity": prepared.source_identity,
     }
 
@@ -341,7 +503,10 @@ def evaluate_production_autoembedding_series(
         production_autoembedding_contract_sha256(autoembedding_contract)
     )
     input_relation = str(autoembedding_contract["input_relation"])
-    policy_step = int(autoembedding_contract["policy_step"])
+    policy_step = literal_integer(
+        autoembedding_contract["policy_step"],
+        "production-autoembedding policy step",
+    )
     output = Path(output_directory).expanduser().resolve()
     expected_output = (
         ROOT
@@ -426,6 +591,7 @@ def evaluate_production_autoembedding_series(
         device,
     )
     checkpoint_observations = []
+    source_artifact_references = []
     panels = []
     training_contract_digest = str(
         first_envelope["training_contract_sha256"]
@@ -476,6 +642,14 @@ def evaluate_production_autoembedding_series(
             source_observations = {}
             for prepared_member in prepared_members:
                 packet = prepared_member.prepared.encoder
+                source_case_name = task_basis_source_case_name(
+                    prepared_member.member.source_case
+                )
+                evidence_schema = (
+                    production_autoembedding_source_evidence_schema(
+                        source_case_name
+                    )
+                )
                 source_identities = packet.rows.document_ids.new_tensor(
                     (prepared_member.source_identity,)
                 )
@@ -484,23 +658,134 @@ def evaluate_production_autoembedding_series(
                     source_identities,
                     packet,
                 )
+                task_relation = conditioned_task_basis_metric_relation(
+                    prepared_member.member.source_case,
+                    prepared_member.prepared,
+                    evidence.rows,
+                )
+                interpretation = interpret_task_basis_output(
+                    prepared_member.member.source_case,
+                    task_basis_member_configuration(
+                        runtime_configuration["evaluation"],
+                        prepared_member.member.name,
+                        "production autoembedding evaluation",
+                    ),
+                    prepared_member.prepared,
+                    evidence.rows,
+                    prepared_member.prepared.target.geometry,
+                )
+                secondary_relation = task_basis_secondary_relation(
+                    prepared_member.member.source_case,
+                    interpretation,
+                )
+                artifact_arrival = publish_task_basis_evaluation_artifacts(
+                    prepared_member.member.source_case,
+                    device,
+                    prepared_member.prepared,
+                    evidence.rows,
+                    interpretation,
+                    task_relation,
+                    prepared_member.prepared.policy,
+                    (prepared_member.source_identity,),
+                    task_basis_member_presentation(
+                        runtime_configuration["presentation"],
+                        prepared_member.member.name,
+                    ),
+                )
+                match artifact_arrival:
+                    case None:
+                        raise RuntimeError(
+                            "production autoembedding source artifact "
+                            f"publication was empty for "
+                            f"{prepared_member.member.name!r}"
+                        )
+                    case retained_arrival:
+                        artifact_receipt = consume_task_basis_artifacts(
+                            prepared_member.member.source_case,
+                            retained_arrival,
+                            str(
+                                output
+                                / "artifacts"
+                                / checkpoint.checkpoint
+                                / production_autoembedding_member_name(
+                                    prepared_member.member.name
+                                )
+                            ),
+                        )
+                retained_artifact_receipt = task_basis_artifact_receipt(
+                    artifact_receipt,
+                    Path(repository_reference(output / "artifacts")),
+                )
+                match (
+                    retained_artifact_receipt.source_case == source_case_name,
+                    retained_artifact_receipt.artifact_case
+                    == evidence_schema.artifact_case,
+                    retained_artifact_receipt.policy_name
+                    == prepared_member.prepared.policy.name,
+                    retained_artifact_receipt.critical_epsilon
+                    == prepared_member.prepared.policy.critical_epsilon,
+                    retained_artifact_receipt.child_logit_tail_mass
+                    == prepared_member.prepared.policy.child_logit_tail_mass,
+                    retained_artifact_receipt.source_identities
+                    == (prepared_member.source_identity,),
+                ):
+                    case (True, True, True, True, True, True):
+                        pass
+                    case malformed:
+                        raise ValueError(
+                            "production autoembedding artifact receipt is not "
+                            f"source/policy bound: {malformed!r}"
+                        )
+                source_artifact_references.extend(
+                    retained_artifact_receipt.paths
+                )
                 relation_arrivals = TaskMetricRelationArrivalQueue(device)
                 relation_arrivals.publish(evidence.relation)
                 match relation_arrivals.finish():
                     case (relation_receipt,):
-                        pass
+                        serialized_relation = serialize_task_metric_relation(
+                            relation_receipt
+                        )
                     case malformed:
                         raise RuntimeError(
                             "production autoembedding relation arrival is not "
                             f"singular: {malformed!r}"
                         )
-                density = retain_production_autoembedding_density(evidence)
-                serialized_relation = serialize_task_metric_relation(
-                    relation_receipt
+                serialized_task_relation = _serialized_task_metric_relation(
+                    device,
+                    task_relation,
                 )
+                serialized_secondary_relation = (
+                    _serialized_secondary_relation(
+                        device,
+                        secondary_relation,
+                    )
+                )
+                complete_task_normalized_mse = _serialized_metric_mean(
+                    serialized_task_relation,
+                    "document",
+                    "population_normalized_total_coefficient_mse",
+                )
+                secondary_headlines = tuple(
+                    (
+                        label,
+                        _serialized_metric_mean(
+                            serialized_secondary_relation,
+                            table_name,
+                            metric_name,
+                        ),
+                    )
+                    for label, table_name, metric_name in (
+                        evidence_schema.secondary_headlines
+                    )
+                )
+                density = retain_production_autoembedding_density(evidence)
                 source_observations[prepared_member.member.name] = (
                     _source_observation(
                         serialized_relation,
+                        serialized_task_relation,
+                        serialized_secondary_relation,
+                        artifact_receipt,
                         density,
                         density_name=evidence.density_name,
                         density_bin_count=evidence.density_bin_count,
@@ -541,6 +826,10 @@ def evaluate_production_autoembedding_series(
                             tuple(float(value) for value in row.tolist())
                             for row in population_table.metric_columns
                         ),
+                        complete_task_normalized_mse=(
+                            complete_task_normalized_mse
+                        ),
+                        secondary_headlines=secondary_headlines,
                         density_counts=density[0],
                         density_minimum=evidence.density_minimum,
                         density_maximum=evidence.density_maximum,
@@ -565,6 +854,10 @@ def evaluate_production_autoembedding_series(
         CHECKPOINT_NAMES,
     )
     figure_sha256 = _sha256_path(figure_path)
+    source_artifacts = _source_artifact_inventory(
+        output,
+        tuple(source_artifact_references),
+    )
     write_json_atomic(
         manifest_path,
         {
@@ -598,8 +891,17 @@ def evaluate_production_autoembedding_series(
                     "shared_decoder_basis_row_unembedding"
                 ),
                 "transformer_trunks": "omitted",
-                "source_synthesis": "not_applied",
-                "source_specific_renderer": "none",
+                "task_metric_application": (
+                    "conditioned_task_basis_metric_relation_on_same_"
+                    "post_c_out_rows"
+                ),
+                "source_interpretation": (
+                    "configured_source_owned_functional_on_same_"
+                    "post_c_out_rows"
+                ),
+                "artifact_rendering": (
+                    "bounded_source_owned_evaluation_boundary"
+                ),
             },
             "member_names": list(member_names),
             "members": {
@@ -607,6 +909,7 @@ def evaluate_production_autoembedding_series(
                 for prepared in prepared_members
             },
             "checkpoint_observations": checkpoint_observations,
+            "source_artifacts": source_artifacts,
             "joint_figure": {
                 "path": repository_reference(figure_path),
                 "size": figure_path.stat().st_size,

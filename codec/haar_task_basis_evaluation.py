@@ -11,34 +11,69 @@ from codec.haar_task_basis_artifacts import (
     consume_haar_task_basis_artifacts,
     publish_haar_task_basis_artifacts,
 )
-from src.data import basis_geometry as geometry_schema
+from codec.field_temporal_metric_relation import (
+    packed_field_temporal_metric_relation,
+)
 from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.coefficients import pack_subbands, unpack_subbands
 from src.data.haar_task_basis import (
     HaarTaskBasisConfig,
     sample_haar_task_basis_source,
 )
-from src.data.task_metric_relation import TaskMetricRelation, TaskMetricTable
-
-
-class RecoveredHaarPresentationGeometry(NamedTuple):
-    heights: torch.Tensor
-    widths: torch.Tensor
-    levels: torch.Tensor
+from src.data.haar_source_form import (
+    HaarSynthesisGeometry,
+    PackedHaarRasterSynthesis,
+    haar_synthesis_geometry,
+    synthesize_haar_raster_amplitudes,
+)
+from src.data.task_metric_relation import (
+    TaskMetricRelation,
+    TaskMetricTable,
+)
 
 
 class HaarTaskBasisInterpretation(NamedTuple):
-    reconstruction_geometry: RecoveredHaarPresentationGeometry
+    target_geometry: HaarSynthesisGeometry
+    reconstruction_geometry: HaarSynthesisGeometry
+    target: PackedHaarRasterSynthesis
+    reconstruction: PackedHaarRasterSynthesis
+    relation: TaskMetricRelation
 
 
 def haar_task_basis_evaluation_context(
     basis: HaarTaskBasisConfig,
 ) -> Mapping[str, object]:
     return {
-        "secondary_interpretation": None,
+        "secondary_interpretation": (
+            "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
+        ),
         "coefficient_plane": "haar_mallat_coordinate_layout",
         "transform": basis.transform,
     }
+
+
+def _haar_raster_amplitude_relation(
+    source_identities: torch.Tensor,
+    target: PackedHaarRasterSynthesis,
+    reconstruction: PackedHaarRasterSynthesis,
+) -> TaskMetricRelation:
+    """Measure the explicitly named secondary raster interpretation."""
+
+    return packed_field_temporal_metric_relation(
+        source_identities,
+        target.document_offsets,
+        torch.stack((target.heights, target.widths), dim=1),
+        target.channel_counts,
+        target.values,
+        reconstruction.values[:, : target.values.shape[1]],
+        functional_name=(
+            "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
+        ),
+        temporal_axis_names=(),
+        temporal_axis_ordinals=(),
+        support_axis_names=("vertical", "horizontal"),
+        support_axis_ordinals=(0, 1),
+    )
 
 
 def model_free_haar_task_basis_relation(
@@ -109,38 +144,40 @@ def interpret_haar_task_basis_output(
     rows: PackedBasisRows,
     geometry,
 ) -> HaarTaskBasisInterpretation:
-    axes = geometry_schema.select_records(
-        geometry,
-        geometry_schema.BASIS_GEOMETRY_AXIS_RECORD,
+    del evaluation_configuration
+    target_geometry = haar_synthesis_geometry(
+        prepared.target.geometry,
+        prepared.target.complete_rows,
     )
-    extents = axes.values[
-        :, geometry_schema.AXIS_EXTENT_COLUMN
-    ].reshape(-1, 2)
-    document_count = geometry.document_row_offsets.shape[0] - 1
-    levels = torch.zeros(
-        document_count,
-        dtype=torch.int64,
-        device=rows.addresses.device,
-    ).scatter_reduce(
-        0,
-        rows.document_ids,
-        rows.addresses[:, 0],
-        reduce="amax",
-        include_self=True,
+    reconstruction_geometry = haar_synthesis_geometry(
+        geometry,
+        rows,
+    )
+    target = synthesize_haar_raster_amplitudes(
+        prepared.target.complete_rows,
+        target_geometry,
+    )
+    reconstruction = synthesize_haar_raster_amplitudes(
+        rows,
+        reconstruction_geometry,
     )
     return HaarTaskBasisInterpretation(
-        reconstruction_geometry=RecoveredHaarPresentationGeometry(
-            heights=extents[:, 0],
-            widths=extents[:, 1],
-            levels=levels,
-        )
+        target_geometry=target_geometry,
+        reconstruction_geometry=reconstruction_geometry,
+        target=target,
+        reconstruction=reconstruction,
+        relation=_haar_raster_amplitude_relation(
+            prepared.target.sample_ids,
+            target,
+            reconstruction,
+        ),
     )
 
 
 def haar_task_basis_secondary_relation(
     interpretation: HaarTaskBasisInterpretation,
-) -> None:
-    return None
+) -> TaskMetricRelation:
+    return interpretation.relation
 
 
 def publish_haar_task_basis_evaluation_artifacts(
@@ -158,7 +195,8 @@ def publish_haar_task_basis_evaluation_artifacts(
         prepared.target,
         rows,
         prepared.encoder.complete_layout,
-        interpretation.reconstruction_geometry,
+        interpretation.target,
+        interpretation.reconstruction,
         relation,
         policy_name=policy.name,
         critical_epsilon=policy.critical_epsilon,
@@ -175,7 +213,6 @@ def publish_haar_task_basis_evaluation_artifacts(
 
 __all__ = [
     "HaarTaskBasisInterpretation",
-    "RecoveredHaarPresentationGeometry",
     "consume_haar_task_basis_artifacts",
     "haar_task_basis_evaluation_context",
     "haar_task_basis_secondary_relation",

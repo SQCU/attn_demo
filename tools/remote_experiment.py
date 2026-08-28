@@ -1850,12 +1850,19 @@ def _production_autoembedding_evidence(
         for reference in references
     )
     match bindings:
-        case ((True, True), (True, True)):
+        case ():
+            raise ValueError(
+                "production-autoembedding evidence collection is empty"
+            )
+        case _:
+            pass
+    match all(binding == (True, True) for binding in bindings):
+        case True:
             return references
-        case malformed:
+        case False:
             raise ValueError(
                 "production-autoembedding evidence is not byte-bound by the "
-                f"remote manifest: {malformed!r}"
+                f"remote manifest: {bindings!r}"
             )
 
 

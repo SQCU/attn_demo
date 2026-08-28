@@ -57,6 +57,7 @@ class PulseEchoArtifactLayout(NamedTuple):
     critical_epsilon: float
     child_logit_tail_mass: float
     representative_names: tuple[str, ...]
+    representative_source_identities: tuple[int, ...]
     metric_names: tuple[str, ...]
     secondary_metric_names: tuple[str, ...]
     video_size: int
@@ -301,6 +302,9 @@ def _publish_pulse_echo_artifacts(
                         f"source_identity_{value}"
                         for value in representative_source_identities
                     ),
+                    representative_source_identities=tuple(
+                        int(value) for value in representative_source_identities
+                    ),
                     metric_names=metric_names,
                     secondary_metric_names=(
                         PULSE_ECHO_SECONDARY_TRAJECTORY_METRICS
@@ -463,7 +467,11 @@ def consume_pulse_echo_artifacts(
         )
         records.append(
             {
+                "case": "pulse_echo_chirplet_source_form_representative_v1",
                 "representative": name,
+                "source_identity": layout.representative_source_identities[
+                    position
+                ],
                 "document_index": int(
                     values["representative_document_indices"][position]
                 ),
@@ -499,6 +507,7 @@ def consume_pulse_echo_artifacts(
         metric_cursor += metric_count
         secondary_metric_cursor += secondary_metric_count
     return {
+        "case": "pulse_echo_chirplet_source_form_artifacts_v1",
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,

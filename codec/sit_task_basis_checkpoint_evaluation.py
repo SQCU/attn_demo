@@ -35,6 +35,7 @@ from codec.task_basis_formats import (
 )
 from codec.task_basis_presentation import (
     basis_rejection_policy_from_mapping,
+    task_basis_member_configuration,
     task_basis_member_presentation,
     task_basis_presentation_source_identities,
 )
@@ -872,24 +873,6 @@ def _policy_response_receipt(
     }
 
 
-def _named_member_mapping(
-    values: object,
-    member_name: str,
-    scope: str,
-) -> Mapping[str, object]:
-    match values:
-        case {"members": Mapping() as members}:
-            match members[member_name]:
-                case Mapping() as member:
-                    return member
-                case malformed:
-                    raise TypeError(
-                        f"unsupported {scope} member {member_name!r}: {malformed!r}"
-                    )
-        case malformed:
-            raise TypeError(f"unsupported {scope} configuration {malformed!r}")
-
-
 def _checkpoint_output_name(path: Path, output_suffix: str | None) -> str:
     match output_suffix:
         case None:
@@ -925,12 +908,12 @@ def _evaluate_member(
             raise TypeError(
                 f"unsupported task-basis source configuration: {malformed!r}"
             )
-    evaluation = _named_member_mapping(
+    evaluation = task_basis_member_configuration(
         configuration["evaluation"],
         member.name,
         "evaluation",
     )
-    population = _named_member_mapping(
+    population = task_basis_member_configuration(
         configuration["population"]["evaluation"],
         member.name,
         "evaluation population",

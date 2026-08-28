@@ -26,8 +26,9 @@ from .task_metric_relation import TaskMetricRelation, TaskMetricTable
 
 
 class ProductionAutoembeddingEvidence(NamedTuple):
-    """One shared relation plus its bounded normalized transport density."""
+    """One shared output, relation, and bounded normalized transport density."""
 
+    rows: PackedBasisRows
     relation: TaskMetricRelation
     density_name: str
     density_counts: torch.Tensor
@@ -102,11 +103,12 @@ def aligned_coefficient_autoembedding_evidence(
     normalized_target_values = (
         target.values.to(torch.float64) / row_sigmas[:, None].to(torch.float64)
     )
-    normalized_output_values_f64 = normalized_output_values.to(torch.float64)
-    raw_output_values = restore_coefficient_values(
-        normalized_output_values_f64,
-        row_sigmas.to(torch.float64),
+    restored_output_values = restore_coefficient_values(
+        normalized_output_values,
+        row_sigmas,
     )
+    normalized_output_values_f64 = normalized_output_values.to(torch.float64)
+    raw_output_values = restored_output_values.to(torch.float64)
     normalized_target = normalized_target_values[live]
     normalized_output = normalized_output_values_f64[live]
     target_finite = torch.isfinite(normalized_target)
@@ -424,6 +426,7 @@ def aligned_coefficient_autoembedding_evidence(
         ),
     )
     return ProductionAutoembeddingEvidence(
+        rows=target._replace(values=restored_output_values),
         relation=relation,
         density_name=PRODUCTION_AUTOEMBEDDING_DENSITY_NAME,
         density_counts=density_counts,

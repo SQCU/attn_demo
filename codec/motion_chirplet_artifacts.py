@@ -62,6 +62,7 @@ class MotionChirpletArtifactLayout(NamedTuple):
     critical_epsilon: float
     child_logit_tail_mass: float
     representative_names: tuple[str, ...]
+    representative_source_identities: tuple[int, ...]
     video_size: int
     video_frame_rate: int
     coefficient_atlas_size: int
@@ -272,6 +273,9 @@ def _publish_motion_chirplet_artifacts(
                         f"source_identity_{value}"
                         for value in representative_source_identities
                     ),
+                    representative_source_identities=tuple(
+                        int(value) for value in representative_source_identities
+                    ),
                     video_size=video_size,
                     video_frame_rate=video_frame_rate,
                     coefficient_atlas_size=coefficient_atlas_size,
@@ -426,7 +430,11 @@ def consume_motion_chirplet_artifacts(
         )
         records.append(
             {
+                "case": "motion_chirplet_source_form_representative_v1",
                 "representative": name,
+                "source_identity": layout.representative_source_identities[
+                    position
+                ],
                 "document_index": int(
                     values["representative_document_indices"][position]
                 ),
@@ -454,6 +462,7 @@ def consume_motion_chirplet_artifacts(
         metric_cursor += metric_count
         secondary_metric_cursor += secondary_metric_count
     return {
+        "case": "motion_chirplet_source_form_artifacts_v1",
         "policy": layout.policy_name,
         "critical_epsilon": layout.critical_epsilon,
         "child_logit_tail_mass": layout.child_logit_tail_mass,

@@ -17,7 +17,7 @@ TASK_BASIS_MATCHED_WALLCLOCK_RELATION_FORMAT = (
 )
 TASK_BASIS_PRODUCTION_AUTOEMBEDDING_SERIES_FORMAT = (
     "attn-demo.production-autoembedding-series/"
-    "v3-compact-generative-geometry"
+    "v4-task-metrics-source-synthesis"
 )
 
 
