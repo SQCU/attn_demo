@@ -104,6 +104,11 @@ class ProductRefinementIndex(NamedTuple):
     descendant_frontier_offsets: torch.Tensor
 
 
+class _OccupiedPrefixRuns(NamedTuple):
+    representative_coefficient_positions: torch.Tensor
+    node_positions_by_coefficient: torch.Tensor
+
+
 def _exclusive_offsets(counts: torch.Tensor) -> torch.Tensor:
     return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
 
@@ -157,6 +162,49 @@ def lexicographic_relation_order(values: torch.Tensor) -> torch.Tensor:
     )
 
 
+def _occupied_prefix_runs(
+    root_positions: torch.Tensor,
+    digits: torch.Tensor,
+    owners: torch.Tensor,
+    prefix_length: int,
+) -> _OccupiedPrefixRuns:
+    """Group occupied root/prefix rows with one-dimensional sort scratch."""
+
+    ordered = _stable_lexicographic_order(
+        digits[:, :prefix_length],
+        owners,
+    )
+    ordered = _stable_lexicographic_order(
+        root_positions[:, None],
+        ordered,
+    )
+    changed = torch.zeros(
+        ordered.shape[0],
+        dtype=torch.bool,
+        device=ordered.device,
+    )
+    changed[:1] = True
+    ordered_roots = root_positions.index_select(0, ordered)
+    changed[1:].logical_or_(ordered_roots[1:].ne(ordered_roots[:-1]))
+    for column in range(prefix_length):
+        ordered_column = digits[:, column].index_select(0, ordered)
+        changed[1:].logical_or_(
+            ordered_column[1:].ne(ordered_column[:-1])
+        )
+    starts = torch.nonzero(changed).flatten()
+    sorted_groups = changed.to(torch.int64).cumsum(0) - 1
+    node_positions_by_coefficient = torch.full_like(root_positions, -1)
+    node_positions_by_coefficient.index_copy_(
+        0,
+        ordered,
+        sorted_groups,
+    )
+    return _OccupiedPrefixRuns(
+        representative_coefficient_positions=ordered.index_select(0, starts),
+        node_positions_by_coefficient=node_positions_by_coefficient,
+    )
+
+
 def _stable_ragged_lexicographic_order(
     values: torch.Tensor,
     offsets: torch.Tensor,
@@ -195,48 +243,6 @@ def _stable_ragged_lexicographic_order(
             ),
         )
     return refined
-
-
-def _unique_lexicographic_rows(
-    values: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    order = lexicographic_relation_order(values)
-    changed = torch.zeros(
-        values.shape[0],
-        dtype=torch.bool,
-        device=values.device,
-    )
-    changed[:1] = True
-    for column in range(values.shape[1]):
-        ordered_column = values[:, column].index_select(0, order)
-        changed[1:].logical_or_(
-            ordered_column[1:].ne(ordered_column[:-1])
-        )
-    starts = torch.nonzero(changed).flatten()
-    sorted_groups = changed.to(torch.int64).cumsum(0) - 1
-    inverse = torch.empty_like(sorted_groups)
-    inverse.scatter_(0, order, sorted_groups)
-    unique_positions = order.index_select(0, starts)
-    return values.index_select(0, unique_positions), inverse
-
-
-def _exact_row_positions(
-    available: torch.Tensor,
-    available_positions: torch.Tensor,
-    requested: torch.Tensor,
-) -> torch.Tensor:
-    combined = torch.cat((available, requested), dim=0)
-    unique_rows, groups = _unique_lexicographic_rows(combined)
-    available_groups = groups[: available.shape[0]]
-    requested_groups = groups[available.shape[0] :]
-    positions = torch.full(
-        (unique_rows.shape[0],),
-        -1,
-        dtype=torch.int64,
-        device=available.device,
-    )
-    positions.scatter_(0, available_groups, available_positions)
-    return positions.index_select(0, requested_groups)
 
 
 def _ordinals_within_span(root_span_positions: torch.Tensor) -> torch.Tensor:
@@ -1096,31 +1102,35 @@ def construct_product_refinement_index(
     node_prefix_length_parts: list[torch.Tensor] = []
     parent_parts: list[torch.Tensor] = []
     coefficient_nodes_old = torch.full_like(root_positions, -1)
-    previous_keys = root_positions.new_empty((0, 1))
-    previous_positions = root_positions.new_empty(0)
+    previous_node_positions_by_coefficient = torch.full_like(
+        root_positions,
+        -1,
+    )
     node_count = 0
 
     for stage in range(maximum_stage + 1):
         prefix_length = int(stage_offsets[stage].to("cpu"))
         owners = torch.nonzero(stages >= stage).flatten()
-        owner_digits = digits[:, :prefix_length].index_select(0, owners)
-        keys = torch.cat(
-            (root_positions.index_select(0, owners)[:, None], owner_digits),
-            dim=1,
+        occupied = _occupied_prefix_runs(
+            root_positions,
+            digits,
+            owners,
+            prefix_length,
         )
-        unique_keys, owner_nodes = _unique_lexicographic_rows(keys)
-        count = unique_keys.shape[0]
-        local_root_positions = unique_keys[:, 0]
-        local_positions = torch.arange(
-            count,
-            dtype=torch.int64,
-            device=coordinates.device,
+        representatives = occupied.representative_coefficient_positions
+        count = representatives.shape[0]
+        local_root_positions = root_positions.index_select(
+            0,
+            representatives,
         )
-        global_positions = local_positions + node_count
         node_root_position_parts.append(local_root_positions)
         node_stage_parts.append(torch.full_like(local_root_positions, stage))
         node_ordinal_parts.append(_ordinals_within_span(local_root_positions))
-        node_prefix_parts.append(unique_keys[:, 1:].reshape(-1))
+        node_prefix_parts.append(
+            digits[:, :prefix_length]
+            .index_select(0, representatives)
+            .reshape(-1)
+        )
         node_prefix_length_parts.append(
             torch.full_like(local_root_positions, prefix_length)
         )
@@ -1128,26 +1138,30 @@ def construct_product_refinement_index(
             case 0:
                 parents = torch.full_like(local_root_positions, -1)
             case _:
-                previous_prefix_length = int(stage_offsets[stage - 1].to("cpu"))
-                parent_keys = unique_keys[:, : previous_prefix_length + 1]
-                parents = _exact_row_positions(
-                    previous_keys,
-                    previous_positions,
-                    parent_keys,
+                parents = (
+                    previous_node_positions_by_coefficient.index_select(
+                        0,
+                        representatives,
+                    )
                 )
         parent_parts.append(parents)
-        coefficient_owners = stages.index_select(0, owners).eq(stage)
-        coefficient_positions = owners[coefficient_owners]
+        current_node_positions_by_coefficient = torch.where(
+            occupied.node_positions_by_coefficient >= 0,
+            occupied.node_positions_by_coefficient + node_count,
+            occupied.node_positions_by_coefficient,
+        )
+        coefficient_positions = torch.nonzero(stages.eq(stage)).flatten()
         coefficient_nodes_old.index_copy_(
             0,
             coefficient_positions,
-            global_positions.index_select(
+            current_node_positions_by_coefficient.index_select(
                 0,
-                owner_nodes[coefficient_owners],
+                coefficient_positions,
             ),
         )
-        previous_keys = unique_keys
-        previous_positions = global_positions
+        previous_node_positions_by_coefficient = (
+            current_node_positions_by_coefficient
+        )
         node_count += count
 
     node_root_positions_old = torch.cat(node_root_position_parts)
