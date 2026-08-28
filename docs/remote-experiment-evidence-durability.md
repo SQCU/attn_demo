@@ -77,7 +77,7 @@ The controller is invoked on the MacBook; deployment operands remain outside
 the experiment configuration:
 
 ```text
-python3 tools/remote_experiment.py run <experiment-config> \
+uv run --extra viz python tools/remote_experiment.py run <experiment-config> \
   --island <logical-machine> \
   --transport <reachable-address> \
   --expected-machine-id <machine-id> \

@@ -30,9 +30,6 @@ sys.path.insert(0, str(ROOT))
 
 from codec.sit_configuration_io import load_configuration
 from codec.task_basis_evidence_receipt import task_basis_evidence_references
-from codec.task_basis_training_trajectory import (
-    write_task_basis_training_overview,
-)
 from tools.direct_style import attempt, write_json_atomic, write_text_atomic
 from tools.remote_session import (
     AbsentJob,
@@ -621,6 +618,16 @@ def _telemetry_signature(path: Path) -> tuple[int, int] | None:
             return None
 
 
+def _admit_controller_renderer() -> None:
+    try:
+        import codec.task_basis_training_trajectory
+    except ModuleNotFoundError as error:
+        raise RuntimeError(
+            "the Mac receipt controller requires the repository viz "
+            "environment; run it with `uv run --extra viz python`"
+        ) from error
+
+
 def _publish_live_overview(
     paths: ExperimentPaths,
     previous_signature: tuple[int, int] | None,
@@ -639,6 +646,10 @@ def _publish_live_overview(
         case False:
             return previous_signature
         case True:
+            from codec.task_basis_training_trajectory import (
+                write_task_basis_training_overview,
+            )
+
             write_task_basis_training_overview(
                 telemetry_path,
                 ROOT / paths.presentation_directory,
@@ -1247,6 +1258,7 @@ def _local_receipt_returncode(
 
 
 def _run_controller(arguments: argparse.Namespace) -> int:
+    _admit_controller_renderer()
     paths = _experiment_paths(arguments.configuration)
     local_repository = _repository_state()
     match local_repository.status:
