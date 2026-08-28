@@ -48,7 +48,7 @@ from .packed_causal_transformer import (
     packed_causal_recompute_span,
     recompute_packed_causal_transformer_without_load_receipt,
     reset_packed_causal_transformer_expert_load_counts_,
-    update_packed_causal_transformer_router_bias_,
+    install_packed_causal_transformer_optimizer_loads_,
 )
 from .packed_literal_prefix import prepare_packed_literal_prefix_layout
 from .epsilon_ztc_estimator import (
@@ -2230,17 +2230,17 @@ def accumulate_task_basis_optimizer_router_load_counts_(
     )
 
 
-def update_task_basis_router_bias_(
+def install_task_basis_optimizer_router_loads_(
     model: "TaskBasisSpectralTokenizer",
     optimizer_load_counts: TaskBasisOptimizerRouterLoadCounts,
 ) -> None:
-    """Nudge every router once from its complete optimizer-step population."""
+    """Install the complete population for the fused optimizer epilogue."""
 
-    update_packed_causal_transformer_router_bias_(
+    install_packed_causal_transformer_optimizer_loads_(
         model.encoder.backbone,
         optimizer_load_counts.encoder,
     )
-    update_packed_causal_transformer_router_bias_(
+    install_packed_causal_transformer_optimizer_loads_(
         model.decoder.backbone,
         optimizer_load_counts.decoder,
     )
@@ -2278,5 +2278,5 @@ __all__ = [
     "task_basis_document_execution_workspace",
     "task_basis_decoder_encoder_dependency_spans",
     "task_basis_decoded_geometry_metric_columns",
-    "update_task_basis_router_bias_",
+    "install_task_basis_optimizer_router_loads_",
 ]

@@ -711,8 +711,9 @@ The source corrections correspond one-for-one to the ledger:
     physical continuation call and every independently sampled ragged
     microbatch in one logical optimizer update. The selected encoder and
     epsilon-ZTC encoder streams feed the same shared encoder-router population;
-    decoder counts remain separate. Each layer applies its configured router
-    bias nudge exactly once after the sole optimizer step. Activation
+    decoder counts remain separate. The complete counts are installed in each
+    layer before the sole optimizer step, whose fused epilogue applies the
+    configured router-bias nudge exactly once. Activation
     recomputation can overwrite the dependency's scratch load buffer but cannot
     re-add to the outer accumulator, and evaluation mode does not accumulate.
 31. Physical decoder spans no longer retain an AOT-compiled backward graph or
@@ -897,3 +898,139 @@ claim. The next admissible compact relation must retain normalized target RMS,
 normalized reconstruction RMS, normalized MSE, and their error-to-target-
 energy ratio for the same selected row identity before `c_out`; task-space
 metrics still apply after the matching population `c_out`.
+
+## Recovered coefficient-projection and optimizer history
+
+The transcript and source history settle two questions that the series06
+diagnostic left open.  The coefficient maps are ordinary, independently
+learned, H-rank linear projections.  Their inability to move in series06 was
+an optimizer/data-type failure; it is not authority to replace them with a
+tied transpose, pseudoinverse, identity map, or orthogonal coordinate system.
+
+The user-authored projection boundary is explicit:
+
+- on 2026-08-21 the user rejected the invented cellwise feature/sum-pooling
+  path and restated embedding as multiplying coefficient features by an
+  embedding matrix (Claude transcript JSONL line 5188, timestamp
+  `2026-08-21T23:10:33.532Z`);
+- on 2026-08-24 the user identified EDM normalization, serialization order,
+  and Morton coding as the unusual mechanisms while describing coefficient
+  projection itself as standard (Codex transcript JSONL line 20093, timestamp
+  `2026-08-24T00:08:34.294Z`);
+- the same review rejected the channel binder and required every coefficient
+  row to meet the model at H rank (Codex line 20049, timestamp
+  `2026-08-24T00:01:40.901Z`), and later required the shared production
+  embedding, unembedding, and autoencoder rather than a probe-local substitute
+  (Codex line 22455, timestamp `2026-08-24T22:00:42.745Z`);
+- the only retained two-family distinction is the graph-derived coarsest row
+  versus every other refinement row (Codex line 39976, timestamp
+  `2026-08-27T00:29:27.149Z`); and
+- the 2:4 constraint on the embedding and unembedding matrices had already
+  been exercised and was explicitly called out when it disappeared from a
+  later path (Claude line 5008, timestamp `2026-08-21T21:33:47.548Z`).
+
+There is no user-authored coefficient-context authority for identity
+initialization, tied-adjoint decoding, a pseudoinverse, or orthogonal
+initialization.  The positive transcript evidence points in the opposite
+direction.  Before training, the user expected the production
+embed/unembed result to be covarying nonsense that need not resemble the
+input (Claude line 552, timestamp `2026-08-20T21:48:01.921Z`), expected strong
+random-init colour artifacts (Claude line 5822, timestamp
+`2026-08-22T02:01:01.672Z`), and accepted the observed production projection
+banks being strongly contractive at initialization (Claude line 6167,
+timestamp `2026-08-22T22:11:39.998Z`).  Consequently an identity-initialized
+pair would be a new architecture intervention, not a recovery of the endorsed
+implementation.
+
+The rapid-fit history instead establishes an execution requirement.  The user
+required an RVQ repeated-data fit inside two minutes and treated failure to
+overfit the k-tree measure in that interval as a causal/training
+implementation error (Claude lines 2854 and 2862, timestamps
+`2026-08-21T07:55:12.004Z` and `2026-08-21T07:56:11.135Z`).  The later literal
+reimplementation direction says the same thing: RVQ should fit its training
+data almost immediately, and failure indicates an incorrect or invented RVQ
+path (Codex line 36767, timestamp `2026-08-26T21:29:07.975Z`).  An earlier
+assistant report retained in the same transcript measured the ordinary
+production coefficient pair improving held-out coefficient MSE from
+`0.288901` to `0.001598` in 120 seconds (Codex line 21548).  That last report
+is corroborating execution history, not user-authored initialization
+authority.
+
+The historical source supplies the missing numerical mechanism.  The
+pre-task-basis production trainer at Git object
+`1fc1fc11d100eb141cd5e61e2a8c1c1462ac3f86` constructed
+`FP32MasterAdamW` over stable FP32 buffers owned by
+`OverlappedGradientAccumulator`; an earlier implementation at Git object
+`871e42c2` explicitly cloned FP32 master parameters, accumulated FP32
+gradients, stepped the masters once per accumulation window, and published
+the result to the BF16 model.  These object identifiers locate source content;
+their commit messages are not semantic evidence.  The pinned
+`de_fault_transformer` dependency retains that same contract and additionally
+publishes configured scalar-2:4 projection epilogues.
+
+The task-basis trainer departed from that established execution path when it
+first appeared: it constructed ordinary `torch.optim.AdamW` directly over the
+public BF16 parameters.  Series06 proves the consequence rather than merely
+suggesting it:
+
+- all 212 optimizer entries reached step seven and the projection moments were
+  nonzero, so gradients were not absent;
+- 206 of the 212 moment tensors were themselves BF16;
+- every configured coefficient projection remained dense, with zero exact
+  2:4 groups out of 65,536 per matrix, proving that the configured publication
+  epilogue never ran; and
+- from initial to final, only 269, 474, 266, and 485 elements changed in the
+  four 512-by-512 coefficient projection matrices.  More than 99.8 percent of
+  every matrix remained bit-identical despite nonzero moments.
+
+At the observed weight magnitudes, median BF16 half-ULP was approximately
+`6.1035e-5`.  The retained learning rates were only `1.70e-5` through
+`2.1878e-5`, so the masterless updates repeatedly rounded back to their old
+public values.  Those rates were also an accidental consequence of applying a
+1,050-update schedule to a finite wallclock run that completed seven updates:
+the run never left the first 0.67 percent of its nominal schedule.  A ten-minute
+training contract therefore needs a wallclock-coordinate schedule; update
+count is an observed result of ragged document cost, not its time coordinate.
+
+The binding correction is narrow.  Preserve the independent standard H-rank
+projection/unprojection algebra, the graph-derived two-family scatter, the
+fixed population `c_in`/`c_out` relation, the current residual hard-selection
+RVQs, and uniform ragged document accumulation.  Restore stable FP32 gradient
+storage and FP32 masters, publish through the configured projection optimizer
+epilogues, clip those FP32 gradients once at the logical update boundary, and
+evaluate the one-cycle rate at elapsed-wallclock fraction.  Do not use a
+larger learning rate to jump BF16 ULPs and do not introduce a new coefficient
+transform under the name of historical recovery.
+
+## Completed compact series06 production-autoembedding evidence
+
+Revision `3c840a6a40a42fd7beb3c328a8159e5a6879706b` evaluated the immutable
+series06 initial, middle, and final checkpoints on `ws-1` and retained the
+complete compact result on the Mac under
+`figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_bounded_h_rank_series06_20260828_10min/production_autoembedding/`.
+The separate remote receipt records `status = evidence_complete`; the v8
+manifest contains 50 presentation files rather than the rejected Cartesian
+artifact expansion.
+
+The fixed representative and policy relation is identical at all three
+checkpoints.  Target normalized RMS remains stable while output normalized RMS
+is near zero:
+
+| source | target RMS | output RMS, initial to final | error/target energy, initial to final |
+| --- | ---: | ---: | ---: |
+| Haar | 0.634460 | 0.060665 to 0.060616 | 1.045245 to 1.044980 |
+| audio chirplet | 3.701731 | 0.080329 to 0.079835 | 1.012616 to 1.011769 |
+| motion chirplet | 1.276654 | 0.060186 to 0.059889 | 1.059528 to 1.058798 |
+| pulse-echo chirplet | 1.287147 | 0.031554 to 0.031413 | 1.013968 to 1.013488 |
+
+This relation resolves the earlier ambiguity: the shared production affine
+pair collapsed toward zero for all four sources, and seven nominal optimizer
+updates changed the error-to-target ratios by only approximately 0.02 to 0.08
+percent.  The retained WAVs, image reconstructions, motion videos, pulse-echo
+videos, and time-indexed metrics are interpretive evidence of that same
+coefficient-space result.  Audio clipping count is zero at every checkpoint,
+and motion/pulse display denominators are fixed by their targets, so neither
+clamping nor reconstruction-owned contrast can explain the collapse.  This is
+the evidence that led to the optimizer/precision diagnosis above; it is not a
+claim that the shared coefficient representation is intrinsically hard to
+learn.

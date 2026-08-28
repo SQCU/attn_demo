@@ -13,6 +13,8 @@ import sys
 from typing import NamedTuple
 
 import torch
+from de_fault_transformer.optimizer import FP32MasterAdamW
+from de_fault_transformer.train import OverlappedGradientAccumulator
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,7 +90,7 @@ from src.dnn.modules.task_basis_operations import (
     reset_task_basis_execution_router_load_counts_,
     task_basis_document_execution_workspace,
     task_basis_decoder_encoder_dependency_spans,
-    update_task_basis_router_bias_,
+    install_task_basis_optimizer_router_loads_,
 )
 from src.dnn.modules.epsilon_ztc_estimator import (
     ContinuousEpsilonZTCField,
@@ -193,15 +195,19 @@ def _optimizer_parameter_groups(model, optimizer_values):
     )
 
 
-def _update_learning_rate(optimizer, optimizer_values, step: int) -> float:
-    """Apply the accepted finite one-cycle schedule to every rate group."""
+def _update_wallclock_learning_rate(
+    optimizer,
+    optimizer_values,
+    wallclock_fraction: float,
+) -> float:
+    """Apply the finite wallclock one-cycle schedule to every rate group."""
 
     maximum = float(optimizer_values["learning_rate"])
-    total = int(optimizer_values["onecycle_total_updates"])
-    warmup_fraction = float(optimizer_values["onecycle_pct_start"])
-    initial = maximum / float(optimizer_values["onecycle_div_factor"])
-    final = initial / float(optimizer_values["onecycle_final_div_factor"])
-    coordinate = min(max(step / max(total, 1), 0.0), 1.0)
+    schedule = optimizer_values["wallclock_onecycle"]
+    warmup_fraction = float(schedule["warmup_fraction"])
+    initial = maximum / float(schedule["initial_divisor"])
+    final = initial / float(schedule["final_divisor"])
+    coordinate = min(max(wallclock_fraction, 0.0), 1.0)
     match coordinate < warmup_fraction:
         case True:
             progress = coordinate / max(warmup_fraction, 1.0e-12)
@@ -375,6 +381,7 @@ class _BoundedEpsilonZTCTraining(NamedTuple):
 def _train_bounded_production_autoembedding(
     model,
     packet,
+    gradient_accumulator,
     *,
     row_capacity: int,
     objective_scale: float,
@@ -431,6 +438,7 @@ def _train_bounded_production_autoembedding(
         ).sum()
         scaled_span_objective = objective_scale * span_objective
         scaled_span_objective.backward()
+        gradient_accumulator.accumulate()
         scaled_objective_parts.append(scaled_span_objective.detach())
         error_parts.append(
             TaskBasisNormalizedRowError(
@@ -538,6 +546,7 @@ def _train_bounded_epsilon_ztc(
     model,
     prepared_encoding,
     workspace,
+    gradient_accumulator,
     *,
     physical_row_capacity: int,
     objective_scale: float,
@@ -584,6 +593,7 @@ def _train_bounded_epsilon_ztc(
         )
         scaled_deep_objective = objective_scale * deep_objective
         scaled_deep_objective.backward()
+        gradient_accumulator.accumulate()
         match deep_state_leaf.grad:
             case None:
                 deep_state_cotangent = torch.zeros_like(deep_state_leaf)
@@ -618,6 +628,7 @@ def _train_bounded_epsilon_ztc(
             replayed_deep_states,
             deep_state_cotangent,
         )
+        gradient_accumulator.accumulate()
         del replayed_deep_states, deep_state_cotangent
 
         shallow = execute_shallow_epsilon_ztc_candidate_span(
@@ -633,6 +644,7 @@ def _train_bounded_epsilon_ztc(
         )
         scaled_shallow_objective = objective_scale * shallow_objective
         scaled_shallow_objective.backward()
+        gradient_accumulator.accumulate()
         shallow_log_critical.index_copy_(
             0,
             span.candidate_positions,
@@ -665,6 +677,7 @@ def _train_bounded_epsilon_ztc(
 def _microbatch_document_training_round(
     model,
     document,
+    gradient_accumulator,
     microbatch_ordinal: int,
     gradient_accumulation_microbatch_count: int,
     physical_row_capacity: int,
@@ -704,6 +717,7 @@ def _microbatch_document_training_round(
     )
     scaled_metadata_objective = metadata_objective / objective_denominator
     scaled_metadata_objective.backward()
+    gradient_accumulator.accumulate()
     objective_parts.append(scaled_metadata_objective.detach())
     del metadata_objective, scaled_metadata_objective
 
@@ -728,6 +742,7 @@ def _microbatch_document_training_round(
         model,
         prepared_encoding,
         workspace.epsilon_ztc_encoder,
+        gradient_accumulator,
         physical_row_capacity=physical_row_capacity,
         objective_scale=(
             epsilon_ztc_estimator_weight / objective_denominator
@@ -802,6 +817,7 @@ def _microbatch_document_training_round(
     bounded_autoembedding = _train_bounded_production_autoembedding(
         model,
         packet,
+        gradient_accumulator,
         row_capacity=physical_row_capacity,
         objective_scale=(
             coefficient_autoembedding_weight / objective_denominator
@@ -985,6 +1001,7 @@ def _microbatch_document_training_round(
             gradient_accumulation_microbatch_count
         )
         scaled_coefficient_objective.backward()
+        gradient_accumulator.accumulate()
         objective_parts.append(scaled_coefficient_objective.detach())
         match decoder_content_leaf.grad:
             case None:
@@ -1035,6 +1052,7 @@ def _microbatch_document_training_round(
                     dependency_start:dependency_stop
                 ],
             )
+            gradient_accumulator.accumulate()
             execution_stream_ordinals.append(
                 packet.rows.document_offsets.new_tensor(
                     _EXECUTION_STREAM_NAMES.index(
@@ -1344,6 +1362,7 @@ def _gradient_accumulation_update(
     sources,
     model_values,
     device,
+    gradient_accumulator,
     microbatch_selections,
     policy,
     physical_row_capacity: int,
@@ -1386,6 +1405,7 @@ def _gradient_accumulation_update(
             _microbatch_document_training_round(
                 model,
                 document,
+                gradient_accumulator,
                 selection.microbatch_ordinal,
                 microbatch_count,
                 physical_row_capacity,
@@ -2409,8 +2429,25 @@ def train(configuration_path: str | Path) -> Path:
     epsilon_ztc_estimator_weight = float(
         model_values["task_basis_loss"]["epsilon_ztc_estimator"]
     )
-    optimizer = torch.optim.AdamW(
-        _optimizer_parameter_groups(model, optimizer_values),
+    gradient_accumulator = OverlappedGradientAccumulator(
+        model.parameters(),
+        world_size=1,
+        reduction_dtype=torch.float32,
+        overlap_final_backward=False,
+        bucket_bytes=(
+            int(optimizer_values["fp32_gradient_bucket_megabytes"])
+            * 1024
+            * 1024
+        ),
+    )
+    optimizer = FP32MasterAdamW(
+        model,
+        gradient_accumulator.gradients(),
+        parameter_groups=_optimizer_parameter_groups(
+            model,
+            optimizer_values,
+        ),
+        lr=float(optimizer_values["learning_rate"]),
         betas=tuple(float(value) for value in optimizer_values["betas"]),
         eps=float(optimizer_values["epsilon"]),
         weight_decay=float(optimizer_values["weight_decay"]),
@@ -2474,7 +2511,7 @@ def train(configuration_path: str | Path) -> Path:
                 gradient_accumulation_microbatch_count,
             )
             update_started = time.perf_counter()
-            optimizer.zero_grad(set_to_none=True)
+            gradient_accumulator.zero()
             source_before = tuple(
                 task_basis_source_metrics(
                     member.source_case,
@@ -2488,6 +2525,7 @@ def train(configuration_path: str | Path) -> Path:
                 sources,
                 model_values,
                 device,
+                gradient_accumulator,
                 microbatch_selections,
                 policy,
                 physical_row_capacity,
@@ -2498,21 +2536,38 @@ def train(configuration_path: str | Path) -> Path:
                 epsilon_ztc_estimator_weight,
                 metadata_rvq_weight,
             )
-            gradient_norm = torch.nn.utils.clip_grad_norm_(
-                model.parameters(),
-                float(optimizer_values["maximum_gradient_norm"]),
+            gradient_accumulator.finish()
+            gradient_norm, gradient_finite = (
+                gradient_accumulator.norm_and_finiteness()
             )
-            learning_rate = _update_learning_rate(
+            finite_gradient_scale = (
+                gradient_norm.new_tensor(
+                    float(optimizer_values["maximum_gradient_norm"])
+                )
+                / gradient_norm.clamp_min(1.0e-12)
+            ).clamp_max(1.0)
+            gradient_scale = torch.where(
+                gradient_finite,
+                finite_gradient_scale,
+                torch.ones_like(finite_gradient_scale),
+            )
+            torch._foreach_mul_(
+                gradient_accumulator.gradients(),
+                gradient_scale,
+            )
+            learning_rate = _update_wallclock_learning_rate(
                 optimizer,
                 optimizer_values,
-                step,
+                (time.perf_counter() - started) / maximum_seconds,
             )
             # Every document above has already passed the public exactly-once
             # receipt materializer. This is the sole optimizer boundary.
-            optimizer.step()
-            update_task_basis_router_bias_(
+            install_task_basis_optimizer_router_loads_(
                 model,
                 logical_update.optimizer_router_load_counts,
+            )
+            optimizer.step(
+                found_inf=(~gradient_finite).to(torch.int32),
             )
             update_seconds = time.perf_counter() - update_started
             step += 1

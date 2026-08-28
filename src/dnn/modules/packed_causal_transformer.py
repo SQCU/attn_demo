@@ -419,11 +419,11 @@ def accumulate_packed_causal_transformer_expert_load_counts_(
         optimizer_count.add_(document_count)
 
 
-def update_packed_causal_transformer_router_bias_(
+def install_packed_causal_transformer_optimizer_loads_(
     backbone: PackedCausalTransformer,
     optimizer_expert_load_counts: tuple[torch.Tensor, ...],
 ) -> None:
-    """Apply one configured sigmoid-router bias update to every layer."""
+    """Install complete load counts for the optimizer-owned router epilogue."""
 
     match len(optimizer_expert_load_counts) == len(backbone.layers):
         case True:
@@ -441,7 +441,6 @@ def update_packed_causal_transformer_router_bias_(
         network._last_loads.copy_(
             expert_load_count.to(dtype=network._last_loads.dtype)
         )
-        network.update_expert_bias(network.router_bias_update_rate)
 
 
 def continue_packed_causal_transformer(
@@ -529,5 +528,5 @@ __all__ = [
     "packed_causal_recompute_span",
     "recompute_packed_causal_transformer_without_load_receipt",
     "reset_packed_causal_transformer_expert_load_counts_",
-    "update_packed_causal_transformer_router_bias_",
+    "install_packed_causal_transformer_optimizer_loads_",
 ]
