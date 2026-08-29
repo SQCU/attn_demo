@@ -855,12 +855,26 @@ coefficient reanalysis applies the identical assignment to the original and
 reconstructed clips. Opus refits retain the original sample identities and
 therefore receive the identical assignment before coefficient comparison.
 
-The overcomplete window families have different time/frequency aspect ratios.
-A shorter window is narrower in time and wider in frequency, so it is neither
-the parent nor the child of an aligned longer-window atom. Consequently window
-family is never a refinement stage, causal root kind, or disguised `scale`.
-All coefficient rows are placed at one common finest two-axis index; connector
-prefixes, rather than coefficient atoms, form the refinement hierarchy.
+Window family remains a row coordinate, never a disguised `scale` object.
+But that taxonomy fact licenses nothing about stage placement, and the
+former clause here — "all coefficient rows are placed at one common finest
+two-axis index; connector prefixes, rather than coefficient atoms, form the
+refinement hierarchy" — is DELETED (2026-08-28, user directive). It ratified
+defect 22 of `docs/chirplet-rate-autoembedding-authority-history.md` by
+redefinition: it guaranteed no chirplet row can ever reach stage zero, made
+the coarsest projection family a Haar-only parameter path, and reduced the
+coarse-to-fine sequence claim to causally ordered connectors with no
+coefficient content. Fixed-atom non-nesting across window families is not an
+obstruction: the source owns its declared analysis, invertible
+re-parameterizations of the coefficient relation are available (the
+energy-and-enclosure construction is demonstrated in
+`reports/2026-08-28-coarse-to-fine-existence/`), and the repository's own
+epsilon statistic `eps*(n) = max over subtree |c|` is already the containment
+theorem such an ordering realizes. The requirement has one voice: every
+source's coefficient relation is coarse to fine and causally ordered, with
+coefficient-bearing rows at coarse stages ordered by an energy/enclosure
+law, through a declared invertible re-parameterization where the raw family
+lacks containment. A connector-only hierarchy is non-conformant.
 
 Let
 

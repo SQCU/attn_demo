@@ -1049,3 +1049,21 @@ clamping nor reconstruction-owned contrast can explain the collapse.  This is
 the evidence that led to the optimizer/precision diagnosis above; it is not a
 claim that the shared coefficient representation is intrinsically hard to
 learn.
+
+## 2026-08-28 addendum: correction 22 falsified
+
+Correction 22 above is falsified by measurement and its closure claim is
+withdrawn. The corrected mapping (stage zero -> coarsest, positive ->
+refined) is shared in form only: the same documentation wave placed every
+chirplet coefficient row at one common finest index, so audio, motion, and
+pulse echo still never emit a stage-zero row, and the coarsest projection
+family still trains on Haar approximation rows alone — the exact outcome
+defect 22 recorded. Stage histograms at the configured sources
+(2026-08-28): haar [1536, 4608, 18432]; motion [0, 0, 12288]; pulse-echo
+[0, 0, 4608]; audio [0 x 12, 290560]. The ratifying flatness clause is
+deleted from the revision plan by user directive; the requirement is
+coarse-to-fine, causally ordered, coefficient-bearing coarse stages for
+every source, with an invertible re-parameterization wherever the raw
+family lacks containment (existence demonstrated in
+`reports/2026-08-28-coarse-to-fine-existence/`). Ledger item 22 is OPEN
+until the chirplet sources emit such rows.
