@@ -416,3 +416,24 @@ def level_map(h: int, w: int, levels: int, device=None) -> torch.Tensor:
             r, c = sl[(nm, i)]
             m[r, c] = i + 1
     return m
+
+
+# ── THE orthonormal Haar butterfly (single definition, 2026-08-28) ─────────
+# Every Haar fold in this repository — the across-block pyramid, the
+# per-axis Mallat pack, and the haar source tile — applies exactly these two
+# functions. (even+odd)/sqrt(2), (even-odd)/sqrt(2) and its inverse; the
+# expression order is part of the definition so folds stay bit-identical.
+
+INVERSE_SQRT2 = 2.0 ** -0.5
+
+
+def butterfly_fold(even, odd):
+    """One unitary Haar butterfly: (smooth, detail) from paired operands."""
+
+    return (even + odd) * INVERSE_SQRT2, (even - odd) * INVERSE_SQRT2
+
+
+def butterfly_unfold(smooth, detail):
+    """Exact inverse of `butterfly_fold`: (even, odd) from (smooth, detail)."""
+
+    return (smooth + detail) * INVERSE_SQRT2, (smooth - detail) * INVERSE_SQRT2

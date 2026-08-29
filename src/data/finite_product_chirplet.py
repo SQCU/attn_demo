@@ -47,6 +47,7 @@ from typing import NamedTuple
 import torch
 
 from .source_sampling import exclusive_prefix_offsets
+from .wavelets import butterfly_fold, butterfly_unfold
 from .product_refinement import mixed_radix_coordinates, mixed_radix_ordinals
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
@@ -192,9 +193,6 @@ def _padded_extents(
     ) * block_extents[None, :]
 
 
-_INVERSE_SQRT2 = 2.0 ** -0.5
-
-
 def _pyramid_stage_extents(
     root_extents: torch.Tensor,
     declared_extents: torch.Tensor,
@@ -288,9 +286,9 @@ def _pyramid_forward(
                         (slice(None),) * axis + (slice(1, None, 2),)
                     ]
                     pairs = odd.shape[axis]
-                    smooth_pairs = (
-                        even.narrow(axis, 0, pairs) + odd
-                    ) * _INVERSE_SQRT2
+                    smooth_pairs, detail = butterfly_fold(
+                        even.narrow(axis, 0, pairs), odd
+                    )
                     tail = even.narrow(
                         axis, pairs, even.shape[axis] - pairs
                     )
@@ -298,9 +296,7 @@ def _pyramid_forward(
                         (smooth_pairs, tail), dim=axis
                     )
                     if pairs:
-                        folded[orientation + (1,)] = (
-                            even.narrow(axis, 0, pairs) - odd
-                        ) * _INVERSE_SQRT2
+                        folded[orientation + (1,)] = detail
                 else:
                     folded[orientation + (0,)] = tensor
             branches = folded
@@ -434,8 +430,7 @@ def _pyramid_inverse(
                     )
                     if detail is None:
                         detail = torch.zeros_like(smooth_pairs)
-                    even = (smooth_pairs + detail) * _INVERSE_SQRT2
-                    odd = (smooth_pairs - detail) * _INVERSE_SQRT2
+                    even, odd = butterfly_unfold(smooth_pairs, detail)
                     child_shape = list(even.shape)
                     child_shape[axis] = pairs * 2
                     interleaved = torch.stack(
@@ -567,14 +562,17 @@ def _axis_haar_forward(tensor: torch.Tensor, axis: int) -> torch.Tensor:
         even = current[(slice(None),) * axis + (slice(0, None, 2),)]
         odd = current[(slice(None),) * axis + (slice(1, None, 2),)]
         pairs = odd.shape[axis]
+        smooth_pairs, detail = butterfly_fold(
+            even.narrow(axis, 0, pairs), odd
+        )
         smooth = torch.cat(
             (
-                (even.narrow(axis, 0, pairs) + odd) * _INVERSE_SQRT2,
+                smooth_pairs,
                 even.narrow(axis, pairs, even.shape[axis] - pairs),
             ),
             dim=axis,
         )
-        parts.append((even.narrow(axis, 0, pairs) - odd) * _INVERSE_SQRT2)
+        parts.append(detail)
         current = smooth
     return torch.cat([current] + list(reversed(parts)), dim=axis)
 
@@ -595,8 +593,7 @@ def _axis_haar_inverse(tensor: torch.Tensor, axis: int) -> torch.Tensor:
         cursor += pairs
         smooth_pairs = current.narrow(axis, 0, pairs)
         tail = current.narrow(axis, pairs, current.shape[axis] - pairs)
-        even = (smooth_pairs + detail) * _INVERSE_SQRT2
-        odd = (smooth_pairs - detail) * _INVERSE_SQRT2
+        even, odd = butterfly_unfold(smooth_pairs, detail)
         child_shape = list(even.shape)
         child_shape[axis] = pairs * 2
         interleaved = torch.stack((even, odd), dim=axis + 1).reshape(

@@ -1,9 +1,8 @@
 """Packed separable Haar analysis for spectral-tokenizer data sources."""
 
-import math
-
 import torch
 
+from .wavelets import INVERSE_SQRT2, butterfly_fold, butterfly_unfold
 from .cdf97 import (
     PackedSubbands,
     analyze_packed_scanlines as analyze_packed_scanlines_with,
@@ -24,19 +23,15 @@ def haar_dwt2_sequence_tile(
         size=(height, channels, width),
         stride=(width * channels, 1, channels),
     )
-    scale = 1.0 / math.sqrt(2.0)
-
-    horizontal_even = rows[..., 0::2]
-    horizontal_odd = rows[..., 1::2]
-    horizontal_low = (horizontal_even + horizontal_odd) * scale
-    horizontal_high = (horizontal_even - horizontal_odd) * scale
+    horizontal_low, horizontal_high = butterfly_fold(
+        rows[..., 0::2],
+        rows[..., 1::2],
+    )
 
     low_rows = horizontal_low.permute(2, 1, 0)
     high_rows = horizontal_high.permute(2, 1, 0)
-    ll = (low_rows[..., 0::2] + low_rows[..., 1::2]) * scale
-    hl = (low_rows[..., 0::2] - low_rows[..., 1::2]) * scale
-    lh = (high_rows[..., 0::2] + high_rows[..., 1::2]) * scale
-    hh = (high_rows[..., 0::2] - high_rows[..., 1::2]) * scale
+    ll, hl = butterfly_fold(low_rows[..., 0::2], low_rows[..., 1::2])
+    lh, hh = butterfly_fold(high_rows[..., 0::2], high_rows[..., 1::2])
 
     def flatten_rows(sequences: torch.Tensor) -> torch.Tensor:
         return (
@@ -57,10 +52,10 @@ def haar_idwt1(
 ) -> torch.Tensor:
     """Invert one orthonormal Haar split along the final dimension."""
 
-    scale = 1.0 / math.sqrt(2.0)
     output = low.new_empty(*low.shape[:-1], low.shape[-1] + high.shape[-1])
-    output[..., 0::2] = (low + high) * scale
-    output[..., 1::2] = (low - high) * scale
+    even, odd = butterfly_unfold(low, high)
+    output[..., 0::2] = even
+    output[..., 1::2] = odd
     return output
 
 
