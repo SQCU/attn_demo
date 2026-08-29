@@ -1,0 +1,6 @@
+{
+  "format": "sit_task_basis_evaluation_series_v23_model_reconstruction_mse_histogram_kl",
+  "status": "incomplete",
+  "checkpoint_directory": "runs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2",
+  "configuration": "configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2.json"
+}

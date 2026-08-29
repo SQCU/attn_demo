@@ -32,7 +32,6 @@ figures/eval_suite_*_smoke*/
 # PNGs and JSON reports in git; regenerate raw grids, per-view contours, and
 # movies from checkpoints.
 figures/codec_train/**
-figures/training_evidence/**
 figures/data_evidence/**
 figures/dragon_views_codex*/**
 figures/dragon_views_intercode*/**

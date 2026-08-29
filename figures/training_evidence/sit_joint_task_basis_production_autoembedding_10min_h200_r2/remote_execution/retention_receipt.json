@@ -1,0 +1,29 @@
+{
+  "schema": "attn-demo.local-artifact-receipt/v1",
+  "status": "failed_evidence_retained",
+  "received_at": "2026-08-29T06:24:48.604703+00:00",
+  "island": "ws-2",
+  "run_name": "sit_joint_task_basis_production_autoembedding_10min_h200_r2-d40688d1564212b2",
+  "machine_identity": "ce4d820d3bee417faf637eaef6522444",
+  "invocation_sha256": "d40688d1564212b290ba79926e5219167ef8d65c6564c16ae4018e2c7ce53b20",
+  "source_revision": "73779bdbe3971493cc433152112fd0dc6946ecf8",
+  "configuration": "configs/sit_joint_task_basis_production_autoembedding_10min_h200_r2.json",
+  "manifest_sha256": "26976f80c366b8d42d040bfea76efae1b4d184de80f0b2f2028e4cc6db93ba16",
+  "producer_returncode": 1,
+  "artifact_count": 3,
+  "controller_artifacts": [],
+  "retained_mappings": [
+    {
+      "remote": "runs/sit_joint_task_basis_production_autoembedding_10min_h200_r2",
+      "local": "runs/sit_joint_task_basis_production_autoembedding_10min_h200_r2"
+    },
+    {
+      "remote": "figures/training_evidence/sit_joint_task_basis_production_autoembedding_10min_h200_r2",
+      "local": "figures/training_evidence/sit_joint_task_basis_production_autoembedding_10min_h200_r2"
+    },
+    {
+      "remote": "runs/remote_experiments/sit_joint_task_basis_production_autoembedding_10min_h200_r2-d40688d1564212b2",
+      "local": "runs/remote_experiments/sit_joint_task_basis_production_autoembedding_10min_h200_r2-d40688d1564212b2"
+    }
+  ]
+}

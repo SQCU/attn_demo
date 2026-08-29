@@ -1,0 +1,21 @@
+{
+  "checkpoint": "/home/user/dataset-replicas/r9_final.pt",
+  "documents": {
+    "0": {
+      "sample_count": 384000,
+      "relative_waveform_error": {
+        "dual of complete rows": 5.6419896573671276e-14,
+        "policy-truncated": 0.09970898533674227,
+        "autoembedded": 0.4808109924495875
+      }
+    },
+    "1": {
+      "sample_count": 768000,
+      "relative_waveform_error": {
+        "dual of complete rows": 5.181135787815564e-14,
+        "policy-truncated": 0.09123528876260542,
+        "autoembedded": 0.4736066003699078
+      }
+    }
+  }
+}

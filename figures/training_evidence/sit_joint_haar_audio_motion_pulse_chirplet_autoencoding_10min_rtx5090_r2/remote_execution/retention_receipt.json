@@ -1,0 +1,40 @@
+{
+  "schema": "attn-demo.local-artifact-receipt/v1",
+  "status": "failed_evidence_retained",
+  "received_at": "2026-08-29T08:17:15.916320+00:00",
+  "island": "ws-2",
+  "run_name": "sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2-7501621e201e7f65",
+  "machine_identity": "ce4d820d3bee417faf637eaef6522444",
+  "invocation_sha256": "7501621e201e7f65e63898da560d1612b6ba6fc08ce659b5d46c94d8f3e1d164",
+  "source_revision": "e68d6e6aaa0a6b71aa1084b05b08b5f05a6fa626",
+  "configuration": "configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2.json",
+  "manifest_sha256": "b60fa5bdebf59118d0f49f766a8a0f1e305bde8b284c1965333a099817e4b524",
+  "producer_returncode": 143,
+  "artifact_count": 16,
+  "controller_artifacts": [
+    {
+      "path": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2/training_overview.png",
+      "size": 8000,
+      "sha256": "f7cf70715daee64f22cc33e3155df39b08311a31bb97ad504a01fbd54f2676f7"
+    },
+    {
+      "path": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2/training_telemetry_relation.json",
+      "size": 1388,
+      "sha256": "fa9c95f10a1b3d855400d7b2a2d3177f4f4304941f2a766fd78fac5a2e030f95"
+    }
+  ],
+  "retained_mappings": [
+    {
+      "remote": "runs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2",
+      "local": "runs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2"
+    },
+    {
+      "remote": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2",
+      "local": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2"
+    },
+    {
+      "remote": "runs/remote_experiments/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2-7501621e201e7f65",
+      "local": "runs/remote_experiments/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2-7501621e201e7f65"
+    }
+  ]
+}

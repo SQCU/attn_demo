@@ -1,0 +1,2116 @@
+{
+  "format": "sit_task_basis_evaluation_v23_model_reconstruction_mse_histogram_kl",
+  "checkpoint_format": "sit_task_basis_training_v20_fp32_master_wallclock_population_rms_packed_ragged_320_640",
+  "checkpoint": "runs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2/initial.pt",
+  "checkpoint_configuration_reference": "configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2.json",
+  "training_contract_sha256": "06eb0959d67268f37b414eb6733e3984dea695531f830cd13d330cb0888c79f9",
+  "training_state": {
+    "step": 0,
+    "training_seconds": 0.0,
+    "presented_documents": 0,
+    "presented_documents_by_source": {
+      "haar_dragon": 0,
+      "audio_chirplet": 0,
+      "motion_chirplet": 0,
+      "pulse_echo": 0
+    },
+    "optimizer_updates_with_source_by_source": {
+      "haar_dragon": 0,
+      "audio_chirplet": 0,
+      "motion_chirplet": 0,
+      "pulse_echo": 0
+    },
+    "next_microbatch_ordinal": 0
+  },
+  "basis_execution": "literal_metadata_coefficient_autoencoder",
+  "source_member": "haar_dragon",
+  "basis": "orthonormal_haar_2d_v1",
+  "source_contract": {
+    "dataset": {
+      "case": "procedural_source_v1",
+      "identity": "procedural_dragon_v1"
+    },
+    "task_basis_source": {
+      "name": "orthonormal_haar_2d_v1",
+      "image_haar": {
+        "transform": "haar",
+        "levels": 3,
+        "cells_per_brick": 16,
+        "ordering": "refinement_stage_major_morton_minor",
+        "support_rms_law": "document_coefficient_row_l2_rms_v1"
+      }
+    },
+    "coefficient_preconditioning": {
+      "law": "online_population_root_mean_square_v1"
+    },
+    "source": {
+      "case": "dragon_haar_v1",
+      "parameters": {
+        "mesh_pool_size": 12,
+        "mesh_seed": 20260826,
+        "crinkle_resolution": 1024,
+        "maximum_sampling_points_per_call": 1048576,
+        "channels": 3,
+        "sampling_seed": 20260826,
+        "dtype": "float32",
+        "packed_renderer": "triton_cuda",
+        "geometry": {
+          "sampling": "bounded_log_area_v1",
+          "shapes": [],
+          "minimum_coefficients": 16384,
+          "maximum_coefficients": 65536,
+          "minimum_aspect_ratio": 0.25,
+          "maximum_aspect_ratio": 4.0,
+          "dimension_quantum": 8
+        }
+      }
+    }
+  },
+  "interpretation": {
+    "secondary_interpretation": "orthonormal_haar_2d_inverse_synthesis_raster_amplitude",
+    "transform": "haar"
+  },
+  "source_identities": [
+    5000000,
+    5000001,
+    5000002,
+    5000003,
+    5000004,
+    5000005
+  ],
+  "outputs": [
+    {
+      "policy": "critical_epsilon_child_logit_tail_v1",
+      "critical_epsilon": 0.25,
+      "child_logit_tail_mass": 0.1,
+      "task_relation": {
+        "basis": "orthonormal_haar_2d_v1",
+        "retained_population_tables": [
+          "document",
+          "coefficient_component_histogram"
+        ],
+        "tables": [
+          {
+            "name": "document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "total_coefficient_mse": [
+                0.42231933275858563,
+                0.3579452263474955,
+                0.2624885289355962,
+                0.4928273744936343,
+                0.1790938290682706,
+                0.2701824324628749
+              ]
+            },
+            "distributions": {
+              "total_coefficient_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.3308094540110762,
+                "variance": 0.011120205000488631,
+                "minimum": 0.1790938290682706,
+                "maximum": 0.4928273744936343,
+                "values_retained": true,
+                "values": [
+                  0.42231933275858563,
+                  0.3579452263474955,
+                  0.2624885289355962,
+                  0.4928273744936343,
+                  0.1790938290682706,
+                  0.2701824324628749
+                ]
+              }
+            }
+          },
+          {
+            "name": "coefficient_component_histogram",
+            "axes": [
+              "source_identity",
+              "channel"
+            ],
+            "population_retained": true,
+            "population_row_count": 18,
+            "coordinates": [
+              [
+                5000000,
+                0
+              ],
+              [
+                5000000,
+                1
+              ],
+              [
+                5000000,
+                2
+              ],
+              [
+                5000001,
+                0
+              ],
+              [
+                5000001,
+                1
+              ],
+              [
+                5000001,
+                2
+              ],
+              [
+                5000002,
+                0
+              ],
+              [
+                5000002,
+                1
+              ],
+              [
+                5000002,
+                2
+              ],
+              [
+                5000003,
+                0
+              ],
+              [
+                5000003,
+                1
+              ],
+              [
+                5000003,
+                2
+              ],
+              [
+                5000004,
+                0
+              ],
+              [
+                5000004,
+                1
+              ],
+              [
+                5000004,
+                2
+              ],
+              [
+                5000005,
+                0
+              ],
+              [
+                5000005,
+                1
+              ],
+              [
+                5000005,
+                2
+              ]
+            ],
+            "columns": {
+              "coefficient_histogram_kl": [
+                0.6265693128235434,
+                16.212209855485746,
+                2.206215563364373,
+                1.3657609361733698,
+                5.92965622375832,
+                1.9380950924623743,
+                12.429125003702058,
+                6.359151423281846,
+                1.7775718342629314,
+                1.936354155399686,
+                6.931541451517463,
+                2.2934622112006444,
+                0.9812917661937252,
+                7.079646863920193,
+                2.105766835159934,
+                0.855068776517415,
+                15.031741597527361,
+                1.4813396681698363
+              ]
+            },
+            "distributions": {
+              "coefficient_histogram_kl": {
+                "count": 18,
+                "undefined_count": 0,
+                "mean": 4.863364920606712,
+                "variance": 23.48172807077524,
+                "minimum": 0.6265693128235434,
+                "maximum": 16.212209855485746,
+                "values_retained": true,
+                "values": [
+                  0.6265693128235434,
+                  16.212209855485746,
+                  2.206215563364373,
+                  1.3657609361733698,
+                  5.92965622375832,
+                  1.9380950924623743,
+                  12.429125003702058,
+                  6.359151423281846,
+                  1.7775718342629314,
+                  1.936354155399686,
+                  6.931541451517463,
+                  2.2934622112006444,
+                  0.9812917661937252,
+                  7.079646863920193,
+                  2.105766835159934,
+                  0.855068776517415,
+                  15.031741597527361,
+                  1.4813396681698363
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "secondary_synthesis_relation": {
+        "basis": "orthonormal_haar_2d_inverse_synthesis_raster_amplitude",
+        "retained_population_tables": [
+          "secondary_document",
+          "secondary_field_time",
+          "secondary_channel_histogram_time"
+        ],
+        "tables": [
+          {
+            "name": "secondary_document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": [
+                0.42231544852256775,
+                0.3579446077346802,
+                0.26248690485954285,
+                0.4928320646286011,
+                0.17909307777881622,
+                0.27018246054649353
+              ]
+            },
+            "distributions": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.3308090940117836,
+                "variance": 0.011120408637641355,
+                "minimum": 0.17909307777881622,
+                "maximum": 0.4928320646286011,
+                "values_retained": true,
+                "values": [
+                  0.42231544852256775,
+                  0.3579446077346802,
+                  0.26248690485954285,
+                  0.4928320646286011,
+                  0.17909307777881622,
+                  0.27018246054649353
+                ]
+              }
+            }
+          },
+          {
+            "name": "secondary_field_time",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": [
+                0.42231619358062744,
+                0.3579431474208832,
+                0.2624872326850891,
+                0.49283215403556824,
+                0.17909307777881622,
+                0.2701825201511383
+              ],
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": [
+                16.402228166386703,
+                10.076988879799954,
+                8.130694279952452,
+                14.61963455222377,
+                6.5409069064973835,
+                8.720254978156989
+              ]
+            },
+            "distributions": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.33080905427535373,
+                "variance": 0.011120414313366342,
+                "minimum": 0.17909307777881622,
+                "maximum": 0.49283215403556824,
+                "values_retained": true,
+                "values": [
+                  0.42231619358062744,
+                  0.3579431474208832,
+                  0.2624872326850891,
+                  0.49283215403556824,
+                  0.17909307777881622,
+                  0.2701825201511383
+                ]
+              },
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 10.74845129383621,
+                "variance": 12.678629394694852,
+                "minimum": 6.5409069064973835,
+                "maximum": 16.402228166386703,
+                "values_retained": true,
+                "values": [
+                  16.402228166386703,
+                  10.076988879799954,
+                  8.130694279952452,
+                  14.61963455222377,
+                  6.5409069064973835,
+                  8.720254978156989
+                ]
+              }
+            }
+          },
+          {
+            "name": "secondary_channel_histogram_time",
+            "axes": [
+              "source_identity",
+              "channel"
+            ],
+            "population_retained": true,
+            "population_row_count": 18,
+            "coordinates": [
+              [
+                5000000,
+                0
+              ],
+              [
+                5000000,
+                1
+              ],
+              [
+                5000000,
+                2
+              ],
+              [
+                5000001,
+                0
+              ],
+              [
+                5000001,
+                1
+              ],
+              [
+                5000001,
+                2
+              ],
+              [
+                5000002,
+                0
+              ],
+              [
+                5000002,
+                1
+              ],
+              [
+                5000002,
+                2
+              ],
+              [
+                5000003,
+                0
+              ],
+              [
+                5000003,
+                1
+              ],
+              [
+                5000003,
+                2
+              ],
+              [
+                5000004,
+                0
+              ],
+              [
+                5000004,
+                1
+              ],
+              [
+                5000004,
+                2
+              ],
+              [
+                5000005,
+                0
+              ],
+              [
+                5000005,
+                1
+              ],
+              [
+                5000005,
+                2
+              ]
+            ],
+            "columns": {
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": [
+                23.02066300835125,
+                10.930101150664257,
+                15.255920340144607,
+                6.061936661279316,
+                4.180523793768625,
+                19.98850618435192,
+                6.694694781999792,
+                6.5324429830638575,
+                11.164945074793707,
+                20.70640129385807,
+                2.0559241834689805,
+                21.096578179344256,
+                12.885363842146512,
+                1.6643692606359504,
+                5.072987616709689,
+                13.368689923472909,
+                2.681265903886435,
+                10.110809107111628
+              ]
+            },
+            "distributions": {
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": {
+                "count": 18,
+                "undefined_count": 0,
+                "mean": 10.748451293836208,
+                "variance": 46.07068712232976,
+                "minimum": 1.6643692606359504,
+                "maximum": 23.02066300835125,
+                "values_retained": true,
+                "values": [
+                  23.02066300835125,
+                  10.930101150664257,
+                  15.255920340144607,
+                  6.061936661279316,
+                  4.180523793768625,
+                  19.98850618435192,
+                  6.694694781999792,
+                  6.5324429830638575,
+                  11.164945074793707,
+                  20.70640129385807,
+                  2.0559241834689805,
+                  21.096578179344256,
+                  12.885363842146512,
+                  1.6643692606359504,
+                  5.072987616709689,
+                  13.368689923472909,
+                  2.681265903886435,
+                  10.110809107111628
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "representative_artifact_publication": {
+        "status": "complete",
+        "requested_source_identities": [],
+        "published_source_identities": [],
+        "source_form_artifact_cases": [
+          "model_reconstruction"
+        ]
+      },
+      "artifacts": []
+    },
+    {
+      "policy": "critical_epsilon_child_logit_tail_v1",
+      "critical_epsilon": 1.0,
+      "child_logit_tail_mass": 0.1,
+      "task_relation": {
+        "basis": "orthonormal_haar_2d_v1",
+        "retained_population_tables": [
+          "document",
+          "coefficient_component_histogram"
+        ],
+        "tables": [
+          {
+            "name": "document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "total_coefficient_mse": [
+                0.42224915822347003,
+                0.3525014806676794,
+                0.2574185265435113,
+                0.4863954445167824,
+                0.1748368465539181,
+                0.2600900722622459
+              ]
+            },
+            "distributions": {
+              "total_coefficient_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.32558192146126785,
+                "variance": 0.011264952475946263,
+                "minimum": 0.1748368465539181,
+                "maximum": 0.4863954445167824,
+                "values_retained": true,
+                "values": [
+                  0.42224915822347003,
+                  0.3525014806676794,
+                  0.2574185265435113,
+                  0.4863954445167824,
+                  0.1748368465539181,
+                  0.2600900722622459
+                ]
+              }
+            }
+          },
+          {
+            "name": "coefficient_component_histogram",
+            "axes": [
+              "source_identity",
+              "channel"
+            ],
+            "population_retained": true,
+            "population_row_count": 18,
+            "coordinates": [
+              [
+                5000000,
+                0
+              ],
+              [
+                5000000,
+                1
+              ],
+              [
+                5000000,
+                2
+              ],
+              [
+                5000001,
+                0
+              ],
+              [
+                5000001,
+                1
+              ],
+              [
+                5000001,
+                2
+              ],
+              [
+                5000002,
+                0
+              ],
+              [
+                5000002,
+                1
+              ],
+              [
+                5000002,
+                2
+              ],
+              [
+                5000003,
+                0
+              ],
+              [
+                5000003,
+                1
+              ],
+              [
+                5000003,
+                2
+              ],
+              [
+                5000004,
+                0
+              ],
+              [
+                5000004,
+                1
+              ],
+              [
+                5000004,
+                2
+              ],
+              [
+                5000005,
+                0
+              ],
+              [
+                5000005,
+                1
+              ],
+              [
+                5000005,
+                2
+              ]
+            ],
+            "columns": {
+              "coefficient_histogram_kl": [
+                0.5338388858307616,
+                16.865212378557604,
+                2.2093371750447495,
+                11.092185943636215,
+                3.2037672479407844,
+                2.2928621464821086,
+                1.2062357507311603,
+                2.003530492004629,
+                1.7381253529601048,
+                1.8518733148044424,
+                3.0171454014285173,
+                2.263278194688498,
+                0.9303986251996668,
+                3.8224331383011756,
+                2.2274878141641543,
+                0.8516566939078507,
+                6.368784977692655,
+                1.6866732919184078
+              ]
+            },
+            "distributions": {
+              "coefficient_histogram_kl": {
+                "count": 18,
+                "undefined_count": 0,
+                "mean": 3.564712601405193,
+                "variance": 16.119194544885026,
+                "minimum": 0.5338388858307616,
+                "maximum": 16.865212378557604,
+                "values_retained": true,
+                "values": [
+                  0.5338388858307616,
+                  16.865212378557604,
+                  2.2093371750447495,
+                  11.092185943636215,
+                  3.2037672479407844,
+                  2.2928621464821086,
+                  1.2062357507311603,
+                  2.003530492004629,
+                  1.7381253529601048,
+                  1.8518733148044424,
+                  3.0171454014285173,
+                  2.263278194688498,
+                  0.9303986251996668,
+                  3.8224331383011756,
+                  2.2274878141641543,
+                  0.8516566939078507,
+                  6.368784977692655,
+                  1.6866732919184078
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "secondary_synthesis_relation": {
+        "basis": "orthonormal_haar_2d_inverse_synthesis_raster_amplitude",
+        "retained_population_tables": [
+          "secondary_document",
+          "secondary_field_time",
+          "secondary_channel_histogram_time"
+        ],
+        "tables": [
+          {
+            "name": "secondary_document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": [
+                0.42225417494773865,
+                0.35249999165534973,
+                0.2574160695075989,
+                0.4864080548286438,
+                0.1748361736536026,
+                0.2600898742675781
+              ]
+            },
+            "distributions": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.325584056476752,
+                "variance": 0.011265870723993238,
+                "minimum": 0.1748361736536026,
+                "maximum": 0.4864080548286438,
+                "values_retained": true,
+                "values": [
+                  0.42225417494773865,
+                  0.35249999165534973,
+                  0.2574160695075989,
+                  0.4864080548286438,
+                  0.1748361736536026,
+                  0.2600898742675781
+                ]
+              }
+            }
+          },
+          {
+            "name": "secondary_field_time",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": [
+                0.42225340008735657,
+                0.35250020027160645,
+                0.25741565227508545,
+                0.4864083230495453,
+                0.17483600974082947,
+                0.260089635848999
+              ],
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": [
+                20.510370655878972,
+                11.123750834823879,
+                14.294083666354984,
+                17.4463261645478,
+                10.580876264788488,
+                10.01043923805342
+              ]
+            },
+            "distributions": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.32558387021223706,
+                "variance": 0.01126588492813696,
+                "minimum": 0.17483600974082947,
+                "maximum": 0.4864083230495453,
+                "values_retained": true,
+                "values": [
+                  0.42225340008735657,
+                  0.35250020027160645,
+                  0.25741565227508545,
+                  0.4864083230495453,
+                  0.17483600974082947,
+                  0.260089635848999
+                ]
+              },
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 13.99430780407459,
+                "variance": 15.038032059292306,
+                "minimum": 10.01043923805342,
+                "maximum": 20.510370655878972,
+                "values_retained": true,
+                "values": [
+                  20.510370655878972,
+                  11.123750834823879,
+                  14.294083666354984,
+                  17.4463261645478,
+                  10.580876264788488,
+                  10.01043923805342
+                ]
+              }
+            }
+          },
+          {
+            "name": "secondary_channel_histogram_time",
+            "axes": [
+              "source_identity",
+              "channel"
+            ],
+            "population_retained": true,
+            "population_row_count": 18,
+            "coordinates": [
+              [
+                5000000,
+                0
+              ],
+              [
+                5000000,
+                1
+              ],
+              [
+                5000000,
+                2
+              ],
+              [
+                5000001,
+                0
+              ],
+              [
+                5000001,
+                1
+              ],
+              [
+                5000001,
+                2
+              ],
+              [
+                5000002,
+                0
+              ],
+              [
+                5000002,
+                1
+              ],
+              [
+                5000002,
+                2
+              ],
+              [
+                5000003,
+                0
+              ],
+              [
+                5000003,
+                1
+              ],
+              [
+                5000003,
+                2
+              ],
+              [
+                5000004,
+                0
+              ],
+              [
+                5000004,
+                1
+              ],
+              [
+                5000004,
+                2
+              ],
+              [
+                5000005,
+                0
+              ],
+              [
+                5000005,
+                1
+              ],
+              [
+                5000005,
+                2
+              ]
+            ],
+            "columns": {
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": [
+                23.0206630089205,
+                23.319918727105243,
+                15.190530231611172,
+                7.224455479515486,
+                6.074781092894534,
+                20.072015932061618,
+                11.710697322045204,
+                19.82193337152431,
+                11.349620305495433,
+                20.815273041447163,
+                10.351659427131596,
+                21.17204602506464,
+                19.586315367974006,
+                5.981024732852177,
+                6.17528869353928,
+                15.53303609835809,
+                4.222670890743604,
+                10.275610725058568
+              ]
+            },
+            "distributions": {
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": {
+                "count": 18,
+                "undefined_count": 0,
+                "mean": 13.99430780407459,
+                "variance": 41.17487992179676,
+                "minimum": 4.222670890743604,
+                "maximum": 23.319918727105243,
+                "values_retained": true,
+                "values": [
+                  23.0206630089205,
+                  23.319918727105243,
+                  15.190530231611172,
+                  7.224455479515486,
+                  6.074781092894534,
+                  20.072015932061618,
+                  11.710697322045204,
+                  19.82193337152431,
+                  11.349620305495433,
+                  20.815273041447163,
+                  10.351659427131596,
+                  21.17204602506464,
+                  19.586315367974006,
+                  5.981024732852177,
+                  6.17528869353928,
+                  15.53303609835809,
+                  4.222670890743604,
+                  10.275610725058568
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "representative_artifact_publication": {
+        "status": "complete",
+        "requested_source_identities": [
+          5000000
+        ],
+        "published_source_identities": [
+          5000000
+        ],
+        "source_form_artifact_cases": [
+          "model_reconstruction"
+        ]
+      },
+      "artifacts": [
+        {
+          "case": "haar_task_basis_source_form_artifacts_v2",
+          "policy": "critical_epsilon_child_logit_tail_v1",
+          "critical_epsilon": 1.0,
+          "child_logit_tail_mass": 0.1,
+          "source_form_functional": "orthonormal_haar_2d_inverse_synthesis_raster_amplitude",
+          "source_form_color_law": "source_declared_rgb_raster_amplitude_clamped_to_unit_interval",
+          "source_form_difference_law": "magnified_signed_mean_rgb_error_positive_abs_negative",
+          "difference_magnification": 4.0,
+          "representatives": [
+            {
+              "case": "haar_task_basis_source_form_representative_v2",
+              "representative": "source_identity_5000000",
+              "source_identity": 5000000,
+              "document_index": 0,
+              "source_form_images": {
+                "target": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2/haar_dragon/initial/artifacts/source_identity_5000000_critical_epsilon_child_logit_tail_v1_epsilon_1_tail_0.1_target_raster_amplitude_after_orthonormal_haar_2d_inverse_synthesis.png",
+                "reconstruction": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2/haar_dragon/initial/artifacts/source_identity_5000000_critical_epsilon_child_logit_tail_v1_epsilon_1_tail_0.1_reconstruction_raster_amplitude_after_orthonormal_haar_2d_inverse_synthesis.png",
+                "difference": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r2/haar_dragon/initial/artifacts/source_identity_5000000_critical_epsilon_child_logit_tail_v1_epsilon_1_tail_0.1_difference_raster_amplitude_after_orthonormal_haar_2d_inverse_synthesis.png"
+              }
+            }
+          ],
+          "publication_case": "model_reconstruction"
+        }
+      ]
+    },
+    {
+      "policy": "critical_epsilon_child_logit_tail_v1",
+      "critical_epsilon": 4.0,
+      "child_logit_tail_mass": 0.1,
+      "task_relation": {
+        "basis": "orthonormal_haar_2d_v1",
+        "retained_population_tables": [
+          "document",
+          "coefficient_component_histogram"
+        ],
+        "tables": [
+          {
+            "name": "document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "total_coefficient_mse": [
+                0.4245256582895915,
+                0.35089846010561343,
+                0.25789551783089687,
+                0.4904838505497685,
+                0.17691124424789892,
+                0.26257313659034387
+              ]
+            },
+            "distributions": {
+              "total_coefficient_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.3272146446023522,
+                "variance": 0.011376994694144146,
+                "minimum": 0.17691124424789892,
+                "maximum": 0.4904838505497685,
+                "values_retained": true,
+                "values": [
+                  0.4245256582895915,
+                  0.35089846010561343,
+                  0.25789551783089687,
+                  0.4904838505497685,
+                  0.17691124424789892,
+                  0.26257313659034387
+                ]
+              }
+            }
+          },
+          {
+            "name": "coefficient_component_histogram",
+            "axes": [
+              "source_identity",
+              "channel"
+            ],
+            "population_retained": true,
+            "population_row_count": 18,
+            "coordinates": [
+              [
+                5000000,
+                0
+              ],
+              [
+                5000000,
+                1
+              ],
+              [
+                5000000,
+                2
+              ],
+              [
+                5000001,
+                0
+              ],
+              [
+                5000001,
+                1
+              ],
+              [
+                5000001,
+                2
+              ],
+              [
+                5000002,
+                0
+              ],
+              [
+                5000002,
+                1
+              ],
+              [
+                5000002,
+                2
+              ],
+              [
+                5000003,
+                0
+              ],
+              [
+                5000003,
+                1
+              ],
+              [
+                5000003,
+                2
+              ],
+              [
+                5000004,
+                0
+              ],
+              [
+                5000004,
+                1
+              ],
+              [
+                5000004,
+                2
+              ],
+              [
+                5000005,
+                0
+              ],
+              [
+                5000005,
+                1
+              ],
+              [
+                5000005,
+                2
+              ]
+            ],
+            "columns": {
+              "coefficient_histogram_kl": [
+                0.5403687704461019,
+                17.192273090514895,
+                2.237973958654001,
+                1.1882514970992517,
+                5.116960341622666,
+                2.4796492806330415,
+                1.2756638877959312,
+                2.073221143937943,
+                1.7757287193618716,
+                1.8522100758948559,
+                3.2178661702778504,
+                2.3228815805759733,
+                0.9482238449433706,
+                14.235948903471147,
+                2.3592309187093408,
+                0.8515339958388936,
+                7.348787512722456,
+                1.7672486061102184
+              ]
+            },
+            "distributions": {
+              "coefficient_histogram_kl": {
+                "count": 18,
+                "undefined_count": 0,
+                "mean": 3.8213345721449894,
+                "variance": 20.389561058965473,
+                "minimum": 0.5403687704461019,
+                "maximum": 17.192273090514895,
+                "values_retained": true,
+                "values": [
+                  0.5403687704461019,
+                  17.192273090514895,
+                  2.237973958654001,
+                  1.1882514970992517,
+                  5.116960341622666,
+                  2.4796492806330415,
+                  1.2756638877959312,
+                  2.073221143937943,
+                  1.7757287193618716,
+                  1.8522100758948559,
+                  3.2178661702778504,
+                  2.3228815805759733,
+                  0.9482238449433706,
+                  14.235948903471147,
+                  2.3592309187093408,
+                  0.8515339958388936,
+                  7.348787512722456,
+                  1.7672486061102184
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "secondary_synthesis_relation": {
+        "basis": "orthonormal_haar_2d_inverse_synthesis_raster_amplitude",
+        "retained_population_tables": [
+          "secondary_document",
+          "secondary_field_time",
+          "secondary_channel_histogram_time"
+        ],
+        "tables": [
+          {
+            "name": "secondary_document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": [
+                0.4245363175868988,
+                0.35089781880378723,
+                0.257899671792984,
+                0.4904642701148987,
+                0.17691223323345184,
+                0.2625735104084015
+              ]
+            },
+            "distributions": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.32721397032340366,
+                "variance": 0.011376116258129218,
+                "minimum": 0.17691223323345184,
+                "maximum": 0.4904642701148987,
+                "values_retained": true,
+                "values": [
+                  0.4245363175868988,
+                  0.35089781880378723,
+                  0.257899671792984,
+                  0.4904642701148987,
+                  0.17691223323345184,
+                  0.2625735104084015
+                ]
+              }
+            }
+          },
+          {
+            "name": "secondary_field_time",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": [
+                0.42453649640083313,
+                0.35089924931526184,
+                0.2578983008861542,
+                0.4904647767543793,
+                0.17691203951835632,
+                0.2625732421875
+              ],
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": [
+                20.48912752147368,
+                16.342816937245974,
+                14.11489636289324,
+                17.52839300092997,
+                13.05433160033322,
+                12.073030935744896
+              ]
+            },
+            "distributions": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.3272140175104141,
+                "variance": 0.011376208081760611,
+                "minimum": 0.17691203951835632,
+                "maximum": 0.4904647767543793,
+                "values_retained": true,
+                "values": [
+                  0.42453649640083313,
+                  0.35089924931526184,
+                  0.2578983008861542,
+                  0.4904647767543793,
+                  0.17691203951835632,
+                  0.2625732421875
+                ]
+              },
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 15.600432726436829,
+                "variance": 8.21658576003935,
+                "minimum": 12.073030935744896,
+                "maximum": 20.48912752147368,
+                "values_retained": true,
+                "values": [
+                  20.48912752147368,
+                  16.342816937245974,
+                  14.11489636289324,
+                  17.52839300092997,
+                  13.05433160033322,
+                  12.073030935744896
+                ]
+              }
+            }
+          },
+          {
+            "name": "secondary_channel_histogram_time",
+            "axes": [
+              "source_identity",
+              "channel"
+            ],
+            "population_retained": true,
+            "population_row_count": 18,
+            "coordinates": [
+              [
+                5000000,
+                0
+              ],
+              [
+                5000000,
+                1
+              ],
+              [
+                5000000,
+                2
+              ],
+              [
+                5000001,
+                0
+              ],
+              [
+                5000001,
+                1
+              ],
+              [
+                5000001,
+                2
+              ],
+              [
+                5000002,
+                0
+              ],
+              [
+                5000002,
+                1
+              ],
+              [
+                5000002,
+                2
+              ],
+              [
+                5000003,
+                0
+              ],
+              [
+                5000003,
+                1
+              ],
+              [
+                5000003,
+                2
+              ],
+              [
+                5000004,
+                0
+              ],
+              [
+                5000004,
+                1
+              ],
+              [
+                5000004,
+                2
+              ],
+              [
+                5000005,
+                0
+              ],
+              [
+                5000005,
+                1
+              ],
+              [
+                5000005,
+                2
+              ]
+            ],
+            "columns": {
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": [
+                23.020663008933788,
+                23.31991872700744,
+                15.126800828479814,
+                22.67284145977763,
+                6.287933877458267,
+                20.067675474502032,
+                11.168807596844829,
+                19.823030109179562,
+                11.35285138265533,
+                20.815332029800615,
+                10.586268309817372,
+                21.18357866317193,
+                20.98016552736976,
+                11.929398902929082,
+                6.253430370700822,
+                15.517294258021737,
+                10.396058210144655,
+                10.305740339068299
+              ]
+            },
+            "distributions": {
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": {
+                "count": 18,
+                "undefined_count": 0,
+                "mean": 15.60043272643683,
+                "variance": 33.08351349363335,
+                "minimum": 6.253430370700822,
+                "maximum": 23.31991872700744,
+                "values_retained": true,
+                "values": [
+                  23.020663008933788,
+                  23.31991872700744,
+                  15.126800828479814,
+                  22.67284145977763,
+                  6.287933877458267,
+                  20.067675474502032,
+                  11.168807596844829,
+                  19.823030109179562,
+                  11.35285138265533,
+                  20.815332029800615,
+                  10.586268309817372,
+                  21.18357866317193,
+                  20.98016552736976,
+                  11.929398902929082,
+                  6.253430370700822,
+                  15.517294258021737,
+                  10.396058210144655,
+                  10.305740339068299
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "representative_artifact_publication": {
+        "status": "complete",
+        "requested_source_identities": [],
+        "published_source_identities": [],
+        "source_form_artifact_cases": [
+          "model_reconstruction"
+        ]
+      },
+      "artifacts": []
+    },
+    {
+      "policy": "critical_epsilon_child_logit_tail_v1",
+      "critical_epsilon": 1.0,
+      "child_logit_tail_mass": 0.25,
+      "task_relation": {
+        "basis": "orthonormal_haar_2d_v1",
+        "retained_population_tables": [
+          "document",
+          "coefficient_component_histogram"
+        ],
+        "tables": [
+          {
+            "name": "document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "total_coefficient_mse": [
+                0.42225390010409886,
+                0.3502756440590439,
+                0.2555563762934521,
+                0.4903688331886574,
+                0.17225201924641928,
+                0.26000839286197014
+              ]
+            },
+            "distributions": {
+              "total_coefficient_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.3251191942922736,
+                "variance": 0.01163703608512276,
+                "minimum": 0.17225201924641928,
+                "maximum": 0.4903688331886574,
+                "values_retained": true,
+                "values": [
+                  0.42225390010409886,
+                  0.3502756440590439,
+                  0.2555563762934521,
+                  0.4903688331886574,
+                  0.17225201924641928,
+                  0.26000839286197014
+                ]
+              }
+            }
+          },
+          {
+            "name": "coefficient_component_histogram",
+            "axes": [
+              "source_identity",
+              "channel"
+            ],
+            "population_retained": true,
+            "population_row_count": 18,
+            "coordinates": [
+              [
+                5000000,
+                0
+              ],
+              [
+                5000000,
+                1
+              ],
+              [
+                5000000,
+                2
+              ],
+              [
+                5000001,
+                0
+              ],
+              [
+                5000001,
+                1
+              ],
+              [
+                5000001,
+                2
+              ],
+              [
+                5000002,
+                0
+              ],
+              [
+                5000002,
+                1
+              ],
+              [
+                5000002,
+                2
+              ],
+              [
+                5000003,
+                0
+              ],
+              [
+                5000003,
+                1
+              ],
+              [
+                5000003,
+                2
+              ],
+              [
+                5000004,
+                0
+              ],
+              [
+                5000004,
+                1
+              ],
+              [
+                5000004,
+                2
+              ],
+              [
+                5000005,
+                0
+              ],
+              [
+                5000005,
+                1
+              ],
+              [
+                5000005,
+                2
+              ]
+            ],
+            "columns": {
+              "coefficient_histogram_kl": [
+                0.5398582714018944,
+                16.907658203327045,
+                2.2184019934118235,
+                11.091985683343836,
+                3.0904583381472186,
+                2.306348459359679,
+                1.2813954059808648,
+                2.0068699084320474,
+                1.741873821851108,
+                1.871583491994822,
+                3.0309318717631175,
+                2.2455979502038304,
+                0.9744485917841464,
+                3.8471781586895677,
+                2.2264313357448144,
+                0.8534644201129525,
+                6.430827019554376,
+                1.671986500052654
+              ]
+            },
+            "distributions": {
+              "coefficient_histogram_kl": {
+                "count": 18,
+                "undefined_count": 0,
+                "mean": 3.574294412508655,
+                "variance": 16.169224666984633,
+                "minimum": 0.5398582714018944,
+                "maximum": 16.907658203327045,
+                "values_retained": true,
+                "values": [
+                  0.5398582714018944,
+                  16.907658203327045,
+                  2.2184019934118235,
+                  11.091985683343836,
+                  3.0904583381472186,
+                  2.306348459359679,
+                  1.2813954059808648,
+                  2.0068699084320474,
+                  1.741873821851108,
+                  1.871583491994822,
+                  3.0309318717631175,
+                  2.2455979502038304,
+                  0.9744485917841464,
+                  3.8471781586895677,
+                  2.2264313357448144,
+                  0.8534644201129525,
+                  6.430827019554376,
+                  1.671986500052654
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "secondary_synthesis_relation": {
+        "basis": "orthonormal_haar_2d_inverse_synthesis_raster_amplitude",
+        "retained_population_tables": [
+          "secondary_document",
+          "secondary_field_time",
+          "secondary_channel_histogram_time"
+        ],
+        "tables": [
+          {
+            "name": "secondary_document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": [
+                0.4222618043422699,
+                0.3502756953239441,
+                0.2555482089519501,
+                0.49039989709854126,
+                0.17225320637226105,
+                0.26000893115997314
+              ]
+            },
+            "distributions": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.32512462387482327,
+                "variance": 0.011639120900645991,
+                "minimum": 0.17225320637226105,
+                "maximum": 0.49039989709854126,
+                "values_retained": true,
+                "values": [
+                  0.4222618043422699,
+                  0.3502756953239441,
+                  0.2555482089519501,
+                  0.49039989709854126,
+                  0.17225320637226105,
+                  0.26000893115997314
+                ]
+              }
+            }
+          },
+          {
+            "name": "secondary_field_time",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              [
+                5000000
+              ],
+              [
+                5000001
+              ],
+              [
+                5000002
+              ],
+              [
+                5000003
+              ],
+              [
+                5000004
+              ],
+              [
+                5000005
+              ]
+            ],
+            "columns": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": [
+                0.4222617447376251,
+                0.35027506947517395,
+                0.25554803013801575,
+                0.49039965867996216,
+                0.17225365340709686,
+                0.2600083649158478
+              ],
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": [
+                20.50380552825811,
+                11.148410962769605,
+                14.309713426631701,
+                17.474613690770813,
+                10.671886374135491,
+                10.053292496778552
+              ]
+            },
+            "distributions": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.32512442022562027,
+                "variance": 0.01163909424692923,
+                "minimum": 0.17225365340709686,
+                "maximum": 0.49039965867996216,
+                "values_retained": true,
+                "values": [
+                  0.4222617447376251,
+                  0.35027506947517395,
+                  0.25554803013801575,
+                  0.49039965867996216,
+                  0.17225365340709686,
+                  0.2600083649158478
+                ]
+              },
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 14.026953746557377,
+                "variance": 14.87473174821838,
+                "minimum": 10.053292496778552,
+                "maximum": 20.50380552825811,
+                "values_retained": true,
+                "values": [
+                  20.50380552825811,
+                  11.148410962769605,
+                  14.309713426631701,
+                  17.474613690770813,
+                  10.671886374135491,
+                  10.053292496778552
+                ]
+              }
+            }
+          },
+          {
+            "name": "secondary_channel_histogram_time",
+            "axes": [
+              "source_identity",
+              "channel"
+            ],
+            "population_retained": true,
+            "population_row_count": 18,
+            "coordinates": [
+              [
+                5000000,
+                0
+              ],
+              [
+                5000000,
+                1
+              ],
+              [
+                5000000,
+                2
+              ],
+              [
+                5000001,
+                0
+              ],
+              [
+                5000001,
+                1
+              ],
+              [
+                5000001,
+                2
+              ],
+              [
+                5000002,
+                0
+              ],
+              [
+                5000002,
+                1
+              ],
+              [
+                5000002,
+                2
+              ],
+              [
+                5000003,
+                0
+              ],
+              [
+                5000003,
+                1
+              ],
+              [
+                5000003,
+                2
+              ],
+              [
+                5000004,
+                0
+              ],
+              [
+                5000004,
+                1
+              ],
+              [
+                5000004,
+                2
+              ],
+              [
+                5000005,
+                0
+              ],
+              [
+                5000005,
+                1
+              ],
+              [
+                5000005,
+                2
+              ]
+            ],
+            "columns": {
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": [
+                23.02066300899532,
+                23.319918727097868,
+                15.17083484868114,
+                7.290783849456386,
+                6.0841046301921855,
+                20.070344408660244,
+                11.6974467160777,
+                19.83889213527025,
+                11.392801428547152,
+                20.81663872428269,
+                10.440502007274779,
+                21.16670034075497,
+                19.574824857232482,
+                6.19916548474215,
+                6.241668780431842,
+                15.68648498970669,
+                4.193589434915869,
+                10.2798030657131
+              ]
+            },
+            "distributions": {
+              "channel_histogram_kl_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude": {
+                "count": 18,
+                "undefined_count": 0,
+                "mean": 14.026953746557378,
+                "variance": 40.87657476316954,
+                "minimum": 4.193589434915869,
+                "maximum": 23.319918727097868,
+                "values_retained": true,
+                "values": [
+                  23.02066300899532,
+                  23.319918727097868,
+                  15.17083484868114,
+                  7.290783849456386,
+                  6.0841046301921855,
+                  20.070344408660244,
+                  11.6974467160777,
+                  19.83889213527025,
+                  11.392801428547152,
+                  20.81663872428269,
+                  10.440502007274779,
+                  21.16670034075497,
+                  19.574824857232482,
+                  6.19916548474215,
+                  6.241668780431842,
+                  15.68648498970669,
+                  4.193589434915869,
+                  10.2798030657131
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "representative_artifact_publication": {
+        "status": "complete",
+        "requested_source_identities": [],
+        "published_source_identities": [],
+        "source_form_artifact_cases": [
+          "model_reconstruction"
+        ]
+      },
+      "artifacts": []
+    }
+  ]
+}

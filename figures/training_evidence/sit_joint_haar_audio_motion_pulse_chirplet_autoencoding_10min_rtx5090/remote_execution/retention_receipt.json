@@ -1,0 +1,29 @@
+{
+  "schema": "attn-demo.local-artifact-receipt/v1",
+  "status": "failed_evidence_retained",
+  "received_at": "2026-08-29T07:11:11.089387+00:00",
+  "island": "ws-2",
+  "run_name": "sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090-08a30a83ffbf9a11",
+  "machine_identity": "ce4d820d3bee417faf637eaef6522444",
+  "invocation_sha256": "08a30a83ffbf9a1117f2e174e86e9f7f0238156b021ef83caf612fcfc51ce066",
+  "source_revision": "75f8f66a213c9ac8f51701c5c0800951f7e8e7c8",
+  "configuration": "configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090.json",
+  "manifest_sha256": "d7f935a22409b2b60bc42b6100f07c8ac2a318ad88ddc1fc849fcf3a09989289",
+  "producer_returncode": 1,
+  "artifact_count": 5,
+  "controller_artifacts": [],
+  "retained_mappings": [
+    {
+      "remote": "runs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090",
+      "local": "runs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090"
+    },
+    {
+      "remote": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090",
+      "local": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090"
+    },
+    {
+      "remote": "runs/remote_experiments/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090-08a30a83ffbf9a11",
+      "local": "runs/remote_experiments/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090-08a30a83ffbf9a11"
+    }
+  ]
+}

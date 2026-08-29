@@ -1,0 +1,10 @@
+{
+  "schema": "attn-demo.remote-controller-state/v1",
+  "state": "invalid_retained_evidence",
+  "time": "2026-08-29T06:46:38.582029+00:00",
+  "island": "ws-2",
+  "run_name": "sit_joint_task_basis_production_autoembedding_10min_rtx5090_r6-d2bf8b79607ed21d",
+  "invocation_sha256": "d2bf8b79607ed21dd7ff319efe34744f6a62621619bcdef82a1750fb24d9316b",
+  "configuration": "configs/sit_joint_task_basis_production_autoembedding_10min_rtx5090_r6.json",
+  "detail": "FileNotFoundError: received training telemetry has no Mac-local training figure"
+}
