@@ -52,6 +52,6 @@ for spectral axes is finer than stage (stage x frequency-class), the
 same deduction applied one axis further. Task-space MSE fell for every
 source (audio 0.0119->0.0065, motion 0.0238->0.0086).
 
-Raster (haar): truncation 1.4%; autoembedded 44% — the checkerboard
+Raster (haar): truncation 1.4%; autoembedded 29.8% (r6: 32.7%) — the checkerboard
 detail-bias artifact persists at 30 steps; the normalization fix changes
 the objective's stage weighting, not what 10 minutes of training buys.
