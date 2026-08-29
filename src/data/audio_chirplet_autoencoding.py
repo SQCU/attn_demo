@@ -208,6 +208,7 @@ def prepare_analyzed_audio_chirplet_autoencoding(
                 boundary,
                 example.conditioning.complete_rows.values,
                 example.conditioning.complete_rows.valid_counts,
+                example.conditioning.complete_rows.refinement_stages,
             ),
         ),
         policy=policy,

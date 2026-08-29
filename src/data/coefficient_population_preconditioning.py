@@ -17,7 +17,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import math
 
-from .coefficient_population_online import OnlineCoefficientPopulationState
+from .coefficient_population_online import (
+    OnlineCoefficientPopulationState,
+    OnlineStagePopulationState,
+)
 from typing import Literal, NamedTuple
 
 import torch
@@ -126,6 +129,16 @@ def coefficient_population_preconditioning_from_mapping(
     """Parse one exact sparse population relation without implicit entries."""
 
     match values:
+        case {"law": "online_population_root_mean_square_by_refinement_stage_v1"}:
+            # Per-orbit law: the declared lattice symmetries act transitively
+            # only within a refinement stage, so EDM normalization is
+            # licensed per stage — the schedule's own quotient, never a
+            # configured band table. Frozen entries cannot exist.
+            return CoefficientPopulationPreconditioning(
+                law="online_population_root_mean_square_by_refinement_stage_v1",
+                entries=(),
+                online_state=OnlineStagePopulationState(),
+            )
         case {"law": "online_population_root_mean_square_v1"}:
             # Frozenness abolished: no configured entries exist or may
             # exist. The accumulator is born here, seeded exactly by the
@@ -301,6 +314,7 @@ def bind_configured_coefficient_preconditioning(
     boundary: PackedCoefficientRowBoundary,
     reference_values: torch.Tensor,
     live_scalar_counts: torch.Tensor,
+    refinement_stages: torch.Tensor,
 ) -> PackedCoefficientPreconditioning:
     """Bind the declared conditioning law on the coefficient row device.
 
@@ -313,6 +327,37 @@ def bind_configured_coefficient_preconditioning(
     """
 
     match configuration.law:
+        case "online_population_root_mean_square_by_refinement_stage_v1":
+            configuration.online_state.observe_rows_(
+                reference_values,
+                live_scalar_counts,
+                refinement_stages,
+            )
+            sigmas = configuration.online_state.stage_root_mean_squares()
+            stage_count = len(sigmas)
+            return PackedCoefficientPreconditioning(
+                population=PackedCoefficientPopulationSigma(
+                    statistical_class_ids=torch.zeros(
+                        stage_count,
+                        dtype=torch.int64,
+                        device=reference_values.device,
+                    ),
+                    resolution_band_ids=torch.arange(
+                        stage_count,
+                        dtype=torch.int64,
+                        device=reference_values.device,
+                    ),
+                    population_root_mean_squares=torch.tensor(
+                        sigmas,
+                        dtype=torch.float64,
+                        device=reference_values.device,
+                    ),
+                ),
+                complete_row_coordinates=boundary.statistical_coordinates,
+                complete_row_sigma_positions=refinement_stages.to(
+                    torch.int64
+                ).clamp_(0, stage_count - 1),
+            )
         case "online_population_root_mean_square_v1":
             configuration.online_state.observe_rows_(
                 reference_values,

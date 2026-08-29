@@ -102,6 +102,66 @@ class OnlineCoefficientPopulationState:
                 )
 
 
+class OnlineStagePopulationState:
+    """Mergeable per-orbit second-moment state over the coefficient stream.
+
+    The orbits of the declared lattice symmetry group are the refinement
+    stages of the one shared schedule: the group acts transitively within a
+    stage and never across stages, so EDM's single-sigma argument is licensed
+    exactly per stage — the multiscale quotient, not a configured band table.
+    Coarse-to-fine places every stage in every document, so the first
+    document seeds every orbit. Merging is exact and order-free.
+    """
+
+    __slots__ = ("live_scalar_counts", "live_scalar_squared_sums")
+
+    def __init__(self) -> None:
+        self.live_scalar_counts: list[float] = []
+        self.live_scalar_squared_sums: list[float] = []
+
+    def _extend_(self, stage_count: int) -> None:
+        while len(self.live_scalar_counts) < stage_count:
+            self.live_scalar_counts.append(0.0)
+            self.live_scalar_squared_sums.append(0.0)
+
+    def observe_rows_(
+        self,
+        values: torch.Tensor,
+        live_scalar_counts: torch.Tensor,
+        refinement_stages: torch.Tensor,
+    ) -> None:
+        counts, squared_sums = stage_population_moments(
+            values,
+            live_scalar_counts,
+            refinement_stages,
+        )
+        self._extend_(counts.shape[0])
+        for stage in range(counts.shape[0]):
+            self.live_scalar_counts[stage] += float(counts[stage])
+            self.live_scalar_squared_sums[stage] += float(squared_sums[stage])
+
+    def stage_root_mean_squares(self) -> tuple[float, ...]:
+        match any(count > 0.0 for count in self.live_scalar_counts):
+            case True:
+                pass
+            case False:
+                raise ValueError(
+                    "online per-stage population has observed no scalars; "
+                    "bind it with the first document's rows before reading"
+                )
+        fallback = (
+            sum(self.live_scalar_squared_sums)
+            / sum(self.live_scalar_counts)
+        ) ** 0.5
+        return tuple(
+            (squared / count) ** 0.5 if count > 0.0 else fallback
+            for count, squared in zip(
+                self.live_scalar_counts,
+                self.live_scalar_squared_sums,
+            )
+        )
+
+
 def stage_population_moments(
     values: torch.Tensor,
     live_scalar_counts: torch.Tensor,
@@ -185,6 +245,7 @@ def bootstrap_stage_root_mean_squares(
 
 __all__ = [
     "OnlineCoefficientPopulationState",
+    "OnlineStagePopulationState",
     "bootstrap_stage_root_mean_squares",
     "stage_population_moments",
 ]

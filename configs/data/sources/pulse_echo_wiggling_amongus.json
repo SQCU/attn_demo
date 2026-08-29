@@ -26,7 +26,7 @@
         }
       },
       "coefficient_preconditioning": {
-        "law": "online_population_root_mean_square_v1"
+        "law": "online_population_root_mean_square_by_refinement_stage_v1"
       },
       "source": {
         "case": "pulse_echo_amongus_v1",
