@@ -851,7 +851,7 @@ def _publish_live_overview(
 
 def _controller_case(arguments: argparse.Namespace) -> ControllerCase:
     match arguments.operation:
-        case "run":
+        case "run" | "recover":
             return TrainingControllerCase(
                 _experiment_paths(arguments.configuration)
             )
