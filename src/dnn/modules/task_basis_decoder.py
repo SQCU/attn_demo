@@ -3,6 +3,8 @@
 from typing import NamedTuple
 
 import torch
+
+from .task_basis_encoder import _initialize_identity_projection_
 from de_fault_transformer.factorized_projection import (
     ConfiguredLatentEmbedding,
     ConfiguredProjection,
@@ -98,6 +100,8 @@ class TaskBasisDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
+        _initialize_identity_projection_(self.coarsest_basis_row_unembedding)
+        _initialize_identity_projection_(self.refined_basis_row_unembedding)
 
 
 __all__ = [

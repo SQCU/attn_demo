@@ -108,6 +108,13 @@ class TaskBasisEncoder(nn.Module):
             device=device,
             dtype=dtype,
         )
+        # The production affine pair starts at the exact identity round
+        # trip (partial isometry; bias zero): step 0 is lossless and
+        # training explores from there. A random init leaves the pair's
+        # constant component stamped per basis block — a lattice no
+        # amount of doctrine survives.
+        _initialize_identity_projection_(self.coarsest_basis_row_embedding)
+        _initialize_identity_projection_(self.refined_basis_row_embedding)
         self.backbone = PackedCausalTransformer(
             config.encoder_backbone,
             device=device,
@@ -136,6 +143,25 @@ class TaskBasisEncoder(nn.Module):
             dtype=dtype,
         )
         self.config = config
+
+
+def _initialize_identity_projection_(projection: ConfiguredProjection) -> None:
+    """Set one dense production projection to the exact identity map."""
+
+    with torch.no_grad():
+        projection.weight.copy_(
+            torch.eye(
+                projection.weight.shape[0],
+                device=projection.weight.device,
+                dtype=projection.weight.dtype,
+            )
+        )
+        for name, parameter in projection.named_parameters():
+            match name.endswith("bias"):
+                case True:
+                    parameter.zero_()
+                case False:
+                    pass
 
 
 __all__ = [

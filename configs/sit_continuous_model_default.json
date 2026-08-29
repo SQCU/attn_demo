@@ -37,7 +37,10 @@
     "metadata_rvq": {
       "dtype": "float32",
       "descriptor_width": 16,
-      "codebook_sizes": [2048, 2048],
+      "codebook_sizes": [
+        2048,
+        2048
+      ],
       "active_stage_count": 2,
       "exact_residual_radix": 16,
       "token_id_base": 0,
@@ -60,12 +63,14 @@
     },
     "epsilon_ztc_estimator": {
       "num_heads": 8,
-      "normalization_eps": 0.000001,
+      "normalization_eps": 1e-06,
       "context_length": 4096,
       "attention_backend": "flex",
       "attention_native_kernel_target": null,
       "rope_native_kernel_target": null,
-      "rope_dims": [8],
+      "rope_dims": [
+        8
+      ],
       "rope_kind": "standard",
       "rope_theta": 1000000.0,
       "rotary_dims": 16,
@@ -85,13 +90,15 @@
       "num_layers": 8,
       "num_heads": 8,
       "hidden_dim": 512,
-      "normalization_eps": 0.000001,
+      "normalization_eps": 1e-06,
       "context_length": 4096,
       "attention_backend": "flex",
       "attention_native_kernel_target": null,
       "rope_native_kernel_target": null,
       "ffn_native_kernel_target": null,
-      "rope_dims": [8],
+      "rope_dims": [
+        8
+      ],
       "rope_kind": "standard",
       "rope_theta": 1000000.0,
       "rotary_dims": 16,
@@ -135,13 +142,15 @@
       "num_layers": 8,
       "num_heads": 8,
       "hidden_dim": 512,
-      "normalization_eps": 0.000001,
+      "normalization_eps": 1e-06,
       "context_length": 4096,
       "attention_backend": "flex",
       "attention_native_kernel_target": null,
       "rope_native_kernel_target": null,
       "ffn_native_kernel_target": null,
-      "rope_dims": [8],
+      "rope_dims": [
+        8
+      ],
       "rope_kind": "standard",
       "rope_theta": 1000000.0,
       "rotary_dims": 16,
