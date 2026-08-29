@@ -290,21 +290,19 @@ def _realize_refinement_node_mask(
     )
 
 
-def select_refinement_nodes(
+def child_commitment_probability(
     graph: PackedBasisRefinementGraph,
-    *,
-    critical_epsilon: float,
-    child_logit_tail_mass: float,
-) -> BasisRefinementSelection:
-    """Accept causal edges and suppress rejected descendant intervals."""
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return per-edge parent positions and sibling-softmax commitment shares.
+
+    The share is the softmax over one parent's present children of
+    ``child_log_priority``.  This is the single definition of child
+    commitment; both the deterministic tail-mass selection and the
+    rejection-sampling density fields consume it.
+    """
 
     index = graph.index
     node_count = index.node_stages.shape[0]
-    edge_positions = torch.arange(
-        index.child_positions.shape[0],
-        dtype=torch.int64,
-        device=index.child_positions.device,
-    )
     edge_parents = _edge_parent_positions(index)
     children = index.child_positions
     child_logits = graph.child_log_priority.index_select(0, children)
@@ -332,6 +330,20 @@ def select_refinement_nodes(
         0,
         edge_parents,
     ).clamp_min(torch.finfo(exponentials.dtype).tiny)
+    return edge_parents, probability
+
+
+def select_refinement_nodes(
+    graph: PackedBasisRefinementGraph,
+    *,
+    critical_epsilon: float,
+    child_logit_tail_mass: float,
+) -> BasisRefinementSelection:
+    """Accept causal edges and suppress rejected descendant intervals."""
+
+    index = graph.index
+    children = index.child_positions
+    _, probability = child_commitment_probability(graph)
 
     raw_retained = graph.critical_log_epsilon >= math.log(critical_epsilon)
     raw_retained[children] &= probability >= child_logit_tail_mass
@@ -374,6 +386,46 @@ def _minimum_retained_node_mask(
             index.parent_positions.index_select(0, selected)
         ] = True
     return retained
+
+
+def close_refinement_node_mask(
+    graph: PackedBasisRefinementGraph,
+    retained_nodes: torch.Tensor,
+) -> torch.Tensor:
+    """Close one node mask through roots, mandatory rows, and ancestry.
+
+    Idempotent; every selection rule — deterministic thresholds and
+    rejection sampling alike — reaches realization through this one
+    closure.
+    """
+
+    index = graph.index
+    raw_retained = _minimum_retained_node_mask(graph) | retained_nodes
+    maximum_stage = int(
+        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
+        .max()
+        .to("cpu")
+    )
+    for stage in reversed(range(1, maximum_stage + 1)):
+        selected = torch.nonzero(
+            index.node_stages.eq(stage) & raw_retained
+        ).flatten()
+        raw_retained[
+            index.parent_positions.index_select(0, selected)
+        ] = True
+    return raw_retained
+
+
+def select_refinement_nodes_from_node_mask(
+    graph: PackedBasisRefinementGraph,
+    retained_nodes: torch.Tensor,
+) -> BasisRefinementSelection:
+    """Realize one node mask after the shared root/mandatory/ancestor closure."""
+
+    return _realize_refinement_node_mask(
+        graph,
+        close_refinement_node_mask(graph, retained_nodes),
+    )
 
 
 def select_refinement_nodes_from_coefficient_mask(
@@ -711,6 +763,8 @@ def realized_refinement_field(
 
 __all__ = [
     "PackedRefinementLogEpsilonRateCoordinates",
+    "child_commitment_probability",
+    "close_refinement_node_mask",
     "critical_refinement_field",
     "induced_refinement_graph",
     "intrinsic_refinement_field",
@@ -721,5 +775,6 @@ __all__ = [
     "refinement_graph_with_coefficient_child_log_priority",
     "select_finest_lattice_nodes_by_coefficient_row_budget",
     "select_refinement_nodes_from_coefficient_mask",
+    "select_refinement_nodes_from_node_mask",
     "select_refinement_nodes",
 ]

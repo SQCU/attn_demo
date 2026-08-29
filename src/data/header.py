@@ -50,7 +50,17 @@ from .basis_geometry import (
     pack_basis_geometry,
     select_records,
 )
-from .basis_rejection import realize_basis_rejection
+from .basis_rejection import realize_basis_rejection, sample_basis_rejection
+from .refinement_rejection_pdfs import (
+    cap_refinement_mask_to_row_budgets,
+    composed_refinement_log_density,
+    own_magnitude_log_density,
+    refinement_rejection_log_density_from_mapping,
+    refinement_rejection_uniforms,
+    sample_refinement_rejection_mask,
+    sibling_deviation_log_density,
+    subtree_undercommitment_log_density,
+)
 from .basis_rows import (
     BasisRejectionPolicy,
     PackedBasisRows,
@@ -203,7 +213,16 @@ __all__ = [
     "pack_basis_geometry",
     "pack_product_refinement_indices",
     "plane_morton_order",
+    "cap_refinement_mask_to_row_budgets",
+    "composed_refinement_log_density",
+    "own_magnitude_log_density",
     "realize_basis_rejection",
+    "refinement_rejection_log_density_from_mapping",
+    "refinement_rejection_uniforms",
+    "sample_basis_rejection",
+    "sample_refinement_rejection_mask",
+    "sibling_deviation_log_density",
+    "subtree_undercommitment_log_density",
     "refinement_schedule_event_rows",
     "schedule_morton_digits",
     "schedule_morton_order",

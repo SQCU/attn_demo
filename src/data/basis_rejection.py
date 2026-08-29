@@ -1,18 +1,26 @@
 """One graph-policy realization for every coefficient basis."""
 
+from collections.abc import Mapping
 from typing import NamedTuple
 
 import torch
 
 from .basis_refinement_graph import (
+    close_refinement_node_mask,
     induced_refinement_graph,
     select_refinement_nodes,
+    select_refinement_nodes_from_node_mask,
 )
 from .basis_rows import (
     BasisRejectionPolicy,
     BasisRefinementSelection,
     PackedBasisRefinementGraph,
     PackedBasisRows,
+)
+from .refinement_rejection_pdfs import (
+    cap_refinement_mask_to_row_budgets,
+    refinement_rejection_log_density_from_mapping,
+    sample_refinement_rejection_mask,
 )
 
 
@@ -124,9 +132,80 @@ def realize_basis_rejection(
     )
 
 
+def sample_basis_rejection(
+    complete: PackedBasisRows,
+    intrinsic_graph: PackedBasisRefinementGraph,
+    complete_coefficient_energy: torch.Tensor,
+    rejection_sampling: Mapping[str, object],
+) -> RealizedBasisRejection:
+    """Sample one sparsification from the declared composed density.
+
+    The third rejection rule beside epsilon-threshold and child-logit tail
+    selection: the declared configuration composes literal per-node
+    log-density fields, ONE sampler draws a replayable retained mask from
+    that composition, and the shared node-mask closure realizes it. Distinct
+    ``sampling_seed`` values yield distinct ancestor-closed sparsifications
+    of the same signal — a distribution, not a gate. Optional per-document
+    ``coefficient_row_budget`` is a declared operand; nothing is inferred.
+
+    Fragment shape:
+
+        {"density": {"components": [...]},
+         "sampling_seed": 7,
+         "coefficient_row_budget": 4096}   # optional
+    """
+
+    row_energy = (
+        complete.values.to(torch.float32).square()
+        * (
+            torch.arange(
+                complete.values.shape[1],
+                dtype=torch.int64,
+                device=complete.values.device,
+            )[None, :]
+            < complete.valid_counts[:, None]
+        ).to(torch.float32)
+    ).sum(1)
+    log_density = refinement_rejection_log_density_from_mapping(
+        intrinsic_graph,
+        row_energy,
+        rejection_sampling["density"],
+    )
+    retained = close_refinement_node_mask(
+        intrinsic_graph,
+        sample_refinement_rejection_mask(
+            intrinsic_graph,
+            log_density,
+            sampling_seed=int(rejection_sampling["sampling_seed"]),
+        ),
+    )
+    match rejection_sampling:
+        case {"coefficient_row_budget": (int() | float()) as budget}:
+            document_count = complete.document_offsets.shape[0] - 1
+            retained = cap_refinement_mask_to_row_budgets(
+                intrinsic_graph,
+                retained,
+                log_density,
+                torch.full(
+                    (document_count,),
+                    int(budget),
+                    dtype=torch.int64,
+                ),
+            )
+        case _:
+            pass
+    return realize_basis_selection(
+        complete,
+        intrinsic_graph,
+        complete_coefficient_energy,
+        select_refinement_nodes_from_node_mask(intrinsic_graph, retained),
+    )
+
+
 __all__ = [
     "RealizedBasisRejection",
     "basis_policy_row_budgets",
     "realize_basis_rejection",
     "realize_basis_selection",
+    "sample_basis_rejection",
 ]
