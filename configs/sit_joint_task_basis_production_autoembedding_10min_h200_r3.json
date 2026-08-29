@@ -1,0 +1,50 @@
+{
+  "imports": [
+    {
+      "merge": "configs/sit_continuous_model_default.json"
+    },
+    {
+      "merge": "configs/data/sources/haar_dragon.json"
+    },
+    {
+      "merge": "configs/data/sources/audio_chirplet_ghost_in_shell.json"
+    },
+    {
+      "merge": "configs/data/deployments/h200_local_dataset_service.json"
+    },
+    {
+      "merge": "configs/data/sources/parametric_scene_motion_chirplet.json"
+    },
+    {
+      "merge": "configs/data/sources/pulse_echo_wiggling_amongus.json"
+    },
+    {
+      "merge": "configs/data/populations/haar_dragon_uniform_v1.json"
+    },
+    {
+      "merge": "configs/data/populations/audio_chirplet_uniform_v1.json"
+    },
+    {
+      "merge": "configs/data/populations/motion_chirplet_uniform_v1.json"
+    },
+    {
+      "merge": "configs/data/populations/pulse_echo_wiggling_amongus_uniform_v1.json"
+    },
+    {
+      "merge": "configs/training/sit_task_basis_production_autoembedding_10min_h200.json"
+    },
+    {
+      "apply_execution_recipe": "configs/execution/sit_bf16_portable.json"
+    }
+  ],
+  "name": "sit_joint_task_basis_production_autoembedding_10min_h200_r3",
+  "checkpoint": {
+    "directory": "runs/sit_joint_task_basis_production_autoembedding_10min_h200_r3"
+  },
+  "telemetry": {
+    "path": "runs/sit_joint_task_basis_production_autoembedding_10min_h200_r3/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_joint_task_basis_production_autoembedding_10min_h200_r3"
+  }
+}
