@@ -1,0 +1,33 @@
+{
+  "checkpoint": "/home/user/dataset-replicas/r9_final.pt",
+  "sources": {
+    "motion_chirplet": {
+      "relative_coefficient_error": 0.33795442075878074,
+      "normalized_mse_after_c_in": 0.40605005720949755,
+      "per_stage_relative_error": [
+        0.33554072393630774,
+        0.3532882634679659,
+        0.37336658556648245
+      ],
+      "per_stage_energy_fraction": [
+        0.8685523536465198,
+        0.1274221843614258,
+        0.004025461992054479
+      ],
+      "live_scalars": 9216.0,
+      "complete_dual_relative_defect": 1.3258873784919676e-13
+    },
+    "pulse_echo": {
+      "relative_coefficient_error": 0.6252433767570833,
+      "normalized_mse_after_c_in": 0.6252433981123955,
+      "per_stage_relative_error": [
+        0.6252433767570842
+      ],
+      "per_stage_energy_fraction": [
+        1.0
+      ],
+      "live_scalars": 512.0,
+      "complete_dual_relative_defect": 6.186154906705038e-14
+    }
+  }
+}
