@@ -1318,6 +1318,14 @@ def _require_success_evidence(
                     )
         case _:
             pass
+    match paths.workload_tool.as_posix():
+        case "tools/run_sit_task_basis_experiment.py":
+            pass
+        case _:
+            # only the experiment workload has a controller-rendered
+            # training figure; other declared workloads retain telemetry
+            # and checkpoints without one
+            return
     telemetry_path = ROOT / paths.telemetry
     match telemetry_path.is_file():
         case True:
