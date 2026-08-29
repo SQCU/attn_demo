@@ -88,3 +88,24 @@ artifact deletion already reset the evidence record). Audio already
 satisfies the law on its temporal axis (chirp-Fourier); its frequency axis
 is declared non-temporal and its staged wavelet pyramid across frequency
 remains the open half of ledger item 22.
+
+## Audio pyramid — ledger item 22 CLOSED (2026-08-28, fourth pass)
+
+The audio multi-window frame now emits through the SAME shared offset-aware
+butterfly pyramid as every other source (one parameterized butterfly in
+`src/data/wavelets.py`; one fold pair in the finite-product functional;
+audio analysis and synthesis call them with per-family engaged widths and
+window-placement offsets, exact via prefix(o0 + i*2^b) = prefix(i + (o0>>b))).
+There is one encoding schema; sources differ only in declared operands.
+
+- Stage histogram (0.5 s mono, joint config): [19, 53, 168, 616, 1608,
+  5440, 7904, 15808, 31616, 15104, 30208, 12288, 24576] — coefficient rows
+  at all 13 stages; window families bottom out at their own engaged depths
+  as the per-axis law prescribes.
+- Roundtrip identical to the flat frame: amplitude MSE 7.802e-16,
+  coefficient MSE 1.144e-15.
+- Row count 145,408 = exactly windows x bins per family (declared frame,
+  critically matched emission).
+- Epsilon rejection on the staged tree keeps the coarse frontier while
+  thinning fine stages: eps 0.5 -> 10,575 rows; 2.0 -> 6,858; 8.0 -> 2,300
+  with stage-0 rows retained throughout.

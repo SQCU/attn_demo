@@ -1096,3 +1096,12 @@ lost. The `coefficient_preconditioning` sigma tables in the source configs
 were measured over flat relations and are STALE: they must be re-measured
 under the pyramid contract before any new run. The first run under the
 pyramid contract starts the evidence record over.
+
+## 2026-08-28 addendum: ledger item 22 CLOSED
+
+Audio now emits through the shared offset-aware butterfly pyramid (see the
+fourth-pass section of
+`reports/2026-08-28-coarse-to-fine-existence/pyramid-implementation-evidence.md`):
+all 13 stages coefficient-bearing, roundtrip exactness preserved at
+7.8e-16, one encoding schema across haar, audio, motion, and pulse echo.
+No source retains a private fold, stage law, or basis-assignment scheme.

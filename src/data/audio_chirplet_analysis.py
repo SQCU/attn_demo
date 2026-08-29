@@ -284,11 +284,6 @@ def _complete_frame_row_chunks(
         dtype=torch.float32,
         device=clips.values.device,
     )
-    refinement_stage = max(
-        max(root_time_extent - 1, 0).bit_length(),
-        max(root_epoch_samples - 1, 0).bit_length(),
-    )
-
     for window_family, (length, hop) in enumerate(
         zip(config.window_lengths, config.hop_lengths)
     ):
@@ -302,11 +297,6 @@ def _complete_frame_row_chunks(
         window = _window_values(length, config.window_law, device=clips.values.device)
         signed_frequencies = _signed_frequencies(length, device=clips.values.device)
         shifted_frequencies = signed_frequencies + length // 2
-        frequency_coordinates = torch.div(
-            shifted_frequencies * root_epoch_samples,
-            length,
-            rounding_mode="floor",
-        )
         availability_samples = first_window_start + window_ordinals * hop + length
         root_epochs = torch.div(
             availability_samples - 1,
