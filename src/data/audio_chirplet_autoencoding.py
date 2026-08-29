@@ -207,6 +207,7 @@ def prepare_analyzed_audio_chirplet_autoencoding(
                 coefficient_preconditioning,
                 boundary,
                 example.conditioning.complete_rows.values,
+                example.conditioning.complete_rows.valid_counts,
             ),
         ),
         policy=policy,

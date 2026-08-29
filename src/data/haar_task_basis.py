@@ -314,6 +314,7 @@ def prepare_analyzed_haar_task_basis_autoencoding(
                 coefficient_preconditioning,
                 boundary,
                 target.complete_rows.values,
+                target.complete_rows.valid_counts,
             ),
         ),
         policy=policy,

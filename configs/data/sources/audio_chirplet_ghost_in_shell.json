@@ -1,16 +1,38 @@
 {
   "imports": [
-    {"merge": "configs/data/datasets/ghost_in_the_shell_audio_v1.json"},
-    {"merge": "configs/data/datasets/ghost_in_the_shell_audio_opus_donor_v1.json"}
+    {
+      "merge": "configs/data/datasets/ghost_in_the_shell_audio_v1.json"
+    },
+    {
+      "merge": "configs/data/datasets/ghost_in_the_shell_audio_opus_donor_v1.json"
+    }
   ],
   "task_basis_source_members": {
     "audio_chirplet": {
       "task_basis_source": {
         "name": "source_assigned_complex_audio_chirplet_frame_v2",
         "audio_chirplet": {
-          "window_lengths": [256, 1024, 4096],
-          "hop_lengths": [128, 512, 2048],
-          "chirp_rates_hz_per_second": [-2048, -512, -128, -32, 0, 32, 128, 512, 2048],
+          "window_lengths": [
+            256,
+            1024,
+            4096
+          ],
+          "hop_lengths": [
+            128,
+            512,
+            2048
+          ],
+          "chirp_rates_hz_per_second": [
+            -2048,
+            -512,
+            -128,
+            -32,
+            0,
+            32,
+            128,
+            512,
+            2048
+          ],
           "chirp_rate_assignment_law": "sample_identity_phase_window_round_robin_v1",
           "window_law": "rectangular_v1",
           "boundary_law": "zero_extension_v1",
@@ -18,24 +40,7 @@
         }
       },
       "coefficient_preconditioning": {
-        "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
-        "entries": [
-          {
-            "statistical_class_id": 0,
-            "resolution_band_id": 0,
-            "population_root_mean_square": 0.0601632202941713
-          },
-          {
-            "statistical_class_id": 0,
-            "resolution_band_id": 1,
-            "population_root_mean_square": 0.060138531080130044
-          },
-          {
-            "statistical_class_id": 0,
-            "resolution_band_id": 2,
-            "population_root_mean_square": 0.060045278966540314
-          }
-        ]
+        "law": "online_population_root_mean_square_v1"
       },
       "source": {
         "case": "audio_chirplet_codec_rate_authority_v1",
@@ -48,7 +53,9 @@
           "range_retry_count": 5,
           "desired_replica_count": 2,
           "range_worker_count": 2,
-          "seed_endpoints": ["100.102.120.16:49751"]
+          "seed_endpoints": [
+            "100.102.120.16:49751"
+          ]
         },
         "rate_authority": {
           "case": "opus_packet_reanalysis_v1",
@@ -64,8 +71,17 @@
             "range_worker_count": 2,
             "seed_endpoints": []
           },
-          "duration_classes_seconds": [2, 8, 16],
-          "configured_bitrates_bits_per_second": [16000, 32000, 64000, 128000],
+          "duration_classes_seconds": [
+            2,
+            8,
+            16
+          ],
+          "configured_bitrates_bits_per_second": [
+            16000,
+            32000,
+            64000,
+            128000
+          ],
           "sampling_seed": 72517,
           "decoder_timeout_seconds": 120.0
         }

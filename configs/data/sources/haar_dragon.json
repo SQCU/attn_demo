@@ -1,6 +1,8 @@
 {
   "imports": [
-    {"merge": "configs/data/datasets/procedural_dragon_v1.json"}
+    {
+      "merge": "configs/data/datasets/procedural_dragon_v1.json"
+    }
   ],
   "task_basis_source_members": {
     "haar_dragon": {
@@ -15,29 +17,7 @@
         }
       },
       "coefficient_preconditioning": {
-        "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
-        "entries": [
-          {
-            "statistical_class_id": 0,
-            "resolution_band_id": 0,
-            "population_root_mean_square": 4.189556610675744
-          },
-          {
-            "statistical_class_id": 1,
-            "resolution_band_id": 1,
-            "population_root_mean_square": 0.28626069999139975
-          },
-          {
-            "statistical_class_id": 1,
-            "resolution_band_id": 2,
-            "population_root_mean_square": 0.11547247806291219
-          },
-          {
-            "statistical_class_id": 1,
-            "resolution_band_id": 3,
-            "population_root_mean_square": 0.04785037752987594
-          }
-        ]
+        "law": "online_population_root_mean_square_v1"
       },
       "source": {
         "case": "dragon_haar_v1",

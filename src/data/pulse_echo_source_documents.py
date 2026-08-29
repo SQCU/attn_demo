@@ -669,6 +669,7 @@ def prepare_analyzed_pulse_echo_autoencoding(
                 coefficient_preconditioning,
                 boundary,
                 target.complete_rows.values,
+                target.complete_rows.valid_counts,
             ),
         ),
         policy=policy,

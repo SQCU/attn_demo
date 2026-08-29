@@ -1,63 +1,268 @@
 {
   "imports": [
-    {"merge": "configs/data/datasets/procedural_amongus_pulse_echo_v1.json"}
+    {
+      "merge": "configs/data/datasets/procedural_amongus_pulse_echo_v1.json"
+    }
   ],
   "task_basis_source_members": {
     "pulse_echo": {
       "task_basis_source": {
         "name": "finite_product_pulse_echo_chirplet_v1",
         "pulse_echo": {
-          "block_extents": [4, 8, 2, 2],
-          "chirp_rates_cycles_per_block": [0.125, 1.0, 0.0, 0.0],
+          "block_extents": [
+            4,
+            8,
+            2,
+            2
+          ],
+          "chirp_rates_cycles_per_block": [
+            0.125,
+            1.0,
+            0.0,
+            0.0
+          ],
           "boundary_law": "periodic_block_zero_extended_terminal_v1",
           "support_rms_law": "document_coefficient_row_l2_rms_v1"
         }
       },
       "coefficient_preconditioning": {
-        "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
-        "entries": [
-          {
-            "statistical_class_id": 0,
-            "resolution_band_id": 0,
-            "population_root_mean_square": 0.00904259036076719
-          }
-        ]
+        "law": "online_population_root_mean_square_v1"
       },
       "source": {
         "case": "pulse_echo_amongus_v1",
         "scene": {
-          "volume_identities": ["opus_a_v1", "opus_b_v1"],
-          "volume_extent_ranges": [[12, 20], [20, 32], [20, 32]],
-          "target_translation_ranges": [[-0.20, 0.20], [-0.12, 0.12], [-0.20, 0.20]],
-          "target_rotation_ranges": [[-0.25, 0.25], [-0.35, 0.35], [-0.25, 0.25]],
-          "target_scale_ranges": [[0.75, 1.25], [0.75, 1.25], [0.75, 1.25]],
-          "trajectory_amplitude_ranges": [[0.02, 0.10], [0.01, 0.06], [0.02, 0.08]],
-          "trajectory_period_ranges": [[5.0, 13.0], [4.0, 11.0], [6.0, 15.0]],
-          "pivot_y_range": [-0.20, 0.20],
-          "emitter_translation_ranges": [[-0.06, 0.06], [-0.04, 0.04], [-0.06, 0.06]],
-          "receiver_translation_ranges": [[-0.06, 0.06], [-0.04, 0.04], [-0.06, 0.06]],
-          "target_gain_range": [0.65, 1.35],
-          "target_rgb_ranges": [[0.20, 1.00], [0.20, 1.00], [0.20, 1.00]],
-          "background_scatterer_count_range": [0, 12],
-          "background_reflectivity_range": [0.0, 0.16],
-          "background_rgb_ranges": [[0.05, 0.90], [0.05, 0.90], [0.05, 0.90]],
-          "background_scale_ranges": [[0.03, 0.16], [0.03, 0.16], [0.03, 0.16]],
-          "noise_standard_deviation_range": [0.0, 0.035],
-          "receiver_dropout_probability_range": [0.0, 0.25],
+          "volume_identities": [
+            "opus_a_v1",
+            "opus_b_v1"
+          ],
+          "volume_extent_ranges": [
+            [
+              12,
+              20
+            ],
+            [
+              20,
+              32
+            ],
+            [
+              20,
+              32
+            ]
+          ],
+          "target_translation_ranges": [
+            [
+              -0.2,
+              0.2
+            ],
+            [
+              -0.12,
+              0.12
+            ],
+            [
+              -0.2,
+              0.2
+            ]
+          ],
+          "target_rotation_ranges": [
+            [
+              -0.25,
+              0.25
+            ],
+            [
+              -0.35,
+              0.35
+            ],
+            [
+              -0.25,
+              0.25
+            ]
+          ],
+          "target_scale_ranges": [
+            [
+              0.75,
+              1.25
+            ],
+            [
+              0.75,
+              1.25
+            ],
+            [
+              0.75,
+              1.25
+            ]
+          ],
+          "trajectory_amplitude_ranges": [
+            [
+              0.02,
+              0.1
+            ],
+            [
+              0.01,
+              0.06
+            ],
+            [
+              0.02,
+              0.08
+            ]
+          ],
+          "trajectory_period_ranges": [
+            [
+              5.0,
+              13.0
+            ],
+            [
+              4.0,
+              11.0
+            ],
+            [
+              6.0,
+              15.0
+            ]
+          ],
+          "pivot_y_range": [
+            -0.2,
+            0.2
+          ],
+          "emitter_translation_ranges": [
+            [
+              -0.06,
+              0.06
+            ],
+            [
+              -0.04,
+              0.04
+            ],
+            [
+              -0.06,
+              0.06
+            ]
+          ],
+          "receiver_translation_ranges": [
+            [
+              -0.06,
+              0.06
+            ],
+            [
+              -0.04,
+              0.04
+            ],
+            [
+              -0.06,
+              0.06
+            ]
+          ],
+          "target_gain_range": [
+            0.65,
+            1.35
+          ],
+          "target_rgb_ranges": [
+            [
+              0.2,
+              1.0
+            ],
+            [
+              0.2,
+              1.0
+            ],
+            [
+              0.2,
+              1.0
+            ]
+          ],
+          "background_scatterer_count_range": [
+            0,
+            12
+          ],
+          "background_reflectivity_range": [
+            0.0,
+            0.16
+          ],
+          "background_rgb_ranges": [
+            [
+              0.05,
+              0.9
+            ],
+            [
+              0.05,
+              0.9
+            ],
+            [
+              0.05,
+              0.9
+            ]
+          ],
+          "background_scale_ranges": [
+            [
+              0.03,
+              0.16
+            ],
+            [
+              0.03,
+              0.16
+            ],
+            [
+              0.03,
+              0.16
+            ]
+          ],
+          "noise_standard_deviation_range": [
+            0.0,
+            0.035
+          ],
+          "receiver_dropout_probability_range": [
+            0.0,
+            0.25
+          ],
           "sampling_seed": 271828
         },
-        "support_extent_ranges": [[4, 12], [8, 24], [2, 6], [2, 6]],
-        "temporal_root_block_extents": [2, 2],
-        "pulse_interval_seconds_range": [0.0015, 0.0025],
-        "fast_time_sample_interval_seconds_range": [0.00000020, 0.00000030],
-        "elevation_pitch_range": [0.06, 0.10],
-        "azimuth_pitch_range": [0.06, 0.10],
+        "support_extent_ranges": [
+          [
+            4,
+            12
+          ],
+          [
+            8,
+            24
+          ],
+          [
+            2,
+            6
+          ],
+          [
+            2,
+            6
+          ]
+        ],
+        "temporal_root_block_extents": [
+          2,
+          2
+        ],
+        "pulse_interval_seconds_range": [
+          0.0015,
+          0.0025
+        ],
+        "fast_time_sample_interval_seconds_range": [
+          2e-07,
+          3e-07
+        ],
+        "elevation_pitch_range": [
+          0.06,
+          0.1
+        ],
+        "azimuth_pitch_range": [
+          0.06,
+          0.1
+        ],
         "range_minimum": 0.35,
         "range_maximum": 1.85,
         "carrier_cycles_per_range_unit": 12.0,
         "transmit_chirp_cycles_per_window": 2.0,
         "transmit_window_fraction": 0.5,
-        "sensor_rgb_response": [0.30, 0.55, 0.15]
+        "sensor_rgb_response": [
+          0.3,
+          0.55,
+          0.15
+        ]
       }
     }
   }
