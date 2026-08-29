@@ -425,6 +425,7 @@ def prepare_complete_finite_product_chirplet_documents(
                 blocks,
                 extents,
                 root_extents,
+                temporal_axis_count,
             )
         case unsupported:
             raise TypeError(

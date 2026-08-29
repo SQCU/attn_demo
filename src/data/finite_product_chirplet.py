@@ -566,13 +566,73 @@ def _chirp_phase(
     return phase
 
 
+def _axis_haar_forward(tensor: torch.Tensor, axis: int) -> torch.Tensor:
+    """Full-depth bounded orthonormal Haar along one axis, Mallat-packed.
+
+    Detail bands of each fold level are appended after the smooth prefix,
+    finest level last; an odd leftover passes through unchanged. Exactly
+    invertible by `_axis_haar_inverse`.
+    """
+
+    length = tensor.shape[axis]
+    parts: list[torch.Tensor] = []
+    current = tensor
+    while current.shape[axis] > 1:
+        even = current[(slice(None),) * axis + (slice(0, None, 2),)]
+        odd = current[(slice(None),) * axis + (slice(1, None, 2),)]
+        pairs = odd.shape[axis]
+        smooth = torch.cat(
+            (
+                (even.narrow(axis, 0, pairs) + odd) * _INVERSE_SQRT2,
+                even.narrow(axis, pairs, even.shape[axis] - pairs),
+            ),
+            dim=axis,
+        )
+        parts.append((even.narrow(axis, 0, pairs) - odd) * _INVERSE_SQRT2)
+        current = smooth
+    return torch.cat([current] + list(reversed(parts)), dim=axis)
+
+
+def _axis_haar_inverse(tensor: torch.Tensor, axis: int) -> torch.Tensor:
+    length = tensor.shape[axis]
+    level_lengths: list[int] = []
+    current_length = length
+    while current_length > 1:
+        level_lengths.append(current_length // 2)
+        current_length = current_length - current_length // 2
+    cursor = length
+    current = tensor.narrow(axis, 0, current_length)
+    for pairs in level_lengths:
+        cursor -= pairs
+        detail = tensor.narrow(axis, cursor, pairs)
+        smooth_pairs = current.narrow(axis, 0, pairs)
+        tail = current.narrow(axis, pairs, current.shape[axis] - pairs)
+        even = (smooth_pairs + detail) * _INVERSE_SQRT2
+        odd = (smooth_pairs - detail) * _INVERSE_SQRT2
+        child_shape = list(even.shape)
+        child_shape[axis] = pairs * 2
+        interleaved = torch.stack((even, odd), dim=axis + 1).reshape(
+            child_shape
+        )
+        current = torch.cat((interleaved, tail), dim=axis)
+    return current
+
+
 def _analyze_document(
     field: torch.Tensor,
     domain_extents: torch.Tensor,
     padded_extents: torch.Tensor,
     block_extents: torch.Tensor,
     chirp_rates_q16: torch.Tensor,
+    temporal_axis_count: int,
 ) -> torch.Tensor:
+    """Per-axis basis law: temporal axes are chirp-modulated orthonormal
+    Fourier (change is chirp-encoded at every scale through the spectral
+    across-block fold — the FFT recursion); spatial axes are full-depth
+    orthonormal Haar wavelets (containment without a fictitious ordering of
+    change). The role comes from the declared temporal-axis count, never
+    from a source kind."""
+
     blocks = _block_tensor(
         field,
         domain_extents,
@@ -587,13 +647,20 @@ def _analyze_document(
         field.device,
     )
     modulation = torch.polar(torch.ones_like(phase), -2.0 * math.pi * phase)
-    transform_axes = tuple(range(1, block_extents.shape[0] + 1))
-    coefficients = torch.fft.fftn(
-        blocks.to(modulation.dtype) * modulation[..., None],
-        dim=transform_axes,
-        norm="ortho",
-    )
-    return torch.fft.fftshift(coefficients, dim=transform_axes)
+    temporal_axes = tuple(range(1, temporal_axis_count + 1))
+    coefficients = blocks.to(modulation.dtype) * modulation[..., None]
+    if temporal_axes:
+        coefficients = torch.fft.fftshift(
+            torch.fft.fftn(
+                coefficients,
+                dim=temporal_axes,
+                norm="ortho",
+            ),
+            dim=temporal_axes,
+        )
+    for axis in range(temporal_axis_count + 1, block_extents.shape[0] + 1):
+        coefficients = _axis_haar_forward(coefficients, axis)
+    return coefficients
 
 
 def _document_support_rms(
@@ -625,6 +692,7 @@ def analyze_finite_product_chirplets(
     blocks: PackedFiniteProductBlockCoordinates,
     block_extents: torch.Tensor,
     declared_root_extents: torch.Tensor,
+    temporal_axis_count: int,
 ) -> PackedFiniteProductChirpletRows:
     """Apply the complete chirplet functional at arbitrary finite domain rank."""
 
@@ -665,6 +733,7 @@ def analyze_finite_product_chirplets(
             padded_extents[document],
             extents,
             blocks.chirp_rates_q16[block_begin:block_end],
+            temporal_axis_count,
         ).reshape(local_blocks, frequency_count, fields.values.shape[1])
         # Butterfly pyramid per causal root: the coefficient relation is
         # emitted coarse to fine, with stage-0 smooth spectra and per-stage
@@ -888,10 +957,20 @@ def _synthesize_document(
     domain_extents: torch.Tensor,
     block_extents: torch.Tensor,
     chirp_rates_q16: torch.Tensor,
+    temporal_axis_count: int,
 ) -> torch.Tensor:
-    transform_axes = tuple(range(1, block_extents.shape[0] + 1))
-    ordered = torch.fft.ifftshift(coefficients, dim=transform_axes)
-    blocks = torch.fft.ifftn(ordered, dim=transform_axes, norm="ortho")
+    for axis in range(
+        block_extents.shape[0], temporal_axis_count, -1
+    ):
+        coefficients = _axis_haar_inverse(coefficients, axis)
+    temporal_axes = tuple(range(1, temporal_axis_count + 1))
+    blocks = coefficients
+    if temporal_axes:
+        blocks = torch.fft.ifftn(
+            torch.fft.ifftshift(coefficients, dim=temporal_axes),
+            dim=temporal_axes,
+            norm="ortho",
+        )
     phase = _chirp_phase(
         blocks.shape[0],
         block_extents,
@@ -1122,6 +1201,7 @@ def synthesize_finite_product_chirplets(
                 domain_extents,
                 block_extents,
                 block_chirp_rates_q16,
+                temporal_count,
             )
         )
         domain_parts.append(domain_extents)
