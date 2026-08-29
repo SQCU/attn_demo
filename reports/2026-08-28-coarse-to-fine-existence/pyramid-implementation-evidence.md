@@ -34,3 +34,33 @@ lattices emit the same pyramid. Per acceptance gate clause 7 this is a
 declared analysis change: epsilon policy coordinates recalibrate and
 pre/post-change results are non-comparable; the joint run must be re-run
 under the new contract.
+
+## Arbitrary-rank/temporal matrix (2026-08-28, second pass)
+
+Audit found and fixed one generic-correctness defect: pyramid stage digit
+widths derived from each root's EFFECTIVE extents instead of the DECLARED
+buffered root extents, mis-staging ragged temporal tail roots whose
+effective bit-length is below nominal (e.g. buffered 4, tail 2). Configured
+sources were unaffected (tails of extent 1); the defect was latent and is
+now closed with the width source corrected in `_pyramid_stage_extents` and
+declared extents threaded through analysis and synthesis.
+
+Full matrix through `prepare_complete_finite_product_chirplet_documents`
+plus decoded-geometry synthesis (dual exactness, parent-before-child,
+per-document address/stage uniqueness, every stage coefficient-bearing —
+all hold in every case):
+
+  R1 T0          rows    36 stages [4, 4, 4, 8, 16]    dual 1.2e-07
+  R1 T1 tail2    rows    22 stages [8, 4, 10]          dual 1.3e-07
+  R2 T1 tail2    rows   144 stages [24, 48, 72]        dual 1.6e-07
+  R3 T2          rows   300 stages [16, 56, 108, 120]  dual 1.2e-07
+  R4 T2 tail2    rows  1536 stages [32, 352, 1152]     dual 1.6e-07
+  R5 T3          rows   256 stages [8, 248]            dual 2.1e-07
+  R6 T6 all-t    rows   256 stages [4, 252]            dual 2.3e-07
+  R6 T0 all-s    rows   256 stages [1, 63, 192]        dual 1.7e-07
+
+Two-stage histograms at R5/R6 are correct, not degenerate: extent-2 axes
+hold one digit each, and the synchronized schedule folds them in one
+2^k-ary stage. Configured pulse-echo and motion results are bit-compatible
+with the first pass ([384, 4736, 1536] / [1024, 6144, 17408], dual 2.0e-07
+/ 1.8e-07).
