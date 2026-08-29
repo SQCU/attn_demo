@@ -159,7 +159,7 @@ def lemma_parseval():
     )
     field_energy = float(field.to(torch.float64).square().sum())
     coefficient_energy = float(
-        coefficients.to(torch.float64).abs().square().sum()
+        coefficients.to(torch.complex128).abs().square().sum()
     )
     print("[3] Parseval exactness (declared analysis, T=1 R=3 document)")
     print(f"    field energy       {field_energy:.17g}")
@@ -223,12 +223,32 @@ def lemma_orbit_bootstrap():
         )
         print(
             f"    stage {stage}: population RMS {float(population_rms[stage]):.6f}"
-            f"  one-doc 95% interval [{float(lower[stage]):.6f},"
+            f"  doc-0 95% interval [{float(lower[stage]):.6f},"
             f" {float(upper[stage]):.6f}]  covered={covered}"
+            f"  (stage rows in one doc: {stage_rows[stage]})"
         )
     print(
         "    replayable (identical seed, bit-identical draws):",
         bool(draws.eq(replay).all()),
+    )
+    coverage = torch.zeros(3, dtype=torch.float64)
+    for ordinal, (values, stages) in enumerate(documents):
+        document_draws = bootstrap_stage_root_mean_squares(
+            values,
+            counts_full,
+            stages,
+            resample_count=256,
+            sampling_seed=29 + ordinal,
+        )
+        coverage += (
+            document_draws.quantile(0.025, dim=0).le(population_rms)
+            & document_draws.quantile(0.975, dim=0).ge(population_rms)
+        ).to(torch.float64)
+    coverage /= len(documents)
+    print(
+        "    95% interval coverage rate over 64 single-document bootstraps"
+        " (per stage, nominal 0.95; percentile intervals undercover at"
+        f" tiny n): {[round(float(v), 3) for v in coverage]}"
     )
 
 
