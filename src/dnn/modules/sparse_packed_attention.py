@@ -248,8 +248,42 @@ def build_sparse_packed_local_causal_block_mask(
     )
 
 
+def build_capacity_padded_local_causal_block_mask(
+    *,
+    document_offsets: torch.Tensor,
+    document_ids: torch.Tensor,
+    positions: torch.Tensor,
+    local_window: int,
+    row_terminal: torch.Tensor,
+    block_size: int = 128,
+) -> BlockMask:
+    """Mask over one fixed-capacity padded relation, voided past the terminal.
+
+    The relation includes the pad document; ``row_terminal`` is the true row
+    count, and ``within_terminal`` in ``mask_mod`` voids every pad row, so
+    the kernels see one shape per capacity while the data rides the count.
+    """
+
+    tensors = _sparse_packed_local_causal_block_tensors(
+        document_offsets,
+        document_ids,
+        positions,
+        local_window,
+        block_size,
+    )
+    return build_sparse_packed_local_causal_block_mask_from_tensors(
+        document_offsets=document_offsets,
+        positions=positions,
+        logical_row_terminal=row_terminal,
+        local_window=local_window,
+        block_size=block_size,
+        tensors=tensors,
+    )
+
+
 __all__ = [
     "SparseAttentionBandTensors",
+    "build_capacity_padded_local_causal_block_mask",
     "build_sparse_packed_local_causal_block_mask",
     "build_sparse_packed_local_causal_block_mask_from_tensors",
 ]

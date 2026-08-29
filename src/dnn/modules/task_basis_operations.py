@@ -34,6 +34,10 @@ from src.data.epsilon_ztc_estimator_relation import (
     PackedEpsilonZTCCensoredSequenceLayout,
     prepare_epsilon_ztc_relation,
 )
+from src.data.local_causal_cones import (
+    local_causal_cone_starts,
+    maximal_capacity_partition,
+)
 from src.data.task_basis_document_execution import (
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
@@ -454,21 +458,24 @@ def autoembed_normalized_task_basis_rows(
     row_count = packet.rows.values.shape[0]
     for row_start in range(0, row_count, row_capacity):
         row_stop = min(row_count, row_start + row_capacity)
-        row_positions = torch.arange(
+        # fixed-capacity span: the tail repeats the final row so kernel
+        # shapes never depend on the data; only the valid prefix lands
+        span_positions = torch.arange(
             row_start,
-            row_stop,
+            row_start + row_capacity,
             dtype=torch.int64,
             device=packet.rows.values.device,
-        )
+        ).clamp_(max=row_count - 1)
         normalized_span = autoembed_normalized_task_basis_row_span(
             model,
             packet,
-            row_positions,
+            span_positions,
         )
+        valid_count = row_stop - row_start
         normalized_values.index_copy_(
             0,
-            row_positions,
-            normalized_span.values.detach(),
+            span_positions[:valid_count],
+            normalized_span.values[:valid_count].detach(),
         )
     return _task_basis_rows_with_values(
         packet.content_layout,
@@ -1350,14 +1357,28 @@ def epsilon_ztc_candidate_execution_spans(
     *,
     physical_row_capacity: int,
 ) -> tuple[EpsilonZTCCandidateExecutionSpan, ...]:
-    """Partition candidates by exact deep reach plus bounded query ownership."""
+    """Partition candidates by exact deep reach plus bounded query ownership.
+
+    Key rows of one span are a contiguous physical range, so the deep cone
+    is one interval whose size is ``key_stop - cone_start[key_start]``
+    (interval lemmas of ``local_causal_cones``); the per-span charge is that
+    size plus the owned candidate count, monotone in the cut, so every cut
+    is one ``searchsorted`` — no bisection and no repeated searches.
+    """
 
     sequence = prepared.epsilon_ztc.relation.sequence
     candidates = sequence.candidates
     estimator_context = model.config.epsilon_ztc_estimator.context_length
     backbone = model.encoder.backbone
+    cone_starts = local_causal_cone_starts(
+        sequence.document_ids,
+        sequence.sequence_positions,
+        layer_count=backbone.config.num_layers,
+        local_window=backbone.config.context_length,
+    )
     spans = []
     document_count = sequence.document_offsets.shape[0] - 1
+    parent_key_positions = candidates.parent_key_positions
     for document_ordinal in range(document_count):
         sequence_start = int(
             sequence.document_offsets[document_ordinal].detach().to("cpu")
@@ -1373,74 +1394,48 @@ def epsilon_ztc_candidate_execution_spans(
             .to("cpu")
         )
         while candidate_start < candidate_limit:
-            search_start = candidate_start + 1
-            search_stop = min(
-                candidate_limit,
-                candidate_start + physical_row_capacity,
-            )
-            accepted_stop = candidate_start
-            while search_start <= search_stop:
-                candidate_stop = (search_start + search_stop) // 2
-                first_parent = int(
-                    candidates.parent_key_positions[candidate_start]
-                    .detach()
-                    .to("cpu")
-                )
-                last_parent = int(
-                    candidates.parent_key_positions[candidate_stop - 1]
-                    .detach()
-                    .to("cpu")
-                )
-                key_start = max(
-                    sequence_start,
-                    first_parent - estimator_context + 1,
-                )
-                key_stop = last_parent + 1
-                deep_span = packed_causal_recompute_span(
-                    sequence.document_ids,
-                    sequence.document_offsets,
-                    sequence.sequence_positions,
-                    torch.arange(
-                        key_start,
-                        key_stop,
-                        dtype=torch.int64,
-                        device=sequence.sequence_positions.device,
-                    ),
-                    layer_count=backbone.config.num_layers,
-                    local_window=backbone.config.context_length,
-                )
-                physical_cost = (
-                    deep_span.input_logical_positions.shape[0]
-                    + candidate_stop
-                    - candidate_start
-                )
-                match physical_cost <= physical_row_capacity:
-                    case True:
-                        accepted_stop = candidate_stop
-                        search_start = candidate_stop + 1
-                    case False:
-                        search_stop = candidate_stop - 1
-            match accepted_stop > candidate_start:
-                case True:
-                    pass
-                case False:
-                    raise ValueError(
-                        "epsilon-ZTC candidate and exact deep dependency "
-                        "cannot fit the declared physical carrier"
-                    )
             first_parent = int(
-                candidates.parent_key_positions[candidate_start]
-                .detach()
-                .to("cpu")
-            )
-            last_parent = int(
-                candidates.parent_key_positions[accepted_stop - 1]
-                .detach()
-                .to("cpu")
+                parent_key_positions[candidate_start].detach().to("cpu")
             )
             key_start = max(
                 sequence_start,
                 first_parent - estimator_context + 1,
+            )
+            cone_base = int(cone_starts[key_start].detach().to("cpu"))
+            window_parents = parent_key_positions[
+                candidate_start:candidate_limit
+            ]
+            charges = (
+                window_parents
+                + 1
+                - cone_base
+                + torch.arange(
+                    1,
+                    window_parents.shape[0] + 1,
+                    dtype=torch.int64,
+                    device=window_parents.device,
+                )
+            )
+            admitted = int(
+                torch.searchsorted(
+                    charges,
+                    charges.new_tensor(physical_row_capacity),
+                    right=True,
+                )
+            )
+            match admitted:
+                case 0:
+                    raise ValueError(
+                        "epsilon-ZTC candidate and exact deep dependency "
+                        "cannot fit the declared physical carrier"
+                    )
+                case _:
+                    pass
+            accepted_stop = candidate_start + admitted
+            last_parent = int(
+                parent_key_positions[accepted_stop - 1]
+                .detach()
+                .to("cpu")
             )
             key_stop = last_parent + 1
             key_physical_positions = torch.arange(
@@ -1874,67 +1869,36 @@ def task_basis_decoder_encoder_dependency_spans(
         0,
         encoder_order,
     )
-    spans = []
-    dependency_start = 0
-    dependency_limit = ordered_encoder_positions.shape[0]
     backbone = model.encoder.backbone
     encoder_layout = prepared_encoding.sequence_layout
-    while dependency_start < dependency_limit:
-        search_start = dependency_start + 1
-        search_stop = min(
-            dependency_limit,
-            dependency_start + physical_row_capacity,
+    owned_physical = encoder_layout.continuous_positions.index_select(
+        0,
+        ordered_encoder_positions,
+    )
+    cone_starts = local_causal_cone_starts(
+        encoder_layout.document_ids,
+        encoder_layout.local_ordinals,
+        layer_count=backbone.config.num_layers,
+        local_window=backbone.config.context_length,
+    )
+    span_starts, span_stops = maximal_capacity_partition(
+        cone_starts,
+        owned_physical,
+        physical_row_capacity=physical_row_capacity,
+    )
+    return tuple(
+        TaskBasisDecoderEncoderDependencySpan(
+            encoder_content_row_positions=(
+                ordered_encoder_positions[start:stop]
+            ),
+            decoder_body_positions=ordered_decoder_positions[start:stop],
         )
-        accepted_stop = dependency_start
-        while search_start <= search_stop:
-            dependency_stop = (search_start + search_stop) // 2
-            owned_physical_positions = (
-                encoder_layout.continuous_positions.index_select(
-                    0,
-                    ordered_encoder_positions[
-                        dependency_start:dependency_stop
-                    ],
-                )
-            )
-            encoder_recompute = packed_causal_recompute_span(
-                encoder_layout.document_ids,
-                encoder_layout.document_offsets,
-                encoder_layout.local_ordinals,
-                owned_physical_positions,
-                layer_count=backbone.config.num_layers,
-                local_window=backbone.config.context_length,
-            )
-            match (
-                encoder_recompute.input_logical_positions.shape[0]
-                <= physical_row_capacity
-            ):
-                case True:
-                    accepted_stop = dependency_stop
-                    search_start = dependency_stop + 1
-                case False:
-                    search_stop = dependency_stop - 1
-        match accepted_stop > dependency_start:
-            case True:
-                pass
-            case False:
-                raise ValueError(
-                    "one selected encoder dependency cannot fit the declared "
-                    "physical carrier"
-                )
-        spans.append(
-            TaskBasisDecoderEncoderDependencySpan(
-                encoder_content_row_positions=(
-                    ordered_encoder_positions[
-                        dependency_start:accepted_stop
-                    ]
-                ),
-                decoder_body_positions=ordered_decoder_positions[
-                    dependency_start:accepted_stop
-                ],
-            )
+        for start, stop in zip(
+            span_starts.tolist(),
+            span_stops.tolist(),
+            strict=True,
         )
-        dependency_start = accepted_stop
-    return tuple(spans)
+    )
 
 
 def materialize_task_basis_decoder_span(

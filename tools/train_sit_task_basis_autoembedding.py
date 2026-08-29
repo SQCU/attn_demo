@@ -252,14 +252,22 @@ def _train_prepared_microbatch(
         device=rows.values.device,
     )
 
-    for row_start in range(0, rows.values.shape[0], row_capacity):
-        row_stop = min(rows.values.shape[0], row_start + row_capacity)
+    row_count = rows.values.shape[0]
+    for row_start in range(0, row_count, row_capacity):
+        row_stop = min(row_count, row_start + row_capacity)
+        # fixed-capacity span: the tail repeats the final row so kernel
+        # shapes never depend on the data; validity masks the repeats out
+        # of every loss and metric reduction below
         row_positions = torch.arange(
             row_start,
-            row_stop,
+            row_start + row_capacity,
             dtype=torch.int64,
             device=rows.values.device,
-        )
+        ).clamp_(max=row_count - 1)
+        row_validity = torch.arange(
+            row_capacity,
+            device=rows.values.device,
+        ).lt(row_stop - row_start)
         normalized_output_rows = autoembed_normalized_task_basis_row_span(
             model,
             packet,
@@ -290,7 +298,9 @@ def _train_prepared_microbatch(
             normalized_output,
             population_sigmas,
         )
-        live = lane_positions[None, :] < valid_counts[:, None]
+        live = (
+            lane_positions[None, :] < valid_counts[:, None]
+        ) & row_validity[:, None]
         normalized_document_sums = _document_squared_error_sums(
             (normalized_output - normalized_target).square(),
             live,

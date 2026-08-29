@@ -13,6 +13,11 @@ from typing import NamedTuple
 import torch
 
 from .basis_rows import live_scalar_mask
+from .local_causal_cones import (
+    local_causal_cone_starts,
+    local_causal_reachable_rows,
+    maximal_capacity_partition,
+)
 
 from .basis_rows import PackedBasisLayout, PackedBasisRows
 from .coefficient_population_preconditioning import (
@@ -62,130 +67,6 @@ class TaskBasisNormalizedRowError(NamedTuple):
     reconstruction_scalar_counts: torch.Tensor
 
 
-class _PackedLocalCausalSearch(NamedTuple):
-    document_ids: torch.Tensor
-    logical_positions: torch.Tensor
-    packed_logical_positions: torch.Tensor
-    document_position_bases: torch.Tensor
-
-
-def _packed_local_causal_search(
-    present_document_ids: torch.Tensor,
-    present_document_offsets: torch.Tensor,
-    present_logical_positions: torch.Tensor,
-) -> _PackedLocalCausalSearch:
-    document_count = present_document_offsets.shape[0] - 1
-    position_extents = (
-        present_logical_positions.new_zeros(document_count)
-        .scatter_reduce(
-            0,
-            present_document_ids,
-            present_logical_positions,
-            reduce="amax",
-            include_self=True,
-        )
-        .add(1)
-    )
-    position_bases = torch.cat(
-        (position_extents.new_zeros(1), position_extents.cumsum(0))
-    )
-    packed_logical_positions = (
-        present_logical_positions
-        + position_bases.index_select(0, present_document_ids)
-    )
-    return _PackedLocalCausalSearch(
-        document_ids=present_document_ids,
-        logical_positions=present_logical_positions,
-        packed_logical_positions=packed_logical_positions,
-        document_position_bases=position_bases,
-    )
-
-
-def _search_present_local_causal_reachability(
-    search: _PackedLocalCausalSearch,
-    owned_physical_positions: torch.Tensor,
-    *,
-    layer_count: int,
-    local_window: int,
-) -> torch.Tensor:
-    match owned_physical_positions.shape[0]:
-        case 0:
-            return owned_physical_positions
-        case _owned_row_count:
-            reachable = owned_physical_positions
-
-    for _layer_ordinal in range(layer_count):
-        reachable_documents = search.document_ids.index_select(0, reachable)
-        reachable_logical_positions = (
-            search.packed_logical_positions.index_select(0, reachable)
-        )
-        predecessor_starts = torch.searchsorted(
-            search.packed_logical_positions,
-            torch.maximum(
-                reachable_logical_positions - (local_window - 1),
-                search.document_position_bases.index_select(
-                    0,
-                    reachable_documents,
-                ),
-            ),
-        )
-        predecessor_stops = torch.searchsorted(
-            search.packed_logical_positions,
-            reachable_logical_positions,
-            right=True,
-        )
-        cumulative_stops = predecessor_stops.cummax(0).values
-        group_start_mask = torch.cat(
-            (
-                torch.ones(
-                    1,
-                    dtype=torch.bool,
-                    device=search.logical_positions.device,
-                ),
-                predecessor_starts[1:] > cumulative_stops[:-1],
-            )
-        )
-        group_start_ordinals = torch.nonzero(group_start_mask).flatten()
-        group_stop_ordinals = torch.cat(
-            (
-                group_start_ordinals[1:] - 1,
-                group_start_ordinals.new_tensor(
-                    (predecessor_starts.shape[0] - 1,)
-                ),
-            )
-        )
-        merged_starts = predecessor_starts.index_select(
-            0,
-            group_start_ordinals,
-        )
-        merged_stops = cumulative_stops.index_select(
-            0,
-            group_stop_ordinals,
-        )
-        merged_lengths = merged_stops - merged_starts
-        merged_offsets = torch.cat(
-            (
-                merged_lengths.new_zeros(1),
-                merged_lengths.cumsum(0)[:-1],
-            )
-        )
-        repeated_starts = torch.repeat_interleave(
-            merged_starts,
-            merged_lengths,
-        )
-        repeated_offsets = torch.repeat_interleave(
-            merged_offsets,
-            merged_lengths,
-        )
-        within_merged_range = torch.arange(
-            repeated_starts.shape[0],
-            dtype=torch.int64,
-            device=search.document_ids.device,
-        ) - repeated_offsets
-        reachable = repeated_starts + within_merged_range
-    return reachable
-
-
 def present_local_causal_reachability(
     present_document_ids: torch.Tensor,
     present_document_offsets: torch.Tensor,
@@ -197,21 +78,15 @@ def present_local_causal_reachability(
 ) -> torch.Tensor:
     """Return physical present rows that can reach packed owned outputs.
 
-    Each reverse layer maps the currently required query rows to the union of
-    present keys in the same document and local-causal window.  Document-local
-    positions are lifted into a monotone packed search coordinate solely for
-    the range search, while returned indices remain positions in the original
-    physical relation.  Repeating the reduction once per layer follows actual
-    rows across holes without allowing a predecessor interval to cross a
-    document boundary.
+    Exact per the interval lemmas of ``local_causal_cones``: each row's
+    L-layer cone is one interval, so the reachable relation is a union of
+    merged runs computed without any per-layer set growth.
     """
 
-    return _search_present_local_causal_reachability(
-        _packed_local_causal_search(
-            present_document_ids,
-            present_document_offsets,
-            present_logical_positions,
-        ),
+    del present_document_offsets
+    return local_causal_reachable_rows(
+        present_document_ids,
+        present_logical_positions,
         owned_physical_positions,
         layer_count=layer_count,
         local_window=local_window,
@@ -228,74 +103,28 @@ def task_basis_document_continuation_schedule(
     layer_count: int,
     local_window: int,
 ) -> PackedTaskBasisDocumentContinuationSchedule:
-    """Partition packed ragged bodies while charging exact causal overlap."""
+    """Partition packed ragged bodies while charging exact causal overlap.
 
-    owned_body_starts = []
-    owned_body_stops = []
-    body_start = 0
-    body_row_count = body_physical_positions.shape[0]
-    causal_search = _packed_local_causal_search(
+    One cone computation and one prefix-union cut per span — the greedy
+    maximal partition of ``local_causal_cones``; no repeated reachability
+    searches exist.
+    """
+
+    del available_document_offsets
+    cone_starts = local_causal_cone_starts(
         available_document_ids,
-        available_document_offsets,
         available_logical_positions,
+        layer_count=layer_count,
+        local_window=local_window,
     )
-    while body_start < body_row_count:
-        largest_candidate_body_stop = min(
-            body_row_count,
-            body_start + physical_row_capacity,
-        )
-        candidate_body_start = body_start + 1
-        candidate_body_stop = largest_candidate_body_stop
-        accepted_body_stop = body_start
-        while candidate_body_start <= candidate_body_stop:
-            midpoint_body_stop = (
-                candidate_body_start + candidate_body_stop
-            ) // 2
-            midpoint_input_physical_positions = (
-                _search_present_local_causal_reachability(
-                    causal_search,
-                    body_physical_positions[body_start:midpoint_body_stop],
-                    layer_count=layer_count,
-                    local_window=local_window,
-                )
-            )
-            match (
-                midpoint_input_physical_positions.shape[0]
-                <= physical_row_capacity
-            ):
-                case True:
-                    accepted_body_stop = midpoint_body_stop
-                    candidate_body_start = midpoint_body_stop + 1
-                case False:
-                    candidate_body_stop = midpoint_body_stop - 1
-        match accepted_body_stop > body_start:
-            case True:
-                pass
-            case False:
-                one_row_input_count = _search_present_local_causal_reachability(
-                    causal_search,
-                    body_physical_positions[body_start : body_start + 1],
-                    layer_count=layer_count,
-                    local_window=local_window,
-                ).shape[0]
-                raise ValueError(
-                    "physical row capacity cannot own a new logical body row "
-                    "after exact present-row causal reachability: capacity="
-                    f"{physical_row_capacity}, reachable_rows="
-                    f"{one_row_input_count}"
-                )
-        owned_body_starts.append(body_start)
-        owned_body_stops.append(accepted_body_stop)
-        body_start = accepted_body_stop
+    owned_body_starts, owned_body_stops = maximal_capacity_partition(
+        cone_starts,
+        body_physical_positions,
+        physical_row_capacity=physical_row_capacity,
+    )
     return PackedTaskBasisDocumentContinuationSchedule(
-        owned_body_starts=available_logical_positions.new_tensor(
-            owned_body_starts,
-            dtype=torch.int64,
-        ),
-        owned_body_stops=available_logical_positions.new_tensor(
-            owned_body_stops,
-            dtype=torch.int64,
-        ),
+        owned_body_starts=owned_body_starts,
+        owned_body_stops=owned_body_stops,
     )
 
 

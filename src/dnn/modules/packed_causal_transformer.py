@@ -25,17 +25,27 @@ from src.data.task_basis_document_execution import (
     present_local_causal_reachability,
 )
 
+from .capacity_execution import (
+    capacity_padded_span_operands,
+    padded_row_capacity,
+)
 from .sparse_packed_attention import (
-    build_sparse_packed_local_causal_block_mask,
+    build_capacity_padded_local_causal_block_mask,
 )
 from .task_basis_tokenizer_config import TaskBasisTransformerConfig
 
 
 class PackedCausalTransformerWorkspace(NamedTuple):
-    """Caller-owned MoE route and exact load carriers for every layer."""
+    """Caller-owned MoE route and exact load carriers for every layer.
+
+    ``row_capacity`` is the declared physical capacity these carriers were
+    allocated for; every span executes inside a carrier of exactly this
+    (block-rounded) size, so kernel shapes are fixed per configuration.
+    """
 
     route_storages: tuple[object, ...]
     expert_load_counts: tuple[torch.Tensor, ...]
+    row_capacity: int
 
 
 class PackedCausalRecomputeSpan(NamedTuple):
@@ -320,10 +330,11 @@ class PackedCausalTransformer(nn.Module):
     ) -> PackedCausalTransformerWorkspace:
         """Allocate the complete stable native FFN carrier outside forward."""
 
+        padded_capacity = padded_row_capacity(row_capacity)
         return PackedCausalTransformerWorkspace(
             route_storages=tuple(
                 layer.mlp.network.allocate_counted_route_storage(
-                    row_capacity,
+                    padded_capacity,
                     device,
                 )
                 for layer in self.layers
@@ -331,6 +342,7 @@ class PackedCausalTransformer(nn.Module):
             expert_load_counts=self.allocate_expert_load_counts(
                 device=device,
             ),
+            row_capacity=row_capacity,
         )
 
     def allocate_expert_load_counts(
@@ -489,22 +501,25 @@ def continue_packed_causal_transformer(
             input_logical_positions=input_logical_positions,
             owned_physical_positions=owned_physical_positions,
         ):
-            physical_row_count = input_logical_positions.shape[0]
-            block_mask = build_sparse_packed_local_causal_block_mask(
-                document_offsets=document_offsets,
-                document_ids=document_ids,
-                positions=input_logical_positions,
+            operands = capacity_padded_span_operands(
+                raw_states,
+                document_ids,
+                input_logical_positions,
+                document_offsets.shape[0] - 1,
+                physical_row_capacity=workspace.row_capacity,
+            )
+            block_mask = build_capacity_padded_local_causal_block_mask(
+                document_offsets=operands.document_offsets,
+                document_ids=operands.document_ids,
+                positions=operands.logical_positions,
                 local_window=backbone.config.context_length,
+                row_terminal=operands.terminal,
             )
             states = backbone(
-                raw_states,
-                input_logical_positions,
+                operands.states,
+                operands.logical_positions,
                 block_mask,
-                torch.tensor(
-                    physical_row_count,
-                    dtype=torch.int32,
-                    device=input_logical_positions.device,
-                ),
+                operands.terminal,
                 workspace,
             )
             return states.index_select(0, owned_physical_positions)
