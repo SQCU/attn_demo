@@ -1,0 +1,51 @@
+{
+  "checkpoint": "/home/user/dataset-replicas/r12_final.pt",
+  "sources": {
+    "motion_chirplet": {
+      "relative_coefficient_error": 2.3863159347968483e-06,
+      "normalized_mse_after_c_in": 2.6424283400407467e-06,
+      "per_stage_relative_error": [
+        1.968511435462347e-06,
+        2.738697379186881e-06
+      ],
+      "per_stage_energy_fraction": [
+        0.4575277532149611,
+        0.5424722467850388
+      ],
+      "live_scalars": 24576.0,
+      "artifacts": [
+        "case",
+        "policy",
+        "critical_epsilon",
+        "child_logit_tail_mass",
+        "difference_magnification",
+        "video_amplitude_denominator_law",
+        "representatives"
+      ]
+    },
+    "pulse_echo": {
+      "relative_coefficient_error": 2.848234793846794e-06,
+      "normalized_mse_after_c_in": 2.9661600474579192e-06,
+      "per_stage_relative_error": [
+        2.864864692440174e-06,
+        2.7979578592836267e-06,
+        2.920629361221353e-06
+      ],
+      "per_stage_energy_fraction": [
+        0.09581538995659229,
+        0.5465935676203635,
+        0.3575910424230441
+      ],
+      "live_scalars": 4352.0,
+      "artifacts": [
+        "case",
+        "policy",
+        "critical_epsilon",
+        "child_logit_tail_mass",
+        "difference_magnification",
+        "video_amplitude_denominator_law",
+        "representatives"
+      ]
+    }
+  }
+}

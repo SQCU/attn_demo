@@ -1,0 +1,109 @@
+{
+  "checkpoint": "/home/user/dataset-replicas/r12_final.pt",
+  "training_state": {
+    "label": "final",
+    "step": 31,
+    "training_seconds": 617.7887715519755,
+    "presented_documents": 1984,
+    "presented_documents_by_source": {
+      "haar_dragon": 499,
+      "audio_chirplet": 474,
+      "motion_chirplet": 499,
+      "pulse_echo": 512
+    },
+    "next_document_ordinal": 1984
+  },
+  "loaded_affine_pair_tensors": 8,
+  "sample_ids": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "sources": {
+    "haar_dragon": {
+      "relative_coefficient_error": 2.84661142043373e-06,
+      "normalized_mse_after_c_in": 2.7372975398024548e-05,
+      "per_stage_relative_error": [
+        2.831047722679139e-06,
+        3.6736158941561523e-06,
+        5.175126203745802e-06
+      ],
+      "per_stage_energy_fraction": [
+        0.9889074876927225,
+        0.006951681636273757,
+        0.004140830671003855
+      ],
+      "live_scalars": 35397.0,
+      "raster": {
+        "policy_truncation_relative_error": 0.003453133458378494,
+        "autoembedded_relative_error": 0.0034559702390540565
+      }
+    },
+    "audio_chirplet": {
+      "relative_coefficient_error": 2.8704700821372435e-06,
+      "normalized_mse_after_c_in": 0.00015790128562246413,
+      "per_stage_relative_error": [
+        3.5476001828501667e-06,
+        3.084114156140996e-06,
+        2.6922552492590593e-06,
+        3.1514399672734322e-06,
+        2.8740893245993927e-06,
+        2.850678681095461e-06,
+        2.9940763212839494e-06,
+        2.8172337240487995e-06,
+        2.8761265295783468e-06,
+        2.7974188874278013e-06,
+        2.8990070816830866e-06,
+        2.8287072509782273e-06,
+        2.8830423187099828e-06
+      ],
+      "per_stage_energy_fraction": [
+        0.0002467433045534255,
+        0.0008071067446476026,
+        0.0005917455001255137,
+        0.0014275351035950166,
+        0.003684029079471222,
+        0.009813603666130414,
+        0.07539031976861182,
+        0.12791198591954067,
+        0.22587984774431696,
+        0.10629942800471076,
+        0.18347317103848962,
+        0.0926949858052518,
+        0.17177949832055509
+      ],
+      "live_scalars": 366944.0
+    },
+    "motion_chirplet": {
+      "relative_coefficient_error": 3.371937876517201e-06,
+      "normalized_mse_after_c_in": 4.247123838638038e-06,
+      "per_stage_relative_error": [
+        2.898652634518713e-06,
+        3.438158007098405e-06,
+        8.306439009859776e-06
+      ],
+      "per_stage_energy_fraction": [
+        0.47444362843141974,
+        0.48658065183586346,
+        0.03897571973271685
+      ],
+      "live_scalars": 98304.0
+    },
+    "pulse_echo": {
+      "relative_coefficient_error": 2.809006680440512e-06,
+      "normalized_mse_after_c_in": 3.0061752885402904e-06,
+      "per_stage_relative_error": [
+        2.742243371139139e-06,
+        2.806515032935398e-06,
+        2.821315413971784e-06
+      ],
+      "per_stage_energy_fraction": [
+        0.060698180921626724,
+        0.5073656111369257,
+        0.43193620794144755
+      ],
+      "live_scalars": 18176.0
+    }
+  }
+}
