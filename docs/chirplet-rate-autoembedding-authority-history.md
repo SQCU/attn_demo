@@ -1105,3 +1105,40 @@ fourth-pass section of
 all 13 stages coefficient-bearing, roundtrip exactness preserved at
 7.8e-16, one encoding schema across haar, audio, motion, and pulse echo.
 No source retains a private fold, stage law, or basis-assignment scheme.
+
+## 2026-08-28 addendum: frozenness abolished; online population law
+
+The `coefficient_preconditioning` sigma tables declared "STALE: they must
+be re-measured under the pyramid contract" in the flat-contract deletion
+addendum are not re-measured; the category they belong to is deleted. A
+frozen sigma is a copy of a derivable quantity — the data-form of code
+duplication — and every declared analysis is unitary, so the population
+second moment is per-document exactly computable (Parseval) and the
+declared lattice symmetries make one document an ensemble (orbit
+bootstrap). All four source members now declare
+`{"law": "online_population_root_mean_square_v1"}`: a run-lived mergeable
+float64 accumulator observes every document's live scalars at bind time
+and the bound sigma is the exact running population RMS, seeded exactly by
+the first document. Lemmas, EDM/EDM2 comparison, and probe numerics:
+`src/data/coefficient_population_online.py` docstring and
+`reports/2026-08-28-online-population-estimator/`. The offline
+`coefficient-population` measurement subcommand and
+`tools/measure_coefficient_resolution_band_population.py` are deleted —
+frozenness has no pipeline. Commits 68974510..4d41798f.
+
+## 2026-08-28 addendum: audio Opus donor replica lost; rebuilt
+
+The first pyramid-contract run attempt (invocation 2aade733d40f4328,
+revision 4d41798f) failed opening
+`ghost_in_the_shell_audio_opus_donor_v1` digest 02d79583…: no reachable
+replica. The donor artifact blobs are on no reachable disk (ws-1, ws-2,
+controller all searched full-disk; ws-3/ws-4 are dark, consistent with
+the preemptible-node hazard already recorded in session memory), though
+runs earlier the same day reached one replica. The donor was rebuilt with
+the authorized flow of `docs/audio-opus-donor-dataset.md` (builder on
+ws-2 against the served ws-1 PCM population, committed worktree
+4d41798f, durable output `/home/user/dataset-replicas/…-20260828-rebuild`
+on ws-2's own non-preemptible disk). If the rebuilt descriptor digest
+differs from 02d79583 (different ffmpeg build), the donor dataset
+fragment is updated to the printed digest — a content-addressed identity
+update, not a frozen statistic.
