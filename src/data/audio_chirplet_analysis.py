@@ -12,6 +12,7 @@ import torch
 from .audio_chirplet_types import AudioChirpletConfig, PackedAudioChirpletDocuments
 from .audio_media import PackedAudioClips
 from .basis_refinement_graph import refinement_graph
+from .finite_product_chirplet import _pyramid_forward
 from .chirplet_source_documents import (
     ExplicitChirpletCoefficientDocuments,
     PackedGeometryPayloadRows,
@@ -337,41 +338,162 @@ def _complete_frame_row_chunks(
             dim=1,
             norm="ortho",
         )
-        documents = window_documents[:, None].expand(-1, length).reshape(-1)
+        # Per-root butterfly pyramid emission (2026-08-28): each
+        # (document, epoch) window grid folds through the one shared
+        # offset-aware pyramid, so audio rows occupy coefficient-bearing
+        # coarse stages under the identical schema as every other source.
+        # Time-axis folds act on spectra, so parents are longer-support
+        # chirp-Fourier atoms (the FFT recursion); frequency-axis folds are
+        # the wavelet pyramid over the declared non-temporal axis. Window
+        # placement offsets fold digit-aligned via the shifted-index
+        # identity prefix(o0 + i*2^b) = prefix(i + (o0 >> b)) at every
+        # engaged cell size.
+        time_stride = hop // common_time_quantum
+        if time_stride & (time_stride - 1):
+            raise TypeError(
+                "audio pyramid requires power-of-two hop/quantum stride, "
+                f"got {time_stride!r}"
+            )
+        stride_bits = time_stride.bit_length() - 1
+        declared_time_width = max(root_time_extent - 1, 0).bit_length()
+        engaged_time_width = declared_time_width - stride_bits
+        engaged_frequency_width = max(length - 1, 0).bit_length()
+        declared_frequency_width = max(
+            root_epoch_samples - 1, 0
+        ).bit_length()
+        value_parts: list[torch.Tensor] = []
+        address_parts: list[torch.Tensor] = []
+        coordinate_parts: list[torch.Tensor] = []
+        epoch_parts: list[torch.Tensor] = []
+        stage_parts: list[torch.Tensor] = []
+        document_parts: list[torch.Tensor] = []
+        document_count = clips.document_offsets.shape[0] - 1
+        for document in range(document_count):
+            in_document = torch.nonzero(
+                window_documents.eq(document)
+            ).flatten()
+            if in_document.shape[0] == 0:
+                continue
+            document_epochs = root_epochs.index_select(0, in_document)
+            epoch_values, epoch_counts = torch.unique_consecutive(
+                document_epochs,
+                return_counts=True,
+            )
+            slot_base = 0
+            epoch_start = int(in_document[0])
+            for epoch_value, epoch_count in zip(
+                epoch_values.tolist(), epoch_counts.tolist()
+            ):
+                positions = torch.arange(
+                    epoch_start,
+                    epoch_start + epoch_count,
+                    device=coefficients.device,
+                )
+                epoch_start += epoch_count
+                grid = coefficients.index_select(0, positions)
+                local_times = time_coordinates.index_select(0, positions)
+                time_offset = int(local_times[0]) >> stride_bits
+                folded_values, folded_stages, folded_coordinates = (
+                    _pyramid_forward(
+                        grid,
+                        torch.tensor(
+                            (epoch_count, length),
+                            dtype=torch.int64,
+                            device=grid.device,
+                        ),
+                        [engaged_time_width, engaged_frequency_width],
+                        torch.tensor(
+                            (time_offset, 0),
+                            dtype=torch.int64,
+                            device=grid.device,
+                        ),
+                    )
+                )
+                representative_rate = assigned_rate_indices.index_select(
+                    0, positions[:1]
+                )
+                for values_part, stages_part, coordinates_part in zip(
+                    folded_values, folded_stages, folded_coordinates
+                ):
+                    stage = int(stages_part[0]) if stages_part.shape[0] else 0
+                    time_column = coordinates_part[:, 0]
+                    frequency_column = coordinates_part[:, 1]
+                    if stage > engaged_time_width:
+                        time_column = torch.bitwise_right_shift(
+                            local_times.index_select(
+                                0,
+                                time_column - time_offset,
+                            ),
+                            declared_time_width - stage,
+                        )
+                    if stage > engaged_frequency_width:
+                        frequency_column = torch.bitwise_left_shift(
+                            frequency_column,
+                            stage - engaged_frequency_width,
+                        )
+                    node_count = coordinates_part.shape[0]
+                    value_parts.append(
+                        torch.view_as_real(values_part).reshape(
+                            node_count,
+                            clips.values.shape[1] * 2,
+                        )
+                    )
+                    address_parts.append(
+                        torch.stack(
+                            (
+                                torch.full(
+                                    (node_count,),
+                                    window_family,
+                                    dtype=torch.int64,
+                                    device=grid.device,
+                                ),
+                                slot_base
+                                + torch.arange(
+                                    node_count,
+                                    dtype=torch.int64,
+                                    device=grid.device,
+                                ),
+                                frequency_column,
+                                representative_rate.expand(node_count),
+                            ),
+                            dim=1,
+                        )
+                    )
+                    coordinate_parts.append(
+                        torch.stack(
+                            (time_column, frequency_column),
+                            dim=1,
+                        )
+                    )
+                    epoch_parts.append(
+                        torch.full(
+                            (node_count,),
+                            epoch_value,
+                            dtype=torch.int64,
+                            device=grid.device,
+                        )
+                    )
+                    stage_parts.append(stages_part)
+                    document_parts.append(
+                        torch.full(
+                            (node_count,),
+                            document,
+                            dtype=torch.int64,
+                            device=grid.device,
+                        )
+                    )
+                    slot_base += node_count
         yield AudioCompleteFrameRowChunk(
             window_family=window_family,
-            values=torch.view_as_real(coefficients).reshape(
-                -1,
-                clips.values.shape[1] * 2,
-            ),
-            addresses=torch.stack(
-                (
-                    torch.full_like(documents, window_family),
-                    window_ordinals[:, None].expand(-1, length).reshape(-1),
-                    signed_frequencies[None, :]
-                    .expand(window_documents.shape[0], -1)
-                    .reshape(-1),
-                    assigned_rate_indices[:, None]
-                    .expand(-1, length)
-                    .reshape(-1),
-                ),
-                dim=1,
-            ),
-            refinement_coordinates=torch.stack(
-                (
-                    time_coordinates[:, None].expand(-1, length).reshape(-1),
-                    frequency_coordinates[None, :]
-                    .expand(window_documents.shape[0], -1)
-                    .reshape(-1),
-                ),
-                dim=1,
-            ),
-            root_epochs=root_epochs[:, None].expand(-1, length).reshape(-1),
-            refinement_stages=torch.full_like(documents, refinement_stage),
-            document_ids=documents,
+            values=torch.cat(value_parts),
+            addresses=torch.cat(address_parts),
+            refinement_coordinates=torch.cat(coordinate_parts),
+            root_epochs=torch.cat(epoch_parts),
+            refinement_stages=torch.cat(stage_parts),
+            document_ids=torch.cat(document_parts),
             runtime_scalar_counts=runtime_scalar_counts,
         )
-        del coefficients, documents
+        del coefficients
 
 
 def audio_complete_frame_row_chunks(

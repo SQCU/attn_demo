@@ -8,6 +8,7 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
+from .finite_product_chirplet import _pyramid_inverse
 from .audio_chirplet_analysis import (
     CHIRPLET_BOUNDARY_RECORD,
     CHIRPLET_RATE_ASSIGNMENT_RECORD,
@@ -290,33 +291,58 @@ def synthesize_audio_chirplets(
                 )
                 / float(1 << 16),
             )
+            # Pyramid inverse replay (2026-08-28): transmitted rows are the
+            # per-(epoch, family) butterfly-pyramid coefficients in emission
+            # order; the layout replays from the recovered functional alone
+            # and inverts through the one shared fold, recovering per-window
+            # leaf spectra for the unchanged remodulation/overlap-add dual.
             selected = torch.nonzero(
                 local_addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].eq(
                     window_family
                 )
             ).flatten()
             selected_addresses = local_addresses.index_select(0, selected)
-            selected_windows = selected_addresses[
+            slot_ordinals = selected_addresses[
                 :, WINDOW_ORDINAL_ADDRESS_COLUMN
             ]
-            selected = selected.index_select(
-                0,
-                torch.nonzero(
-                    selected_addresses[:, CHIRP_RATE_ADDRESS_COLUMN].eq(
-                        assigned_rate_ordinals.index_select(
-                            0,
-                            selected_windows,
-                        )
-                    )
-                ).flatten(),
+            root_epoch_samples = int(
+                functional.root_epoch_samples[document]
             )
-            selected_addresses = local_addresses.index_select(0, selected)
-            selected_windows = selected_addresses[
-                :, WINDOW_ORDINAL_ADDRESS_COLUMN
-            ]
-            frequency_indices = torch.remainder(
-                selected_addresses[:, SIGNED_FREQUENCY_ADDRESS_COLUMN],
-                length,
+            common_time_quantum = int(
+                functional.common_time_quantum_samples[document]
+            )
+            time_stride = hop // common_time_quantum
+            stride_bits = time_stride.bit_length() - 1
+            root_time_extent = root_epoch_samples // common_time_quantum
+            declared_time_width = max(
+                root_time_extent - 1, 0
+            ).bit_length()
+            engaged_time_width = declared_time_width - stride_bits
+            engaged_frequency_width = max(length - 1, 0).bit_length()
+            availability = (
+                first_window_start + window_ordinals * hop + length
+            )
+            window_epochs = torch.div(
+                availability - 1,
+                root_epoch_samples,
+                rounding_mode="floor",
+            )
+            window_times = torch.div(
+                availability - 1 - window_epochs * root_epoch_samples,
+                common_time_quantum,
+                rounding_mode="floor",
+            )
+            slot_total = window_ordinals.shape[0] * length
+            dense_slots = torch.zeros(
+                slot_total,
+                channel_capacity,
+                dtype=torch.complex64,
+                device=rows.values.device,
+            )
+            dense_slots.index_add_(
+                0,
+                slot_ordinals,
+                local_coefficients.index_select(0, selected),
             )
             dense = torch.zeros(
                 window_ordinals.shape[0],
@@ -325,11 +351,35 @@ def synthesize_audio_chirplets(
                 dtype=torch.complex64,
                 device=rows.values.device,
             )
-            dense.view(-1, channel_capacity).index_add_(
-                0,
-                selected_windows * length + frequency_indices,
-                local_coefficients.index_select(0, selected),
+            epoch_values, epoch_counts = torch.unique_consecutive(
+                window_epochs,
+                return_counts=True,
             )
+            slot_cursor = 0
+            window_cursor = 0
+            for epoch_count in epoch_counts.tolist():
+                epoch_slot_count = epoch_count * length
+                time_offset = int(window_times[window_cursor]) >> stride_bits
+                dense[window_cursor : window_cursor + epoch_count] = (
+                    _pyramid_inverse(
+                        dense_slots[
+                            slot_cursor : slot_cursor + epoch_slot_count
+                        ],
+                        torch.tensor(
+                            (epoch_count, length),
+                            dtype=torch.int64,
+                            device=rows.values.device,
+                        ),
+                        [engaged_time_width, engaged_frequency_width],
+                        torch.tensor(
+                            (time_offset, 0),
+                            dtype=torch.int64,
+                            device=rows.values.device,
+                        ),
+                    )
+                )
+                slot_cursor += epoch_slot_count
+                window_cursor += epoch_count
             remodulations = audio_chirplet_demodulations(
                 length,
                 rate_values.index_select(0, assigned_rate_ordinals),
