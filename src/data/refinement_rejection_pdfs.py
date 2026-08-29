@@ -60,7 +60,11 @@ def node_subtree_energy(
 
     index = graph.index
     node_count = index.node_stages.shape[0]
-    energy = torch.zeros(node_count, dtype=torch.float64)
+    energy = torch.zeros(
+        node_count,
+        dtype=torch.float64,
+        device=index.node_stages.device,
+    )
     energy.index_add_(
         0,
         index.coefficient_node_positions,
@@ -105,18 +109,30 @@ def sibling_deviation_log_density(
     )
     child_values = finite.index_select(0, children)
     edge_parents = edge_parent_positions(graph.index)
-    sibling_sum = torch.zeros(node_count, dtype=torch.float64).index_add(
+    sibling_sum = torch.zeros(
+        node_count,
+        dtype=torch.float64,
+        device=children.device,
+    ).index_add(
         0,
         edge_parents,
         child_values,
     )
-    sibling_count = torch.zeros(node_count, dtype=torch.float64).index_add(
+    sibling_count = torch.zeros(
+        node_count,
+        dtype=torch.float64,
+        device=children.device,
+    ).index_add(
         0,
         edge_parents,
         torch.ones_like(child_values),
     )
     sibling_mean = sibling_sum / sibling_count.clamp_min(1.0)
-    density = torch.zeros(node_count, dtype=torch.float64)
+    density = torch.zeros(
+        node_count,
+        dtype=torch.float64,
+        device=children.device,
+    )
     density[children] = child_values - sibling_mean.index_select(
         0,
         edge_parents,
@@ -141,7 +157,11 @@ def subtree_undercommitment_log_density(
     edge_parents, commitment = child_commitment_probability(graph)
     energy = node_subtree_energy(graph, complete_row_energy)
     child_energy = energy.index_select(0, children)
-    sibling_energy = torch.zeros(node_count, dtype=torch.float64).index_add(
+    sibling_energy = torch.zeros(
+        node_count,
+        dtype=torch.float64,
+        device=children.device,
+    ).index_add(
         0,
         edge_parents,
         child_energy,
@@ -151,7 +171,11 @@ def subtree_undercommitment_log_density(
         0,
         edge_parents,
     ).clamp_min(tiny)
-    density = torch.zeros(node_count, dtype=torch.float64)
+    density = torch.zeros(
+        node_count,
+        dtype=torch.float64,
+        device=children.device,
+    )
     density[children] = torch.log(energy_share.clamp_min(tiny)) - torch.log(
         commitment.to(torch.float64).clamp_min(tiny)
     )
@@ -260,7 +284,11 @@ def cap_refinement_mask_to_row_budgets(
     capped = retained.clone()
     maximum_stage = bounded_maximum_stage(index.node_stages)
     for stage in reversed(range(1, maximum_stage + 1)):
-        totals = torch.zeros(document_count, dtype=torch.int64).index_add(
+        totals = torch.zeros(
+            document_count,
+            dtype=torch.int64,
+            device=documents.device,
+        ).index_add(
             0,
             documents[capped],
             row_counts[capped],
@@ -300,6 +328,7 @@ def cap_refinement_mask_to_row_budgets(
         document_base = torch.zeros(
             document_count,
             dtype=torch.int64,
+            device=documents.device,
         ).scatter_reduce(
             0,
             ordered_documents,

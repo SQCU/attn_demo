@@ -60,6 +60,7 @@ def basis_policy_row_budgets(
                 (document_count,),
                 int(budget),
                 dtype=torch.int64,
+                device=complete.document_offsets.device,
             )
         case unsupported:
             raise TypeError(
@@ -224,6 +225,7 @@ def sample_basis_rejection(
                     (document_count,),
                     int(budget),
                     dtype=torch.int64,
+                    device=complete.document_offsets.device,
                 ),
             )
         case _:
