@@ -147,7 +147,7 @@ def lemma_bind_multiband_online():
 
 def lemma_parseval():
     generator = torch.Generator().manual_seed(13)
-    field = torch.randn(1, 8, 16, 16, generator=generator)
+    field = torch.randn(8 * 16 * 16, 1, generator=generator)
     extents = torch.tensor([8, 16, 16])
     coefficients = fpc._analyze_document(
         field,
