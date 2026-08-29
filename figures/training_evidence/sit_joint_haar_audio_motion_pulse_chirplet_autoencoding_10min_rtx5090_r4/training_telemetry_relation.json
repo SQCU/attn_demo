@@ -1,0 +1,46 @@
+{
+  "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
+  "status": "in_progress",
+  "received_at": "2026-08-29T22:57:10.349883+00:00",
+  "invocation_sha256": "55a6b63a2a3b4e3e686a0823561965286f1426d4a349308a299ed0ae5f8d3f0e",
+  "telemetry_prefix_sha256": "04d4ab2ee472697563518402557eeecc7c7c2e2bf5ccdb9fd95652523fecff74",
+  "telemetry": "runs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r4/training.jsonl",
+  "series": [
+    {
+      "name": "documents_per_second",
+      "training_seconds": [
+        742.4161943719955
+      ],
+      "mean": [
+        0.04316856346847337
+      ],
+      "variance": null
+    },
+    {
+      "name": "loss",
+      "training_seconds": [
+        742.4161943719955
+      ],
+      "mean": [
+        514.163818359375
+      ],
+      "variance": null
+    },
+    {
+      "name": "d_loss_d_second",
+      "training_seconds": [
+        742.4161943719955
+      ],
+      "mean": [
+        0.0
+      ],
+      "variance": null
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r4/training_overview.png"
+  ],
+  "overview_figure": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r4/training_overview.png",
+  "latest_training_step": 1,
+  "latest_training_seconds": 742.4161943719955
+}
