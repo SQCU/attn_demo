@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+
+from .basis_rejection import selection_epsilon_and_tail
 from collections.abc import Sequence
 from typing import NamedTuple
 
@@ -417,9 +419,12 @@ def coefficient_batch_haar_relation(
     )
 
 
-def haar_geometry_with_policy(geometry, policy: BasisRejectionPolicy):
+def haar_geometry_with_policy(geometry, policy):
     """Fill the declared Haar policy operand without rebuilding geometry."""
 
+    critical_epsilon, child_logit_tail_mass = selection_epsilon_and_tail(
+        policy
+    )
     values = geometry.values.clone()
     policy_rows = (
         values[:, geometry_schema.BASIS_GEOMETRY_RECORD_TAG_COLUMN].eq(
@@ -432,11 +437,11 @@ def haar_geometry_with_policy(geometry, policy: BasisRejectionPolicy):
     values[
         policy_rows,
         geometry_schema.SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN,
-    ] = round(math.log2(policy.critical_epsilon) * (1 << 16))
+    ] = round(math.log2(critical_epsilon) * (1 << 16))
     values[
         policy_rows,
         geometry_schema.SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN + 1,
-    ] = round(policy.child_logit_tail_mass * (1 << 16))
+    ] = round(child_logit_tail_mass * (1 << 16))
     return geometry._replace(values=values)
 
 

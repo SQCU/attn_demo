@@ -68,6 +68,42 @@ def basis_policy_row_budgets(
             )
 
 
+def selection_epsilon_and_tail(
+    selection: TaskBasisSelection,
+) -> tuple[float, float]:
+    """The declared (epsilon, tail-mass) coordinates of one selection law.
+
+    Under the sampling law the epsilon coordinate is the own-magnitude
+    component's declared critical-epsilon location — the family's one
+    epsilon operand; tail mass is not a sampling-law coordinate and is
+    recorded as zero.
+    """
+
+    match selection:
+        case BasisRejectionPolicy():
+            return float(selection.critical_epsilon), float(
+                selection.child_logit_tail_mass
+            )
+        case {"density": {"components": [*components]}}:
+            for component in components:
+                match component:
+                    case {
+                        "density": "own_magnitude_v1",
+                        "critical_epsilon": (int() | float()) as epsilon,
+                    }:
+                        return float(epsilon), 0.0
+                    case _:
+                        pass
+            raise ValueError(
+                "sampling selection declares no own-magnitude epsilon "
+                "location"
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported task-basis selection law {unsupported!r}"
+            )
+
+
 def realize_task_basis_selection(
     complete: PackedBasisRows,
     intrinsic_graph: PackedBasisRefinementGraph,
@@ -242,6 +278,7 @@ __all__ = [
     "RealizedBasisRejection",
     "TaskBasisSelection",
     "realize_task_basis_selection",
+    "selection_epsilon_and_tail",
     "basis_policy_row_budgets",
     "realize_basis_rejection",
     "realize_basis_selection",
