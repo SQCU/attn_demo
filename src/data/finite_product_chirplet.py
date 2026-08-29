@@ -195,8 +195,9 @@ def _padded_extents(
 
 def _pyramid_stage_extents(
     root_extents: torch.Tensor,
-    declared_extents: torch.Tensor,
-) -> list[list[int]]:
+    declared_widths: list[int],
+    axis_offsets: torch.Tensor,
+) -> list[list[tuple[int, int]]]:
     """Per-stage prefix-lattice extents for one bounded root lattice.
 
     Digit widths come from the DECLARED per-axis root extents (the
@@ -209,29 +210,37 @@ def _pyramid_stage_extents(
     """
 
     extents = [int(value) for value in root_extents]
-    widths = [
-        max(int(value) - 1, 0).bit_length() for value in declared_extents
-    ]
+    offsets = [int(value) for value in axis_offsets]
+    widths = [int(value) for value in declared_widths]
     stage_count = max(widths) if widths else 0
-    return [
-        [
-            ((extent - 1) >> (width - stage)) + 1 if stage < width else extent
-            for extent, width in zip(extents, widths)
-        ]
-        for stage in range(stage_count + 1)
-    ]
+    lattices: list[list[tuple[int, int]]] = []
+    for stage in range(stage_count + 1):
+        row: list[tuple[int, int]] = []
+        for extent, width, offset in zip(extents, widths, offsets):
+            if stage < width:
+                shift = width - stage
+                first = offset >> shift
+                last = (offset + extent - 1) >> shift
+                row.append((first, last - first + 1))
+            else:
+                row.append((offset, extent))
+        lattices.append(row)
+    return lattices
 
 
 def _pyramid_branch_orientations(
-    child_extents: list[int],
-    parent_extents: list[int],
+    child_lattice: list[tuple[int, int]],
+    parent_lattice: list[tuple[int, int]],
 ) -> list[tuple[int, ...]]:
     """Ordered nonzero orientation tuples for one fold, paired axes only."""
 
-    pairable = [
-        1 if child > parent else 0
-        for child, parent in zip(child_extents, parent_extents)
-    ]
+    pairable = []
+    for (child_first, child_count), (parent_first, parent_count) in zip(
+        child_lattice, parent_lattice
+    ):
+        head = child_first & 1
+        pairs = (child_count - head) // 2
+        pairable.append(1 if (child_count, child_first) != (parent_count, parent_first) and pairs > 0 else 0)
     orientations: list[tuple[int, ...]] = []
     count = 1
     for axis_pairable in pairable:
@@ -249,80 +258,130 @@ def _pyramid_branch_orientations(
     return orientations
 
 
+def _axis_fold_split(child_first: int, child_count: int) -> tuple[int, int, int]:
+    """(head singleton, pair count, tail singleton) for one axis fold."""
+
+    head = child_first & 1
+    pairs = (child_count - head) // 2
+    tail = child_count - head - 2 * pairs
+    return head, pairs, tail
+
+
 def _pyramid_forward(
     root_tensor: torch.Tensor,
     root_extents: torch.Tensor,
-    declared_extents: torch.Tensor,
+    declared_widths: list[int],
+    axis_offsets: torch.Tensor,
 ) -> tuple[list[torch.Tensor], list[torch.Tensor], list[torch.Tensor]]:
-    """Fold one root's block spectra into the unitary butterfly pyramid.
+    """Fold one occupied lattice into the unitary butterfly pyramid.
 
-    ``root_tensor`` has one leading lattice axis per refinable coordinate
-    followed by trailing (frequency, channel) axes. Returns emission-order
-    value tensors (flattened rows x trailing), their stages, and their
-    stage-lattice coordinates. Emission order: stage 0 smooth first, then
-    stages ascending with orientation tuples ascending and node C-order —
-    the same order the inverse replays. The transform is unitary, so row
-    L2 energy is exactly preserved.
+    The lattice occupies absolute coordinates ``[offset, offset+extent)``
+    per axis on the declared prefix schedule; head or tail elements without
+    a butterfly partner pass through as smooth singletons, so window-family
+    phase offsets fold digit-aligned with zero padding and zero fake atoms.
+    Returns emission-order values, stages, and ABSOLUTE stage-lattice
+    coordinates. Unitary; inverse is `_pyramid_inverse`.
     """
 
-    stage_lattices = _pyramid_stage_extents(root_extents, declared_extents)
+    stage_lattices = _pyramid_stage_extents(
+        root_extents, declared_widths, axis_offsets
+    )
     stage_count = len(stage_lattices) - 1
     rank = root_extents.shape[0]
     trailing = root_tensor.shape[rank:]
+    device = root_tensor.device
     current = root_tensor
     emitted: list[tuple[int, torch.Tensor, torch.Tensor]] = []
     for stage in range(stage_count, 0, -1):
-        child_extents = stage_lattices[stage]
-        parent_extents = stage_lattices[stage - 1]
+        child_lattice = stage_lattices[stage]
+        parent_lattice = stage_lattices[stage - 1]
         branches: dict[tuple[int, ...], torch.Tensor] = {(): current}
         for axis in range(rank):
+            child_first, child_count = child_lattice[axis]
+            parent_first, parent_count = parent_lattice[axis]
+            active = (child_count, child_first) != (parent_count, parent_first)
             folded: dict[tuple[int, ...], torch.Tensor] = {}
             for orientation, tensor in branches.items():
-                if child_extents[axis] > parent_extents[axis]:
-                    even = tensor[
-                        (slice(None),) * axis + (slice(0, None, 2),)
-                    ]
-                    odd = tensor[
-                        (slice(None),) * axis + (slice(1, None, 2),)
-                    ]
-                    pairs = odd.shape[axis]
-                    smooth_pairs, detail = butterfly_fold(
-                        even.narrow(axis, 0, pairs), odd
-                    )
-                    tail = even.narrow(
-                        axis, pairs, even.shape[axis] - pairs
-                    )
-                    folded[orientation + (0,)] = torch.cat(
-                        (smooth_pairs, tail), dim=axis
-                    )
-                    if pairs:
-                        folded[orientation + (1,)] = detail
-                else:
+                if not active:
                     folded[orientation + (0,)] = tensor
+                    continue
+                head, pairs, tail = _axis_fold_split(child_first, child_count)
+                head_part = tensor.narrow(axis, 0, head)
+                even = tensor.narrow(axis, head, 2 * pairs)[
+                    (slice(None),) * axis + (slice(0, None, 2),)
+                ]
+                odd = tensor.narrow(axis, head, 2 * pairs)[
+                    (slice(None),) * axis + (slice(1, None, 2),)
+                ]
+                tail_part = tensor.narrow(axis, head + 2 * pairs, tail)
+                smooth_pairs, detail = butterfly_fold(even, odd)
+                folded[orientation + (0,)] = torch.cat(
+                    (head_part, smooth_pairs, tail_part), dim=axis
+                )
+                if pairs:
+                    folded[orientation + (1,)] = detail
             branches = folded
         current = branches[(0,) * rank]
         for orientation in _pyramid_branch_orientations(
-            child_extents, parent_extents
+            child_lattice, parent_lattice
         ):
             tensor = branches.get(orientation)
             if tensor is None:
                 continue
-            axis_coordinates = [
-                torch.arange(
-                    tensor.shape[axis],
-                    dtype=torch.int64,
-                    device=root_tensor.device,
+            axis_coordinates = []
+            for axis in range(rank):
+                child_first, child_count = child_lattice[axis]
+                parent_first, parent_count = parent_lattice[axis]
+                active = (child_count, child_first) != (
+                    parent_count,
+                    parent_first,
                 )
-                * 2
-                + orientation[axis]
-                if child_extents[axis] > parent_extents[axis]
-                else torch.arange(
-                    tensor.shape[axis],
-                    dtype=torch.int64,
-                    device=root_tensor.device,
-                )
-                for axis in range(rank)
-            ]
+                if not active:
+                    axis_coordinates.append(
+                        child_first
+                        + torch.arange(
+                            child_count, dtype=torch.int64, device=device
+                        )
+                    )
+                    continue
+                head, pairs, tail = _axis_fold_split(child_first, child_count)
+                if orientation[axis]:
+                    axis_coordinates.append(
+                        child_first
+                        + head
+                        + 1
+                        + 2
+                        * torch.arange(
+                            pairs, dtype=torch.int64, device=device
+                        )
+                    )
+                else:
+                    coordinate_parts = []
+                    if head:
+                        coordinate_parts.append(
+                            torch.tensor(
+                                [child_first],
+                                dtype=torch.int64,
+                                device=device,
+                            )
+                        )
+                    coordinate_parts.append(
+                        child_first
+                        + head
+                        + 2
+                        * torch.arange(
+                            pairs, dtype=torch.int64, device=device
+                        )
+                    )
+                    if tail:
+                        coordinate_parts.append(
+                            torch.tensor(
+                                [child_first + child_count - 1],
+                                dtype=torch.int64,
+                                device=device,
+                            )
+                        )
+                    axis_coordinates.append(torch.cat(coordinate_parts))
             grids = torch.meshgrid(*axis_coordinates, indexing="ij")
             coordinates = torch.stack(
                 tuple(grid.reshape(-1) for grid in grids), dim=1
@@ -330,14 +389,27 @@ def _pyramid_forward(
             emitted.append(
                 (stage, tensor.reshape(-1, *trailing), coordinates)
             )
-    root_coordinates = torch.zeros(
-        1, rank, dtype=torch.int64, device=root_tensor.device
+    root_first = torch.tensor(
+        [first for first, _ in stage_lattices[0]],
+        dtype=torch.int64,
+        device=device,
     )
+    root_count = 1
+    for _, count in stage_lattices[0]:
+        root_count *= count
+    root_coordinate_axes = [
+        first
+        + torch.arange(count, dtype=torch.int64, device=device)
+        for first, count in stage_lattices[0]
+    ]
+    root_grids = torch.meshgrid(*root_coordinate_axes, indexing="ij")
     values = [current.reshape(-1, *trailing)]
     stages = [
-        torch.zeros(1, dtype=torch.int64, device=root_tensor.device)
+        torch.zeros(root_count, dtype=torch.int64, device=device)
     ]
-    coordinates_list = [root_coordinates]
+    coordinates_list = [
+        torch.stack(tuple(grid.reshape(-1) for grid in root_grids), dim=1)
+    ]
     for stage, tensor, coordinates in sorted(
         emitted, key=lambda item: item[0]
     ):
@@ -347,7 +419,7 @@ def _pyramid_forward(
                 (tensor.shape[0],),
                 stage,
                 dtype=torch.int64,
-                device=root_tensor.device,
+                device=device,
             )
         )
         coordinates_list.append(coordinates)
@@ -357,44 +429,52 @@ def _pyramid_forward(
 def _pyramid_inverse(
     slot_values: torch.Tensor,
     root_extents: torch.Tensor,
-    declared_extents: torch.Tensor,
+    declared_widths: list[int],
+    axis_offsets: torch.Tensor,
 ) -> torch.Tensor:
-    """Invert `_pyramid_forward` from emission-order slot values.
+    """Invert `_pyramid_forward` from emission-order slot values."""
 
-    ``slot_values`` is (root block count, *trailing) in the exact emission
-    order the forward fold produced; the layout is replayed from
-    ``root_extents`` alone.
-    """
-
-    stage_lattices = _pyramid_stage_extents(root_extents, declared_extents)
+    stage_lattices = _pyramid_stage_extents(
+        root_extents, declared_widths, axis_offsets
+    )
     stage_count = len(stage_lattices) - 1
     rank = root_extents.shape[0]
     trailing = slot_values.shape[1:]
-    cursor = 1
-    current = slot_values[0:1].reshape(
-        *([1] * rank), *trailing
+    root_count = 1
+    for _, count in stage_lattices[0]:
+        root_count *= count
+    current = slot_values[0:root_count].reshape(
+        *[count for _, count in stage_lattices[0]], *trailing
     )
-    per_stage: dict[int, list[tuple[tuple[int, ...], torch.Tensor]]] = {}
+    per_stage: dict[int, list[tuple[tuple[int, ...], tuple[int, ...]]]] = {}
     for stage in range(stage_count, 0, -1):
-        child_extents = stage_lattices[stage]
-        parent_extents = stage_lattices[stage - 1]
+        child_lattice = stage_lattices[stage]
+        parent_lattice = stage_lattices[stage - 1]
         per_stage[stage] = []
         for orientation in _pyramid_branch_orientations(
-            child_extents, parent_extents
+            child_lattice, parent_lattice
         ):
-            shape = [
-                (child_extents[axis] // 2)
-                if orientation[axis]
-                else parent_extents[axis]
-                for axis in range(rank)
-            ]
+            shape = []
+            for axis in range(rank):
+                child_first, child_count = child_lattice[axis]
+                parent_first, parent_count = parent_lattice[axis]
+                active = (child_count, child_first) != (
+                    parent_count,
+                    parent_first,
+                )
+                if orientation[axis]:
+                    _, pairs, _ = _axis_fold_split(child_first, child_count)
+                    shape.append(pairs)
+                elif active:
+                    shape.append(parent_count)
+                else:
+                    shape.append(child_count)
             count = 1
             for value in shape:
                 count *= value
-            if count == 0:
-                continue
-            per_stage[stage].append((orientation, tuple(shape)))
-    # consume emission order: stages ascending
+            if count:
+                per_stage[stage].append((orientation, tuple(shape)))
+    cursor = root_count
     slices: dict[tuple[int, tuple[int, ...]], torch.Tensor] = {}
     for stage in range(1, stage_count + 1):
         for orientation, shape in per_stage[stage]:
@@ -406,41 +486,43 @@ def _pyramid_inverse(
             ].reshape(*shape, *trailing)
             cursor += count
     for stage in range(1, stage_count + 1):
-        child_extents = stage_lattices[stage]
-        parent_extents = stage_lattices[stage - 1]
+        child_lattice = stage_lattices[stage]
+        parent_lattice = stage_lattices[stage - 1]
         branches: dict[tuple[int, ...], torch.Tensor] = {
             (0,) * rank: current
         }
         for orientation, shape in per_stage[stage]:
             branches[orientation] = slices[(stage, orientation)]
         for axis in range(rank - 1, -1, -1):
-            unfolded: dict[tuple[int, ...], torch.Tensor] = {}
+            child_first, child_count = child_lattice[axis]
+            parent_first, parent_count = parent_lattice[axis]
+            active = (child_count, child_first) != (parent_count, parent_first)
+            unfolded: dict[tuple[int, ...], list] = {}
             for orientation, tensor in branches.items():
-                key = orientation[:axis] + orientation[axis + 1 :]
+                key = orientation[:axis]
                 digit = orientation[axis]
                 pair = unfolded.setdefault(key, [None, None])
                 pair[digit] = tensor
             merged: dict[tuple[int, ...], torch.Tensor] = {}
             for key, (smooth, detail) in unfolded.items():
-                if child_extents[axis] > parent_extents[axis]:
-                    pairs = child_extents[axis] // 2
-                    smooth_pairs = smooth.narrow(axis, 0, pairs)
-                    tail = smooth.narrow(
-                        axis, pairs, smooth.shape[axis] - pairs
-                    )
-                    if detail is None:
-                        detail = torch.zeros_like(smooth_pairs)
-                    even, odd = butterfly_unfold(smooth_pairs, detail)
-                    child_shape = list(even.shape)
-                    child_shape[axis] = pairs * 2
-                    interleaved = torch.stack(
-                        (even, odd), dim=axis + 1
-                    ).reshape(child_shape)
-                    merged[key] = torch.cat(
-                        (interleaved, tail), dim=axis
-                    )
-                else:
+                if not active:
                     merged[key] = smooth
+                    continue
+                head, pairs, tail = _axis_fold_split(child_first, child_count)
+                head_part = smooth.narrow(axis, 0, head)
+                smooth_pairs = smooth.narrow(axis, head, pairs)
+                tail_part = smooth.narrow(axis, head + pairs, tail)
+                if detail is None:
+                    detail = torch.zeros_like(smooth_pairs)
+                even, odd = butterfly_unfold(smooth_pairs, detail)
+                child_shape = list(even.shape)
+                child_shape[axis] = pairs * 2
+                interleaved = torch.stack(
+                    (even, odd), dim=axis + 1
+                ).reshape(child_shape)
+                merged[key] = torch.cat(
+                    (head_part, interleaved, tail_part), dim=axis
+                )
             branches = merged
         current = branches[()]
     return current
@@ -755,7 +837,11 @@ def analyze_finite_product_chirplets(
                 _pyramid_forward(
                     root_tensor,
                     effective_extents,
-                    declared_root_extents[document],
+                    [
+                        max(int(value) - 1, 0).bit_length()
+                        for value in declared_root_extents[document]
+                    ],
+                    torch.zeros_like(effective_extents),
                 )
             )
             for values_part, stages_part, coordinates_part in zip(
@@ -1120,7 +1206,11 @@ def synthesize_finite_product_chirplets(
             root_tensor = _pyramid_inverse(
                 slot_spectra[slot_cursor : slot_cursor + root_block_count],
                 effective,
-                declared_root_extents,
+                [
+                    max(int(value) - 1, 0).bit_length()
+                    for value in declared_root_extents
+                ],
+                torch.zeros_like(effective),
             )
             destination = tuple(
                 slice(
