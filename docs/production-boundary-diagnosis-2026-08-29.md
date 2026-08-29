@@ -74,3 +74,15 @@ support dimensionality; haar is the R=2, T=0 case and audio the T=1
 spectral case of the same functional. Unification is the standing
 direction; finding 3 is its selection-layer instance and is actionable
 immediately.
+
+## 6. After the capacity fix: the residual cost is host orchestration
+
+r4 (fixed-capacity convention) reached step 1 with ZERO new triton cache
+entries — compile churn is eliminated. Step 1 still took 742 s: py-spy
+shows the time in per-document Python orchestration of span machinery
+(`packed_literal_prefix_span_positions` et al.), each call cheap but
+sync-bound (`torch.nonzero` forces a host sync) and invoked per span per
+document per phase from sequential loops. The next surgery is batching
+span orchestration across documents inside one packed carrier (the
+packed relations are already multi-document) and hoisting sync-forcing
+ops out of per-span calls.
