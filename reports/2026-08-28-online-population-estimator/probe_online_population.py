@@ -154,7 +154,7 @@ def lemma_parseval():
         extents,
         extents,
         torch.tensor([8, 16, 16]),
-        torch.zeros(1, 1, dtype=torch.int64),
+        torch.zeros(1, 3, dtype=torch.int64),
         1,
     )
     field_energy = float(field.to(torch.float64).square().sum())
