@@ -209,21 +209,29 @@ def _mixed_radix_ordinals(
 _INVERSE_SQRT2 = 2.0 ** -0.5
 
 
-def _pyramid_stage_extents(root_extents: torch.Tensor) -> list[list[int]]:
+def _pyramid_stage_extents(
+    root_extents: torch.Tensor,
+    declared_extents: torch.Tensor,
+) -> list[list[int]]:
     """Per-stage prefix-lattice extents for one bounded root lattice.
 
-    Stage ``s`` extent per axis is ``ceil(E / 2**(d - s))`` for
-    ``d = bit_length(E - 1)`` — exactly the generalized-Morton prefix
-    lattice of the declared MSB-first dyadic schedule, so pyramid stages
-    and schedule stages are the same coordinate.
+    Digit widths come from the DECLARED per-axis root extents (the
+    schedule's own widths); ``root_extents`` are this root's effective
+    occupied extents (a ragged temporal tail root may be smaller). Stage
+    ``s`` extent per axis is the declared-schedule prefix lattice of the
+    occupied coordinate range: ``floor((E_eff - 1) / 2**(d - s)) + 1`` —
+    so pyramid stages and schedule stages are the same coordinate even
+    for tail roots whose effective bit-length is below the declared one.
     """
 
     extents = [int(value) for value in root_extents]
-    widths = [max(value - 1, 0).bit_length() for value in extents]
+    widths = [
+        max(int(value) - 1, 0).bit_length() for value in declared_extents
+    ]
     stage_count = max(widths) if widths else 0
     return [
         [
-            -(-extent // (1 << (width - stage))) if stage < width else extent
+            ((extent - 1) >> (width - stage)) + 1 if stage < width else extent
             for extent, width in zip(extents, widths)
         ]
         for stage in range(stage_count + 1)
@@ -260,6 +268,7 @@ def _pyramid_branch_orientations(
 def _pyramid_forward(
     root_tensor: torch.Tensor,
     root_extents: torch.Tensor,
+    declared_extents: torch.Tensor,
 ) -> tuple[list[torch.Tensor], list[torch.Tensor], list[torch.Tensor]]:
     """Fold one root's block spectra into the unitary butterfly pyramid.
 
@@ -272,7 +281,7 @@ def _pyramid_forward(
     L2 energy is exactly preserved.
     """
 
-    stage_lattices = _pyramid_stage_extents(root_extents)
+    stage_lattices = _pyramid_stage_extents(root_extents, declared_extents)
     stage_count = len(stage_lattices) - 1
     rank = root_extents.shape[0]
     trailing = root_tensor.shape[rank:]
@@ -366,6 +375,7 @@ def _pyramid_forward(
 def _pyramid_inverse(
     slot_values: torch.Tensor,
     root_extents: torch.Tensor,
+    declared_extents: torch.Tensor,
 ) -> torch.Tensor:
     """Invert `_pyramid_forward` from emission-order slot values.
 
@@ -374,7 +384,7 @@ def _pyramid_inverse(
     ``root_extents`` alone.
     """
 
-    stage_lattices = _pyramid_stage_extents(root_extents)
+    stage_lattices = _pyramid_stage_extents(root_extents, declared_extents)
     stage_count = len(stage_lattices) - 1
     rank = root_extents.shape[0]
     trailing = slot_values.shape[1:]
@@ -614,6 +624,7 @@ def analyze_finite_product_chirplets(
     fields: PackedFiniteProductFields,
     blocks: PackedFiniteProductBlockCoordinates,
     block_extents: torch.Tensor,
+    declared_root_extents: torch.Tensor,
 ) -> PackedFiniteProductChirpletRows:
     """Apply the complete chirplet functional at arbitrary finite domain rank."""
 
@@ -687,7 +698,11 @@ def analyze_finite_product_chirplets(
                 fields.values.shape[1],
             )
             folded_values, folded_stages, folded_coordinates = (
-                _pyramid_forward(root_tensor, effective_extents)
+                _pyramid_forward(
+                    root_tensor,
+                    effective_extents,
+                    declared_root_extents[document],
+                )
             )
             for values_part, stages_part, coordinates_part in zip(
                 folded_values,
@@ -1041,6 +1056,7 @@ def synthesize_finite_product_chirplets(
             root_tensor = _pyramid_inverse(
                 slot_spectra[slot_cursor : slot_cursor + root_block_count],
                 effective,
+                declared_root_extents,
             )
             destination = tuple(
                 slice(

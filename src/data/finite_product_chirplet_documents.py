@@ -420,7 +420,12 @@ def prepare_complete_finite_product_chirplet_documents(
     )
     match support_rms_law:
         case "document_coefficient_row_l2_rms_v1":
-            analyzed = analyze_finite_product_chirplets(fields, blocks, extents)
+            analyzed = analyze_finite_product_chirplets(
+                fields,
+                blocks,
+                extents,
+                root_extents,
+            )
         case unsupported:
             raise TypeError(
                 "unsupported finite-product support RMS law "
