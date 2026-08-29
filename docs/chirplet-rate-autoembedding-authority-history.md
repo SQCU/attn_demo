@@ -1078,3 +1078,21 @@ Pulse-echo and motion emit stage histograms [384, 4736, 1536] and
 is a genuine monotone coarse rendering, and epsilon rejection empties fine
 stages before coarse. Ledger item 22 remains OPEN for the audio
 multi-window frame only.
+
+## 2026-08-28 addendum: flat-contract artifact deletion
+
+By user directive, every model artifact and derived evidence produced under
+the flat-stage ("all coefficient rows at one common finest index")
+contract is deleted: all `runs/sit_*` checkpoint/telemetry/evaluation
+trees (~19 GB, including every series01-07 joint run and the failed-run
+tombstones), `figures/training_evidence`, `figures/vine_lowering`, and the
+flat-relation coefficient-population and semantic-forest figure sets.
+Retained: `runs/remote_experiments` (job-ledger provenance only, no model
+claims) and the dataset-service transport evidence (contract-independent).
+Those runs demonstrated no accepted autoencoding and their epsilon
+coordinates, population sigmas, and rate curves are non-comparable with
+the pyramid contract by acceptance gate clause 7, so nothing comparable is
+lost. The `coefficient_preconditioning` sigma tables in the source configs
+were measured over flat relations and are STALE: they must be re-measured
+under the pyramid contract before any new run. The first run under the
+pyramid contract starts the evidence record over.
