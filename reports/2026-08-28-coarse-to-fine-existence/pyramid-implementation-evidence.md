@@ -64,3 +64,27 @@ hold one digit each, and the synchronized schedule folds them in one
 2^k-ary stage. Configured pulse-echo and motion results are bit-compatible
 with the first pass ([384, 4736, 1536] / [1024, 6144, 17408], dual 2.0e-07
 / 1.8e-07).
+
+## Per-axis basis law (2026-08-28, third pass)
+
+By user directive, the finite-product functional now applies the declared
+role law inside one functional: temporal axes = chirp-modulated orthonormal
+Fourier (across-block spectral folds are the FFT recursion, so parents are
+longer-support chirp-Fourier atoms — change stays chirp-encoded at every
+scale); spatial axes = full-depth bounded orthonormal Haar wavelets within
+blocks and plain wavelet folds across blocks. The former "time and support
+roles do not branch this numerical functional" doctrine sentence is
+superseded and rewritten at its source (module docstring): it was
+agent-written generalization of the anti-modality-branching rule, not user
+telos. Role derives only from the declared temporal-axis count.
+
+Matrix re-verified under the mixed law with nonzero temporal chirp rates
+(R=1..6, T=0..R, ragged tails, multi-document): dual exactness 1.2e-07 ..
+2.3e-07, causal order and stage occupancy unchanged. Configured sources:
+pulse-echo stages [384, 4736, 1536] dual 2.6e-07; motion stages
+[1024, 6144, 17408] dual 3.4e-07. This is a declared-analysis change under
+acceptance gate clause 7 (coordinates recalibrate; the flat-contract
+artifact deletion already reset the evidence record). Audio already
+satisfies the law on its temporal axis (chirp-Fourier); its frequency axis
+is declared non-temporal and its staged wavelet pyramid across frequency
+remains the open half of ledger item 22.

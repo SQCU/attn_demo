@@ -18,11 +18,19 @@ Channels are its codomain: a field over ``R`` support axes with runtime width
 lanes. Complex quadrature therefore never doubles attention length and never
 becomes a refinement axis.
 
-The same analysis therefore serves sampled domains later declared as two-time
-plus two-support, one-time plus two-support, one-time, or one-support.  Time
-and support roles do not branch this numerical functional.  The selected
-source declares those roles in its axis records and causal-root keys before
-calling the shared product-refinement lowering.
+PER-AXIS BASIS LAW (2026-08-28, user directive; supersedes the former
+"time and support roles do not branch this numerical functional" sentence,
+which was agent-written doctrine generalized past its source): the declared
+axis ROLE selects the declared per-axis basis family inside this one
+functional. Temporal axes are chirp-modulated orthonormal Fourier — change
+is chirp-encoded at every scale, because the across-block spectral fold is
+the FFT recursion and its parents are longer-support Fourier atoms.
+Spatial axes are full-depth bounded orthonormal Haar wavelets —
+containment and locality without a fictitious ordering of change; their
+across-block fold is the ordinary wavelet pyramid. The role comes only
+from the declared temporal-axis count in geometry; no source kind, tensor
+statistic, or address value participates, so this is still one functional
+for every rank and every (R, T).
 
 Frequency, chirp, causal-root, and refinement coordinates remain explicit
 relations. The real/imaginary lane convention is part of the declared
