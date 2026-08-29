@@ -717,6 +717,7 @@ def pack_product_refinement_indices(
     indices: tuple[ProductRefinementIndex, ...],
     *,
     original_node_namespace_sizes: tuple[int, ...],
+    original_coefficient_namespace_sizes: tuple[int, ...],
 ) -> ProductRefinementIndex:
     """Concatenate local document indices and translate every position relation.
 
@@ -724,7 +725,9 @@ def pack_product_refinement_indices(
     the packed restricted sizes, while stable ``original_node_positions`` use
     the explicit complete namespace sizes.  This is what permits independently
     restricted coefficient relations to pack without colliding or renumbering
-    their source identities.  Root, document, local node, original node,
+    their source identities. Stable ``coefficient_row_positions`` likewise use
+    the explicit complete coefficient namespace sizes rather than the number
+    of retained rows. Root, document, local node, original node,
     coefficient-row, ragged digit, and descendant-frontier relations are
     translated together.
     """
@@ -736,14 +739,13 @@ def pack_product_refinement_indices(
         index.root_spans.document_offsets.shape[0] - 1 for index in indices
     )
     node_sizes = tuple(index.node_stages.shape[0] for index in indices)
-    coefficient_sizes = tuple(
-        index.coefficient_row_positions.shape[0] for index in indices
-    )
     root_bases = _leading_bases(root_sizes)
     document_bases = _leading_bases(document_sizes)
     node_bases = _leading_bases(node_sizes)
     original_node_bases = _leading_bases(original_node_namespace_sizes)
-    coefficient_bases = _leading_bases(coefficient_sizes)
+    coefficient_bases = _leading_bases(
+        original_coefficient_namespace_sizes
+    )
     root_spans = PackedCausalRootSpans(
         temporal_precedence_key_values=torch.cat(
             tuple(

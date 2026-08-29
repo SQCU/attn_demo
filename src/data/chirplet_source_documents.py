@@ -329,6 +329,10 @@ def lower_declared_chirplet_documents(
         original_node_namespace_sizes=tuple(
             index.node_stages.shape[0] for index in packed_indices
         ),
+        original_coefficient_namespace_sizes=tuple(
+            index.coefficient_row_positions.shape[0]
+            for index in packed_indices
+        ),
     )
     serialized_positions = packed_index.coefficient_row_positions
     serialized_nodes = packed_index.coefficient_node_positions

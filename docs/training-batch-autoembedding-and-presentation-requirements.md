@@ -175,6 +175,17 @@ cross-source packing architecture beside the data module, rewriting a dataset
 configuration so that it impersonates trainer scheduling, or reverting to the
 already-regressed four-lane parent.
 
+The corresponding source boundary is literal. The shared training fragment
+owns `microbatch_size = 320` and `batch_size = 640`; the population fragment
+owns only its sampling case, seed, and source identities.
+`uniform_task_basis_microbatch_selections` completes the independent draws
+before execution grouping. Each 320-document slice crosses
+`prepare_task_basis_autoencoding_microbatch` once and returns one
+`PackedBasisAutoencoding` relation. Source grouping inside that call exists
+only to invoke each source's vectorized analysis; the packed documents retain
+independent IDs and offsets, and neither grouping nor its order is visible as
+a cross-document attention sequence.
+
 ## Standalone autoembedding
 
 > "this is just made up bullshit. autoembedding means training nd testing a different policy which has no backbone and is used to demonstrate both random initialization and gradient descent of just the embedding and preprocessing schema used in this codebase. it did not and never meant running multiple backwards per step or per model or kooky bullshit like whatever you're describing. running two backwards per model by definition slows down trianing tempo for no reason. training runs in this repo are supposed to train between 500 and 2000 input docuemnts *per second* depending on the sparsity and totla number of coefficient blocks processed per image. fake bullshit regressions in perfomrance have clearly seeped in and i want you to fix them rather than mourn soulfully about how you might have done a tragic oopsie in the past."

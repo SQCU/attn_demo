@@ -27,6 +27,10 @@ The one concept-per-definition map:
   model: `encoder.basis_row_embedding` / `decoder.basis_row_unembedding`
   applied by `src/dnn/modules/task_basis_operations.embed_task_basis_rows`
   (not imported here — the model layer sits above this header).
+- Ragged composition: `pack_basis_autoencoding_packets` concatenates complete
+  document relations and rebases every named foreign-key namespace. It does
+  not reopen a source, reinterpret coefficient coordinates, or create a
+  cross-document attention relation.
 - Selection: `realize_basis_rejection` under one
   `(critical_epsilon, child_logit_tail_mass)` policy family.
 - Alignment: `align_basis_values_by_complete_row_identity` over
@@ -64,6 +68,8 @@ from .finite_product_chirplet import (
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
+    PackedBasisAutoencoding,
+    pack_basis_autoencoding_packets,
     task_basis_encoder_packet,
 )
 from .product_refinement import (
@@ -179,6 +185,7 @@ __all__ = [
     "BasisEncoderTensorPacket",
     "BasisRejectionPolicy",
     "ExplicitChirpletCoefficientDocuments",
+    "PackedBasisAutoencoding",
     "PackedBasisRows",
     "PackedGeometryPayloadRows",
     "ProductRefinementSchedule",
@@ -192,6 +199,7 @@ __all__ = [
     "explicit_finite_product_chirplet_documents",
     "lexicographic_relation_order",
     "lower_declared_chirplet_documents",
+    "pack_basis_autoencoding_packets",
     "pack_basis_geometry",
     "pack_product_refinement_indices",
     "plane_morton_order",

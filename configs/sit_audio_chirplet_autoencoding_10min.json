@@ -1,5 +1,6 @@
 {
   "imports": [
+    {"merge": "configs/training/task_basis_ragged_batch_320_640.json"},
     {"merge": "configs/sit_continuous_model_default.json"},
     {"merge": "configs/data/sources/audio_chirplet_ghost_in_shell.json"},
     {"merge": "configs/data/populations/audio_chirplet_uniform_v1.json"},

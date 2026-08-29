@@ -100,11 +100,12 @@ not testing the claim.
 
 The source-definition mapping is an orderless sample space. The population
 fragment declares `uniform_task_basis_source_microbatches_v1`, one sampling
-seed, `microbatch_size`, `batch_size`, and source-owned identity coordinates.
-A permutation-invariant uniform draw selects one case for every document
-ordinal. Import order, JSON key order, member ordinals, and presentation order
-cannot alter the draw. A singleton configuration is the ordinary one-element
-sample space.
+seed, and source-owned identity coordinates. The training fragment separately
+declares `microbatch_size` and `batch_size`; dataset population configuration
+does not own optimizer scheduling. A permutation-invariant uniform draw
+selects one case for every document ordinal. Import order, JSON key order,
+member ordinals, and presentation order cannot alter the draw. A singleton
+configuration is the ordinary one-element sample space.
 
 ### 2. Separate ragged microbatch execution
 

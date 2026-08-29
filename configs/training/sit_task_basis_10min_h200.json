@@ -1,4 +1,7 @@
 {
+  "imports": [
+    {"merge": "configs/training/task_basis_ragged_batch_320_640.json"}
+  ],
   "training": {
     "maximum_training_seconds": 600.0,
     "policy_distribution": {

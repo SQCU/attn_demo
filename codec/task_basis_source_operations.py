@@ -48,9 +48,14 @@ from src.data.audio_chirplet_task_relation import (
 from src.data.audio_chirplet_types import (
     AudioChirpletConfig,
 )
-from src.data.basis_rows import BasisRejectionPolicy, PackedBasisRows
 from src.data.coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
+)
+from src.data.header import (
+    BasisRejectionPolicy,
+    PackedBasisAutoencoding,
+    PackedBasisRows,
+    pack_basis_autoencoding_packets,
 )
 from src.data.haar_task_basis import (
     HaarTaskBasisConfig,
@@ -89,9 +94,14 @@ from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
     task_basis_source_case_name,
 )
+from src.data.task_basis_microbatch_sampling import (
+    TaskBasisMicrobatchSelection,
+    task_basis_microbatch_source_groups,
+)
 from src.data.task_basis_types import (
     PreparedTaskBasisAutoencoding,
-    RetainedTaskBasisMicrobatch,
+    PreparedTaskBasisMicrobatch,
+    PreparedTaskBasisSourceGroup,
 )
 from src.data.task_metric_relation import (
     TaskMetricRelation,
@@ -201,6 +211,75 @@ def prepare_task_basis_source_autoencoding(
     )
 
 
+def _prepare_task_basis_microbatch_source_groups(
+    source_members: tuple[TaskBasisSourceMember, ...],
+    sources: Mapping[str, object],
+    model_configuration: Mapping[str, object],
+    device: torch.device,
+    selections: tuple[TaskBasisMicrobatchSelection, ...],
+    policy: BasisRejectionPolicy,
+) -> tuple[PreparedTaskBasisSourceGroup, ...]:
+    """Prepare each sampled source subset once inside one physical microbatch."""
+
+    return tuple(
+        PreparedTaskBasisSourceGroup(
+            member_name=group.member.name,
+            prepared=prepare_task_basis_source_autoencoding(
+                group.member.source_case,
+                sources[group.member.name],
+                model_configuration,
+                group.member.source_configuration,
+                device,
+                group.source_identities,
+                policy,
+                group.member.coefficient_preconditioning,
+            ),
+        )
+        for group in task_basis_microbatch_source_groups(
+            source_members,
+            selections,
+        )
+    )
+
+
+def prepare_task_basis_autoencoding_microbatch(
+    source_members: tuple[TaskBasisSourceMember, ...],
+    sources: Mapping[str, object],
+    model_configuration: Mapping[str, object],
+    device: torch.device,
+    selections: tuple[TaskBasisMicrobatchSelection, ...],
+    policy: BasisRejectionPolicy,
+) -> PreparedTaskBasisMicrobatch:
+    """Lower one heterogeneous ragged physical microbatch in one data call."""
+
+    prepared_groups = _prepare_task_basis_microbatch_source_groups(
+        source_members,
+        sources,
+        model_configuration,
+        device,
+        selections,
+        policy,
+    )
+    return PreparedTaskBasisMicrobatch(
+        autoencoding=pack_basis_autoencoding_packets(
+            tuple(
+                PackedBasisAutoencoding(
+                    complete_rows=group.prepared.target.complete_rows,
+                    encoder=group.prepared.encoder,
+                )
+                for group in prepared_groups
+            )
+        ),
+        document_member_names=tuple(
+            group.member_name
+            for group in prepared_groups
+            for _ in range(
+                group.prepared.encoder.rows.document_offsets.shape[0] - 1
+            )
+        ),
+    )
+
+
 def analyze_task_basis_source(
     source_case: TaskBasisSourceCase,
     source: object,
@@ -283,34 +362,6 @@ def prepare_analyzed_task_basis_source_autoencoding(
             raise TypeError(
                 f"unsupported analyzed task-basis source case {unsupported!r}"
             )
-
-
-def retain_task_basis_microbatch_document(
-    source_member: TaskBasisSourceMember,
-    source: object,
-    model_configuration: Mapping[str, object],
-    device: torch.device,
-    source_identity: int,
-    policy: BasisRejectionPolicy,
-) -> RetainedTaskBasisMicrobatch:
-    """Prepare one uniformly sampled ragged document exactly once."""
-
-    full = prepare_task_basis_source_autoencoding(
-        source_member.source_case,
-        source,
-        model_configuration,
-        source_member.source_configuration,
-        device,
-        (source_identity,),
-        policy,
-        source_member.coefficient_preconditioning,
-    )
-    return RetainedTaskBasisMicrobatch(
-        member_name=source_member.name,
-        source_identity=source_identity,
-        source_case=source_member.source_case,
-        prepared=full,
-    )
 
 
 def task_basis_source_metrics(
@@ -545,9 +596,9 @@ __all__ = [
     "interpret_task_basis_output",
     "open_task_basis_source",
     "prepare_analyzed_task_basis_source_autoencoding",
+    "prepare_task_basis_autoencoding_microbatch",
     "prepare_task_basis_source_autoencoding",
     "publish_task_basis_evaluation_artifacts",
-    "retain_task_basis_microbatch_document",
     "sample_task_basis_source",
     "conditioned_task_basis_metric_relation",
     "task_basis_evaluation_context",

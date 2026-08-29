@@ -1,11 +1,11 @@
 """Fit the production coefficient embedding/unembedding modules by themselves.
 
-The configured source population is sampled independently per document.  Each
-physical microbatch groups those draws by source solely to invoke the existing
-multi-document source preparation operation once per nonempty group.  The
-network path is exactly ``c_in -> production embedding -> production
-unembedding -> c_out``; neither transformer backbone, latent path, metadata
-path, nor epsilon-ZTC network executes in this policy.
+The configured source population is sampled independently per document. Each
+physical microbatch groups those draws only for vectorized source analysis,
+then composes every result into one heterogeneous ragged relation. The network
+path is exactly ``c_in -> production embedding -> production unembedding ->
+c_out``; neither transformer backbone, latent path, metadata path, nor
+epsilon-ZTC network executes in this policy.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from codec.task_basis_experiment import (
 from codec.task_basis_presentation import task_basis_policy_for_step
 from codec.task_basis_source_operations import (
     open_task_basis_source,
-    prepare_task_basis_source_autoencoding,
+    prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.coefficient_population_preconditioning import (
     coefficient_population_sigmas,
@@ -43,7 +43,7 @@ from src.data.coefficient_population_preconditioning import (
     restore_coefficient_values,
 )
 from src.data.task_basis_microbatch_sampling import (
-    uniform_task_basis_microbatch,
+    uniform_task_basis_microbatch_selections,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -67,15 +67,10 @@ class _TrainingShape(NamedTuple):
     row_capacity: int
 
 
-class _SourceDocumentGroup(NamedTuple):
-    member: TaskBasisSourceMember
-    source_identities: tuple[int, ...]
-
-
-class _GroupTrainingReceipt(NamedTuple):
-    normalized_document_mse_sum: torch.Tensor
-    task_document_mse_sum: torch.Tensor
-    defined_document_count: torch.Tensor
+class _MicrobatchTrainingReceipt(NamedTuple):
+    normalized_document_mse: torch.Tensor
+    task_document_mse: torch.Tensor
+    defined_documents: torch.Tensor
 
 
 class _LossObservation(NamedTuple):
@@ -84,11 +79,11 @@ class _LossObservation(NamedTuple):
 
 
 def _training_shape(
-    population: Mapping[str, object],
+    training: Mapping[str, object],
     execution: Mapping[str, object],
 ) -> _TrainingShape:
-    microbatch_size = int(population["microbatch_size"])
-    batch_size = int(population["batch_size"])
+    microbatch_size = int(training["microbatch_size"])
+    batch_size = int(training["batch_size"])
     row_capacity = int(
         execution["task_basis_document_continuation"]["physical_row_capacity"]
     )
@@ -200,41 +195,6 @@ def _save_checkpoint(
     os.replace(pending, path)
 
 
-def _draw_source_groups(
-    population: Mapping[str, object],
-    members: tuple[TaskBasisSourceMember, ...],
-    presented_documents_by_source: dict[str, int],
-    first_document_ordinal: int,
-    document_count: int,
-) -> tuple[_SourceDocumentGroup, ...]:
-    """Draw documents independently, then group only for source preparation."""
-
-    identities_by_source = {member.name: [] for member in members}
-    for local_ordinal in range(document_count):
-        selection = uniform_task_basis_microbatch(
-            population,
-            members,
-            presented_documents_by_source,
-            first_document_ordinal + local_ordinal,
-        )
-        identities_by_source[selection.member_name].append(
-            selection.source_identity
-        )
-        presented_documents_by_source[selection.member_name] += 1
-
-    groups = []
-    for member in members:
-        source_identities = tuple(identities_by_source[member.name])
-        match source_identities:
-            case ():
-                pass
-            case _:
-                groups.append(
-                    _SourceDocumentGroup(member, source_identities)
-                )
-    return tuple(groups)
-
-
 def _document_scalar_counts(
     document_ids: torch.Tensor,
     valid_counts: torch.Tensor,
@@ -261,14 +221,14 @@ def _document_squared_error_sums(
     )
 
 
-def _train_prepared_group(
+def _train_prepared_microbatch(
     model,
     prepared,
     gradient_accumulator: OverlappedGradientAccumulator,
     *,
     optimizer_batch_size: int,
     row_capacity: int,
-) -> _GroupTrainingReceipt:
+) -> _MicrobatchTrainingReceipt:
     """Backpropagate the exact production affine pair over bounded row spans."""
 
     packet = prepared.encoder
@@ -281,10 +241,12 @@ def _train_prepared_group(
     )
     defined_documents = scalar_counts.gt(0)
     safe_scalar_counts = scalar_counts.clamp_min(1).to(torch.float32)
-    normalized_document_mse_sum = rows.values.new_zeros(
-        (), dtype=torch.float32
+    normalized_document_mse = rows.values.new_zeros(
+        document_count, dtype=torch.float32
     )
-    task_document_mse_sum = rows.values.new_zeros((), dtype=torch.float32)
+    task_document_mse = rows.values.new_zeros(
+        document_count, dtype=torch.float32
+    )
     lane_positions = torch.arange(
         rows.values.shape[1],
         device=rows.values.device,
@@ -341,31 +303,46 @@ def _train_prepared_group(
             document_ids,
             document_count,
         )
-        normalized_document_mse = (
+        normalized_document_contribution = (
             normalized_document_sums / safe_scalar_counts
         )
-        task_document_mse = task_document_sums / safe_scalar_counts
+        task_document_contribution = task_document_sums / safe_scalar_counts
         objective = (
-            normalized_document_mse[defined_documents].sum()
+            normalized_document_contribution[defined_documents].sum()
             / optimizer_batch_size
         )
         gradient_accumulator.begin_microbatch(final=False)
         objective.backward()
         gradient_accumulator.accumulate()
-        normalized_document_mse_sum = (
-            normalized_document_mse_sum
-            + normalized_document_mse.detach()[defined_documents].sum()
+        normalized_document_mse = (
+            normalized_document_mse
+            + normalized_document_contribution.detach()
         )
-        task_document_mse_sum = (
-            task_document_mse_sum
-            + task_document_mse.detach()[defined_documents].sum()
+        task_document_mse = (
+            task_document_mse
+            + task_document_contribution.detach()
         )
 
-    return _GroupTrainingReceipt(
-        normalized_document_mse_sum=normalized_document_mse_sum,
-        task_document_mse_sum=task_document_mse_sum,
-        defined_document_count=defined_documents.sum(dtype=torch.int64),
+    return _MicrobatchTrainingReceipt(
+        normalized_document_mse=normalized_document_mse,
+        task_document_mse=task_document_mse,
+        defined_documents=defined_documents,
     )
+
+
+def _source_document_positions(
+    document_member_names: tuple[str, ...],
+    member_name: str,
+    device: torch.device,
+) -> torch.Tensor:
+    positions = []
+    for position, name in enumerate(document_member_names):
+        match name == member_name:
+            case True:
+                positions.append(position)
+            case False:
+                pass
+    return torch.tensor(tuple(positions), dtype=torch.int64, device=device)
 
 
 def _source_mse_values(
@@ -411,7 +388,7 @@ def train(configuration_path: str | Path) -> Path:
     model_values = configuration["model"]
     training = configuration["training"]
     population = configuration["population"]["training"]
-    shape = _training_shape(population, configuration["execution"])
+    shape = _training_shape(training, configuration["execution"])
     device = torch.device("cuda", torch.cuda.current_device())
     model = build_task_basis_codec(
         model_values,
@@ -513,44 +490,62 @@ def train(configuration_path: str | Path) -> Path:
                     presented_documents
                     + physical_microbatch_ordinal * shape.microbatch_size
                 )
-                groups = _draw_source_groups(
+                selections = uniform_task_basis_microbatch_selections(
                     population,
                     members,
                     presented_documents_by_source,
                     first_document_ordinal,
                     shape.microbatch_size,
                 )
-                for group in groups:
-                    prepared = prepare_task_basis_source_autoencoding(
-                        group.member.source_case,
-                        sources[group.member.name],
-                        model_values,
-                        group.member.source_configuration,
+                for selection in selections:
+                    presented_documents_by_source[
+                        selection.member_name
+                    ] += 1
+                prepared_microbatch = prepare_task_basis_autoencoding_microbatch(
+                    members,
+                    sources,
+                    model_values,
+                    device,
+                    selections,
+                    policy,
+                )
+                receipt = _train_prepared_microbatch(
+                    model,
+                    prepared_microbatch.autoencoding,
+                    gradient_accumulator,
+                    optimizer_batch_size=shape.batch_size,
+                    row_capacity=shape.row_capacity,
+                )
+                normalized_mse_sum = (
+                    normalized_mse_sum
+                    + receipt.normalized_document_mse[
+                        receipt.defined_documents
+                    ].sum()
+                )
+                for member in members:
+                    source_positions = _source_document_positions(
+                        prepared_microbatch.document_member_names,
+                        member.name,
                         device,
-                        group.source_identities,
-                        policy,
-                        group.member.coefficient_preconditioning,
                     )
-                    receipt = _train_prepared_group(
-                        model,
-                        prepared,
-                        gradient_accumulator,
-                        optimizer_batch_size=shape.batch_size,
-                        row_capacity=shape.row_capacity,
+                    source_defined = (
+                        receipt.defined_documents.index_select(
+                            0,
+                            source_positions,
+                        )
                     )
-                    normalized_mse_sum = (
-                        normalized_mse_sum
-                        + receipt.normalized_document_mse_sum
+                    task_mse_sums[member.name] = (
+                        task_mse_sums[member.name]
+                        + receipt.task_document_mse.index_select(
+                            0,
+                            source_positions,
+                        )[source_defined].sum()
                     )
-                    task_mse_sums[group.member.name] = (
-                        task_mse_sums[group.member.name]
-                        + receipt.task_document_mse_sum
+                    sampled_counts[member.name] = (
+                        sampled_counts[member.name]
+                        + source_defined.sum(dtype=torch.int64)
                     )
-                    sampled_counts[group.member.name] = (
-                        sampled_counts[group.member.name]
-                        + receipt.defined_document_count
-                    )
-                    del prepared, receipt
+                del prepared_microbatch, receipt
 
             gradient_accumulator.finish()
             gradient_norm, gradient_finite = (

@@ -20,6 +20,13 @@ class TaskBasisMicrobatchSelection(NamedTuple):
     source_identity: int
 
 
+class TaskBasisSourceDocumentGroup(NamedTuple):
+    """Independently drawn identities sharing one source preparation call."""
+
+    member: TaskBasisSourceMember
+    source_identities: tuple[int, ...]
+
+
 class _TaskBasisSourceDrawScore(NamedTuple):
     """One order-independent score in the configured source sample space."""
 
@@ -138,8 +145,66 @@ def uniform_task_basis_microbatch(
             )
 
 
+def uniform_task_basis_microbatch_selections(
+    population: Mapping[str, object],
+    members: tuple[TaskBasisSourceMember, ...],
+    presented_documents_by_source: Mapping[str, int],
+    first_microbatch_ordinal: int,
+    document_count: int,
+) -> tuple[TaskBasisMicrobatchSelection, ...]:
+    """Draw a complete physical or optimizer batch before source grouping."""
+
+    sampled_counts = dict(presented_documents_by_source)
+    selections = []
+    for local_ordinal in range(document_count):
+        selection = uniform_task_basis_microbatch(
+            population,
+            members,
+            sampled_counts,
+            first_microbatch_ordinal + local_ordinal,
+        )
+        selections.append(selection)
+        sampled_counts[selection.member_name] += 1
+    return tuple(selections)
+
+
+def task_basis_microbatch_source_groups(
+    members: tuple[TaskBasisSourceMember, ...],
+    selections: tuple[TaskBasisMicrobatchSelection, ...],
+) -> tuple[TaskBasisSourceDocumentGroup, ...]:
+    """Group completed independent draws only for vectorized source analysis.
+
+    Group order follows each source's first sampled occurrence.  It is an
+    execution schedule over mutually isolated document causal domains, never a
+    population order, quota, or model-visible cross-document sequence.
+    """
+
+    member_names = []
+    identities_by_member: dict[str, list[int]] = {}
+    for selection in selections:
+        match selection.member_name in identities_by_member:
+            case True:
+                pass
+            case False:
+                member_names.append(selection.member_name)
+                identities_by_member[selection.member_name] = []
+        identities_by_member[selection.member_name].append(
+            selection.source_identity
+        )
+    return tuple(
+        TaskBasisSourceDocumentGroup(
+            member=task_basis_source_member_by_name(members, member_name),
+            source_identities=tuple(identities_by_member[member_name]),
+        )
+        for member_name in member_names
+    )
+
+
 __all__ = [
     "TaskBasisMicrobatchSelection",
+    "TaskBasisSourceDocumentGroup",
+    "task_basis_microbatch_source_groups",
     "task_basis_source_identity_for_visit",
     "uniform_task_basis_microbatch",
+    "uniform_task_basis_microbatch_selections",
 ]

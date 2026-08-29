@@ -251,6 +251,7 @@ def _pack_basis_layouts(
 def _pack_graph_fields(
     fields: tuple[PackedBasisGraphField, ...],
     original_node_namespace_sizes: tuple[int, ...],
+    original_coefficient_namespace_sizes: tuple[int, ...],
 ) -> PackedBasisGraphField:
     node_bases = _leading_bases(
         tuple(field.index.node_stages.shape[0] for field in fields)
@@ -260,6 +261,9 @@ def _pack_graph_fields(
         index=pack_product_refinement_indices(
             tuple(field.index for field in fields),
             original_node_namespace_sizes=original_node_namespace_sizes,
+            original_coefficient_namespace_sizes=(
+                original_coefficient_namespace_sizes
+            ),
         ),
         field_node_positions=torch.cat(
             tuple(
@@ -389,26 +393,27 @@ class BasisEncoderTensorPacket(NamedTuple):
     rate_observations: PackedBasisRateObservations
 
 
-class PackedTaskBasisTrainingCover(NamedTuple):
-    """One heterogeneous ragged physical microbatch at the shared boundary."""
+class PackedBasisAutoencoding(NamedTuple):
+    """One or more ragged documents at the shared autoencoding boundary."""
 
     complete_rows: PackedBasisRows
     encoder: BasisEncoderTensorPacket
 
 
-def pack_task_basis_training_cover(
-    complete_rows: tuple[PackedBasisRows, ...],
-    packets: tuple[BasisEncoderTensorPacket, ...],
-) -> PackedTaskBasisTrainingCover:
-    """Pack independently prepared source groups into one model microbatch.
+def pack_basis_autoencoding_packets(
+    relations: tuple[PackedBasisAutoencoding, ...],
+) -> PackedBasisAutoencoding:
+    """Compose independently prepared document relations without reanalysis.
 
     Source-owned preparation may use different runtime coefficient widths and
-    address ranks.  Physical columns are zero-extended only to the cover high
+    address ranks. Physical columns are zero-extended only to the pack high
     water while ``valid_counts`` and geometry retain literal semantics.  Every
     root, node, complete-row, population, and document foreign key is rebased
-    with the relation it names before the shared model sees the cover.
+    with the relation it names before the shared model sees the documents.
     """
 
+    complete_rows = tuple(relation.complete_rows for relation in relations)
+    packets = tuple(relation.encoder for relation in relations)
     intrinsic_fields = tuple(packet.intrinsic_sparsity for packet in packets)
     realized_fields = tuple(packet.realized_sparsity for packet in packets)
     root_sizes = tuple(
@@ -426,7 +431,6 @@ def pack_task_basis_training_cover(
     node_bases = _leading_bases(original_node_namespace_sizes)
     complete_row_bases = _leading_bases(complete_row_sizes)
     document_bases = _leading_bases(document_sizes)
-    content_layouts = tuple(packet.content_layout for packet in packets)
     complete_layouts = tuple(packet.complete_layout for packet in packets)
     population, population_bases = _pack_population_sigma(complete_layouts)
     metadata_width = max(
@@ -435,40 +439,38 @@ def pack_task_basis_training_cover(
     metadata_sizes = tuple(
         packet.metadata_img_values.shape[0] for packet in packets
     )
-    return PackedTaskBasisTrainingCover(
-        complete_rows=_pack_basis_rows(
-            complete_rows,
-            root_bases,
-            node_bases,
-            complete_row_bases,
-            document_bases,
-        ),
+    packed_complete_rows = _pack_basis_rows(
+        complete_rows,
+        root_bases,
+        node_bases,
+        complete_row_bases,
+        document_bases,
+    )
+    packed_rows = _pack_basis_rows(
+        tuple(packet.rows for packet in packets),
+        root_bases,
+        node_bases,
+        complete_row_bases,
+        document_bases,
+    )
+    packed_complete_layout = _pack_basis_layouts(
+        complete_layouts,
+        root_bases,
+        node_bases,
+        complete_row_bases,
+        document_bases,
+        population,
+        population_bases,
+    )
+    return PackedBasisAutoencoding(
+        complete_rows=packed_complete_rows,
         encoder=BasisEncoderTensorPacket(
-            rows=_pack_basis_rows(
-                tuple(packet.rows for packet in packets),
-                root_bases,
-                node_bases,
-                complete_row_bases,
-                document_bases,
+            rows=packed_rows,
+            content_layout=select_basis_layout_rows(
+                packed_complete_layout,
+                packed_rows,
             ),
-            content_layout=_pack_basis_layouts(
-                content_layouts,
-                root_bases,
-                node_bases,
-                complete_row_bases,
-                document_bases,
-                population,
-                population_bases,
-            ),
-            complete_layout=_pack_basis_layouts(
-                complete_layouts,
-                root_bases,
-                node_bases,
-                complete_row_bases,
-                document_bases,
-                population,
-                population_bases,
-            ),
+            complete_layout=packed_complete_layout,
             metadata_img_values=torch.cat(
                 tuple(
                     _right_zero_extend(
@@ -488,10 +490,12 @@ def pack_task_basis_training_cover(
             intrinsic_sparsity=_pack_graph_fields(
                 intrinsic_fields,
                 original_node_namespace_sizes,
+                complete_row_sizes,
             ),
             realized_sparsity=_pack_graph_fields(
                 realized_fields,
                 original_node_namespace_sizes,
+                complete_row_sizes,
             ),
             rate_observations=PackedBasisRateObservations(
                 observed=torch.cat(
@@ -513,9 +517,9 @@ def pack_task_basis_training_cover(
 
 __all__ = [
     "BasisEncoderTensorPacket",
-    "PackedTaskBasisTrainingCover",
+    "PackedBasisAutoencoding",
     "PackedBasisRateObservations",
     "empty_basis_rate_observations",
-    "pack_task_basis_training_cover",
+    "pack_basis_autoencoding_packets",
     "task_basis_encoder_packet",
 ]

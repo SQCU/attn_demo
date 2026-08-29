@@ -36,7 +36,7 @@ from codec.task_basis_formats import (
 from codec.task_basis_presentation import task_basis_policy_for_step
 from codec.task_basis_source_operations import (
     open_task_basis_source,
-    prepare_task_basis_source_autoencoding,
+    prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.task_basis_document_execution import (
     task_basis_complete_population_normalized_span_error,
@@ -44,9 +44,8 @@ from src.data.task_basis_document_execution import (
     task_basis_document_continuation_span,
 )
 from src.data.task_basis_microbatch_sampling import (
-    uniform_task_basis_microbatch,
+    uniform_task_basis_microbatch_selections,
 )
-from src.data.model_tensor_packets import pack_task_basis_training_cover
 from src.data.task_basis_source_case import (
     task_basis_source_members_from_mapping,
 )
@@ -195,29 +194,6 @@ def _update_wallclock_learning_rate(
     for group in optimizer.param_groups:
         group["lr"] = learning_rate * float(group["lr_multiplier"])
     return learning_rate
-
-
-def _uniform_microbatch_selections(
-    population,
-    source_members,
-    presented_documents_by_source,
-    first_microbatch_ordinal: int,
-    microbatch_count: int,
-):
-    """Draw an order-independent uniform source for each microbatch."""
-
-    sampled_counts = dict(presented_documents_by_source)
-    selections = []
-    for local_ordinal in range(microbatch_count):
-        selection = uniform_task_basis_microbatch(
-            population,
-            source_members,
-            sampled_counts,
-            first_microbatch_ordinal + local_ordinal,
-        )
-        selections.append(selection)
-        sampled_counts[selection.member_name] += 1
-    return tuple(selections)
 
 
 class _PackedLogicalTrainingUpdate(NamedTuple):
@@ -646,9 +622,6 @@ def _gradient_accumulation_update(
             device,
         )
     )
-    source_members_by_name = {
-        member.name: member for member in source_members
-    }
     for cover_start in range(
         0,
         len(microbatch_selections),
@@ -657,49 +630,19 @@ def _gradient_accumulation_update(
         cover = microbatch_selections[
             cover_start : cover_start + physical_microbatch_size
         ]
-        cover_member_names = []
-        for selection in cover:
-            match selection.member_name in cover_member_names:
-                case True:
-                    pass
-                case False:
-                    cover_member_names.append(selection.member_name)
-        prepared_groups = []
-        for member_name in cover_member_names:
-            source_member = source_members_by_name[member_name]
-            source_identities = []
-            for selection in cover:
-                match selection.member_name == source_member.name:
-                    case True:
-                        source_identities.append(selection.source_identity)
-                    case False:
-                        pass
-            match tuple(source_identities):
-                case ():
-                    pass
-                case identities:
-                    preparation_started = time.perf_counter()
-                    prepared = prepare_task_basis_source_autoencoding(
-                        source_member.source_case,
-                        sources[source_member.name],
-                        model_values,
-                        source_member.source_configuration,
-                        device,
-                        identities,
-                        policy,
-                        source_member.coefficient_preconditioning,
-                    )
-                    preparation_seconds += (
-                        time.perf_counter() - preparation_started
-                    )
-                    prepared_groups.append(prepared)
-        packed_cover = pack_task_basis_training_cover(
-            tuple(group.target.complete_rows for group in prepared_groups),
-            tuple(group.encoder for group in prepared_groups),
+        preparation_started = time.perf_counter()
+        packed_cover = prepare_task_basis_autoencoding_microbatch(
+            source_members,
+            sources,
+            model_values,
+            device,
+            cover,
+            policy,
         )
+        preparation_seconds += time.perf_counter() - preparation_started
         objective_part, model_call_count = _packed_training_cover_round(
             model,
-            packed_cover,
+            packed_cover.autoencoding,
             gradient_accumulator,
             optimizer_batch_size,
             physical_row_capacity,
@@ -712,7 +655,7 @@ def _gradient_accumulation_update(
         )
         objective_parts.append(objective_part)
         physical_backbone_call_count += model_call_count
-        del packed_cover, prepared_groups
+        del packed_cover
     return _PackedLogicalTrainingUpdate(
         objective=torch.stack(tuple(objective_parts)).sum(),
         physical_backbone_call_count=physical_backbone_call_count,
@@ -796,8 +739,8 @@ def train(configuration_path: str | Path) -> Path:
     physical_row_capacity = int(
         document_execution["physical_row_capacity"]
     )
-    physical_microbatch_size = int(training_population["microbatch_size"])
-    optimizer_batch_size = int(training_population["batch_size"])
+    physical_microbatch_size = int(training["microbatch_size"])
+    optimizer_batch_size = int(training["batch_size"])
     match (
         physical_microbatch_size > 0,
         optimizer_batch_size > 0,
@@ -850,7 +793,7 @@ def train(configuration_path: str | Path) -> Path:
                 case False:
                     pass
             policy = task_basis_policy_for_step(training, step)
-            microbatch_selections = _uniform_microbatch_selections(
+            microbatch_selections = uniform_task_basis_microbatch_selections(
                 training_population,
                 source_members,
                 presented_documents_by_source,
