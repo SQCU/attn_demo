@@ -177,16 +177,16 @@ def stage_population_moments(
     stage_count = int(refinement_stages.max()) + 1 if refinement_stages.numel() else 0
     live = live_scalar_mask(values, live_scalar_counts).to(torch.float64)
     squared = values.to(torch.float64).square() * live
-    counts = torch.zeros(stage_count, dtype=torch.float64).index_add(
-        0,
-        refinement_stages,
-        live.sum(1),
-    )
-    squared_sums = torch.zeros(stage_count, dtype=torch.float64).index_add(
-        0,
-        refinement_stages,
-        squared.sum(1),
-    )
+    counts = torch.zeros(
+        stage_count,
+        dtype=torch.float64,
+        device=refinement_stages.device,
+    ).index_add(0, refinement_stages, live.sum(1))
+    squared_sums = torch.zeros(
+        stage_count,
+        dtype=torch.float64,
+        device=refinement_stages.device,
+    ).index_add(0, refinement_stages, squared.sum(1))
     return counts, squared_sums
 
 
