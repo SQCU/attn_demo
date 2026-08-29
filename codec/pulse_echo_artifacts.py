@@ -19,6 +19,7 @@ from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
 from codec.pulse_echo_presentation import chromatic_range_beam_projection
 from codec.repository_paths import repository_reference
 from codec.task_basis_artifacts import (
+    retain_arrived_values,
     mean_metric_rows_over_trailing_coordinates,
     representative_document_ordinals,
     selected_metric_rows,
@@ -61,9 +62,6 @@ class PulseEchoArtifactArrival(NamedTuple):
     values: Arrival[dict[str, tuple[float | int, ...]]]
     layout: PulseEchoArtifactLayout
 
-
-def _retain_arrived_values(values):
-    return values
 
 
 def _presentation_montage(
@@ -302,7 +300,7 @@ def _publish_pulse_echo_artifacts(
             )
 
 
-def _metric_series(
+def _slow_time_slow_time_metric_series(
     names: tuple[str, ...],
     coordinates: Sequence[float | int],
     columns: Sequence[float | int],
@@ -363,7 +361,7 @@ def consume_pulse_echo_artifacts(
         metric_width = len(layout.metric_names)
         metric_begin = metric_cursor * metric_width
         metric_end = (metric_cursor + metric_count) * metric_width
-        series = _metric_series(
+        series = _slow_time_metric_series(
             layout.metric_names,
             values["metric_coordinates"][
                 metric_cursor : metric_cursor + metric_count
@@ -396,7 +394,7 @@ def consume_pulse_echo_artifacts(
             secondary_metric_begin
             + secondary_metric_count * secondary_metric_width
         )
-        secondary_series = _metric_series(
+        secondary_series = _slow_time_metric_series(
             layout.secondary_metric_names,
             values["secondary_metric_coordinates"][
                 secondary_metric_cursor : (

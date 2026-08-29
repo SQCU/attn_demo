@@ -29,3 +29,16 @@ def counted_document_ids(
 
 
 __all__ = ["counted_document_ids"]
+
+
+def document_mean(
+    values: torch.Tensor,
+    document_ids: torch.Tensor,
+    document_offsets: torch.Tensor,
+) -> torch.Tensor:
+    counts = document_offsets.diff()
+    sums = _document_sum(values, document_ids, counts.shape[0])
+    denominator = counts.clamp_min(1).to(values.dtype)
+    return sums / denominator.reshape((-1,) + (1,) * (values.ndim - 1))
+
+

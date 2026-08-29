@@ -114,7 +114,7 @@ class _OccupiedStageRuns(NamedTuple):
 
 
 
-def _concatenate_offsets(
+def concatenate_offsets(
     relations: tuple[torch.Tensor, ...],
 ) -> torch.Tensor:
     total = relations[0].new_zeros(())
@@ -125,7 +125,7 @@ def _concatenate_offsets(
     return torch.cat(parts)
 
 
-def _leading_bases(sizes: tuple[int, ...]) -> tuple[int, ...]:
+def leading_bases(sizes: tuple[int, ...]) -> tuple[int, ...]:
     bases: list[int] = []
     total = 0
     for size in sizes:
@@ -148,6 +148,29 @@ def _stable_lexicographic_order(
             ),
         )
     return refined
+
+
+def source_order_values(
+    serialized_values: torch.Tensor,
+    serialized_source_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Scatter serialized-order values back to source-authored row order."""
+
+    source_values = torch.empty_like(serialized_values)
+    source_values.index_copy_(
+        0,
+        serialized_source_positions,
+        serialized_values,
+    )
+    return source_values
+
+
+def bounded_maximum_stage(node_stages: torch.Tensor) -> int:
+    """The empty-safe maximum stage of one node relation."""
+
+    return int(
+        torch.cat((node_stages, node_stages.new_zeros(1))).max().to("cpu")
+    )
 
 
 def mixed_radix_coordinates(
@@ -476,9 +499,7 @@ def _descendant_frontier_intervals(
     stage_parts = [node_stages.new_empty(0)]
     start_parts = [node_stages.new_empty(0)]
     stop_parts = [node_stages.new_empty(0)]
-    maximum_stage = int(
-        torch.cat((node_stages, node_stages.new_zeros(1))).max().to("cpu")
-    )
+    maximum_stage = bounded_maximum_stage(node_stages)
     for frontier_stage in range(maximum_stage + 1):
         frontier_positions = torch.nonzero(
             node_stages.eq(frontier_stage)
@@ -766,11 +787,11 @@ def pack_product_refinement_indices(
         index.root_spans.document_offsets.shape[0] - 1 for index in indices
     )
     node_sizes = tuple(index.node_stages.shape[0] for index in indices)
-    root_bases = _leading_bases(root_sizes)
-    document_bases = _leading_bases(document_sizes)
-    node_bases = _leading_bases(node_sizes)
-    original_node_bases = _leading_bases(original_node_namespace_sizes)
-    coefficient_bases = _leading_bases(
+    root_bases = leading_bases(root_sizes)
+    document_bases = leading_bases(document_sizes)
+    node_bases = leading_bases(node_sizes)
+    original_node_bases = leading_bases(original_node_namespace_sizes)
+    coefficient_bases = leading_bases(
         original_coefficient_namespace_sizes
     )
     root_spans = PackedCausalRootSpans(
@@ -780,7 +801,7 @@ def pack_product_refinement_indices(
                 for index in indices
             )
         ),
-        temporal_precedence_key_offsets=_concatenate_offsets(
+        temporal_precedence_key_offsets=concatenate_offsets(
             tuple(
                 index.root_spans.temporal_precedence_key_offsets
                 for index in indices
@@ -795,7 +816,7 @@ def pack_product_refinement_indices(
                 for index, document_base in zip(indices, document_bases)
             )
         ),
-        document_offsets=_concatenate_offsets(
+        document_offsets=concatenate_offsets(
             tuple(index.root_spans.document_offsets for index in indices)
         ),
     )
@@ -814,7 +835,7 @@ def pack_product_refinement_indices(
         event_radices=torch.cat(
             tuple(index.schedules.event_radices for index in indices)
         ),
-        document_event_offsets=_concatenate_offsets(
+        document_event_offsets=concatenate_offsets(
             tuple(index.schedules.document_event_offsets for index in indices)
         ),
     )
@@ -855,7 +876,7 @@ def pack_product_refinement_indices(
             tuple(index.node_morton_ordinals for index in indices)
         ),
         parent_positions=parent_positions,
-        child_offsets=_concatenate_offsets(
+        child_offsets=concatenate_offsets(
             tuple(index.child_offsets for index in indices)
         ),
         child_positions=torch.cat(
@@ -867,7 +888,7 @@ def pack_product_refinement_indices(
         edge_digit_values=torch.cat(
             tuple(index.edge_digit_values for index in indices)
         ),
-        edge_digit_offsets=_concatenate_offsets(
+        edge_digit_offsets=concatenate_offsets(
             tuple(index.edge_digit_offsets for index in indices)
         ),
         coefficient_row_positions=torch.cat(
@@ -882,7 +903,7 @@ def pack_product_refinement_indices(
                 for index, node_base in zip(indices, node_bases)
             )
         ),
-        node_coefficient_offsets=_concatenate_offsets(
+        node_coefficient_offsets=concatenate_offsets(
             tuple(index.node_coefficient_offsets for index in indices)
         ),
         descendant_frontier_stages=torch.cat(
@@ -900,7 +921,7 @@ def pack_product_refinement_indices(
                 for index, node_base in zip(indices, node_bases)
             )
         ),
-        descendant_frontier_offsets=_concatenate_offsets(
+        descendant_frontier_offsets=concatenate_offsets(
             tuple(index.descendant_frontier_offsets for index in indices)
         ),
     )
@@ -1082,9 +1103,7 @@ def construct_product_refinement_index(
             * event_count
         ),
     )
-    maximum_stage = int(
-        torch.cat((stages, stages.new_zeros(1))).max().to("cpu")
-    )
+    maximum_stage = bounded_maximum_stage(stages)
 
     node_root_position_parts: list[torch.Tensor] = []
     node_stage_parts: list[torch.Tensor] = []
@@ -1288,8 +1307,12 @@ def construct_product_refinement_index(
 
 __all__ = [
     "PackedCausalRootSpans",
+    "bounded_maximum_stage",
+    "concatenate_offsets",
+    "leading_bases",
     "mixed_radix_coordinates",
     "mixed_radix_ordinals",
+    "source_order_values",
     "PackedProductRefinementSchedules",
     "ProductRefinementIndex",
     "ProductRefinementSchedule",

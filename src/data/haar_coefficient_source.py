@@ -23,6 +23,7 @@ from .haar_coefficient_types import HaarCoefficientRelation
 # permissible source of orderings.
 from .header import plane_morton_order
 from .product_refinement import (
+    source_order_values,
     PackedCausalRootSpans,
     dyadic_product_schedule,
     refinement_schedule_event_rows,
@@ -199,19 +200,6 @@ def _document_reduction(
     )
 
 
-def _source_order_values(
-    serialized_values: torch.Tensor,
-    serialized_source_positions: torch.Tensor,
-) -> torch.Tensor:
-    source_values = torch.empty_like(serialized_values)
-    source_values.index_copy_(
-        0,
-        serialized_source_positions,
-        serialized_values,
-    )
-    return source_values
-
-
 def _pad_scalar_lanes(values: torch.Tensor, capacity: int) -> torch.Tensor:
     return torch.cat(
         (
@@ -373,15 +361,15 @@ def coefficient_batch_haar_relation(
     )
     graph = refinement_graph(
         index=prepared.refinement_index,
-        coefficient_mandatory=_source_order_values(
+        coefficient_mandatory=source_order_values(
             rows.refinement_stages.eq(0),
             prepared.refinement_index.coefficient_row_positions,
         ),
-        coefficient_own_log_epsilon=_source_order_values(
+        coefficient_own_log_epsilon=source_order_values(
             serialized_log_epsilon,
             prepared.refinement_index.coefficient_row_positions,
         ),
-        coefficient_child_log_priority=_source_order_values(
+        coefficient_child_log_priority=source_order_values(
             serialized_log_epsilon,
             prepared.refinement_index.coefficient_row_positions,
         ),

@@ -18,6 +18,7 @@ from codec.metric_figure_rendering import (
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
 from codec.repository_paths import repository_reference
 from codec.task_basis_artifacts import (
+    retain_arrived_values,
     representative_document_ordinals,
     selected_metric_rows,
     task_metric_table,
@@ -62,9 +63,6 @@ class MotionChirpletArtifactArrival(NamedTuple):
     values: Arrival[dict[str, tuple[float | int, ...]]]
     layout: MotionChirpletArtifactLayout
 
-
-def _retain_arrived_values(values):
-    return values
 
 
 def _motion_montage(

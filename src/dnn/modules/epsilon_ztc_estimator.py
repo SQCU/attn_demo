@@ -12,6 +12,8 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
+
+from .counted_document_ids import document_mean
 import torch.nn.functional as F
 from dc_attention import ProjectedAttention, lower_block_mask_to_csr
 from de_fault_transformer.factorized_projection import (
@@ -582,20 +584,6 @@ def epsilon_ztc_span_objectives(
     )
 
 
-def _document_mean(
-    values: torch.Tensor,
-    document_ids: torch.Tensor,
-    document_offsets: torch.Tensor,
-) -> torch.Tensor:
-    counts = document_offsets.diff()
-    sums = values.new_zeros(counts.shape[0]).index_add(
-        0,
-        document_ids,
-        values,
-    )
-    return sums / counts.clamp_min(1).to(values.dtype)
-
-
 def _causal_attention_pair_counts(
     sequence: PackedEpsilonZTCCensoredSequenceLayout,
     *,
@@ -737,47 +725,47 @@ def epsilon_ztc_training_relation(
     rate_offsets = exclusive_prefix_offsets(
         torch.bincount(rate_documents, minlength=document_count)
     )
-    shallow_field_document = _document_mean(
+    shallow_field_document = document_mean(
         shallow_field_error,
         candidates.document_ids,
         candidates.document_offsets,
     )
-    shallow_realized_document = _document_mean(
+    shallow_realized_document = document_mean(
         shallow_realized_bce,
         rate_documents,
         rate_offsets,
     )
-    shallow_deep_document = _document_mean(
+    shallow_deep_document = document_mean(
         shallow_deep_agreement,
         candidates.document_ids,
         candidates.document_offsets,
     )
-    deep_field_document = _document_mean(
+    deep_field_document = document_mean(
         deep_field_error,
         candidates.document_ids,
         candidates.document_offsets,
     )
-    deep_realized_document = _document_mean(
+    deep_realized_document = document_mean(
         deep_realized_bce,
         rate_documents,
         rate_offsets,
     )
-    shallow_accuracy_document = _document_mean(
+    shallow_accuracy_document = document_mean(
         shallow_accuracy.to(torch.float32),
         rate_documents,
         rate_offsets,
     )
-    deep_accuracy_document = _document_mean(
+    deep_accuracy_document = document_mean(
         deep_accuracy.to(torch.float32),
         rate_documents,
         rate_offsets,
     )
-    shallow_precision_document = _document_mean(
+    shallow_precision_document = document_mean(
         shallow.positive_precision,
         candidates.document_ids,
         candidates.document_offsets,
     )
-    deep_precision_document = _document_mean(
+    deep_precision_document = document_mean(
         deep.positive_precision,
         candidates.document_ids,
         candidates.document_offsets,

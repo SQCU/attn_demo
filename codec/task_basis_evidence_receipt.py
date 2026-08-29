@@ -57,7 +57,7 @@ def _four_times_difference_magnification(
             )
 
 
-def _quality_metric_case(
+def quality_metric_case(
     name: str,
 ) -> Literal["mse", "channel_histogram_kl"]:
     match name, tuple(name.split("_")):
@@ -118,7 +118,7 @@ def _quality_relation_receipt(
         match distribution_names:
             case (_first, *_remaining):
                 retained_metric_cases.extend(
-                    _quality_metric_case(name) for name in distribution_names
+                    quality_metric_case(name) for name in distribution_names
                 )
             case ():
                 raise ValueError(
@@ -849,7 +849,7 @@ def _trajectory_quality_series(
                     f"training {metric_case} series is malformed: {malformed!r}"
                 )
         match (
-            _quality_metric_case(metric) == metric_case,
+            quality_metric_case(metric) == metric_case,
             len(training_seconds) == len(means) == len(variances),
         ):
             case True, True:

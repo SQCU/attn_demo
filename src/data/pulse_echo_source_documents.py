@@ -16,6 +16,9 @@ from typing import NamedTuple
 
 import torch
 
+from .parametric_scenegraph import cell_centres, sample_float
+from .source_sampling import float_range, integer_range
+
 from . import basis_geometry as geometry_schema
 from .basis_rejection import realize_basis_rejection
 from .basis_rows import (
@@ -144,20 +147,6 @@ class AnalyzedPulseEchoSource(NamedTuple):
     complete: PackedPulseEchoDocuments
 
 
-def _integer_range(values: object) -> tuple[int, int]:
-    match values:
-        case [int() as minimum, int() as maximum]:
-            return minimum, maximum
-        case unsupported:
-            raise TypeError(f"expected an inclusive integer range, got {unsupported!r}")
-
-
-def _float_range(values: object) -> tuple[float, float]:
-    match values:
-        case [float() | int() as minimum, float() | int() as maximum]:
-            return float(minimum), float(maximum)
-        case unsupported:
-            raise TypeError(f"expected a floating range, got {unsupported!r}")
 
 
 def pulse_echo_config_from_mapping(
@@ -229,7 +218,7 @@ def _pulse_source_from_mapping(
             pass
         case unsupported:
             raise TypeError(f"unsupported pulse source configuration {unsupported!r}")
-    match tuple(_integer_range(value) for value in support_extent_ranges):
+    match tuple(integer_range(value) for value in support_extent_ranges):
         case (slow, fast, elevation, azimuth):
             selected_extents = slow, fast, elevation, azimuth
         case unsupported:
@@ -251,10 +240,10 @@ def _pulse_source_from_mapping(
         scene=parametric_scene_config_from_mapping(scene),
         support_extent_ranges=selected_extents,
         temporal_root_block_extents=selected_root_extents,
-        pulse_interval_seconds_range=_float_range(pulse_interval_range),
-        fast_time_sample_interval_seconds_range=_float_range(fast_interval_range),
-        elevation_pitch_range=_float_range(elevation_pitch_range),
-        azimuth_pitch_range=_float_range(azimuth_pitch_range),
+        pulse_interval_seconds_range=float_range(pulse_interval_range),
+        fast_time_sample_interval_seconds_range=float_range(fast_interval_range),
+        elevation_pitch_range=float_range(elevation_pitch_range),
+        azimuth_pitch_range=float_range(azimuth_pitch_range),
         range_minimum=float(range_minimum),
         range_maximum=float(range_maximum),
         carrier_cycles_per_range_unit=float(carrier_cycles),
@@ -282,14 +271,6 @@ def open_pulse_echo_source(
             raise TypeError(f"unsupported pulse dataset {unsupported!r}")
 
 
-def _sample_float(
-    value_range: tuple[float, float],
-    generator: torch.Generator,
-    device: torch.device,
-) -> float:
-    coordinate = float(torch.rand((), generator=generator, device=device).to("cpu"))
-    return value_range[0] + coordinate * (value_range[1] - value_range[0])
-
 
 def _pulse_sample(
     source: PulseEchoSource,
@@ -311,22 +292,22 @@ def _pulse_sample(
     )
     return PulseEchoSample(
         scene=scene,
-        pulse_interval_seconds=_sample_float(
+        pulse_interval_seconds=sample_float(
             source.pulse_interval_seconds_range,
             generator,
             source.device,
         ),
-        fast_time_sample_interval_seconds=_sample_float(
+        fast_time_sample_interval_seconds=sample_float(
             source.fast_time_sample_interval_seconds_range,
             generator,
             source.device,
         ),
-        elevation_pitch=_sample_float(
+        elevation_pitch=sample_float(
             source.elevation_pitch_range,
             generator,
             source.device,
         ),
-        azimuth_pitch=_sample_float(
+        azimuth_pitch=sample_float(
             source.azimuth_pitch_range,
             generator,
             source.device,
@@ -359,9 +340,6 @@ def _transmit_waveform(
     )
 
 
-def _cell_centres(count: int, device: torch.device) -> torch.Tensor:
-    return (torch.arange(count, dtype=torch.float32, device=device) + 0.5) / count
-
 
 def _scan_pulse_field(
     moving_scene: torch.Tensor,
@@ -371,9 +349,9 @@ def _scan_pulse_field(
     pulse_count, depth, height, width, _ = moving_scene.shape
     _, fast_count, elevation_count, azimuth_count = sample.scene.support_extents
     z, y, x = torch.meshgrid(
-        0.25 + _cell_centres(depth, source.device),
-        _cell_centres(height, source.device) - 0.5,
-        _cell_centres(width, source.device) - 0.5,
+        0.25 + cell_centres(depth, source.device),
+        cell_centres(height, source.device) - 0.5,
+        cell_centres(width, source.device) - 0.5,
         indexing="ij",
     )
     elevation = (

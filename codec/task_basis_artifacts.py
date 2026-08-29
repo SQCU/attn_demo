@@ -243,3 +243,8 @@ __all__ = [
     "selected_metric_rows",
     "task_metric_table",
 ]
+
+
+def retain_arrived_values(values):
+    return values
+

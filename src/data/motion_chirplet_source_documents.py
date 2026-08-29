@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 import torch
+
+from .source_sampling import integer_range
 import torch.nn.functional as torch_functional
 
 from . import basis_geometry as geometry_schema
@@ -153,13 +155,6 @@ def motion_chirplet_config_from_mapping(
     )
 
 
-def _integer_range(values: object) -> tuple[int, int]:
-    match values:
-        case [int() as minimum, int() as maximum]:
-            return minimum, maximum
-        case unsupported:
-            raise TypeError(f"expected integer range, got {unsupported!r}")
-
 
 def _motion_source_from_mapping(
     values: Mapping[str, object],
@@ -177,7 +172,7 @@ def _motion_source_from_mapping(
         case unsupported:
             raise TypeError(f"unsupported motion source {unsupported!r}")
     selected_ranges = tuple(
-        _integer_range(value) for value in support_extent_ranges
+        integer_range(value) for value in support_extent_ranges
     )
     match (
         selected_ranges,

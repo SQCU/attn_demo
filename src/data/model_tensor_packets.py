@@ -22,29 +22,6 @@ from .coefficient_population_preconditioning import (
 from .product_refinement import pack_product_refinement_indices
 
 
-def _leading_bases(sizes: tuple[int, ...]) -> tuple[int, ...]:
-    bases = []
-    total = 0
-    for size in sizes:
-        bases.append(total)
-        total += size
-    return tuple(bases)
-
-
-def _concatenate_offsets(
-    relations: tuple[torch.Tensor, ...],
-    relation_sizes: tuple[int, ...],
-) -> torch.Tensor:
-    bases = _leading_bases(relation_sizes)
-    return torch.cat(
-        (relations[0][:1],)
-        + tuple(
-            offsets[1:] + base
-            for offsets, base in zip(relations, bases, strict=True)
-        )
-    )
-
-
 def _right_zero_extend(
     values: torch.Tensor,
     column_count: int,
@@ -123,10 +100,7 @@ def _pack_basis_rows(
                 )
             )
         ),
-        document_offsets=_concatenate_offsets(
-            tuple(relation.document_offsets for relation in relations),
-            row_sizes,
-        ),
+        document_offsets=concatenate_offsets(tuple(relation.document_offsets for relation in relations)),
     )
 
 
@@ -159,7 +133,7 @@ def _pack_population_sigma(
                 )
             ),
         ),
-        _leading_bases(population_sizes),
+        leading_bases(population_sizes),
     )
 
 
@@ -227,10 +201,7 @@ def _pack_basis_layouts(
                 )
             )
         ),
-        document_offsets=_concatenate_offsets(
-            tuple(layout.document_offsets for layout in layouts),
-            row_sizes,
-        ),
+        document_offsets=concatenate_offsets(tuple(layout.document_offsets for layout in layouts)),
         projection_family_ids=torch.cat(
             tuple(layout.projection_family_ids for layout in layouts)
         ),
@@ -253,7 +224,7 @@ def _pack_graph_fields(
     original_node_namespace_sizes: tuple[int, ...],
     original_coefficient_namespace_sizes: tuple[int, ...],
 ) -> PackedBasisGraphField:
-    node_bases = _leading_bases(
+    node_bases = leading_bases(
         tuple(field.index.node_stages.shape[0] for field in fields)
     )
     return PackedBasisGraphField(
@@ -427,10 +398,10 @@ def pack_basis_autoencoding_packets(
     document_sizes = tuple(
         rows.document_offsets.shape[0] - 1 for rows in complete_rows
     )
-    root_bases = _leading_bases(root_sizes)
-    node_bases = _leading_bases(original_node_namespace_sizes)
-    complete_row_bases = _leading_bases(complete_row_sizes)
-    document_bases = _leading_bases(document_sizes)
+    root_bases = leading_bases(root_sizes)
+    node_bases = leading_bases(original_node_namespace_sizes)
+    complete_row_bases = leading_bases(complete_row_sizes)
+    document_bases = leading_bases(document_sizes)
     complete_layouts = tuple(packet.complete_layout for packet in packets)
     population, population_bases = _pack_population_sigma(complete_layouts)
     metadata_width = max(
@@ -480,13 +451,10 @@ def pack_basis_autoencoding_packets(
                     for packet in packets
                 )
             ),
-            metadata_img_document_row_offsets=_concatenate_offsets(
-                tuple(
+            metadata_img_document_row_offsets=concatenate_offsets(tuple(
                     packet.metadata_img_document_row_offsets
                     for packet in packets
-                ),
-                metadata_sizes,
-            ),
+                )),
             intrinsic_sparsity=_pack_graph_fields(
                 intrinsic_fields,
                 original_node_namespace_sizes,

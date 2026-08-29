@@ -37,6 +37,7 @@ from .finite_product_chirplet import (
     explicit_finite_product_chirplet_documents,
 )
 from .product_refinement import (
+    source_order_values,
     PackedCausalRootSpans,
     mixed_radix_coordinates,
     mixed_radix_ordinals,
@@ -359,19 +360,6 @@ def _axis_geometry(
     )
 
 
-def _source_order_values(
-    serialized_values: torch.Tensor,
-    serialized_source_positions: torch.Tensor,
-) -> torch.Tensor:
-    source_values = torch.empty_like(serialized_values)
-    source_values.index_copy_(
-        0,
-        serialized_source_positions,
-        serialized_values,
-    )
-    return source_values
-
-
 def prepare_complete_finite_product_chirplet_documents(
     fields: PackedFiniteProductFields,
     block_extents: torch.Tensor,
@@ -512,11 +500,11 @@ def prepare_complete_finite_product_chirplet_documents(
             serialized_log_epsilon,
             dtype=torch.bool,
         ),
-        coefficient_own_log_epsilon=_source_order_values(
+        coefficient_own_log_epsilon=source_order_values(
             serialized_log_epsilon,
             prepared.refinement_index.coefficient_row_positions,
         ),
-        coefficient_child_log_priority=_source_order_values(
+        coefficient_child_log_priority=source_order_values(
             serialized_log_epsilon,
             prepared.refinement_index.coefficient_row_positions,
         ),

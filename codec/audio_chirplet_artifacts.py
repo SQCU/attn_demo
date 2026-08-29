@@ -16,6 +16,7 @@ from codec.audio_chirplet_artifact_rendering import (
 from codec.metric_figure_rendering import MetricFigureLayout
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
 from codec.task_basis_artifacts import (
+    retain_arrived_values,
     representative_document_indices,
     task_metric_table,
 )
@@ -47,9 +48,6 @@ class AudioChirpletArtifactArrival(NamedTuple):
     values: Arrival[dict[str, tuple[float | int, ...]]]
     layout: AudioChirpletArtifactLayout
 
-
-def _retain_arrived_values(values):
-    return values
 
 
 def _packed_waveform_positions(

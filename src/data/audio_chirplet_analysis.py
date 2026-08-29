@@ -19,6 +19,7 @@ from .chirplet_source_documents import (
     lower_declared_chirplet_documents,
 )
 from .product_refinement import (
+    source_order_values,
     PackedCausalRootSpans,
     dyadic_product_schedule,
     lexicographic_relation_order,
@@ -767,19 +768,6 @@ def _source_geometry(
     )
 
 
-def _source_order_values(
-    serialized_values: torch.Tensor,
-    serialized_source_positions: torch.Tensor,
-) -> torch.Tensor:
-    source_values = torch.empty_like(serialized_values)
-    source_values.index_copy_(
-        0,
-        serialized_source_positions,
-        serialized_values,
-    )
-    return source_values
-
-
 def analyze_audio_chirplet_complete_frame(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
@@ -954,7 +942,7 @@ def analyze_audio_chirplet_complete_frame(
             / support_rms.index_select(0, rows.document_ids)
         ).clamp_min(torch.finfo(torch.float32).tiny)
     )
-    source_log_epsilon = _source_order_values(
+    source_log_epsilon = source_order_values(
         serialized_log_epsilon,
         prepared.refinement_index.coefficient_row_positions,
     )

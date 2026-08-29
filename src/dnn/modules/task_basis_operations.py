@@ -38,7 +38,7 @@ from src.data.task_basis_document_execution import (
     task_basis_document_continuation_span,
 )
 
-from .counted_document_ids import counted_document_ids
+from .counted_document_ids import counted_document_ids, document_mean
 from .packed_causal_transformer import (
     PackedCausalRecomputeSpan,
     PackedCausalTransformerWorkspace,
@@ -135,17 +135,6 @@ def _packed_document_offsets(
 ) -> torch.Tensor:
     counts = torch.bincount(document_ids, minlength=document_count)
     return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
-
-
-def _document_mean(
-    values: torch.Tensor,
-    document_ids: torch.Tensor,
-    document_offsets: torch.Tensor,
-) -> torch.Tensor:
-    counts = document_offsets.diff()
-    sums = _document_sum(values, document_ids, counts.shape[0])
-    denominator = counts.clamp_min(1).to(values.dtype)
-    return sums / denominator.reshape((-1,) + (1,) * (values.ndim - 1))
 
 
 def _activation_projection_flop_factor(activation: str) -> int:

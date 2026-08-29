@@ -87,3 +87,55 @@ __all__ = [
     "mixed_stream_seed",
     "unsigned_remainder",
 ]
+
+
+def packed_document_ids(document_offsets):
+    """Row-aligned document ids from one exclusive-offset relation."""
+
+    import torch
+
+    counts = document_offsets.diff()
+    return torch.repeat_interleave(
+        torch.arange(
+            counts.shape[0],
+            dtype=torch.int64,
+            device=document_offsets.device,
+        ),
+        counts,
+    )
+
+
+def packed_local_positions(document_offsets):
+    """Row-aligned document-local ordinals from one offset relation."""
+
+    import torch
+
+    documents = packed_document_ids(document_offsets)
+    return torch.arange(
+        int(document_offsets[-1]),
+        dtype=torch.int64,
+        device=document_offsets.device,
+    ) - document_offsets.index_select(0, documents)
+
+
+def integer_range(values):
+    """Parse one declared inclusive [minimum, maximum] integer range."""
+
+    match values:
+        case [int() as minimum, int() as maximum]:
+            return minimum, maximum
+        case unsupported:
+            raise TypeError(f"expected an integer range, got {unsupported!r}")
+
+
+def float_range(values):
+    """Parse one declared inclusive [minimum, maximum] float range."""
+
+    match values:
+        case [
+            (float() | int()) as minimum,
+            (float() | int()) as maximum,
+        ]:
+            return float(minimum), float(maximum)
+        case unsupported:
+            raise TypeError(f"expected a float range, got {unsupported!r}")

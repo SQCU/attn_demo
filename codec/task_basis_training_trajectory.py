@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from codec.task_basis_evidence_receipt import quality_metric_case
 from codec.metric_figure_rendering import (
     MetricFigureLayout,
     MetricSeries,
@@ -601,23 +602,6 @@ def _overview_panels(
     return tuple(_telemetry_panel(item) for item in series)
 
 
-def _quality_metric_case(
-    metric: str,
-) -> Literal["mse", "channel_histogram_kl"]:
-    match metric, tuple(metric.split("_")):
-        case "total_coefficient_mse", _:
-            return "mse"
-        case _, ("error", "after", *_, "mse"):
-            return "mse"
-        case "coefficient_histogram_kl", _:
-            return "channel_histogram_kl"
-        case _, ("channel", "histogram", "kl", "after", *_):
-            return "channel_histogram_kl"
-        case unsupported:
-            raise ValueError(
-                f"evaluation serialized a disallowed quality metric {unsupported!r}"
-            )
-
 
 def _quality_metric_panel(series: TrainingMetricSeries) -> MetricSeries:
     deviations = tuple(
@@ -786,7 +770,7 @@ def write_task_basis_training_trajectory(
     mse_series = []
     histogram_series = []
     for series in evaluation:
-        match _quality_metric_case(series.metric):
+        match quality_metric_case(series.metric):
             case "mse":
                 mse_series.append(series)
             case "channel_histogram_kl":

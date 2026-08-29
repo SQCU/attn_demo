@@ -18,7 +18,7 @@ import torch
 import torch.nn.functional as torch_functional
 
 from data.amongus_volumes import opus_a_volume, opus_b_volume
-from .source_sampling import mixed_stream_seed
+from .source_sampling import float_range, integer_range, mixed_stream_seed
 
 
 class ParametricSceneConfig(NamedTuple):
@@ -69,26 +69,12 @@ class ParametricSceneSample(NamedTuple):
     sampling_seed: int
 
 
-def _integer_range(values: object) -> tuple[int, int]:
-    match values:
-        case [int() as minimum, int() as maximum]:
-            return minimum, maximum
-        case unsupported:
-            raise TypeError(f"expected an integer range, got {unsupported!r}")
-
-
-def _float_range(values: object) -> tuple[float, float]:
-    match values:
-        case [float() | int() as minimum, float() | int() as maximum]:
-            return float(minimum), float(maximum)
-        case unsupported:
-            raise TypeError(f"expected a floating range, got {unsupported!r}")
 
 
 def _integer_ranges(values: object) -> tuple[tuple[int, int], ...]:
     match values:
         case list() as ranges:
-            return tuple(_integer_range(value) for value in ranges)
+            return tuple(integer_range(value) for value in ranges)
         case unsupported:
             raise TypeError(f"expected integer axis ranges, got {unsupported!r}")
 
@@ -96,7 +82,7 @@ def _integer_ranges(values: object) -> tuple[tuple[int, int], ...]:
 def _float_ranges(values: object) -> tuple[tuple[float, float], ...]:
     match values:
         case list() as ranges:
-            return tuple(_float_range(value) for value in ranges)
+            return tuple(float_range(value) for value in ranges)
         case unsupported:
             raise TypeError(f"expected floating axis ranges, got {unsupported!r}")
 
@@ -158,17 +144,17 @@ def parametric_scene_config_from_mapping(
                 target_scale_ranges=_float_triple_ranges(target_scale_ranges),
                 trajectory_amplitude_ranges=_float_triple_ranges(trajectory_amplitude_ranges),
                 trajectory_period_ranges=_float_triple_ranges(trajectory_period_ranges),
-                pivot_y_range=_float_range(pivot_y_range),
+                pivot_y_range=float_range(pivot_y_range),
                 emitter_translation_ranges=_float_triple_ranges(emitter_translation_ranges),
                 receiver_translation_ranges=_float_triple_ranges(receiver_translation_ranges),
-                target_gain_range=_float_range(target_gain_range),
+                target_gain_range=float_range(target_gain_range),
                 target_rgb_ranges=_float_triple_ranges(target_rgb_ranges),
-                background_scatterer_count_range=_integer_range(scatterer_count_range),
-                background_reflectivity_range=_float_range(background_reflectivity_range),
+                background_scatterer_count_range=integer_range(scatterer_count_range),
+                background_reflectivity_range=float_range(background_reflectivity_range),
                 background_rgb_ranges=_float_triple_ranges(background_rgb_ranges),
                 background_scale_ranges=_float_triple_ranges(background_scale_ranges),
-                noise_standard_deviation_range=_float_range(noise_range),
-                receiver_dropout_probability_range=_float_range(dropout_range),
+                noise_standard_deviation_range=float_range(noise_range),
+                receiver_dropout_probability_range=float_range(dropout_range),
                 sampling_seed=sampling_seed,
             )
         case unsupported:
@@ -191,7 +177,7 @@ def _sample_integer(
     )
 
 
-def _sample_float(
+def sample_float(
     value_range: tuple[float, float],
     generator: torch.Generator,
     device: torch.device,
@@ -320,7 +306,7 @@ def sample_parametric_scene(
             generator,
             device,
         ),
-        pivot_y=_sample_float(config.pivot_y_range, generator, device),
+        pivot_y=sample_float(config.pivot_y_range, generator, device),
         emitter_translation=_sample_vector(
             config.emitter_translation_ranges,
             generator,
@@ -331,18 +317,18 @@ def sample_parametric_scene(
             generator,
             device,
         ),
-        target_gain=_sample_float(config.target_gain_range, generator, device),
+        target_gain=sample_float(config.target_gain_range, generator, device),
         target_rgb=_sample_vector(config.target_rgb_ranges, generator, device),
         background_positions=background_positions,
         background_scales=background_scales,
         background_reflectivities=background_reflectivities,
         background_rgb=background_rgb,
-        noise_standard_deviation=_sample_float(
+        noise_standard_deviation=sample_float(
             config.noise_standard_deviation_range,
             generator,
             device,
         ),
-        receiver_dropout_probability=_sample_float(
+        receiver_dropout_probability=sample_float(
             config.receiver_dropout_probability_range,
             generator,
             device,
@@ -351,7 +337,7 @@ def sample_parametric_scene(
     )
 
 
-def _cell_centres(count: int, device: torch.device) -> torch.Tensor:
+def cell_centres(count: int, device: torch.device) -> torch.Tensor:
     return (torch.arange(count, dtype=torch.float32, device=device) + 0.5) / count
 
 
@@ -439,9 +425,9 @@ def _opus_a_reflectivity(
     device: torch.device,
 ) -> torch.Tensor:
     depth, height, width = extents
-    x = (_cell_centres(width, device) * opus_a_volume.REF_W).view(1, 1, width)
-    y = (_cell_centres(height, device) * opus_a_volume.REF_H).view(1, height, 1)
-    z = (_cell_centres(depth, device) * opus_a_volume.REF_D).view(depth, 1, 1)
+    x = (cell_centres(width, device) * opus_a_volume.REF_W).view(1, 1, width)
+    y = (cell_centres(height, device) * opus_a_volume.REF_H).view(1, height, 1)
+    z = (cell_centres(depth, device) * opus_a_volume.REF_D).view(depth, 1, 1)
     angle = math.radians(opus_a_volume.BODY_ANG_DEG)
     cosine, sine = math.cos(angle), math.sin(angle)
     dx, dy = x - opus_a_volume.BODY_CX, y - opus_a_volume.BODY_CY
@@ -536,9 +522,9 @@ def _opus_b_reflectivity(
     device: torch.device,
 ) -> torch.Tensor:
     depth, height, width = extents
-    x = (_cell_centres(width, device) * opus_b_volume._IMG_W).view(1, width).expand(height, -1)
-    y = (_cell_centres(height, device) * opus_b_volume._IMG_H).view(height, 1).expand(-1, width)
-    z = (_cell_centres(depth, device) * opus_b_volume._DEPTH_PX).view(depth, 1, 1)
+    x = (cell_centres(width, device) * opus_b_volume._IMG_W).view(1, width).expand(height, -1)
+    y = (cell_centres(height, device) * opus_b_volume._IMG_H).view(height, 1).expand(-1, width)
+    z = (cell_centres(depth, device) * opus_b_volume._DEPTH_PX).view(depth, 1, 1)
     body_signed = _polygon_signed_distance(x, y, opus_b_volume._BODY_PX) + opus_b_volume._OUTLINE_PX
     body_fraction = (body_signed.clamp_min(0.0) / opus_b_volume._BODY_RIM).clamp(0.0, 1.0)
     body_half = opus_b_volume._BODY_HALF * (
@@ -653,9 +639,9 @@ def render_parametric_volume_sequence(
     volume = _reflectivity_volume(sample, device)
     depth, height, width = sample.volume_extents
     z, y, x = torch.meshgrid(
-        _cell_centres(depth, device),
-        _cell_centres(height, device),
-        _cell_centres(width, device),
+        cell_centres(depth, device),
+        cell_centres(height, device),
+        cell_centres(width, device),
         indexing="ij",
     )
     coordinates = torch.stack((x, y, z), dim=-1)
