@@ -114,9 +114,13 @@ def main():
             publish,
             consume,
         ) in SOURCES.items():
-            presentation = load_configuration(
+            presentation_root = load_configuration(
                 ROOT / presentation_reference
-            )["presentation"]["members"][name]
+            )["presentation"]
+            presentation = dict(presentation_root["members"][name])
+            presentation["metric_figures"] = presentation_root[
+                "metric_figures"
+            ]
             member = task_basis_source_member_by_name(members, name)
             source = open_task_basis_source(
                 member.source_case,
