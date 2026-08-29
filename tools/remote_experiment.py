@@ -61,20 +61,6 @@ RECEIPT_SCHEMA = "attn-demo.local-artifact-receipt/v1"
 RETENTION_CONTRACT_SCHEMA = "attn-demo.retention-contract/v1"
 RETENTION_LEASE_TIMEOUT_SECONDS = 30.0
 RETENTION_LEASE_EXPIRED = 123
-COEFFICIENT_POPULATION_RECEIPT_SCHEMA = (
-    "attn-demo.coefficient-resolution-band-population-local-receipt/v1"
-)
-COEFFICIENT_POPULATION_FORMAT = (
-    "coefficient_resolution_band_population_v3_root_mean_square"
-)
-COEFFICIENT_POPULATION_RECEIPT_FILENAME = (
-    "coefficient_resolution_band_population.json"
-)
-COEFFICIENT_POPULATION_FIGURE_FILENAME = (
-    "coefficient_resolution_band_population.svg"
-)
-
-
 class ExperimentPaths(NamedTuple):
     name: str
     configuration: Path
@@ -87,25 +73,11 @@ class ExperimentPaths(NamedTuple):
     presentation: Mapping[str, object]
 
 
-class CoefficientPopulationPaths(NamedTuple):
-    name: str
-    configuration_reference: Path
-    presentation_directory: Path
-    configuration_payload: str
-
-
 class TrainingControllerCase(NamedTuple):
     paths: ExperimentPaths
 
 
-class CoefficientPopulationControllerCase(NamedTuple):
-    paths: CoefficientPopulationPaths
-
-
-ControllerCase: TypeAlias = (
-    TrainingControllerCase
-    | CoefficientPopulationControllerCase
-)
+ControllerCase: TypeAlias = TrainingControllerCase
 
 
 class ArtifactDigest(NamedTuple):
@@ -118,14 +90,7 @@ class TrainingEvidenceClosure(NamedTuple):
     controller_artifacts: tuple[ArtifactDigest, ...]
 
 
-class CoefficientPopulationEvidenceClosure(NamedTuple):
-    evidence_artifacts: tuple[ArtifactDigest, ...]
-
-
-EvidenceClosure: TypeAlias = (
-    TrainingEvidenceClosure
-    | CoefficientPopulationEvidenceClosure
-)
+EvidenceClosure: TypeAlias = TrainingEvidenceClosure
 
 
 def _sha256_path(path: Path) -> str:
@@ -279,54 +244,6 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
     )
 
 
-def _coefficient_population_paths(
-    configuration_path: Path,
-    output_directory: str | Path,
-) -> CoefficientPopulationPaths:
-    configuration_path = configuration_path.expanduser().resolve()
-    configuration_reference = configuration_path.relative_to(ROOT)
-    configuration = load_configuration(configuration_path)
-    match configuration:
-        case {"name": str() as name}:
-            pass
-        case malformed:
-            raise TypeError(
-                "coefficient-population configuration lacks a literal name: "
-                f"{malformed!r}"
-            )
-    match re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
-        case None:
-            raise ValueError(
-                "coefficient-population configuration name is not a "
-                f"path-safe identity: {name!r}"
-            )
-        case _:
-            pass
-    presentation_directory = _require_prefix(
-        _repository_relative_path(output_directory),
-        ("figures", "data_evidence"),
-    )
-    match len(presentation_directory.parts) > 2:
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "coefficient-population output may not be the shared "
-                "figures/data_evidence root"
-            )
-    configuration_payload = json.dumps(
-        configuration,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return CoefficientPopulationPaths(
-        name,
-        configuration_reference,
-        presentation_directory,
-        configuration_payload,
-    )
-
-
 def _invocation_sha256(
     paths: ExperimentPaths,
     source_revision: str,
@@ -340,29 +257,6 @@ def _invocation_sha256(
             "command": list(command),
             "retained_roots": [
                 root.as_posix() for root in paths.retained_roots
-            ],
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(payload.encode()).hexdigest()
-
-
-def _coefficient_population_invocation_sha256(
-    paths: CoefficientPopulationPaths,
-    source_revision: str,
-    command: tuple[str, ...],
-) -> str:
-    payload = json.dumps(
-        {
-            "source_revision": source_revision,
-            "configuration_reference": (
-                paths.configuration_reference.as_posix()
-            ),
-            "configuration": paths.configuration_payload,
-            "command": list(command),
-            "retained_roots": [
-                paths.presentation_directory.as_posix()
             ],
         },
         sort_keys=True,
@@ -938,13 +832,6 @@ def _controller_case(arguments: argparse.Namespace) -> ControllerCase:
             return TrainingControllerCase(
                 _experiment_paths(arguments.configuration)
             )
-        case "coefficient-population":
-            return CoefficientPopulationControllerCase(
-                _coefficient_population_paths(
-                    arguments.configuration,
-                    arguments.output_directory,
-                )
-            )
         case unsupported:
             raise ValueError(f"unsupported controller operation {unsupported!r}")
 
@@ -955,8 +842,6 @@ def _controller_retained_roots(
     match case:
         case TrainingControllerCase(paths):
             return paths.retained_roots
-        case CoefficientPopulationControllerCase(paths):
-            return (paths.presentation_directory,)
 
 
 def _controller_input_artifacts(
@@ -965,8 +850,6 @@ def _controller_input_artifacts(
     match case:
         case TrainingControllerCase(_paths):
             return ()
-        case CoefficientPopulationControllerCase(_paths):
-            return ()
 
 
 def _controller_input_stagings(
@@ -974,8 +857,6 @@ def _controller_input_stagings(
 ) -> tuple[ReadOnlyInputStaging, ...]:
     match case:
         case TrainingControllerCase(_paths):
-            return ()
-        case CoefficientPopulationControllerCase(_paths):
             return ()
 
 
@@ -997,22 +878,6 @@ def _controller_command(
                 "tools/run_sit_task_basis_experiment.py",
                 paths.configuration_reference.as_posix(),
             )
-        case CoefficientPopulationControllerCase(paths):
-            return (
-                "env",
-                f"CUDA_VISIBLE_DEVICES={cuda_visible_device}",
-                "uv",
-                "run",
-                "--frozen",
-                "python",
-                "tools/measure_coefficient_resolution_band_population.py",
-                "--configuration",
-                paths.configuration_reference.as_posix(),
-                "--device",
-                "cuda:0",
-                "--output-directory",
-                paths.presentation_directory.as_posix(),
-            )
 
 
 def _controller_invocation_sha256(
@@ -1023,12 +888,6 @@ def _controller_invocation_sha256(
     match case:
         case TrainingControllerCase(paths):
             return _invocation_sha256(paths, source_revision, command)
-        case CoefficientPopulationControllerCase(paths):
-            return _coefficient_population_invocation_sha256(
-                paths,
-                source_revision,
-                command,
-            )
 
 
 def _controller_job_name(
@@ -1038,19 +897,12 @@ def _controller_job_name(
     match case:
         case TrainingControllerCase(paths):
             return f"{paths.name}-{invocation_sha256[:16]}"
-        case CoefficientPopulationControllerCase(paths):
-            return (
-                f"{paths.name}-coefficient-population-"
-                f"{invocation_sha256[:16]}"
-            )
 
 
 def _controller_admit_renderer(case: ControllerCase) -> None:
     match case:
         case TrainingControllerCase(_paths):
             _admit_controller_renderer()
-        case CoefficientPopulationControllerCase(_paths):
-            pass
 
 
 def _controller_publish_live_overview(
@@ -1065,8 +917,6 @@ def _controller_publish_live_overview(
                 previous_signature,
                 invocation_sha256,
             )
-        case CoefficientPopulationControllerCase(_paths):
-            return previous_signature
 
 
 def _controller_local_preexisting(
@@ -1078,10 +928,6 @@ def _controller_local_preexisting(
                 path
                 for root in paths.retained_roots
                 for path in _artifact_paths(ROOT / root)
-            )
-        case CoefficientPopulationControllerCase(paths):
-            return _retained_entries(
-                ROOT / paths.presentation_directory
             )
 
 
@@ -1097,20 +943,12 @@ def _controller_remote_preexisting(
                 job.remote_root,
                 job.retained_roots,
             )
-        case CoefficientPopulationControllerCase(_paths):
-            return remote_retained_entries(
-                transport,
-                job.remote_root,
-                job.retained_roots,
-            )
 
 
 def _controller_receipt_schema(case: ControllerCase) -> str:
     match case:
         case TrainingControllerCase(_paths):
             return RECEIPT_SCHEMA
-        case CoefficientPopulationControllerCase(_paths):
-            return COEFFICIENT_POPULATION_RECEIPT_SCHEMA
 
 
 def _controller_receipt_path(case: ControllerCase) -> Path:
@@ -1118,8 +956,6 @@ def _controller_receipt_path(case: ControllerCase) -> Path:
     match case:
         case TrainingControllerCase(_paths):
             return directory / "retention_receipt.json"
-        case CoefficientPopulationControllerCase(_paths):
-            return directory / "coefficient_population_retention_receipt.json"
 
 
 def _controller_state_path(case: ControllerCase) -> Path:
@@ -1127,8 +963,6 @@ def _controller_state_path(case: ControllerCase) -> Path:
     match case:
         case TrainingControllerCase(_paths):
             return directory / "controller_state.json"
-        case CoefficientPopulationControllerCase(_paths):
-            return directory / "coefficient_population_controller_state.json"
 
 
 def _controller_lost_path(case: ControllerCase) -> Path:
@@ -1136,8 +970,6 @@ def _controller_lost_path(case: ControllerCase) -> Path:
     match case:
         case TrainingControllerCase(_paths):
             return directory / "lost_without_receipt.json"
-        case CoefficientPopulationControllerCase(_paths):
-            return directory / "coefficient_population_lost_without_receipt.json"
 
 
 def _manifest_path(job: RemoteJob) -> Path:
@@ -1491,117 +1323,6 @@ def _controller_artifact_digests(
     return tuple(retained)
 
 
-def _coefficient_population_evidence(
-    paths: CoefficientPopulationPaths,
-    manifest: Mapping[str, object],
-) -> tuple[ArtifactDigest, ...]:
-    match manifest:
-        case {
-            "producer_returncode": 0,
-            "source_revision": str() as source_revision,
-            "invocation_sha256": str() as invocation_sha256,
-        }:
-            pass
-        case {"producer_returncode": int()}:
-            return ()
-        case malformed:
-            raise TypeError(f"manifest has no producer result: {malformed!r}")
-    expected_references = (
-        paths.presentation_directory
-        / COEFFICIENT_POPULATION_RECEIPT_FILENAME,
-        paths.presentation_directory
-        / COEFFICIENT_POPULATION_FIGURE_FILENAME,
-    )
-    expected_names = tuple(
-        reference.as_posix() for reference in expected_references
-    )
-    manifested_population_parts = []
-    for artifact in _manifest_artifacts(manifest):
-        path = _repository_relative_path(artifact.path)
-        match path.is_relative_to(paths.presentation_directory):
-            case True:
-                manifested_population_parts.append(artifact)
-            case False:
-                pass
-    manifested_population = tuple(manifested_population_parts)
-    received_names = tuple(
-        artifact.path for artifact in manifested_population
-    )
-    match (
-        len(received_names) == len(expected_names),
-        set(received_names) == set(expected_names),
-    ):
-        case (True, True):
-            pass
-        case retained:
-            raise ValueError(
-                "coefficient-population output mapping must contain exactly "
-                "its JSON and SVG evidence: "
-                f"{received_names!r} {retained!r}"
-            )
-    manifested = {
-        artifact.path: artifact for artifact in manifested_population
-    }
-    retained = []
-    for reference in expected_references:
-        path = ROOT / reference
-        match (path.is_file(), path.is_symlink()):
-            case (True, False):
-                received = ArtifactDigest(
-                    reference.as_posix(),
-                    path.stat().st_size,
-                    _sha256_path(path),
-                )
-            case state:
-                raise FileNotFoundError(
-                    "coefficient-population evidence is not one ordinary Mac "
-                    f"file: {reference} {state!r}"
-                )
-        expected = manifested[reference.as_posix()]
-        match (
-            received.size > 0,
-            received == expected,
-        ):
-            case (True, True):
-                retained.append(received)
-            case binding:
-                raise ValueError(
-                    "coefficient-population evidence is empty or differs from "
-                    f"the remote manifest: {reference} {binding!r}"
-                )
-    receipt = json.loads((ROOT / expected_references[0]).read_text())
-    match receipt:
-        case {
-            "format": str() as format_name,
-            "configuration": str() as configuration,
-            "source_revision": str() as retained_revision,
-            "retention_invocation_sha256": str() as retained_invocation,
-            "members": list() as members,
-            "figure": str() as figure,
-        }:
-            pass
-        case malformed:
-            raise TypeError(
-                "coefficient-population JSON does not retain its evidence "
-                f"binding: {malformed!r}"
-            )
-    match (
-        format_name == COEFFICIENT_POPULATION_FORMAT,
-        configuration == paths.configuration_reference.as_posix(),
-        retained_revision == source_revision,
-        retained_invocation == invocation_sha256,
-        bool(members),
-        figure == expected_references[1].as_posix(),
-    ):
-        case (True, True, True, True, True, True):
-            return tuple(retained)
-        case binding:
-            raise ValueError(
-                "coefficient-population JSON does not bind its configuration, "
-                f"source, invocation, population, and SVG: {binding!r}"
-            )
-
-
 def _controller_evidence(
     case: ControllerCase,
     manifest: Mapping[str, object],
@@ -1611,10 +1332,6 @@ def _controller_evidence(
             _require_success_evidence(paths, manifest)
             return TrainingEvidenceClosure(
                 _controller_artifact_digests(paths)
-            )
-        case CoefficientPopulationControllerCase(paths):
-            return CoefficientPopulationEvidenceClosure(
-                _coefficient_population_evidence(paths, manifest)
             )
 
 
@@ -1676,20 +1393,6 @@ def _receipt_evidence_mapping(
                         "sha256": artifact.sha256,
                     }
                     for artifact in controller_artifacts
-                ]
-            }
-        case (
-            CoefficientPopulationControllerCase(_paths),
-            CoefficientPopulationEvidenceClosure(evidence_artifacts),
-        ):
-            return {
-                "evidence_artifacts": [
-                    {
-                        "path": artifact.path,
-                        "size": artifact.size,
-                        "sha256": artifact.sha256,
-                    }
-                    for artifact in evidence_artifacts
                 ]
             }
         case malformed:
@@ -1807,8 +1510,6 @@ def _mark_lost_relation(case: ControllerCase) -> None:
                     )
                 case False:
                     pass
-        case CoefficientPopulationControllerCase(_paths):
-            pass
 
 
 def _retain_lost_state(
@@ -1905,20 +1606,6 @@ def _verify_receipt_evidence(
                 case False:
                     raise ValueError(
                         "local receipt omits or adds controller-generated figures"
-                    )
-        case (
-            CoefficientPopulationControllerCase(_paths),
-            CoefficientPopulationEvidenceClosure(expected_artifacts),
-            {"evidence_artifacts": list() as evidence_artifacts},
-        ):
-            verified = _verify_controller_artifacts(evidence_artifacts)
-            match verified == expected_artifacts:
-                case True:
-                    pass
-                case False:
-                    raise ValueError(
-                        "coefficient-population receipt does not bind exactly "
-                        "the retained JSON and SVG"
                     )
         case malformed:
             raise TypeError(
@@ -2434,12 +2121,6 @@ def _parser() -> argparse.ArgumentParser:
     _add_controller_arguments(recover)
     recover.add_argument("--source-revision", required=True)
     recover.add_argument("--invocation-sha256", required=True)
-    coefficient_population = commands.add_parser("coefficient-population")
-    _add_controller_arguments(coefficient_population)
-    coefficient_population.add_argument(
-        "--output-directory",
-        required=True,
-    )
     produce = commands.add_parser("produce")
     produce.add_argument("--job-directory", required=True)
     produce.add_argument("--invocation-sha256", required=True)
@@ -2454,7 +2135,7 @@ def _parser() -> argparse.ArgumentParser:
 def main() -> None:
     arguments = _parser().parse_args()
     match arguments.operation:
-        case ("run" | "coefficient-population"):
+        case "run":
             raise SystemExit(
                 _run_controller(arguments, _controller_case(arguments))
             )
