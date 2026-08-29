@@ -1,0 +1,29 @@
+{
+  "schema": "attn-demo.local-artifact-receipt/v1",
+  "status": "failed_evidence_retained",
+  "received_at": "2026-08-29T23:02:13.051150+00:00",
+  "island": "ws-2",
+  "run_name": "sit_joint_task_basis_production_autoembedding_10min_rtx5090_r11-d05e729ac050ae4a",
+  "machine_identity": "ce4d820d3bee417faf637eaef6522444",
+  "invocation_sha256": "d05e729ac050ae4ace5547766ef1604cb1f910b85f784875ab137bb69fc3aa7e",
+  "source_revision": "95400f785e9057d63a0508b316c3cb806d2c0fae",
+  "configuration": "configs/sit_joint_task_basis_production_autoembedding_10min_rtx5090_r11.json",
+  "manifest_sha256": "42be0000c67ebf7b7d4433f12e78d10100692f4e897f123ea3f808ebd9117ceb",
+  "producer_returncode": 1,
+  "artifact_count": 5,
+  "controller_artifacts": [],
+  "retained_mappings": [
+    {
+      "remote": "runs/sit_joint_task_basis_production_autoembedding_10min_rtx5090_r11",
+      "local": "runs/sit_joint_task_basis_production_autoembedding_10min_rtx5090_r11"
+    },
+    {
+      "remote": "figures/training_evidence/sit_joint_task_basis_production_autoembedding_10min_rtx5090_r11",
+      "local": "figures/training_evidence/sit_joint_task_basis_production_autoembedding_10min_rtx5090_r11"
+    },
+    {
+      "remote": "runs/remote_experiments/sit_joint_task_basis_production_autoembedding_10min_rtx5090_r11-d05e729ac050ae4a",
+      "local": "runs/remote_experiments/sit_joint_task_basis_production_autoembedding_10min_rtx5090_r11-d05e729ac050ae4a"
+    }
+  ]
+}
