@@ -595,16 +595,18 @@ def _axis_haar_forward(tensor: torch.Tensor, axis: int) -> torch.Tensor:
 
 def _axis_haar_inverse(tensor: torch.Tensor, axis: int) -> torch.Tensor:
     length = tensor.shape[axis]
-    level_lengths: list[int] = []
+    fold_pairs: list[int] = []
     current_length = length
     while current_length > 1:
-        level_lengths.append(current_length // 2)
+        fold_pairs.append(current_length // 2)
         current_length = current_length - current_length // 2
-    cursor = length
     current = tensor.narrow(axis, 0, current_length)
-    for pairs in level_lengths:
-        cursor -= pairs
+    cursor = current_length
+    # Details were packed smooth-first then coarsest fold to finest fold;
+    # reconstruction consumes them in that same order.
+    for pairs in reversed(fold_pairs):
         detail = tensor.narrow(axis, cursor, pairs)
+        cursor += pairs
         smooth_pairs = current.narrow(axis, 0, pairs)
         tail = current.narrow(axis, pairs, current.shape[axis] - pairs)
         even = (smooth_pairs + detail) * _INVERSE_SQRT2
