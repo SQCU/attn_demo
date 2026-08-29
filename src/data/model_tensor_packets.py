@@ -19,7 +19,11 @@ from .coefficient_population_preconditioning import (
     PackedCoefficientPopulationSigma,
     PackedCoefficientPreconditioning,
 )
-from .product_refinement import pack_product_refinement_indices
+from .product_refinement import (
+    concatenate_offsets,
+    leading_bases,
+    pack_product_refinement_indices,
+)
 
 
 def _right_zero_extend(

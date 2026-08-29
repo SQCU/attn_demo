@@ -39,7 +39,10 @@ from src.data.task_basis_document_execution import (
     task_basis_document_continuation_span,
 )
 
-from .counted_document_ids import counted_document_ids, document_mean
+from .counted_document_ids import (
+    counted_document_ids,
+    document_sum,
+)
 from .packed_causal_transformer import (
     PackedCausalRecomputeSpan,
     PackedCausalTransformerWorkspace,
@@ -116,18 +119,6 @@ class TaskBasisDocumentEncodingOutput(NamedTuple):
 class _CapacityOwnedTransformerWorkspace(NamedTuple):
     row_capacity: int
     workspace: PackedCausalTransformerWorkspace
-
-
-def _document_sum(
-    values: torch.Tensor,
-    document_ids: torch.Tensor,
-    document_count: int,
-) -> torch.Tensor:
-    return values.new_zeros((document_count,) + values.shape[1:]).index_add(
-        0,
-        document_ids,
-        values,
-    )
 
 
 def _packed_document_offsets(
@@ -244,7 +235,7 @@ def _geometry_integer_metric_columns(
         target.values.to(torch.int64) - recovered_values,
         torch.ones_like(recovered_values),
     )
-    aligned_mismatch_counts = _document_sum(
+    aligned_mismatch_counts = document_sum(
         (
             target.values.to(torch.int64).ne(recovered_values)
             | ~recovered_present[:, None]
@@ -252,7 +243,7 @@ def _geometry_integer_metric_columns(
         target_document_ids,
         document_count,
     )
-    aligned_squared_error = _document_sum(
+    aligned_squared_error = document_sum(
         integer_error.to(torch.float64).square().sum(1),
         target_document_ids,
         document_count,
@@ -631,12 +622,12 @@ def _graph_field_rvq_fit_contribution(
     documents, offsets = basis_graph_field_document_relation(field)
     document_count = offsets.shape[0] - 1
     source = field.values.detach().to(torch.float32)
-    numerators = _document_sum(
+    numerators = document_sum(
         row_fit_numerators,
         documents,
         document_count,
     )
-    square_sums = _document_sum(
+    square_sums = document_sum(
         source.square().sum(1),
         documents,
         document_count,
@@ -689,12 +680,12 @@ def _geometry_rvq_fit_contribution(
         rows.document_row_offsets,
         rows.values.shape[0],
     )
-    document_fit_numerator = _document_sum(
+    document_fit_numerator = document_sum(
         row_fit_numerator,
         document_ids,
         document_count,
     )
-    document_fit_count = _document_sum(
+    document_fit_count = document_sum(
         row_fit_count,
         document_ids,
         document_count,
@@ -849,7 +840,7 @@ def encode_task_basis_metadata(
     edge_normalization = (
         edge_counts.clamp_min(1).to(torch.float32).reciprocal()
     )
-    intrinsic_loss = _document_sum(
+    intrinsic_loss = document_sum(
         intrinsic_residual.square().mean(1),
         edge_documents,
         document_count,
@@ -862,28 +853,28 @@ def encode_task_basis_metadata(
     ).mean(1)
     target_present = realized_targets[:, 0] > 0.5
     decoded_present = realized.reconstructed_values[:, 0] > 0
-    target_count = _document_sum(
+    target_count = document_sum(
         target_present.to(torch.float32),
         edge_documents,
         document_count,
     )
-    decoded_count = _document_sum(
+    decoded_count = document_sum(
         decoded_present.to(torch.float32),
         edge_documents,
         document_count,
     )
-    matched_count = _document_sum(
+    matched_count = document_sum(
         (target_present & decoded_present).to(torch.float32),
         edge_documents,
         document_count,
     )
     edge_count = edge_counts.to(torch.float32)
-    correct_count = _document_sum(
+    correct_count = document_sum(
         target_present.eq(decoded_present).to(torch.float32),
         edge_documents,
         document_count,
     )
-    realized_loss = _document_sum(
+    realized_loss = document_sum(
         realized_row_loss,
         edge_documents,
         document_count,

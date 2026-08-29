@@ -300,7 +300,7 @@ def _publish_pulse_echo_artifacts(
             )
 
 
-def _slow_time_slow_time_metric_series(
+def _slow_time_metric_series(
     names: tuple[str, ...],
     coordinates: Sequence[float | int],
     columns: Sequence[float | int],
@@ -328,7 +328,7 @@ def consume_pulse_echo_artifacts(
 ) -> dict[str, object]:
     """Render the selected source-form video and allowed metric reports."""
 
-    values = arrival.values.wait_consume(_retain_arrived_values)
+    values = arrival.values.wait_consume(retain_arrived_values)
     layout = arrival.layout
     output = Path(output_directory)
     output.mkdir(parents=True, exist_ok=True)

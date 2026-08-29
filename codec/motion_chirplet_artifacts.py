@@ -297,7 +297,7 @@ def consume_motion_chirplet_artifacts(
     arrival: MotionChirpletArtifactArrival,
     output_directory: str | Path,
 ) -> dict[str, object]:
-    values = arrival.values.wait_consume(_retain_arrived_values)
+    values = arrival.values.wait_consume(retain_arrived_values)
     layout = arrival.layout
     output = Path(output_directory)
     output.mkdir(parents=True, exist_ok=True)

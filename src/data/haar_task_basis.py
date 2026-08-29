@@ -8,6 +8,7 @@ from typing import NamedTuple
 import torch
 from src.data import wavelets
 
+from .coefficients import CoefficientBatch
 from .basis_rows import (
     BasisRejectionPolicy,
     PackedBasisRows,

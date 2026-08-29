@@ -371,7 +371,7 @@ def consume_audio_chirplet_artifacts(
     arrival: AudioChirpletArtifactArrival,
     output_directory: str | Path,
 ) -> dict[str, object]:
-    values = arrival.values.wait_consume(_retain_arrived_values)
+    values = arrival.values.wait_consume(retain_arrived_values)
     return render_audio_chirplet_artifacts(
         values,
         arrival.layout,
