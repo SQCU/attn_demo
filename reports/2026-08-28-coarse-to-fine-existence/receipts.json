@@ -1,0 +1,117 @@
+{
+ "invertibility_max_abs_error": 6.661338147750939e-16,
+ "stage_row_counts": [
+  1,
+  1,
+  2,
+  4,
+  8,
+  16,
+  32,
+  64,
+  128,
+  256,
+  512,
+  1024,
+  2048,
+  4096,
+  8192,
+  16384,
+  32768,
+  65536,
+  131072,
+  262144,
+  524288
+ ],
+ "enclosure_theorem_holds": true,
+ "prefix_ladder": [
+  {
+   "stages_kept": 6,
+   "coefficient_rows_in_prefix": 32,
+   "error_after_source_assigned_chirplet_canonical_dual_mse_v2": 0.002054920420050621,
+   "source_assigned_chirplet_canonical_dual_target_amplitude_power_v2": 0.002055005868896842,
+   "error_after_source_assigned_chirplet_canonical_dual_normalized_mse_v2": 0.9999583959579468,
+   "error_after_source_assigned_chirplet_canonical_dual_snr_db_v2": 0.00018068781355395913,
+   "log_mel_spectrogram_mse": 72.64851379394531,
+   "mel_spectral_convergence": 0.9999992847442627,
+   "mel_energy_symmetric_kl": 1.5785719156265259
+  },
+  {
+   "stages_kept": 8,
+   "coefficient_rows_in_prefix": 128,
+   "error_after_source_assigned_chirplet_canonical_dual_mse_v2": 0.0020545467268675566,
+   "source_assigned_chirplet_canonical_dual_target_amplitude_power_v2": 0.002055005868896842,
+   "error_after_source_assigned_chirplet_canonical_dual_normalized_mse_v2": 0.9997766017913818,
+   "error_after_source_assigned_chirplet_canonical_dual_snr_db_v2": 0.0009703144896775484,
+   "log_mel_spectrogram_mse": 65.036376953125,
+   "mel_spectral_convergence": 0.9999900460243225,
+   "mel_energy_symmetric_kl": 0.7721915245056152
+  },
+  {
+   "stages_kept": 10,
+   "coefficient_rows_in_prefix": 512,
+   "error_after_source_assigned_chirplet_canonical_dual_mse_v2": 0.0020539858378469944,
+   "source_assigned_chirplet_canonical_dual_target_amplitude_power_v2": 0.002055005868896842,
+   "error_after_source_assigned_chirplet_canonical_dual_normalized_mse_v2": 0.9995036125183105,
+   "error_after_source_assigned_chirplet_canonical_dual_snr_db_v2": 0.0021563186310231686,
+   "log_mel_spectrogram_mse": 55.24612045288086,
+   "mel_spectral_convergence": 0.9999917149543762,
+   "mel_energy_symmetric_kl": 1.1892157793045044
+  },
+  {
+   "stages_kept": 12,
+   "coefficient_rows_in_prefix": 2048,
+   "error_after_source_assigned_chirplet_canonical_dual_mse_v2": 0.0020466588903218508,
+   "source_assigned_chirplet_canonical_dual_target_amplitude_power_v2": 0.002055005868896842,
+   "error_after_source_assigned_chirplet_canonical_dual_normalized_mse_v2": 0.995938241481781,
+   "error_after_source_assigned_chirplet_canonical_dual_snr_db_v2": 0.017675913870334625,
+   "log_mel_spectrogram_mse": 37.41176223754883,
+   "mel_spectral_convergence": 0.9998639822006226,
+   "mel_energy_symmetric_kl": 0.6884809732437134
+  },
+  {
+   "stages_kept": 14,
+   "coefficient_rows_in_prefix": 8192,
+   "error_after_source_assigned_chirplet_canonical_dual_mse_v2": 0.0020175399258732796,
+   "source_assigned_chirplet_canonical_dual_target_amplitude_power_v2": 0.002055005868896842,
+   "error_after_source_assigned_chirplet_canonical_dual_normalized_mse_v2": 0.9817684292793274,
+   "error_after_source_assigned_chirplet_canonical_dual_snr_db_v2": 0.07990937680006027,
+   "log_mel_spectrogram_mse": 26.470327377319336,
+   "mel_spectral_convergence": 0.999251127243042,
+   "mel_energy_symmetric_kl": 0.6077365875244141
+  },
+  {
+   "stages_kept": 16,
+   "coefficient_rows_in_prefix": 32768,
+   "error_after_source_assigned_chirplet_canonical_dual_mse_v2": 0.0019321097061038017,
+   "source_assigned_chirplet_canonical_dual_target_amplitude_power_v2": 0.002055005868896842,
+   "error_after_source_assigned_chirplet_canonical_dual_normalized_mse_v2": 0.940196692943573,
+   "error_after_source_assigned_chirplet_canonical_dual_snr_db_v2": 0.2678128182888031,
+   "log_mel_spectrogram_mse": 17.1683406829834,
+   "mel_spectral_convergence": 0.9972105622291565,
+   "mel_energy_symmetric_kl": 0.5345062613487244
+  },
+  {
+   "stages_kept": 18,
+   "coefficient_rows_in_prefix": 131072,
+   "error_after_source_assigned_chirplet_canonical_dual_mse_v2": 0.0016186098800972104,
+   "source_assigned_chirplet_canonical_dual_target_amplitude_power_v2": 0.002055005868896842,
+   "error_after_source_assigned_chirplet_canonical_dual_normalized_mse_v2": 0.7876424789428711,
+   "error_after_source_assigned_chirplet_canonical_dual_snr_db_v2": 1.0367087125778198,
+   "log_mel_spectrogram_mse": 9.658269882202148,
+   "mel_spectral_convergence": 0.9815006256103516,
+   "mel_energy_symmetric_kl": 0.3109357953071594
+  },
+  {
+   "stages_kept": 21,
+   "coefficient_rows_in_prefix": 1048576,
+   "error_after_source_assigned_chirplet_canonical_dual_mse_v2": 1.5367315097895845e-17,
+   "source_assigned_chirplet_canonical_dual_target_amplitude_power_v2": 0.002055005868896842,
+   "error_after_source_assigned_chirplet_canonical_dual_normalized_mse_v2": 7.47799056428607e-15,
+   "error_after_source_assigned_chirplet_canonical_dual_snr_db_v2": 141.26214599609375,
+   "log_mel_spectrogram_mse": 1.8361860643079098e-10,
+   "mel_spectral_convergence": 1.4351550703395333e-07,
+   "mel_energy_symmetric_kl": 7.83721977831546e-15
+  }
+ ]
+}
