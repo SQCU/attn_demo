@@ -38,6 +38,8 @@ from .finite_product_chirplet import (
 )
 from .product_refinement import (
     PackedCausalRootSpans,
+    mixed_radix_coordinates,
+    mixed_radix_ordinals,
     dyadic_product_schedule,
     refinement_schedule_event_rows,
 )
@@ -128,28 +130,6 @@ def _finite_product_synthesis_geometry(
     )
 
 
-def _mixed_radix_coordinates(
-    count: int,
-    extents: torch.Tensor,
-) -> torch.Tensor:
-    remaining = torch.arange(count, dtype=torch.int64, device=extents.device)
-    parts: list[torch.Tensor] = []
-    for axis in reversed(range(extents.shape[0])):
-        parts.append(torch.remainder(remaining, extents[axis]))
-        remaining = torch.div(remaining, extents[axis], rounding_mode="floor")
-    return torch.stack(tuple(reversed(parts)), dim=1)
-
-
-def _mixed_radix_ordinals(
-    coordinates: torch.Tensor,
-    extents: torch.Tensor,
-) -> torch.Tensor:
-    ordinals = coordinates.new_zeros(coordinates.shape[0])
-    for axis in range(extents.shape[0]):
-        ordinals = ordinals * extents[axis] + coordinates[:, axis]
-    return ordinals
-
-
 def _analysis_blocks_and_roots(
     fields: PackedFiniteProductFields,
     block_extents: torch.Tensor,
@@ -182,7 +162,14 @@ def _analysis_blocks_and_roots(
     for document in range(document_count):
         local_grid = grid_extents[document]
         block_count = int(torch.prod(local_grid))
-        coordinates = _mixed_radix_coordinates(block_count, local_grid)
+        coordinates = mixed_radix_coordinates(
+            torch.arange(
+                block_count,
+                dtype=torch.int64,
+                device=local_grid.device,
+            ),
+            local_grid,
+        )
         match temporal_axis_count:
             case 0:
                 root_count = 1
@@ -218,11 +205,15 @@ def _analysis_blocks_and_roots(
                     dim=1,
                 )
                 root_count = int(torch.prod(root_grid))
-                root_coordinates = _mixed_radix_coordinates(
-                    root_count,
+                root_coordinates = mixed_radix_coordinates(
+                    torch.arange(
+                        root_count,
+                        dtype=torch.int64,
+                        device=root_grid.device,
+                    ),
                     root_grid,
                 )
-                local_roots = _mixed_radix_ordinals(
+                local_roots = mixed_radix_ordinals(
                     temporal_epochs,
                     root_grid,
                 )

@@ -20,6 +20,8 @@ from typing import NamedTuple
 
 import torch
 
+from .source_sampling import exclusive_prefix_offsets
+
 
 class ProductRefinementSchedule(NamedTuple):
     """One source-declared sequence of product-axis refinement events."""
@@ -110,8 +112,6 @@ class _OccupiedStageRuns(NamedTuple):
     node_positions_by_ordered_coefficient: torch.Tensor
 
 
-def _exclusive_offsets(counts: torch.Tensor) -> torch.Tensor:
-    return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
 
 
 def _concatenate_offsets(
@@ -148,6 +148,33 @@ def _stable_lexicographic_order(
             ),
         )
     return refined
+
+
+def mixed_radix_coordinates(
+    ordinals: torch.Tensor,
+    extents: torch.Tensor,
+) -> torch.Tensor:
+    """THE mixed-radix ordinal-to-coordinate decomposition (C-order)."""
+
+    remaining = ordinals
+    coordinate_columns: list[torch.Tensor] = []
+    for axis in reversed(range(extents.shape[0])):
+        extent = extents[axis]
+        coordinate_columns.append(torch.remainder(remaining, extent))
+        remaining = torch.div(remaining, extent, rounding_mode="floor")
+    return torch.stack(tuple(reversed(coordinate_columns)), dim=1)
+
+
+def mixed_radix_ordinals(
+    coordinates: torch.Tensor,
+    extents: torch.Tensor,
+) -> torch.Tensor:
+    """THE mixed-radix coordinate-to-ordinal composition (C-order)."""
+
+    ordinals = coordinates.new_zeros(coordinates.shape[0])
+    for axis in range(extents.shape[0]):
+        ordinals = ordinals * extents[axis] + coordinates[:, axis]
+    return ordinals
 
 
 def lexicographic_relation_order(values: torch.Tensor) -> torch.Tensor:
@@ -377,7 +404,7 @@ def _take_ragged_rows(
     rows: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     lengths = offsets.diff().index_select(0, rows)
-    output_offsets = _exclusive_offsets(lengths)
+    output_offsets = exclusive_prefix_offsets(lengths)
     output_rows = torch.repeat_interleave(
         torch.arange(rows.shape[0], dtype=torch.int64, device=rows.device),
         lengths,
@@ -406,7 +433,7 @@ def _present_child_relation(
         )
     )
     child_positions = child_positions.index_select(0, child_order)
-    child_offsets = _exclusive_offsets(
+    child_offsets = exclusive_prefix_offsets(
         torch.bincount(
             parent_positions.index_select(0, child_positions),
             minlength=parent_positions.shape[0],
@@ -495,7 +522,7 @@ def _descendant_frontier_intervals(
     stages = stages.index_select(0, order)
     starts = starts.index_select(0, order)
     stops = stops.index_select(0, order)
-    offsets = _exclusive_offsets(
+    offsets = exclusive_prefix_offsets(
         torch.bincount(owners, minlength=node_stages.shape[0])
     )
     return stages, starts, stops, offsets
@@ -563,7 +590,7 @@ def descendant_frontiers_for_nodes(
         0,
         node_positions,
     )
-    output_offsets = _exclusive_offsets(lengths)
+    output_offsets = exclusive_prefix_offsets(lengths)
     output_rows = torch.repeat_interleave(
         torch.arange(
             node_positions.shape[0],
@@ -675,7 +702,7 @@ def reindex_product_refinement(
         0,
         coefficient_order,
     )
-    node_coefficient_offsets = _exclusive_offsets(
+    node_coefficient_offsets = exclusive_prefix_offsets(
         torch.bincount(
             coefficient_node_positions,
             minlength=node_stages.shape[0],
@@ -923,7 +950,7 @@ def dyadic_product_schedule(
         stage_event_axis_ids=event_axis_ids,
         stage_event_axis_digit_ordinals=event_axis_digit_ordinals,
         stage_event_radices=torch.full_like(event_axis_ids, 2),
-        stage_event_offsets=_exclusive_offsets(event_counts),
+        stage_event_offsets=exclusive_prefix_offsets(event_counts),
     )
 
 
@@ -1181,7 +1208,7 @@ def construct_product_refinement_index(
         0,
         coefficient_row_positions,
     )
-    node_coefficient_offsets = _exclusive_offsets(
+    node_coefficient_offsets = exclusive_prefix_offsets(
         torch.bincount(
             coefficient_node_positions,
             minlength=node_stages.shape[0],
@@ -1193,7 +1220,7 @@ def construct_product_refinement_index(
     )
     child_stages = node_stages.index_select(0, child_positions)
     edge_lengths = event_counts.index_select(0, child_stages - 1)
-    edge_offsets = _exclusive_offsets(edge_lengths)
+    edge_offsets = exclusive_prefix_offsets(edge_lengths)
     edge_values = torch.empty(
         int(edge_offsets[-1].to("cpu")),
         dtype=torch.int64,
@@ -1261,6 +1288,8 @@ def construct_product_refinement_index(
 
 __all__ = [
     "PackedCausalRootSpans",
+    "mixed_radix_coordinates",
+    "mixed_radix_ordinals",
     "PackedProductRefinementSchedules",
     "ProductRefinementIndex",
     "ProductRefinementSchedule",

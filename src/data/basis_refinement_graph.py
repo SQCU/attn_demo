@@ -44,7 +44,9 @@ class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
     achieved_coefficient_rows: torch.Tensor
 
 
-def _edge_parent_positions(index: ProductRefinementIndex) -> torch.Tensor:
+def edge_parent_positions(index: ProductRefinementIndex) -> torch.Tensor:
+    """THE per-edge parent-position relation over the present CSR children."""
+
     return torch.repeat_interleave(
         torch.arange(
             index.node_stages.shape[0],
@@ -215,7 +217,7 @@ def _realize_refinement_node_mask(
 
     index = graph.index
     node_count = index.node_stages.shape[0]
-    edge_parents = _edge_parent_positions(index)
+    edge_parents = edge_parent_positions(index)
     children = index.child_positions
     maximum_stage = int(
         torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
@@ -303,7 +305,7 @@ def child_commitment_probability(
 
     index = graph.index
     node_count = index.node_stages.shape[0]
-    edge_parents = _edge_parent_positions(index)
+    edge_parents = edge_parent_positions(index)
     children = index.child_positions
     child_logits = graph.child_log_priority.index_select(0, children)
     parent_maximum = torch.full(
@@ -766,6 +768,7 @@ __all__ = [
     "child_commitment_probability",
     "close_refinement_node_mask",
     "critical_refinement_field",
+    "edge_parent_positions",
     "induced_refinement_graph",
     "intrinsic_refinement_field",
     "minimum_refinement_coefficient_row_floor",

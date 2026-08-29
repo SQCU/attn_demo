@@ -45,6 +45,9 @@ import math
 from typing import NamedTuple
 
 import torch
+
+from .source_sampling import exclusive_prefix_offsets
+from .product_refinement import mixed_radix_coordinates, mixed_radix_ordinals
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
@@ -150,7 +153,7 @@ def recovered_finite_product_chirplet_functional(
     ).flatten()
     axis_documents = source_documents.index_select(0, axis_positions)
     document_count = geometry.document_row_offsets.shape[0] - 1
-    axis_document_offsets = _exclusive_offsets(
+    axis_document_offsets = exclusive_prefix_offsets(
         torch.bincount(axis_documents, minlength=document_count)
     )
     summaries = geometry_schema.summary_rows(geometry)
@@ -172,8 +175,6 @@ def recovered_finite_product_chirplet_functional(
     )
 
 
-def _exclusive_offsets(counts: torch.Tensor) -> torch.Tensor:
-    return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
 
 
 def _products(extents: torch.Tensor) -> torch.Tensor:
@@ -189,29 +190,6 @@ def _padded_extents(
         block_extents[None, :],
         rounding_mode="floor",
     ) * block_extents[None, :]
-
-
-def _mixed_radix_coordinates(
-    ordinals: torch.Tensor,
-    extents: torch.Tensor,
-) -> torch.Tensor:
-    remaining = ordinals
-    coordinate_columns: list[torch.Tensor] = []
-    for axis in reversed(range(extents.shape[0])):
-        extent = extents[axis]
-        coordinate_columns.append(torch.remainder(remaining, extent))
-        remaining = torch.div(remaining, extent, rounding_mode="floor")
-    return torch.stack(tuple(reversed(coordinate_columns)), dim=1)
-
-
-def _mixed_radix_ordinals(
-    coordinates: torch.Tensor,
-    extents: torch.Tensor,
-) -> torch.Tensor:
-    ordinals = coordinates.new_zeros(coordinates.shape[0])
-    for axis in range(extents.shape[0]):
-        ordinals = ordinals * extents[axis] + coordinates[:, axis]
-    return ordinals
 
 
 _INVERSE_SQRT2 = 2.0 ** -0.5
@@ -497,7 +475,7 @@ def finite_product_block_coordinates(
         coordinates.index_copy_(
             0,
             positions,
-            _mixed_radix_coordinates(
+            mixed_radix_coordinates(
                 block_ordinals.index_select(0, positions),
                 grid_extents[document],
             ),
@@ -712,7 +690,7 @@ def analyze_finite_product_chirplets(
     )
     padded_extents = _padded_extents(fields.domain_extents, extents)
     frequency_count = int(torch.prod(extents))
-    frequency_coordinates = _mixed_radix_coordinates(
+    frequency_coordinates = mixed_radix_coordinates(
         torch.arange(
             frequency_count,
             dtype=torch.int64,
@@ -854,7 +832,7 @@ def analyze_finite_product_chirplets(
         chirp_rates_q16=torch.cat(chirp_parts),
         block_ordinals=torch.cat(block_ordinal_parts),
         root_span_positions=torch.cat(root_span_parts),
-        document_offsets=_exclusive_offsets(
+        document_offsets=exclusive_prefix_offsets(
             torch.tensor(
                 row_counts,
                 dtype=torch.int64,
@@ -1066,7 +1044,7 @@ def synthesize_finite_product_chirplets(
         ]
         destinations = (
             block_ordinals * frequency_count
-            + _mixed_radix_ordinals(frequencies, block_extents)
+            + mixed_radix_ordinals(frequencies, block_extents)
         )
         scalar_capacity = rows.values.shape[1] // 2
         coefficient_count = block_count * frequency_count
@@ -1118,7 +1096,7 @@ def synthesize_finite_product_chirplets(
         )
         root_total = int(torch.prod(root_grid)) if temporal_count else 1
         epochs = (
-            _mixed_radix_coordinates(
+            mixed_radix_coordinates(
                 torch.arange(
                     root_total,
                     dtype=torch.int64,
@@ -1219,7 +1197,7 @@ def synthesize_finite_product_chirplets(
     recovered_domain_extents = torch.stack(domain_parts)
     return PackedFiniteProductFields(
         values=torch.cat(output_parts),
-        document_offsets=_exclusive_offsets(torch.stack(output_counts)),
+        document_offsets=exclusive_prefix_offsets(torch.stack(output_counts)),
         domain_extents=recovered_domain_extents,
         runtime_scalar_counts=functional.runtime_scalar_counts,
     )

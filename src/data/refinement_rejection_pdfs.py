@@ -33,26 +33,15 @@ from collections.abc import Mapping
 
 import torch
 
-from .basis_refinement_graph import child_commitment_probability
+from .basis_refinement_graph import (
+    child_commitment_probability,
+    edge_parent_positions,
+)
 from .basis_rows import PackedBasisRefinementGraph
 from .source_sampling import mix_uint64
 
 
 _UNIFORM_MANTISSA_BITS = 53
-
-
-def _edge_parent_positions(
-    graph: PackedBasisRefinementGraph,
-) -> torch.Tensor:
-    index = graph.index
-    return torch.repeat_interleave(
-        torch.arange(
-            index.node_stages.shape[0],
-            dtype=torch.int64,
-            device=index.child_positions.device,
-        ),
-        index.child_offsets.diff(),
-    )
 
 
 def node_subtree_energy(
@@ -117,7 +106,7 @@ def sibling_deviation_log_density(
         neginf=0.0,
     )
     child_values = finite.index_select(0, children)
-    edge_parents = _edge_parent_positions(graph)
+    edge_parents = edge_parent_positions(graph.index)
     sibling_sum = torch.zeros(node_count, dtype=torch.float64).index_add(
         0,
         edge_parents,
@@ -268,7 +257,7 @@ def cap_refinement_mask_to_row_budgets(
     document_count = index.root_spans.document_offsets.shape[0] - 1
     row_counts = index.node_coefficient_offsets.diff()
     never_removed = graph.node_mandatory | (index.parent_positions < 0)
-    edge_parents = _edge_parent_positions(graph)
+    edge_parents = edge_parent_positions(graph.index)
     children = index.child_positions
     capped = retained.clone()
     maximum_stage = int(

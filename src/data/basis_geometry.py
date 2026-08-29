@@ -12,6 +12,8 @@ statistic in Q16 log2 coordinates. It carries no neural preconditioning scale.
 from __future__ import annotations
 
 import torch
+
+from .source_sampling import exclusive_prefix_offsets
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 
@@ -88,8 +90,6 @@ SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN = 2
 BASIS_GEOMETRY_MINIMUM_DESCRIPTOR_WIDTH = SUMMARY_RECORD_USED_COLUMN_COUNT
 
 
-def _exclusive_prefix_offsets(counts: torch.Tensor) -> torch.Tensor:
-    return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
 
 
 def _packed_document_ids(document_offsets: torch.Tensor) -> torch.Tensor:
@@ -153,7 +153,7 @@ def pack_basis_geometry(
         + event_counts
         + source_counts
     )
-    document_row_offsets = _exclusive_prefix_offsets(document_counts)
+    document_row_offsets = exclusive_prefix_offsets(document_counts)
     output = torch.zeros(
         int(document_row_offsets[-1]),
         descriptor_width,
@@ -288,7 +288,7 @@ def select_records(
     counts = torch.bincount(documents, minlength=document_count)
     return PackedIntegerDescriptorRows(
         values=geometry.values.index_select(0, positions),
-        document_row_offsets=_exclusive_prefix_offsets(counts),
+        document_row_offsets=exclusive_prefix_offsets(counts),
     )
 
 

@@ -50,7 +50,9 @@ from .basis_geometry import (
     pack_basis_geometry,
     select_records,
 )
+from .basis_refinement_graph import edge_parent_positions
 from .basis_rejection import realize_basis_rejection, sample_basis_rejection
+from .source_sampling import exclusive_prefix_offsets, mix_uint64
 from .refinement_rejection_pdfs import (
     cap_refinement_mask_to_row_budgets,
     composed_refinement_log_density,
@@ -84,6 +86,8 @@ from .model_tensor_packets import (
 )
 from .product_refinement import (
     ProductRefinementSchedule,
+    mixed_radix_coordinates,
+    mixed_radix_ordinals,
     _event_digits,
     _schedule_suffix_divisors,
     causal_product_order,
@@ -206,6 +210,11 @@ __all__ = [
     "causal_product_order",
     "construct_product_refinement_index",
     "dyadic_product_schedule",
+    "edge_parent_positions",
+    "exclusive_prefix_offsets",
+    "mix_uint64",
+    "mixed_radix_coordinates",
+    "mixed_radix_ordinals",
     "explicit_finite_product_chirplet_documents",
     "lexicographic_relation_order",
     "lower_declared_chirplet_documents",

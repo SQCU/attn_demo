@@ -20,6 +20,8 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
+
+from .source_sampling import exclusive_prefix_offsets
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
@@ -136,8 +138,6 @@ class PreparedChirpletSourceDocuments(NamedTuple):
     serialized_input_row_positions: torch.Tensor
 
 
-def _exclusive_offsets(counts: torch.Tensor) -> torch.Tensor:
-    return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
 
 
 def _declared_schedule(
@@ -174,7 +174,7 @@ def _declared_schedule(
             stage_event_radices=canonical_events[
                 :, geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_RADIX
             ],
-            stage_event_offsets=_exclusive_offsets(event_counts),
+            stage_event_offsets=exclusive_prefix_offsets(event_counts),
         ),
     )
 
@@ -367,7 +367,7 @@ def lower_declared_chirplet_documents(
             serialized_documents,
         ),
         document_ids=serialized_documents,
-        document_offsets=_exclusive_offsets(document_counts),
+        document_offsets=exclusive_prefix_offsets(document_counts),
     )
 
     root_counts = packed_index.root_spans.document_offsets.diff()
