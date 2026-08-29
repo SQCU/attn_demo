@@ -10,7 +10,7 @@ from .basis_refinement_graph import (
 from .basis_rejection import (
     RealizedBasisRejection,
     basis_policy_row_budgets,
-    realize_basis_rejection,
+    realize_task_basis_selection,
     realize_basis_selection,
 )
 from .audio_chirplet_types import PackedAudioChirpletDocuments
@@ -83,7 +83,7 @@ def reject_audio_chirplet_coefficients(
 ) -> PackedAudioChirpletDocuments:
     """Apply one graph policy after complete source analysis and lowering."""
 
-    realized = realize_basis_rejection(
+    realized = realize_task_basis_selection(
         complete_documents.complete_rows,
         complete_documents.intrinsic_graph,
         complete_documents.complete_coefficient_energy,

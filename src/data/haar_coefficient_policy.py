@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from . import basis_geometry as geometry_schema
-from .basis_rejection import realize_basis_rejection
+from .basis_rejection import realize_task_basis_selection
 from .basis_rows import BasisRejectionPolicy
 from .haar_coefficient_types import HaarCoefficientRelation, PackedHaarDocuments
 from .haar_coefficient_source import haar_geometry_with_policy
@@ -15,7 +15,7 @@ def reject_haar_coefficients(
 ) -> PackedHaarDocuments:
     """Select Haar subtrees with the basis-generic rejection reduction."""
 
-    selected = realize_basis_rejection(
+    selected = realize_task_basis_selection(
         relation.rows,
         relation.graph,
         relation.coefficient_energy,

@@ -20,7 +20,7 @@ from .parametric_scenegraph import cell_centres, sample_float
 from .source_sampling import float_range, integer_range
 
 from . import basis_geometry as geometry_schema
-from .basis_rejection import realize_basis_rejection
+from .basis_rejection import realize_task_basis_selection
 from .basis_rows import (
     BasisRejectionPolicy,
     PackedBasisRefinementGraph,
@@ -593,7 +593,7 @@ def _selected_pulse_documents(
     complete: PackedPulseEchoDocuments,
     policy: BasisRejectionPolicy,
 ) -> PackedPulseEchoDocuments:
-    selected = realize_basis_rejection(
+    selected = realize_task_basis_selection(
         complete.complete_rows,
         complete.intrinsic_graph,
         complete.complete_coefficient_energy,

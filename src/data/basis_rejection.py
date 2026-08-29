@@ -1,7 +1,7 @@
 """One graph-policy realization for every coefficient basis."""
 
 from collections.abc import Mapping
-from typing import NamedTuple
+from typing import NamedTuple, TypeAlias
 
 import torch
 
@@ -25,6 +25,9 @@ from .refinement_rejection_pdfs import (
 )
 
 
+TaskBasisSelection: TypeAlias = "BasisRejectionPolicy | Mapping[str, object]"
+
+
 class RealizedBasisRejection(NamedTuple):
     rows: PackedBasisRows
     graph: PackedBasisRefinementGraph
@@ -35,22 +38,69 @@ class RealizedBasisRejection(NamedTuple):
 def basis_policy_row_budgets(
     complete: PackedBasisRows,
     intrinsic_graph: PackedBasisRefinementGraph,
-    policy: BasisRejectionPolicy,
+    policy: TaskBasisSelection,
 ) -> torch.Tensor:
-    """Lower one shared graph policy to a row ceiling per document."""
+    """Lower one shared selection law to a row ceiling per document."""
 
-    selected = select_refinement_nodes(
-        intrinsic_graph,
-        critical_epsilon=policy.critical_epsilon,
-        child_logit_tail_mass=policy.child_logit_tail_mass,
-    )
-    selected_documents = complete.document_ids.index_select(
-        0,
-        selected.coefficient_positions,
-    )
-    return selected_documents.bincount(
-        minlength=complete.document_offsets.shape[0] - 1
-    )
+    document_count = complete.document_offsets.shape[0] - 1
+    match policy:
+        case BasisRejectionPolicy():
+            selected = select_refinement_nodes(
+                intrinsic_graph,
+                critical_epsilon=policy.critical_epsilon,
+                child_logit_tail_mass=policy.child_logit_tail_mass,
+            )
+            selected_documents = complete.document_ids.index_select(
+                0,
+                selected.coefficient_positions,
+            )
+            return selected_documents.bincount(minlength=document_count)
+        case {"coefficient_row_budget": (int() | float()) as budget}:
+            return torch.full(
+                (document_count,),
+                int(budget),
+                dtype=torch.int64,
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported task-basis selection law {unsupported!r}"
+            )
+
+
+def realize_task_basis_selection(
+    complete: PackedBasisRows,
+    intrinsic_graph: PackedBasisRefinementGraph,
+    complete_coefficient_energy: torch.Tensor,
+    selection: TaskBasisSelection,
+) -> RealizedBasisRejection:
+    """Realize the ONE declared selection law shared by every source.
+
+    A mapping declares the universal composed-PDF rejection sampler with
+    its budget (`sample_basis_rejection`): fine-to-coarse, ancestor-closed,
+    scale-free — coarse content survives whenever anything survives. The
+    threshold policy is the deterministic large-weight limit of the same
+    family, retained for identity-policy evaluation replays.
+    """
+
+    match selection:
+        case BasisRejectionPolicy():
+            return realize_basis_rejection(
+                complete,
+                intrinsic_graph,
+                complete_coefficient_energy,
+                selection,
+            )
+        case Mapping():
+            return sample_basis_rejection(
+                complete,
+                intrinsic_graph,
+                complete_coefficient_energy,
+                selection,
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported task-basis selection law {unsupported!r}"
+            )
 
 
 def realize_basis_selection(
@@ -188,6 +238,8 @@ def sample_basis_rejection(
 
 __all__ = [
     "RealizedBasisRejection",
+    "TaskBasisSelection",
+    "realize_task_basis_selection",
     "basis_policy_row_budgets",
     "realize_basis_rejection",
     "realize_basis_selection",

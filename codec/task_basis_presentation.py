@@ -116,10 +116,30 @@ def task_basis_training_trajectory_policy(
 def task_basis_policy_for_step(
     training: Mapping[str, object],
     step: int,
-) -> BasisRejectionPolicy:
-    """Realize the one deterministic training-policy coordinate."""
+):
+    """Realize the one deterministic training-selection coordinate.
+
+    A declared ``rejection_sampling`` fragment realizes the universal
+    composed-PDF sampler mapping (per-step seed, declared budget) —
+    ONE selection law for every source. The legacy threshold
+    ``policy_distribution`` remains the deterministic limit of the same
+    family for identity-policy evaluation replays.
+    """
 
     match training:
+        case {"rejection_sampling": Mapping() as values}:
+            return {
+                "density": values["density"],
+                "sampling_seed": literal_integer(
+                    values["sampling_seed"],
+                    "rejection sampling seed",
+                )
+                + step,
+                "coefficient_row_budget": literal_integer(
+                    values["coefficient_row_budget"],
+                    "coefficient row budget",
+                ),
+            }
         case {"policy_distribution": Mapping() as values}:
             generator = torch.Generator(device="cpu")
             generator.manual_seed(
