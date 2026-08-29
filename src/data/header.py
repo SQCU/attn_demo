@@ -43,7 +43,10 @@ from __future__ import annotations
 
 import torch
 
+from .wavelets import butterfly_fold, butterfly_unfold
+
 from .basis_geometry import (
+    stacked_axis_records,
     BASIS_GEOMETRY_AXIS_RECORD,
     BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD,
     BASIS_GEOMETRY_SUMMARY_RECORD,
@@ -52,7 +55,14 @@ from .basis_geometry import (
 )
 from .basis_refinement_graph import edge_parent_positions
 from .basis_rejection import realize_basis_rejection, sample_basis_rejection
-from .source_sampling import exclusive_prefix_offsets, mix_uint64
+from .source_sampling import (
+    exclusive_prefix_offsets,
+    float_range,
+    integer_range,
+    mix_uint64,
+    packed_document_ids,
+    packed_local_positions,
+)
 from .refinement_rejection_pdfs import (
     cap_refinement_mask_to_row_budgets,
     composed_refinement_log_density,
@@ -65,6 +75,9 @@ from .refinement_rejection_pdfs import (
 )
 from .basis_rows import (
     BasisRejectionPolicy,
+    document_coefficient_row_l2_rms,
+    live_row_energy,
+    live_scalar_mask,
     PackedBasisRows,
     align_basis_values_by_complete_row_identity,
 )
@@ -86,6 +99,10 @@ from .model_tensor_packets import (
 )
 from .product_refinement import (
     ProductRefinementSchedule,
+    bounded_maximum_stage,
+    concatenate_offsets,
+    leading_bases,
+    source_order_values,
     mixed_radix_coordinates,
     mixed_radix_ordinals,
     _event_digits,
@@ -193,6 +210,20 @@ def plane_morton_order(
 
 
 __all__ = [
+    "stacked_axis_records",
+    "source_order_values",
+    "packed_local_positions",
+    "packed_document_ids",
+    "live_scalar_mask",
+    "live_row_energy",
+    "leading_bases",
+    "integer_range",
+    "float_range",
+    "document_coefficient_row_l2_rms",
+    "concatenate_offsets",
+    "butterfly_unfold",
+    "butterfly_fold",
+    "bounded_maximum_stage",
     "BASIS_GEOMETRY_AXIS_RECORD",
     "BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD",
     "BASIS_GEOMETRY_SUMMARY_RECORD",

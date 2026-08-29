@@ -41,6 +41,52 @@ class PackedBasisRows(NamedTuple):
     document_offsets: torch.Tensor
 
 
+def live_scalar_mask(
+    values: torch.Tensor,
+    live_scalar_counts: torch.Tensor,
+) -> torch.Tensor:
+    """Per-row Boolean lane mask: lane < that row's live scalar count."""
+
+    return (
+        torch.arange(
+            values.shape[1],
+            dtype=torch.int64,
+            device=values.device,
+        )[None, :]
+        < live_scalar_counts[:, None]
+    )
+
+
+def live_row_energy(
+    values: torch.Tensor,
+    live_scalar_counts: torch.Tensor,
+) -> torch.Tensor:
+    """Summed squared value mass over each row's live scalar lanes."""
+
+    return (
+        values.to(torch.float32).square()
+        * live_scalar_mask(values, live_scalar_counts).to(torch.float32)
+    ).sum(1)
+
+
+def document_coefficient_row_l2_rms(
+    row_energy: torch.Tensor,
+    document_ids: torch.Tensor,
+    document_count: int,
+    row_counts: torch.Tensor,
+) -> torch.Tensor:
+    """THE ``document_coefficient_row_l2_rms_v1`` law: sqrt(sum E / rows)."""
+
+    energy = torch.zeros(
+        document_count,
+        dtype=torch.float32,
+        device=row_energy.device,
+    ).index_add(0, document_ids, row_energy.to(torch.float32))
+    return torch.sqrt(
+        energy / row_counts.to(torch.float32).clamp_min(1.0)
+    ).clamp_min(torch.finfo(torch.float32).tiny)
+
+
 class BasisRejectionPolicy(NamedTuple):
     """Two sampled coordinates inside one declared intrinsic graph envelope."""
 
@@ -355,6 +401,9 @@ __all__ = [
     "align_basis_layout_values",
     "align_basis_values_by_complete_row_identity",
     "align_basis_rows",
+    "document_coefficient_row_l2_rms",
+    "live_row_energy",
+    "live_scalar_mask",
     "basis_graph_field_document_relation",
     "coefficient_row_projection_family_ids",
     "expand_basis_layout_values",

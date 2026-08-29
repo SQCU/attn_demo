@@ -9,8 +9,12 @@ from typing import NamedTuple
 import torch
 
 from . import basis_geometry as geometry_schema
+from .basis_geometry import stacked_axis_records
 from .basis_refinement_graph import refinement_graph
-from .basis_rows import BasisRejectionPolicy
+from .basis_rows import (
+    BasisRejectionPolicy,
+    document_coefficient_row_l2_rms,
+)
 from .chirplet_source_documents import (
     ExplicitChirpletCoefficientDocuments,
     PackedGeometryPayloadRows,
@@ -154,9 +158,19 @@ def _document_reduction(
     energy = packed_values.to(torch.float32).square().sum()
     match support_rms_law:
         case "document_coefficient_row_l2_rms_v1":
-            support_rms = torch.sqrt(
-                energy / packed_values.shape[0]
-            ).clamp_min(torch.finfo(torch.float32).tiny)
+            support_rms = document_coefficient_row_l2_rms(
+                packed_values.to(torch.float32).square().sum(1),
+                torch.zeros(
+                    packed_values.shape[0],
+                    dtype=torch.int64,
+                    device=packed_values.device,
+                ),
+                1,
+                torch.tensor(
+                    (packed_values.shape[0],),
+                    device=packed_values.device,
+                ),
+            )[0]
         case unsupported:
             raise TypeError(
                 f"unsupported Haar support RMS law {unsupported!r}"
@@ -172,7 +186,7 @@ def _document_reduction(
         root_span_positions=packed_roots,
         refinement_stages=packed_stages,
         root_span_count=root_span_count,
-        axis_rows=torch.stack(
+        axis_rows=stacked_axis_records(
             (
                 axis_ordinals,
                 axis_extents,
@@ -183,8 +197,7 @@ def _document_reduction(
                 torch.ones_like(axis_ordinals),
                 torch.zeros_like(axis_ordinals),
                 torch.full_like(axis_ordinals, stage_count),
-            ),
-            dim=1,
+            )
         ),
         event_rows=refinement_schedule_event_rows(
             dyadic_product_schedule(

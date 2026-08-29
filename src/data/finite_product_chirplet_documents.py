@@ -13,8 +13,11 @@ from typing import NamedTuple
 
 import torch
 
+from .basis_geometry import stacked_axis_records
+
 from .basis_refinement_graph import refinement_graph
 from .basis_rows import (
+    live_row_energy,
     PackedBasisRefinementGraph,
     PackedBasisRows,
 )
@@ -330,7 +333,7 @@ def _axis_geometry(
             device=fields.values.device,
         )
         parts.append(
-            torch.stack(
+            stacked_axis_records(
                 (
                     axis_ordinals,
                     fields.domain_extents[document],
@@ -344,8 +347,7 @@ def _axis_geometry(
                         PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
                     ),
                     axis_digit_counts[document],
-                ),
-                dim=1,
+                )
             )
         )
     return PackedGeometryPayloadRows(
@@ -475,13 +477,7 @@ def prepare_complete_finite_product_chirplet_documents(
         descriptor_width=descriptor_width,
     )
     rows = prepared.rows
-    live = (
-        torch.arange(rows.values.shape[1], device=rows.values.device)[None]
-        < rows.valid_counts[:, None]
-    )
-    row_energy = (
-        rows.values.to(torch.float32).square() * live.to(torch.float32)
-    ).sum(1)
+    row_energy = live_row_energy(rows.values, rows.valid_counts)
     complete_energy = sum_by(row_energy, rows.document_ids, document_count)
     complete_counts = rows.document_offsets.diff()
     # Express each row's epsilon/ZTC support against the complete-document RMS

@@ -96,6 +96,23 @@ BASIS_GEOMETRY_MINIMUM_DESCRIPTOR_WIDTH = SUMMARY_RECORD_USED_COLUMN_COUNT
 
 
 
+def stacked_axis_records(columns: tuple) -> "torch.Tensor":
+    """Stack axis-record payload columns in the one AXIS_VALUE_* order.
+
+    The column order is this schema's alone; every source builds its axis
+    records through this constructor so the order can never fork.
+    """
+
+    match len(columns):
+        case 9:
+            pass
+        case unsupported:
+            raise TypeError(
+                f"axis records take exactly nine columns, got {unsupported}"
+            )
+    return torch.stack(columns, dim=1)
+
+
 def pack_basis_geometry(
     summary_rows: torch.Tensor,
     address_column_counts: torch.Tensor,
@@ -387,6 +404,7 @@ __all__ = [
     "axis_record_rows",
     "basis_geometry_with_body_row_counts",
     "pack_basis_geometry",
+    "stacked_axis_records",
     "record_positions",
     "record_rows",
     "refinement_stage_event_record_rows",

@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
+
+from src.data.basis_rows import live_scalar_mask
 from torch import nn
 
 from src.data.basis_rows import (
@@ -185,13 +187,7 @@ class GraphFieldResidualVQ(nn.Module):
                 )
             case _:
                 pass
-        live = (
-            torch.arange(
-                self.config.block_width,
-                device=source.device,
-            )[None, :]
-            < blocks.valid_counts[:, None]
-        )
+        live = live_scalar_mask(blocks.values, blocks.valid_counts)
         live = live[..., None].expand_as(blocks.values).to(torch.float32)
         reconstructed = self.base_field.expand_as(blocks.values)
         selected_by_stage: list[torch.Tensor] = []

@@ -23,6 +23,7 @@ from .basis_rows import (
     PackedBasisRefinementGraph,
 )
 from .product_refinement import (
+    bounded_maximum_stage,
     ProductRefinementIndex,
     causal_product_order,
     descendant_frontiers_for_nodes,
@@ -86,9 +87,7 @@ def critical_refinement_field(
     """Compute every node's maximum descendant transition coordinate."""
 
     critical = own_log_epsilon.clone()
-    maximum_stage = int(
-        torch.cat((node_stages, node_stages.new_zeros(1))).max().to("cpu")
-    )
+    maximum_stage = bounded_maximum_stage(node_stages)
     for stage in reversed(range(1, maximum_stage + 1)):
         children = torch.nonzero(node_stages.eq(stage)).flatten()
         parents = parent_positions.index_select(0, children)
@@ -219,11 +218,7 @@ def _realize_refinement_node_mask(
     node_count = index.node_stages.shape[0]
     edge_parents = edge_parent_positions(index)
     children = index.child_positions
-    maximum_stage = int(
-        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
-        .max()
-        .to("cpu")
-    )
+    maximum_stage = bounded_maximum_stage(index.node_stages)
     retained = torch.zeros(
         node_count,
         dtype=torch.bool,
@@ -350,11 +345,7 @@ def select_refinement_nodes(
     raw_retained = graph.critical_log_epsilon >= math.log(critical_epsilon)
     raw_retained[children] &= probability >= child_logit_tail_mass
     mandatory_closure = graph.node_mandatory.clone()
-    maximum_stage = int(
-        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
-        .max()
-        .to("cpu")
-    )
+    maximum_stage = bounded_maximum_stage(index.node_stages)
     for stage in reversed(range(1, maximum_stage + 1)):
         mandatory_nodes = torch.nonzero(
             index.node_stages.eq(stage) & mandatory_closure
@@ -375,11 +366,7 @@ def _minimum_retained_node_mask(
     index = graph.index
     retained = graph.node_mandatory.clone()
     retained[index.parent_positions < 0] = True
-    maximum_stage = int(
-        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
-        .max()
-        .to("cpu")
-    )
+    maximum_stage = bounded_maximum_stage(index.node_stages)
     for stage in reversed(range(1, maximum_stage + 1)):
         selected = torch.nonzero(
             index.node_stages.eq(stage) & retained
@@ -403,11 +390,7 @@ def close_refinement_node_mask(
 
     index = graph.index
     raw_retained = _minimum_retained_node_mask(graph) | retained_nodes
-    maximum_stage = int(
-        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
-        .max()
-        .to("cpu")
-    )
+    maximum_stage = bounded_maximum_stage(index.node_stages)
     for stage in reversed(range(1, maximum_stage + 1)):
         selected = torch.nonzero(
             index.node_stages.eq(stage) & raw_retained
@@ -448,11 +431,7 @@ def select_refinement_nodes_from_coefficient_mask(
         coefficient_retained.to(torch.int64),
     )
     raw_retained |= selected_count > 0
-    maximum_stage = int(
-        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
-        .max()
-        .to("cpu")
-    )
+    maximum_stage = bounded_maximum_stage(index.node_stages)
     for stage in reversed(range(1, maximum_stage + 1)):
         selected = torch.nonzero(
             index.node_stages.eq(stage) & raw_retained

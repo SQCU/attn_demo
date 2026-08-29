@@ -17,6 +17,8 @@ from typing import NamedTuple
 
 import torch
 
+from src.data.basis_rows import live_scalar_mask
+
 from codec.task_basis_source_operations import analyze_task_basis_source
 from src.data.audio_chirplet_analysis import (
     AudioCompleteFrameRowChunk,
@@ -201,14 +203,7 @@ def device_resolution_band_moments(
     band_coordinates = population_coordinates[:, 1]
     band_count = band_coordinates.shape[0]
     values = relation.rows.values
-    lane_ordinals = torch.arange(
-        values.shape[1],
-        dtype=torch.int64,
-        device=values.device,
-    )
-    live_lanes = lane_ordinals[None, :].lt(
-        relation.rows.valid_counts[:, None]
-    )
+    live_lanes = live_scalar_mask(values, relation.rows.valid_counts)
     live_values = torch.where(live_lanes, values, 0.0)
     row_sums = live_values.sum(1, dtype=torch.float64)
     row_squared_sums = live_values.square().sum(1, dtype=torch.float64)
@@ -244,16 +239,11 @@ def device_audio_resolution_band_chunk_moments(
     """Immediately reduce one source-assigned window-family row chunk."""
 
     values = chunk.values
-    lane_ordinals = torch.arange(
-        values.shape[1],
-        dtype=torch.int64,
-        device=values.device,
-    )
     valid_counts = chunk.runtime_scalar_counts.index_select(
         0,
         chunk.document_ids,
     )
-    live_lanes = lane_ordinals[None, :].lt(valid_counts[:, None])
+    live_lanes = live_scalar_mask(values, valid_counts)
     live_values = torch.where(live_lanes, values, 0.0)
     coordinates = audio_chirplet_row_statistical_coordinates(
         torch.full(

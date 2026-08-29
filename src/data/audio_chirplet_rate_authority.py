@@ -7,6 +7,8 @@ from typing import NamedTuple
 
 import torch
 
+from .basis_rows import live_scalar_mask
+
 from .audio_chirplet_analysis import audio_complete_frame_row_chunks
 from .audio_chirplet_policy import (
     audio_chirplet_policy_row_budgets,
@@ -274,13 +276,9 @@ def audio_chirplet_donor_evidence(
             0,
             target_positions,
         )
-        live = (
-            torch.arange(
-                target_values.shape[1],
-                dtype=torch.int64,
-                device=target_values.device,
-            )[None, :]
-            < valid_counts[:, None]
+        live = live_scalar_mask(
+            target_values,
+            valid_counts,
         ).to(torch.float32)
         zero_row_distortion = (
             target_values.to(torch.float32).square() * live

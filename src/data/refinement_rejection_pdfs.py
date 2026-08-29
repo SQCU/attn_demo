@@ -33,6 +33,8 @@ from collections.abc import Mapping
 
 import torch
 
+from .product_refinement import bounded_maximum_stage
+
 from .basis_refinement_graph import (
     child_commitment_probability,
     edge_parent_positions,
@@ -67,11 +69,7 @@ def node_subtree_energy(
             index.coefficient_row_positions,
         ),
     )
-    maximum_stage = int(
-        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
-        .max()
-        .to("cpu")
-    )
+    maximum_stage = bounded_maximum_stage(index.node_stages)
     for stage in reversed(range(1, maximum_stage + 1)):
         children = torch.nonzero(index.node_stages.eq(stage)).flatten()
         parents = index.parent_positions.index_select(0, children)
@@ -260,11 +258,7 @@ def cap_refinement_mask_to_row_budgets(
     edge_parents = edge_parent_positions(graph.index)
     children = index.child_positions
     capped = retained.clone()
-    maximum_stage = int(
-        torch.cat((index.node_stages, index.node_stages.new_zeros(1)))
-        .max()
-        .to("cpu")
-    )
+    maximum_stage = bounded_maximum_stage(index.node_stages)
     for stage in reversed(range(1, maximum_stage + 1)):
         totals = torch.zeros(document_count, dtype=torch.int64).index_add(
             0,

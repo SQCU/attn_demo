@@ -12,6 +12,7 @@ from .basis_refinement_graph import (
     select_refinement_nodes_from_node_mask,
 )
 from .basis_rows import (
+    live_row_energy,
     BasisRejectionPolicy,
     BasisRefinementSelection,
     PackedBasisRefinementGraph,
@@ -92,17 +93,7 @@ def realize_basis_selection(
     retained_energy.index_add_(
         0,
         documents,
-        (
-            rows.values.to(torch.float32).square()
-            * (
-                torch.arange(
-                    rows.values.shape[1],
-                    dtype=torch.int64,
-                    device=rows.values.device,
-                )[None, :]
-                < rows.valid_counts[:, None]
-            ).to(torch.float32)
-        ).sum(1),
+        live_row_energy(rows.values, rows.valid_counts),
     )
     return RealizedBasisRejection(
         rows=rows,
@@ -155,17 +146,10 @@ def sample_basis_rejection(
          "coefficient_row_budget": 4096}   # optional
     """
 
-    row_energy = (
-        complete.values.to(torch.float32).square()
-        * (
-            torch.arange(
-                complete.values.shape[1],
-                dtype=torch.int64,
-                device=complete.values.device,
-            )[None, :]
-            < complete.valid_counts[:, None]
-        ).to(torch.float32)
-    ).sum(1)
+    row_energy = live_row_energy(
+        complete.values,
+        complete.valid_counts,
+    )
     log_density = refinement_rejection_log_density_from_mapping(
         intrinsic_graph,
         row_energy,

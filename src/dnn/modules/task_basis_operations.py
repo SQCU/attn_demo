@@ -13,6 +13,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 
 from src.data import basis_geometry as basis_geometry_schema
 from src.data.basis_rows import (
+    live_scalar_mask,
     COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
     PackedBasisLayout,
     PackedBasisRows,
@@ -347,8 +348,7 @@ def embed_task_basis_rows(
     """Apply explicit row ``c_in`` and shared graph-stage projection scatter."""
 
     coarsest_projection = model.encoder.coarsest_basis_row_embedding
-    lane_positions = torch.arange(values.shape[1], device=values.device)
-    live = lane_positions[None, :] < layout.valid_counts[:, None]
+    live = live_scalar_mask(values, layout.valid_counts)
     population_sigmas = coefficient_population_sigmas(
         layout.population_sigma,
         layout.population_sigma_positions,

@@ -52,7 +52,11 @@ from .product_refinement import mixed_radix_coordinates, mixed_radix_ordinals
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .basis_rows import PackedBasisRows
+from .basis_rows import (
+    PackedBasisRows,
+    document_coefficient_row_l2_rms,
+    live_row_energy,
+)
 from .chirplet_source_documents import ExplicitChirpletCoefficientDocuments
 
 
@@ -737,21 +741,23 @@ def _document_support_rms(
     """Reduce complete rows to the document's epsilon/ZTC support statistic."""
 
     live_scalar_count = runtime_field_scalar_count.to(torch.int64) * 2
-    live = (
-        torch.arange(
-            coefficient_values.shape[1],
+    row_energy = live_row_energy(
+        coefficient_values,
+        live_scalar_count.expand(coefficient_values.shape[0]),
+    )
+    return document_coefficient_row_l2_rms(
+        row_energy,
+        torch.zeros(
+            coefficient_values.shape[0],
             dtype=torch.int64,
             device=coefficient_values.device,
-        )
-        < live_scalar_count
-    )
-    row_energy = (
-        coefficient_values.to(torch.float32).square()
-        * live.to(torch.float32)[None]
-    ).sum(1)
-    return torch.sqrt(row_energy.sum() / coefficient_values.shape[0]).clamp_min(
-        torch.finfo(torch.float32).tiny
-    )
+        ),
+        1,
+        torch.tensor(
+            (coefficient_values.shape[0],),
+            device=coefficient_values.device,
+        ),
+    )[0]
 
 
 def analyze_finite_product_chirplets(

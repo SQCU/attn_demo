@@ -9,6 +9,9 @@ from typing import NamedTuple
 
 import torch
 
+from .basis_geometry import stacked_axis_records
+from .basis_rows import document_coefficient_row_l2_rms, live_row_energy
+
 from .audio_chirplet_types import AudioChirpletConfig, PackedAudioChirpletDocuments
 from .audio_media import PackedAudioClips
 from .basis_refinement_graph import refinement_graph
@@ -598,7 +601,7 @@ def _axis_geometry(
         common_time_quantum,
         rounding_mode="floor",
     )
-    time_axes = torch.stack(
+    time_axes = stacked_axis_records(
         (
             torch.zeros_like(sample_counts),
             time_extents,
@@ -609,10 +612,9 @@ def _axis_geometry(
             torch.full_like(sample_counts, sample_rate),
             torch.full_like(sample_counts, ZERO_EXTENSION_BOUNDARY_IDENTIFIER),
             axis_digit_counts[0].expand_as(sample_counts),
-        ),
-        dim=1,
+        )
     )
-    frequency_axes = torch.stack(
+    frequency_axes = stacked_axis_records(
         (
             torch.ones_like(sample_counts),
             torch.full_like(sample_counts, maximum_window_length),
@@ -626,8 +628,7 @@ def _axis_geometry(
                 PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER,
             ),
             axis_digit_counts[1].expand_as(sample_counts),
-        ),
-        dim=1,
+        )
     )
     values = torch.stack((time_axes, frequency_axes), dim=1).reshape(-1, 9)
     return PackedGeometryPayloadRows(
@@ -814,26 +815,22 @@ def analyze_audio_chirplet_complete_frame(
         root_epoch_samples,
     )
     runtime_scalar_counts = clips.channel_counts.to(torch.int64) * 2
-    row_live = (
-        torch.arange(
-            rooted.values.shape[1],
-            dtype=torch.int64,
-            device=rooted.values.device,
-        )[None, :]
-        < runtime_scalar_counts.index_select(0, rooted.document_ids)[:, None]
+    row_energy = live_row_energy(
+        rooted.values,
+        runtime_scalar_counts.index_select(0, rooted.document_ids),
     )
-    row_energy = (
-        rooted.values.to(torch.float32).square() * row_live.to(torch.float32)
-    ).sum(1)
     complete_energy = torch.zeros(
         document_count,
         dtype=torch.float32,
         device=rooted.values.device,
     ).index_add(0, rooted.document_ids, row_energy)
     complete_counts = rooted.document_offsets.diff()
-    support_rms = torch.sqrt(
-        complete_energy / complete_counts.to(torch.float32).clamp_min(1.0)
-    ).clamp_min(torch.finfo(torch.float32).tiny)
+    support_rms = document_coefficient_row_l2_rms(
+        row_energy,
+        rooted.document_ids,
+        document_count,
+        complete_counts,
+    )
     support_rms_log2_q16 = torch.round(
         torch.log2(support_rms) * (1 << 16)
     ).to(torch.int64)
@@ -924,18 +921,10 @@ def analyze_audio_chirplet_complete_frame(
     )
 
     rows = prepared.rows
-    serialized_live = (
-        torch.arange(
-            rows.values.shape[1],
-            dtype=torch.int64,
-            device=rows.values.device,
-        )[None, :]
-        < rows.valid_counts[:, None]
+    serialized_row_energy = live_row_energy(
+        rows.values,
+        rows.valid_counts,
     )
-    serialized_row_energy = (
-        rows.values.to(torch.float32).square()
-        * serialized_live.to(torch.float32)
-    ).sum(1)
     serialized_log_epsilon = torch.log(
         (
             serialized_row_energy.sqrt()

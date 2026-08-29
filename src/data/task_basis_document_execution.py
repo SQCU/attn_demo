@@ -12,6 +12,8 @@ from typing import NamedTuple
 
 import torch
 
+from .basis_rows import live_scalar_mask
+
 from .basis_rows import PackedBasisLayout, PackedBasisRows
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
@@ -390,9 +392,8 @@ def task_basis_population_normalized_row_error_at_positions(
         population_sigmas,
     )
     scalar_capacity = target.values.shape[1]
-    lanes = torch.arange(scalar_capacity, device=target.values.device)
     valid_counts = target.valid_counts.index_select(0, target_positions)
-    live = lanes[None, :] < valid_counts[:, None]
+    live = live_scalar_mask(target.values, valid_counts)
     normalized_output = normalized_reconstruction.values.index_select(
         0,
         reconstruction_positions,
