@@ -65,6 +65,7 @@ class ExperimentPaths(NamedTuple):
     name: str
     configuration: Path
     configuration_reference: Path
+    workload_tool: Path
     checkpoint_directory: Path
     telemetry: Path
     presentation_directory: Path
@@ -177,6 +178,7 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
     match configuration:
         case {
             "name": str() as name,
+            "workload_tool": str() as workload_tool,
             "checkpoint": {"directory": str() as checkpoint},
             "telemetry": {"path": str() as telemetry},
             "presentation": {
@@ -186,7 +188,19 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
             pass
         case malformed:
             raise TypeError(
-                f"experiment lacks literal output mappings: {malformed!r}"
+                "experiment lacks literal output mappings or a declared "
+                f"workload_tool: {malformed!r}"
+            )
+    workload_path = _require_prefix(
+        _repository_relative_path(workload_tool),
+        ("tools",),
+    )
+    match (ROOT / workload_path).is_file():
+        case True:
+            pass
+        case False:
+            raise FileNotFoundError(
+                f"declared workload tool does not exist: {workload_tool!r}"
             )
     match re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
         case None:
@@ -235,6 +249,7 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
         name,
         configuration_path,
         configuration_reference,
+        workload_path,
         checkpoint_path,
         telemetry_path,
         presentation_path,
@@ -800,6 +815,14 @@ def _publish_live_overview(
     previous_signature: tuple[int, int] | None,
     invocation_sha256: str,
 ) -> tuple[int, int] | None:
+    match paths.workload_tool.as_posix():
+        case "tools/run_sit_task_basis_experiment.py":
+            pass
+        case _:
+            # other declared workloads (production autoembedding) write
+            # their own telemetry formats; there is no live overview law
+            # for them, and the trajectory renderer refuses their records
+            return previous_signature
     telemetry_path = ROOT / paths.telemetry
     signature = _telemetry_signature(telemetry_path)
     match (signature, signature == previous_signature):
@@ -875,7 +898,7 @@ def _controller_command(
                 "--extra",
                 "viz",
                 "python",
-                "tools/run_sit_task_basis_experiment.py",
+                paths.workload_tool.as_posix(),
                 paths.configuration_reference.as_posix(),
             )
 
@@ -1251,13 +1274,30 @@ def _require_success_evidence(
             manifested = {
                 artifact.path for artifact in _manifest_artifacts(manifest)
             }
-            required = task_basis_evidence_references(
-                paths.presentation_directory / "evaluation_series.json",
-                paths.presentation_directory,
-                paths.checkpoint_directory,
-                paths.telemetry,
-                ROOT,
-            )
+            match paths.workload_tool.as_posix():
+                case "tools/run_sit_task_basis_experiment.py":
+                    required = task_basis_evidence_references(
+                        paths.presentation_directory
+                        / "evaluation_series.json",
+                        paths.presentation_directory,
+                        paths.checkpoint_directory,
+                        paths.telemetry,
+                        ROOT,
+                    )
+                case _:
+                    # production autoembedding: the evidence closure is the
+                    # telemetry stream and the three retained checkpoints
+                    required = tuple(
+                        [paths.telemetry]
+                        + [
+                            paths.checkpoint_directory / name
+                            for name in (
+                                "initial.pt",
+                                "middle.pt",
+                                "final.pt",
+                            )
+                        ]
+                    )
             missing_parts = []
             for path in required:
                 match (
