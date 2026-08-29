@@ -6,10 +6,20 @@ from typing import NamedTuple
 
 import torch
 
-from .coefficient_population_preconditioning import (
-    PackedCoefficientPopulationSigma,
-)
+from typing import TYPE_CHECKING
+
 from .product_refinement import ProductRefinementIndex
+
+match TYPE_CHECKING:
+    case True:
+        # Annotation-only edge (postponed annotations): the runtime import
+        # direction is preconditioning -> online -> basis_rows, so this
+        # type reference must not create the reverse runtime edge.
+        from .coefficient_population_preconditioning import (
+            PackedCoefficientPopulationSigma,
+        )
+    case False:
+        pass
 
 
 COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID = 0
