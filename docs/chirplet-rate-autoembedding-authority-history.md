@@ -1142,3 +1142,27 @@ on ws-2's own non-preemptible disk). If the rebuilt descriptor digest
 differs from 02d79583 (different ffmpeg build), the donor dataset
 fragment is updated to the printed digest — a content-addressed identity
 update, not a frozen statistic.
+
+## 2026-08-29 addendum: identity pair, universal selection, fixed capacity
+
+Three structural restorations landed in one arc (commits b263b91f..d735845c;
+diagnosis in docs/production-boundary-diagnosis-2026-08-29.md):
+the span-execution layer returned to the counted-terminal fixed-capacity
+convention with one specified home for local-causal reachability
+(local_causal_cones — pointwise cone composition, prefix unions, no
+bisection anywhere); selection collapsed to ONE law
+(realize_task_basis_selection: the universal composed-PDF rejection
+sampler under a declared budget, ancestor-closed and fine-to-coarse,
+with the threshold policy retained only as the family's deterministic
+limit for evaluation replays); and the production affine pair was
+rebuilt as a dense identity-initialized isometry after being found to be
+the backbone's 2:4-structured STE projection (random init and bias — the
+lattice in the r6/r9 renders, with identity unreachable under RHT).
+Verification, autoembedding r12 (30 steps / 592 s): joint normalized
+loss 3.4e-05 at step 30; task-space MSE haar 6.6e-06 (r9: 1.14), audio
+4.2e-07 (r9: 6.5e-03), motion 1.4e-07, pulse-echo 2.3e-10 — recovery at
+rounding scale for every source, and stage-0 content fully retained
+under the budgeted sampler for every modality. Kernel-cache growth
+through a full training step: zero entries (r2 minted ~22k). The
+residual autoencoding step cost is host-side per-document orchestration
+(finding 6), the next surgery.
