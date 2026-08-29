@@ -1067,3 +1067,14 @@ every source, with an invertible re-parameterization wherever the raw
 family lacks containment (existence demonstrated in
 `reports/2026-08-28-coarse-to-fine-existence/`). Ledger item 22 is OPEN
 until the chirplet sources emit such rows.
+
+## 2026-08-28 addendum: item 22 outcome changed for finite-product sources
+
+The finite-product chirplet relation is now emitted as the per-root unitary
+butterfly pyramid (see
+`reports/2026-08-28-coarse-to-fine-existence/pyramid-implementation-evidence.md`).
+Pulse-echo and motion emit stage histograms [384, 4736, 1536] and
+[1024, 6144, 17408] with the exact dual preserved, stage-prefix synthesis
+is a genuine monotone coarse rendering, and epsilon rejection empties fine
+stages before coarse. Ledger item 22 remains OPEN for the audio
+multi-window frame only.
