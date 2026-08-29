@@ -312,4 +312,8 @@ def main():
     print("wrote", output_directory / "recovery_report.json")
 
 
-main()
+match __name__:
+    case "__main__":
+        main()
+    case _:
+        pass
