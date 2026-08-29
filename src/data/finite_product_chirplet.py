@@ -88,6 +88,7 @@ class PackedFiniteProductChirpletRows(NamedTuple):
 
     values: torch.Tensor
     refinement_coordinates: torch.Tensor
+    refinement_stages: torch.Tensor
     frequency_coordinates: torch.Tensor
     chirp_rates_q16: torch.Tensor
     block_ordinals: torch.Tensor
@@ -632,6 +633,7 @@ def analyze_finite_product_chirplets(
     )
     value_parts: list[torch.Tensor] = []
     refinement_parts: list[torch.Tensor] = []
+    stage_parts: list[torch.Tensor] = []
     frequency_parts: list[torch.Tensor] = []
     chirp_parts: list[torch.Tensor] = []
     block_ordinal_parts: list[torch.Tensor] = []
@@ -645,42 +647,107 @@ def analyze_finite_product_chirplets(
         block_begin = int(blocks.document_offsets[document])
         block_end = int(blocks.document_offsets[document + 1])
         local_blocks = block_end - block_begin
-        coefficients = _analyze_document(
+        document_part_begin = len(value_parts)
+        block_spectra = _analyze_document(
             fields.values[field_begin:field_end],
             fields.domain_extents[document],
             padded_extents[document],
             extents,
             blocks.chirp_rates_q16[block_begin:block_end],
-        ).reshape(local_blocks * frequency_count, fields.values.shape[1])
-        coefficient_count = coefficients.shape[0]
-        scalar_values = torch.view_as_real(coefficients).reshape(
-            coefficient_count,
-            fields.values.shape[1] * 2,
-        )
-        base_blocks = torch.arange(
-            local_blocks,
-            dtype=torch.int64,
-            device=fields.values.device,
-        ).repeat_interleave(frequency_count)
-        base_refinement = blocks.refinement_coordinates[
+        ).reshape(local_blocks, frequency_count, fields.values.shape[1])
+        # Butterfly pyramid per causal root: the coefficient relation is
+        # emitted coarse to fine, with stage-0 smooth spectra and per-stage
+        # unitary details on the declared prefix lattices. The transform is
+        # per-frequency-bin Haar across Morton-sibling blocks — the FFT
+        # recursion's own enclosure — so the folded rows never mix
+        # availability boundaries and coarse stages carry real coefficients.
+        local_root_positions = blocks.root_span_positions[
             block_begin:block_end
-        ].repeat_interleave(frequency_count, dim=0)
-        base_rates = blocks.chirp_rates_q16[
+        ]
+        local_coordinates = blocks.refinement_coordinates[
             block_begin:block_end
-        ].repeat_interleave(frequency_count, dim=0)
-        base_root_spans = blocks.root_span_positions[
-            block_begin:block_end
-        ].repeat_interleave(frequency_count)
-        base_frequencies = frequency_coordinates.repeat(local_blocks, 1)
-        value_parts.append(scalar_values)
-        refinement_parts.append(base_refinement)
-        frequency_parts.append(base_frequencies)
-        chirp_parts.append(base_rates)
-        block_ordinal_parts.append(base_blocks)
-        root_span_parts.append(base_root_spans)
+        ]
+        document_roots = torch.unique(local_root_positions, sorted=True)
+        slot_base = 0
+        for root in document_roots.tolist():
+            member_positions = torch.nonzero(
+                local_root_positions.eq(root)
+            ).flatten()
+            member_coordinates = local_coordinates.index_select(
+                0,
+                member_positions,
+            )
+            effective_extents = member_coordinates.max(0).values + 1
+            root_tensor = block_spectra.index_select(
+                0,
+                member_positions,
+            ).reshape(
+                *(int(value) for value in effective_extents),
+                frequency_count,
+                fields.values.shape[1],
+            )
+            folded_values, folded_stages, folded_coordinates = (
+                _pyramid_forward(root_tensor, effective_extents)
+            )
+            for values_part, stages_part, coordinates_part in zip(
+                folded_values,
+                folded_stages,
+                folded_coordinates,
+            ):
+                node_count = coordinates_part.shape[0]
+                rows_part = values_part.reshape(
+                    node_count * frequency_count,
+                    fields.values.shape[1],
+                )
+                value_parts.append(
+                    torch.view_as_real(rows_part).reshape(
+                        rows_part.shape[0],
+                        fields.values.shape[1] * 2,
+                    )
+                )
+                refinement_parts.append(
+                    coordinates_part.repeat_interleave(
+                        frequency_count,
+                        dim=0,
+                    )
+                )
+                stage_parts.append(
+                    stages_part.repeat_interleave(frequency_count)
+                )
+                frequency_parts.append(
+                    frequency_coordinates.repeat(node_count, 1)
+                )
+                chirp_parts.append(
+                    blocks.chirp_rates_q16[block_begin][None].expand(
+                        node_count * frequency_count,
+                        -1,
+                    )
+                )
+                block_ordinal_parts.append(
+                    (
+                        slot_base
+                        + torch.arange(
+                            node_count,
+                            dtype=torch.int64,
+                            device=fields.values.device,
+                        )
+                    ).repeat_interleave(frequency_count)
+                )
+                root_span_parts.append(
+                    torch.full(
+                        (node_count * frequency_count,),
+                        root,
+                        dtype=torch.int64,
+                        device=fields.values.device,
+                    )
+                )
+                slot_base += node_count
+        coefficient_count = local_blocks * frequency_count
+        # The pyramid is unitary, so the document support RMS over the
+        # folded rows equals the flat-frame value exactly.
         support_rms_parts.append(
             _document_support_rms(
-                scalar_values,
+                torch.cat(value_parts[document_part_begin:]),
                 fields.runtime_scalar_counts[document],
             )
         )
@@ -688,6 +755,7 @@ def analyze_finite_product_chirplets(
     return PackedFiniteProductChirpletRows(
         values=torch.cat(value_parts),
         refinement_coordinates=torch.cat(refinement_parts),
+        refinement_stages=torch.cat(stage_parts),
         frequency_coordinates=torch.cat(frequency_parts),
         chirp_rates_q16=torch.cat(chirp_parts),
         block_ordinals=torch.cat(block_ordinal_parts),
@@ -730,7 +798,6 @@ def finite_product_chirplet_addresses(
 def explicit_finite_product_chirplet_documents(
     rows: PackedFiniteProductChirpletRows,
     runtime_scalar_counts: torch.Tensor,
-    refinement_stages: torch.Tensor,
     address_column_count: int,
 ) -> ExplicitChirpletCoefficientDocuments:
     """Expose analyzed rows to the shared arbitrary-``R`` source lowerer.
@@ -755,7 +822,7 @@ def explicit_finite_product_chirplet_documents(
             device=rows.refinement_coordinates.device,
         ),
         root_span_positions=rows.root_span_positions,
-        refinement_stages=refinement_stages,
+        refinement_stages=rows.refinement_stages,
         document_offsets=rows.document_offsets,
         runtime_scalar_counts=runtime_scalar_counts,
         address_column_counts=torch.full(
@@ -843,6 +910,10 @@ def synthesize_finite_product_chirplets(
     """
 
     functional = recovered_finite_product_chirplet_functional(geometry)
+    axis_records = geometry_schema.select_records(
+        geometry,
+        geometry_schema.BASIS_GEOMETRY_AXIS_RECORD,
+    )
     output_parts: list[torch.Tensor] = []
     domain_parts: list[torch.Tensor] = []
     output_counts: list[torch.Tensor] = []
@@ -912,7 +983,82 @@ def synthesize_finite_product_chirplets(
                 ).contiguous()
             ),
         )
-        coefficients = dense.reshape(
+        # Invert the per-root butterfly pyramid: transmitted rows are the
+        # coarse-to-fine unitary coefficients in per-root emission order;
+        # the replayed fold layout is derived from the transmitted root
+        # extents alone, then the recovered block spectra proceed through
+        # the unchanged exact dual below.
+        temporal_count = int(functional.temporal_axis_counts[document])
+        record_begin = int(axis_records.document_row_offsets[document])
+        record_end = int(axis_records.document_row_offsets[document + 1])
+        declared_root_extents = axis_records.values[
+            record_begin:record_end,
+            geometry_schema.AXIS_ROOT_EXTENT_COLUMN,
+        ]
+        slot_spectra = dense.reshape(block_count, frequency_count, -1)
+        grid_spectra = torch.zeros(
+            *(int(value) for value in grid_extents),
+            frequency_count,
+            slot_spectra.shape[-1],
+            dtype=slot_spectra.dtype,
+            device=slot_spectra.device,
+        )
+        buffered = torch.minimum(
+            declared_root_extents[:temporal_count],
+            grid_extents[:temporal_count],
+        )
+        root_grid = torch.div(
+            grid_extents[:temporal_count] + buffered - 1,
+            buffered.clamp_min(1),
+            rounding_mode="floor",
+        )
+        root_total = int(torch.prod(root_grid)) if temporal_count else 1
+        epochs = (
+            _mixed_radix_coordinates(
+                torch.arange(
+                    root_total,
+                    dtype=torch.int64,
+                    device=dense.device,
+                ),
+                root_grid,
+            )
+            if temporal_count
+            else torch.zeros(1, 0, dtype=torch.int64, device=dense.device)
+        )
+        slot_cursor = 0
+        for root in range(root_total):
+            epoch = epochs[root]
+            effective = torch.cat(
+                (
+                    torch.minimum(
+                        buffered,
+                        grid_extents[:temporal_count] - epoch * buffered,
+                    ),
+                    grid_extents[temporal_count:],
+                )
+            )
+            root_block_count = int(torch.prod(effective))
+            root_tensor = _pyramid_inverse(
+                slot_spectra[slot_cursor : slot_cursor + root_block_count],
+                effective,
+            )
+            destination = tuple(
+                slice(
+                    int(epoch[axis] * buffered[axis]),
+                    int(epoch[axis] * buffered[axis] + effective[axis]),
+                )
+                for axis in range(temporal_count)
+            ) + tuple(
+                slice(0, int(value))
+                for value in grid_extents[temporal_count:]
+            )
+            grid_spectra[destination] = root_tensor
+            slot_cursor += root_block_count
+        coefficients = grid_spectra.reshape(
+            block_count,
+            frequency_count,
+            -1,
+        ).reshape(
             block_count,
             *(int(value) for value in block_extents),
             scalar_capacity,

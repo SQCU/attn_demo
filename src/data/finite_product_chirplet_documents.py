@@ -450,14 +450,9 @@ def prepare_complete_finite_product_chirplet_documents(
         dtype=torch.int64,
         device=fields.values.device,
     )
-    row_documents = torch.repeat_interleave(
-        torch.arange(document_count, device=fields.values.device),
-        analyzed.document_offsets.diff(),
-    )
     explicit = explicit_finite_product_chirplet_documents(
         analyzed,
         fields.runtime_scalar_counts * 2,
-        stage_count_tensor.index_select(0, row_documents),
         address_column_count,
     )
     prepared = lower_declared_chirplet_documents(
