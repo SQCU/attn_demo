@@ -1,20 +1,12 @@
-"""Render the two video-like sources from an autoembedding checkpoint.
+"""Render the video sources through the CANONICAL artifact publishers.
 
-The motion source (R=3, T=1) is parametric-scene video: procedurally
-sampled chromatic scenes, field relation [time_frame, vertical,
-horizontal] x 3 channels, blocks [4,8,8] with a declared temporal chirp.
-The pulse-echo source (R=4, T=2) is the wiggling-amongus phased array:
-a real receiver field [pulse, tau, elevation, azimuth] x 1 channel,
-blocks [4,8,2,2] with the fast-time pulse chirp — raw echo traces, not
-camera frames.
-
-Renders per source, one figure: original field, exact-dual synthesis
-from COMPLETE rows (round-trip control), synthesis from policy-SELECTED
-exact rows (epsilon-ZTC truncation alone), and synthesis from the
-autoembedded selected rows. Motion shows RGB time slices of document 0;
-pulse-echo shows the max-|value| projection over (elevation, azimuth)
-as a [pulse x tau] echo-trace image per pulse row, plus one azimuth
-line-scan.
+Replaces the earlier PNG-grid inlining (a type error): motion documents
+are rendered as target/reconstruction/difference VIDEO montages by
+``codec/motion_chirplet_artifacts.py`` and pulse-echo documents as
+phase-false-color slow-time montages by ``codec/pulse_echo_artifacts.py``
+— the one presentation home each, driven by the declared presentation
+fragments. The reconstruction rows are the autoembedded selected rows
+under the declared universal selection law.
 
 Probe script, not a test (test embargo per CLAUDE.md). Run:
 
@@ -35,6 +27,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from probe_recovered_images import _autoembed_rows, _relative_errors
 
+from codec.motion_chirplet_evaluation import (
+    consume_motion_chirplet_artifacts,
+    interpret_motion_chirplet_output,
+    publish_motion_chirplet_evaluation_artifacts,
+)
+from codec.pulse_echo_evaluation import (
+    consume_pulse_echo_artifacts,
+    interpret_pulse_echo_output,
+    publish_pulse_echo_evaluation_artifacts,
+)
+from codec.sit_configuration_io import load_configuration, merge_configuration
 from codec.task_basis_presentation import task_basis_policy_for_step
 from codec.task_basis_source_operations import (
     analyze_task_basis_source,
@@ -42,11 +45,13 @@ from codec.task_basis_source_operations import (
     prepare_analyzed_task_basis_source_autoencoding,
 )
 from codec.task_basis_experiment import DTYPES, build_task_basis_codec
+from src.data.basis_rejection import selection_epsilon_and_tail
+from src.data.basis_rows import BasisRejectionPolicy
 from src.data.motion_chirplet_source_documents import (
-    synthesize_motion_chirplets,
+    motion_chirplet_task_metric_relation,
 )
 from src.data.pulse_echo_source_documents import (
-    synthesize_pulse_echo_chirplets,
+    pulse_echo_task_metric_relation,
 )
 from src.data.task_basis_source_case import (
     task_basis_source_members_from_mapping,
@@ -54,93 +59,28 @@ from src.data.task_basis_source_case import (
 )
 
 
-SAMPLE_IDS = tuple(range(2))
-VARIANTS = (
-    "original field",
-    "dual of complete rows",
-    "policy-truncated rows",
-    "autoembedded rows",
-)
-
-
-def _document_field(fields, document, extents_override=None):
-    start = int(fields.document_offsets[document])
-    stop = int(fields.document_offsets[document + 1])
-    extents = tuple(
-        int(v)
-        for v in (
-            fields.domain_extents[document]
-            if extents_override is None
-            else extents_override
-        )
-    )
-    return fields.values[start:stop].reshape(*extents, -1)
-
-
-def _synthesize(name, rows, geometry):
-    match name:
-        case "motion_chirplet":
-            return synthesize_motion_chirplets(rows, geometry)
-        case "pulse_echo":
-            return synthesize_pulse_echo_chirplets(rows, geometry)
-
-
-def _variant_fields(name, prepared, task_output):
-    target = prepared.target
-    selected = target.rows
-    yield prepared.source_reference
-    yield _synthesize(name, target.complete_rows, target.geometry)
-    yield _synthesize(name, selected, target.geometry)
-    yield _synthesize(
-        name,
-        selected._replace(values=task_output.to(selected.values.dtype)),
-        target.geometry,
-    )
-
-
-def _render_motion(axes, row, field):
-    frame_count = field.shape[0]
-    slices = sorted({0, frame_count // 3, (2 * frame_count) // 3, frame_count - 1})
-    for column, frame in enumerate(slices):
-        image = field[frame].cpu().float().clamp(0.0, 1.0)
-        axes[row][column].imshow(image)
-        axes[row][column].set_title(
-            f"{VARIANTS[row]}: t={frame}", fontsize=7
-        )
-        axes[row][column].axis("off")
-    return len(slices)
-
-
-def _render_pulse(axes, row, field):
-    # field: [P, tau, E, A, C=1] -> echo-trace image [P, tau] by max |.|
-    # over the beam, plus one azimuth scan at mid elevation, mid pulse.
-    magnitude = field[..., 0].abs()
-    trace = magnitude.amax(dim=(2, 3)).cpu().float()
-    axes[row][0].imshow(trace, aspect="auto", cmap="magma")
-    axes[row][0].set_title(f"{VARIANTS[row]}: max|.| over beam", fontsize=7)
-    axes[row][0].set_xlabel("tau", fontsize=6)
-    axes[row][0].set_ylabel("pulse", fontsize=6)
-    mid_pulse = field.shape[0] // 2
-    mid_elevation = field.shape[2] // 2
-    scan = field[mid_pulse, :, mid_elevation, :, 0].cpu().float()
-    axes[row][1].imshow(scan.T, aspect="auto", cmap="coolwarm")
-    axes[row][1].set_title(
-        f"{VARIANTS[row]}: azimuth x tau @ mid pulse", fontsize=7
-    )
-    axes[row][1].set_xlabel("tau", fontsize=6)
-    axes[row][1].set_ylabel("azimuth", fontsize=6)
-    return 2
+SOURCES = {
+    "motion_chirplet": (
+        "configs/presentation/motion_chirplet_training_evidence.json",
+        interpret_motion_chirplet_output,
+        motion_chirplet_task_metric_relation,
+        publish_motion_chirplet_evaluation_artifacts,
+        consume_motion_chirplet_artifacts,
+    ),
+    "pulse_echo": (
+        "configs/presentation/pulse_echo_training_evidence.json",
+        interpret_pulse_echo_output,
+        pulse_echo_task_metric_relation,
+        publish_pulse_echo_evaluation_artifacts,
+        consume_pulse_echo_artifacts,
+    ),
+}
 
 
 def main():
     checkpoint_path = Path(sys.argv[1])
     output_directory = Path(sys.argv[2])
     output_directory.mkdir(parents=True, exist_ok=True)
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plot
-
     checkpoint = torch.load(
         checkpoint_path, map_location="cpu", weights_only=False
     )
@@ -154,7 +94,11 @@ def main():
     )
     model.load_state_dict(checkpoint["model_state"], strict=False)
     model.eval()
-    policy = task_basis_policy_for_step(configuration["training"], 0)
+    selection = task_basis_policy_for_step(configuration["training"], 0)
+    epsilon, tail = selection_epsilon_and_tail(selection)
+    presentation_policy = BasisRejectionPolicy(
+        "refinement_rejection_sampling_v1", epsilon, tail
+    )
     row_capacity = int(
         configuration["execution"]["task_basis_document_continuation"][
             "physical_row_capacity"
@@ -162,12 +106,17 @@ def main():
     )
     members = task_basis_source_members_from_mapping(configuration)
     report = {"checkpoint": str(checkpoint_path), "sources": {}}
-    renderers = {
-        "motion_chirplet": (_render_motion, 4),
-        "pulse_echo": (_render_pulse, 2),
-    }
     with torch.no_grad():
-        for name, (renderer, columns) in renderers.items():
+        for name, (
+            presentation_reference,
+            interpret,
+            metric_relation,
+            publish,
+            consume,
+        ) in SOURCES.items():
+            presentation = load_configuration(
+                ROOT / presentation_reference
+            )["presentation"]["members"][name]
             member = task_basis_source_member_by_name(members, name)
             source = open_task_basis_source(
                 member.source_case,
@@ -176,18 +125,23 @@ def main():
                 source_configuration=member.source_configuration,
                 device=device,
             )
+            source_identities = tuple(
+                int(value)
+                for case in presentation["cases"]
+                for value in case["source_identities"]
+            )
             analyzed = analyze_task_basis_source(
                 member.source_case,
                 source,
                 model_values,
                 member.source_configuration,
                 device,
-                SAMPLE_IDS,
+                source_identities,
             )
             prepared = prepare_analyzed_task_basis_source_autoencoding(
                 member.source_case,
                 analyzed,
-                policy,
+                selection,
                 member.coefficient_preconditioning,
             )
             packet = prepared.encoder
@@ -197,31 +151,44 @@ def main():
             report["sources"][name] = _relative_errors(
                 packet.rows, task_output, normalized_target, normalized_output
             )
-            figure, axes = plot.subplots(
-                4, columns, figsize=(3.2 * columns, 10), squeeze=False
+            reconstruction_rows = prepared.target.rows._replace(
+                values=task_output.to(prepared.target.rows.values.dtype)
             )
-            fields = list(_variant_fields(name, prepared, task_output))
-            original = _document_field(fields[0], 0)
-            crop = tuple(slice(0, extent) for extent in original.shape[:-1])
-            dual_defect = None
-            for row, variant in enumerate(fields):
-                field = _document_field(variant, 0)[crop]
-                renderer(axes, row, field)
-                match row:
-                    case 1:
-                        dual_defect = float(
-                            (field - original).to(torch.float64).square().sum()
-                            / original.to(torch.float64).square().sum()
-                        )
-                    case _:
-                        pass
-            report["sources"][name]["complete_dual_relative_defect"] = (
-                dual_defect
+            interpretation = interpret(
+                {},
+                prepared,
+                reconstruction_rows,
+                prepared.target.geometry,
             )
-            figure.tight_layout()
-            figure.savefig(output_directory / f"{name}_renders.png", dpi=110)
-            plot.close(figure)
-            print(name, json.dumps(report["sources"][name]))
+            relation = metric_relation(
+                member.source_case,
+                prepared,
+                prepared.target.rows,
+                prepared.target.retained_coefficient_energy,
+                reconstruction_rows,
+            )
+            arrival = publish(
+                device,
+                prepared,
+                reconstruction_rows,
+                interpretation,
+                relation,
+                presentation_policy,
+                source_identities,
+                presentation,
+            )
+            match arrival:
+                case None:
+                    print(name, "publisher returned no arrival")
+                case _:
+                    records = consume(
+                        arrival,
+                        output_directory / name,
+                    )
+                    report["sources"][name]["artifacts"] = [
+                        str(record) for record in records
+                    ][:8]
+            print(name, json.dumps(report["sources"][name])[:400])
     (output_directory / "video_render_report.json").write_text(
         json.dumps(report, indent=2) + "\n"
     )
