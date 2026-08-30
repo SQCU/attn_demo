@@ -1305,7 +1305,64 @@ def construct_product_refinement_index(
     )
 
 
+def within_block_scale_depths(
+    frequency_coordinates: torch.Tensor,
+    block_extents: torch.Tensor,
+    temporal_axis_count: int,
+) -> torch.Tensor:
+    """Enclosure depth of each within-block coordinate, per axis, summed.
+
+    The ONE labeling law for block-local coordinates: a spatial axis is
+    Mallat-packed full-depth Haar (coordinate 0 is the smooth, coordinate
+    c > 0 lives at level floor(log2(c)) + 1); a temporal axis is an
+    fftshift-centred spectrum (frequency magnitude m = |c - extent//2|,
+    depth 0 at DC, floor(log2(m)) + 1 otherwise — low frequency is
+    coarse). Depths add across axes, and add to the across-block stage:
+    the joint ladder is the schedule's enclosure order at full depth, so
+    "coarse" can never mean "full block-local spectrum".
+    """
+
+    depths = torch.zeros(
+        frequency_coordinates.shape[0],
+        dtype=torch.int64,
+        device=frequency_coordinates.device,
+    )
+    for axis in range(frequency_coordinates.shape[1]):
+        coordinate = frequency_coordinates[:, axis]
+        match axis < temporal_axis_count:
+            case True:
+                magnitude = (
+                    coordinate - int(block_extents[axis]) // 2
+                ).abs()
+            case False:
+                magnitude = coordinate
+        positive = magnitude.clamp_min(1)
+        depths = depths + torch.where(
+            magnitude.gt(0),
+            positive.log2().floor().to(torch.int64) + 1,
+            torch.zeros_like(depths),
+        )
+    return depths
+
+
+def composite_enclosure_stages(
+    across_block_stages: torch.Tensor,
+    frequency_coordinates: torch.Tensor,
+    block_extents: torch.Tensor,
+    temporal_axis_count: int,
+) -> torch.Tensor:
+    """Across-block stage plus within-block enclosure depth: one ladder."""
+
+    return across_block_stages + within_block_scale_depths(
+        frequency_coordinates,
+        block_extents,
+        temporal_axis_count,
+    )
+
+
 __all__ = [
+    "composite_enclosure_stages",
+    "within_block_scale_depths",
     "PackedCausalRootSpans",
     "bounded_maximum_stage",
     "concatenate_offsets",
