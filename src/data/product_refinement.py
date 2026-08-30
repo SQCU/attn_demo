@@ -421,11 +421,12 @@ def _ordinals_within_span(root_span_positions: torch.Tensor) -> torch.Tensor:
     return positions - torch.cummax(starts, dim=0).values
 
 
-def _take_ragged_rows(
-    values: torch.Tensor,
+def _ragged_row_positions(
     offsets: torch.Tensor,
     rows: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
+    """Resolve selected ragged rows to packed value positions and offsets."""
+
     lengths = offsets.diff().index_select(0, rows)
     output_offsets = exclusive_prefix_offsets(lengths)
     output_rows = torch.repeat_interleave(
@@ -438,6 +439,15 @@ def _take_ragged_rows(
         - output_offsets.index_select(0, output_rows)
     )
     source_positions = offsets.index_select(0, source_rows) + local_positions
+    return source_positions, output_offsets
+
+
+def _take_ragged_rows(
+    values: torch.Tensor,
+    offsets: torch.Tensor,
+    rows: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    source_positions, output_offsets = _ragged_row_positions(offsets, rows)
     return values.index_select(0, source_positions), output_offsets
 
 
@@ -607,31 +617,9 @@ def descendant_frontiers_for_nodes(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Gather precomputed per-stage descendant intervals for selected nodes."""
 
-    lengths = index.descendant_frontier_offsets.diff().index_select(
-        0,
+    source_positions, output_offsets = _ragged_row_positions(
+        index.descendant_frontier_offsets,
         node_positions,
-    )
-    output_offsets = exclusive_prefix_offsets(lengths)
-    output_rows = torch.repeat_interleave(
-        torch.arange(
-            node_positions.shape[0],
-            dtype=torch.int64,
-            device=node_positions.device,
-        ),
-        lengths,
-    )
-    source_rows = node_positions.index_select(0, output_rows)
-    local_positions = (
-        torch.arange(
-            output_rows.shape[0],
-            dtype=torch.int64,
-            device=node_positions.device,
-        )
-        - output_offsets.index_select(0, output_rows)
-    )
-    source_positions = (
-        index.descendant_frontier_offsets.index_select(0, source_rows)
-        + local_positions
     )
     return (
         index.descendant_frontier_stages.index_select(0, source_positions),
