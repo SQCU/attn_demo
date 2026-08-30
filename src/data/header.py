@@ -31,8 +31,10 @@ The one concept-per-definition map:
   document relations and rebases every named foreign-key namespace. It does
   not reopen a source, reinterpret coefficient coordinates, or create a
   cross-document attention relation.
-- Selection: `realize_basis_rejection` under one
-  `(critical_epsilon, child_logit_tail_mass)` policy family.
+- Selection: `realize_coefficient_row_pdf_budget` is THE selection reduction.
+  Every source supplies one complete-row PDF and scalar coefficient-row budget;
+  `coefficient_row_replay_uniforms` lowers operational replay identity without
+  adding a policy coordinate.
 - Alignment: `align_basis_values_by_complete_row_identity` over source-authored
   `(document_ids, complete_row_positions)` identities.
 - Support/value measurement: `basis_coefficient_union` (a true union) and
@@ -55,12 +57,11 @@ from .basis_geometry import (
 )
 from .basis_refinement_graph import edge_parent_positions
 from .basis_rejection import (
+    CoefficientRowPDFSelection,
     RealizedBasisRejection,
-    TaskBasisSelection,
-    realize_basis_rejection,
-    realize_task_basis_selection,
-    sample_basis_rejection,
-    selection_epsilon_and_tail,
+    coefficient_row_replay_uniforms,
+    realize_coefficient_row_pdf_budget,
+    realize_uniform_coefficient_row_budget,
 )
 from .source_sampling import (
     exclusive_prefix_offsets,
@@ -70,19 +71,8 @@ from .source_sampling import (
     packed_document_ids,
     packed_local_positions,
 )
-from .refinement_rejection_pdfs import (
-    cap_refinement_mask_to_row_budgets,
-    composed_refinement_log_density,
-    own_magnitude_log_density,
-    refinement_rejection_log_density_from_mapping,
-    refinement_rejection_uniforms,
-    sample_refinement_rejection_mask,
-    sibling_deviation_log_density,
-    subtree_undercommitment_log_density,
-)
 from .basis_rows import (
     BasisCompleteRowIdentityJoin,
-    BasisRejectionPolicy,
     COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
     PackedBasisLayout,
@@ -260,16 +250,13 @@ __all__ = [
     "BasisEncoderTensorPacket",
     "BasisCompleteRowIdentityJoin",
     "BasisCoefficientUnion",
-    "BasisRejectionPolicy",
     "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
+    "CoefficientRowPDFSelection",
     "CoefficientPopulationPreconditioning",
     "ExplicitCoefficientDocuments",
     "RealizedBasisRejection",
-    "TaskBasisSelection",
     "TaskMetricRelation",
     "TaskMetricTable",
-    "realize_task_basis_selection",
-    "selection_epsilon_and_tail",
     "PackedBasisAutoencoding",
     "PackedBasisLayout",
     "PackedBasisRows",
@@ -287,6 +274,7 @@ __all__ = [
     "causal_product_order",
     "construct_product_refinement_index",
     "coefficient_population_sigmas",
+    "coefficient_row_replay_uniforms",
     "dyadic_product_schedule",
     "edge_parent_positions",
     "exclusive_prefix_offsets",
@@ -301,16 +289,8 @@ __all__ = [
     "pack_basis_geometry",
     "pack_product_refinement_indices",
     "plane_morton_order",
-    "cap_refinement_mask_to_row_budgets",
-    "composed_refinement_log_density",
-    "own_magnitude_log_density",
-    "realize_basis_rejection",
-    "refinement_rejection_log_density_from_mapping",
-    "refinement_rejection_uniforms",
-    "sample_basis_rejection",
-    "sample_refinement_rejection_mask",
-    "sibling_deviation_log_density",
-    "subtree_undercommitment_log_density",
+    "realize_coefficient_row_pdf_budget",
+    "realize_uniform_coefficient_row_budget",
     "refinement_schedule_event_rows",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "precondition_coefficient_values",

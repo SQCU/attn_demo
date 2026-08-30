@@ -3,22 +3,24 @@
 from __future__ import annotations
 
 from . import basis_geometry as geometry_schema
-from .basis_rejection import TaskBasisSelection, realize_task_basis_selection
+from .header import realize_uniform_coefficient_row_budget
 from .haar_coefficient_types import HaarCoefficientRelation, PackedHaarDocuments
-from .haar_coefficient_source import haar_geometry_with_policy
+from .task_basis_types import UniformCoefficientRowPDFPreparation
 
 
 def reject_haar_coefficients(
     relation: HaarCoefficientRelation,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
 ) -> PackedHaarDocuments:
-    """Select Haar subtrees with the basis-generic rejection reduction."""
+    """Select Haar conditioning rows from the uniform complete-row PDF."""
 
-    selected = realize_task_basis_selection(
+    selected = realize_uniform_coefficient_row_budget(
         relation.rows,
         relation.graph,
         relation.coefficient_energy,
-        policy,
+        selection_preparation.coefficient_row_budget,
+        relation.sample_ids,
+        replay_seed=selection_preparation.replay_seed,
     )
     return PackedHaarDocuments(
         rows=selected.rows,
@@ -26,7 +28,7 @@ def reject_haar_coefficients(
         intrinsic_graph=relation.graph,
         realized_graph=selected.graph,
         geometry=geometry_schema.basis_geometry_with_body_row_counts(
-            haar_geometry_with_policy(relation.geometry, policy),
+            relation.geometry,
             selected.document_row_counts,
         ),
         address_column_counts=relation.address_column_counts,

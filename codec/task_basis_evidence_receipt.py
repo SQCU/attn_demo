@@ -26,14 +26,14 @@ class AggregateEvidence(NamedTuple):
 
 
 class TaskBasisArtifactReceipt(NamedTuple):
-    """Literal source case, policy coordinate, and retained artifact paths."""
+    """Literal source case, selection coordinate, and retained artifact paths."""
 
     source_case: str
     artifact_case: str
     publication_case: Literal["model_reconstruction"]
-    policy_name: str
-    critical_epsilon: float
-    child_logit_tail_mass: float
+    selection_name: str
+    coefficient_row_budget: int
+    selection_replay_seed: int
     source_identities: tuple[int, ...]
     paths: tuple[Path, ...]
 
@@ -199,7 +199,7 @@ def _representative_artifact_receipt(
 ) -> _RepresentativeArtifactReceipt:
     match artifact_case, representative:
         case (
-            "source_selected_presentation_artifacts_v1",
+            "source_selected_presentation_artifacts_v2",
             {
                 "case": "source_form_representative_v1",
                 "representative": str(),
@@ -217,7 +217,7 @@ def _representative_artifact_receipt(
             )
             literal_real_fields = ()
         case (
-            "source_selected_presentation_artifacts_v1",
+            "source_selected_presentation_artifacts_v2",
             {
                 "case": "source_form_representative_v1",
                 "representative": str(),
@@ -245,7 +245,7 @@ def _representative_artifact_receipt(
                 ),
             )
         case (
-            "source_selected_presentation_artifacts_v1",
+            "source_selected_presentation_artifacts_v2",
             {
                 "case": "source_form_representative_v1",
                 "representative": str(),
@@ -335,14 +335,12 @@ def task_basis_artifact_receipt(
     match artifact:
         case {
             "case": (
-                "source_selected_presentation_artifacts_v1" as artifact_case
+                "source_selected_presentation_artifacts_v2" as artifact_case
             ),
             "publication_case": "model_reconstruction" as publication_case,
-            "policy": str() as policy_name,
-            "selection_descriptor": str(),
-            "selection_operands": Mapping(),
-            "critical_epsilon": critical_epsilon_value,
-            "child_logit_tail_mass": tail_mass_value,
+            "complete_coefficient_pdf": str() as selection_name,
+            "coefficient_row_budget": coefficient_row_budget,
+            "selection_replay_seed": selection_replay_seed,
             "source_form_functional": str() as source_form_functional,
             "presentation_functional": str() as presentation_functional,
             "difference_magnification": difference_magnification_value,
@@ -351,8 +349,13 @@ def task_basis_artifact_receipt(
                 "positive_red_absolute_green_negative_blue_v1"
             ),
             "representatives": list() as representatives,
-            **_receipt_metadata,
+            **remaining,
         }:
+            if remaining:
+                raise TypeError(
+                    "source-selected artifact v2 has undeclared fields: "
+                    f"{remaining!r}"
+                )
             _four_times_difference_magnification(
                 difference_magnification_value,
                 "source-form difference magnification",
@@ -428,14 +431,14 @@ def task_basis_artifact_receipt(
         source_case=source_case,
         artifact_case=artifact_case,
         publication_case=publication_case,
-        policy_name=policy_name,
-        critical_epsilon=literal_real(
-            critical_epsilon_value,
-            "artifact critical epsilon",
+        selection_name=selection_name,
+        coefficient_row_budget=literal_integer(
+            coefficient_row_budget,
+            "artifact coefficient row budget",
         ),
-        child_logit_tail_mass=literal_real(
-            tail_mass_value,
-            "artifact child-logit tail mass",
+        selection_replay_seed=literal_integer(
+            selection_replay_seed,
+            "artifact selection replay seed",
         ),
         source_identities=tuple(
             representative.source_identity
@@ -531,21 +534,21 @@ def _member_report_paths(
     for output in outputs:
         match output:
             case {
-                "policy": str() as policy,
-                "critical_epsilon": critical_epsilon_value,
-                "child_logit_tail_mass": tail_mass_value,
+                "complete_coefficient_pdf": str() as complete_pdf,
+                "coefficient_row_budget": coefficient_row_budget_value,
+                "selection_replay_seed": selection_replay_seed_value,
                 "task_relation": task_relation,
                 "secondary_synthesis_relation": secondary_relation,
                 "representative_artifact_publication": publication,
                 "artifacts": list() as artifacts,
             } as retained_output:
-                critical_epsilon = literal_real(
-                    critical_epsilon_value,
-                    "evaluation critical epsilon",
+                coefficient_row_budget = literal_integer(
+                    coefficient_row_budget_value,
+                    "evaluation coefficient row budget",
                 )
-                tail_mass = literal_real(
-                    tail_mass_value,
-                    "evaluation child-logit tail mass",
+                selection_replay_seed = literal_integer(
+                    selection_replay_seed_value,
+                    "evaluation selection replay seed",
                 )
                 requested_source_identities = (
                     _complete_representative_artifact_publication(
@@ -584,9 +587,9 @@ def _member_report_paths(
                 presentation_root,
             )
             match (
-                receipt.policy_name == policy,
-                receipt.critical_epsilon == float(critical_epsilon),
-                receipt.child_logit_tail_mass == float(tail_mass),
+                receipt.selection_name == complete_pdf,
+                receipt.coefficient_row_budget == coefficient_row_budget,
+                receipt.selection_replay_seed == selection_replay_seed,
                 receipt.source_case == retained_basis,
                 receipt.source_identities,
                 receipt.paths,
@@ -609,7 +612,7 @@ def _member_report_paths(
                 case binding:
                     raise ValueError(
                         "representative artifact receipt is not singular, is "
-                        f"empty, or is not policy bound: {binding!r}"
+                        f"empty, or is not selection bound: {binding!r}"
                     )
             retained.extend(receipt.paths)
         required_artifact_publications = tuple(
@@ -709,23 +712,21 @@ def _trajectory_quality_series(
             case {
                 "relation": str() as relation,
                 "table": str(),
-                "policy": str(),
-                "critical_epsilon": critical_epsilon_value,
-                "child_logit_tail_mass": tail_mass_value,
+                "complete_coefficient_pdf": str(),
+                "coefficient_row_budget": coefficient_row_budget_value,
+                "selection_replay_seed": selection_replay_seed_value,
                 "metric": str() as metric,
                 "training_seconds": list() as training_seconds,
                 "mean": list() as means,
                 "variance": list() as variances,
             }:
-                tuple(
-                    literal_real(value, scope)
-                    for value, scope in (
-                        (
-                            critical_epsilon_value,
-                            "trajectory critical epsilon",
-                        ),
-                        (tail_mass_value, "trajectory child-logit tail mass"),
-                    )
+                literal_integer(
+                    coefficient_row_budget_value,
+                    "trajectory coefficient row budget",
+                )
+                literal_integer(
+                    selection_replay_seed_value,
+                    "trajectory selection replay seed",
                 )
             case malformed:
                 raise TypeError(

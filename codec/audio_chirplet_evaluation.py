@@ -31,10 +31,10 @@ from src.data.audio_waveform_relation import (
 )
 from src.data.header import (
     PackedBasisRows,
-    TaskBasisSelection,
     TaskMetricRelation,
     TaskMetricTable,
 )
+from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
 
 
 _AUDIO_SOURCE_FORM_FUNCTIONAL = (
@@ -138,7 +138,7 @@ def publish_audio_chirplet_evaluation_artifacts(
     rows: PackedBasisRows,
     interpretation: AudioTaskBasisInterpretation,
     relation: TaskMetricRelation,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:
@@ -174,7 +174,7 @@ def publish_audio_chirplet_evaluation_artifacts(
         selected,
         target_waveforms,
         reconstruction_waveforms,
-        selection=policy,
+        selection=selection_preparation,
         representative_source_identities=representative_source_identities,
         source_form_functional=_AUDIO_SOURCE_FORM_FUNCTIONAL,
         presentation_functional=_AUDIO_PRESENTATION_FUNCTIONAL,

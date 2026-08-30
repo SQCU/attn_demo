@@ -3,8 +3,9 @@
 The source supplies explicit root spans, product paths, present CSR edges, and
 coefficient alignment.  This module applies document-local causal ordering,
 constructs one target per present edge, and converts every rejected frontier
-edge into its precomputed later-stage node intervals before coefficient rows
-are read, transferred, embedded, or attended to.
+edge into its precomputed later-stage node intervals. Selection consumes the
+already-analyzed complete coefficient relation; rejected rows do not enter the
+selected transfer, embedding, sequence allocation, or attention relation.
 
 There are no modality cases, scalar path codes, fixed arities, successor
 bitmasks, or independent sparsification orderings.
@@ -12,7 +13,6 @@ bitmasks, or independent sparsification orderings.
 
 from __future__ import annotations
 
-import math
 from typing import NamedTuple
 
 import torch
@@ -176,38 +176,6 @@ def refinement_graph(
     )
 
 
-def refinement_graph_with_coefficient_child_log_priority(
-    graph: PackedBasisRefinementGraph,
-    coefficient_child_log_priority: torch.Tensor,
-) -> PackedBasisRefinementGraph:
-    """Replace allocation logits from rows already in graph coefficient order."""
-
-    index = graph.index
-    own_log_priority = torch.full(
-        (index.node_stages.shape[0],),
-        -torch.inf,
-        dtype=coefficient_child_log_priority.dtype,
-        device=coefficient_child_log_priority.device,
-    )
-    own_log_priority.scatter_reduce_(
-        0,
-        index.coefficient_node_positions,
-        coefficient_child_log_priority,
-        reduce="amax",
-        include_self=True,
-    )
-    return PackedBasisRefinementGraph(
-        index=index,
-        node_mandatory=graph.node_mandatory,
-        critical_log_epsilon=graph.critical_log_epsilon,
-        child_log_priority=critical_refinement_field(
-            own_log_priority,
-            index.parent_positions,
-            index.node_stages,
-        ),
-    )
-
-
 def _realize_refinement_node_mask(
     graph: PackedBasisRefinementGraph,
     raw_retained: torch.Tensor,
@@ -287,77 +255,6 @@ def _realize_refinement_node_mask(
     )
 
 
-def child_commitment_probability(
-    graph: PackedBasisRefinementGraph,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return per-edge parent positions and sibling-softmax commitment shares.
-
-    The share is the softmax over one parent's present children of
-    ``child_log_priority``.  This is the single definition of child
-    commitment; both the deterministic tail-mass selection and the
-    rejection-sampling density fields consume it.
-    """
-
-    index = graph.index
-    node_count = index.node_stages.shape[0]
-    edge_parents = edge_parent_positions(index)
-    children = index.child_positions
-    child_logits = graph.child_log_priority.index_select(0, children)
-    parent_maximum = torch.full(
-        (node_count,),
-        -torch.inf,
-        dtype=child_logits.dtype,
-        device=child_logits.device,
-    ).scatter_reduce(
-        0,
-        edge_parents,
-        child_logits,
-        reduce="amax",
-        include_self=True,
-    )
-    exponentials = torch.exp(
-        child_logits - parent_maximum.index_select(0, edge_parents)
-    )
-    parent_mass = torch.zeros_like(parent_maximum).index_add(
-        0,
-        edge_parents,
-        exponentials,
-    )
-    probability = exponentials / parent_mass.index_select(
-        0,
-        edge_parents,
-    ).clamp_min(torch.finfo(exponentials.dtype).tiny)
-    return edge_parents, probability
-
-
-def select_refinement_nodes(
-    graph: PackedBasisRefinementGraph,
-    *,
-    critical_epsilon: float,
-    child_logit_tail_mass: float,
-) -> BasisRefinementSelection:
-    """Accept causal edges and suppress rejected descendant intervals."""
-
-    index = graph.index
-    children = index.child_positions
-    _, probability = child_commitment_probability(graph)
-
-    raw_retained = graph.critical_log_epsilon >= math.log(critical_epsilon)
-    raw_retained[children] &= probability >= child_logit_tail_mass
-    mandatory_closure = graph.node_mandatory.clone()
-    maximum_stage = bounded_maximum_stage(index.node_stages)
-    for stage in reversed(range(1, maximum_stage + 1)):
-        mandatory_nodes = torch.nonzero(
-            index.node_stages.eq(stage) & mandatory_closure
-        ).flatten()
-        mandatory_closure[
-            index.parent_positions.index_select(0, mandatory_nodes)
-        ] = True
-    raw_retained |= mandatory_closure
-
-    return _realize_refinement_node_mask(graph, raw_retained)
-
-
 def _minimum_retained_node_mask(
     graph: PackedBasisRefinementGraph,
 ) -> torch.Tensor:
@@ -383,9 +280,8 @@ def close_refinement_node_mask(
 ) -> torch.Tensor:
     """Close one node mask through roots, mandatory rows, and ancestry.
 
-    Idempotent; every selection rule — deterministic thresholds and
-    rejection sampling alike — reaches realization through this one
-    closure.
+    Idempotent; the complete-row PDF/budget reduction and source-declared
+    coefficient-mask comparators reach realization through this one closure.
     """
 
     index = graph.index
@@ -604,72 +500,6 @@ def refinement_log_epsilon_rate_coordinates(
             )
 
 
-def select_finest_lattice_nodes_by_coefficient_row_budget(
-    graph: PackedBasisRefinementGraph,
-    row_budgets: torch.Tensor,
-) -> BasisRefinementSelection:
-    """Select a prioritized finest-lattice support at swept source rates.
-
-    Each document retains the longest global priority prefix whose indivisible
-    coefficient-row cost fits its source-rate ceiling.  Prefix selection makes
-    every edge outcome monotone as the ceiling rises.  Connector nodes enter
-    only through the final ancestor closure and never consume rate themselves.
-    """
-
-    index = graph.index
-    node_counts = index.node_coefficient_offsets.diff()
-    node_documents = index.root_spans.document_ids.index_select(
-        0,
-        index.node_root_span_positions,
-    )
-    selected_nodes = _minimum_retained_node_mask(graph)
-    retained_rows = row_budgets.new_zeros(row_budgets.shape[0])
-    retained_rows.index_add_(
-        0,
-        node_documents[selected_nodes],
-        node_counts[selected_nodes],
-    )
-
-    for document in range(row_budgets.shape[0]):
-        candidates = torch.nonzero(
-            node_documents.eq(document)
-            & node_counts.gt(0)
-            & ~selected_nodes
-        ).flatten()
-        match candidates.shape[0]:
-            case 0:
-                pass
-            case _:
-                costs = node_counts.index_select(0, candidates)
-                priorities = graph.child_log_priority.index_select(
-                    0,
-                    candidates,
-                )
-                order = torch.argsort(
-                    priorities - torch.log(costs.to(torch.float32)),
-                    descending=True,
-                    stable=True,
-                )
-                ranked_nodes = candidates.index_select(0, order)
-                ranked_costs = costs.index_select(0, order)
-                remaining = (
-                    row_budgets[document] - retained_rows[document]
-                ).clamp_min(0)
-                accepted = ranked_costs.cumsum(0) <= remaining
-                selected_nodes[
-                    ranked_nodes[accepted]
-                ] = True
-
-    coefficient_retained = selected_nodes.index_select(
-        0,
-        index.coefficient_node_positions,
-    )
-    return select_refinement_nodes_from_coefficient_mask(
-        graph,
-        coefficient_retained,
-    )
-
-
 def induced_refinement_graph(
     graph: PackedBasisRefinementGraph,
     selection: BasisRefinementSelection,
@@ -744,7 +574,6 @@ def realized_refinement_field(
 
 __all__ = [
     "PackedRefinementLogEpsilonRateCoordinates",
-    "child_commitment_probability",
     "close_refinement_node_mask",
     "critical_refinement_field",
     "edge_parent_positions",
@@ -754,9 +583,6 @@ __all__ = [
     "refinement_log_epsilon_rate_coordinates",
     "realized_refinement_field",
     "refinement_graph",
-    "refinement_graph_with_coefficient_child_log_priority",
-    "select_finest_lattice_nodes_by_coefficient_row_budget",
     "select_refinement_nodes_from_coefficient_mask",
     "select_refinement_nodes_from_node_mask",
-    "select_refinement_nodes",
 ]

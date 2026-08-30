@@ -371,6 +371,23 @@ type coefficient =
   , values : scalar vector
   }
 
+(** The complete coefficient tensor already exists when selection begins.
+ * A selection policy has exactly these two operands. completeCoefficientPDF
+ * is row-aligned with that complete tensor; uniform, epsilon/ZTC-derived,
+ * donor-derived, and composed PDFs are ordinary values of the same type. *)
+type coefficientSelectionInput =
+  { coefficientRowBudget : int
+  , completeCoefficientPDF : scalar vector
+  }
+
+(** Replay uniforms belong to execution, not to the policy relation. The one
+ * repository sampler uses them with the complete row PDF to form a weighted
+ * without-replacement order containing every positive-mass complete
+ * coefficient-row position exactly once. Zero-mass rows never propose; an
+ * all-zero document therefore retains only its mandatory/root floor. *)
+type completeCoefficientPDFProposalOrder =
+  scalar vector -> scalar vector -> int vector
+
 (** validCount and values are codomain lanes.  They do not contribute digits
  * to address, refinementGraph, branchCount, or Morton ordering.  Statistical
  * class and resolution band are source analysis facts used only to select a
@@ -444,7 +461,7 @@ type edgeField =
   }
 
 type codecRateExample =
-  { policyCoefficientRowBudget : int
+  { selection : coefficientSelectionInput
   , rateObserved : bool
   , sampledLogEpsilon : scalar
   , completeGraph : refinementGraph
@@ -588,54 +605,44 @@ fun epsilonZTCObservationLogit
   * (Vector.sub (logCriticalEpsilon, candidateFieldPosition)
      - sampledLogEpsilon)
 
-type realizedEdgeSelection =
-  { acceptedNodePositions : int list
-  , rejectedPrefixPositions : int list
-  }
-
 type occupiedDescendantInterval =
   { refinementStage : int
   , first : int
   , limit : int
   }
 
+(** One result of the only coefficient selection reduction. Implementations
+ * begin with the unavoidable mandatory/root ancestor closure, then consume
+ * the weighted-without-replacement complete-row proposal order once. A row is
+ * admitted only when all newly required node and ancestor coefficient-row
+ * costs fit under coefficientRowBudget. The first proposal group whose full
+ * closure cost would cross the budget ends the accepted prefix; later rows are
+ * not considered as a knapsack fill. Every node is charged by every row it
+ * owns. The mandatory/root closure remains the unavoidable floor. There is no
+ * independent Bernoulli mask and no post-hoc density trim.
+ * selectedCoefficientRowPositions are finally gathered in their unchanged
+ * generalized-Morton causal order. rejectedDescendantIntervals are produced
+ * in this same reduction. *)
+type realizedCoefficientSelection =
+  { selectedCoefficientRowPositions : int list
+  , acceptedNodePositions : int list
+  , rejectedPrefixPositions : int list
+  , rejectedDescendantIntervals : occupiedDescendantInterval list
+  }
+
+type coefficientSelectionReduction =
+  { graph : refinementGraph
+  , completeCoefficients : coefficient vector
+  , mandatoryNodePositions : int list
+  , selection : coefficientSelectionInput
+  , proposalOrder : int vector
+  }
+  -> realizedCoefficientSelection
+
 fun rootNodePositions ({parentPositions, ...} : refinementGraph) =
   List.filter
     (fn position => Vector.sub (parentPositions, position) < 0)
     (List.tabulate (Vector.length parentPositions, fn position => position))
-
-(** Edges are in parent-major CSR order.  A proposal is considered only when
- * its parent is already accepted, so the realized set is ancestor-closed and
- * descendants below the first negative edge never enter the frontier. *)
-fun realizePresentEdges
-      (graph as {parentPositions, childPositions, ...} : refinementGraph)
-      proposedKeeps =
-  let
-    fun realize (edgePosition, (accepted, rejected)) =
-      let
-        val child = Vector.sub (childPositions, edgePosition)
-        val parent = Vector.sub (parentPositions, child)
-      in
-        case
-          ( containsInt parent accepted
-          , Vector.sub (proposedKeeps, edgePosition)
-          ) of
-            (true, true) => (insertInt child accepted, rejected)
-          | (true, false) => (accepted, child :: rejected)
-          | _ => (accepted, rejected)
-      end
-    val edgePositions =
-      List.tabulate (Vector.length childPositions, fn position => position)
-    val (accepted, rejected) =
-      List.foldl
-        realize
-        (rootNodePositions graph, [])
-        edgePositions
-  in
-    { acceptedNodePositions = accepted
-    , rejectedPrefixPositions = rejected
-    }
-  end
 
 fun occupiedDescendantIntervals
       ({ descendantFrontierStages
@@ -662,17 +669,98 @@ fun occupiedDescendantIntervals
          end)
   end
 
-(** These intervals are removed from the source read plan before transfer,
- * coefficient embedding, sequence allocation, or attention construction. *)
-fun rejectedDescendantIntervals graph proposedKeeps =
+(** Complete coefficient analysis and PDF construction precede selection.
+ * These intervals suppress conditioning c_in, H projection/embedding,
+ * selected-body sequence allocation, and encoder attention. They imply no
+ * source-container byte omission. *)
+fun rejectedDescendantIntervals graph rejectedPrefixPositions =
+  List.concat
+    (List.map
+      (occupiedDescendantIntervals graph)
+      rejectedPrefixPositions)
+
+fun coefficientRowsOwnedByNodes completeCoefficients nodePositions =
+  List.filter
+    (fn rowPosition =>
+      containsInt
+        (#graphNodePosition (Vector.sub (completeCoefficients, rowPosition)))
+        nodePositions)
+    (List.tabulate
+      (Vector.length completeCoefficients, fn rowPosition => rowPosition))
+
+fun rejectedFrontierNodePositions
+      ({parentPositions, ...} : refinementGraph)
+      acceptedNodePositions =
+  List.filter
+    (fn nodePosition =>
+      let
+        val parentPosition = Vector.sub (parentPositions, nodePosition)
+      in
+        not (containsInt nodePosition acceptedNodePositions)
+        andalso parentPosition >= 0
+        andalso containsInt parentPosition acceptedNodePositions
+      end)
+    (List.tabulate
+      (Vector.length parentPositions, fn nodePosition => nodePosition))
+
+(** Concrete realization over the weighted-without-replacement proposal order.
+ * The order is supplied by completeCoefficientPDFProposalOrder from the two
+ * execution tensors (completeCoefficientPDF, replayUniforms). This fold stops
+ * at its first unaffordable proposal; it never skips ahead. *)
+fun realizeCoefficientSelectionFromProposalOrder
+      ({ graph
+       , completeCoefficients
+       , mandatoryNodePositions
+       , selection = {coefficientRowBudget, ...}
+       , proposalOrder
+       } : { graph : refinementGraph
+           , completeCoefficients : coefficient vector
+           , mandatoryNodePositions : int list
+           , selection : coefficientSelectionInput
+           , proposalOrder : int vector
+           }) =
   let
-    val {rejectedPrefixPositions, ...} =
-      realizePresentEdges graph proposedKeeps
+    val floorNodes =
+      ancestorClosure
+        graph
+        (rootNodePositions graph @ mandatoryNodePositions)
+    val floorCost =
+      List.length
+        (coefficientRowsOwnedByNodes completeCoefficients floorNodes)
+    val effectiveBudget = Int.max (coefficientRowBudget, floorCost)
+    fun consume (proposalPosition, acceptedNodes) =
+      case Int.compare (proposalPosition, Vector.length proposalOrder) of
+          LESS =>
+            let
+              val rowPosition = Vector.sub (proposalOrder, proposalPosition)
+              val proposedNode =
+                #graphNodePosition
+                  (Vector.sub (completeCoefficients, rowPosition))
+              val candidateNodes =
+                ancestorClosure graph (proposedNode :: acceptedNodes)
+              val candidateCost =
+                List.length
+                  (coefficientRowsOwnedByNodes
+                    completeCoefficients
+                    candidateNodes)
+            in
+              case candidateCost <= effectiveBudget of
+                  true => consume (proposalPosition + 1, candidateNodes)
+                | false => acceptedNodes
+            end
+        | _ => acceptedNodes
+    val acceptedNodes = consume (0, floorNodes)
+    val selectedRows =
+      coefficientRowsOwnedByNodes completeCoefficients acceptedNodes
+    val rejectedPrefixes =
+      rejectedFrontierNodePositions graph acceptedNodes
   in
-    List.concat
-      (List.map
-        (occupiedDescendantIntervals graph)
-        rejectedPrefixPositions)
+    { selectedCoefficientRowPositions = selectedRows
+    , acceptedNodePositions = acceptedNodes
+    , rejectedPrefixPositions = rejectedPrefixes
+    , rejectedDescendantIntervals =
+        rejectedDescendantIntervals graph rejectedPrefixes
+    }
   end
 
 (** Intrinsic and realized graph fields are already in the temporal-key,

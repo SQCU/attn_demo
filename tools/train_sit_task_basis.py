@@ -33,7 +33,7 @@ from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
 )
-from codec.task_basis_presentation import task_basis_policy_for_step
+from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_source_operations import (
     open_task_basis_source,
     prepare_task_basis_autoencoding_microbatch,
@@ -603,7 +603,7 @@ def _gradient_accumulation_update(
     microbatch_selections,
     physical_microbatch_size: int,
     optimizer_batch_size: int,
-    policy,
+    selection_preparation,
     physical_row_capacity: int,
     coefficient_value_weight: float,
     realized_support_weight: float,
@@ -637,7 +637,7 @@ def _gradient_accumulation_update(
             model_values,
             device,
             cover,
-            policy,
+            selection_preparation,
         )
         preparation_seconds += time.perf_counter() - preparation_started
         objective_part, model_call_count = _packed_training_cover_round(
@@ -792,7 +792,10 @@ def train(configuration_path: str | Path) -> Path:
                     break
                 case False:
                     pass
-            policy = task_basis_policy_for_step(training, step)
+            selection_preparation = task_basis_selection_for_step(
+                training,
+                step,
+            )
             microbatch_selections = uniform_task_basis_microbatch_selections(
                 training_population,
                 source_members,
@@ -813,7 +816,7 @@ def train(configuration_path: str | Path) -> Path:
                 microbatch_selections,
                 physical_microbatch_size,
                 optimizer_batch_size,
-                policy,
+                selection_preparation,
                 physical_row_capacity,
                 coefficient_value_weight,
                 realized_support_weight,

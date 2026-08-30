@@ -106,14 +106,14 @@ calls are continuation calls over ranges of this one position space; they are
 not independently lowered `[header][body-fragment]` documents and their local
 tensor offsets never replace absolute positions for RoPE or causal masking.
 
-For the Haar source, the source-synthesis suffix contains one policy record
-carrying Q16 `log2(critical_epsilon)` and Q16
-`child_logit_tail_mass`. Exact `(basis_round, row, column, orientation)` task
-addresses already belong to the source-authored `complete_layout` row
-relation. Copying those addresses again as one metadata row per causal root
-would duplicate coefficient-layout authority and make header rate scale with
-the expanded root population. The policy tag parses only this source-selected
-grammar and never selects a basis or model path.
+For the Haar source, the source-synthesis suffix contains only the exact
+operands consumed by the source-selected inverse Haar functional. The scalar
+coefficient-row budget and complete row PDF are conditioning-policy inputs,
+not synthesis metadata, and are not copied into `metadata_img`. Exact
+`(basis_round, row, column, orientation)` task addresses already belong to the
+source-authored `complete_layout` row relation. Copying those addresses again
+as one metadata row per causal root would duplicate coefficient-layout
+authority and make header rate scale with the expanded root population.
 
 ## Single causal product-refinement reduction
 
@@ -379,6 +379,43 @@ The separate trunk-free autoembedding policy uses the same bounded
 unembedding, but it has its own optimizer step and never adds an objective or
 backward pass to backbone training.
 
+Complete source analysis first produces the complete coefficient tensor `C`
+and its source-authored refinement relation. Selection then consumes exactly
+one mandatory scalar coefficient-row budget `B` and one complete PDF `pi`
+aligned with every row of `C`. Uniform, epsilon-ZTC-derived, donor-derived,
+and other source/configuration-selected PDFs are ordinary instances of this
+same input relation; the shared selector does not enumerate or infer a PDF
+family. Sampling replay state is execution state, not another policy
+coordinate.
+
+The one selection reduction forms one weighted-without-replacement row proposal
+order from the positive-mass rows of `pi` and the replay uniforms. Zero-mass
+rows never propose; an all-zero document therefore retains only its mandatory
+root/ancestor floor. It begins from that unavoidable source-mandatory/root
+ancestor closure, then considers each proposed row once.
+A proposal is admitted only when every newly required node and ancestor's
+indivisible coefficient-row cost fits inside `B`. The first proposal group
+whose complete new ancestor-closure cost would cross `B` ends consumption; no
+later proposal is considered as a knapsack fill. The accepted set is therefore
+the longest proposal prefix whose complete closure cost is within `B`, except
+that the mandatory/root closure remains the unavoidable floor when it already
+exceeds `B`. There is no independent Bernoulli mask and no post-hoc density
+trim. The accepted rows are finally gathered without changing their
+temporal-key, stage-major, generalized-Morton order. Only after that reduction
+may `c_in`, `C -> H` projection, coefficient embedding, selected-body sequence
+allocation, or encoder attention begin. The complete tensor `C` remains the
+decoder target; selection changes only the conditioning relation `C_R`.
+
+The equivalent packed device reduction assigns every non-floor graph node its
+activation rank: the minimum proposal position of any coefficient row on that
+node or a descendant. Mandatory/root-closure nodes have floor rank. A node's
+indivisible cost is the number of coefficient rows it owns. Reducing node costs
+by activation rank and prefix-summing them gives the complete closure cost of
+every proposal prefix; the selected rank is the last prefix before the first
+cost greater than `max(B, mandatory_root_floor_cost)`. This activation-rank
+form is exactly the prefix-stopping reduction above, not an approximation or a
+second selection law.
+
 At any later stage, all descendants of one prefix occupy one contiguous Morton
 interval. In a complete product tree, for prefix `p` at stage `q` and later
 stage `l`,
@@ -392,31 +429,34 @@ end(p, l)   = begin(p, l) + suffix_count(q, l).
 For bounded or ragged domains the source publishes the corresponding
 per-prefix valid descendant counts, preserving the same interval relation
 without enumerating out-of-domain cells. Rejecting a prefix therefore skips
-one interval at every remaining stage. A streaming frontier does not request,
-transfer, embed, or attend to those descendant rows. This is the mechanism by
-which spatial, temporal, and spatiotemporal refinement adds attention sequence
-length only for retained coefficient rows.
+one interval at every remaining stage. Those descendant rows do not enter
+`c_in`, H-rank projection or embedding, selected-body sequence allocation, or
+encoder attention. No source-container byte omission follows from this law:
+the complete coefficient tensor and its complete PDF exist before selection.
 
-That interval law, causal order, and epsilon-ZTC decision are one reduction.
+That interval law, causal order, weighted PDF proposal order, ancestor-closure
+cost admission under the scalar budget, and subtree omission are one reduction.
 They may not be implemented as an arbitrary Morton sort followed by an
 independent sparsifier. Let `G = (V, E)` be the source-authored present-edge
-forest for one available root span. For one swept rate or epsilon coordinate
-`rho`, let `K_rho` be the coefficient-bearing nodes preserved by the declared
-source policy or codec-rate example, and let `M` be the source-mandatory nodes.
-The target node set is
+forest for one available root span. For one weighted-without-replacement
+proposal order from complete PDF `pi` under scalar row budget `B`, let
+`K_(pi,B)` be the coefficient-bearing nodes in the longest accepted proposal
+prefix before the first closure-cost overflow, and let `M` be the
+source-mandatory nodes. The selected node set is
 
 ```text
-A_rho = ancestor_closure_G(M union K_rho)
-y_rho(e = (parent, child)) = 1 iff child is in A_rho.
+A_(pi,B) = ancestor_closure_G(M union K_(pi,B))
+y_(pi,B)(e = (parent, child)) = 1 iff child is in A_(pi,B).
 ```
 
-Thus every present CSR edge has exactly one Boolean target at every sampled
-`rho`; missing logical children have no row and no target. Ancestor closure is
-part of target construction, not a repair after prediction. A child edge can
-be positive only when its parent node is present. For a monotone epsilon sweep,
-the intrinsic target for edge `e` is its transition coordinate
-`ell_e = log(epsilon_e*)`, while the realized target is `y_rho(e)`. The learned
-two-parameter edge form may be read as
+Thus every present CSR edge has exactly one Boolean outcome for the sampled
+`(pi,B)`; missing logical children have no row and no outcome. Ancestor closure
+is part of selection, not a repair after prediction. A child edge can be
+positive only when its parent node is present. Separately, for a monotone
+epsilon sweep, a sampled selection observed at rate coordinate `rho` supplies
+`y_rho(e) = y_(pi,B)(e)`, and the intrinsic epsilon-ZTC target for edge `e` is
+its transition coordinate `ell_e = log(epsilon_e*)`. The learned two-parameter
+edge form may be read as
 
 ```text
 p_e(log epsilon) = sigmoid(tau_e * (ell_e - log epsilon)),  tau_e > 0,
@@ -427,7 +467,9 @@ precision. The supervised observations are still the per-edge
 `y_rho(e)` values from randomly swept examples; neither a fixed child vector
 nor a modality-specific target exists.
 
-An edge is evaluated only after its parent is in the accepted causal frontier.
+The epsilon-ZTC estimator is a measurement instrument and an optional producer
+of one admissible complete PDF; it is not a second selector. An estimator edge
+is evaluated only after its parent is in the accepted causal frontier.
 Its estimator visibility is the declared rate coordinate and the ordinary
 sequence prefix ending at that parent: completed earlier root spans, the
 current available span's preceding literal headers, and preceding accepted
@@ -437,18 +479,16 @@ or the held-out target for that edge. A sparsity-header RVQ decoder may of
 course read the header code it is explicitly reconstructing; an epsilon-ZTC
 prediction head may not read the edge label it is scored against.
 
-For every negative edge decision, the child prefix's precomputed occupied
-descendant interval at every later refinement stage is removed from the read
-plan. Those rows are suppressed before dataset byte-range selection, device
-transfer, coefficient embedding, sequence allocation, and attention-mask
-construction. Only positive edges advance the frontier, and only accepted
-coefficient-bearing nodes produce body rows. Connector nodes preserve
-ancestry but never invent a coefficient row. The surviving rows remain in the
-same temporal-key, stage-major, root, generalized-Morton order, so the lower
-triangular mask remains a linear extension after every rate decision. This is
-the complete causal product-refinement reduction; Morton order, causal
-visibility, epsilon-ZTC targets, and subtree skipping have no independent
-implementation authority.
+For every prefix rejected by the budget-consuming closure admission, its
+precomputed occupied descendant interval at every later refinement stage is
+omitted from conditioning materialization. Only accepted coefficient-bearing
+nodes produce body rows. Connector nodes preserve ancestry but never invent a
+coefficient row. The surviving rows remain in the same temporal-key,
+stage-major, root, generalized-Morton order, so the lower triangular mask
+remains a linear extension. This is the complete causal product-refinement
+selection reduction; Morton order, weighted PDF proposal, ancestor-closure
+cost accounting, and subtree omission have no independent implementation
+authority.
 
 ## Sparsity headers
 
@@ -623,19 +663,18 @@ task ontology, or inference branch.
 
 The estimator's two parameters are a continuous field and do not depend on
 the sampled rate. A swept rate is used only afterward to evaluate
-`tau * (ell - rho)` against its retained/rejected observation. In particular,
-the joint trainer lowers its supplied
-`(critical_epsilon, child_logit_tail_mass)` policy through the complete
-intrinsic graph and retains the resulting attainable coefficient-row count as
-the audio policy budget. It may not attach that policy as a label to an
-identity-seeded budget. The donor priority allocates support at the policy
-budget; the source then inverts the complete intrinsic epsilon-selection rate
-curve under the same mandatory closure, ancestor closure, and indivisible
-node-row costs. An interior discrete rate interval uses the midpoint of its
-adjacent distinct finite critical values; the exclusive upper extreme uses
-the next representable value above its maximum and the inclusive lower
-extreme uses its minimum. The donor's support chosen at that same row budget
-remains the observed `y_rho`. This produces one source-owned document slot
+`tau * (ell - rho)` against its retained/rejected observation. The joint
+trainer supplies the same mandatory scalar coefficient-row budget and complete
+row PDF for audio as for every other source. Opus distortion evidence may
+author that complete PDF; uniform and epsilon-ZTC-derived PDFs remain equally
+valid instances of the shared relation. The source then inverts the complete
+intrinsic epsilon-selection rate curve at the attained row budget under the
+same mandatory closure, ancestor closure, and indivisible node-row costs. An
+interior discrete rate interval uses the midpoint of its adjacent distinct
+finite critical values; the exclusive upper extreme uses the next
+representable value above its maximum and the inclusive lower extreme uses its
+minimum. The donor's support chosen at that same row budget remains the
+observed `y_rho`. This produces one source-owned document slot
 `(observed, sampled_log_epsilon)` per packet document. Documents lacking a
 finite coefficient-bearing transition set `observed = false`; only candidates
 owned by `observed = true` document slots contribute swept-outcome likelihood;
@@ -952,17 +991,21 @@ matched-wallclock page family is a run output.
 
 ## Policy family
 
-Every training and evaluation policy is a coordinate inside the declared
-intrinsic graph envelope:
+Every training and evaluation selection has exactly two policy operands:
 
 ```text
-(critical_epsilon, child_logit_tail_mass)
+coefficient_row_budget : scalar integer
+complete_coefficient_pdf : one value aligned with every complete coefficient row
 ```
 
-Critical-epsilon sweeps and child-logit-tail sweeps provide independent
-fine-to-coarse rejection families. Their composition always produces an
-ordinary coefficient document and its realized graph. A policy does not
-create a model output type or evaluator branch.
+The budget is mandatory. The PDF is complete over the already analyzed
+coefficient tensor. Uniform, epsilon-ZTC-derived, donor-derived, and composed
+PDFs are all valid; naming one does not create another selector. The one shared
+weighted-without-replacement proposal-prefix/closure-cost admission/causal-
+gather reduction always produces an ordinary coefficient document and its
+realized graph. The first unaffordable proposal stops the prefix; no later
+proposal fills the remaining budget. A policy does not create a model output
+type or evaluator branch.
 
 ## Loss and metric relation
 

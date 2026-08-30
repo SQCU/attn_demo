@@ -1,4 +1,4 @@
-"""Evaluate every configured task-basis policy and rate from one checkpoint."""
+"""Evaluate the configured task-basis row-PDF selection from one checkpoint."""
 
 from __future__ import annotations
 

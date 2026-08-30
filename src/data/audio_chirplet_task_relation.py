@@ -28,7 +28,7 @@ def _audio_codec_donor_rate_table(
         axis_names=("source_identity",),
         axis_coordinates=target.sample_ids[:, None],
         metric_names=(
-            "policy_coefficient_row_budget",
+            "coefficient_row_budget",
             "achieved_conditioning_coefficient_rows",
             "mandatory_coefficient_row_floor",
             "donor_comparator_coefficient_rows",
@@ -41,7 +41,7 @@ def _audio_codec_donor_rate_table(
         ),
         metric_columns=torch.stack(
             (
-                example.policy_row_budgets,
+                example.coefficient_row_budgets,
                 example.achieved_conditioning_rows,
                 example.mandatory_row_floor,
                 evidence.comparator_coefficient_counts,

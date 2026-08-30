@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 import torch
 
+from .basis_geometry import basis_geometry_with_body_row_counts
 from .audio_chirplet_analysis import analyze_audio_chirplet_complete_frame
 from .audio_chirplet_rate_authority import (
     AudioChirpletRateAuthorityPopulation,
@@ -25,7 +26,6 @@ from .audio_media import (
     PackedAudioClips,
     load_audio_media_population,
 )
-from .basis_rejection import TaskBasisSelection
 from .basis_rows import PackedBasisRows
 from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
@@ -39,7 +39,11 @@ from .model_tensor_packets import (
     PackedBasisRateObservations,
     task_basis_encoder_packet,
 )
-from .task_basis_types import PreparedTaskBasisAutoencoding
+from .header import RealizedBasisRejection, realize_uniform_coefficient_row_budget
+from .task_basis_types import (
+    PreparedTaskBasisAutoencoding,
+    UniformCoefficientRowPDFPreparation,
+)
 
 
 AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW: CoefficientRowPopulationCoordinateLaw = (
@@ -77,8 +81,47 @@ def audio_chirplet_coefficient_row_boundary(
 class AnalyzedAudioChirpletSource(NamedTuple):
     source_clips: PackedAudioClips
     complete: PackedAudioChirpletDocuments
-    coefficient_child_log_priority: torch.Tensor
     donor_evidence: PackedAudioChirpletDonorEvidence
+
+
+def _audio_documents_from_realized_selection(
+    complete: PackedAudioChirpletDocuments,
+    realized: RealizedBasisRejection,
+) -> PackedAudioChirpletDocuments:
+    """Retain audio synthesis operands beside shared selected rows and graph."""
+
+    return PackedAudioChirpletDocuments(
+        rows=realized.rows,
+        complete_rows=complete.complete_rows,
+        geometry=basis_geometry_with_body_row_counts(
+            complete.geometry,
+            realized.document_row_counts,
+        ),
+        intrinsic_graph=complete.intrinsic_graph,
+        realized_graph=realized.graph,
+        address_column_counts=complete.address_column_counts,
+        sample_counts=complete.sample_counts,
+        channel_counts=complete.channel_counts,
+        channel_capacity=complete.channel_capacity,
+        sample_rate=complete.sample_rate,
+        window_lengths=complete.window_lengths,
+        hop_lengths=complete.hop_lengths,
+        window_start_samples=complete.window_start_samples,
+        chirp_rates_hz_per_second=complete.chirp_rates_hz_per_second,
+        window_law=complete.window_law,
+        boundary_law=complete.boundary_law,
+        root_epoch_samples=complete.root_epoch_samples,
+        common_time_quantum_samples=complete.common_time_quantum_samples,
+        complete_coefficient_counts=complete.complete_coefficient_counts,
+        complete_coefficient_energy=complete.complete_coefficient_energy,
+        retained_coefficient_energy=realized.retained_coefficient_energy,
+        support_rms=complete.support_rms,
+        sample_ids=complete.sample_ids,
+        duration_indices=complete.duration_indices,
+        media_indices=complete.media_indices,
+        media_start_samples=complete.media_start_samples,
+        artifact_ids=complete.artifact_ids,
+    )
 
 
 def open_audio_chirplet_source(
@@ -171,8 +214,7 @@ def analyze_audio_chirplet_source(
             return AnalyzedAudioChirpletSource(
                 clips,
                 complete,
-                donor.coefficient_child_log_priority,
-                donor.evidence,
+                donor,
             )
         case values:
             raise TypeError(f"unsupported audio rate preparation {values!r}")
@@ -180,15 +222,28 @@ def analyze_audio_chirplet_source(
 
 def prepare_analyzed_audio_chirplet_autoencoding(
     analyzed: AnalyzedAudioChirpletSource,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
+    complete = analyzed.complete
+    realized = realize_uniform_coefficient_row_budget(
+        complete.complete_rows,
+        complete.intrinsic_graph,
+        complete.complete_coefficient_energy,
+        selection_preparation.coefficient_row_budget,
+        complete.sample_ids,
+        replay_seed=selection_preparation.replay_seed,
+    )
+    conditioning = _audio_documents_from_realized_selection(
+        complete,
+        realized,
+    )
     example = audio_chirplet_rate_example(
         analyzed.source_clips,
-        analyzed.complete,
-        analyzed.coefficient_child_log_priority,
+        complete,
+        conditioning,
         analyzed.donor_evidence,
-        policy,
+        selection_preparation.coefficient_row_budget,
     )
     boundary = audio_chirplet_coefficient_row_boundary(
         example.conditioning.complete_rows
@@ -208,8 +263,7 @@ def prepare_analyzed_audio_chirplet_autoencoding(
                 example.conditioning.complete_rows.values,
             ),
         ),
-        policy=policy,
-        policy_row_budgets=example.policy_row_budgets,
+        selection_preparation=selection_preparation,
     )
 
 
@@ -220,7 +274,7 @@ def prepare_audio_chirplet_autoencoding(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     return prepare_analyzed_audio_chirplet_autoencoding(
@@ -232,7 +286,7 @@ def prepare_audio_chirplet_autoencoding(
             device,
             sample_ids,
         ),
-        policy,
+        selection_preparation,
         coefficient_preconditioning,
     )
 

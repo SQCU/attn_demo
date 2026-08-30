@@ -97,14 +97,6 @@ def document_coefficient_row_l2_rms(
     ).clamp_min(torch.finfo(torch.float32).tiny)
 
 
-class BasisRejectionPolicy(NamedTuple):
-    """Two sampled coordinates inside one declared intrinsic graph envelope."""
-
-    name: str
-    critical_epsilon: float
-    child_logit_tail_mass: float
-
-
 class PackedBasisGraphField(NamedTuple):
     """One ragged field evaluated on source-authored refinement coordinates.
 
@@ -434,7 +426,7 @@ def align_basis_rows(
 
 
 class BasisRefinementSelection(NamedTuple):
-    """One accepted frontier and its pre-read subtree suppression relation.
+    """One accepted frontier and its downstream subtree suppression relation.
 
     Descendant node and coefficient intervals are entrywise aligned and share
     ``rejected_descendant_frontier_offsets`` as the rejected-edge framing.
@@ -476,7 +468,6 @@ __all__ = [
     "PackedBasisLayout",
     "PackedBasisRefinementGraph",
     "PackedBasisRows",
-    "BasisRejectionPolicy",
     "BasisRefinementSelection",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "align_basis_layout_values",

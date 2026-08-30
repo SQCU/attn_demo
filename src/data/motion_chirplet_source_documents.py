@@ -9,7 +9,6 @@ import torch
 import torch.nn.functional as torch_functional
 
 from . import basis_geometry as geometry_schema
-from .basis_rejection import TaskBasisSelection, realize_task_basis_selection
 from .basis_rows import (
     PackedBasisRefinementGraph,
     PackedBasisRows,
@@ -37,6 +36,7 @@ from .model_tensor_packets import (
     empty_basis_rate_observations,
     task_basis_encoder_packet,
 )
+from .header import realize_uniform_coefficient_row_budget
 from .parametric_scenegraph import (
     ParametricSceneConfig,
     ParametricSceneSample,
@@ -49,7 +49,10 @@ from .source_sampling import (
     integer_range,
     mixed_stream_seed,
 )
-from .task_basis_types import PreparedTaskBasisAutoencoding
+from .task_basis_types import (
+    PreparedTaskBasisAutoencoding,
+    UniformCoefficientRowPDFPreparation,
+)
 from .task_metric_relation import TaskMetricRelation
 
 
@@ -391,13 +394,15 @@ def analyze_motion_chirplets(
 
 def _select_motion_chirplets(
     complete: PackedMotionChirpletDocuments,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
 ) -> PackedMotionChirpletDocuments:
-    selected = realize_task_basis_selection(
+    selected = realize_uniform_coefficient_row_budget(
         complete.complete_rows,
         complete.intrinsic_graph,
         complete.complete_coefficient_energy,
-        policy,
+        selection_preparation.coefficient_row_budget,
+        complete.source_identities,
+        replay_seed=selection_preparation.replay_seed,
     )
     return PackedMotionChirpletDocuments(
         rows=selected.rows,
@@ -451,10 +456,13 @@ def analyze_motion_chirplet_source(
 
 def prepare_analyzed_motion_chirplet_autoencoding(
     analyzed: AnalyzedMotionChirpletSource,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
-    target = _select_motion_chirplets(analyzed.complete, policy)
+    target = _select_motion_chirplets(
+        analyzed.complete,
+        selection_preparation,
+    )
     boundary = finite_product_chirplet_coefficient_row_boundary(
         target.complete_rows
     )
@@ -473,8 +481,7 @@ def prepare_analyzed_motion_chirplet_autoencoding(
                 target.complete_rows.values,
             ),
         ),
-        policy=policy,
-        policy_row_budgets=target.rows.document_offsets.diff(),
+        selection_preparation=selection_preparation,
     )
 
 
@@ -485,7 +492,7 @@ def prepare_motion_chirplet_autoencoding(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     return prepare_analyzed_motion_chirplet_autoencoding(
@@ -497,7 +504,7 @@ def prepare_motion_chirplet_autoencoding(
             device,
             sample_ids,
         ),
-        policy,
+        selection_preparation,
         coefficient_preconditioning,
     )
 

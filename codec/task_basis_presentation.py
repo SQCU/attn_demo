@@ -4,28 +4,37 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-import torch
-
-from codec.literal_numeric import literal_integer, literal_real
-from src.data.basis_rows import BasisRejectionPolicy
+from codec.literal_numeric import literal_integer
+from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
 
 
-def basis_rejection_policy_from_mapping(
+def uniform_coefficient_row_pdf_preparation(
     values: object,
-) -> BasisRejectionPolicy:
+    *,
+    replay_seed: int,
+) -> UniformCoefficientRowPDFPreparation:
     match values:
         case {
-            "name": str() as name,
-            "critical_epsilon": critical_epsilon,
-            "child_logit_tail_mass": tail_mass,
+            "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+            "coefficient_row_budget": budget,
+            **remaining,
         }:
-            return BasisRejectionPolicy(
-                name,
-                literal_real(critical_epsilon, "critical epsilon"),
-                literal_real(tail_mass, "child-logit tail mass"),
+            if remaining:
+                raise TypeError(
+                    "coefficient-row selection has fields beyond its "
+                    f"PDF and budget: {remaining!r}"
+                )
+            return UniformCoefficientRowPDFPreparation(
+                coefficient_row_budget=literal_integer(
+                    budget,
+                    "coefficient row budget",
+                ),
+                replay_seed=replay_seed,
             )
         case malformed:
-            raise TypeError(f"unsupported evaluation policy {malformed!r}")
+            raise TypeError(
+                f"unsupported coefficient-row selection {malformed!r}"
+            )
 
 
 def task_basis_member_presentation(
@@ -75,21 +84,29 @@ def task_basis_member_configuration(
 
 def task_basis_presentation_source_identities(
     presentation: Mapping[str, object],
-    policy: BasisRejectionPolicy,
+    selection: UniformCoefficientRowPDFPreparation,
 ) -> tuple[int, ...]:
-    identities = []
+    matching_cases = []
     for values in presentation["cases"]:
         match values:
             case {
-                "policy": Mapping() as policy_values,
+                "selection": Mapping() as selection_values,
                 "source_identities": list() as source_identities,
             }:
-                retained = basis_rejection_policy_from_mapping(policy_values)
-                match retained == policy:
+                retained = uniform_coefficient_row_pdf_preparation(
+                    selection_values,
+                    replay_seed=selection.replay_seed,
+                )
+                match retained == selection:
                     case True:
-                        identities.extend(
-                            literal_integer(value, "presentation source identity")
-                            for value in source_identities
+                        matching_cases.append(
+                            tuple(
+                                literal_integer(
+                                    value,
+                                    "presentation source identity",
+                                )
+                                for value in source_identities
+                            )
                         )
                     case False:
                         pass
@@ -97,102 +114,70 @@ def task_basis_presentation_source_identities(
                 raise TypeError(
                     f"unsupported presentation case {malformed!r}"
                 )
-    return tuple(identities)
+    match matching_cases:
+        case [identities] if len(set(identities)) == len(identities):
+            return identities
+        case malformed:
+            raise ValueError(
+                "presentation selection must match exactly one case with "
+                f"unique source identities: {malformed!r}"
+            )
 
 
-def task_basis_training_trajectory_policy(
+def task_basis_training_trajectory_selection(
     presentation: Mapping[str, object],
-) -> BasisRejectionPolicy:
+) -> UniformCoefficientRowPDFPreparation:
     match presentation:
-        case {"training_trajectory_policy": Mapping() as values}:
-            return basis_rejection_policy_from_mapping(values)
+        case {
+            "training_trajectory_selection": Mapping() as values,
+            "training_trajectory_replay_seed": replay_seed_value,
+        }:
+            return uniform_coefficient_row_pdf_preparation(
+                values,
+                replay_seed=literal_integer(
+                    replay_seed_value,
+                    "training trajectory replay seed",
+                ),
+            )
         case malformed:
             raise TypeError(
-                "task-basis presentation has no training trajectory policy: "
+                "task-basis presentation has no training trajectory selection: "
                 f"{malformed!r}"
             )
 
 
-def task_basis_policy_for_step(
+def task_basis_selection_for_step(
     training: Mapping[str, object],
     step: int,
-):
-    """Realize the one deterministic training-selection coordinate.
-
-    A declared ``rejection_sampling`` fragment realizes the universal
-    composed-PDF sampler mapping (per-step seed, declared budget) —
-    ONE selection law for every source. The legacy threshold
-    ``policy_distribution`` remains the deterministic limit of the same
-    family for identity-policy evaluation replays.
-    """
+) -> UniformCoefficientRowPDFPreparation:
+    """Bind uniform-PDF preparation and operational replay for one step."""
 
     match training:
-        case {"rejection_sampling": Mapping() as values}:
-            return {
-                "density": values["density"],
-                "sampling_seed": literal_integer(
-                    values["sampling_seed"],
-                    "rejection sampling seed",
-                )
-                + step,
-                "coefficient_row_budget": literal_integer(
-                    values["coefficient_row_budget"],
-                    "coefficient row budget",
+        case {
+            "coefficient_selection": Mapping() as values,
+            "coefficient_selection_replay_seed": replay_seed,
+        }:
+            return uniform_coefficient_row_pdf_preparation(
+                values,
+                replay_seed=(
+                    literal_integer(
+                        replay_seed,
+                        "coefficient selection replay seed",
+                    )
+                    + step
                 ),
-            }
-        case {"policy_distribution": Mapping() as values}:
-            generator = torch.Generator(device="cpu")
-            generator.manual_seed(
-                literal_integer(values["sampling_seed"], "policy sampling seed")
-                + step
-            )
-            critical_epsilon = torch.exp(
-                torch.randn((), generator=generator)
-                * literal_real(
-                    values["critical_epsilon_log_std"],
-                    "critical-epsilon log standard deviation",
-                )
-                + literal_real(
-                    values["critical_epsilon_log_mean"],
-                    "critical-epsilon log mean",
-                )
-            ).clamp(
-                literal_real(
-                    values["critical_epsilon_minimum"],
-                    "critical-epsilon minimum",
-                ),
-                literal_real(
-                    values["critical_epsilon_maximum"],
-                    "critical-epsilon maximum",
-                ),
-            )
-            tail_minimum = literal_real(
-                values["child_logit_tail_mass_minimum"],
-                "child-logit tail-mass minimum",
-            )
-            tail_maximum = literal_real(
-                values["child_logit_tail_mass_maximum"],
-                "child-logit tail-mass maximum",
-            )
-            tail_mass = tail_minimum + float(
-                torch.rand((), generator=generator)
-            ) * (tail_maximum - tail_minimum)
-            return BasisRejectionPolicy(
-                str(values["name"]),
-                float(critical_epsilon),
-                tail_mass,
             )
         case malformed:
             raise TypeError(
-                f"training policy distribution is absent: {malformed!r}"
+                f"training coefficient selection is absent: {malformed!r}"
             )
 
 
 __all__ = [
-    "basis_rejection_policy_from_mapping",
     "task_basis_member_configuration",
     "task_basis_member_presentation",
     "task_basis_presentation_source_identities",
-    "task_basis_policy_for_step",
-    "task_basis_training_trajectory_policy",
+    "task_basis_selection_for_step",
+    "task_basis_training_trajectory_selection",
+    "uniform_coefficient_row_pdf_preparation",
 ]

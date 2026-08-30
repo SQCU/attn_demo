@@ -26,11 +26,7 @@ from de_fault_transformer.arrival import Arrival
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
 from codec.repository_paths import repository_reference
 from codec.task_basis_artifacts import retain_arrived_values
-from src.data.header import (
-    BasisRejectionPolicy,
-    TaskBasisSelection,
-    selection_epsilon_and_tail,
-)
+from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
 from src.data.video_export import write_rgb_video
 
 
@@ -40,9 +36,10 @@ class SourceFormArtifactLayout(NamedTuple):
     presentation_case: str
     source_form_functional: str
     presentation_functional: str
-    policy_name: str
+    complete_coefficient_pdf: str
+    coefficient_row_budget: int
     selection_descriptor: str
-    selection_operands: tuple[tuple[str, float], ...]
+    selection_replay_seed: int
     representative_names: tuple[str, ...]
     representative_source_identities: tuple[int, ...]
     size: int
@@ -61,34 +58,15 @@ class SourceFormArtifactArrival(NamedTuple):
 
 
 def task_basis_selection_descriptor(
-    selection: TaskBasisSelection,
-) -> tuple[str, tuple[tuple[str, float], ...]]:
-    """One opaque descriptor plus receipt operands for the active law."""
+    selection: UniformCoefficientRowPDFPreparation,
+) -> str:
+    """One path-safe descriptor for the active selection execution."""
 
-    epsilon, tail = selection_epsilon_and_tail(selection)
-    match selection:
-        case BasisRejectionPolicy(name=name):
-            return (
-                f"{name}_epsilon_{epsilon:g}_tail_{tail:g}",
-                (
-                    ("critical_epsilon", epsilon),
-                    ("child_logit_tail_mass", tail),
-                ),
-            )
-        case {"coefficient_row_budget": (int() | float()) as budget}:
-            return (
-                f"rejection_sampling_epsilon_{epsilon:g}"
-                f"_budget_{int(budget):d}",
-                (
-                    ("critical_epsilon", epsilon),
-                    ("child_logit_tail_mass", tail),
-                    ("coefficient_row_budget", float(budget)),
-                ),
-            )
-        case unsupported:
-            raise TypeError(
-                f"unsupported task-basis selection law {unsupported!r}"
-            )
+    budget = selection.coefficient_row_budget
+    return (
+        f"uniform_complete_coefficient_rows_budget_{budget:d}_"
+        f"replay_{selection.replay_seed:d}"
+    )
 
 
 def artifact_prefix(representative_name: str, selection_descriptor: str) -> str:
@@ -437,7 +415,7 @@ def _artifact_layout(
     presentation_case: str,
     source_form_functional: str,
     presentation_functional: str,
-    selection: TaskBasisSelection,
+    selection: UniformCoefficientRowPDFPreparation,
     representative_source_identities: tuple[int, ...],
     size: int = 0,
     frame_rate: int = 0,
@@ -448,19 +426,15 @@ def _artifact_layout(
     difference_video_frame_rate: int = 0,
     difference_magnification: float,
 ) -> SourceFormArtifactLayout:
-    descriptor, operands = task_basis_selection_descriptor(selection)
-    match selection:
-        case BasisRejectionPolicy(name=policy_name):
-            pass
-        case Mapping():
-            policy_name = "rejection_sampling"
+    descriptor = task_basis_selection_descriptor(selection)
     return SourceFormArtifactLayout(
         presentation_case=presentation_case,
         source_form_functional=source_form_functional,
         presentation_functional=presentation_functional,
-        policy_name=policy_name,
+        complete_coefficient_pdf="uniform_complete_coefficient_rows_v1",
+        coefficient_row_budget=selection.coefficient_row_budget,
         selection_descriptor=descriptor,
-        selection_operands=operands,
+        selection_replay_seed=selection.replay_seed,
         representative_names=tuple(
             f"source_identity_{value}"
             for value in representative_source_identities
@@ -502,7 +476,7 @@ def publish_source_form_image_artifacts(
     target_fields: tuple[torch.Tensor, ...],
     reconstruction_fields: tuple[torch.Tensor, ...],
     *,
-    selection: TaskBasisSelection,
+    selection: UniformCoefficientRowPDFPreparation,
     representative_source_identities: tuple[int, ...],
     source_form_functional: str,
     presentation_functional: str,
@@ -538,7 +512,7 @@ def publish_source_form_video_artifacts(
     target_frame_documents: tuple[torch.Tensor, ...],
     reconstruction_frame_documents: tuple[torch.Tensor, ...],
     *,
-    selection: TaskBasisSelection,
+    selection: UniformCoefficientRowPDFPreparation,
     representative_source_identities: tuple[int, ...],
     source_form_functional: str,
     presentation_functional: str,
@@ -577,7 +551,7 @@ def publish_source_form_audio_artifacts(
     target_waveforms: tuple[torch.Tensor, ...],
     reconstruction_waveforms: tuple[torch.Tensor, ...],
     *,
-    selection: TaskBasisSelection,
+    selection: UniformCoefficientRowPDFPreparation,
     representative_source_identities: tuple[int, ...],
     source_form_functional: str,
     presentation_functional: str,
@@ -884,20 +858,12 @@ def consume_source_form_artifacts(
             }
         )
     return {
-        "case": "source_selected_presentation_artifacts_v1",
+        "case": "source_selected_presentation_artifacts_v2",
         "source_form_functional": layout.source_form_functional,
         "presentation_functional": layout.presentation_functional,
-        "policy": layout.policy_name,
-        "selection_descriptor": layout.selection_descriptor,
-        "selection_operands": {
-            name: value for name, value in layout.selection_operands
-        },
-        "critical_epsilon": dict(layout.selection_operands)[
-            "critical_epsilon"
-        ],
-        "child_logit_tail_mass": dict(layout.selection_operands)[
-            "child_logit_tail_mass"
-        ],
+        "complete_coefficient_pdf": layout.complete_coefficient_pdf,
+        "coefficient_row_budget": layout.coefficient_row_budget,
+        "selection_replay_seed": layout.selection_replay_seed,
         "difference_magnification": layout.difference_magnification,
         "difference_law": (
             "four_times_target_minus_reconstruction_"

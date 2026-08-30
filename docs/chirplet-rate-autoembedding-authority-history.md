@@ -343,8 +343,11 @@ the ordered backbone computation is:
 source analysis
   -> complete coefficient document C
   -> declared generalized-Morton refinement relation over every row of C
-  -> randomly swept rate coordinate
-  -> ancestor-closed selected conditioning document C_R
+  -> one mandatory scalar coefficient-row budget B
+     plus one complete row-aligned PDF pi over C
+  -> form one weighted-without-replacement row proposal order
+  -> retain the longest proposal prefix whose full closure row cost fits B
+  -> selected conditioning document C_R in unchanged causal order
   -> population c_in
   -> production coefficient embedding
   -> shared encoder and decoder trunks
@@ -368,18 +371,25 @@ independently sampled selected coefficient document
 
 The two policies do not share an optimizer step, loss term, or backward pass.
 
-Audio inserts one source-owned step between graph construction and rate
-selection: the Opus comparison assigns a real-codec donor priority to the same
-complete row identities. Haar, motion, and pulse echo use their declared
-intrinsic graph significance directly; this history does not invent codec
-donors for those sources.
+Every source supplies the same two selection operands after complete analysis:
+one mandatory scalar coefficient-row budget and one complete row-aligned PDF.
+Uniform and epsilon-ZTC-derived PDFs are both valid. Audio may use the Opus
+comparison to author a real-codec donor PDF over the same complete row
+identities; this history does not invent codec donors for the other sources or
+make any PDF family mandatory.
 
 The complete target and the selected conditioning relation are deliberately
-different objects. The Opus comparison supplies a nonuniform coefficient
-priority and a real-codec rate coordinate. Epsilon-ZTC learns the causal,
-stream-usable ancestor-closed selection law from randomly swept examples. It
-does not learn from a target already destroyed by a fixed context-fitting
-prune.
+different objects. Epsilon-ZTC is a measurement instrument and may supply one
+admissible PDF; it is not another selection implementation. The one shared
+weighted-without-replacement proposal order and budget-consuming closure over
+ancestors, followed by generalized-Morton gather and rejected-subtree omission,
+form the selection reduction. The first proposal group whose new closure cost
+would exceed the scalar budget ends the prefix; later proposals cannot fill the
+remainder, and the mandatory/root closure remains the unavoidable floor. This
+reduction executes before `c_in`, H
+projection/embedding, selected-body sequence allocation, or encoder attention,
+but after complete coefficient analysis. It therefore makes no source-container
+byte-saving claim.
 
 ## Regression ledger
 
@@ -1151,10 +1161,15 @@ the span-execution layer returned to the counted-terminal fixed-capacity
 convention with one specified home for local-causal reachability
 (local_causal_cones — pointwise cone composition, prefix unions, no
 bisection anywhere); selection collapsed to ONE law
-(realize_task_basis_selection: the universal composed-PDF rejection
-sampler under a declared budget, ancestor-closed and fine-to-coarse,
-with the threshold policy retained only as the family's deterministic
-limit for evaluation replays); and the production affine pair was
+(realize_coefficient_row_pdf_budget: one mandatory scalar coefficient-row budget
+plus one complete row-aligned PDF over the already analyzed coefficient
+tensor; the PDF may be uniform, epsilon-ZTC-derived, donor-derived, or
+composed; one weighted-without-replacement proposal order is consumed by
+retaining the longest prefix whose complete ancestor-closure row cost fits the
+budget—the first unaffordable proposal ends the prefix, with no later knapsack
+fill—then causal gather and subtree omission precede embedding and encoding);
+and
+the production affine pair was
 rebuilt as a dense identity-initialized isometry after being found to be
 the backbone's 2:4-structured STE projection (random init and bias — the
 lattice in the r6/r9 renders, with identity unreachable under RHT).

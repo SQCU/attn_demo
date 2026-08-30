@@ -1,4 +1,4 @@
-"""Tensor relations at the image-source to Haar-policy boundary."""
+"""Tensor relations at the image-source to Haar selection boundary."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from .basis_rows import PackedBasisRefinementGraph, PackedBasisRows
 
 
 class HaarCoefficientRelation(NamedTuple):
-    """Complete explicit Haar coordinates before policy rejection."""
+    """Complete explicit Haar coordinates before row-PDF selection."""
 
     rows: PackedBasisRows
     graph: PackedBasisRefinementGraph

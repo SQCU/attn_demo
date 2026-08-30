@@ -27,12 +27,12 @@ BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES = (
     "support_recall",
     "support_precision",
     "matched_coefficient_mse",
-    "policy_rejection_coefficient_mse",
+    "selection_rejection_coefficient_mse",
     "conditioning_reconstruction_coefficient_mse_per_retained_scalar",
     "conditioning_reconstruction_coefficient_mse",
     "total_coefficient_mse",
     "population_normalized_total_coefficient_mse",
-    "policy_conditioning_reconstruction_error_cross_term",
+    "selection_conditioning_reconstruction_error_cross_term",
 )
 
 
@@ -532,7 +532,7 @@ def basis_coefficient_document_metrics(
     retained_coefficient_rows: torch.Tensor,
     retained_scalar_counts: torch.Tensor,
     conditioning_reconstruction_squared_error: torch.Tensor,
-    policy_rejection_squared_error: torch.Tensor,
+    selection_rejection_squared_error: torch.Tensor,
     total_squared_error: torch.Tensor,
     population_normalized_total_squared_error: torch.Tensor,
 ) -> tuple[tuple[str, ...], torch.Tensor, torch.Tensor]:
@@ -586,7 +586,7 @@ def basis_coefficient_document_metrics(
     matched_scalars = matched_scalar_counts.to(torch.float64)
     cross_term = (
         total_squared_error
-        - policy_rejection_squared_error
+        - selection_rejection_squared_error
         - conditioning_reconstruction_squared_error
     )
     names = BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES
@@ -619,7 +619,7 @@ def basis_coefficient_document_metrics(
                 matched_squared_error / matched_scalars.clamp_min(1.0),
                 torch.full_like(matched_squared_error, torch.nan),
             ),
-            policy_rejection_squared_error / complete_scalars,
+            selection_rejection_squared_error / complete_scalars,
             torch.where(
                 retained_scalar_counts > 0,
                 conditioning_reconstruction_squared_error

@@ -1,21 +1,25 @@
 """One prepared operand product shared by every task basis."""
 
 from typing import NamedTuple
-import torch
 
-from .basis_rejection import TaskBasisSelection
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
     PackedBasisAutoencoding,
 )
 
 
+class UniformCoefficientRowPDFPreparation(NamedTuple):
+    """Configuration-bound uniform PDF plus operational replay identity."""
+
+    coefficient_row_budget: int
+    replay_seed: int
+
+
 class PreparedTaskBasisAutoencoding(NamedTuple):
     source_reference: object
     target: object
     encoder: BasisEncoderTensorPacket
-    policy: TaskBasisSelection
-    policy_row_budgets: torch.Tensor
+    selection_preparation: UniformCoefficientRowPDFPreparation
 
 
 class PreparedTaskBasisSourceGroup(NamedTuple):
@@ -36,4 +40,5 @@ __all__ = [
     "PreparedTaskBasisAutoencoding",
     "PreparedTaskBasisMicrobatch",
     "PreparedTaskBasisSourceGroup",
+    "UniformCoefficientRowPDFPreparation",
 ]

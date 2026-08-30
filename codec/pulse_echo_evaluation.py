@@ -23,10 +23,10 @@ from codec.task_basis_artifacts import (
 )
 from src.data.header import (
     PackedBasisRows,
-    TaskBasisSelection,
     TaskMetricRelation,
     TaskMetricTable,
 )
+from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
 from src.data.pulse_echo_source_documents import (
     synthesize_pulse_echo_chirplets,
 )
@@ -212,7 +212,7 @@ def publish_pulse_echo_evaluation_artifacts(
     rows: PackedBasisRows,
     interpretation: PulseEchoTaskBasisInterpretation,
     relation: TaskMetricRelation,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:
@@ -251,7 +251,7 @@ def publish_pulse_echo_evaluation_artifacts(
                     chromatic_range_beam_projection(field)
                     for field in reconstruction_fields
                 ),
-                selection=policy,
+                selection=selection_preparation,
                 representative_source_identities=(
                     representative_source_identities
                 ),

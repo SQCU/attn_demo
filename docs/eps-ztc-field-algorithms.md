@@ -92,18 +92,14 @@ structure, compounding at ~0.65^scale in the measured runs, and
 contradicting the statistic's own theorem, which already supplies a
 conservative bound for any culling a traversal could want.
 
-## Implementation note (2026-08-28)
+## Superseded implementation note (2026-08-30)
 
-Algorithm 3 is implemented in `src/data/refinement_rejection_pdfs.py` with
-the ontology corrected per the user's directive: the densities (own
-magnitude with epsilon as a location parameter, sibling deviation, subtree
-undercommitment) are LITERAL computed fields — inert until sampled — and
-exactly ONE sampler (`sample_refinement_rejection_mask`) draws replayable
-masks from their declared composition. Closure and realization are shared
-with the deterministic rules through
-`basis_refinement_graph.close_refinement_node_mask` /
-`select_refinement_nodes_from_node_mask`. Weights, epsilon, seed, and
-coefficient-row budgets are configuration operands
-(`sample_basis_rejection`'s declared fragment); nothing is inferred or
-hardcoded. This document was restored from commit 57978121 (deleted
-unimplemented in 9d2b8d55).
+The 2026-08-28 density/Bernoulli implementation described here was rejected
+and deleted. `src/data/refinement_rejection_pdfs.py`,
+`sample_refinement_rejection_mask`, and `sample_basis_rejection` are not
+current APIs. The sole current reduction is
+`header.realize_coefficient_row_pdf_budget`: its policy relation contains one
+complete coefficient-row PDF and one scalar coefficient-row budget. A named
+producer may lower epsilon-ZTC fields to that complete PDF, but the shared
+selector neither infers a density family nor adds epsilon, tail mass, or seed
+as policy fields. Replay identity remains separate execution state.

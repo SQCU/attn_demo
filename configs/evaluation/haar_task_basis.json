@@ -2,26 +2,11 @@
   "evaluation": {
     "members": {
       "haar_dragon": {
-        "policies": [
+        "selection_replay_seed": 92756,
+        "selections": [
           {
-            "name": "critical_epsilon_child_logit_tail_v1",
-            "critical_epsilon": 0.25,
-            "child_logit_tail_mass": 0.1
-          },
-          {
-            "name": "critical_epsilon_child_logit_tail_v1",
-            "critical_epsilon": 1.0,
-            "child_logit_tail_mass": 0.1
-          },
-          {
-            "name": "critical_epsilon_child_logit_tail_v1",
-            "critical_epsilon": 4.0,
-            "child_logit_tail_mass": 0.1
-          },
-          {
-            "name": "critical_epsilon_child_logit_tail_v1",
-            "critical_epsilon": 1.0,
-            "child_logit_tail_mass": 0.25
+            "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+            "coefficient_row_budget": 4096
           }
         ]
       }

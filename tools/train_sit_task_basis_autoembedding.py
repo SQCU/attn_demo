@@ -5,7 +5,7 @@ physical microbatch groups those draws only for vectorized source analysis,
 then composes every result into one heterogeneous ragged relation. The network
 path is exactly ``c_in -> production embedding -> production unembedding ->
 c_out``; neither transformer backbone, latent path, metadata path, nor
-epsilon-ZTC network executes in this policy.
+epsilon-ZTC network executes in this autoembedding path.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from codec.task_basis_experiment import (
     build_task_basis_codec,
     load_configuration,
 )
-from codec.task_basis_presentation import task_basis_policy_for_step
+from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_source_operations import (
     open_task_basis_source,
     prepare_task_basis_autoencoding_microbatch,
@@ -492,7 +492,10 @@ def train(configuration_path: str | Path) -> Path:
                 )
                 for member in members
             }
-            policy = task_basis_policy_for_step(training, step)
+            selection_preparation = task_basis_selection_for_step(
+                training,
+                step,
+            )
             for physical_microbatch_ordinal in range(
                 shape.physical_cover_count
             ):
@@ -517,7 +520,7 @@ def train(configuration_path: str | Path) -> Path:
                     model_values,
                     device,
                     selections,
-                    policy,
+                    selection_preparation,
                 )
                 receipt = _train_prepared_microbatch(
                     model,

@@ -126,7 +126,7 @@ def _document_columns(
         retained_coefficient_rows=retained_rows,
         retained_scalar_counts=retained_scalars,
         conditioning_reconstruction_squared_error=conditioning_error,
-        policy_rejection_squared_error=rejected_error,
+        selection_rejection_squared_error=rejected_error,
         total_squared_error=total_error,
         population_normalized_total_squared_error=(
             population_normalized_total_error

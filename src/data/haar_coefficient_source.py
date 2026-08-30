@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-import math
 from typing import NamedTuple
 
 import torch
@@ -11,11 +10,11 @@ import torch
 from . import basis_geometry as geometry_schema
 from .basis_geometry import stacked_axis_records
 from .basis_refinement_graph import refinement_graph
-from .basis_rejection import selection_epsilon_and_tail
 from .basis_rows import document_coefficient_row_l2_rms
 from .document_lowering import (
     ExplicitCoefficientDocuments,
     PackedGeometryPayloadRows,
+    empty_geometry_payload_rows,
     lower_declared_documents,
 )
 from .coefficients import CoefficientBatch, unpack_subbands
@@ -35,7 +34,6 @@ from .source_sampling import exclusive_prefix_offsets
 
 HAAR_SUPPORT_AXIS_COUNT = 2
 HAAR_TEMPORAL_AXIS_COUNT = 0
-_HAAR_SOURCE_POLICY_RECORD = 1
 
 
 class _HaarDocumentReduction(NamedTuple):
@@ -250,21 +248,6 @@ def coefficient_batch_haar_relation(
         torch.arange(coefficients.document_count, device=device),
         root_counts,
     )
-    source_document_offsets = torch.arange(
-        coefficients.document_count + 1,
-        dtype=torch.int64,
-        device=device,
-    )
-    source_rows = torch.zeros(
-        coefficients.document_count,
-        7,
-        dtype=torch.int64,
-        device=device,
-    )
-    source_rows[
-        source_document_offsets[:-1],
-        0,
-    ] = _HAAR_SOURCE_POLICY_RECORD
     root_span_positions = torch.cat(
         tuple(
             document.root_span_positions + root_offsets[position]
@@ -356,10 +339,7 @@ def coefficient_batch_haar_relation(
                 )
             ),
         ),
-        PackedGeometryPayloadRows(
-            values=source_rows,
-            document_offsets=source_document_offsets,
-        ),
+        empty_geometry_payload_rows(coefficients.document_count, device),
         descriptor_width=descriptor_width,
     )
     rows = prepared.rows
@@ -413,32 +393,4 @@ def coefficient_batch_haar_relation(
         support_rms=support_rms,
         sample_ids=torch.as_tensor(sample_ids, dtype=torch.int64, device=device),
     )
-
-
-def haar_geometry_with_policy(geometry, policy):
-    """Fill the declared Haar policy operand without rebuilding geometry."""
-
-    critical_epsilon, child_logit_tail_mass = selection_epsilon_and_tail(
-        policy
-    )
-    values = geometry.values.clone()
-    policy_rows = (
-        values[:, geometry_schema.BASIS_GEOMETRY_RECORD_TAG_COLUMN].eq(
-            geometry_schema.BASIS_GEOMETRY_SOURCE_RECORD
-        )
-        & values[:, geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN].eq(
-            _HAAR_SOURCE_POLICY_RECORD
-        )
-    )
-    values[
-        policy_rows,
-        geometry_schema.SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN,
-    ] = round(math.log2(critical_epsilon) * (1 << 16))
-    values[
-        policy_rows,
-        geometry_schema.SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN + 1,
-    ] = round(child_logit_tail_mass * (1 << 16))
-    return geometry._replace(values=values)
-
-
-__all__ = ["coefficient_batch_haar_relation", "haar_geometry_with_policy"]
+__all__ = ["coefficient_batch_haar_relation"]

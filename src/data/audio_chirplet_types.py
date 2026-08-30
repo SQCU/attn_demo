@@ -7,7 +7,6 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from .basis_rows import (
-    BasisRejectionPolicy,
     PackedBasisRefinementGraph,
     PackedBasisRows,
 )
@@ -78,7 +77,7 @@ def audio_chirplet_config_from_mapping(
 
 
 class PackedAudioChirpletDocuments(NamedTuple):
-    """A complete or policy-selected audio chirplet coefficient relation."""
+    """A complete or row-PDF-selected audio chirplet coefficient relation."""
 
     rows: PackedBasisRows
     complete_rows: PackedBasisRows
@@ -111,7 +110,6 @@ class PackedAudioChirpletDocuments(NamedTuple):
 
 __all__ = [
     "AudioChirpletConfig",
-    "BasisRejectionPolicy",
     "CHIRP_RATE_ADDRESS_COLUMN",
     "PackedAudioChirpletDocuments",
     "SIGNED_FREQUENCY_ADDRESS_COLUMN",

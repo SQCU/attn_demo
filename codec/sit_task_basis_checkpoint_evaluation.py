@@ -27,11 +27,12 @@ from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_EVALUATION_FORMAT,
 )
+from codec.literal_numeric import literal_integer
 from codec.task_basis_presentation import (
-    basis_rejection_policy_from_mapping,
     task_basis_member_configuration,
     task_basis_member_presentation,
     task_basis_presentation_source_identities,
+    uniform_coefficient_row_pdf_preparation,
 )
 from codec.repository_paths import repository_reference
 from codec.task_basis_source_operations import (
@@ -46,7 +47,7 @@ from codec.task_basis_source_operations import (
     task_basis_secondary_relation,
     task_basis_source_metrics,
 )
-from src.data.basis_rows import BasisRejectionPolicy
+from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
 from src.data.task_basis_document_execution import (
     accumulate_task_basis_document_span_receipt_relation,
     allocate_task_basis_document_receipt_relation,
@@ -386,14 +387,14 @@ class RepresentativeArtifactPublication(NamedTuple):
     reconstruction_receipt: object
 
 
-class IdentityPolicyEvaluation(NamedTuple):
+class IdentitySelectionEvaluation(NamedTuple):
     task_relation: object
     secondary_relation: object | None
     artifact_publication: RepresentativeArtifactPublication | None
 
 
-class PolicyEvaluationAccumulator(NamedTuple):
-    policy: BasisRejectionPolicy
+class SelectionEvaluationAccumulator(NamedTuple):
+    selection_preparation: UniformCoefficientRowPDFPreparation
     representative_source_identities: tuple[int, ...]
     task_relation_arrivals: TaskMetricRelationArrivalQueue
     secondary_relation_arrivals: TaskMetricRelationArrivalQueue
@@ -408,7 +409,7 @@ def _consume_required_source_form_artifact(
     rows,
     interpretation,
     relation,
-    policy: BasisRejectionPolicy,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     source_identity: int,
     presentation_configuration: Mapping[str, object],
     output_directory: Path,
@@ -420,7 +421,7 @@ def _consume_required_source_form_artifact(
         rows,
         interpretation,
         relation,
-        policy,
+        selection_preparation,
         (source_identity,),
         presentation_configuration,
     )
@@ -462,24 +463,24 @@ def _consume_required_source_form_artifact(
                     )
 
 
-def _evaluate_identity_policy(
+def _evaluate_identity_selection(
     model,
     source_case,
     analyzed,
     evaluation_configuration: Mapping[str, object],
     device: torch.device,
     source_identity: int,
-    policy: BasisRejectionPolicy,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning,
     output_directory: Path,
     publish_artifact: bool,
     presentation_configuration: Mapping[str, object],
     physical_row_capacity: int,
-) -> IdentityPolicyEvaluation:
+) -> IdentitySelectionEvaluation:
     prepared = prepare_analyzed_task_basis_source_autoencoding(
         source_case,
         analyzed,
-        policy,
+        selection_preparation,
         coefficient_preconditioning,
     )
     document = _evaluate_complete_document(
@@ -511,7 +512,7 @@ def _evaluate_identity_policy(
                     reconstruction_rows,
                     interpretation,
                     task_relation,
-                    policy,
+                    selection_preparation,
                     source_identity,
                     presentation_configuration,
                     output_directory / "artifacts",
@@ -524,23 +525,23 @@ def _evaluate_identity_policy(
         case False:
             artifact_publication = None
     secondary = task_basis_secondary_relation(source_case, interpretation)
-    return IdentityPolicyEvaluation(
+    return IdentitySelectionEvaluation(
         task_relation=task_relation,
         secondary_relation=secondary,
         artifact_publication=artifact_publication,
     )
 
 
-def _policy_evaluation_accumulator(
-    policy: BasisRejectionPolicy,
+def _selection_evaluation_accumulator(
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     presentation_configuration: Mapping[str, object],
     device: torch.device,
-) -> PolicyEvaluationAccumulator:
-    return PolicyEvaluationAccumulator(
-        policy=policy,
+) -> SelectionEvaluationAccumulator:
+    return SelectionEvaluationAccumulator(
+        selection_preparation=selection_preparation,
         representative_source_identities=task_basis_presentation_source_identities(
             presentation_configuration,
-            policy,
+            selection_preparation,
         ),
         task_relation_arrivals=TaskMetricRelationArrivalQueue(device),
         secondary_relation_arrivals=TaskMetricRelationArrivalQueue(device),
@@ -549,9 +550,9 @@ def _policy_evaluation_accumulator(
     )
 
 
-def _accumulate_identity_policy_evaluation(
-    accumulator: PolicyEvaluationAccumulator,
-    evaluation: IdentityPolicyEvaluation,
+def _accumulate_identity_selection_evaluation(
+    accumulator: SelectionEvaluationAccumulator,
+    evaluation: IdentitySelectionEvaluation,
 ) -> None:
     accumulator.task_relation_arrivals.publish(evaluation.task_relation)
     match evaluation.secondary_relation:
@@ -575,7 +576,7 @@ def _accumulate_identity_policy_evaluation(
 
 
 def _representative_artifact_publication_receipt(
-    accumulator: PolicyEvaluationAccumulator,
+    accumulator: SelectionEvaluationAccumulator,
     publish_artifacts: bool,
 ) -> dict[str, object]:
     requested = accumulator.representative_source_identities
@@ -611,19 +612,19 @@ def _representative_artifact_publication_receipt(
                     )
 
 
-def _complete_policy_evaluation(
-    accumulator: PolicyEvaluationAccumulator,
+def _complete_selection_evaluation(
+    accumulator: SelectionEvaluationAccumulator,
     physical_row_capacity: int,
     publish_artifacts: bool,
 ) -> dict[str, object]:
-    policy = accumulator.policy
+    selection = accumulator.selection_preparation
     task_relation = concatenate_task_metric_relation_receipts(
         accumulator.task_relation_arrivals.finish()
     )
     return {
-        "policy": policy.name,
-        "critical_epsilon": policy.critical_epsilon,
-        "child_logit_tail_mass": policy.child_logit_tail_mass,
+        "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+        "coefficient_row_budget": selection.coefficient_row_budget,
+        "selection_replay_seed": selection.replay_seed,
         "task_relation": serialize_task_basis_quality_relation(task_relation),
         "secondary_synthesis_relation": _optional_secondary_relation_report(
             accumulator.secondary_relation_arrivals
@@ -649,136 +650,6 @@ def _optional_secondary_relation_report(
             return serialize_task_basis_quality_relation(
                 concatenate_task_metric_relation_receipts(relations)
             )
-
-
-def _policy_response_axis_receipt(
-    reports: list[Mapping[str, object]],
-    *,
-    fixed_coordinate: str,
-    swept_coordinate: str,
-) -> list[dict[str, object]]:
-    grouped: dict[float, list[Mapping[str, object]]] = {}
-    for report in reports:
-        grouped.setdefault(float(report[fixed_coordinate]), []).append(report)
-    receipts = []
-    for fixed_value, group in grouped.items():
-        match len(group) >= 2:
-            case True:
-                ordered = tuple(
-                    report
-                    for _coordinate, _ordinal, report in sorted(
-                        (
-                            float(report[swept_coordinate]),
-                            ordinal,
-                            report,
-                        )
-                        for ordinal, report in enumerate(group)
-                    )
-                )
-                for lower, upper in zip(
-                    ordered[:-1],
-                    ordered[1:],
-                    strict=True,
-                ):
-                    lower_rows = tuple(
-                        int(value)
-                        for value in lower["policy_response"][
-                            "conditioning_selected_coefficient_rows"
-                        ]
-                    )
-                    upper_rows = tuple(
-                        int(value)
-                        for value in upper["policy_response"][
-                            "conditioning_selected_coefficient_rows"
-                        ]
-                    )
-                    nonincreasing = tuple(
-                        upper_value <= lower_value
-                        for lower_value, upper_value in zip(
-                            lower_rows,
-                            upper_rows,
-                            strict=True,
-                        )
-                    )
-                    strictly_decreased = tuple(
-                        upper_value < lower_value
-                        for lower_value, upper_value in zip(
-                            lower_rows,
-                            upper_rows,
-                            strict=True,
-                        )
-                    )
-                    match all(nonincreasing), any(strictly_decreased):
-                        case True, True:
-                            receipts.append(
-                                {
-                                    fixed_coordinate: fixed_value,
-                                    "swept_coordinate": swept_coordinate,
-                                    "lower": float(lower[swept_coordinate]),
-                                    "upper": float(upper[swept_coordinate]),
-                                    "lower_rows": list(lower_rows),
-                                    "upper_rows": list(upper_rows),
-                                }
-                            )
-                        case invalid:
-                            raise ValueError(
-                                "policy-selected row counts do not strictly "
-                                f"decrease along {swept_coordinate}: {invalid!r}, "
-                                f"{lower_rows!r} -> {upper_rows!r}"
-                            )
-            case False:
-                pass
-    return receipts
-
-
-def _policy_response_receipt(
-    reports: list[Mapping[str, object]],
-) -> dict[str, object]:
-    identity_rows = tuple(
-        tuple(int(value) for value in report["policy_response"]["source_identities"])
-        for report in reports
-    )
-    match len(set(identity_rows)):
-        case 1:
-            pass
-        case _:
-            raise ValueError(
-                f"policy sweep changed its source identity relation {identity_rows!r}"
-            )
-    selected_rows = tuple(
-        tuple(
-            int(value)
-            for value in report["policy_response"][
-                "conditioning_selected_coefficient_rows"
-            ]
-        )
-        for report in reports
-    )
-    match len(set(selected_rows)) == len(selected_rows):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "distinct policy coordinates produced duplicate conditioning "
-                f"row relations {selected_rows!r}"
-            )
-    epsilon_receipts = _policy_response_axis_receipt(
-        reports,
-        fixed_coordinate="child_logit_tail_mass",
-        swept_coordinate="critical_epsilon",
-    )
-    tail_receipts = _policy_response_axis_receipt(
-        reports,
-        fixed_coordinate="critical_epsilon",
-        swept_coordinate="child_logit_tail_mass",
-    )
-    return {
-        "source_identities": list(identity_rows[0]),
-        "distinct_policy_response_count": len(set(selected_rows)),
-        "declared_policy_count": len(reports),
-        "critical_epsilon_monotonic_receipts": epsilon_receipts,
-        "child_logit_tail_monotonic_receipts": tail_receipts,
-    }
 
 
 def _checkpoint_output_name(path: Path, output_suffix: str | None) -> str:
@@ -860,12 +731,18 @@ def _evaluate_member(
         ]
     )
     accumulators = tuple(
-        _policy_evaluation_accumulator(
-            basis_rejection_policy_from_mapping(values),
+        _selection_evaluation_accumulator(
+            uniform_coefficient_row_pdf_preparation(
+                values,
+                replay_seed=literal_integer(
+                    evaluation["selection_replay_seed"],
+                    "evaluation selection replay seed",
+                ),
+            ),
             presentation,
             device,
         )
-        for values in evaluation["policies"]
+        for values in evaluation["selections"]
     )
     for source_identity in evaluation_source_identities:
         analyzed = analyze_task_basis_source(
@@ -886,16 +763,16 @@ def _evaluate_member(
                     publish_artifact = True
                 case _:
                     publish_artifact = False
-            _accumulate_identity_policy_evaluation(
+            _accumulate_identity_selection_evaluation(
                 accumulator,
-                _evaluate_identity_policy(
+                _evaluate_identity_selection(
                     model,
                     member.source_case,
                     analyzed,
                     evaluation,
                     device,
                     source_identity,
-                    accumulator.policy,
+                    accumulator.selection_preparation,
                     member.coefficient_preconditioning,
                     output_directory,
                     publish_artifact,
@@ -905,7 +782,7 @@ def _evaluate_member(
             )
         del analyzed
     reports = [
-        _complete_policy_evaluation(
+        _complete_selection_evaluation(
             accumulator,
             physical_row_capacity,
             publish_artifacts,

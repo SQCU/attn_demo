@@ -1,31 +1,22 @@
-"""One graph-policy realization for every coefficient basis."""
+"""One coefficient-row PDF and budget realization for every basis."""
 
-from collections.abc import Mapping
-from typing import NamedTuple, TypeAlias
+from typing import NamedTuple
 
 import torch
 
 from .basis_refinement_graph import (
     close_refinement_node_mask,
     induced_refinement_graph,
-    select_refinement_nodes,
     select_refinement_nodes_from_node_mask,
 )
 from .basis_rows import (
     live_row_energy,
-    BasisRejectionPolicy,
     BasisRefinementSelection,
     PackedBasisRefinementGraph,
     PackedBasisRows,
 )
-from .refinement_rejection_pdfs import (
-    cap_refinement_mask_to_row_budgets,
-    refinement_rejection_log_density_from_mapping,
-    sample_refinement_rejection_mask,
-)
-
-
-TaskBasisSelection: TypeAlias = "BasisRejectionPolicy | Mapping[str, object]"
+from .product_refinement import bounded_maximum_stage
+from .source_sampling import mix_uint64
 
 
 class RealizedBasisRejection(NamedTuple):
@@ -35,109 +26,310 @@ class RealizedBasisRejection(NamedTuple):
     document_row_counts: torch.Tensor
 
 
-def basis_policy_row_budgets(
+class CoefficientRowPDFSelection(NamedTuple):
+    """One mandatory row budget and one weight per complete coefficient row."""
+
+    coefficient_row_budget: int
+    complete_coefficient_pdf: torch.Tensor
+
+
+def coefficient_row_replay_uniforms(
     complete: PackedBasisRows,
-    intrinsic_graph: PackedBasisRefinementGraph,
-    policy: TaskBasisSelection,
+    source_identities: torch.Tensor,
+    replay_seed: int,
 ) -> torch.Tensor:
-    """Lower one shared selection law to a row ceiling per document."""
+    """Lower stable document and row identities to row-aligned U(0, 1].
 
-    document_count = complete.document_offsets.shape[0] - 1
-    match policy:
-        case BasisRejectionPolicy():
-            selected = select_refinement_nodes(
-                intrinsic_graph,
-                critical_epsilon=policy.critical_epsilon,
-                child_logit_tail_mass=policy.child_logit_tail_mass,
-            )
-            selected_documents = complete.document_ids.index_select(
-                0,
-                selected.coefficient_positions,
-            )
-            return selected_documents.bincount(minlength=document_count)
-        case {"coefficient_row_budget": (int() | float()) as budget}:
-            return torch.full(
-                (document_count,),
-                int(budget),
-                dtype=torch.int64,
-                device=complete.document_offsets.device,
-            )
-        case unsupported:
-            raise TypeError(
-                f"unsupported task-basis selection law {unsupported!r}"
-            )
-
-
-def selection_epsilon_and_tail(
-    selection: TaskBasisSelection,
-) -> tuple[float, float]:
-    """The declared (epsilon, tail-mass) coordinates of one selection law.
-
-    Under the sampling law the epsilon coordinate is the own-magnitude
-    component's declared critical-epsilon location — the family's one
-    epsilon operand; tail mass is not a sampling-law coordinate and is
-    recorded as zero.
+    The replay seed is execution state, not a coordinate of
+    ``CoefficientRowPDFSelection``. Source identities are document-aligned;
+    complete-row positions remain the source-authored document-local ordinal.
     """
 
-    match selection:
-        case BasisRejectionPolicy():
-            return float(selection.critical_epsilon), float(
-                selection.child_logit_tail_mass
-            )
-        case {"density": {"components": [*components]}}:
-            for component in components:
-                match component:
-                    case {
-                        "density": "own_magnitude_v1",
-                        "critical_epsilon": (int() | float()) as epsilon,
-                    }:
-                        return float(epsilon), 0.0
-                    case _:
-                        pass
-            raise ValueError(
-                "sampling selection declares no own-magnitude epsilon "
-                "location"
-            )
-        case unsupported:
-            raise TypeError(
-                f"unsupported task-basis selection law {unsupported!r}"
-            )
+    identities = source_identities.to(
+        dtype=torch.int64,
+        device=complete.document_ids.device,
+    ).index_select(0, complete.document_ids)
+    seed = torch.tensor(
+        replay_seed,
+        dtype=torch.int64,
+        device=identities.device,
+    )
+    mixed = mix_uint64(
+        mix_uint64(
+            mix_uint64(identities) ^ complete.complete_row_positions
+        )
+        ^ seed
+    )
+    mantissa_bits = 53
+    mantissa = torch.bitwise_and(
+        mixed,
+        mixed.new_tensor((1 << mantissa_bits) - 1),
+    )
+    return (mantissa.to(torch.float64) + 1.0) * (2.0 ** -mantissa_bits)
 
 
-def realize_task_basis_selection(
+def _document_normalized_row_pdf(
+    complete: PackedBasisRows,
+    complete_coefficient_pdf: torch.Tensor,
+) -> torch.Tensor:
+    """Normalize complete-row weights within each independent document."""
+
+    row_weights = complete_coefficient_pdf.to(
+        dtype=torch.float64,
+        device=complete.document_ids.device,
+    )
+    document_count = complete.document_offsets.shape[0] - 1
+    document_mass = row_weights.new_zeros(document_count)
+    document_mass.index_add_(
+        0,
+        complete.document_ids,
+        row_weights,
+    )
+    row_document_mass = document_mass.index_select(
+        0,
+        complete.document_ids,
+    )
+    return torch.where(
+        row_document_mass > 0,
+        row_weights
+        / row_document_mass.clamp_min(
+            torch.finfo(row_weights.dtype).tiny
+        ),
+        torch.zeros_like(row_weights),
+    )
+
+
+def _weighted_row_proposal_keys(
+    normalized_row_pdf: torch.Tensor,
+    replay_uniforms: torch.Tensor,
+) -> torch.Tensor:
+    """Replayable exponential-race keys for weighted sampling without replacement."""
+
+    tiny = torch.finfo(normalized_row_pdf.dtype).tiny
+    uniforms = replay_uniforms.to(
+        dtype=normalized_row_pdf.dtype,
+        device=normalized_row_pdf.device,
+    )
+    exponential = -torch.log(uniforms.clamp_min(tiny))
+    return torch.where(
+        normalized_row_pdf > 0,
+        torch.log(exponential) - torch.log(normalized_row_pdf),
+        torch.full_like(normalized_row_pdf, torch.inf),
+    )
+
+
+def _document_weighted_row_ranks(
+    complete: PackedBasisRows,
+    proposal_keys: torch.Tensor,
+    positive_support: torch.Tensor,
+) -> torch.Tensor:
+    """Return each complete row's document-local weighted proposal rank."""
+
+    row_positions = torch.arange(
+        proposal_keys.shape[0],
+        dtype=torch.int64,
+        device=proposal_keys.device,
+    )
+    key_order = torch.argsort(proposal_keys, stable=True)
+    keyed_rows = row_positions.index_select(0, key_order)
+    document_order = torch.argsort(
+        complete.document_ids.index_select(0, keyed_rows),
+        stable=True,
+    )
+    proposal_order = keyed_rows.index_select(0, document_order)
+    proposal_documents = complete.document_ids.index_select(
+        0,
+        proposal_order,
+    )
+    ordered_ranks = row_positions - complete.document_offsets.index_select(
+        0,
+        proposal_documents,
+    )
+    row_ranks = torch.empty_like(proposal_order)
+    row_ranks.index_copy_(0, proposal_order, ordered_ranks)
+    return torch.where(
+        positive_support,
+        row_ranks,
+        torch.full_like(row_ranks, row_ranks.shape[0]),
+    )
+
+
+def _node_activation_ranks(
+    graph: PackedBasisRefinementGraph,
+    row_proposal_ranks: torch.Tensor,
+) -> torch.Tensor:
+    """Propagate each earliest descendant row proposal to its ancestors."""
+
+    index = graph.index
+    unactivated_rank = row_proposal_ranks.shape[0]
+    activation_ranks = torch.full_like(
+        index.node_stages,
+        unactivated_rank,
+    )
+    activation_ranks.scatter_reduce_(
+        0,
+        index.coefficient_node_positions,
+        row_proposal_ranks,
+        reduce="amin",
+        include_self=True,
+    )
+    maximum_stage = bounded_maximum_stage(index.node_stages)
+    for stage in reversed(range(1, maximum_stage + 1)):
+        stage_nodes = torch.nonzero(index.node_stages.eq(stage)).flatten()
+        activation_ranks.scatter_reduce_(
+            0,
+            index.parent_positions.index_select(0, stage_nodes),
+            activation_ranks.index_select(0, stage_nodes),
+            reduce="amin",
+            include_self=True,
+        )
+    return activation_ranks
+
+
+def realize_coefficient_row_pdf_budget(
     complete: PackedBasisRows,
     intrinsic_graph: PackedBasisRefinementGraph,
     complete_coefficient_energy: torch.Tensor,
-    selection: TaskBasisSelection,
+    selection: CoefficientRowPDFSelection,
+    *,
+    replay_uniforms: torch.Tensor,
 ) -> RealizedBasisRejection:
-    """Realize the ONE declared selection law shared by every source.
+    """Realize one complete-row PDF under a per-document row budget.
 
-    A mapping declares the universal composed-PDF rejection sampler with
-    its budget (`sample_basis_rejection`): fine-to-coarse, ancestor-closed,
-    scale-free — coarse content survives whenever anything survives. The
-    threshold policy is the deterministic large-weight limit of the same
-    family, retained for identity-policy evaluation replays.
+    The PDF has exactly one nonnegative weight per complete coefficient row.
+    Each document is normalized and sampled independently by a replayable
+    weighted-without-replacement exponential race. Node activation ranks are
+    the earliest proposals among all coefficient rows in their descendant
+    subtrees, so every node and all rows it owns are charged exactly once at
+    first activation. The first activation group that would exceed the scalar
+    row budget terminates the accepted proposal prefix; this is not a knapsack
+    fill. Roots and the ancestor closure of source-mandatory nodes are the
+    unavoidable floor, including when that floor already exceeds the budget.
+    Final rows and rejection intervals are gathered by the shared causal graph
+    reduction, not by proposal order.
     """
 
-    match selection:
-        case BasisRejectionPolicy():
-            return realize_basis_rejection(
-                complete,
-                intrinsic_graph,
-                complete_coefficient_energy,
-                selection,
-            )
-        case Mapping():
-            return sample_basis_rejection(
-                complete,
-                intrinsic_graph,
-                complete_coefficient_energy,
-                selection,
-            )
-        case unsupported:
-            raise TypeError(
-                f"unsupported task-basis selection law {unsupported!r}"
-            )
+    index = intrinsic_graph.index
+    normalized_pdf = _document_normalized_row_pdf(
+        complete,
+        selection.complete_coefficient_pdf,
+    )
+    proposal_keys = _weighted_row_proposal_keys(
+        normalized_pdf,
+        replay_uniforms,
+    )
+    row_proposal_ranks = _document_weighted_row_ranks(
+        complete,
+        proposal_keys,
+        normalized_pdf > 0,
+    )
+    node_activation_ranks = _node_activation_ranks(
+        intrinsic_graph,
+        row_proposal_ranks,
+    )
+    minimum_retained_nodes = close_refinement_node_mask(
+        intrinsic_graph,
+        torch.zeros_like(intrinsic_graph.node_mandatory),
+    )
+    node_row_counts = index.node_coefficient_offsets.diff()
+    node_documents = index.root_spans.document_ids.index_select(
+        0,
+        index.node_root_span_positions,
+    )
+    document_count = complete.document_offsets.shape[0] - 1
+    floor_row_counts = node_row_counts.new_zeros(document_count)
+    floor_row_counts.index_add_(
+        0,
+        node_documents[minimum_retained_nodes],
+        node_row_counts[minimum_retained_nodes],
+    )
+
+    row_count = complete.values.shape[0]
+    activates_under_budget = (
+        ~minimum_retained_nodes & (node_activation_ranks < row_count)
+    )
+    activation_slots = complete.document_offsets.index_select(
+        0,
+        node_documents[activates_under_budget],
+    ) + node_activation_ranks[activates_under_budget]
+    activation_row_costs = node_row_counts.new_zeros(row_count)
+    activation_row_costs.index_add_(
+        0,
+        activation_slots,
+        node_row_counts[activates_under_budget],
+    )
+    cumulative_costs = activation_row_costs.cumsum(0)
+    cumulative_with_origin = torch.cat(
+        (cumulative_costs.new_zeros(1), cumulative_costs)
+    )
+    document_cost_origins = cumulative_with_origin.index_select(
+        0,
+        complete.document_offsets[:-1],
+    )
+    document_cumulative_costs = cumulative_costs - (
+        document_cost_origins.index_select(0, complete.document_ids)
+    )
+    effective_row_ceilings = torch.maximum(
+        floor_row_counts,
+        floor_row_counts.new_full(
+            floor_row_counts.shape,
+            selection.coefficient_row_budget,
+        ),
+    )
+    accepted_rank_slots = (
+        document_cumulative_costs
+        + floor_row_counts.index_select(0, complete.document_ids)
+        <= effective_row_ceilings.index_select(0, complete.document_ids)
+    )
+    accepted_prefix_lengths = torch.bincount(
+        complete.document_ids[accepted_rank_slots],
+        minlength=document_count,
+    )
+    retained_nodes = minimum_retained_nodes | (
+        node_activation_ranks
+        < accepted_prefix_lengths.index_select(0, node_documents)
+    )
+
+    return realize_basis_selection(
+        complete,
+        intrinsic_graph,
+        complete_coefficient_energy,
+        select_refinement_nodes_from_node_mask(
+            intrinsic_graph,
+            retained_nodes,
+        ),
+    )
+
+
+def realize_uniform_coefficient_row_budget(
+    complete: PackedBasisRows,
+    intrinsic_graph: PackedBasisRefinementGraph,
+    complete_coefficient_energy: torch.Tensor,
+    coefficient_row_budget: int,
+    source_identities: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> RealizedBasisRejection:
+    """Realize the immediate uniform-PDF baseline through the sole selector."""
+
+    return realize_coefficient_row_pdf_budget(
+        complete,
+        intrinsic_graph,
+        complete_coefficient_energy,
+        CoefficientRowPDFSelection(
+            coefficient_row_budget=coefficient_row_budget,
+            complete_coefficient_pdf=torch.ones(
+                complete.values.shape[0],
+                dtype=torch.float32,
+                device=complete.values.device,
+            ),
+        ),
+        replay_uniforms=coefficient_row_replay_uniforms(
+            complete,
+            source_identities,
+            replay_seed,
+        ),
+    )
 
 
 def realize_basis_selection(
@@ -190,97 +382,10 @@ def realize_basis_selection(
     )
 
 
-def realize_basis_rejection(
-    complete: PackedBasisRows,
-    intrinsic_graph: PackedBasisRefinementGraph,
-    complete_coefficient_energy: torch.Tensor,
-    policy: BasisRejectionPolicy,
-) -> RealizedBasisRejection:
-    """Restrict one complete coefficient relation by its declared graph policy."""
-
-    return realize_basis_selection(
-        complete,
-        intrinsic_graph,
-        complete_coefficient_energy,
-        select_refinement_nodes(
-            intrinsic_graph,
-            critical_epsilon=policy.critical_epsilon,
-            child_logit_tail_mass=policy.child_logit_tail_mass,
-        ),
-    )
-
-
-def sample_basis_rejection(
-    complete: PackedBasisRows,
-    intrinsic_graph: PackedBasisRefinementGraph,
-    complete_coefficient_energy: torch.Tensor,
-    rejection_sampling: Mapping[str, object],
-) -> RealizedBasisRejection:
-    """Sample one sparsification from the declared composed density.
-
-    The third rejection rule beside epsilon-threshold and child-logit tail
-    selection: the declared configuration composes literal per-node
-    log-density fields, ONE sampler draws a replayable retained mask from
-    that composition, and the shared node-mask closure realizes it. Distinct
-    ``sampling_seed`` values yield distinct ancestor-closed sparsifications
-    of the same signal — a distribution, not a gate. Optional per-document
-    ``coefficient_row_budget`` is a declared operand; nothing is inferred.
-
-    Fragment shape:
-
-        {"density": {"components": [...]},
-         "sampling_seed": 7,
-         "coefficient_row_budget": 4096}   # optional
-    """
-
-    row_energy = live_row_energy(
-        complete.values,
-        complete.valid_counts,
-    )
-    log_density = refinement_rejection_log_density_from_mapping(
-        intrinsic_graph,
-        row_energy,
-        rejection_sampling["density"],
-    )
-    retained = close_refinement_node_mask(
-        intrinsic_graph,
-        sample_refinement_rejection_mask(
-            intrinsic_graph,
-            log_density,
-            sampling_seed=int(rejection_sampling["sampling_seed"]),
-        ),
-    )
-    match rejection_sampling:
-        case {"coefficient_row_budget": (int() | float()) as budget}:
-            document_count = complete.document_offsets.shape[0] - 1
-            retained = cap_refinement_mask_to_row_budgets(
-                intrinsic_graph,
-                retained,
-                log_density,
-                torch.full(
-                    (document_count,),
-                    int(budget),
-                    dtype=torch.int64,
-                    device=complete.document_offsets.device,
-                ),
-            )
-        case _:
-            pass
-    return realize_basis_selection(
-        complete,
-        intrinsic_graph,
-        complete_coefficient_energy,
-        select_refinement_nodes_from_node_mask(intrinsic_graph, retained),
-    )
-
-
 __all__ = [
+    "CoefficientRowPDFSelection",
     "RealizedBasisRejection",
-    "TaskBasisSelection",
-    "realize_task_basis_selection",
-    "selection_epsilon_and_tail",
-    "basis_policy_row_budgets",
-    "realize_basis_rejection",
-    "realize_basis_selection",
-    "sample_basis_rejection",
+    "coefficient_row_replay_uniforms",
+    "realize_coefficient_row_pdf_budget",
+    "realize_uniform_coefficient_row_budget",
 ]

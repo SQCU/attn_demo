@@ -17,7 +17,6 @@ from typing import NamedTuple
 import torch
 
 from . import basis_geometry as geometry_schema
-from .basis_rejection import TaskBasisSelection, realize_task_basis_selection
 from .basis_rows import (
     PackedBasisRefinementGraph,
     PackedBasisRows,
@@ -45,6 +44,7 @@ from .model_tensor_packets import (
     empty_basis_rate_observations,
     task_basis_encoder_packet,
 )
+from .header import realize_uniform_coefficient_row_budget
 from .parametric_scenegraph import (
     ParametricSceneConfig,
     ParametricSceneSample,
@@ -60,7 +60,10 @@ from .source_sampling import (
     integer_range,
     mixed_stream_seed,
 )
-from .task_basis_types import PreparedTaskBasisAutoencoding
+from .task_basis_types import (
+    PreparedTaskBasisAutoencoding,
+    UniformCoefficientRowPDFPreparation,
+)
 from .task_metric_relation import TaskMetricRelation
 
 
@@ -613,13 +616,15 @@ def analyze_pulse_echo_chirplets(
 
 def _selected_pulse_documents(
     complete: PackedPulseEchoDocuments,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
 ) -> PackedPulseEchoDocuments:
-    selected = realize_task_basis_selection(
+    selected = realize_uniform_coefficient_row_budget(
         complete.complete_rows,
         complete.intrinsic_graph,
         complete.complete_coefficient_energy,
-        policy,
+        selection_preparation.coefficient_row_budget,
+        complete.source_identities,
+        replay_seed=selection_preparation.replay_seed,
     )
     return PackedPulseEchoDocuments(
         rows=selected.rows,
@@ -671,10 +676,13 @@ def analyze_pulse_echo_source(
 
 def prepare_analyzed_pulse_echo_autoencoding(
     analyzed: AnalyzedPulseEchoSource,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
-    target = _selected_pulse_documents(analyzed.complete, policy)
+    target = _selected_pulse_documents(
+        analyzed.complete,
+        selection_preparation,
+    )
     boundary = finite_product_chirplet_coefficient_row_boundary(
         target.complete_rows
     )
@@ -693,8 +701,7 @@ def prepare_analyzed_pulse_echo_autoencoding(
                 target.complete_rows.values,
             ),
         ),
-        policy=policy,
-        policy_row_budgets=target.rows.document_offsets.diff(),
+        selection_preparation=selection_preparation,
     )
 
 
@@ -705,7 +712,7 @@ def prepare_pulse_echo_autoencoding(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     return prepare_analyzed_pulse_echo_autoencoding(
@@ -717,7 +724,7 @@ def prepare_pulse_echo_autoencoding(
             device,
             sample_ids,
         ),
-        policy,
+        selection_preparation,
         coefficient_preconditioning,
     )
 

@@ -22,10 +22,10 @@ from codec.task_basis_artifacts import (
 )
 from src.data.header import (
     PackedBasisRows,
-    TaskBasisSelection,
     TaskMetricRelation,
     TaskMetricTable,
 )
+from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
 from src.data.haar_task_basis import HaarTaskBasisConfig
 from src.data.haar_source_form import (
     HaarSynthesisGeometry,
@@ -226,7 +226,7 @@ def publish_haar_task_basis_evaluation_artifacts(
     rows: PackedBasisRows,
     interpretation: HaarTaskBasisInterpretation,
     relation: TaskMetricRelation,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:
@@ -263,7 +263,7 @@ def publish_haar_task_basis_evaluation_artifacts(
                 selected,
                 target_fields,
                 reconstruction_fields,
-                selection=policy,
+                selection=selection_preparation,
                 representative_source_identities=(
                     representative_source_identities
                 ),

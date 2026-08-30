@@ -8,7 +8,6 @@ from typing import NamedTuple
 import torch
 
 from .coefficients import CoefficientBatch
-from .basis_rejection import TaskBasisSelection
 from .basis_rows import PackedBasisRows
 from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
@@ -38,7 +37,10 @@ from .task_metric_relation import (
     basis_scalar_histogram_kl,
     sum_by,
 )
-from .task_basis_types import PreparedTaskBasisAutoencoding
+from .task_basis_types import (
+    PreparedTaskBasisAutoencoding,
+    UniformCoefficientRowPDFPreparation,
+)
 
 
 class HaarTaskBasisConfig(NamedTuple):
@@ -157,7 +159,7 @@ def haar_task_metric_relation(
         retained_coefficient_rows=retained_rows,
         retained_scalar_counts=retained_scalars,
         conditioning_reconstruction_squared_error=conditioning_error,
-        policy_rejection_squared_error=rejected,
+        selection_rejection_squared_error=rejected,
         total_squared_error=total_error,
         population_normalized_total_squared_error=(
             population_normalized_total_error
@@ -291,12 +293,12 @@ def analyze_haar_task_basis_source(
 
 def prepare_analyzed_haar_task_basis_autoencoding(
     complete: HaarCoefficientRelation,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     target = reject_haar_coefficients(
         complete,
-        policy,
+        selection_preparation,
     )
     boundary = haar_coefficient_row_boundary(target.complete_rows)
     return PreparedTaskBasisAutoencoding(
@@ -314,8 +316,7 @@ def prepare_analyzed_haar_task_basis_autoencoding(
                 target.complete_rows.values,
             ),
         ),
-        policy=policy,
-        policy_row_budgets=target.rows.document_offsets.diff(),
+        selection_preparation=selection_preparation,
     )
 
 
@@ -325,7 +326,7 @@ def prepare_haar_task_basis_autoencoding(
     model_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     del device
@@ -336,7 +337,7 @@ def prepare_haar_task_basis_autoencoding(
             model_configuration,
             sample_ids,
         ),
-        policy,
+        selection_preparation,
         coefficient_preconditioning,
     )
 

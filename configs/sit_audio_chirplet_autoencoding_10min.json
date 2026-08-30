@@ -11,16 +11,11 @@
   "training": {
     "maximum_training_seconds": 600.0,
     "telemetry_every_steps": 4,
-    "policy_distribution": {
-      "name": "critical_epsilon_child_logit_tail_v1",
-      "sampling_seed": 92753,
-      "critical_epsilon_minimum": 0.125,
-      "critical_epsilon_maximum": 4.0,
-      "critical_epsilon_log_mean": 0.0,
-      "critical_epsilon_log_std": 1.0,
-      "child_logit_tail_mass_minimum": 0.0,
-      "child_logit_tail_mass_maximum": 0.35
+    "coefficient_selection": {
+      "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+      "coefficient_row_budget": 4096
     },
+    "coefficient_selection_replay_seed": 92753,
     "optimizer": {
       "learning_rate": 0.00017,
       "header_rvq_learning_rate_multiplier": 50.0,

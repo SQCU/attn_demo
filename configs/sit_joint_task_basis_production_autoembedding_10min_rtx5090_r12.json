@@ -52,26 +52,10 @@
   },
   "workload_tool": "tools/train_sit_task_basis_autoembedding.py",
   "training": {
-    "rejection_sampling": {
-      "density": {
-        "components": [
-          {
-            "density": "own_magnitude_v1",
-            "weight": 4.0,
-            "critical_epsilon": 1.0
-          },
-          {
-            "density": "sibling_deviation_v1",
-            "weight": 1.0
-          },
-          {
-            "density": "subtree_undercommitment_v1",
-            "weight": 1.0
-          }
-        ]
-      },
-      "sampling_seed": 92756,
+    "coefficient_selection": {
+      "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
       "coefficient_row_budget": 4096
-    }
+    },
+    "coefficient_selection_replay_seed": 92756
   }
 }

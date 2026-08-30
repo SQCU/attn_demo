@@ -1,17 +1,20 @@
 """One format authority for complete task-basis training and evaluation."""
 
 TASK_BASIS_CHECKPOINT_FORMAT = (
-    "sit_task_basis_training_v20_fp32_master_wallclock_population_rms_"
-    "packed_ragged_320_640"
+    "sit_task_basis_training_v21_uniform_complete_row_pdf_budget_"
+    "fp32_master_wallclock_population_rms_packed_ragged_320_640"
 )
 TASK_BASIS_EVALUATION_FORMAT = (
-    "sit_task_basis_evaluation_v23_model_reconstruction_mse_histogram_kl"
+    "sit_task_basis_evaluation_v24_uniform_complete_row_pdf_budget_"
+    "model_reconstruction_mse_histogram_kl"
 )
 TASK_BASIS_EVALUATION_SERIES_FORMAT = (
-    "sit_task_basis_evaluation_series_v23_model_reconstruction_mse_histogram_kl"
+    "sit_task_basis_evaluation_series_v24_uniform_complete_row_pdf_budget_"
+    "model_reconstruction_mse_histogram_kl"
 )
 TASK_BASIS_TRAINING_TRAJECTORY_FORMAT = (
-    "task_basis_training_trajectory_v27_documents_loss_mse_histogram_kl"
+    "task_basis_training_trajectory_v28_uniform_complete_row_pdf_budget_"
+    "documents_loss_mse_histogram_kl"
 )
 TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT = (
     "task_basis_training_telemetry_record_v5_documents_loss_derivative"

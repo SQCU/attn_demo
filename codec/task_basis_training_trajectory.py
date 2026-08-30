@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from codec.literal_numeric import literal_integer
 from codec.task_basis_evidence_receipt import quality_metric_case
 from codec.metric_figure_rendering import (
     MetricFigureLayout,
@@ -36,9 +37,9 @@ ROOT = Path(__file__).resolve().parents[1]
 class TrainingMetricSeries(NamedTuple):
     relation: str
     table: str
-    policy: str
-    critical_epsilon: float
-    child_logit_tail_mass: float
+    complete_coefficient_pdf: str
+    coefficient_row_budget: int
+    selection_replay_seed: int
     metric: str
     training_seconds: tuple[float, ...]
     mean: tuple[float, ...]
@@ -120,9 +121,15 @@ def _append_evaluation_series(
         TrainingMetricSeries(
             relation=relation_name,
             table=first[relation_key]["tables"][table_index]["name"],
-            policy=str(first["policy"]),
-            critical_epsilon=float(first["critical_epsilon"]),
-            child_logit_tail_mass=float(first["child_logit_tail_mass"]),
+            complete_coefficient_pdf=str(first["complete_coefficient_pdf"]),
+            coefficient_row_budget=literal_integer(
+                first["coefficient_row_budget"],
+                "evaluation coefficient row budget",
+            ),
+            selection_replay_seed=literal_integer(
+                first["selection_replay_seed"],
+                "evaluation selection replay seed",
+            ),
             metric=metric,
             training_seconds=tuple(
                 float(report["training_state"]["training_seconds"])
@@ -136,27 +143,32 @@ def _append_evaluation_series(
 
 def _trajectory_output_index(
     outputs: Sequence[Mapping[str, object]],
-    policy_name: str,
-    critical_epsilon: float,
-    tail_mass: float,
+    complete_coefficient_pdf: str,
+    coefficient_row_budget: int,
+    selection_replay_seed: int,
 ) -> int:
     selected = []
     for index, output in enumerate(outputs):
         match output:
             case {
-                "policy": str() as candidate_policy,
-                "critical_epsilon": float() | int() as candidate_epsilon,
-                "child_logit_tail_mass": float() | int() as candidate_tail_mass,
+                "complete_coefficient_pdf": str() as candidate_pdf,
+                "coefficient_row_budget": candidate_budget_value,
+                "selection_replay_seed": candidate_replay_seed_value,
             }:
-                match (
-                    candidate_policy == policy_name,
-                    float(candidate_epsilon) == critical_epsilon,
-                    float(candidate_tail_mass) == tail_mass,
+                candidate_budget = literal_integer(
+                    candidate_budget_value,
+                    "evaluation coefficient row budget",
+                )
+                candidate_replay_seed = literal_integer(
+                    candidate_replay_seed_value,
+                    "evaluation selection replay seed",
+                )
+                if (
+                    candidate_pdf == complete_coefficient_pdf
+                    and candidate_budget == coefficient_row_budget
+                    and candidate_replay_seed == selection_replay_seed
                 ):
-                    case (True, True, True):
-                        selected.append(index)
-                    case _:
-                        pass
+                    selected.append(index)
             case malformed:
                 raise TypeError(f"unsupported evaluation output {malformed!r}")
     match tuple(selected):
@@ -164,7 +176,9 @@ def _trajectory_output_index(
             return output_index
         case malformed:
             raise KeyError(
-                f"trajectory policy is not unique for {policy_name!r}: "
+                "trajectory coefficient selection is not unique for "
+                f"{complete_coefficient_pdf!r}, {coefficient_row_budget}, "
+                f"replay {selection_replay_seed}: "
                 f"{malformed!r}"
             )
 
@@ -240,22 +254,29 @@ def _evaluation_series(
 ) -> tuple[TrainingMetricSeries, ...]:
     match trajectory:
         case {
-            "training_trajectory_policy": {
-                "name": str() as policy_name,
-                "critical_epsilon": float() | int() as critical_epsilon,
-                "child_logit_tail_mass": float() | int() as tail_mass,
-            }
+            "training_trajectory_selection": {
+                "complete_coefficient_pdf": str() as complete_pdf,
+                "coefficient_row_budget": coefficient_row_budget_value,
+            },
+            "training_trajectory_replay_seed": replay_seed_value,
         }:
-            pass
+            coefficient_row_budget = literal_integer(
+                coefficient_row_budget_value,
+                "training trajectory coefficient row budget",
+            )
+            selection_replay_seed = literal_integer(
+                replay_seed_value,
+                "training trajectory replay seed",
+            )
         case malformed:
             raise TypeError(
                 f"unsupported training trajectory configuration {malformed!r}"
             )
     output_index = _trajectory_output_index(
         reports[0]["outputs"],
-        policy_name,
-        float(critical_epsilon),
-        float(tail_mass),
+        complete_pdf,
+        coefficient_row_budget,
+        selection_replay_seed,
     )
     retained = []
     _append_quality_relation_series(
@@ -356,9 +377,15 @@ def _member_evaluation_schema(
 ) -> tuple[object, ...]:
     return tuple(
         (
-            str(output["policy"]),
-            float(output["critical_epsilon"]),
-            float(output["child_logit_tail_mass"]),
+            str(output["complete_coefficient_pdf"]),
+            literal_integer(
+                output["coefficient_row_budget"],
+                "evaluation coefficient row budget",
+            ),
+            literal_integer(
+                output["selection_replay_seed"],
+                "evaluation selection replay seed",
+            ),
             _serialized_metric_relation_schema(output["task_relation"]),
             _serialized_metric_relation_schema(
                 output["secondary_synthesis_relation"]
@@ -577,9 +604,9 @@ def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
     return {
         "relation": series.relation,
         "table": series.table,
-        "policy": series.policy,
-        "critical_epsilon": series.critical_epsilon,
-        "child_logit_tail_mass": series.child_logit_tail_mass,
+        "complete_coefficient_pdf": series.complete_coefficient_pdf,
+        "coefficient_row_budget": series.coefficient_row_budget,
+        "selection_replay_seed": series.selection_replay_seed,
         "metric": series.metric,
         "training_seconds": series.training_seconds,
         "mean": series.mean,

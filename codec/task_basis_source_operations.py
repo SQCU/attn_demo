@@ -52,7 +52,6 @@ from src.data.header import (
     CoefficientPopulationPreconditioning,
     PackedBasisAutoencoding,
     PackedBasisRows,
-    TaskBasisSelection,
     TaskMetricRelation,
     pack_basis_autoencoding_packets,
 )
@@ -100,7 +99,10 @@ from src.data.task_basis_types import (
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisMicrobatch,
     PreparedTaskBasisSourceGroup,
+    UniformCoefficientRowPDFPreparation,
 )
+
+
 def open_task_basis_source(
     source_case: TaskBasisSourceCase,
     *,
@@ -185,7 +187,7 @@ def prepare_task_basis_source_autoencoding(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     analyzed = analyze_task_basis_source(
@@ -199,7 +201,7 @@ def prepare_task_basis_source_autoencoding(
     return prepare_analyzed_task_basis_source_autoencoding(
         source_case,
         analyzed,
-        policy,
+        selection_preparation,
         coefficient_preconditioning,
     )
 
@@ -210,7 +212,7 @@ def _prepare_task_basis_microbatch_source_groups(
     model_configuration: Mapping[str, object],
     device: torch.device,
     selections: tuple[TaskBasisMicrobatchSelection, ...],
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
 ) -> tuple[PreparedTaskBasisSourceGroup, ...]:
     """Prepare each sampled source subset once inside one physical microbatch."""
 
@@ -224,7 +226,7 @@ def _prepare_task_basis_microbatch_source_groups(
                 group.member.source_configuration,
                 device,
                 group.source_identities,
-                policy,
+                selection_preparation,
                 group.member.coefficient_preconditioning,
             ),
         )
@@ -241,7 +243,7 @@ def prepare_task_basis_autoencoding_microbatch(
     model_configuration: Mapping[str, object],
     device: torch.device,
     selections: tuple[TaskBasisMicrobatchSelection, ...],
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
 ) -> PreparedTaskBasisMicrobatch:
     """Lower one heterogeneous ragged physical microbatch in one data call."""
 
@@ -251,7 +253,7 @@ def prepare_task_basis_autoencoding_microbatch(
         model_configuration,
         device,
         selections,
-        policy,
+        selection_preparation,
     )
     return PreparedTaskBasisMicrobatch(
         autoencoding=pack_basis_autoencoding_packets(
@@ -323,32 +325,32 @@ def analyze_task_basis_source(
 def prepare_analyzed_task_basis_source_autoencoding(
     source_case: TaskBasisSourceCase,
     analyzed: object,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     match source_case, analyzed:
         case AudioChirpletConfig(), AnalyzedAudioChirpletSource():
             return prepare_analyzed_audio_chirplet_autoencoding(
                 analyzed,
-                policy,
+                selection_preparation,
                 coefficient_preconditioning,
             )
         case HaarTaskBasisConfig(), HaarCoefficientRelation():
             return prepare_analyzed_haar_task_basis_autoencoding(
                 analyzed,
-                policy,
+                selection_preparation,
                 coefficient_preconditioning,
             )
         case MotionChirpletConfig(), AnalyzedMotionChirpletSource():
             return prepare_analyzed_motion_chirplet_autoencoding(
                 analyzed,
-                policy,
+                selection_preparation,
                 coefficient_preconditioning,
             )
         case PulseEchoConfig(), AnalyzedPulseEchoSource():
             return prepare_analyzed_pulse_echo_autoencoding(
                 analyzed,
-                policy,
+                selection_preparation,
                 coefficient_preconditioning,
             )
         case unsupported:
@@ -512,7 +514,7 @@ def publish_task_basis_evaluation_artifacts(
     rows: PackedBasisRows,
     interpretation: object,
     relation: TaskMetricRelation,
-    policy: TaskBasisSelection,
+    selection_preparation: UniformCoefficientRowPDFPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ):
@@ -524,7 +526,7 @@ def publish_task_basis_evaluation_artifacts(
                 rows,
                 interpretation,
                 relation,
-                policy,
+                selection_preparation,
                 representative_source_identities,
                 configuration,
             )
@@ -535,7 +537,7 @@ def publish_task_basis_evaluation_artifacts(
                 rows,
                 interpretation,
                 relation,
-                policy,
+                selection_preparation,
                 representative_source_identities,
                 configuration,
             )
@@ -546,7 +548,7 @@ def publish_task_basis_evaluation_artifacts(
                 rows,
                 interpretation,
                 relation,
-                policy,
+                selection_preparation,
                 representative_source_identities,
                 configuration,
             )
@@ -557,7 +559,7 @@ def publish_task_basis_evaluation_artifacts(
                 rows,
                 interpretation,
                 relation,
-                policy,
+                selection_preparation,
                 representative_source_identities,
                 configuration,
             )

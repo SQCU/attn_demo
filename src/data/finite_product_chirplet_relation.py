@@ -159,7 +159,7 @@ def finite_product_chirplet_task_metric_relation(
     """Apply one support/value/rate relation to every finite-product basis.
 
     Sources own the meaning and names of their explicit address columns.  The
-    support union, policy/autoencoding decomposition, normalized component
+    support union, selection/autoencoding decomposition, normalized component
     histogram, and error covariance are otherwise identical for every domain
     rank and every temporal-axis count.
     """
@@ -205,7 +205,7 @@ def finite_product_chirplet_task_metric_relation(
         conditioning_rows.document_ids,
         document_count,
     )
-    policy_rejection_squared_error = (
+    selection_rejection_squared_error = (
         target.complete_coefficient_energy
         - conditioning_energy
     )
@@ -224,7 +224,7 @@ def finite_product_chirplet_task_metric_relation(
             conditioning_reconstruction_squared_error=(
                 conditioning_reconstruction_squared_error
             ),
-            policy_rejection_squared_error=policy_rejection_squared_error,
+            selection_rejection_squared_error=selection_rejection_squared_error,
             total_squared_error=total_squared_error,
             population_normalized_total_squared_error=(
                 population_normalized_total_squared_error

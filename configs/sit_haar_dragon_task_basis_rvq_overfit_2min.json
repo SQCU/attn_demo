@@ -7,16 +7,11 @@
   "training": {
     "maximum_training_seconds": 120.0,
     "telemetry_every_steps": 1,
-    "policy_distribution": {
-      "name": "critical_epsilon_child_logit_tail_v1",
-      "sampling_seed": 92754,
-      "critical_epsilon_minimum": 1.0,
-      "critical_epsilon_maximum": 1.0,
-      "critical_epsilon_log_mean": 0.0,
-      "critical_epsilon_log_std": 0.0,
-      "child_logit_tail_mass_minimum": 0.1,
-      "child_logit_tail_mass_maximum": 0.1
-    }
+    "coefficient_selection": {
+      "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+      "coefficient_row_budget": 4096
+    },
+    "coefficient_selection_replay_seed": 92754
   },
   "checkpoint": {
     "directory": "runs/sit_haar_dragon_task_basis_rvq_exact_optimizer_overfit_2min"
