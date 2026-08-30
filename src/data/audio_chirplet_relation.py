@@ -11,18 +11,18 @@ from .audio_chirplet_types import (
     WINDOW_ORDINAL_ADDRESS_COLUMN,
     PackedAudioChirpletDocuments,
 )
-from .basis_rows import PackedBasisLayout, PackedBasisRows
-from .coefficient_population_preconditioning import (
-    coefficient_population_sigmas,
-)
-from .task_metric_relation import (
+from .header import (
     BasisCoefficientUnion,
+    PackedBasisLayout,
+    PackedBasisRows,
     accumulate_normalized_group_histogram_counts_,
     allocate_normalized_group_histogram_counts,
+    basis_complete_row_storage_positions,
     basis_coefficient_document_metrics,
     basis_coefficient_union,
     basis_coefficient_union_population_sigmas,
     basis_scalar_histogram_kl,
+    coefficient_population_sigmas,
     finalize_normalized_group_histogram_kl,
     sum_by,
 )
@@ -394,10 +394,15 @@ def _frame_relation(
             < union.scalar_counts[row_slice, None]
         )
         scalar_groups = groups[:, None].expand_as(live)[live]
+        storage_positions = basis_complete_row_storage_positions(
+            complete_layout,
+            union.document_ids[row_slice],
+            union.complete_row_positions[row_slice],
+        )
         sigma_positions = (
             complete_layout.population_sigma_positions.index_select(
                 0,
-                union.complete_row_positions[row_slice],
+                storage_positions,
             )
         )
         normalization = coefficient_population_sigmas(

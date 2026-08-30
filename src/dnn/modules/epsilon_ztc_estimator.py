@@ -798,6 +798,7 @@ def epsilon_ztc_training_relation(
         + 8.0 * estimator_pairs * hidden
     )
     added_matmul_flops = encoder_dense_flops + estimator_dense_flops
+    conditioning_omissions = relation.conditioning_omissions
     metric_columns = torch.stack(
         (
             shallow_field_document,
@@ -815,6 +816,18 @@ def epsilon_ztc_training_relation(
             encoder_pairs,
             estimator_pairs,
             added_matmul_flops,
+            conditioning_omissions.rejected_refinement_node_counts.to(
+                torch.float64
+            ),
+            conditioning_omissions.omitted_coefficient_row_counts.to(
+                torch.float64
+            ),
+            conditioning_omissions.omitted_coefficient_scalar_counts.to(
+                torch.float64
+            ),
+            conditioning_omissions.omitted_coefficient_input_bytes.to(
+                torch.float64
+            ),
         ),
         dim=1,
     )
@@ -854,6 +867,10 @@ def epsilon_ztc_training_relation(
             "epsilon_ztc_censored_encoder_attention_pair_count",
             "epsilon_ztc_estimator_attention_pair_count",
             "epsilon_ztc_added_matmul_flops",
+            "rejected_refinement_node_count",
+            "encoder_conditioning_omitted_coefficient_row_count",
+            "encoder_conditioning_omitted_coefficient_scalar_count",
+            "encoder_conditioning_omitted_input_byte_count",
         ),
         metric_columns=metric_columns,
         objective=objective,

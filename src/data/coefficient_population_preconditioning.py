@@ -290,18 +290,6 @@ def bind_configured_coefficient_preconditioning(
     )
 
 
-def selected_coefficient_sigma_positions(
-    preconditioning: PackedCoefficientPreconditioning,
-    complete_row_positions: torch.Tensor,
-) -> torch.Tensor:
-    """Transport source selection through the complete-row foreign key."""
-
-    return preconditioning.complete_row_sigma_positions.index_select(
-        0,
-        complete_row_positions,
-    )
-
-
 def coefficient_population_sigmas(
     population: PackedCoefficientPopulationSigma,
     sigma_positions: torch.Tensor,
@@ -350,5 +338,4 @@ __all__: Sequence[str] = (
     "pack_coefficient_population_sigma",
     "precondition_coefficient_values",
     "restore_coefficient_values",
-    "selected_coefficient_sigma_positions",
 )

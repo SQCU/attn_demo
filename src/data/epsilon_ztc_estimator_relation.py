@@ -76,6 +76,7 @@ class PreparedEpsilonZTCRelation(NamedTuple):
 
     sequence: PackedEpsilonZTCCensoredSequenceLayout
     targets: PackedEpsilonZTCTargets
+    conditioning_omissions: "PackedEncoderConditioningOmissionCounts"
 
 
 class PackedEpsilonZTCDocumentCounts(NamedTuple):
@@ -83,6 +84,21 @@ class PackedEpsilonZTCDocumentCounts(NamedTuple):
 
     candidate_counts: torch.Tensor
     rate_observation_counts: torch.Tensor
+
+
+class PackedEncoderConditioningOmissionCounts(NamedTuple):
+    """Rows omitted from coefficient conditioning before H projection.
+
+    Input bytes use the packet value dtype and each row's live scalar count.
+    They describe values excluded from the selected encoder-conditioning
+    relation, not source-container reads or storage that already supplied the
+    complete supervised target.
+    """
+
+    rejected_refinement_node_counts: torch.Tensor
+    omitted_coefficient_row_counts: torch.Tensor
+    omitted_coefficient_scalar_counts: torch.Tensor
+    omitted_coefficient_input_bytes: torch.Tensor
 
 
 def _node_document_ids(packet: BasisEncoderTensorPacket) -> torch.Tensor:
@@ -115,6 +131,47 @@ def _candidate_edge_parents(packet: BasisEncoderTensorPacket) -> torch.Tensor:
     return index.parent_positions.index_select(
         0,
         packet.intrinsic_sparsity.field_node_positions,
+    )
+
+
+def encoder_conditioning_omission_counts(
+    packet: BasisEncoderTensorPacket,
+) -> PackedEncoderConditioningOmissionCounts:
+    """Measure coefficient inputs omitted before H projection and attention."""
+
+    document_count = packet.rows.document_offsets.shape[0] - 1
+    node_documents = _node_document_ids(packet)
+    node_present = _present_node_mask(packet)
+    skipped_node_counts = torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=node_documents.device,
+    ).index_add(
+        0,
+        node_documents[~node_present],
+        torch.ones_like(node_documents[~node_present]),
+    )
+    complete_row_counts = packet.complete_layout.document_offsets.diff()
+    selected_row_counts = packet.rows.document_offsets.diff()
+    skipped_row_counts = complete_row_counts - selected_row_counts
+    complete_scalar_counts = torch.zeros_like(complete_row_counts).index_add(
+        0,
+        packet.complete_layout.document_ids,
+        packet.complete_layout.valid_counts.to(torch.int64),
+    )
+    selected_scalar_counts = torch.zeros_like(selected_row_counts).index_add(
+        0,
+        packet.rows.document_ids,
+        packet.rows.valid_counts.to(torch.int64),
+    )
+    skipped_scalar_counts = complete_scalar_counts - selected_scalar_counts
+    return PackedEncoderConditioningOmissionCounts(
+        rejected_refinement_node_counts=skipped_node_counts,
+        omitted_coefficient_row_counts=skipped_row_counts,
+        omitted_coefficient_scalar_counts=skipped_scalar_counts,
+        omitted_coefficient_input_bytes=(
+            skipped_scalar_counts * packet.rows.values.element_size()
+        ),
     )
 
 
@@ -408,6 +465,7 @@ def prepare_epsilon_ztc_relation(
                 ),
             ),
         ),
+        conditioning_omissions=encoder_conditioning_omission_counts(packet),
     )
 
 
@@ -415,9 +473,11 @@ __all__ = [
     "PackedEpsilonZTCCandidateEdges",
     "PackedEpsilonZTCCensoredSequenceLayout",
     "PackedEpsilonZTCDocumentCounts",
+    "PackedEncoderConditioningOmissionCounts",
     "PackedEpsilonZTCRateTargets",
     "PackedEpsilonZTCTargets",
     "PreparedEpsilonZTCRelation",
     "epsilon_ztc_document_counts",
+    "encoder_conditioning_omission_counts",
     "prepare_epsilon_ztc_relation",
 ]

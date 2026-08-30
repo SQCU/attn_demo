@@ -39,7 +39,6 @@ def _pack_basis_rows(
     relations: tuple[PackedBasisRows, ...],
     root_bases: tuple[int, ...],
     node_bases: tuple[int, ...],
-    complete_row_bases: tuple[int, ...],
     document_bases: tuple[int, ...],
 ) -> PackedBasisRows:
     value_width = max(relation.values.shape[1] for relation in relations)
@@ -82,14 +81,7 @@ def _pack_basis_rows(
             )
         ),
         complete_row_positions=torch.cat(
-            tuple(
-                relation.complete_row_positions + complete_row_base
-                for relation, complete_row_base in zip(
-                    relations,
-                    complete_row_bases,
-                    strict=True,
-                )
-            )
+            tuple(relation.complete_row_positions for relation in relations)
         ),
         valid_counts=torch.cat(
             tuple(relation.valid_counts for relation in relations)
@@ -104,7 +96,9 @@ def _pack_basis_rows(
                 )
             )
         ),
-        document_offsets=concatenate_offsets(tuple(relation.document_offsets for relation in relations)),
+        document_offsets=concatenate_offsets(
+            tuple(relation.document_offsets for relation in relations)
+        ),
     )
 
 
@@ -183,8 +177,11 @@ def _pack_basis_layouts(
             )
         ),
         complete_row_positions=torch.cat(
+            tuple(layout.complete_row_positions for layout in layouts)
+        ),
+        complete_row_storage_positions=torch.cat(
             tuple(
-                layout.complete_row_positions + complete_row_base
+                layout.complete_row_storage_positions + complete_row_base
                 for layout, complete_row_base in zip(
                     layouts,
                     complete_row_bases,
@@ -205,7 +202,9 @@ def _pack_basis_layouts(
                 )
             )
         ),
-        document_offsets=concatenate_offsets(tuple(layout.document_offsets for layout in layouts)),
+        document_offsets=concatenate_offsets(
+            tuple(layout.document_offsets for layout in layouts)
+        ),
         projection_family_ids=torch.cat(
             tuple(layout.projection_family_ids for layout in layouts)
         ),
@@ -266,6 +265,11 @@ def _complete_basis_layout(
         refinement_stages=rows.refinement_stages,
         refinement_node_positions=rows.refinement_node_positions,
         complete_row_positions=rows.complete_row_positions,
+        complete_row_storage_positions=torch.arange(
+            rows.values.shape[0],
+            dtype=torch.int64,
+            device=rows.values.device,
+        ),
         valid_counts=rows.valid_counts,
         document_ids=rows.document_ids,
         document_offsets=rows.document_offsets,
@@ -382,9 +386,11 @@ def pack_basis_autoencoding_packets(
 
     Source-owned preparation may use different runtime coefficient widths and
     address ranks. Physical columns are zero-extended only to the pack high
-    water while ``valid_counts`` and geometry retain literal semantics.  Every
-    root, node, complete-row, population, and document foreign key is rebased
-    with the relation it names before the shared model sees the documents.
+    water while ``valid_counts`` and geometry retain literal semantics. Root,
+    node, population, and document storage keys are rebased with the
+    relation they name before the shared model sees the documents. The
+    source-authored complete-row ordinal stays unchanged and document-local;
+    ``complete_row_storage_positions`` carries the distinct packed namespace.
     """
 
     complete_rows = tuple(relation.complete_rows for relation in relations)
@@ -418,14 +424,12 @@ def pack_basis_autoencoding_packets(
         complete_rows,
         root_bases,
         node_bases,
-        complete_row_bases,
         document_bases,
     )
     packed_rows = _pack_basis_rows(
         tuple(packet.rows for packet in packets),
         root_bases,
         node_bases,
-        complete_row_bases,
         document_bases,
     )
     packed_complete_layout = _pack_basis_layouts(

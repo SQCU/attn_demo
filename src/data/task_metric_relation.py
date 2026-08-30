@@ -7,7 +7,11 @@ from typing import Literal, NamedTuple
 
 import torch
 
-from .basis_rows import PackedBasisLayout, PackedBasisRows
+from .basis_rows import (
+    PackedBasisLayout,
+    PackedBasisRows,
+    basis_complete_row_storage_positions,
+)
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
 )
@@ -320,27 +324,37 @@ def basis_coefficient_union(
 ) -> BasisCoefficientUnion:
     """Construct the true support union from compact complete-row identities.
 
-    ``complete_row_positions`` already names the source-authored coordinate
-    universe. Unioning those scalar ordinals admits equal, nested, disjoint,
-    and partially overlapping supports without rebuilding or sorting wide
-    ``(document, root, address...)`` coordinate tensors.
+    ``(document_ids, complete_row_positions)`` names the source-authored
+    coordinate universe. Unioning that compact pair admits equal, nested,
+    disjoint, and partially overlapping supports without rebuilding or sorting
+    wide ``(document, root, address...)`` coordinate tensors.
     """
 
     target_row_count = target.complete_row_positions.shape[0]
-    union_positions, member_destinations = torch.unique(
+    union_identities, member_destinations = torch.unique(
         torch.cat(
             (
-                target.complete_row_positions,
-                reconstruction.complete_row_positions,
+                torch.stack(
+                    (target.document_ids, target.complete_row_positions),
+                    dim=1,
+                ),
+                torch.stack(
+                    (
+                        reconstruction.document_ids,
+                        reconstruction.complete_row_positions,
+                    ),
+                    dim=1,
+                ),
             )
         ),
+        dim=0,
         sorted=True,
         return_inverse=True,
     )
     target_destinations = member_destinations[:target_row_count]
     reconstruction_destinations = member_destinations[target_row_count:]
     target_present = torch.zeros(
-        union_positions.shape[0],
+        union_identities.shape[0],
         dtype=torch.bool,
         device=target.values.device,
     )
@@ -360,7 +374,7 @@ def basis_coefficient_union(
             reconstruction_only_sources,
         )
     )
-    union_row_count = union_positions.shape[0]
+    union_row_count = union_identities.shape[0]
     target_values = target.values.new_zeros(
         union_row_count,
         scalar_capacity,
@@ -388,14 +402,7 @@ def basis_coefficient_union(
         union_row_count,
     )
     return BasisCoefficientUnion(
-        document_ids=_basis_union_carrier_column(
-            target.document_ids,
-            reconstruction.document_ids,
-            target_destinations,
-            reconstruction_only_sources,
-            reconstruction_only_destinations,
-            union_row_count,
-        ),
+        document_ids=union_identities[:, 0],
         root_span_positions=_basis_union_carrier_column(
             target.root_span_positions,
             reconstruction.root_span_positions,
@@ -412,7 +419,7 @@ def basis_coefficient_union(
             reconstruction_only_destinations,
             union_row_count,
         ),
-        complete_row_positions=union_positions,
+        complete_row_positions=union_identities[:, 1],
         target_values=target_values,
         reconstruction_values=reconstruction_values,
         scalar_counts=scalar_counts,
@@ -432,9 +439,14 @@ def basis_rows_population_sigmas(
 ) -> torch.Tensor:
     """Gather the source-authored population sigma for explicit rows."""
 
+    storage_positions = basis_complete_row_storage_positions(
+        complete_layout,
+        rows.document_ids,
+        rows.complete_row_positions,
+    )
     sigma_positions = complete_layout.population_sigma_positions.index_select(
         0,
-        rows.complete_row_positions,
+        storage_positions,
     )
     return coefficient_population_sigmas(
         complete_layout.population_sigma,
@@ -449,9 +461,14 @@ def basis_coefficient_union_population_sigmas(
 ) -> torch.Tensor:
     """Gather the source-authored population sigma for every union row."""
 
+    storage_positions = basis_complete_row_storage_positions(
+        complete_layout,
+        union.document_ids,
+        union.complete_row_positions,
+    )
     sigma_positions = complete_layout.population_sigma_positions.index_select(
         0,
-        union.complete_row_positions,
+        storage_positions,
     )
     return coefficient_population_sigmas(
         complete_layout.population_sigma,

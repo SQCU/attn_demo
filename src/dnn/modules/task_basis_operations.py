@@ -12,22 +12,18 @@ from de_fault_transformer.integer_metadata_rvq import (
 )
 
 from src.data import basis_geometry as basis_geometry_schema
-from src.data.basis_rows import (
-    live_scalar_mask,
+from src.data.header import (
+    BasisEncoderTensorPacket,
     COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
     PackedBasisLayout,
     PackedBasisRows,
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
     align_basis_rows,
     basis_graph_field_document_relation,
-)
-from src.data.coefficient_population_preconditioning import (
     coefficient_population_sigmas,
+    live_scalar_mask,
     precondition_coefficient_values,
     restore_coefficient_values,
-)
-from src.data.model_tensor_packets import (
-    BasisEncoderTensorPacket,
 )
 from src.data.epsilon_ztc_estimator_relation import (
     PackedEpsilonZTCCandidateEdges,
@@ -1795,7 +1791,7 @@ def prepare_task_basis_document_decoding(
     encoding = encoder_output.encoding
     decoded = encoder_output.decoded_metadata
     selected_order = torch.argsort(
-        encoding.content_layout.complete_row_positions
+        encoding.content_layout.complete_row_storage_positions
     )
     return TaskBasisDocumentDecoding(
         metadata=decoded,
@@ -1829,26 +1825,30 @@ def task_basis_decoder_encoder_dependency_spans(
         decoder_span.input_physical_positions,
     )
     body_ordinals = decoder_positions.continuous_row_positions
-    target_identities = (
-        prepared_decoding.complete_layout.complete_row_positions.index_select(
-            0,
-            body_ordinals,
-        )
+    complete_storage_positions = (
+        prepared_decoding.complete_layout.complete_row_storage_positions
     )
-    selected_identities = (
-        prepared_decoding.selected_content_layout.complete_row_positions
+    target_storage_positions = complete_storage_positions.index_select(
+        0,
+        body_ordinals,
     )
-    insertion = torch.searchsorted(selected_identities, target_identities)
+    selected_storage_positions = (
+        prepared_decoding.selected_content_layout.complete_row_storage_positions
+    )
+    insertion = torch.searchsorted(
+        selected_storage_positions,
+        target_storage_positions,
+    )
     searchable = torch.cat(
         (
-            selected_identities,
-            selected_identities.new_full((1,), -1),
+            selected_storage_positions,
+            selected_storage_positions.new_full((1,), -1),
         )
     )
     matched = searchable.index_select(
         0,
-        insertion.clamp_max(selected_identities.shape[0]),
-    ).eq(target_identities)
+        insertion.clamp_max(selected_storage_positions.shape[0]),
+    ).eq(target_storage_positions)
     decoder_body_positions = torch.nonzero(matched).flatten()
     selected_positions = insertion.index_select(
         0,
@@ -1997,6 +1997,12 @@ def _select_task_basis_layout_positions(
         complete_row_positions=layout.complete_row_positions.index_select(
             0,
             row_positions,
+        ),
+        complete_row_storage_positions=(
+            layout.complete_row_storage_positions.index_select(
+                0,
+                row_positions,
+            )
         ),
         valid_counts=layout.valid_counts.index_select(0, row_positions),
         document_ids=document_ids,

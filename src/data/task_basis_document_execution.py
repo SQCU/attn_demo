@@ -12,19 +12,21 @@ from typing import NamedTuple
 
 import torch
 
-from .basis_rows import live_scalar_mask
 from .local_causal_cones import (
     local_causal_cone_starts,
     local_causal_reachable_rows,
     maximal_capacity_partition,
 )
 
-from .basis_rows import PackedBasisLayout, PackedBasisRows
-from .coefficient_population_preconditioning import (
+from .header import (
+    PackedBasisLayout,
+    PackedBasisRows,
     coefficient_population_sigmas,
+    join_basis_complete_row_identity_positions,
+    live_scalar_mask,
     precondition_coefficient_values,
+    sum_by,
 )
-from .task_metric_relation import sum_by
 
 
 class PackedTaskBasisDocumentContinuationSchedule(NamedTuple):
@@ -305,31 +307,18 @@ def task_basis_population_normalized_row_error(
 ) -> TaskBasisNormalizedRowError:
     """Measure an arbitrary nested row relation before population ``c_out``."""
 
-    target_identities, target_order = torch.sort(
-        target.complete_row_positions
-    )
-    insertion = torch.searchsorted(
-        target_identities,
+    identity_join = join_basis_complete_row_identity_positions(
+        normalized_reconstruction.document_ids,
         normalized_reconstruction.complete_row_positions,
-    )
-    searchable = torch.cat(
-        (target_identities, target_identities.new_full((1,), -1))
-    )
-    matched = searchable.index_select(
-        0,
-        insertion.clamp_max(target_identities.shape[0]),
-    ).eq(normalized_reconstruction.complete_row_positions)
-    reconstruction_positions = torch.nonzero(matched).flatten()
-    target_positions = target_order.index_select(
-        0,
-        insertion.index_select(0, reconstruction_positions),
+        target.document_ids,
+        target.complete_row_positions,
     )
     return task_basis_population_normalized_row_error_at_positions(
         target,
         normalized_reconstruction,
         target_layout,
-        target_positions,
-        reconstruction_positions,
+        identity_join.matched_target_positions,
+        identity_join.matched_source_positions,
         torch.bincount(
             target.document_ids,
             minlength=target.document_offsets.shape[0] - 1,
@@ -357,17 +346,18 @@ def task_basis_complete_population_normalized_span_error(
     bounded output.
     """
 
-    reconstruction_positions = torch.arange(
-        normalized_span.values.shape[0],
-        dtype=torch.int64,
-        device=normalized_span.values.device,
+    identity_join = join_basis_complete_row_identity_positions(
+        normalized_span.document_ids,
+        normalized_span.complete_row_positions,
+        complete_target.document_ids,
+        complete_target.complete_row_positions,
     )
     return task_basis_population_normalized_row_error_at_positions(
         complete_target,
         normalized_span,
         complete_layout,
-        normalized_span.complete_row_positions,
-        reconstruction_positions,
+        identity_join.matched_target_positions,
+        identity_join.matched_source_positions,
         complete_document_row_counts,
         complete_document_scalar_counts,
     )

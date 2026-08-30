@@ -2,6 +2,15 @@
 
 Status: implementation queue, 2026-08-29.
 
+Implementation state: S1-S10 and S12 are restored. S11 now retains truthful
+packet-boundary counts for coefficient rows/scalars/input bytes omitted from
+encoder conditioning, while the supervised target remains complete. The
+source-read portion of S11 is not credited: no current source advertises a
+pre-analysis coefficient-row-to-container-byte-range relation, and procedural
+sources have no container ranges. That prerequisite must be supplied by a
+self-describing coefficient archive/source-service contract before source I/O
+can be suppressed. S13 remains pending committed-path evidence.
+
 ## Objective
 
 Restore the architecture in which each selected source owns its exact basis
@@ -128,6 +137,15 @@ Use the existing rejected descendant node/coefficient intervals to suppress
 source byte-range reads, pinned transfer, embedding, sequence allocation, and
 attention work before the selected body is materialized. Retain compact skip
 counts/bytes through the normal metric path; do not add a standalone probe.
+
+Current boundary: selected rows already exclusively drive coefficient
+preconditioning, H projection, content-sequence allocation, and content
+attention. Packet metrics name only those conditioning omissions. Complete
+source values are still analyzed and retained as the supervised target, so
+neither their storage nor their source-container bytes are reported as saved.
+Completing pre-read suppression requires source-authored coefficient archive
+byte ranges available before payload analysis; adding a second inferred map
+inside the shared lowering is not an admissible substitute.
 
 ### S12 — Restore sanctioned policy and execution configuration
 

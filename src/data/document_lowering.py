@@ -353,6 +353,7 @@ def lower_declared_documents(
         serialized_documents,
         minlength=document_count,
     )
+    document_offsets = exclusive_prefix_offsets(document_counts)
     rows = PackedBasisRows(
         values=canonical_values.index_select(0, serialized_positions),
         addresses=canonical_addresses.index_select(0, serialized_positions),
@@ -362,17 +363,20 @@ def lower_declared_documents(
             serialized_nodes,
         ),
         refinement_node_positions=serialized_nodes,
-        complete_row_positions=torch.arange(
-            serialized_positions.shape[0],
-            dtype=torch.int64,
-            device=serialized_positions.device,
+        complete_row_positions=(
+            torch.arange(
+                serialized_positions.shape[0],
+                dtype=torch.int64,
+                device=serialized_positions.device,
+            )
+            - document_offsets.index_select(0, serialized_documents)
         ),
         valid_counts=coefficients.runtime_scalar_counts.index_select(
             0,
             serialized_documents,
         ),
         document_ids=serialized_documents,
-        document_offsets=exclusive_prefix_offsets(document_counts),
+        document_offsets=document_offsets,
     )
 
     root_counts = packed_index.root_spans.document_offsets.diff()

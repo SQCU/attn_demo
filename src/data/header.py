@@ -33,8 +33,8 @@ The one concept-per-definition map:
   cross-document attention relation.
 - Selection: `realize_basis_rejection` under one
   `(critical_epsilon, child_logit_tail_mass)` policy family.
-- Alignment: `align_basis_values_by_complete_row_identity` over
-  source-authored complete-row identities.
+- Alignment: `align_basis_values_by_complete_row_identity` over source-authored
+  `(document_ids, complete_row_positions)` identities.
 - Support/value measurement: `basis_coefficient_union` (a true union) and
   `basis_coefficient_document_metrics`.
 """
@@ -81,12 +81,20 @@ from .refinement_rejection_pdfs import (
     subtree_undercommitment_log_density,
 )
 from .basis_rows import (
+    BasisCompleteRowIdentityJoin,
     BasisRejectionPolicy,
+    COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
+    REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+    PackedBasisLayout,
     document_coefficient_row_l2_rms,
     live_row_energy,
     live_scalar_mask,
     PackedBasisRows,
+    align_basis_rows,
     align_basis_values_by_complete_row_identity,
+    basis_complete_row_storage_positions,
+    basis_graph_field_document_relation,
+    join_basis_complete_row_identity_positions,
 )
 from .document_lowering import (
     ExplicitCoefficientDocuments,
@@ -95,6 +103,9 @@ from .document_lowering import (
 )
 from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
+    coefficient_population_sigmas,
+    precondition_coefficient_values,
+    restore_coefficient_values,
 )
 from .finite_product_chirplet import (
     analyze_finite_product_chirplets,
@@ -125,10 +136,17 @@ from .product_refinement import (
     refinement_schedule_event_rows,
 )
 from .task_metric_relation import (
+    BasisCoefficientUnion,
     TaskMetricRelation,
     TaskMetricTable,
+    accumulate_normalized_group_histogram_counts_,
+    allocate_normalized_group_histogram_counts,
     basis_coefficient_document_metrics,
     basis_coefficient_union,
+    basis_coefficient_union_population_sigmas,
+    basis_scalar_histogram_kl,
+    finalize_normalized_group_histogram_kl,
+    sum_by,
 )
 
 
@@ -240,7 +258,10 @@ __all__ = [
     "BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD",
     "BASIS_GEOMETRY_SUMMARY_RECORD",
     "BasisEncoderTensorPacket",
+    "BasisCompleteRowIdentityJoin",
+    "BasisCoefficientUnion",
     "BasisRejectionPolicy",
+    "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
     "CoefficientPopulationPreconditioning",
     "ExplicitCoefficientDocuments",
     "RealizedBasisRejection",
@@ -250,15 +271,22 @@ __all__ = [
     "realize_task_basis_selection",
     "selection_epsilon_and_tail",
     "PackedBasisAutoencoding",
+    "PackedBasisLayout",
     "PackedBasisRows",
     "PackedGeometryPayloadRows",
     "ProductRefinementSchedule",
     "align_basis_values_by_complete_row_identity",
+    "align_basis_rows",
+    "basis_complete_row_storage_positions",
+    "basis_graph_field_document_relation",
     "analyze_finite_product_chirplets",
     "basis_coefficient_document_metrics",
     "basis_coefficient_union",
+    "basis_coefficient_union_population_sigmas",
+    "basis_scalar_histogram_kl",
     "causal_product_order",
     "construct_product_refinement_index",
+    "coefficient_population_sigmas",
     "dyadic_product_schedule",
     "edge_parent_positions",
     "exclusive_prefix_offsets",
@@ -268,6 +296,7 @@ __all__ = [
     "explicit_finite_product_chirplet_documents",
     "lexicographic_relation_order",
     "lower_declared_documents",
+    "join_basis_complete_row_identity_positions",
     "pack_basis_autoencoding_packets",
     "pack_basis_geometry",
     "pack_product_refinement_indices",
@@ -283,9 +312,16 @@ __all__ = [
     "sibling_deviation_log_density",
     "subtree_undercommitment_log_density",
     "refinement_schedule_event_rows",
+    "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
+    "precondition_coefficient_values",
+    "restore_coefficient_values",
     "schedule_morton_digits",
     "schedule_morton_order",
     "select_records",
     "synthesize_finite_product_chirplets",
     "task_basis_encoder_packet",
+    "accumulate_normalized_group_histogram_counts_",
+    "allocate_normalized_group_histogram_counts",
+    "finalize_normalized_group_histogram_kl",
+    "sum_by",
 ]
