@@ -167,7 +167,7 @@ def open_source(
             .contiguous()
         )
 
-    # Field-level callers (`field_sources` raster sampling) never serialize
+    # Source-owned callers never serialize
     # coefficients, so serialization operands default to inert values; the
     # packed-brick dataset artifact path passes an explicit serialization.
     transform = (
