@@ -1,0 +1,65 @@
+output-form presentation probe — one module, four declared (T, S, C) signatures
+selection fragment: {"density": {"components": [{"density": "own_magnitude_v1", "weight": 4.0, "critical_epsilon": 1.0}, {"density": "sibling_deviation_v1", "weight": 1.0}, {"density": "subtree_undercommitment_v1", "weight": 1.0}]}, "sampling_seed": 92756, "coefficient_row_budget": 1024}
+
+=== member haar_dragon: T=0 S=2 C=3 ===
+selection descriptor: rejection_sampling_epsilon_1_budget_1024
+receipt constraint: one representative, source_identity 3 — OK
+  case: output_form_representative_v1
+  coefficient_false_color_difference_video: reports/2026-08-29-output-form-presentation/artifacts/haar_dragon/source_identity_3_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_coefficient_false_color_difference.mp4 (6717 bytes)
+  document_index: 0
+  representative: source_identity_3
+  source_form_images.difference: reports/2026-08-29-output-form-presentation/artifacts/haar_dragon/source_identity_3_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_difference.png (178588 bytes)
+  source_form_images.reconstruction: reports/2026-08-29-output-form-presentation/artifacts/haar_dragon/source_identity_3_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_reconstruction.png (50434 bytes)
+  source_form_images.target: reports/2026-08-29-output-form-presentation/artifacts/haar_dragon/source_identity_3_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_target.png (102607 bytes)
+  source_identity: 3
+  amplitude_denominator_law: maximum_absolute_target_source_form_amplitude_clamped_to_float32_tiny_v1
+  coefficient_difference_law: population_sigma_normalized_lexicographic_union_difference_v1
+(audio: synthetic local PackedAudioClips — no fabric)
+
+=== member audio_chirplet: T=1 S=0 C=1 ===
+selection descriptor: rejection_sampling_epsilon_1_budget_1024
+receipt constraint: one representative, source_identity 11 — OK
+  case: output_form_representative_v1
+  channel_count: 1
+  coefficient_false_color_difference_video: reports/2026-08-29-output-form-presentation/artifacts/audio_chirplet/source_identity_11_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_coefficient_false_color_difference.mp4 (2597 bytes)
+  document_index: 0
+  reconstruction_audio: reports/2026-08-29-output-form-presentation/artifacts/audio_chirplet/source_identity_11_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_reconstruction.wav (48044 bytes)
+  representative: source_identity_11
+  sample_count: 24000
+  sample_rate: 24000
+  secondary_metric_trajectory: reports/2026-08-29-output-form-presentation/artifacts/audio_chirplet/source_identity_11_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_secondary_metrics_vs_seconds.png (17690 bytes)
+  source_identity: 11
+  target_audio: reports/2026-08-29-output-form-presentation/artifacts/audio_chirplet/source_identity_11_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_target.wav (48044 bytes)
+  amplitude_denominator_law: maximum_absolute_target_source_form_amplitude_clamped_to_float32_tiny_v1
+  coefficient_difference_law: population_sigma_normalized_lexicographic_union_difference_v1
+
+=== member motion_chirplet: T=1 S=2 C=3 ===
+selection descriptor: rejection_sampling_epsilon_1_budget_1024
+receipt constraint: one representative, source_identity 3 — OK
+  case: output_form_representative_v1
+  coefficient_false_color_difference_video: reports/2026-08-29-output-form-presentation/artifacts/motion_chirplet/source_identity_3_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_coefficient_false_color_difference.mp4 (6272 bytes)
+  document_index: 0
+  reconstruction_video: reports/2026-08-29-output-form-presentation/artifacts/motion_chirplet/source_identity_3_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_reconstruction_montage.mp4 (104251 bytes)
+  representative: source_identity_3
+  secondary_metric_trajectory: reports/2026-08-29-output-form-presentation/artifacts/motion_chirplet/source_identity_3_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_secondary_metrics_vs_temporal_axis_0.png (18854 bytes)
+  source_identity: 3
+  video_amplitude_denominator: 0.325309157371521
+  video_layout: target_top_reconstruction_middle_false_color_difference_bottom
+  amplitude_denominator_law: maximum_absolute_target_source_form_amplitude_clamped_to_float32_tiny_v1
+  coefficient_difference_law: population_sigma_normalized_lexicographic_union_difference_v1
+
+=== member pulse_echo: T=2 S=2 C=1 ===
+selection descriptor: rejection_sampling_epsilon_1_budget_1024
+receipt constraint: one representative, source_identity 3 — OK
+  case: output_form_representative_v1
+  coefficient_false_color_difference_video: reports/2026-08-29-output-form-presentation/artifacts/pulse_echo/source_identity_3_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_coefficient_false_color_difference.mp4 (2394 bytes)
+  document_index: 0
+  reconstruction_video: reports/2026-08-29-output-form-presentation/artifacts/pulse_echo/source_identity_3_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_reconstruction_montage.mp4 (21066 bytes)
+  representative: source_identity_3
+  secondary_metric_reduction: arithmetic_mean_over_trailing_temporal_coordinates_v1
+  secondary_metric_trajectory: reports/2026-08-29-output-form-presentation/artifacts/pulse_echo/source_identity_3_rejection_sampling_epsilon_1_budget_1024_declared_finite_product_document_exact_dual_field_secondary_metrics_vs_temporal_axis_0.png (16828 bytes)
+  source_identity: 3
+  video_amplitude_denominator: 0.08049631118774414
+  video_layout: target_top_reconstruction_middle_false_color_difference_bottom
+  amplitude_denominator_law: maximum_absolute_target_chromatic_range_beam_projection_amplitude_clamped_to_float32_tiny_v1
+  coefficient_difference_law: population_sigma_normalized_lexicographic_union_difference_v1
