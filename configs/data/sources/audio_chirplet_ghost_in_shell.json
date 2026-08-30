@@ -10,27 +10,31 @@
   "task_basis_source_members": {
     "audio_chirplet": {
       "task_basis_source": {
-        "case": "declared_finite_product_document_v1",
-        "temporal_axis_count": 1,
-        "total_axis_count": 1,
-        "operands": {
-          "window_extents": [
-            1024
+        "name": "source_assigned_complex_audio_chirplet_frame_v2",
+        "audio_chirplet": {
+          "window_lengths": [
+            256,
+            1024,
+            4096
           ],
-          "temporal_root_extents": [
-            4
+          "hop_lengths": [
+            128,
+            512,
+            2048
           ],
-          "chirp_rates_cycles_per_window": [
-            -0.466034,
-            -0.116508,
-            -0.029127,
-            -0.007282,
-            0.0,
-            0.007282,
-            0.029127,
-            0.116508,
-            0.466034
+          "chirp_rates_hz_per_second": [
+            -2048,
+            -512,
+            -128,
+            -32,
+            0,
+            32,
+            128,
+            512,
+            2048
           ],
+          "chirp_rate_assignment_law": "sample_identity_phase_window_round_robin_v1",
+          "window_law": "rectangular_v1",
           "boundary_law": "zero_extension_v1",
           "support_rms_law": "document_coefficient_row_l2_rms_v1"
         }
