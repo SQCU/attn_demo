@@ -86,6 +86,15 @@ from .chirplet_source_documents import (
     PackedGeometryPayloadRows,
     lower_declared_chirplet_documents,
 )
+from .declared_documents import (
+    AnalyzedDeclaredDocuments,
+    PackedDeclaredFieldDocuments,
+    PackedDeclaredFieldSynthesis,
+    RecoveredDeclaredDocumentFunctional,
+    analyze_declared_documents,
+    recovered_declared_document_functional,
+    synthesize_declared_documents,
+)
 from .finite_product_chirplet import (
     analyze_finite_product_chirplets,
     explicit_finite_product_chirplet_documents,
@@ -227,9 +236,16 @@ __all__ = [
     "BASIS_GEOMETRY_AXIS_RECORD",
     "BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD",
     "BASIS_GEOMETRY_SUMMARY_RECORD",
+    "AnalyzedDeclaredDocuments",
     "BasisEncoderTensorPacket",
     "BasisRejectionPolicy",
     "ExplicitChirpletCoefficientDocuments",
+    "PackedDeclaredFieldDocuments",
+    "PackedDeclaredFieldSynthesis",
+    "RecoveredDeclaredDocumentFunctional",
+    "analyze_declared_documents",
+    "recovered_declared_document_functional",
+    "synthesize_declared_documents",
     "PackedBasisAutoencoding",
     "PackedBasisRows",
     "PackedGeometryPayloadRows",
