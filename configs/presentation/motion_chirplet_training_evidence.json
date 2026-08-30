@@ -13,8 +13,6 @@
         "difference_magnification": 4.0,
         "video_size": 256,
         "video_frame_rate": 12,
-        "coefficient_atlas_size": 256,
-        "coefficient_atlas_frame_rate": 24,
         "cases": [
           {
             "policy": {

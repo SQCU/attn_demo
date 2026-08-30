@@ -16,11 +16,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 import math
-
-from .coefficient_population_online import (
-    OnlineCoefficientPopulationState,
-    OnlineStagePopulationState,
-)
 from typing import Literal, NamedTuple
 
 import torch
@@ -49,17 +44,10 @@ class CoefficientPopulationSigmaEntry(NamedTuple):
 
 
 class CoefficientPopulationPreconditioning(NamedTuple):
-    """One declared population-conditioning law.
+    """One fixed source-population conditioning relation."""
 
-    ``online_state`` carries the run-lived mergeable second-moment
-    accumulator for the online law; it is stream state, never a
-    configuration constant, and is None only under the legacy configured
-    law (which is retained solely to read old contracts).
-    """
-
-    law: str
-    entries: tuple
-    online_state: object
+    law: CoefficientPopulationPreconditioningLaw
+    entries: tuple[CoefficientPopulationSigmaEntry, ...]
 
 
 class PackedCoefficientPopulationSigma(NamedTuple):
@@ -129,25 +117,6 @@ def coefficient_population_preconditioning_from_mapping(
     """Parse one exact sparse population relation without implicit entries."""
 
     match values:
-        case {"law": "online_population_root_mean_square_by_refinement_stage_v1"}:
-            # Per-orbit law: the declared lattice symmetries act transitively
-            # only within a refinement stage, so EDM normalization is
-            # licensed per stage — the schedule's own quotient, never a
-            # configured band table. Frozen entries cannot exist.
-            return CoefficientPopulationPreconditioning(
-                law="online_population_root_mean_square_by_refinement_stage_v1",
-                entries=(),
-                online_state=OnlineStagePopulationState(),
-            )
-        case {"law": "online_population_root_mean_square_v1"}:
-            # Frozenness abolished: no configured entries exist or may
-            # exist. The accumulator is born here, seeded exactly by the
-            # first bound document (Parseval), and merged forever.
-            return CoefficientPopulationPreconditioning(
-                law="online_population_root_mean_square_v1",
-                entries=(),
-                online_state=OnlineCoefficientPopulationState(),
-            )
         case {
             "law": (
                 "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
@@ -183,7 +152,6 @@ def coefficient_population_preconditioning_from_mapping(
                     "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
                 ),
                 entries=entries,
-                online_state=None,
             )
         case False:
             raise ValueError(
@@ -313,98 +281,13 @@ def bind_configured_coefficient_preconditioning(
     configuration: CoefficientPopulationPreconditioning,
     boundary: PackedCoefficientRowBoundary,
     reference_values: torch.Tensor,
-    live_scalar_counts: torch.Tensor,
-    refinement_stages: torch.Tensor,
 ) -> PackedCoefficientPreconditioning:
-    """Bind the declared conditioning law on the coefficient row device.
+    """Bind fixed corpus RMS by the source-declared row foreign key."""
 
-    Under the online law the accumulator first observes this document's
-    live scalars (so the very first bind is exact by Parseval — one sample
-    is already a population) and the bound sigma is the running population
-    RMS of every scalar the run has seen. Under the legacy configured law
-    the frozen entries are lowered verbatim; that path exists only to read
-    contracts recorded before frozenness was abolished.
-    """
-
-    match configuration.law:
-        case "online_population_root_mean_square_by_refinement_stage_v1":
-            configuration.online_state.observe_rows_(
-                reference_values,
-                live_scalar_counts,
-                refinement_stages,
-            )
-            sigmas = configuration.online_state.stage_root_mean_squares()
-            stage_count = len(sigmas)
-            return PackedCoefficientPreconditioning(
-                population=PackedCoefficientPopulationSigma(
-                    statistical_class_ids=torch.zeros(
-                        stage_count,
-                        dtype=torch.int64,
-                        device=reference_values.device,
-                    ),
-                    resolution_band_ids=torch.arange(
-                        stage_count,
-                        dtype=torch.int64,
-                        device=reference_values.device,
-                    ),
-                    population_root_mean_squares=torch.tensor(
-                        sigmas,
-                        dtype=torch.float64,
-                        device=reference_values.device,
-                    ),
-                ),
-                complete_row_coordinates=boundary.statistical_coordinates,
-                complete_row_sigma_positions=refinement_stages.to(
-                    torch.int64
-                ).clamp_(0, stage_count - 1),
-            )
-        case "online_population_root_mean_square_v1":
-            configuration.online_state.observe_rows_(
-                reference_values,
-                live_scalar_counts,
-            )
-            sigma = configuration.online_state.population_root_mean_square()
-            # The online population relation is the trivial one-row
-            # relation: Parseval makes the stream-global second moment the
-            # exact conditioning operand, so every complete row keys to the
-            # single accumulator row. Declared boundary coordinates are
-            # carried through verbatim for provenance, never joined on —
-            # banded sigma tables are the abolished want.
-            row_count = (
-                boundary.statistical_coordinates.statistical_class_ids.shape[0]
-            )
-            return PackedCoefficientPreconditioning(
-                population=PackedCoefficientPopulationSigma(
-                    statistical_class_ids=torch.zeros(
-                        1,
-                        dtype=torch.int64,
-                        device=reference_values.device,
-                    ),
-                    resolution_band_ids=torch.zeros(
-                        1,
-                        dtype=torch.int64,
-                        device=reference_values.device,
-                    ),
-                    population_root_mean_squares=torch.tensor(
-                        (sigma,),
-                        dtype=torch.float64,
-                        device=reference_values.device,
-                    ),
-                ),
-                complete_row_coordinates=boundary.statistical_coordinates,
-                complete_row_sigma_positions=torch.zeros(
-                    row_count,
-                    dtype=torch.int64,
-                    device=reference_values.device,
-                ),
-            )
-        case _:
-            return bind_coefficient_population_preconditioning(
-                pack_coefficient_population_sigma(
-                    configuration, reference_values
-                ),
-                boundary.statistical_coordinates,
-            )
+    return bind_coefficient_population_preconditioning(
+        pack_coefficient_population_sigma(configuration, reference_values),
+        boundary.statistical_coordinates,
+    )
 
 
 def selected_coefficient_sigma_positions(

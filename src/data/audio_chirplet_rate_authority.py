@@ -32,7 +32,7 @@ from .basis_refinement_graph import (
     refinement_log_epsilon_rate_coordinates,
     select_refinement_nodes_from_coefficient_mask,
 )
-from .basis_rows import BasisRejectionPolicy
+from .basis_rejection import TaskBasisSelection
 from .dataset_service import (
     DatasetDiscoveryConfig,
     dataset_discovery_config_from_mapping,
@@ -361,7 +361,7 @@ def audio_chirplet_rate_example(
     complete: PackedAudioChirpletDocuments,
     coefficient_child_log_priority: torch.Tensor,
     donor_evidence: PackedAudioChirpletDonorEvidence,
-    policy: BasisRejectionPolicy,
+    policy: TaskBasisSelection,
 ) -> PackedAudioChirpletRateExample:
     """Allocate donor-ranked C_R at the policy's attainable row ceiling."""
 

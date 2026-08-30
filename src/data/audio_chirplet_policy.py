@@ -9,17 +9,17 @@ from .basis_refinement_graph import (
 )
 from .basis_rejection import (
     RealizedBasisRejection,
+    TaskBasisSelection,
     basis_policy_row_budgets,
     realize_task_basis_selection,
     realize_basis_selection,
 )
 from .audio_chirplet_types import PackedAudioChirpletDocuments
-from .basis_rows import BasisRejectionPolicy
 
 
 def audio_chirplet_policy_row_budgets(
     complete_documents: PackedAudioChirpletDocuments,
-    policy: BasisRejectionPolicy,
+    policy: TaskBasisSelection,
 ):
     """Lower one shared graph policy to attainable rows per document."""
 
@@ -79,7 +79,7 @@ def _audio_documents_from_realized_selection(
 
 def reject_audio_chirplet_coefficients(
     complete_documents: PackedAudioChirpletDocuments,
-    policy: BasisRejectionPolicy,
+    policy: TaskBasisSelection,
 ) -> PackedAudioChirpletDocuments:
     """Apply one graph policy after complete source analysis and lowering."""
 

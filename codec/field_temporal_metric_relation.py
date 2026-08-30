@@ -271,7 +271,6 @@ def packed_field_temporal_metric_relation(
         basis_name=functional_name,
         retained_population_tables=(
             "secondary_document",
-            "secondary_field_time",
             "secondary_channel_histogram_time",
         ),
         tables=(

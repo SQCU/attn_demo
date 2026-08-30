@@ -25,10 +25,8 @@ from .audio_media import (
     PackedAudioClips,
     load_audio_media_population,
 )
-from .basis_rows import (
-    BasisRejectionPolicy,
-    PackedBasisRows,
-)
+from .basis_rejection import TaskBasisSelection
+from .basis_rows import PackedBasisRows
 from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
     CoefficientRowPopulationCoordinateLaw,
@@ -182,7 +180,7 @@ def analyze_audio_chirplet_source(
 
 def prepare_analyzed_audio_chirplet_autoencoding(
     analyzed: AnalyzedAudioChirpletSource,
-    policy: BasisRejectionPolicy,
+    policy: TaskBasisSelection,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     example = audio_chirplet_rate_example(
@@ -208,8 +206,6 @@ def prepare_analyzed_audio_chirplet_autoencoding(
                 coefficient_preconditioning,
                 boundary,
                 example.conditioning.complete_rows.values,
-                example.conditioning.complete_rows.valid_counts,
-                example.conditioning.complete_rows.refinement_stages,
             ),
         ),
         policy=policy,
@@ -224,7 +220,7 @@ def prepare_audio_chirplet_autoencoding(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-    policy: BasisRejectionPolicy,
+    policy: TaskBasisSelection,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     return prepare_analyzed_audio_chirplet_autoencoding(

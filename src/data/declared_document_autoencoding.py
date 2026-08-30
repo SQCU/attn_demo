@@ -297,8 +297,6 @@ def prepare_declared_task_autoencoding(
                 coefficient_preconditioning,
                 boundary,
                 target.complete_rows.values,
-                target.complete_rows.valid_counts,
-                target.complete_rows.refinement_stages,
             ),
         ),
         policy=selection,

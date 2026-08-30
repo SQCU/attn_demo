@@ -17,9 +17,8 @@ from typing import NamedTuple
 import torch
 
 from . import basis_geometry as geometry_schema
-from .basis_rejection import realize_task_basis_selection
+from .basis_rejection import TaskBasisSelection, realize_task_basis_selection
 from .basis_rows import (
-    BasisRejectionPolicy,
     PackedBasisRefinementGraph,
     PackedBasisRows,
 )
@@ -614,7 +613,7 @@ def analyze_pulse_echo_chirplets(
 
 def _selected_pulse_documents(
     complete: PackedPulseEchoDocuments,
-    policy: BasisRejectionPolicy,
+    policy: TaskBasisSelection,
 ) -> PackedPulseEchoDocuments:
     selected = realize_task_basis_selection(
         complete.complete_rows,
@@ -672,7 +671,7 @@ def analyze_pulse_echo_source(
 
 def prepare_analyzed_pulse_echo_autoencoding(
     analyzed: AnalyzedPulseEchoSource,
-    policy: BasisRejectionPolicy,
+    policy: TaskBasisSelection,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     target = _selected_pulse_documents(analyzed.complete, policy)
@@ -692,8 +691,6 @@ def prepare_analyzed_pulse_echo_autoencoding(
                 coefficient_preconditioning,
                 boundary,
                 target.complete_rows.values,
-                target.complete_rows.valid_counts,
-                target.complete_rows.refinement_stages,
             ),
         ),
         policy=policy,
@@ -708,7 +705,7 @@ def prepare_pulse_echo_autoencoding(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-    policy: BasisRejectionPolicy,
+    policy: TaskBasisSelection,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     return prepare_analyzed_pulse_echo_autoencoding(

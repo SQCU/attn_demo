@@ -19,9 +19,8 @@ The one concept-per-definition map:
   format-versioned code inside `coefficients.py` and is not an ordering
   anyone may import.
 - Documents -> coefficients: each source's analysis functional feeds
-  `lower_declared_documents` (the one kind-free document lowering) or the
-  equivalent explicit haar reduction; both produce the one `PackedBasisRows`
-  relation.
+  `lower_declared_documents`, the one kind-free document lowering, and
+  produces the one `PackedBasisRows` relation.
 - Coefficients -> model: `task_basis_encoder_packet` is the only
   presentation of coefficients and metadata to the transformer. Neural
   embedding/unembedding of coefficient rows exists exactly once, on the
@@ -94,31 +93,8 @@ from .document_lowering import (
     PackedGeometryPayloadRows,
     lower_declared_documents,
 )
-from .declared_documents import (
-    AnalyzedDeclaredDocuments,
-    PackedDeclaredFieldDocuments,
-    PackedDeclaredFieldSynthesis,
-    RecoveredDeclaredDocumentFunctional,
-    analyze_declared_documents,
-    recovered_declared_document_functional,
-    synthesize_declared_documents,
-)
-from .declared_document_autoencoding import (
-    AnalyzedDeclaredTaskSource,
-    PackedDeclaredTaskDocuments,
-    analyze_declared_task_documents,
-    declared_document_coefficient_row_boundary,
-    declared_document_task_metric_relation,
-    declared_field_documents,
-    prepare_declared_task_autoencoding,
-    select_declared_task_documents,
-)
-from .field_sources import (
-    PackedFieldSamples,
-    audio_clip_field_samples,
-    field_source_metrics,
-    open_field_source,
-    sample_field_source,
+from .coefficient_population_preconditioning import (
+    CoefficientPopulationPreconditioning,
 )
 from .finite_product_chirplet import (
     analyze_finite_product_chirplets,
@@ -149,6 +125,8 @@ from .product_refinement import (
     refinement_schedule_event_rows,
 )
 from .task_metric_relation import (
+    TaskMetricRelation,
+    TaskMetricTable,
     basis_coefficient_document_metrics,
     basis_coefficient_union,
 )
@@ -261,33 +239,16 @@ __all__ = [
     "BASIS_GEOMETRY_AXIS_RECORD",
     "BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD",
     "BASIS_GEOMETRY_SUMMARY_RECORD",
-    "AnalyzedDeclaredDocuments",
-    "AnalyzedDeclaredTaskSource",
     "BasisEncoderTensorPacket",
     "BasisRejectionPolicy",
+    "CoefficientPopulationPreconditioning",
     "ExplicitCoefficientDocuments",
-    "PackedDeclaredFieldDocuments",
-    "PackedDeclaredFieldSynthesis",
-    "PackedDeclaredTaskDocuments",
-    "PackedFieldSamples",
     "RealizedBasisRejection",
-    "RecoveredDeclaredDocumentFunctional",
     "TaskBasisSelection",
-    "analyze_declared_documents",
-    "analyze_declared_task_documents",
-    "audio_clip_field_samples",
-    "declared_document_coefficient_row_boundary",
-    "declared_document_task_metric_relation",
-    "declared_field_documents",
-    "field_source_metrics",
-    "open_field_source",
-    "prepare_declared_task_autoencoding",
+    "TaskMetricRelation",
+    "TaskMetricTable",
     "realize_task_basis_selection",
-    "recovered_declared_document_functional",
-    "sample_field_source",
-    "select_declared_task_documents",
     "selection_epsilon_and_tail",
-    "synthesize_declared_documents",
     "PackedBasisAutoencoding",
     "PackedBasisRows",
     "PackedGeometryPayloadRows",

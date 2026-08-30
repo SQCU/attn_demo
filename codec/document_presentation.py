@@ -1,34 +1,18 @@
-"""ONE output-form presentation keyed by the declared (T, S, C) signature.
+"""Shared terminals for explicitly selected source-form presentations.
 
-Renderers are selected by the declared signature — ``T`` temporal axes,
-``S = R - T`` support axes, ``C`` runtime channel lanes — never by a source
-kind.  This module replaces the eight per-kind artifact/evaluation files and
-the audio artifact rendering terminal.  The branches:
+Source integration selects the synthesis and presentation operation before
+calling this module. The operations below receive already-synthesized source
+forms; they never infer a renderer from temporal rank, support rank, runtime
+scalar width, coefficient addresses, or decoded target metadata.
 
-- ``(0, 2)`` raster image: target / reconstruction / false-color-difference
-  PNG triple.  ``C == 3`` maps lanes to RGB, ``C == 1`` renders
-  grayscale-replicated, any other lane count is a declared-operand TypeError.
-- ``(1, 0)`` waveform: target/reconstruction WAV at the declared presentation
-  ``sample_rate`` plus the secondary metric grid versus seconds.
-- ``(1, 1 | 2)`` field video: per-frame three-panel montage (target top,
-  reconstruction middle, false-color difference bottom) over the single
-  temporal axis.
-- ``(2, 2)`` phase-false-color slow-time montage: the same three-panel law
-  after ``chromatic_range_beam_projection`` collapses fast time and the
-  support aperture to chromatic frames; secondary trajectories reduce to the
-  leading temporal axis through the T-dictated mean over trailing
-  coordinates.
-
-Every branch renders the coefficient-difference atlas through the one
-lexicographic law (``coefficient_difference_atlases``), sigma-normalized
-against the complete layout.  Selection appears only as one opaque
-descriptor produced from the active selection law; no renderer touches
-selection parameters.
+The retained media are exactly the selected source-form target,
+reconstruction, and ``4 * (target - reconstruction)`` false-colour report.
+Coefficient atlases and per-coordinate metric trajectories are intentionally
+absent.
 """
 
 from __future__ import annotations
 
-import math
 import wave
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -39,22 +23,9 @@ import torch
 import torch.nn.functional as torch_functional
 from de_fault_transformer.arrival import Arrival
 
-from codec.metric_figure_rendering import (
-    MetricFigureLayout,
-    MetricSeries,
-    metric_figure_layout_from_mapping,
-    write_metric_grid,
-)
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
 from codec.repository_paths import repository_reference
-from codec.task_basis_artifacts import (
-    coefficient_difference_atlases,
-    mean_metric_rows_over_trailing_coordinates,
-    representative_document_ordinals,
-    retain_arrived_values,
-    selected_metric_rows,
-    task_metric_table,
-)
+from codec.task_basis_artifacts import retain_arrived_values
 from src.data.header import (
     BasisRejectionPolicy,
     TaskBasisSelection,
@@ -63,72 +34,30 @@ from src.data.header import (
 from src.data.video_export import write_rgb_video
 
 
-class OutputFormSignature(NamedTuple):
-    """The declared presentation key: axis structure plus channel lanes."""
+class SourceFormArtifactLayout(NamedTuple):
+    """Host-only operands for one explicitly selected presentation."""
 
-    temporal_axis_count: int
-    support_axis_count: int
-    channel_count: int
-    temporal_axis_names: tuple[str, ...]
-    support_axis_names: tuple[str, ...]
-    functional_name: str
-
-
-class OutputFormArtifactLayout(NamedTuple):
-    """Host operands for one published output-form artifact set."""
-
-    signature: OutputFormSignature
+    presentation_case: str
+    source_form_functional: str
+    presentation_functional: str
+    policy_name: str
     selection_descriptor: str
     selection_operands: tuple[tuple[str, float], ...]
     representative_names: tuple[str, ...]
     representative_source_identities: tuple[int, ...]
-    secondary_metric_names: tuple[str, ...]
     size: int
     frame_rate: int
-    sample_rate: int
-    coefficient_atlas_size: int
-    coefficient_atlas_frame_rate: int
+    target_sample_rate: int
+    reconstruction_sample_rate: int
+    difference_video_frame_count: int
+    difference_video_size: int
+    difference_video_frame_rate: int
     difference_magnification: float
-    metric_figure_layout: MetricFigureLayout
 
 
-class OutputFormArtifactArrival(NamedTuple):
+class SourceFormArtifactArrival(NamedTuple):
     values: Arrival[dict[str, tuple[float | int, ...]]]
-    layout: OutputFormArtifactLayout
-
-
-def output_form_signature(
-    *,
-    temporal_axis_count: int,
-    total_axis_count: int,
-    channel_count: int,
-    temporal_axis_names: tuple[str, ...],
-    support_axis_names: tuple[str, ...],
-    functional_name: str,
-) -> OutputFormSignature:
-    """Construct the declared signature from already-declared operands."""
-
-    support_axis_count = total_axis_count - temporal_axis_count
-    match (
-        0 <= temporal_axis_count <= total_axis_count,
-        len(temporal_axis_names) == temporal_axis_count,
-        len(support_axis_names) == support_axis_count,
-    ):
-        case (True, True, True):
-            pass
-        case shape:
-            raise TypeError(
-                "output-form signature axis names disagree with "
-                f"(T={temporal_axis_count}, R={total_axis_count}): {shape!r}"
-            )
-    return OutputFormSignature(
-        temporal_axis_count=temporal_axis_count,
-        support_axis_count=support_axis_count,
-        channel_count=channel_count,
-        temporal_axis_names=temporal_axis_names,
-        support_axis_names=support_axis_names,
-        functional_name=functional_name,
-    )
+    layout: SourceFormArtifactLayout
 
 
 def task_basis_selection_descriptor(
@@ -152,6 +81,7 @@ def task_basis_selection_descriptor(
                 f"_budget_{int(budget):d}",
                 (
                     ("critical_epsilon", epsilon),
+                    ("child_logit_tail_mass", tail),
                     ("coefficient_row_budget", float(budget)),
                 ),
             )
@@ -166,7 +96,7 @@ def artifact_prefix(representative_name: str, selection_descriptor: str) -> str:
 
 
 def signed_difference_false_color(difference: torch.Tensor) -> torch.Tensor:
-    """The one signed-error color law: positive red, magnitude green, negative blue."""
+    """Positive red, absolute magnitude green, and negative blue."""
 
     return torch.stack(
         (
@@ -179,55 +109,9 @@ def signed_difference_false_color(difference: torch.Tensor) -> torch.Tensor:
 
 
 def target_amplitude_denominator(target: torch.Tensor) -> torch.Tensor:
-    """The one amplitude law: maximum absolute target, clamped to float32 tiny."""
+    """Maximum absolute target amplitude, clamped to float32 tiny."""
 
     return target.abs().amax().clamp_min(torch.finfo(torch.float32).tiny)
-
-
-def rgb_channel_frames(field: torch.Tensor) -> torch.Tensor:
-    """Map declared channel lanes to RGB by the signature's lane count."""
-
-    match int(field.shape[-1]):
-        case 3:
-            return field
-        case 1:
-            return field.expand(*field.shape[:-1], 3)
-        case unsupported:
-            raise TypeError(
-                "output-form RGB presentation requires one or three declared "
-                f"channel lanes, received {unsupported!r}"
-            )
-
-
-def chromatic_range_beam_projection(values: torch.Tensor) -> torch.Tensor:
-    """Project ``[slow, fast, elevation, azimuth, lane]`` to chromatic frames.
-
-    The canonical ``T = 2`` presentation functional: orthonormal FFT over
-    fast time and the support aperture, range bin of peak magnitude, phase
-    mapped to a three-hue chroma scaled by the selected magnitude.
-    """
-
-    spectrum = torch.fft.fftshift(
-        torch.fft.fftn(
-            values.to(torch.float32),
-            dim=(1, 2, 3),
-            norm="ortho",
-        ),
-        dim=(1, 2, 3),
-    ).mean(-1)
-    magnitude = spectrum.abs()
-    selected_range = magnitude.argmax(1, keepdim=True)
-    selected = spectrum.gather(1, selected_range).squeeze(1)
-    selected_magnitude = selected.abs()
-    phase = torch.angle(selected)
-    return selected_magnitude[..., None] * torch.stack(
-        (
-            0.5 + 0.5 * torch.cos(phase),
-            0.5 + 0.5 * torch.cos(phase - 2.0 * math.pi / 3.0),
-            0.5 + 0.5 * torch.cos(phase + 2.0 * math.pi / 3.0),
-        ),
-        dim=-1,
-    )
 
 
 def selected_packed_document_fields(
@@ -237,140 +121,38 @@ def selected_packed_document_fields(
     channel_counts: torch.Tensor,
     selected_documents: Sequence[int],
 ) -> tuple[torch.Tensor, ...]:
-    """Extract selected ragged documents, lane count owned by the relation."""
+    """Extract documents using the selected relation's own geometry."""
 
     fields = []
     for document in selected_documents:
         begin = int(document_offsets[document])
         end = int(document_offsets[document + 1])
         extents = tuple(int(value) for value in domain_extents[document])
-        lane_count = int(channel_counts[document])
+        channel_count = int(channel_counts[document])
         fields.append(
-            values[begin:end, :lane_count].reshape(*extents, lane_count)
+            values[begin:end, :channel_count].reshape(
+                *extents,
+                channel_count,
+            )
         )
     return tuple(fields)
 
 
-def target_reconstruction_difference_montage(
-    target_frames: torch.Tensor,
-    reconstruction_frames: torch.Tensor,
-    *,
-    size: int,
-    difference_magnification: float,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """The one three-panel montage law over ``[frame, height, width, 3]``."""
+def selected_packed_waveforms(
+    values: torch.Tensor,
+    document_offsets: torch.Tensor,
+    channel_counts: torch.Tensor,
+    selected_documents: Sequence[int],
+) -> tuple[torch.Tensor, ...]:
+    """Extract waveforms using the selected relation's own offsets and lanes."""
 
-    signal_scale = target_amplitude_denominator(target_frames)
-    difference_false_color = signed_difference_false_color(
-        target_frames - reconstruction_frames
-    )
-    panels = torch.cat(
-        (
-            (target_frames / signal_scale).clamp(0.0, 1.0),
-            (reconstruction_frames / signal_scale).clamp(0.0, 1.0),
-            (
-                difference_false_color
-                * difference_magnification
-                / signal_scale
-            ).clamp(0.0, 1.0),
-        )
-    ).permute(0, 3, 1, 2)
-    frame_count = target_frames.shape[0]
-    target_panel, reconstruction_panel, difference_panel = panels.split(
-        frame_count
-    )
-    panel_height = size // 3
-    target_panel = torch_functional.interpolate(
-        target_panel,
-        size=(panel_height, size),
-        mode="bilinear",
-        align_corners=False,
-    )
-    reconstruction_panel = torch_functional.interpolate(
-        reconstruction_panel,
-        size=(panel_height, size),
-        mode="bilinear",
-        align_corners=False,
-    )
-    difference_panel = torch_functional.interpolate(
-        difference_panel,
-        size=(size - 2 * panel_height, size),
-        mode="bilinear",
-        align_corners=False,
-    )
-    montage = torch.cat(
-        (target_panel, reconstruction_panel, difference_panel),
-        dim=2,
-    )
-    return montage.permute(0, 2, 3, 1), signal_scale
-
-
-def trajectory_metric_series(
-    names: tuple[str, ...],
-    coordinates: Sequence[float | int],
-    columns: Sequence[float | int],
-    *,
-    x_label: str,
-) -> tuple[MetricSeries, ...]:
-    """One bounded line-series law shared by every temporal signature."""
-
-    values = torch.tensor(columns, dtype=torch.float64).view(-1, len(names))
-    x_values = tuple(float(value) for value in coordinates)
-    return tuple(
-        MetricSeries(
-            title=name,
-            x_label=x_label,
-            x_values=x_values,
-            center_values=tuple(
-                float(value) for value in values[:, position].tolist()
-            ),
-            lower_values=None,
-            upper_values=None,
-        )
-        for position, name in enumerate(names)
-    )
-
-
-def secondary_trajectory_metric_names(
-    functional_name: str,
-) -> tuple[str, str]:
-    """Derive the secondary metric pair from the declared functional."""
-
-    return (
-        f"error_after_{functional_name}_mse",
-        f"channel_histogram_kl_after_{functional_name}",
-    )
-
-
-def _presentation_functional_name(signature: OutputFormSignature) -> str:
-    match signature.temporal_axis_count:
-        case 2:
-            return "chromatic_range_beam_projection"
-        case _:
-            return "source_form"
-
-
-def _presentation_size_operands(
-    signature: OutputFormSignature,
-    configuration: Mapping[str, object],
-) -> tuple[int, int, int]:
-    """Resolve ``(size, frame_rate, sample_rate)`` for the declared branch."""
-
-    match (signature.temporal_axis_count, signature.support_axis_count):
-        case (0, 2):
-            return int(configuration["image_size"]), 0, 0
-        case (1, 0):
-            return 0, 0, int(configuration["sample_rate"])
-        case (1, 1 | 2) | (2, 2):
-            return (
-                int(configuration["video_size"]),
-                int(configuration["video_frame_rate"]),
-                0,
-            )
-        case unsupported:
-            raise TypeError(
-                f"undeclared output-form signature {unsupported!r}"
-            )
+    waveforms = []
+    for document in selected_documents:
+        begin = int(document_offsets[document])
+        end = int(document_offsets[document + 1])
+        channel_count = int(channel_counts[document])
+        waveforms.append(values[begin:end, :channel_count])
+    return tuple(waveforms)
 
 
 def _bounded_rgb_rasters(
@@ -378,11 +160,9 @@ def _bounded_rgb_rasters(
     *,
     size: int,
 ) -> torch.Tensor:
-    """Resize selected ``[height, width, lane]`` documents on the device."""
-
     rasters = []
     for field in fields:
-        raster = rgb_channel_frames(field).permute(2, 0, 1)
+        raster = field.permute(2, 0, 1)
         rasters.append(
             torch_functional.interpolate(
                 raster[None],
@@ -394,13 +174,15 @@ def _bounded_rgb_rasters(
     return torch.stack(tuple(rasters))
 
 
-def _raster_image_stream(
+def source_form_image_stream(
     target_fields: tuple[torch.Tensor, ...],
     reconstruction_fields: tuple[torch.Tensor, ...],
     *,
     size: int,
     difference_magnification: float,
 ) -> tuple[tuple[str, torch.Tensor], ...]:
+    """Bound selected raster forms and retain target/reconstruction/difference."""
+
     target_images = _bounded_rgb_rasters(target_fields, size=size)
     reconstruction_images = _bounded_rgb_rasters(
         reconstruction_fields,
@@ -411,289 +193,428 @@ def _raster_image_stream(
     )
     return (
         (
-            "target_form_images",
+            "target_source_form_images",
             target_images.permute(0, 3, 1, 2).clamp(0.0, 1.0),
         ),
         (
-            "reconstruction_form_images",
+            "reconstruction_source_form_images",
             reconstruction_images.permute(0, 3, 1, 2).clamp(0.0, 1.0),
         ),
         (
-            "difference_form_images",
+            "difference_source_form_images",
             difference_images.permute(0, 3, 1, 2).clamp(0.0, 1.0),
         ),
     )
 
 
-def _waveform_stream(
-    target_fields: tuple[torch.Tensor, ...],
-    reconstruction_fields: tuple[torch.Tensor, ...],
-    device: torch.device,
-) -> tuple[tuple[str, torch.Tensor], ...]:
-    sample_counts = torch.tensor(
-        tuple(int(field.shape[0]) for field in target_fields),
-        dtype=torch.int64,
-        device=device,
-    )
-    channel_counts = torch.tensor(
-        tuple(int(field.shape[-1]) for field in target_fields),
-        dtype=torch.int64,
-        device=device,
-    )
-    return (
-        ("target_sample_counts", sample_counts),
-        ("target_channel_counts", channel_counts),
-        (
-            "target_waveforms",
-            torch.cat(tuple(field.reshape(-1) for field in target_fields)),
-        ),
-        (
-            "reconstruction_waveforms",
-            torch.cat(
-                tuple(field.reshape(-1) for field in reconstruction_fields)
-            ),
-        ),
-    )
-
-
-def _montage_presentation_frames(
-    signature: OutputFormSignature,
-    field: torch.Tensor,
+def _bounded_source_form_video(
+    frames: torch.Tensor,
+    *,
+    size: int,
 ) -> torch.Tensor:
-    """Lower one selected document to ``[frame, height, width, 3]``."""
-
-    match (signature.temporal_axis_count, signature.support_axis_count):
-        case (1, 1):
-            return rgb_channel_frames(field[:, None])
-        case (1, 2):
-            return rgb_channel_frames(field)
-        case (2, 2):
-            return chromatic_range_beam_projection(field)
-        case unsupported:
-            raise TypeError(
-                f"undeclared montage signature {unsupported!r}"
-            )
+    return torch_functional.interpolate(
+        frames.permute(0, 3, 1, 2),
+        size=(size, size),
+        mode="bilinear",
+        align_corners=False,
+    ).permute(0, 2, 3, 1)
 
 
-def _montage_stream(
-    signature: OutputFormSignature,
-    target_fields: tuple[torch.Tensor, ...],
-    reconstruction_fields: tuple[torch.Tensor, ...],
+def source_form_video_stream(
+    target_frame_documents: tuple[torch.Tensor, ...],
+    reconstruction_frame_documents: tuple[torch.Tensor, ...],
     device: torch.device,
     *,
     size: int,
     difference_magnification: float,
 ) -> tuple[tuple[str, torch.Tensor], ...]:
-    montages = []
+    """Retain separate time-native target/reconstruction/difference videos."""
+
+    target_videos = []
+    reconstruction_videos = []
+    difference_videos = []
     frame_counts = []
     amplitude_denominators = []
-    for target_field, reconstruction_field in zip(
-        target_fields,
-        reconstruction_fields,
+    for target_frames, reconstruction_frames in zip(
+        target_frame_documents,
+        reconstruction_frame_documents,
         strict=True,
     ):
-        montage, amplitude_denominator = (
-            target_reconstruction_difference_montage(
-                _montage_presentation_frames(signature, target_field),
-                _montage_presentation_frames(signature, reconstruction_field),
-                size=size,
-                difference_magnification=difference_magnification,
-            )
+        match target_frames.shape[0] == reconstruction_frames.shape[0]:
+            case True:
+                pass
+            case False:
+                raise TypeError(
+                    "source-form video target and reconstruction have "
+                    "different frame counts"
+                )
+        target_video = _bounded_source_form_video(target_frames, size=size)
+        reconstruction_video = _bounded_source_form_video(
+            reconstruction_frames,
+            size=size,
         )
-        montages.append(montage)
-        frame_counts.append(montage.shape[0])
+        amplitude_denominator = target_amplitude_denominator(target_video)
+        difference_video = signed_difference_false_color(
+            (target_video - reconstruction_video)
+            * difference_magnification
+            / amplitude_denominator
+        ).clamp(0.0, 1.0)
+        target_videos.append(
+            (target_video / amplitude_denominator).clamp(0.0, 1.0)
+        )
+        reconstruction_videos.append(
+            (reconstruction_video / amplitude_denominator).clamp(0.0, 1.0)
+        )
+        difference_videos.append(difference_video)
+        frame_counts.append(target_video.shape[0])
         amplitude_denominators.append(amplitude_denominator)
     return (
         (
             "frame_counts",
             torch.tensor(frame_counts, dtype=torch.int64, device=device),
         ),
-        ("form_montages", torch.cat(tuple(montages))),
+        ("target_source_form_videos", torch.cat(tuple(target_videos))),
         (
-            "form_amplitude_denominators",
+            "reconstruction_source_form_videos",
+            torch.cat(tuple(reconstruction_videos)),
+        ),
+        ("difference_source_form_videos", torch.cat(tuple(difference_videos))),
+        (
+            "source_form_amplitude_denominators",
             torch.stack(tuple(amplitude_denominators)),
         ),
     )
 
 
-def _publish_output_form_artifacts(
-    publisher,
-    signature: OutputFormSignature,
-    target_fields,
-    reconstruction_values: torch.Tensor,
-    target_rows,
-    reconstruction_rows,
-    complete_layout,
-    task_relation,
-    secondary_relation,
+def _waveform_difference_video(
+    target: torch.Tensor,
+    reconstruction: torch.Tensor,
     *,
+    frame_count: int,
+    size: int,
+    difference_magnification: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Render a bounded, time-indexed signed waveform-difference video."""
+
+    match tuple(target.shape) == tuple(reconstruction.shape):
+        case True:
+            pass
+        case False:
+            raise TypeError(
+                "waveform target and reconstruction must share source-form "
+                "sample and channel extents"
+            )
+    amplitude_denominator = target_amplitude_denominator(target)
+    boundaries = torch.linspace(
+        0,
+        target.shape[0],
+        frame_count + 1,
+        dtype=torch.float64,
+        device=target.device,
+    ).floor().to(torch.int64)
+    frames = []
+    difference = (
+        (target - reconstruction)
+        * difference_magnification
+        / amplitude_denominator
+    )
+    for frame in range(frame_count):
+        begin = int(boundaries[frame])
+        end = int(boundaries[frame + 1])
+        match end > begin:
+            case True:
+                interval = difference[begin:end]
+            case False:
+                interval = difference[begin : begin + 1]
+        colors = signed_difference_false_color(interval).transpose(0, 1)[
+            None,
+            :,
+            None,
+            :,
+        ]
+        frames.append(
+            torch_functional.interpolate(
+                colors,
+                size=(size, size),
+                mode="bilinear",
+                align_corners=False,
+            )[0].permute(1, 2, 0).clamp(0.0, 1.0)
+        )
+    return torch.stack(tuple(frames)), amplitude_denominator
+
+
+def source_form_audio_stream(
+    target_waveforms: tuple[torch.Tensor, ...],
+    reconstruction_waveforms: tuple[torch.Tensor, ...],
+    device: torch.device,
+    *,
+    difference_video_frame_count: int,
+    difference_video_size: int,
+    difference_magnification: float,
+) -> tuple[tuple[str, torch.Tensor], ...]:
+    """Retain source-form audio and its time-indexed false-colour difference."""
+
+    target_sample_counts = []
+    reconstruction_sample_counts = []
+    target_channel_counts = []
+    reconstruction_channel_counts = []
+    difference_videos = []
+    amplitude_denominators = []
+    for target, reconstruction in zip(
+        target_waveforms,
+        reconstruction_waveforms,
+        strict=True,
+    ):
+        difference_video, amplitude_denominator = _waveform_difference_video(
+            target,
+            reconstruction,
+            frame_count=difference_video_frame_count,
+            size=difference_video_size,
+            difference_magnification=difference_magnification,
+        )
+        target_sample_counts.append(target.shape[0])
+        reconstruction_sample_counts.append(reconstruction.shape[0])
+        target_channel_counts.append(target.shape[1])
+        reconstruction_channel_counts.append(reconstruction.shape[1])
+        difference_videos.append(difference_video)
+        amplitude_denominators.append(amplitude_denominator)
+    return (
+        (
+            "target_sample_counts",
+            torch.tensor(
+                target_sample_counts,
+                dtype=torch.int64,
+                device=device,
+            ),
+        ),
+        (
+            "reconstruction_sample_counts",
+            torch.tensor(
+                reconstruction_sample_counts,
+                dtype=torch.int64,
+                device=device,
+            ),
+        ),
+        (
+            "target_channel_counts",
+            torch.tensor(
+                target_channel_counts,
+                dtype=torch.int64,
+                device=device,
+            ),
+        ),
+        (
+            "reconstruction_channel_counts",
+            torch.tensor(
+                reconstruction_channel_counts,
+                dtype=torch.int64,
+                device=device,
+            ),
+        ),
+        (
+            "target_source_form_waveforms",
+            torch.cat(tuple(value.reshape(-1) for value in target_waveforms)),
+        ),
+        (
+            "reconstruction_source_form_waveforms",
+            torch.cat(
+                tuple(value.reshape(-1) for value in reconstruction_waveforms)
+            ),
+        ),
+        (
+            "difference_source_form_videos",
+            torch.cat(tuple(difference_videos)),
+        ),
+        (
+            "source_form_amplitude_denominators",
+            torch.stack(tuple(amplitude_denominators)),
+        ),
+    )
+
+
+def _artifact_layout(
+    *,
+    presentation_case: str,
+    source_form_functional: str,
+    presentation_functional: str,
     selection: TaskBasisSelection,
     representative_source_identities: tuple[int, ...],
-    configuration: Mapping[str, object],
-) -> OutputFormArtifactArrival | None:
-    device = target_fields.values.device
-    selection_descriptor, selection_operands = task_basis_selection_descriptor(
-        selection
+    size: int = 0,
+    frame_rate: int = 0,
+    target_sample_rate: int = 0,
+    reconstruction_sample_rate: int = 0,
+    difference_video_frame_count: int = 0,
+    difference_video_size: int = 0,
+    difference_video_frame_rate: int = 0,
+    difference_magnification: float,
+) -> SourceFormArtifactLayout:
+    descriptor, operands = task_basis_selection_descriptor(selection)
+    match selection:
+        case BasisRejectionPolicy(name=policy_name):
+            pass
+        case Mapping():
+            policy_name = "rejection_sampling"
+    return SourceFormArtifactLayout(
+        presentation_case=presentation_case,
+        source_form_functional=source_form_functional,
+        presentation_functional=presentation_functional,
+        policy_name=policy_name,
+        selection_descriptor=descriptor,
+        selection_operands=operands,
+        representative_names=tuple(
+            f"source_identity_{value}"
+            for value in representative_source_identities
+        ),
+        representative_source_identities=tuple(
+            int(value) for value in representative_source_identities
+        ),
+        size=size,
+        frame_rate=frame_rate,
+        target_sample_rate=target_sample_rate,
+        reconstruction_sample_rate=reconstruction_sample_rate,
+        difference_video_frame_count=difference_video_frame_count,
+        difference_video_size=difference_video_size,
+        difference_video_frame_rate=difference_video_frame_rate,
+        difference_magnification=difference_magnification,
     )
-    size, frame_rate, sample_rate = _presentation_size_operands(
-        signature,
-        configuration,
+
+
+def _publish_source_form_stream(
+    device: torch.device,
+    selected_documents: torch.Tensor,
+    stream: tuple[tuple[str, torch.Tensor], ...],
+    layout: SourceFormArtifactLayout,
+) -> SourceFormArtifactArrival | None:
+    publisher = CudaNamedTensorArrivalPublisher(device, torch.float32)
+    arrival = publisher.publish(
+        (("representative_document_indices", selected_documents),) + stream
     )
-    difference_magnification = float(configuration["difference_magnification"])
-    coefficient_atlas_size = int(configuration["coefficient_atlas_size"])
-    coefficient_atlas_frame_rate = int(
-        configuration["coefficient_atlas_frame_rate"]
-    )
-    selected_documents = representative_document_ordinals(
-        tuple(int(value) for value in target_fields.source_identities),
-        representative_source_identities,
-    )
-    document_relation = task_metric_table(task_relation, "document")
-    selected = torch.tensor(
-        selected_documents,
-        dtype=torch.int64,
-        device=document_relation.axis_coordinates.device,
-    )
-    selected_source_identities = document_relation.axis_coordinates[
-        selected,
-        0,
-    ]
-    selected_target_fields = selected_packed_document_fields(
-        target_fields.values,
-        target_fields.document_offsets,
-        target_fields.domain_extents,
-        target_fields.channel_counts,
-        selected_documents,
-    )
-    selected_reconstruction_fields = selected_packed_document_fields(
-        reconstruction_values,
-        target_fields.document_offsets,
-        target_fields.domain_extents,
-        target_fields.channel_counts,
-        selected_documents,
-    )
-    stream: list[tuple[str, torch.Tensor]] = [
-        ("representative_document_indices", selected),
-    ]
-    match (signature.temporal_axis_count, signature.support_axis_count):
-        case (0, 2):
-            stream.extend(
-                _raster_image_stream(
-                    selected_target_fields,
-                    selected_reconstruction_fields,
-                    size=size,
-                    difference_magnification=difference_magnification,
-                )
-            )
-        case (1, 0):
-            stream.extend(
-                _waveform_stream(
-                    selected_target_fields,
-                    selected_reconstruction_fields,
-                    device,
-                )
-            )
-        case (1, 1 | 2) | (2, 2):
-            stream.extend(
-                _montage_stream(
-                    signature,
-                    selected_target_fields,
-                    selected_reconstruction_fields,
-                    device,
-                    size=size,
-                    difference_magnification=difference_magnification,
-                )
-            )
-        case unsupported:
-            raise TypeError(
-                f"undeclared output-form signature {unsupported!r}"
-            )
-    match signature.temporal_axis_count:
-        case 0:
-            secondary_metric_names: tuple[str, ...] = ()
-        case _:
-            secondary_metric_names = secondary_trajectory_metric_names(
-                signature.functional_name
-            )
-            metric_counts, metric_coordinates, metric_columns = (
-                selected_metric_rows(
-                    secondary_relation,
-                    "secondary_field_time",
-                    selected_source_identities,
-                    secondary_metric_names,
-                )
-            )
-            match signature.temporal_axis_count >= 2:
-                case True:
-                    metric_counts, metric_coordinates, metric_columns = (
-                        mean_metric_rows_over_trailing_coordinates(
-                            metric_counts,
-                            metric_coordinates,
-                            metric_columns,
-                        )
-                    )
-                case False:
-                    pass
-            stream.extend(
-                (
-                    ("secondary_metric_counts", metric_counts),
-                    ("secondary_metric_coordinates", metric_coordinates),
-                    ("secondary_metric_columns", metric_columns),
-                )
-            )
-    stream.append(
-        (
-            "coefficient_difference_atlases",
-            coefficient_difference_atlases(
-                target_rows,
-                reconstruction_rows,
-                complete_layout,
-                selected_documents,
-                size=coefficient_atlas_size,
-                magnification=difference_magnification,
-            ),
-        )
-    )
-    arrival = publisher.publish(tuple(stream))
     match arrival:
         case None:
             return None
         case _:
-            return OutputFormArtifactArrival(
-                values=arrival,
-                layout=OutputFormArtifactLayout(
-                    signature=signature,
-                    selection_descriptor=selection_descriptor,
-                    selection_operands=selection_operands,
-                    representative_names=tuple(
-                        f"source_identity_{value}"
-                        for value in representative_source_identities
-                    ),
-                    representative_source_identities=tuple(
-                        int(value)
-                        for value in representative_source_identities
-                    ),
-                    secondary_metric_names=secondary_metric_names,
-                    size=size,
-                    frame_rate=frame_rate,
-                    sample_rate=sample_rate,
-                    coefficient_atlas_size=coefficient_atlas_size,
-                    coefficient_atlas_frame_rate=coefficient_atlas_frame_rate,
-                    difference_magnification=difference_magnification,
-                    metric_figure_layout=metric_figure_layout_from_mapping(
-                        configuration["metric_figures"]
-                    ),
-                ),
-            )
+            return SourceFormArtifactArrival(arrival, layout)
 
 
-def publish_output_form_artifacts(
+def publish_source_form_image_artifacts(
     device: torch.device,
-    *args,
-    **kwargs,
-) -> OutputFormArtifactArrival | None:
-    publisher = CudaNamedTensorArrivalPublisher(device, torch.float32)
-    return _publish_output_form_artifacts(publisher, *args, **kwargs)
+    selected_documents: torch.Tensor,
+    target_fields: tuple[torch.Tensor, ...],
+    reconstruction_fields: tuple[torch.Tensor, ...],
+    *,
+    selection: TaskBasisSelection,
+    representative_source_identities: tuple[int, ...],
+    source_form_functional: str,
+    presentation_functional: str,
+    image_size: int,
+    difference_magnification: float,
+) -> SourceFormArtifactArrival | None:
+    """Publish an explicitly selected image source form."""
+
+    return _publish_source_form_stream(
+        device,
+        selected_documents,
+        source_form_image_stream(
+            target_fields,
+            reconstruction_fields,
+            size=image_size,
+            difference_magnification=difference_magnification,
+        ),
+        _artifact_layout(
+            presentation_case="source_form_image_v1",
+            source_form_functional=source_form_functional,
+            presentation_functional=presentation_functional,
+            selection=selection,
+            representative_source_identities=representative_source_identities,
+            size=image_size,
+            difference_magnification=difference_magnification,
+        ),
+    )
+
+
+def publish_source_form_video_artifacts(
+    device: torch.device,
+    selected_documents: torch.Tensor,
+    target_frame_documents: tuple[torch.Tensor, ...],
+    reconstruction_frame_documents: tuple[torch.Tensor, ...],
+    *,
+    selection: TaskBasisSelection,
+    representative_source_identities: tuple[int, ...],
+    source_form_functional: str,
+    presentation_functional: str,
+    video_size: int,
+    video_frame_rate: int,
+    difference_magnification: float,
+) -> SourceFormArtifactArrival | None:
+    """Publish an explicitly selected time-native video source form."""
+
+    return _publish_source_form_stream(
+        device,
+        selected_documents,
+        source_form_video_stream(
+            target_frame_documents,
+            reconstruction_frame_documents,
+            device,
+            size=video_size,
+            difference_magnification=difference_magnification,
+        ),
+        _artifact_layout(
+            presentation_case="source_form_video_v1",
+            source_form_functional=source_form_functional,
+            presentation_functional=presentation_functional,
+            selection=selection,
+            representative_source_identities=representative_source_identities,
+            size=video_size,
+            frame_rate=video_frame_rate,
+            difference_magnification=difference_magnification,
+        ),
+    )
+
+
+def publish_source_form_audio_artifacts(
+    device: torch.device,
+    selected_documents: torch.Tensor,
+    target_waveforms: tuple[torch.Tensor, ...],
+    reconstruction_waveforms: tuple[torch.Tensor, ...],
+    *,
+    selection: TaskBasisSelection,
+    representative_source_identities: tuple[int, ...],
+    source_form_functional: str,
+    presentation_functional: str,
+    target_sample_rate: int,
+    reconstruction_sample_rate: int,
+    difference_video_frame_count: int,
+    difference_video_size: int,
+    difference_video_frame_rate: int,
+    difference_magnification: float,
+) -> SourceFormArtifactArrival | None:
+    """Publish source-form audio and its time-indexed difference video."""
+
+    return _publish_source_form_stream(
+        device,
+        selected_documents,
+        source_form_audio_stream(
+            target_waveforms,
+            reconstruction_waveforms,
+            device,
+            difference_video_frame_count=difference_video_frame_count,
+            difference_video_size=difference_video_size,
+            difference_magnification=difference_magnification,
+        ),
+        _artifact_layout(
+            presentation_case="source_form_audio_v1",
+            source_form_functional=source_form_functional,
+            presentation_functional=presentation_functional,
+            selection=selection,
+            representative_source_identities=representative_source_identities,
+            target_sample_rate=target_sample_rate,
+            reconstruction_sample_rate=reconstruction_sample_rate,
+            difference_video_frame_count=difference_video_frame_count,
+            difference_video_size=difference_video_size,
+            difference_video_frame_rate=difference_video_frame_rate,
+            difference_magnification=difference_magnification,
+        ),
+    )
 
 
 def _write_rgb_plane(
@@ -739,281 +660,219 @@ def _write_waveform(
         output.writeframes(pcm)
 
 
-class _RepresentativeCursors(NamedTuple):
-    """Ragged read positions advanced once per representative."""
-
-    form: int
-    metric: int
-
-
-def _consume_raster_images(
+def _consume_image_representative(
     values: Mapping[str, Sequence[float | int]],
-    layout: OutputFormArtifactLayout,
+    layout: SourceFormArtifactLayout,
     output: Path,
     position: int,
     prefix: str,
-) -> tuple[dict[str, object], int]:
+) -> dict[str, object]:
     scalar_count = 3 * layout.size * layout.size
     begin = position * scalar_count
     end = begin + scalar_count
-    functional = layout.signature.functional_name
-    image_paths = {}
-    for variant, name in (
-        ("target", "target_form_images"),
-        ("reconstruction", "reconstruction_form_images"),
-        ("difference", "difference_form_images"),
-    ):
-        output_path = output / f"{prefix}_{functional}_{variant}.png"
+    paths = {}
+    for variant in ("target", "reconstruction", "difference"):
+        output_path = output / (
+            f"{prefix}_{variant}_{layout.presentation_functional}.png"
+        )
         _write_rgb_plane(
             output_path,
-            values[name][begin:end],
+            values[f"{variant}_source_form_images"][begin:end],
             size=layout.size,
         )
-        image_paths[variant] = repository_reference(output_path)
-    return {"source_form_images": image_paths}, 0
+        paths[variant] = repository_reference(output_path)
+    return {"source_form_images": paths}
 
 
-def _consume_waveforms(
+def _consume_video_representative(
     values: Mapping[str, Sequence[float | int]],
-    layout: OutputFormArtifactLayout,
+    layout: SourceFormArtifactLayout,
     output: Path,
     position: int,
     prefix: str,
-    form_cursor: int,
-) -> tuple[dict[str, object], int]:
-    sample_count = int(values["target_sample_counts"][position])
-    channel_count = int(values["target_channel_counts"][position])
-    scalar_count = sample_count * channel_count
-    begin = form_cursor
-    end = form_cursor + scalar_count
-    functional = layout.signature.functional_name
-    target_path = output / f"{prefix}_{functional}_target.wav"
-    reconstruction_path = output / f"{prefix}_{functional}_reconstruction.wav"
-    _write_waveform(
-        target_path,
-        values["target_waveforms"][begin:end],
-        channel_count=channel_count,
-        sample_rate=layout.sample_rate,
-    )
-    _write_waveform(
-        reconstruction_path,
-        values["reconstruction_waveforms"][begin:end],
-        channel_count=channel_count,
-        sample_rate=layout.sample_rate,
-    )
-    return (
-        {
-            "target_audio": repository_reference(target_path),
-            "reconstruction_audio": repository_reference(reconstruction_path),
-            "sample_count": sample_count,
-            "channel_count": channel_count,
-            "sample_rate": layout.sample_rate,
-        },
-        scalar_count,
-    )
-
-
-def _consume_montage_video(
-    values: Mapping[str, Sequence[float | int]],
-    layout: OutputFormArtifactLayout,
-    output: Path,
-    position: int,
-    prefix: str,
-    form_cursor: int,
+    frame_cursor: int,
 ) -> tuple[dict[str, object], int]:
     frame_count = int(values["frame_counts"][position])
-    frame_scalar_count = 3 * layout.size**2
-    begin = form_cursor * frame_scalar_count
-    end = begin + frame_count * frame_scalar_count
-    functional = layout.signature.functional_name
-    video_path = (
-        output / f"{prefix}_{functional}_reconstruction_montage.mp4"
-    )
-    write_rgb_video(
-        video_path,
-        torch.tensor(
-            values["form_montages"][begin:end],
-            dtype=torch.float32,
-        ).view(frame_count, layout.size, layout.size, 3),
-        rate=layout.frame_rate,
-    )
+    scalar_count = 3 * layout.size * layout.size
+    begin = frame_cursor * scalar_count
+    end = begin + frame_count * scalar_count
+    paths = {}
+    for variant in ("target", "reconstruction", "difference"):
+        output_path = output / (
+            f"{prefix}_{variant}_{layout.presentation_functional}.mp4"
+        )
+        write_rgb_video(
+            output_path,
+            torch.tensor(
+                values[f"{variant}_source_form_videos"][begin:end],
+                dtype=torch.float32,
+            ).view(frame_count, layout.size, layout.size, 3),
+            rate=layout.frame_rate,
+        )
+        paths[variant] = repository_reference(output_path)
     return (
         {
-            "reconstruction_video": repository_reference(video_path),
-            "video_layout": (
-                "target_top_reconstruction_middle_"
-                "false_color_difference_bottom"
-            ),
-            "video_amplitude_denominator": float(
-                values["form_amplitude_denominators"][position]
+            "source_form_videos": paths,
+            "frame_count": frame_count,
+            "frame_rate": layout.frame_rate,
+            "amplitude_denominator": float(
+                values["source_form_amplitude_denominators"][position]
             ),
         },
         frame_count,
     )
 
 
-def _secondary_metric_x(
-    layout: OutputFormArtifactLayout,
-    coordinates: Sequence[float | int],
-) -> tuple[str, tuple[float, ...]]:
-    signature = layout.signature
-    match (signature.temporal_axis_count, signature.support_axis_count):
-        case (1, 0):
-            return "seconds", tuple(
-                float(value) / layout.sample_rate for value in coordinates
-            )
-        case _:
-            return signature.temporal_axis_names[0], tuple(
-                float(value) for value in coordinates
-            )
-
-
-def _consume_secondary_trajectory(
+def _consume_audio_representative(
     values: Mapping[str, Sequence[float | int]],
-    layout: OutputFormArtifactLayout,
+    layout: SourceFormArtifactLayout,
     output: Path,
     position: int,
     prefix: str,
-    metric_cursor: int,
-) -> tuple[dict[str, object], int]:
-    metric_count = int(values["secondary_metric_counts"][position])
-    metric_width = len(layout.secondary_metric_names)
-    metric_begin = metric_cursor * metric_width
-    metric_end = metric_begin + metric_count * metric_width
-    x_label, x_values = _secondary_metric_x(
-        layout,
-        values["secondary_metric_coordinates"][
-            metric_cursor : metric_cursor + metric_count
+    target_cursor: int,
+    reconstruction_cursor: int,
+    difference_cursor: int,
+) -> tuple[dict[str, object], tuple[int, int, int]]:
+    target_sample_count = int(values["target_sample_counts"][position])
+    reconstruction_sample_count = int(
+        values["reconstruction_sample_counts"][position]
+    )
+    target_channel_count = int(values["target_channel_counts"][position])
+    reconstruction_channel_count = int(
+        values["reconstruction_channel_counts"][position]
+    )
+    target_scalar_count = target_sample_count * target_channel_count
+    reconstruction_scalar_count = (
+        reconstruction_sample_count * reconstruction_channel_count
+    )
+    target_path = output / (
+        f"{prefix}_target_{layout.presentation_functional}.wav"
+    )
+    reconstruction_path = output / (
+        f"{prefix}_reconstruction_{layout.presentation_functional}.wav"
+    )
+    _write_waveform(
+        target_path,
+        values["target_source_form_waveforms"][
+            target_cursor : target_cursor + target_scalar_count
         ],
+        channel_count=target_channel_count,
+        sample_rate=layout.target_sample_rate,
     )
-    series = trajectory_metric_series(
-        layout.secondary_metric_names,
-        x_values,
-        values["secondary_metric_columns"][metric_begin:metric_end],
-        x_label=x_label,
-    )
-    functional = layout.signature.functional_name
-    metric_path = (
-        output / f"{prefix}_{functional}_secondary_metrics_vs_{x_label}.png"
-    )
-    write_metric_grid(
-        metric_path,
-        series,
-        layout.metric_figure_layout,
-        heading=(
-            f"Secondary metrics after {functional} | "
-            f"{layout.selection_descriptor}"
-        ),
-    )
-    record: dict[str, object] = {
-        "secondary_metric_trajectory": repository_reference(metric_path),
-    }
-    match layout.signature.temporal_axis_count >= 2:
-        case True:
-            record["secondary_metric_reduction"] = (
-                "arithmetic_mean_over_trailing_temporal_coordinates_v1"
+    _write_waveform(
+        reconstruction_path,
+        values["reconstruction_source_form_waveforms"][
+            reconstruction_cursor : (
+                reconstruction_cursor + reconstruction_scalar_count
             )
-        case False:
-            pass
-    return record, metric_count
-
-
-def _consume_coefficient_atlas(
-    values: Mapping[str, Sequence[float | int]],
-    layout: OutputFormArtifactLayout,
-    output: Path,
-    position: int,
-    prefix: str,
-) -> dict[str, object]:
-    atlas_size = layout.coefficient_atlas_size
-    scalar_count = 3 * atlas_size * atlas_size
-    begin = position * scalar_count
-    end = begin + scalar_count
-    functional = layout.signature.functional_name
-    atlas_path = (
-        output
-        / f"{prefix}_{functional}_coefficient_false_color_difference.mp4"
+        ],
+        channel_count=reconstruction_channel_count,
+        sample_rate=layout.reconstruction_sample_rate,
+    )
+    difference_frame_count = layout.difference_video_frame_count
+    difference_scalar_count = (
+        difference_frame_count * 3 * layout.difference_video_size**2
+    )
+    difference_path = output / (
+        f"{prefix}_difference_{layout.presentation_functional}.mp4"
     )
     write_rgb_video(
-        atlas_path,
+        difference_path,
         torch.tensor(
-            values["coefficient_difference_atlases"][begin:end],
+            values["difference_source_form_videos"][
+                difference_cursor : difference_cursor + difference_scalar_count
+            ],
             dtype=torch.float32,
-        )
-        .view(3, atlas_size, atlas_size)
-        .permute(1, 2, 0)[None]
-        .clamp(0.0, 1.0),
-        rate=layout.coefficient_atlas_frame_rate,
-    )
-    return {
-        "coefficient_false_color_difference_video": repository_reference(
-            atlas_path
+        ).view(
+            difference_frame_count,
+            layout.difference_video_size,
+            layout.difference_video_size,
+            3,
         ),
-    }
+        rate=layout.difference_video_frame_rate,
+    )
+    return (
+        {
+            "target_audio": repository_reference(target_path),
+            "reconstruction_audio": repository_reference(reconstruction_path),
+            "difference_video": repository_reference(difference_path),
+            "target_sample_rate": layout.target_sample_rate,
+            "reconstruction_sample_rate": layout.reconstruction_sample_rate,
+            "target_sample_count": target_sample_count,
+            "reconstruction_sample_count": reconstruction_sample_count,
+            "target_channel_count": target_channel_count,
+            "reconstruction_channel_count": reconstruction_channel_count,
+            "difference_video_frame_count": difference_frame_count,
+            "difference_video_frame_rate": layout.difference_video_frame_rate,
+            "amplitude_denominator": float(
+                values["source_form_amplitude_denominators"][position]
+            ),
+        },
+        (
+            target_scalar_count,
+            reconstruction_scalar_count,
+            difference_scalar_count,
+        ),
+    )
 
 
-def consume_output_form_artifacts(
-    arrival: OutputFormArtifactArrival,
+def consume_source_form_artifacts(
+    arrival: SourceFormArtifactArrival,
     output_directory: str | Path,
 ) -> dict[str, object]:
-    """Render the declared-branch terminals and assemble the receipt."""
+    """Write only the explicitly selected source-form media and receipt."""
 
     values = arrival.values.wait_consume(retain_arrived_values)
     layout = arrival.layout
-    signature = layout.signature
     output = Path(output_directory)
     output.mkdir(parents=True, exist_ok=True)
-    cursors = _RepresentativeCursors(form=0, metric=0)
+    target_cursor = 0
+    reconstruction_cursor = 0
+    frame_cursor = 0
+    difference_cursor = 0
     records = []
     for position, name in enumerate(layout.representative_names):
         prefix = artifact_prefix(name, layout.selection_descriptor)
-        match (signature.temporal_axis_count, signature.support_axis_count):
-            case (0, 2):
-                form_record, form_advance = _consume_raster_images(
+        match layout.presentation_case:
+            case "source_form_image_v1":
+                media_record = _consume_image_representative(
                     values,
                     layout,
                     output,
                     position,
                     prefix,
                 )
-            case (1, 0):
-                form_record, form_advance = _consume_waveforms(
+            case "source_form_video_v1":
+                media_record, frame_advance = _consume_video_representative(
                     values,
                     layout,
                     output,
                     position,
                     prefix,
-                    cursors.form,
+                    frame_cursor,
                 )
-            case (1, 1 | 2) | (2, 2):
-                form_record, form_advance = _consume_montage_video(
+                frame_cursor += frame_advance
+            case "source_form_audio_v1":
+                media_record, advances = _consume_audio_representative(
                     values,
                     layout,
                     output,
                     position,
                     prefix,
-                    cursors.form,
+                    target_cursor,
+                    reconstruction_cursor,
+                    difference_cursor,
                 )
+                target_cursor += advances[0]
+                reconstruction_cursor += advances[1]
+                difference_cursor += advances[2]
             case unsupported:
                 raise TypeError(
-                    f"undeclared output-form signature {unsupported!r}"
-                )
-        match layout.secondary_metric_names:
-            case ():
-                metric_record: dict[str, object] = {}
-                metric_advance = 0
-            case _:
-                metric_record, metric_advance = _consume_secondary_trajectory(
-                    values,
-                    layout,
-                    output,
-                    position,
-                    prefix,
-                    cursors.metric,
+                    f"unsupported explicit presentation {unsupported!r}"
                 )
         records.append(
             {
-                "case": "output_form_representative_v1",
+                "case": "source_form_representative_v1",
                 "representative": name,
                 "source_identity": layout.representative_source_identities[
                     position
@@ -1021,66 +880,47 @@ def consume_output_form_artifacts(
                 "document_index": int(
                     values["representative_document_indices"][position]
                 ),
-                **form_record,
-                **metric_record,
-                **_consume_coefficient_atlas(
-                    values,
-                    layout,
-                    output,
-                    position,
-                    prefix,
-                ),
+                **media_record,
             }
         )
-        cursors = _RepresentativeCursors(
-            form=cursors.form + form_advance,
-            metric=cursors.metric + metric_advance,
-        )
     return {
-        "case": "output_form_artifacts_v1",
-        "signature": {
-            "temporal_axis_count": signature.temporal_axis_count,
-            "support_axis_count": signature.support_axis_count,
-            "channel_count": signature.channel_count,
-            "temporal_axis_names": list(signature.temporal_axis_names),
-            "support_axis_names": list(signature.support_axis_names),
-            "functional_name": signature.functional_name,
-        },
-        "policy": layout.selection_descriptor,
+        "case": "source_selected_presentation_artifacts_v1",
+        "source_form_functional": layout.source_form_functional,
+        "presentation_functional": layout.presentation_functional,
+        "policy": layout.policy_name,
+        "selection_descriptor": layout.selection_descriptor,
         "selection_operands": {
             name: value for name, value in layout.selection_operands
         },
+        "critical_epsilon": dict(layout.selection_operands)[
+            "critical_epsilon"
+        ],
+        "child_logit_tail_mass": dict(layout.selection_operands)[
+            "child_logit_tail_mass"
+        ],
         "difference_magnification": layout.difference_magnification,
-        "form_difference_law": (
-            "magnified_signed_mean_channel_error_positive_abs_negative_v1"
-        ),
-        "amplitude_denominator_law": (
-            "maximum_absolute_target_"
-            f"{_presentation_functional_name(signature)}"
-            "_amplitude_clamped_to_float32_tiny_v1"
-        ),
-        "coefficient_difference_law": (
-            "population_sigma_normalized_lexicographic_union_difference_v1"
+        "difference_law": (
+            "four_times_target_minus_reconstruction_"
+            "positive_red_absolute_green_negative_blue_v1"
         ),
         "representatives": records,
     }
 
 
 __all__ = [
-    "OutputFormArtifactArrival",
-    "OutputFormArtifactLayout",
-    "OutputFormSignature",
+    "SourceFormArtifactArrival",
+    "SourceFormArtifactLayout",
     "artifact_prefix",
-    "chromatic_range_beam_projection",
-    "consume_output_form_artifacts",
-    "output_form_signature",
-    "publish_output_form_artifacts",
-    "rgb_channel_frames",
-    "secondary_trajectory_metric_names",
+    "consume_source_form_artifacts",
+    "publish_source_form_audio_artifacts",
+    "publish_source_form_image_artifacts",
+    "publish_source_form_video_artifacts",
     "selected_packed_document_fields",
+    "selected_packed_waveforms",
     "signed_difference_false_color",
+    "source_form_audio_stream",
+    "source_form_image_stream",
+    "source_form_video_stream",
     "target_amplitude_denominator",
-    "target_reconstruction_difference_montage",
     "task_basis_selection_descriptor",
-    "trajectory_metric_series",
 ]

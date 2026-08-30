@@ -123,39 +123,78 @@ def measure_audio_waveform_synthesis_relation(
     reconstruction: PackedAudioChirpletSynthesis,
     mel: AudioMelRelationConfig,
 ) -> AudioWaveformSynthesisRelation:
+    """Measure documents admitting an exact source-form coordinate join.
+
+    Documents join by stable packed ordinal. Sample count, channel count, and
+    sample rate must then agree exactly because this relation declares no
+    resampling, channel projection, truncation, or padding functional.
+    """
+
     document_count = target.document_offsets.shape[0] - 1
-    document_ids = torch.repeat_interleave(
-        torch.arange(
-            document_count,
-            dtype=torch.int64,
-            device=target.values.device,
-        ),
-        target.document_offsets.diff(),
+    reconstruction_document_count = (
+        reconstruction.document_offsets.shape[0] - 1
     )
-    counts = target.document_offsets.diff().to(target.values.dtype)
-    error = (target.values - reconstruction.values).square().mean(1)
-    signal = target.values.square().mean(1)
-    mse = target.values.new_zeros(document_count).index_add(
-        0, document_ids, error
-    ) / counts
-    power = target.values.new_zeros(document_count).index_add(
-        0, document_ids, signal
-    ) / counts
-    normalized = mse / power.clamp_min(torch.finfo(target.values.dtype).tiny)
-    log_mel_mse = []
-    spectral_convergence = []
-    symmetric_kl = []
+    document_columns = []
     time_sample_ids = []
     time_seconds = []
     time_columns = []
     for document in range(document_count):
-        begin = target.document_offsets[document]
-        end = target.document_offsets[document + 1]
-        target_mel = _mel_spectrogram(target.values[begin:end], mel, target.sample_rate)
-        reconstruction_mel = _mel_spectrogram(
-            reconstruction.values[begin:end],
+        target_begin = int(target.document_offsets[document])
+        target_end = int(target.document_offsets[document + 1])
+        target_channel_count = int(target.channel_counts[document])
+        match document < reconstruction_document_count:
+            case True:
+                reconstruction_begin = int(
+                    reconstruction.document_offsets[document]
+                )
+                reconstruction_end = int(
+                    reconstruction.document_offsets[document + 1]
+                )
+                reconstruction_channel_count = int(
+                    reconstruction.channel_counts[document]
+                )
+                coordinates_match = (
+                    target.sample_rate == reconstruction.sample_rate
+                    and target_end - target_begin
+                    == reconstruction_end - reconstruction_begin
+                    and target_channel_count == reconstruction_channel_count
+                )
+            case False:
+                reconstruction_begin = 0
+                reconstruction_end = 0
+                reconstruction_channel_count = 0
+                coordinates_match = False
+        match coordinates_match:
+            case False:
+                document_columns.append(
+                    target.values.new_full((7,), torch.nan)
+                )
+                continue
+            case True:
+                pass
+
+        target_values = target.values[
+            target_begin:target_end,
+            :target_channel_count,
+        ]
+        reconstruction_values = reconstruction.values[
+            reconstruction_begin:reconstruction_end,
+            :reconstruction_channel_count,
+        ]
+        mse = (target_values - reconstruction_values).square().mean()
+        power = target_values.square().mean()
+        normalized = mse / power.clamp_min(
+            torch.finfo(target.values.dtype).tiny
+        )
+        target_mel = _mel_spectrogram(
+            target_values,
             mel,
             target.sample_rate,
+        )
+        reconstruction_mel = _mel_spectrogram(
+            reconstruction_values,
+            mel,
+            reconstruction.sample_rate,
         )
         target_log = torch.log(target_mel.clamp_min(mel.log_floor))
         reconstruction_log = torch.log(
@@ -184,12 +223,29 @@ def measure_audio_waveform_synthesis_relation(
                 * (torch.log(reconstruction_safe) - torch.log(target_safe))
             ).sum(1)
         ).mean(0)
-        log_mel_mse.append(frame_mse.mean())
-        spectral_convergence.append(
-            torch.linalg.vector_norm(reconstruction_mel - target_mel)
-            / torch.linalg.vector_norm(target_mel).clamp_min(mel.log_floor)
+        document_columns.append(
+            torch.stack(
+                (
+                    mse,
+                    power,
+                    normalized,
+                    -10.0
+                    * torch.log10(
+                        normalized.clamp_min(
+                            torch.finfo(target.values.dtype).tiny
+                        )
+                    ),
+                    frame_mse.mean(),
+                    torch.linalg.vector_norm(
+                        reconstruction_mel - target_mel
+                    )
+                    / torch.linalg.vector_norm(target_mel).clamp_min(
+                        mel.log_floor
+                    ),
+                    frame_kl.mean(),
+                )
+            )
         )
-        symmetric_kl.append(frame_kl.mean())
         frame_count = frame_mse.shape[0]
         time_sample_ids.append(target.sample_ids[document].expand(frame_count))
         time_seconds.append(
@@ -198,9 +254,24 @@ def measure_audio_waveform_synthesis_relation(
                 dtype=torch.float32,
                 device=target.values.device,
             )
-            * (mel.hop_length / target.sample_rate)
+            * (mel.hop_length / reconstruction.sample_rate)
         )
         time_columns.append(torch.stack((frame_mse, frame_kl), dim=1))
+    match tuple(time_columns):
+        case ():
+            retained_time_sample_ids = target.sample_ids.new_empty(0)
+            retained_time_seconds = target.values.new_empty(
+                0,
+                dtype=torch.float32,
+            )
+            retained_time_columns = target.values.new_empty(
+                (0, 2),
+                dtype=torch.float32,
+            )
+        case _:
+            retained_time_sample_ids = torch.cat(time_sample_ids)
+            retained_time_seconds = torch.cat(time_seconds)
+            retained_time_columns = torch.cat(time_columns)
     return AudioWaveformSynthesisRelation(
         sample_ids=target.sample_ids,
         metric_names=(
@@ -218,29 +289,15 @@ def measure_audio_waveform_synthesis_relation(
             "mel_spectral_convergence",
             "mel_energy_symmetric_kl",
         ),
-        metric_columns=torch.stack(
-            (
-                mse,
-                power,
-                normalized,
-                -10.0
-                * torch.log10(
-                    normalized.clamp_min(torch.finfo(target.values.dtype).tiny)
-                ),
-                torch.stack(log_mel_mse),
-                torch.stack(spectral_convergence),
-                torch.stack(symmetric_kl),
-            ),
-            dim=1,
-        ),
+        metric_columns=torch.stack(tuple(document_columns)),
         time=AudioMelTimeRelation(
-            sample_ids=torch.cat(time_sample_ids),
-            seconds=torch.cat(time_seconds),
+            sample_ids=retained_time_sample_ids,
+            seconds=retained_time_seconds,
             metric_names=(
                 "log_mel_spectrogram_mse",
                 "mel_energy_symmetric_kl",
             ),
-            metric_columns=torch.cat(time_columns),
+            metric_columns=retained_time_columns,
         ),
     )
 

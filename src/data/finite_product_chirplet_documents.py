@@ -69,7 +69,12 @@ class PackedFiniteProductChirpletDocuments(NamedTuple):
 def finite_product_chirplet_coefficient_row_boundary(
     rows: PackedBasisRows,
 ) -> PackedCoefficientRowBoundary:
-    """Declare the current single finite-product analysis population band."""
+    """Declare the source-owned single finite-product population coordinate.
+
+    Motion and pulse echo each select their own population table before this
+    shared reduction.  Their common literal coordinate ``(0, 0)`` therefore
+    does not merge their populations or infer a source from graph stage.
+    """
 
     zeros = rows.addresses.new_zeros(rows.values.shape[0])
     return PackedCoefficientRowBoundary(

@@ -3,7 +3,7 @@
 from typing import NamedTuple
 import torch
 
-from .basis_rows import BasisRejectionPolicy
+from .basis_rejection import TaskBasisSelection
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
     PackedBasisAutoencoding,
@@ -14,7 +14,7 @@ class PreparedTaskBasisAutoencoding(NamedTuple):
     source_reference: object
     target: object
     encoder: BasisEncoderTensorPacket
-    policy: BasisRejectionPolicy
+    policy: TaskBasisSelection
     policy_row_budgets: torch.Tensor
 
 
