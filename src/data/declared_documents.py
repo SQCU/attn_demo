@@ -31,7 +31,7 @@ Task addresses are (root ordinal, emission slot): the two relations are
 declared separately and never inferred from one another.
 
 Everything coefficient-bearing flows through the one shared lowerer
-(``lower_declared_chirplet_documents``) with a literal
+(``lower_declared_documents``) with a literal
 ``refinement_schedule_event_rows`` relation; stages exist only as the
 schedule's own ``stage_event_offsets`` groupings.  Synthesis is the exact
 dual, replayed entirely from transmitted geometry records.
@@ -54,10 +54,10 @@ from .basis_rows import (
     document_coefficient_row_l2_rms,
     live_row_energy,
 )
-from .chirplet_source_documents import (
-    ExplicitChirpletCoefficientDocuments,
+from .document_lowering import (
+    ExplicitCoefficientDocuments,
     PackedGeometryPayloadRows,
-    lower_declared_chirplet_documents,
+    lower_declared_documents,
 )
 from .product_refinement import (
     PackedCausalRootSpans,
@@ -1053,7 +1053,7 @@ def analyze_declared_documents(
         source_count_list.append(int(source_rows.shape[0]))
 
     support_rms = torch.stack(support_rms_parts)
-    explicit = ExplicitChirpletCoefficientDocuments(
+    explicit = ExplicitCoefficientDocuments(
         values=torch.cat(value_parts),
         addresses=torch.cat(address_parts),
         refinement_coordinate_values=torch.cat(coordinate_parts),
@@ -1091,7 +1091,7 @@ def analyze_declared_documents(
             torch.tensor(root_count_list, dtype=torch.int64, device=device)
         ),
     )
-    prepared = lower_declared_chirplet_documents(
+    prepared = lower_declared_documents(
         explicit,
         root_spans,
         fields.temporal_axis_counts.to(dtype=torch.int64, device=device),

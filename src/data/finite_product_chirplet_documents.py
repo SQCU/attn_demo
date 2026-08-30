@@ -25,10 +25,10 @@ from .coefficient_population_preconditioning import (
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
 )
-from .chirplet_source_documents import (
+from .document_lowering import (
     PackedGeometryPayloadRows,
     concatenate_geometry_payload_rows,
-    lower_declared_chirplet_documents,
+    lower_declared_documents,
 )
 from .finite_product_chirplet import (
     FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD,
@@ -442,7 +442,7 @@ def prepare_complete_finite_product_chirplet_documents(
         fields.runtime_scalar_counts * 2,
         address_column_count,
     )
-    prepared = lower_declared_chirplet_documents(
+    prepared = lower_declared_documents(
         explicit,
         root_spans,
         torch.full(

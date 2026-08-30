@@ -1,4 +1,9 @@
-"""Literal source lowering for finite-product chirplet coefficient documents.
+"""Literal source lowering for declared coefficient documents.
+
+A document is (T temporal axes, R total axes) plus declared operands; nothing
+in this module selects behavior by document kind. Per-axis basis facts (a
+chirp-modulated temporal axis, a wavelet atemporal axis) derive from ``T``
+alone and never name a document family.
 
 The selected source supplies its task-basis coefficient address relation, an
 explicit ragged refinement-coordinate relation with ``R_d`` values per row in
@@ -102,7 +107,7 @@ def concatenate_geometry_payload_rows(
     return PackedGeometryPayloadRows(values, document_offsets)
 
 
-class ExplicitChirpletCoefficientDocuments(NamedTuple):
+class ExplicitCoefficientDocuments(NamedTuple):
     """Complete source coefficients before causal product serialization.
 
     ``addresses`` are the exact task-basis coordinates used by synthesis and
@@ -129,7 +134,7 @@ class ExplicitChirpletCoefficientDocuments(NamedTuple):
     support_rms_log2_q16: torch.Tensor
 
 
-class PreparedChirpletSourceDocuments(NamedTuple):
+class PreparedSourceDocuments(NamedTuple):
     """Serialized rows, geometry, graph, and the literal input-row swizzle."""
 
     rows: PackedBasisRows
@@ -218,8 +223,8 @@ def _document_root_spans(
     )
 
 
-def lower_declared_chirplet_documents(
-    coefficients: ExplicitChirpletCoefficientDocuments,
+def lower_declared_documents(
+    coefficients: ExplicitCoefficientDocuments,
     root_spans: PackedCausalRootSpans,
     temporal_axis_counts: torch.Tensor,
     axis_geometry: PackedGeometryPayloadRows,
@@ -228,7 +233,7 @@ def lower_declared_chirplet_documents(
     source_geometry: PackedGeometryPayloadRows,
     *,
     descriptor_width: int,
-) -> PreparedChirpletSourceDocuments:
+) -> PreparedSourceDocuments:
     """Lower a complete standardized coefficient relation without pruning.
 
     The source passes every root key and each document's ``T`` literally.
@@ -396,7 +401,7 @@ def lower_declared_chirplet_documents(
         source_geometry.document_offsets,
         descriptor_width=descriptor_width,
     )
-    return PreparedChirpletSourceDocuments(
+    return PreparedSourceDocuments(
         rows=rows,
         geometry=geometry,
         refinement_index=packed_index,
@@ -409,9 +414,9 @@ def lower_declared_chirplet_documents(
 
 __all__ = [
     "concatenate_geometry_payload_rows",
-    "ExplicitChirpletCoefficientDocuments",
+    "ExplicitCoefficientDocuments",
     "PackedCausalRootSpans",
     "PackedGeometryPayloadRows",
-    "PreparedChirpletSourceDocuments",
-    "lower_declared_chirplet_documents",
+    "PreparedSourceDocuments",
+    "lower_declared_documents",
 ]

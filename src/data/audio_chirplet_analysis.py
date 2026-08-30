@@ -16,10 +16,10 @@ from .audio_chirplet_types import AudioChirpletConfig, PackedAudioChirpletDocume
 from .audio_media import PackedAudioClips
 from .basis_refinement_graph import refinement_graph
 from .finite_product_chirplet import _pyramid_forward
-from .chirplet_source_documents import (
-    ExplicitChirpletCoefficientDocuments,
+from .document_lowering import (
+    ExplicitCoefficientDocuments,
     PackedGeometryPayloadRows,
-    lower_declared_chirplet_documents,
+    lower_declared_documents,
 )
 from .product_refinement import (
     source_order_values,
@@ -866,8 +866,8 @@ def analyze_audio_chirplet_complete_frame(
         ),
     )
 
-    prepared = lower_declared_chirplet_documents(
-        ExplicitChirpletCoefficientDocuments(
+    prepared = lower_declared_documents(
+        ExplicitCoefficientDocuments(
             values=rooted.values,
             addresses=rooted.addresses,
             refinement_coordinate_values=(

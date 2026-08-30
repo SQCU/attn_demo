@@ -57,7 +57,7 @@ from .basis_rows import (
     document_coefficient_row_l2_rms,
     live_row_energy,
 )
-from .chirplet_source_documents import ExplicitChirpletCoefficientDocuments
+from .document_lowering import ExplicitCoefficientDocuments
 
 
 FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD = 7200
@@ -960,7 +960,7 @@ def explicit_finite_product_chirplet_documents(
     rows: PackedFiniteProductChirpletRows,
     runtime_scalar_counts: torch.Tensor,
     address_column_count: int,
-) -> ExplicitChirpletCoefficientDocuments:
+) -> ExplicitCoefficientDocuments:
     """Expose analyzed rows to the shared arbitrary-``R`` source lowerer.
 
     The row's ``R`` support coordinates are copied once into the explicit
@@ -971,7 +971,7 @@ def explicit_finite_product_chirplet_documents(
     """
 
     rank = rows.refinement_coordinates.shape[1]
-    return ExplicitChirpletCoefficientDocuments(
+    return ExplicitCoefficientDocuments(
         values=rows.values,
         addresses=finite_product_chirplet_addresses(rows),
         refinement_coordinate_values=rows.refinement_coordinates.reshape(-1),

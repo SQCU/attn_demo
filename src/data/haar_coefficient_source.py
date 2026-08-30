@@ -17,10 +17,10 @@ from .basis_rows import (
     BasisRejectionPolicy,
     document_coefficient_row_l2_rms,
 )
-from .chirplet_source_documents import (
-    ExplicitChirpletCoefficientDocuments,
+from .document_lowering import (
+    ExplicitCoefficientDocuments,
     PackedGeometryPayloadRows,
-    lower_declared_chirplet_documents,
+    lower_declared_documents,
 )
 from .coefficients import CoefficientBatch, unpack_subbands
 from .haar_coefficient_types import HaarCoefficientRelation
@@ -287,7 +287,7 @@ def coefficient_batch_haar_relation(
     support_rms_log2_q16 = torch.round(
         torch.log2(support_rms) * (1 << 16)
     ).to(torch.int64)
-    explicit = ExplicitChirpletCoefficientDocuments(
+    explicit = ExplicitCoefficientDocuments(
         values=torch.cat(
             tuple(
                 _pad_scalar_lanes(document.values, channel_capacity)
@@ -314,7 +314,7 @@ def coefficient_batch_haar_relation(
         address_column_counts=torch.full_like(document_counts, 4),
         support_rms_log2_q16=support_rms_log2_q16,
     )
-    prepared = lower_declared_chirplet_documents(
+    prepared = lower_declared_documents(
         explicit,
         PackedCausalRootSpans(
             temporal_precedence_key_values=root_offsets.new_empty(0),

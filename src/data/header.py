@@ -19,8 +19,9 @@ The one concept-per-definition map:
   format-versioned code inside `coefficients.py` and is not an ordering
   anyone may import.
 - Documents -> coefficients: each source's analysis functional feeds
-  `lower_declared_chirplet_documents` (chirplet family) or the equivalent
-  explicit haar reduction; both produce the one `PackedBasisRows` relation.
+  `lower_declared_documents` (the one kind-free document lowering) or the
+  equivalent explicit haar reduction; both produce the one `PackedBasisRows`
+  relation.
 - Coefficients -> model: `task_basis_encoder_packet` is the only
   presentation of coefficients and metadata to the transformer. Neural
   embedding/unembedding of coefficient rows exists exactly once, on the
@@ -81,10 +82,10 @@ from .basis_rows import (
     PackedBasisRows,
     align_basis_values_by_complete_row_identity,
 )
-from .chirplet_source_documents import (
-    ExplicitChirpletCoefficientDocuments,
+from .document_lowering import (
+    ExplicitCoefficientDocuments,
     PackedGeometryPayloadRows,
-    lower_declared_chirplet_documents,
+    lower_declared_documents,
 )
 from .declared_documents import (
     AnalyzedDeclaredDocuments,
@@ -239,7 +240,7 @@ __all__ = [
     "AnalyzedDeclaredDocuments",
     "BasisEncoderTensorPacket",
     "BasisRejectionPolicy",
-    "ExplicitChirpletCoefficientDocuments",
+    "ExplicitCoefficientDocuments",
     "PackedDeclaredFieldDocuments",
     "PackedDeclaredFieldSynthesis",
     "RecoveredDeclaredDocumentFunctional",
@@ -264,7 +265,7 @@ __all__ = [
     "mixed_radix_ordinals",
     "explicit_finite_product_chirplet_documents",
     "lexicographic_relation_order",
-    "lower_declared_chirplet_documents",
+    "lower_declared_documents",
     "pack_basis_autoencoding_packets",
     "pack_basis_geometry",
     "pack_product_refinement_indices",

@@ -30,7 +30,7 @@ from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
     bind_configured_coefficient_preconditioning,
 )
-from .chirplet_source_documents import empty_geometry_payload_rows
+from .document_lowering import empty_geometry_payload_rows
 from .finite_product_chirplet import (
     CHIRP_RATE_Q16_DENOMINATOR,
     PackedFiniteProductBlockCoordinates,
