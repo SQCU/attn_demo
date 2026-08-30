@@ -147,6 +147,62 @@ Completing pre-read suppression requires source-authored coefficient archive
 byte ranges available before payload analysis; adding a second inferred map
 inside the shared lowering is not an admissible substitute.
 
+#### S11 follow-on queue: control-first coefficient archives
+
+These tickets are sequential except where an explicit parallel wave is named.
+The existing `DatasetDescriptor`, `DatasetByteRange`, range transport,
+`ProductRefinementIndex`, rejected descendant intervals, and document-local
+complete-row ordinals remain authority and are not reimplemented.
+
+1. **S11.1 — Archive envelope and value-free control relation.** Add one
+   NamedTuple-only `coefficient_archive.py` defining a versioned manifest,
+   control-tensor directory, per-document fixed-stride coefficient payload
+   extents, exact source/configuration basis-contract digest, population
+   coordinates, graph fields, row energy, source-owned synthesis operands,
+   and stable local-ordinal-to-byte-range lowering. Dataset descriptors own
+   content identity and digest; archive metadata never selects a model path.
+2. **S11.2 — Source-owned archive construction.** Add the common archive
+   writer/builder and named structural-match integration operations. Each of
+   Haar, audio chirplet, motion chirplet, and pulse echo authors its exact
+   control/synthesis records; the common writer serializes already-lowered
+   causal rows unchanged. No shared source-kind field or behavior registry is
+   admitted. This depends on S11.1.
+3. **S11.3 — Value-free policy and closed-loop frontier planning.** Split the
+   current rejection reduction into one planner consuming layout, graph,
+   archived row energy/policy operands, and the generic policy, then bind
+   selected values afterward. Separate target-free epsilon-ZTC execution from
+   supervised targets and advance candidate edges only from the accepted
+   causal prefix. Existing rejected descendant intervals produce the compact
+   accepted payload plan. This depends on S11.1.
+4. **S11.4 — Three-way source adapter wave.** In parallel, implement audio,
+   Haar, and finite-product motion/pulse archive adapters. Each validates its
+   own archive-native transform metadata, reads selected ranges through the
+   generic dataset service, and reconstructs exact addresses/provenance. A
+   procedural source may selectively compute rows only when its transform
+   supports that operation and otherwise reports no raw-byte omission. This
+   depends on S11.2 and S11.3.
+5. **S11.5 — Separate inference conditioning from complete training target.**
+   Make the encoder packet consume a value-free output layout plus selected
+   conditioning rows. Keep complete targets in a distinct source-side training
+   product and fetch or bounded-stream their complement at the loss/evaluation
+   continuation. Reused selected rows are not fetched twice. With the current
+   complete-row objective, complement bytes are deferred rather than saved.
+6. **S11.6 — Range receipts, artifact cutover, and joint evidence.** Retain
+   actual archive-control bytes, selected-conditioning bytes, deferred-target
+   bytes, total fetched bytes, coalesced request counts, transfer timing, and
+   peak target residency through the normal source/task metric path. Only a
+   truly unrequested range may be called a source-container byte saving.
+   Export all four immutable archives, publish verified replicas, switch the
+   four source fragments together, and exercise the existing joint
+   training/evaluation path. No standalone probe is introduced.
+
+The hard semantic boundary is explicit: online supervised training cannot
+reduce total target I/O while its loss and metrics require every complete row.
+Control-first archive inference can avoid rejected coefficient payload reads;
+training can defer them and reduce encoder work or peak residency. Raw waveform
+or procedural-field byte savings do not follow from coefficient rejection when
+the source transform has overlapping/global support.
+
 ### S12 — Restore sanctioned policy and execution configuration
 
 Reconcile the changed training fragments with the declared epsilon/tail policy
