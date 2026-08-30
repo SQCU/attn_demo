@@ -7,21 +7,23 @@
   "task_basis_source_members": {
     "pulse_echo": {
       "task_basis_source": {
-        "name": "finite_product_pulse_echo_chirplet_v1",
-        "pulse_echo": {
-          "block_extents": [
+        "case": "declared_finite_product_document_v1",
+        "temporal_axis_count": 2,
+        "total_axis_count": 4,
+        "operands": {
+          "window_extents": [
             4,
-            8,
+            8
+          ],
+          "temporal_root_extents": [
             2,
             2
           ],
-          "chirp_rates_cycles_per_block": [
+          "chirp_rates_cycles_per_window": [
             0.125,
-            1.0,
-            0.0,
-            0.0
+            1.0
           ],
-          "boundary_law": "periodic_block_zero_extended_terminal_v1",
+          "boundary_law": "zero_extension_v1",
           "support_rms_law": "document_coefficient_row_l2_rms_v1"
         }
       },
@@ -232,10 +234,6 @@
             2,
             6
           ]
-        ],
-        "temporal_root_block_extents": [
-          2,
-          2
         ],
         "pulse_interval_seconds_range": [
           0.0015,

@@ -167,18 +167,21 @@ def open_source(
             .contiguous()
         )
 
+    # Field-level callers (`field_sources` raster sampling) never serialize
+    # coefficients, so serialization operands default to inert values; the
+    # packed-brick dataset artifact path passes an explicit serialization.
     transform = (
-        str(_config_value(config, "transform"))
+        str(_config_value_or(config, "transform", "haar"))
         if serialization is None
         else serialization.transform
     )
     levels = (
-        int(_config_value(config, "levels"))
+        int(_config_value_or(config, "levels", 0))
         if serialization is None
         else serialization.levels
     )
     cells_per_brick = (
-        int(_config_value(config, "cells_per_brick"))
+        int(_config_value_or(config, "cells_per_brick", 1))
         if serialization is None
         else serialization.cells_per_brick
     )
@@ -467,3 +470,9 @@ def _config_value(config: object, name: str) -> object:
     if isinstance(config, Mapping):
         return config[name]
     return getattr(config, name)
+
+
+def _config_value_or(config: object, name: str, default: object) -> object:
+    if isinstance(config, Mapping):
+        return config.get(name, default)
+    return getattr(config, name, default)

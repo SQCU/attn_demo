@@ -55,7 +55,14 @@ from .basis_geometry import (
     select_records,
 )
 from .basis_refinement_graph import edge_parent_positions
-from .basis_rejection import realize_basis_rejection, sample_basis_rejection
+from .basis_rejection import (
+    RealizedBasisRejection,
+    TaskBasisSelection,
+    realize_basis_rejection,
+    realize_task_basis_selection,
+    sample_basis_rejection,
+    selection_epsilon_and_tail,
+)
 from .source_sampling import (
     exclusive_prefix_offsets,
     float_range,
@@ -95,6 +102,23 @@ from .declared_documents import (
     analyze_declared_documents,
     recovered_declared_document_functional,
     synthesize_declared_documents,
+)
+from .declared_document_autoencoding import (
+    AnalyzedDeclaredTaskSource,
+    PackedDeclaredTaskDocuments,
+    analyze_declared_task_documents,
+    declared_document_coefficient_row_boundary,
+    declared_document_task_metric_relation,
+    declared_field_documents,
+    prepare_declared_task_autoencoding,
+    select_declared_task_documents,
+)
+from .field_sources import (
+    PackedFieldSamples,
+    audio_clip_field_samples,
+    field_source_metrics,
+    open_field_source,
+    sample_field_source,
 )
 from .finite_product_chirplet import (
     analyze_finite_product_chirplets,
@@ -238,14 +262,31 @@ __all__ = [
     "BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD",
     "BASIS_GEOMETRY_SUMMARY_RECORD",
     "AnalyzedDeclaredDocuments",
+    "AnalyzedDeclaredTaskSource",
     "BasisEncoderTensorPacket",
     "BasisRejectionPolicy",
     "ExplicitCoefficientDocuments",
     "PackedDeclaredFieldDocuments",
     "PackedDeclaredFieldSynthesis",
+    "PackedDeclaredTaskDocuments",
+    "PackedFieldSamples",
+    "RealizedBasisRejection",
     "RecoveredDeclaredDocumentFunctional",
+    "TaskBasisSelection",
     "analyze_declared_documents",
+    "analyze_declared_task_documents",
+    "audio_clip_field_samples",
+    "declared_document_coefficient_row_boundary",
+    "declared_document_task_metric_relation",
+    "declared_field_documents",
+    "field_source_metrics",
+    "open_field_source",
+    "prepare_declared_task_autoencoding",
+    "realize_task_basis_selection",
     "recovered_declared_document_functional",
+    "sample_field_source",
+    "select_declared_task_documents",
+    "selection_epsilon_and_tail",
     "synthesize_declared_documents",
     "PackedBasisAutoencoding",
     "PackedBasisRows",

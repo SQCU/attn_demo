@@ -7,19 +7,20 @@
   "task_basis_source_members": {
     "motion_chirplet": {
       "task_basis_source": {
-        "name": "finite_product_motion_chirplet_r3_t1_v1",
-        "motion_chirplet": {
-          "block_extents": [
-            4,
-            8,
-            8
+        "case": "declared_finite_product_document_v1",
+        "temporal_axis_count": 1,
+        "total_axis_count": 3,
+        "operands": {
+          "window_extents": [
+            4
           ],
-          "chirp_rates_cycles_per_block": [
-            0.125,
-            0.0,
-            0.0
+          "temporal_root_extents": [
+            2
           ],
-          "boundary_law": "periodic_block_zero_extended_terminal_v1",
+          "chirp_rates_cycles_per_window": [
+            0.125
+          ],
+          "boundary_law": "zero_extension_v1",
           "support_rms_law": "document_coefficient_row_l2_rms_v1"
         }
       },
@@ -226,9 +227,6 @@
             16,
             32
           ]
-        ],
-        "temporal_root_block_extents": [
-          2
         ],
         "frame_rate": 12
       }

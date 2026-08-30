@@ -23,12 +23,12 @@ from codec.task_basis_artifacts import (
     selected_metric_rows,
     task_metric_table,
 )
-from src.data.motion_chirplet_source_documents import (
-    MOTION_RUNTIME_SCALAR_COUNT,
-)
 from src.data.task_metric_relation import TaskMetricRelation
 from src.data.video_export import write_rgb_video
 
+
+# Presentation shape: three chromatic channel lanes per rendered sample.
+MOTION_RUNTIME_SCALAR_COUNT = 3
 
 MOTION_TRAJECTORY_METRICS = (
     "autoencoding_coefficient_mse",

@@ -25,12 +25,12 @@ from codec.task_basis_artifacts import (
     selected_metric_rows,
     task_metric_table,
 )
-from src.data.pulse_echo_source_documents import (
-    PULSE_ECHO_RUNTIME_SCALAR_COUNT,
-)
 from src.data.task_metric_relation import TaskMetricRelation
 from src.data.video_export import write_rgb_video
 
+
+# Presentation shape: one receiver channel lane per acquired sample.
+PULSE_ECHO_RUNTIME_SCALAR_COUNT = 1
 
 PULSE_ECHO_SECONDARY_TRAJECTORY_METRICS = (
     (

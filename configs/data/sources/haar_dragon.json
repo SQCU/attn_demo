@@ -7,12 +7,14 @@
   "task_basis_source_members": {
     "haar_dragon": {
       "task_basis_source": {
-        "name": "orthonormal_haar_2d_v1",
-        "image_haar": {
-          "transform": "haar",
-          "levels": 3,
-          "cells_per_brick": 16,
-          "ordering": "refinement_stage_major_morton_minor",
+        "case": "declared_finite_product_document_v1",
+        "temporal_axis_count": 0,
+        "total_axis_count": 2,
+        "operands": {
+          "window_extents": [],
+          "temporal_root_extents": [],
+          "chirp_rates_cycles_per_window": [],
+          "boundary_law": "zero_extension_v1",
           "support_rms_law": "document_coefficient_row_l2_rms_v1"
         }
       },
