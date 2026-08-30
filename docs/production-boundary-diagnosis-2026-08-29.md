@@ -86,3 +86,56 @@ document per phase from sequential loops. The next surgery is batching
 span orchestration across documents inside one packed carrier (the
 packed relations are already multi-document) and hoisting sync-forcing
 ops out of per-span calls.
+
+## 7. The motion "4x grid" is enclosure inversion in the stage ladder
+
+Bisected on CPU with exact rows: complete-rows synthesis matches the
+target at 1.1e-13; SELECTED-rows synthesis (budgeted, ancestor-closed)
+renders the blob tiled once per block of the grid (rel err 0.238) — the
+same tiling as the video's reconstruction panel. Cause, verified from
+the complete relation: stage 0 carries the ENTIRE within-block spectrum
+(256 distinct within-block frequency tuples at stage 0), because
+refinement stage counts only the across-block pyramid and assigns every
+within-block coordinate its root's stage. "Coarse" therefore means
+"full 4x8x8 within-block texture with no across-block variation": every
+block reconstructs the average block, i.e. the image shrunk to block
+size and repeated per grid cell. The haar member is immune only because
+it is full-depth Mallat with no block partition. Fix (no design
+freedom): refinement stage must be the JOINT enclosure ladder —
+across-block stage plus within-block scale (Mallat level on spatial
+axes, frequency octave on spectral axes) — so budgeted rejection removes
+the highest total scale first. Graph edges (ancestor closure) are
+unchanged; the stage relabel also refines the per-orbit sigma quotient.
+
+## 8. Pulse-echo: under-declared aperture and the unbuilt mesh
+
+The declared beam grid is elevation x azimuth in [2,6] x [2,6] — up to
+36 beams against a 12-20 x 20-32 x 20-32 voxel volume: roughly two
+orders of magnitude below the angular sampling the volumetric mandate
+implies (a 32 x 32 aperture is the natural floor). And the transcript's
+mandate — the estimated 3D form that EXPLAINS the echo coefficient
+literals, reconstructed over slow time — was never implemented as a
+required presentation; the canonical montage shows projections, not the
+estimated shell. Required: raise the declared aperture operands, and add
+the shell estimator (phase-refined range-of-peak per beam per pulse -> a
+wiggling surface over slow time) as a canonical pulse-echo presentation
+beside the montage.
+
+## 9. Source provenance asymmetry
+
+Audio trains on REAL media: the content-addressed
+ghost_in_the_shell_audio_v1 PCM corpus with the Opus donor rate
+authority. Motion trains on sample_parametric_scene — procedurally
+generated scenes sharing parametric_scenegraph (volumes, trajectories,
+scatterers) with the pulse-echo source. That sharing is the one honest
+justification: motion and pulse-echo are two sensors of the same
+procedural scene family, exact ground truth, no service dependency. The
+film-video counterpart to the audio member DID exist — the
+src/data/video_sparse_* superwindow pipeline with native
+video-bitstream/decode artifacts (sm120 builds present in
+native/artifacts) — and was deleted at 9d2b8d55 ("Delete obsolete sparse
+public program architecture") rather than being made the motion member's
+corpus. Media parity with audio requires reviving film video as a source
+(the natives and the ws-1 media fabric are still in place); the
+parametric member remains valid as the pulse-echo-paired synthetic
+family, not as the video-modality representative.
