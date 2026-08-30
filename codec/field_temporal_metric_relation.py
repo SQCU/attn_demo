@@ -166,55 +166,63 @@ def packed_field_temporal_metric_relation(
         / time_lane_live.sum(1).clamp_min(1)
     )
 
-    support_ordinals = torch.tensor(
-        support_axis_ordinals,
-        dtype=torch.int64,
-        device=target.device,
-    )
-    support_coordinates = coordinates.index_select(1, support_ordinals)
-    support_extents = domain_extents.index_select(
-        0,
-        document_ids,
-    ).index_select(1, support_ordinals)
-    normalized_support = support_coordinates.to(torch.float32) / (
-        support_extents - 1
-    ).clamp_min(1).to(torch.float32)
-    weight_sum = time_squared_error.clamp_min(torch.finfo(torch.float32).tiny)
-    support_means = torch.stack(
-        tuple(
-            sum_by(
-                row_squared_error * normalized_support[:, axis],
-                time_groups,
-                time_count,
+    match support_axis_names:
+        case ():
+            # The empty support product carries no error-covariance columns.
+            covariance_pairs: tuple[tuple[int, int], ...] = ()
+            covariance = row_squared_error.new_zeros(time_count, 0)
+        case _:
+            support_ordinals = torch.tensor(
+                support_axis_ordinals,
+                dtype=torch.int64,
+                device=target.device,
             )
-            / weight_sum
-            for axis in range(len(support_axis_names))
-        ),
-        dim=1,
-    )
-    centered_support = normalized_support - support_means.index_select(
-        0,
-        time_groups,
-    )
-    covariance_pairs = tuple(
-        (left, right)
-        for left in range(len(support_axis_names))
-        for right in range(left, len(support_axis_names))
-    )
-    covariance = torch.stack(
-        tuple(
-            sum_by(
-                row_squared_error
-                * centered_support[:, left]
-                * centered_support[:, right],
-                time_groups,
-                time_count,
+            support_coordinates = coordinates.index_select(1, support_ordinals)
+            support_extents = domain_extents.index_select(
+                0,
+                document_ids,
+            ).index_select(1, support_ordinals)
+            normalized_support = support_coordinates.to(torch.float32) / (
+                support_extents - 1
+            ).clamp_min(1).to(torch.float32)
+            weight_sum = time_squared_error.clamp_min(
+                torch.finfo(torch.float32).tiny
             )
-            / weight_sum
-            for left, right in covariance_pairs
-        ),
-        dim=1,
-    )
+            support_means = torch.stack(
+                tuple(
+                    sum_by(
+                        row_squared_error * normalized_support[:, axis],
+                        time_groups,
+                        time_count,
+                    )
+                    / weight_sum
+                    for axis in range(len(support_axis_names))
+                ),
+                dim=1,
+            )
+            centered_support = normalized_support - support_means.index_select(
+                0,
+                time_groups,
+            )
+            covariance_pairs = tuple(
+                (left, right)
+                for left in range(len(support_axis_names))
+                for right in range(left, len(support_axis_names))
+            )
+            covariance = torch.stack(
+                tuple(
+                    sum_by(
+                        row_squared_error
+                        * centered_support[:, left]
+                        * centered_support[:, right],
+                        time_groups,
+                        time_count,
+                    )
+                    / weight_sum
+                    for left, right in covariance_pairs
+                ),
+                dim=1,
+            )
 
     document_squared_error = sum_by(
         row_squared_error,
