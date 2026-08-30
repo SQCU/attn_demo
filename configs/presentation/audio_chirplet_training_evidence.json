@@ -10,8 +10,9 @@
           "critical_epsilon": 1.0,
           "child_logit_tail_mass": 0.1
         },
-        "coefficient_atlas_frame_count": 96,
+        "sample_rate": 48000,
         "coefficient_atlas_size": 256,
+        "coefficient_atlas_frame_rate": 24,
         "difference_magnification": 4.0,
         "cases": [
           {

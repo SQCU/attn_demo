@@ -15,6 +15,12 @@ from typing import NamedTuple
 
 import torch
 
+from codec.document_presentation import (
+    OutputFormArtifactArrival,
+    consume_output_form_artifacts,
+    output_form_signature,
+    publish_output_form_artifacts,
+)
 from codec.field_temporal_metric_relation import (
     packed_field_temporal_metric_relation,
 )
@@ -385,13 +391,45 @@ def publish_task_basis_evaluation_artifacts(
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ):
-    match source_case:
-        case DeclaredDocumentConfig():
-            raise TypeError(
-                "declared-document evaluation artifacts route through the "
-                "shape-selected canonical publishers; that collapse has not "
-                "landed yet (the kind-owned publisher dispatch was deleted "
-                "with the kind layer)"
+    match source_case, interpretation:
+        case DeclaredDocumentConfig(), DeclaredDocumentInterpretation(
+            reconstruction=None
+        ):
+            return None
+        case DeclaredDocumentConfig() as basis, DeclaredDocumentInterpretation(
+            reconstruction=reconstruction,
+            relation=secondary_relation,
+        ):
+            samples = prepared.source_reference
+            (
+                temporal_names,
+                _temporal_ordinals,
+                support_names,
+                _support_ordinals,
+            ) = _declared_axis_names(basis)
+            signature = output_form_signature(
+                temporal_axis_count=basis.temporal_axis_count,
+                total_axis_count=basis.total_axis_count,
+                channel_count=int(samples.channel_counts.max()),
+                temporal_axis_names=temporal_names,
+                support_axis_names=support_names,
+                functional_name=secondary_relation.basis_name,
+            )
+            return publish_output_form_artifacts(
+                device,
+                signature,
+                samples,
+                reconstruction.values,
+                prepared.target.rows,
+                rows,
+                prepared.encoder.complete_layout,
+                relation,
+                secondary_relation,
+                selection=policy,
+                representative_source_identities=(
+                    representative_source_identities
+                ),
+                configuration=configuration,
             )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
@@ -402,14 +440,9 @@ def consume_task_basis_artifacts(
     arrival: object,
     output_directory: str,
 ) -> dict[str, object]:
-    match source_case:
-        case DeclaredDocumentConfig():
-            raise TypeError(
-                "declared-document evaluation artifacts route through the "
-                "shape-selected canonical publishers; that collapse has not "
-                "landed yet (the kind-owned publisher dispatch was deleted "
-                "with the kind layer)"
-            )
+    match source_case, arrival:
+        case DeclaredDocumentConfig(), OutputFormArtifactArrival() as retained:
+            return consume_output_form_artifacts(retained, output_directory)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 

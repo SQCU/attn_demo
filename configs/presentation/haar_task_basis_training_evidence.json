@@ -11,6 +11,8 @@
           "child_logit_tail_mass": 0.1
         },
         "image_size": 512,
+        "coefficient_atlas_size": 256,
+        "coefficient_atlas_frame_rate": 24,
         "difference_magnification": 4.0,
         "cases": [
           {
