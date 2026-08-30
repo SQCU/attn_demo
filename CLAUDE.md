@@ -18,3 +18,18 @@ Read and follow `AGENTS.md`, `MEMORY.md`, `TEST_AUTHORIZATIONS.md`, and
 repository or delegating work. The representation-ontology document defines
 why a raster is not canonical task truth and why primary error must remain in
 the basis the model is trained to emit.
+
+## Workstations are disposable runtime targets
+
+Source and configuration are authored and committed in this developer
+checkout, never on an accelerator workstation. Before any workstation executes
+them, push the exact committed revision to a repository remote available to the
+workstation and converge the runtime checkout to that revision.
+
+Dirty workstation checkout state is disposable drift, not work to preserve or
+an authority that may block deployment. It may be bulldozed, reset, or replaced
+wholesale by the next deployment. Never edit or commit intended source on a
+workstation, never depend on uncommitted workstation state surviving, and never
+run or report evidence from code that was not committed here and pushed there
+first. Runtime artifacts remain governed separately by the Mac-side retention
+and receipt requirements in `AGENTS.md`.
