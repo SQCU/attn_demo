@@ -351,3 +351,24 @@ The first relation supplies one target row for every structural CSR edge. The
 second relation admits an estimator query only when that edge's parent is in
 the selected ancestor-closed frontier. This evidence does not establish neural
 field coverage for structural edges below rejected parents.
+
+## R11 — 2026-08-30 — commit the parallel reductions and documentary split
+
+Revision: `052c973c` (`Parallelize epsilon field and sampled budget
+reductions`).
+
+Committed tree evidence:
+
+> ```text
+> 100644 blob daa90bc4b1bd990b137f13568f8850d0ed65a78f docs/epsilon-ztc-SPEC.md
+> 100644 blob 1031bda5dc65ccd39b7972c0b2ff154aeba88498 docs/epsilon-ztc-AGENDA.md
+> 100644 blob 1d0232ed50aa0e502a743455d80d9997d4021cc5 docs/epsilon-ztc-RECORD.md
+> 100644 blob d56b93b4dbb1c7d97df618903c8783ffd9fdab0b docs/eps-ztc-field-algorithms.md
+> 100644 blob 43d6bf2cf670b0e397a83cc24a957dd84129ac1d docs/audio-opus-donor-dataset.md
+> 100644 blob 5c4e9a192621febfa196707d9435c249bfddb01a src/data/basis_rejection.py
+> 100644 blob 2c2bcbf3e3632618b7ca547c7fb083303b3118b9 src/dnn/modules/task_basis_operations.py
+> ```
+
+The committed source blobs make R7 through R10 durable evidence rather than
+claims about an uncommitted worktree. Runtime behavior remains partial until a
+pushed-revision end-to-end artifact closes the open AGENDA entries.

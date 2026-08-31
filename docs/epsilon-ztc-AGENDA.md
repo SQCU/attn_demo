@@ -60,11 +60,11 @@
 
 ## Documentation reconciliation
 
-- [~] Separate immutable quoted requirements, mutable frontier state, and
-  append-only evidence into SPEC, AGENDA, and RECORD documents. (R7)
-- [~] Remove the rejected Bernoulli/density, fixed-Haar, A/B truncation, and
+- [x] Separate immutable quoted requirements, mutable frontier state, and
+  append-only evidence into SPEC, AGENDA, and RECORD documents. (R7, R11)
+- [x] Remove the rejected Bernoulli/density, fixed-Haar, A/B truncation, and
   public-decode algorithm presentation from the former algorithm document.
-  (R7)
-- [~] Rewrite the Opus donor document around the sole complete-row-PDF plus
+  (R7, R11)
+- [x] Rewrite the Opus donor document around the sole complete-row-PDF plus
   scalar-budget selector and distinguish comparator evidence from a future
-  donor-PDF producer. (R7)
+  donor-PDF producer. (R7, R11)
