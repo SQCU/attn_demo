@@ -1,0 +1,92 @@
+{
+  "imports": [
+    {
+      "merge": "configs/sit_continuous_model_default.json"
+    },
+    {
+      "merge": "configs/data/sources/haar_dragon.json"
+    },
+    {
+      "merge": "configs/data/sources/audio_chirplet_ghost_in_shell.json"
+    },
+    {
+      "merge": "configs/data/deployments/h200_local_dataset_service.json"
+    },
+    {
+      "merge": "configs/data/sources/parametric_scene_motion_chirplet.json"
+    },
+    {
+      "merge": "configs/data/sources/pulse_echo_wiggling_amongus.json"
+    },
+    {
+      "merge": "configs/data/populations/haar_dragon_uniform_v1.json"
+    },
+    {
+      "merge": "configs/data/populations/audio_chirplet_uniform_v1.json"
+    },
+    {
+      "merge": "configs/data/populations/motion_chirplet_uniform_v1.json"
+    },
+    {
+      "merge": "configs/data/populations/pulse_echo_wiggling_amongus_uniform_v1.json"
+    },
+    {
+      "merge": "configs/evaluation/haar_task_basis.json"
+    },
+    {
+      "merge": "configs/evaluation/audio_chirplet_task_basis.json"
+    },
+    {
+      "merge": "configs/evaluation/motion_chirplet_task_basis.json"
+    },
+    {
+      "merge": "configs/evaluation/pulse_echo_task_basis.json"
+    },
+    {
+      "merge": "configs/presentation/haar_task_basis_training_evidence.json"
+    },
+    {
+      "merge": "configs/presentation/audio_chirplet_training_evidence.json"
+    },
+    {
+      "merge": "configs/presentation/motion_chirplet_training_evidence.json"
+    },
+    {
+      "merge": "configs/presentation/pulse_echo_training_evidence.json"
+    },
+    {
+      "merge": "configs/training/sit_task_basis_10min_h200.json"
+    },
+    {
+      "apply_execution_recipe": "configs/execution/sit_bf16_portable.json"
+    }
+  ],
+  "name": "sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r7",
+  "checkpoint": {
+    "directory": "runs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r7"
+  },
+  "telemetry": {
+    "path": "runs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r7/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r7",
+    "training_overview_columns": [
+      "documents_per_second",
+      "loss",
+      "d_loss_d_second"
+    ]
+  },
+  "workload_tool": "tools/run_sit_task_basis_experiment.py",
+  "execution": {
+    "task_basis_document_continuation": {
+      "backbone_activation_recomputation": true
+    }
+  },
+  "training": {
+    "coefficient_selection": {
+      "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+      "coefficient_row_budget": 4096
+    },
+    "coefficient_selection_replay_seed": 92757
+  }
+}

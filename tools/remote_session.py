@@ -225,7 +225,10 @@ def _producer_command(
         for argument in ("--input-artifact", _input_artifact_argument(artifact))
     )
     return (
-        "python3",
+        "uv",
+        "run",
+        "--frozen",
+        "python",
         "tools/remote_experiment.py",
         "produce",
         "--job-directory",

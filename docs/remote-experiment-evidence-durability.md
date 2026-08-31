@@ -91,6 +91,13 @@ contract. The contract binds the invocation digest, source revision, remote job
 directory, and live-receipt lease; setting an arbitrary environment string is
 not an invocation.
 
+The detached remote producer itself starts through `uv run --frozen python`,
+not the workstation's system `python3`. The producer imports the evidence
+closure before it launches the separately frozen workload, so both layers must
+resolve the committed project environment. A missing system-wide `torch`
+installation is not a license to bypass the producer or invoke the trainer
+directly.
+
 During `running`, the controller repeatedly performs these reductions:
 
 ```text
