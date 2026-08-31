@@ -30,9 +30,13 @@
   tensor and scalar-per-document budget tensor. Budget-law realization and
   replay identity remain outside that operand; uniform weighting is one named
   producer of the PDF tensor. (R15)
-- [ ] A frozen epsilon-ZTC field, codec telescope, or other external prior can
-  be lowered to one immutable nonnegative weight per complete row and supplied
-  through that same selector seam without adding a source-specific selector.
+- [ ] A frozen epsilon-ZTC field or another external prior can be lowered to
+  one immutable nonnegative weight per complete row and supplied through that
+  same selector seam without adding a source-specific selector.
+- [x] The existing Opus multi-rate donor is telescoped to one nonnegative
+  complete-row PDF, while codec transport/reanalysis remains source-owned and
+  PDF normalization, budget admission, closure, ordering, and omission remain
+  in the one shared selector. (R18)
 - [x] Randomly sampling the budget supplies rate coverage but does not turn a
   current-pass learned PDF into an acyclic input-selection relation. A learned
   producer used for current selection must therefore be external or frozen

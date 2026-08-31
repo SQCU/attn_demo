@@ -59,26 +59,32 @@ donor datasets; it never names a workstation directory.
 
 ## Sampling and coefficient evidence
 
-Source identity deterministically selects a configured duration class, a
-configured bitrate, and one actual manifest tile in that class. The loader
-requests only that tile's container byte range. It retains configured bitrate,
+Source identity deterministically selects a configured duration class and one
+actual manifest tile in that class. The loader joins every configured bitrate
+to that same immutable tile identity and requests the resulting rate ladder.
+It fetches the original PCM interval once, not once per bitrate. Rate-major
+decoded refits and compact rate-by-document receipts retain configured bitrate,
 actual container bits per decoded second, dataset range/retry/byte/time
 counters, and decoder wall/CPU time.
 
 Original and refit chirplet rows join through stable complete-row identity.
-For complete coefficient row `i`, define
+For complete coefficient row `i` and strictly increasing configured rates
+`q[1] ... q[K]`, define
 
 ```text
-E_zero[i] = ||C[i]||_2^2
-E_opus[i] = ||C[i] - C_opus[i]||_2^2
-D_pos[i]  = max(E_zero[i] - E_opus[i], 0)
-priority[i] = log(D_pos[i] / sum_j E_zero[j])  when D_pos[i] > 0
-              -infinity                       otherwise
+e[0,i] = ||C[i]||_2^2
+e[k,i] = ||C[i] - C_opus[k,i]||_2^2
+m[k,i] = min(e[0,i], ..., e[k,i])
+gain[k,i] = m[k-1,i] - m[k,i]
+complete_coefficient_pdf[i] = sum_k gain[k,i] / (q[k] - q[k-1])
+q[0] = 0
 ```
 
-The positive-reduction mask is ancestor-closed only to form the retained Opus
-comparator support and its compact rate/distortion evidence. It is not a
-second conditioning selector.
+The cumulative-minimum envelope absorbs ordinary non-monotonicity between
+codec rate points. Every gain and resulting PDF weight is nonnegative. Rows
+recovered economically at earlier rate increments receive more mass. This is
+a parallel tensor reduction over the complete row/rate relation; it constructs
+no ancestor closure and no donor-local conditioning support.
 
 Selection has exactly two policy operands for each document: one scalar
 `coefficient_row_budget` and one nonnegative `complete_coefficient_pdf`
@@ -86,20 +92,20 @@ aligned with every row of the already analyzed complete coefficient relation.
 Source preparation may realize that scalar from a declared inclusive-uniform
 integer distribution for every document; a literal integer is
 the point-mass case. The distribution and budget/PDF replay state are outside
-the realized two-field policy relation. The current immediate baseline
-supplies a uniform complete-row PDF. A future explicitly configured Opus PDF
-producer may transform the row-aligned `D_pos` evidence above into another
-complete-row PDF; it must still call the same shared selector.
+the realized two-field policy relation. The uniform producer and the explicitly
+configured `opus_rate_telescope_complete_coefficient_rows_v1` producer both
+supply that same operand. The Opus producer uses the row-aligned telescope
+above and still calls the one shared selector.
 
-The shared selector normalizes the PDF per document, constructs the packed
-weighted-without-replacement proposal ranks, propagates activation ranks to
-ancestors, and computes closure costs by packed prefix reductions. A proposal
-rank is retained only while every newly required node and ancestor's complete
-coefficient-row cost fits the scalar budget. The first unaffordable rank ends
-the accepted prefix. Roots and source-mandatory ancestor closure remain the
-unavoidable floor. Selected rows are finally gathered in unchanged
-generalized-Morton causal order. No epsilon threshold, child-tail mass,
-Bernoulli mask, donor-only selector, or post-hoc cap is another policy path.
+The shared selector normalizes the PDF per document and computes every
+weighted-without-replacement exponential-race key, document-local rank, node
+activation rank, and closure cost as packed tensor reductions. The scalar
+budget admits the largest ranked cut before the first unaffordable activation
+group. This is not a serial draw or a knapsack fill. Roots and source-mandatory
+ancestor closure remain the unavoidable floor. Selected rows are finally
+gathered in unchanged generalized-Morton causal order. No epsilon threshold,
+child-tail mass, Bernoulli mask, donor-only selector, or post-hoc cap is another
+policy path.
 
 The retained audio relation reports `coefficient_row_budgets`, achieved
 conditioning rows, mandatory row floors, and donor comparator counts. The

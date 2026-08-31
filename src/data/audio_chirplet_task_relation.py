@@ -18,10 +18,32 @@ def _audio_codec_donor_rate_table(
     """Retain only source-owned Opus evidence, without selection receipts."""
 
     evidence = source_evidence.donor_evidence
+    bitrate_count, document_count = evidence.coefficient_distortion.shape
+    source_identities = source_evidence.analysis.sample_ids[None].expand(
+        bitrate_count,
+        document_count,
+    )
+    comparator_counts = evidence.comparator_coefficient_counts[None].expand(
+        bitrate_count,
+        document_count,
+    )
+    zero_distortion = prepared.target.complete.coefficient_energy[None].expand(
+        bitrate_count,
+        document_count,
+    )
     return TaskMetricTable(
         name="codec_donor_rate",
-        axis_names=("source_identity",),
-        axis_coordinates=source_evidence.analysis.sample_ids[:, None],
+        axis_names=(
+            "source_identity",
+            "opus_configured_bits_per_second",
+        ),
+        axis_coordinates=torch.stack(
+            (
+                source_identities,
+                evidence.configured_bitrate_bits_per_second,
+            ),
+            dim=2,
+        ).reshape(-1, 2),
         metric_names=(
             "donor_comparator_coefficient_rows",
             "opus_encoded_bytes",
@@ -33,16 +55,16 @@ def _audio_codec_donor_rate_table(
         ),
         metric_columns=torch.stack(
             (
-                evidence.comparator_coefficient_counts,
+                comparator_counts,
                 evidence.encoded_byte_counts,
                 evidence.configured_bitrate_bits_per_second,
                 evidence.actual_bitrate_bits_per_second,
-                prepared.target.complete.coefficient_energy,
+                zero_distortion,
                 evidence.coefficient_distortion,
                 evidence.positive_distortion_reduction,
             ),
-            dim=1,
-        ).to(torch.float64),
+            dim=2,
+        ).reshape(-1, 7).to(torch.float64),
     )
 
 

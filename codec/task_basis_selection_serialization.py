@@ -11,6 +11,40 @@ from src.data.task_basis_types import (
 )
 
 
+def complete_coefficient_row_pdf_producer_from_value(
+    value: object,
+    scope: str,
+) -> str:
+    """Interpret one explicitly admitted complete-row PDF producer name."""
+
+    match value:
+        case (
+            "uniform_complete_coefficient_rows_v1"
+            | "opus_rate_telescope_complete_coefficient_rows_v1"
+        ) as producer:
+            return producer
+        case unsupported:
+            raise TypeError(
+                f"unsupported {scope} complete coefficient-row PDF producer "
+                f"{unsupported!r}"
+            )
+
+
+def complete_coefficient_row_pdf_producer_descriptor(producer: str) -> str:
+    """Return the path-safe descriptor for one admitted PDF producer."""
+
+    match producer:
+        case "uniform_complete_coefficient_rows_v1":
+            return "uniform_complete_coefficient_rows"
+        case "opus_rate_telescope_complete_coefficient_rows_v1":
+            return "opus_rate_telescope_complete_coefficient_rows"
+        case unsupported:
+            raise TypeError(
+                "unsupported complete coefficient-row PDF producer "
+                f"{unsupported!r}"
+            )
+
+
 def coefficient_row_budget_from_value(
     value: object,
     scope: str,
@@ -142,13 +176,17 @@ def task_basis_selection_coordinate_mapping(
     """Serialize the complete PDF, budget policy, and replay state once."""
 
     return {
-        "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+        "complete_coefficient_pdf": (
+            selection.complete_coefficient_pdf_producer
+        ),
         **coefficient_row_budget_mapping(selection.coefficient_row_budget),
         "selection_replay_seed": selection.replay_seed,
     }
 
 
 __all__ = [
+    "complete_coefficient_row_pdf_producer_descriptor",
+    "complete_coefficient_row_pdf_producer_from_value",
     "coefficient_row_budget_descriptor",
     "coefficient_row_budget_from_mapping",
     "coefficient_row_budget_from_value",

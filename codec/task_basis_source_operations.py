@@ -389,13 +389,33 @@ def prepare_analyzed_task_basis_source_autoencoding(
         replay_seed=selection_preparation.replay_seed,
         device=complete_documents.rows.values.device,
     )
+    match (
+        selection_preparation.complete_coefficient_pdf_producer,
+        source_case,
+        analyzed,
+    ):
+        case "uniform_complete_coefficient_rows_v1", _, _:
+            complete_coefficient_pdf = (
+                uniform_complete_coefficient_row_pdf(complete_documents)
+            )
+        case (
+            "opus_rate_telescope_complete_coefficient_rows_v1",
+            AudioChirpletConfig(),
+            AnalyzedAudioChirpletSource(),
+        ):
+            complete_coefficient_pdf = (
+                analyzed.donor_evidence.complete_coefficient_pdf
+            )
+        case unsupported:
+            raise TypeError(
+                "unsupported complete coefficient-row PDF producer and "
+                f"source relation {unsupported!r}"
+            )
     target, selection_rate = realize_task_basis_documents(
         complete_documents,
         CoefficientRowPDFSelection(
             coefficient_row_budget=budgets,
-            complete_coefficient_pdf=(
-                uniform_complete_coefficient_row_pdf(complete_documents)
-            ),
+            complete_coefficient_pdf=complete_coefficient_pdf,
         ),
         source_identities,
         replay_seed=selection_preparation.replay_seed,

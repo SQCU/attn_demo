@@ -25,7 +25,7 @@ from codec.task_basis_formats import (
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
 )
 from codec.task_basis_presentation import (
-    uniform_coefficient_row_pdf_preparation,
+    coefficient_row_selection_preparation,
 )
 from codec.task_basis_selection_serialization import (
     coefficient_row_budget_from_mapping,
@@ -274,11 +274,11 @@ def _evaluation_series(
                 replay_seed_value,
                 "training trajectory replay seed",
             )
-            selection = uniform_coefficient_row_pdf_preparation(
+            selection = coefficient_row_selection_preparation(
                 selection_values,
                 replay_seed=selection_replay_seed,
             )
-            complete_pdf = str(selection_values["complete_coefficient_pdf"])
+            complete_pdf = selection.complete_coefficient_pdf_producer
             coefficient_row_budget = selection.coefficient_row_budget
         case malformed:
             raise TypeError(

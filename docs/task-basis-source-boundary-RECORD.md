@@ -610,3 +610,32 @@ imports of the shared header/source/operation modules, and the existing 64 by
 0.00165 seconds end to end). The final workstation status was detached and
 clean. This is bounded integration evidence, not a test, training result, task
 quality claim, or closure of four-source acceptance.
+
+## R18 — 2026-08-30 — Opus rate-telescope PDF producer
+
+Authority — User, 2026-08-30:
+
+> is the opus compression curve for audio like a pdf? well, not really. but what if we telescope three different rate configurations? now it has something a lot like a pdf over a space. huh.
+
+Working-tree source now consumes the rate curve already present in the donor
+artifact instead of hashing every document down to one bitrate. One source
+identity selects one duration and tile identity; all configured bitrate records
+for that same interval form a rate-major `K` by `D` decoded relation, while the
+original PCM interval is fetched once per document.
+
+For each complete coefficient row, source-owned chirplet reanalysis computes
+the zero baseline and every codec-rate distortion. A cumulative-minimum
+distortion envelope produces nonnegative incremental gains, divided by the
+strictly positive configured bitrate increments and reduced over rates to one
+complete-row weight. The source retains this transient PDF and compact `K` by
+`D` codec receipts; it no longer ancestor-closes a donor comparator mask.
+
+Configuration preparation retains the explicit producer name rather than
+discarding it. The central integration selects either the uniform tensor or,
+for the explicit audio/Opus relation, the telescope tensor, then constructs the
+same two-field `CoefficientRowPDFSelection` and calls
+`realize_task_basis_documents`. No codec-specific selector, graph, ordering,
+budget admission, closure, or metric alignment was added. Existing committed
+configurations remain uniform until an explicit configuration selects the
+Opus producer. This entry is a working-tree implementation record; runtime
+evidence follows only after a committed, pushed clean revision.

@@ -32,7 +32,7 @@ from codec.task_basis_presentation import (
     task_basis_member_configuration,
     task_basis_member_presentation,
     task_basis_presentation_source_identities,
-    uniform_coefficient_row_pdf_preparation,
+    coefficient_row_selection_preparation,
 )
 from codec.repository_paths import repository_reference
 from codec.task_basis_selection_serialization import (
@@ -733,7 +733,7 @@ def _evaluate_member(
     )
     accumulators = tuple(
         _selection_evaluation_accumulator(
-            uniform_coefficient_row_pdf_preparation(
+            coefficient_row_selection_preparation(
                 values,
                 replay_seed=literal_integer(
                     evaluation["selection_replay_seed"],

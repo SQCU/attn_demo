@@ -25,7 +25,6 @@ from .audio_media import AudioMediaPopulation, PackedAudioClips
 from .header import (
     CompleteTaskBasisDocuments,
     live_scalar_mask,
-    select_refinement_nodes_from_coefficient_mask,
 )
 from .dataset_service import (
     DatasetDiscoveryConfig,
@@ -50,8 +49,9 @@ class AudioChirpletRateAuthorityPopulation(NamedTuple):
 
 
 class PackedAudioChirpletDonorEvidence(NamedTuple):
-    """Document-level Opus donor measurements from complete analysis."""
+    """Complete-row Opus telescope PDF and compact rate/document receipts."""
 
+    complete_coefficient_pdf: torch.Tensor
     comparator_coefficient_counts: torch.Tensor
     coefficient_distortion: torch.Tensor
     positive_distortion_reduction: torch.Tensor
@@ -201,35 +201,65 @@ def audio_chirplet_donor_evidence(
     chirplet: AudioChirpletConfig,
     observation: PackedDecodedAudioOpusDonor,
 ) -> PackedAudioChirpletDonorEvidence:
-    """Stream Opus refit coefficients against C without a second graph."""
+    """Reduce the complete Opus rate telescope to one row-aligned PDF.
+
+    The decoded ladder is rate-major: document ``k * D + d`` reanalyzes the
+    same source interval as complete document ``d`` at configured rate ``k``.
+    Each bounded chirplet-family chunk is compared for every rate at once.
+    The cumulative-minimum distortion envelope absorbs codec non-monotonicity;
+    its nonnegative incremental improvements are divided by the configured
+    bitrate increments and summed over rates.  This produces exactly one
+    exogenous weight per complete coefficient row.  No ancestor closure or
+    donor-local selection occurs here; the shared PDF/budget reduction owns
+    that operation.
+    """
 
     target_rows = complete.rows
     document_count = target_rows.document_offsets.shape[0] - 1
-    comparator_row_mask = torch.zeros(
+    bitrate_count = observation.configured_bitrate_bits_per_second.shape[0]
+    complete_coefficient_pdf = torch.zeros(
         (target_rows.values.shape[0],),
-        dtype=torch.bool,
+        dtype=torch.float32,
         device=target_rows.values.device,
     )
     coefficient_distortion = torch.zeros(
-        document_count,
+        (bitrate_count, document_count),
         dtype=torch.float32,
         device=target_rows.values.device,
     )
     positive_distortion_reduction = torch.zeros_like(coefficient_distortion)
+    configured_bitrates = observation.configured_bitrate_bits_per_second.to(
+        dtype=torch.float32,
+        device=target_rows.values.device,
+    )
+    bitrate_increments = torch.diff(
+        torch.cat(
+            (
+                configured_bitrates.new_zeros((1, document_count)),
+                configured_bitrates,
+            ),
+            dim=0,
+        ),
+        dim=0,
+    )
     generator_begin = 0
 
     for refit_chunk in audio_complete_frame_row_chunks(
         observation.refit_clips,
         chirplet,
     ):
-        generator_end = generator_begin + refit_chunk.values.shape[0]
-        target_positions = generator_to_serialized_row_positions[
+        rows_per_rate = refit_chunk.values.shape[0] // bitrate_count
+        generator_end = generator_begin + rows_per_rate
+        complete_target_positions = generator_to_serialized_row_positions[
             generator_begin:generator_end
         ]
-        target_values = target_rows.values.index_select(0, target_positions)
+        target_values = target_rows.values.index_select(
+            0,
+            complete_target_positions,
+        )
         valid_counts = target_rows.valid_counts.index_select(
             0,
-            target_positions,
+            complete_target_positions,
         )
         live = live_scalar_mask(
             target_values,
@@ -239,47 +269,59 @@ def audio_chirplet_donor_evidence(
             target_values.to(torch.float32).square() * live
         ).sum(1)
         refit_row_distortion = (
-            (target_values - refit_chunk.values)
+            (
+                target_values[None]
+                - refit_chunk.values.reshape(
+                    bitrate_count,
+                    rows_per_rate,
+                    refit_chunk.values.shape[1],
+                )
+            )
             .to(torch.float32)
             .square()
-            .mul(live)
-            .sum(1)
+            .mul(live[None])
+            .sum(2)
         )
+        distortion_envelope = torch.cummin(
+            torch.cat(
+                (zero_row_distortion[None], refit_row_distortion),
+                dim=0,
+            ),
+            dim=0,
+        ).values
         positive_row_reduction = (
-            zero_row_distortion - refit_row_distortion
+            distortion_envelope[:-1] - distortion_envelope[1:]
         ).clamp_min(0.0)
         target_documents = target_rows.document_ids.index_select(
             0,
-            target_positions,
+            complete_target_positions,
         )
-        comparator_row_mask.index_copy_(
+        row_rate_increments = bitrate_increments.index_select(
+            1,
+            target_documents,
+        )
+        complete_coefficient_pdf.index_copy_(
             0,
-            target_positions,
-            positive_row_reduction > 0,
+            complete_target_positions,
+            (positive_row_reduction / row_rate_increments).sum(0),
         )
         coefficient_distortion.index_add_(
-            0,
+            1,
             target_documents,
             refit_row_distortion,
         )
         positive_distortion_reduction.index_add_(
-            0,
+            1,
             target_documents,
             positive_row_reduction,
         )
         generator_begin = generator_end
 
-    comparator_selection = select_refinement_nodes_from_coefficient_mask(
-        complete.intrinsic_graph,
-        comparator_row_mask,
-    )
-    comparator_documents = target_rows.document_ids.index_select(
-        0,
-        comparator_selection.coefficient_positions,
-    )
+    positive_telescope_rows = complete_coefficient_pdf > 0
     return PackedAudioChirpletDonorEvidence(
+        complete_coefficient_pdf=complete_coefficient_pdf,
         comparator_coefficient_counts=torch.bincount(
-            comparator_documents,
+            target_rows.document_ids[positive_telescope_rows],
             minlength=document_count,
         ),
         coefficient_distortion=coefficient_distortion,

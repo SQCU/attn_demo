@@ -28,6 +28,7 @@ from codec.repository_paths import repository_reference
 from codec.task_basis_artifacts import retain_arrived_values
 from codec.task_basis_formats import TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
 from codec.task_basis_selection_serialization import (
+    complete_coefficient_row_pdf_producer_descriptor,
     coefficient_row_budget_descriptor,
     coefficient_row_budget_mapping,
 )
@@ -72,8 +73,11 @@ def task_basis_selection_descriptor(
 ) -> str:
     """One path-safe descriptor for the active selection execution."""
 
+    pdf_descriptor = complete_coefficient_row_pdf_producer_descriptor(
+        selection.complete_coefficient_pdf_producer
+    )
     return (
-        "uniform_complete_coefficient_rows_"
+        f"{pdf_descriptor}_"
         f"{coefficient_row_budget_descriptor(selection.coefficient_row_budget)}_"
         f"replay_{selection.replay_seed:d}"
     )
@@ -441,7 +445,9 @@ def _artifact_layout(
         presentation_case=presentation_case,
         source_form_functional=source_form_functional,
         presentation_functional=presentation_functional,
-        complete_coefficient_pdf="uniform_complete_coefficient_rows_v1",
+        complete_coefficient_pdf=(
+            selection.complete_coefficient_pdf_producer
+        ),
         coefficient_row_budget=selection.coefficient_row_budget,
         selection_descriptor=descriptor,
         selection_replay_seed=selection.replay_seed,

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 from codec.literal_numeric import literal_integer
 from codec.task_basis_selection_serialization import (
+    complete_coefficient_row_pdf_producer_from_value,
     coefficient_row_budget_from_value,
 )
 from src.data.task_basis_types import (
@@ -13,14 +14,14 @@ from src.data.task_basis_types import (
 )
 
 
-def uniform_coefficient_row_pdf_preparation(
+def coefficient_row_selection_preparation(
     values: object,
     *,
     replay_seed: int,
 ) -> CoefficientRowSelectionPreparation:
     match values:
         case {
-            "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+            "complete_coefficient_pdf": str() as pdf_producer,
             "coefficient_row_budget": budget,
             **remaining,
         }:
@@ -30,6 +31,12 @@ def uniform_coefficient_row_pdf_preparation(
                     f"PDF and budget: {remaining!r}"
                 )
             return CoefficientRowSelectionPreparation(
+                complete_coefficient_pdf_producer=(
+                    complete_coefficient_row_pdf_producer_from_value(
+                        pdf_producer,
+                        "configuration",
+                    )
+                ),
                 coefficient_row_budget=coefficient_row_budget_from_value(
                     budget,
                     "configuration",
@@ -98,7 +105,7 @@ def task_basis_presentation_source_identities(
                 "selection": Mapping() as selection_values,
                 "source_identities": list() as source_identities,
             }:
-                retained = uniform_coefficient_row_pdf_preparation(
+                retained = coefficient_row_selection_preparation(
                     selection_values,
                     replay_seed=selection.replay_seed,
                 )
@@ -137,7 +144,7 @@ def task_basis_training_trajectory_selection(
             "training_trajectory_selection": Mapping() as values,
             "training_trajectory_replay_seed": replay_seed_value,
         }:
-            return uniform_coefficient_row_pdf_preparation(
+            return coefficient_row_selection_preparation(
                 values,
                 replay_seed=literal_integer(
                     replay_seed_value,
@@ -155,14 +162,14 @@ def task_basis_selection_for_step(
     training: Mapping[str, object],
     step: int,
 ) -> CoefficientRowSelectionPreparation:
-    """Bind uniform-PDF preparation and operational replay for one step."""
+    """Bind named-PDF preparation and operational replay for one step."""
 
     match training:
         case {
             "coefficient_selection": Mapping() as values,
             "coefficient_selection_replay_seed": replay_seed,
         }:
-            return uniform_coefficient_row_pdf_preparation(
+            return coefficient_row_selection_preparation(
                 values,
                 replay_seed=(
                     literal_integer(
@@ -184,5 +191,5 @@ __all__ = [
     "task_basis_presentation_source_identities",
     "task_basis_selection_for_step",
     "task_basis_training_trajectory_selection",
-    "uniform_coefficient_row_pdf_preparation",
+    "coefficient_row_selection_preparation",
 ]

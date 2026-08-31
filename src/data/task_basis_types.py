@@ -22,6 +22,7 @@ class UniformIntegerCoefficientRowBudgetDistribution(NamedTuple):
 class CoefficientRowSelectionPreparation(NamedTuple):
     """Configuration-bound coefficient-row selection plus replay identity."""
 
+    complete_coefficient_pdf_producer: str
     coefficient_row_budget: (
         int | UniformIntegerCoefficientRowBudgetDistribution
     )
