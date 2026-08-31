@@ -1,0 +1,11 @@
+{
+  "schema": "attn-demo.lost-without-receipt/v1",
+  "state": "lost_without_receipt",
+  "time": "2026-08-31T02:20:10.905763+00:00",
+  "island": "ws-2",
+  "run_name": "sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r6-6e81b9d5c080e2b7",
+  "invocation_sha256": "6e81b9d5c080e2b7dece83e8833001c84789be3272aa168e80946a8ef5c8770e",
+  "configuration": "configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_rtx5090_r6.json",
+  "sync_error": null,
+  "render_error": null
+}
