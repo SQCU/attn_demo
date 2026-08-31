@@ -818,3 +818,27 @@ is claimed here: the repository mandate requires committing and pushing the
 entire tree before local or workstation execution. The bounded-materialization
 frontier remains open; this refactor does not claim that rejected descendant
 values are skipped before initial complete-source materialization.
+
+## R27 — 2026-08-31 — pushed representation-collapse integration evidence
+
+Commit `6c7ef3f6` (`Collapse duplicated representation paths`) was pushed to
+`origin/main` and workstation branch
+`runtime/shared-representation-collapse` before source or configuration
+execution. The Mac checkout and the detached workstation worktree at
+`/home/user/attn_demo-runtime-6c7ef3f6` both resolved the exact full digest
+`6c7ef3f6eeccac41b24dd197227931bf42dd2976` and remained clean.
+
+Mac `python3` bytecode compilation completed for `codec`, `src`, and `tools`.
+The Mac base interpreter has no Torch installation, so repository imports were
+not attempted through that interpreter. On `ws-2`, the pinned
+`uv run --frozen python` environment imported Torch, the shared data header,
+all four source analyzers and evaluators, central source operations, DNN task
+operations, remote experiment controller, ordinary trainer, and autoembedding
+trainer. The imported joint configuration resolved exactly the four structural
+source members and cases: Haar, audio chirplet, motion chirplet, and pulse echo.
+
+This is bounded compilation, import, and configuration-integration evidence.
+It is not a training run, task evaluation, source-data round trip, donor-data
+measurement, quality claim, or four-source acceptance result. No test or
+pytest invocation occurred. The unexecuted bounded-materialization frontier in
+R26 remains open.
