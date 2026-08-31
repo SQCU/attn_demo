@@ -154,6 +154,40 @@ better task-space support, values, rate, or rendered audio.  Those are
 end-to-end evaluation claims and require retained execution evidence from the
 immutable donor service.
 
+## Tensor-algebra execution receipt
+
+Revision `a051eaa5` factors the production row relation into
+`opus_rate_telescope_rows`.  The revision was pushed to `origin/main` and to
+workstation branch `runtime/epsilon-opus-algebra` before execution.  A clean
+detached worktree at `/home/user/attn_demo-runtime-a051eaa5` compiled the source
+and evaluated four configured rate rows over two ragged documents.  The first
+document deliberately included rate-nonmonotone row distortions; the second had
+no positive reduction at any rate.
+
+Logged workstation result:
+
+```text
+OPUS_RAW_WEIGHTS tensor([
+  0.0035625000, 0.0007812500, 0.0001054688,
+  0.0000125000, 0.0000000000, 0.0000000000
+])
+OPUS_TELESCOPE_MAX_ABS_RESIDUAL tensor(0.)
+OPUS_MIN_LOWER_BOUND_SLACK tensor(0.)
+OPUS_MIN_UPPER_BOUND_SLACK tensor(0.)
+OPUS_DOCUMENT_PROBABILITY_MASS tensor([1., 1.], dtype=torch.float64)
+OPUS_NORMALIZED_PDF_WITH_ZERO_GAIN_FALLBACK tensor([
+  0.7984591221, 0.1751006742, 0.0236385930,
+  0.0028016107, 0.5000000000, 0.5000000000
+], dtype=torch.float64)
+```
+
+Thus the production tensor operation, not a narrative extrapolation, exhibits
+an exact telescope, nonnegative bound slacks, unit document probability mass,
+and the exact uniform fallback for a zero-gain document.  This numerical
+exercise used no test file or fixture and did not invoke pytest.  It does not
+claim that a particular immutable donor population improves task metrics; that
+claim still belongs to retained coefficient-native evaluation evidence.
+
 Selection has exactly two policy operands for each document: one scalar
 `coefficient_row_budget` and one nonnegative `complete_coefficient_pdf`
 aligned with every row of the already analyzed complete coefficient relation.

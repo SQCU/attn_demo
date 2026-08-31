@@ -487,3 +487,51 @@ counts, and digests.  Producing, retaining, serving, resolving, and aligning
 that artifact is missing plumbing, not a missing field-to-PDF functional.  A
 partial accepted-parent field cannot be silently promoted to the required
 full-frontier artifact.
+
+## R14 — 2026-08-30 — committed edge-field quadrature receipt
+
+Code — revision `a051eaa5`, `src/data/basis_rejection.py`:
+
+> ```python
+> paired_mass * torch.sigmoid(
+>     paired_precision * (paired_critical - paired_log_epsilon)
+> )
+> ```
+
+> ```python
+> node_priority.index_copy_(0, child_nodes, edge_priority)
+> node_priority = torch.where(
+>     index.parent_positions < 0,
+>     torch.zeros_like(node_priority),
+>     node_priority,
+> )
+> return node_priority.index_select(
+>     0,
+>     complete.rows.refinement_node_positions,
+> )
+> ```
+
+Execution record.  Revision `a051eaa5` was pushed to `origin/main` and to
+workstation branch `runtime/epsilon-opus-algebra` before source execution.  A
+clean detached worktree at `/home/user/attn_demo-runtime-a051eaa5` compiled the
+source and evaluated the production reduction on two ragged document measures:
+document zero had atoms `(t, alpha) = ((0, 0.25), (2, 0.75))`; document one had
+the point mass `(1, 1)`.  Four edge fields were integrated and scattered over
+six complete rows, including two roots.
+
+Logged workstation result:
+
+> ```text
+> EPSILON_COMPLETE_ROW_PDF tensor([
+>   0.0000000000, 0.3096014610, 0.2144021915,
+>   0.5577646447, 0.0000000000, 0.5000000000
+> ], dtype=torch.float64)
+> EPSILON_ROOT_ROWS tensor([0., 0.], dtype=torch.float64)
+> EPSILON_EDGE_QUADRATURE_MAX_ABS_RESIDUAL
+> tensor(0.0000000073, dtype=torch.float64)
+> ```
+
+The residual compares the float64 production reduction with independently
+formed float32 sigmoid reference scalars promoted to float64.  It is reference
+rounding, not a path-product or graph-order discrepancy.  No test file or
+fixture was created and pytest was not invoked.
