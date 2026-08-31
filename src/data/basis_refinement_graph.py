@@ -25,7 +25,6 @@ from .basis_rows import (
 from .product_refinement import (
     bounded_maximum_stage,
     ProductRefinementIndex,
-    causal_product_order,
     descendant_frontiers_for_nodes,
     reindex_product_refinement,
 )
@@ -58,27 +57,6 @@ def edge_parent_positions(index: ProductRefinementIndex) -> torch.Tensor:
     )
 
 
-def _interval_node_positions(
-    starts: torch.Tensor,
-    stops: torch.Tensor,
-) -> torch.Tensor:
-    lengths = stops - starts
-    interval_rows = torch.repeat_interleave(
-        torch.arange(starts.shape[0], dtype=torch.int64, device=starts.device),
-        lengths,
-    )
-    interval_offsets = exclusive_prefix_offsets(lengths)
-    local_positions = (
-        torch.arange(
-            interval_rows.shape[0],
-            dtype=torch.int64,
-            device=starts.device,
-        )
-        - interval_offsets.index_select(0, interval_rows)
-    )
-    return starts.index_select(0, interval_rows) + local_positions
-
-
 def critical_refinement_field(
     own_log_epsilon: torch.Tensor,
     parent_positions: torch.Tensor,
@@ -109,24 +87,22 @@ def refinement_graph(
 ) -> PackedBasisRefinementGraph:
     """Publish one ordered forest with its descendant support threshold field."""
 
-    node_order = causal_product_order(index)
-    ordered_index = reindex_product_refinement(index, node_order)
     mandatory_values = coefficient_mandatory.index_select(
         0,
-        ordered_index.coefficient_row_positions,
+        index.coefficient_row_positions,
     )
     epsilon_values = coefficient_own_log_epsilon.index_select(
         0,
-        ordered_index.coefficient_row_positions,
+        index.coefficient_row_positions,
     )
-    node_count = ordered_index.node_stages.shape[0]
+    node_count = index.node_stages.shape[0]
     mandatory_count = torch.zeros(
         node_count,
         dtype=torch.int64,
         device=mandatory_values.device,
     ).index_add(
         0,
-        ordered_index.coefficient_node_positions,
+        index.coefficient_node_positions,
         mandatory_values.to(torch.int64),
     )
     own_log_epsilon = torch.full(
@@ -137,68 +113,39 @@ def refinement_graph(
     )
     own_log_epsilon.scatter_reduce_(
         0,
-        ordered_index.coefficient_node_positions,
+        index.coefficient_node_positions,
         epsilon_values,
         reduce="amax",
         include_self=True,
     )
     return PackedBasisRefinementGraph(
-        index=ordered_index,
+        index=index,
         node_mandatory=mandatory_count > 0,
         critical_log_epsilon=critical_refinement_field(
             own_log_epsilon,
-            ordered_index.parent_positions,
-            ordered_index.node_stages,
+            index.parent_positions,
+            index.node_stages,
         ),
     )
 
 
 def _realize_refinement_node_mask(
     graph: PackedBasisRefinementGraph,
-    raw_retained: torch.Tensor,
+    retained: torch.Tensor,
 ) -> BasisRefinementSelection:
-    """Apply one ancestor-aware node mask to the present CSR frontier."""
+    """Realize one closed node mask over the present CSR frontier."""
 
     index = graph.index
-    node_count = index.node_stages.shape[0]
     edge_parents = edge_parent_positions(index)
     children = index.child_positions
-    maximum_stage = bounded_maximum_stage(index.node_stages)
-    retained = torch.zeros(
-        node_count,
-        dtype=torch.bool,
-        device=index.node_stages.device,
-    )
-    roots = torch.nonzero(index.parent_positions < 0).flatten()
-    retained[roots] = True
-    suppressed = torch.zeros_like(retained)
-    accepted_parts = [children.new_empty(0)]
-    rejected_parts = [children.new_empty(0)]
-    child_stages = index.node_stages.index_select(0, children)
-    for stage in range(1, maximum_stage + 1):
-        stage_edges = torch.nonzero(child_stages.eq(stage)).flatten()
-        stage_children = children.index_select(0, stage_edges)
-        stage_parents = edge_parents.index_select(0, stage_edges)
-        parent_live = retained.index_select(0, stage_parents)
-        child_live = (
-            parent_live
-            & raw_retained.index_select(0, stage_children)
-            & ~suppressed.index_select(0, stage_children)
-        )
-        retained[stage_children] = child_live
-        accepted_parts.append(stage_edges[child_live])
-        rejected_edges = stage_edges[parent_live & ~child_live]
-        rejected_parts.append(rejected_edges)
-        rejected_children = children.index_select(0, rejected_edges)
-        _, rejected_starts, rejected_stops, _ = (
-            descendant_frontiers_for_nodes(index, rejected_children)
-        )
-        suppressed[
-            _interval_node_positions(rejected_starts, rejected_stops)
-        ] = True
-
-    accepted_edge_positions = torch.cat(accepted_parts)
-    rejected_edge_positions = torch.cat(rejected_parts)
+    parent_retained = retained.index_select(0, edge_parents)
+    child_retained = retained.index_select(0, children)
+    accepted_edge_positions = torch.nonzero(
+        parent_retained & child_retained
+    ).flatten()
+    rejected_edge_positions = torch.nonzero(
+        parent_retained & ~child_retained
+    ).flatten()
     rejected_children = children.index_select(0, rejected_edge_positions)
     (
         rejected_frontier_stages,
@@ -232,14 +179,12 @@ def _realize_refinement_node_mask(
     )
 
 
-def _minimum_retained_node_mask(
-    graph: PackedBasisRefinementGraph,
+def _ancestor_closed_node_mask(
+    index: ProductRefinementIndex,
+    retained: torch.Tensor,
 ) -> torch.Tensor:
-    """Return roots plus the ancestor closure of source-mandatory nodes."""
+    """Close one node mask through the canonical parent relation."""
 
-    index = graph.index
-    retained = graph.node_mandatory.clone()
-    retained[index.parent_positions < 0] = True
     maximum_stage = bounded_maximum_stage(index.node_stages)
     for stage in reversed(range(1, maximum_stage + 1)):
         selected = torch.nonzero(
@@ -249,6 +194,17 @@ def _minimum_retained_node_mask(
             index.parent_positions.index_select(0, selected)
         ] = True
     return retained
+
+
+def _minimum_retained_node_mask(
+    graph: PackedBasisRefinementGraph,
+) -> torch.Tensor:
+    """Return roots plus the ancestor closure of source-mandatory nodes."""
+
+    index = graph.index
+    retained = graph.node_mandatory.clone()
+    retained[index.parent_positions < 0] = True
+    return _ancestor_closed_node_mask(index, retained)
 
 
 def close_refinement_node_mask(
@@ -263,15 +219,7 @@ def close_refinement_node_mask(
 
     index = graph.index
     raw_retained = _minimum_retained_node_mask(graph) | retained_nodes
-    maximum_stage = bounded_maximum_stage(index.node_stages)
-    for stage in reversed(range(1, maximum_stage + 1)):
-        selected = torch.nonzero(
-            index.node_stages.eq(stage) & raw_retained
-        ).flatten()
-        raw_retained[
-            index.parent_positions.index_select(0, selected)
-        ] = True
-    return raw_retained
+    return _ancestor_closed_node_mask(index, raw_retained)
 
 
 def select_refinement_nodes_from_node_mask(
@@ -293,7 +241,6 @@ def select_refinement_nodes_from_coefficient_mask(
     """Close one source-declared coefficient support through graph ancestry."""
 
     index = graph.index
-    raw_retained = _minimum_retained_node_mask(graph)
     selected_count = torch.zeros(
         index.node_stages.shape[0],
         dtype=torch.int64,
@@ -303,16 +250,10 @@ def select_refinement_nodes_from_coefficient_mask(
         index.coefficient_node_positions,
         coefficient_retained.to(torch.int64),
     )
-    raw_retained |= selected_count > 0
-    maximum_stage = bounded_maximum_stage(index.node_stages)
-    for stage in reversed(range(1, maximum_stage + 1)):
-        selected = torch.nonzero(
-            index.node_stages.eq(stage) & raw_retained
-        ).flatten()
-        raw_retained[
-            index.parent_positions.index_select(0, selected)
-        ] = True
-    return _realize_refinement_node_mask(graph, raw_retained)
+    return select_refinement_nodes_from_node_mask(
+        graph,
+        selected_count > 0,
+    )
 
 
 def minimum_refinement_coefficient_row_floor(
