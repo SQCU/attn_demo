@@ -276,7 +276,7 @@ def _evaluate_complete_document(
     decoder_physical_row_counts = []
     encoder_dependency_physical_row_counts = []
     receipts = allocate_task_basis_document_receipt_relation(
-        prepared.target.complete_rows.values,
+        prepared.target.complete.rows.values,
         decoding.complete_layout,
         decoder_span_count,
     )

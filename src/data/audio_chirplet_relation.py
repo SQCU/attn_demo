@@ -5,16 +5,19 @@ from typing import NamedTuple
 import torch
 
 from .audio_chirplet_types import (
+    AudioChirpletAnalysisEvidence,
     CHIRP_RATE_ADDRESS_COLUMN,
     SIGNED_FREQUENCY_ADDRESS_COLUMN,
     WINDOW_FAMILY_ADDRESS_COLUMN,
     WINDOW_ORDINAL_ADDRESS_COLUMN,
-    PackedAudioChirpletDocuments,
 )
 from .header import (
     BasisCoefficientUnion,
     PackedBasisLayout,
     PackedBasisRows,
+    SelectedTaskBasisDocuments,
+    TaskMetricRelation,
+    TaskMetricTable,
     accumulate_normalized_group_histogram_counts_,
     allocate_normalized_group_histogram_counts,
     basis_complete_row_storage_positions,
@@ -30,22 +33,6 @@ from .header import (
 
 _AUDIO_METRIC_REDUCTION_CHUNK_ROWS = 65536
 _AUDIO_PRESENTATION_BINS_PER_SECOND = 24
-
-
-class AudioChirpletMeasurementRelation(NamedTuple):
-    sample_ids: torch.Tensor
-    document_metric_names: tuple[str, ...]
-    document_metric_columns: torch.Tensor
-    frame_document_ids: torch.Tensor
-    frame_coordinates: torch.Tensor
-    frame_metric_names: tuple[str, ...]
-    frame_metric_columns: torch.Tensor
-    component_document_ids: torch.Tensor
-    component_channels: torch.Tensor
-    component_complex_parts: torch.Tensor
-    component_histogram_kl: torch.Tensor
-    coordinate_covariance_names: tuple[str, ...]
-    coordinate_error_covariance: torch.Tensor
 
 
 class _AudioPresentationOperands(NamedTuple):
@@ -68,27 +55,16 @@ class _WeightedCoordinateMoments(NamedTuple):
     centered_products: torch.Tensor
 
 
-def audio_chirplet_coefficient_union(
-    target: PackedAudioChirpletDocuments,
-    conditioning_rows: PackedBasisRows,
-    reconstruction: PackedBasisRows,
-) -> BasisCoefficientUnion:
-    return basis_coefficient_union(
-        conditioning_rows,
-        reconstruction,
-        scalar_capacity=target.channel_capacity * 2,
-    )
-
-
 def _document_columns(
-    target: PackedAudioChirpletDocuments,
+    source: AudioChirpletAnalysisEvidence,
+    target: SelectedTaskBasisDocuments,
     task_union: BasisCoefficientUnion,
     conditioning_rows: PackedBasisRows,
     conditioning_energy: torch.Tensor,
     conditioning_error: torch.Tensor,
     complete_layout: PackedBasisLayout,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
-    document_count = target.sample_counts.shape[0]
+    document_count = source.sample_counts.shape[0]
     total_error = sum_by(
         task_union.squared_error,
         task_union.document_ids,
@@ -113,15 +89,15 @@ def _document_columns(
         document_count,
     )
     complete_scalar_count = (
-        target.complete_coefficient_counts * target.channel_counts * 2
+        target.complete.coefficient_counts * source.channel_counts * 2
     )
     rejected_error = (
-        target.complete_coefficient_energy - conditioning_energy
+        target.complete.coefficient_energy - conditioning_energy
     )
     names, columns, autoencoding_error = basis_coefficient_document_metrics(
         task_union,
         document_count=document_count,
-        complete_coefficient_rows=target.complete_coefficient_counts,
+        complete_coefficient_rows=target.complete.coefficient_counts,
         complete_scalar_counts=complete_scalar_count,
         retained_coefficient_rows=retained_rows,
         retained_scalar_counts=retained_scalars,
@@ -132,7 +108,7 @@ def _document_columns(
             population_normalized_total_error
         ),
     )
-    duration_seconds = target.sample_counts / target.sample_rate
+    duration_seconds = source.sample_counts / source.sample_rate
     extra = torch.stack(
         (
             autoencoding_error
@@ -156,7 +132,7 @@ def _document_columns(
 
 
 def _audio_presentation_operands(
-    target: PackedAudioChirpletDocuments,
+    target: AudioChirpletAnalysisEvidence,
     device: torch.device,
 ) -> _AudioPresentationOperands:
     return _AudioPresentationOperands(
@@ -202,7 +178,7 @@ def _presentation_time_samples(
 
 
 def _presentation_time_bins(
-    target: PackedAudioChirpletDocuments,
+    target: AudioChirpletAnalysisEvidence,
     operands: _AudioPresentationOperands,
     addresses: torch.Tensor,
 ) -> torch.Tensor:
@@ -215,7 +191,7 @@ def _presentation_time_bins(
 
 
 def _compact_audio_time_bins(
-    target: PackedAudioChirpletDocuments,
+    target: AudioChirpletAnalysisEvidence,
     union: BasisCoefficientUnion,
     operands: _AudioPresentationOperands,
 ) -> _CompactAudioTimeBins:
@@ -323,7 +299,7 @@ def _time_bin_groups(
 
 
 def _frame_relation(
-    target: PackedAudioChirpletDocuments,
+    target: AudioChirpletAnalysisEvidence,
     union: BasisCoefficientUnion,
     complete_layout: PackedBasisLayout,
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -452,11 +428,11 @@ def _frame_relation(
 
 
 def _component_histogram_relation(
-    target: PackedAudioChirpletDocuments,
+    target: AudioChirpletAnalysisEvidence,
+    scalar_capacity: int,
     union: BasisCoefficientUnion,
     complete_layout: PackedBasisLayout,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    scalar_capacity = target.channel_capacity * 2
     document_ids, scalar_lanes, divergence = basis_scalar_histogram_kl(
         union,
         complete_layout,
@@ -472,7 +448,7 @@ def _component_histogram_relation(
 
 
 def _coordinate_error_covariance(
-    target: PackedAudioChirpletDocuments,
+    target: AudioChirpletAnalysisEvidence,
     union: BasisCoefficientUnion,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
     coordinate_names = (
@@ -614,43 +590,51 @@ def _coordinate_error_covariance(
 
 
 def measure_audio_chirplet_relation(
-    target: PackedAudioChirpletDocuments,
+    source: AudioChirpletAnalysisEvidence,
+    target: SelectedTaskBasisDocuments,
     conditioning_rows: PackedBasisRows,
     conditioning_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
-) -> AudioChirpletMeasurementRelation:
+) -> TaskMetricRelation:
     """Measure support, values, and rate in the declared chirplet frame."""
 
-    conditioning_union = audio_chirplet_coefficient_union(
-        target,
+    scalar_capacity = target.complete.rows.values.shape[1]
+    conditioning_union = basis_coefficient_union(
         conditioning_rows,
         reconstruction,
+        scalar_capacity=scalar_capacity,
     )
     conditioning_error = sum_by(
         conditioning_union.squared_error,
         conditioning_union.document_ids,
-        target.sample_counts.shape[0],
+        source.sample_counts.shape[0],
     )
     del conditioning_union
-    task_union = audio_chirplet_coefficient_union(
-        target,
-        target.complete_rows,
+    task_union = basis_coefficient_union(
+        target.complete.rows,
         reconstruction,
+        scalar_capacity=scalar_capacity,
     )
     frame_coordinates, frame_columns = _frame_relation(
-        target,
+        source,
         task_union,
         complete_layout,
     )
     component_documents, channels, complex_parts, histogram_kl = (
-        _component_histogram_relation(target, task_union, complete_layout)
+        _component_histogram_relation(
+            source,
+            scalar_capacity,
+            task_union,
+            complete_layout,
+        )
     )
     covariance_names, covariance = _coordinate_error_covariance(
-        target,
+        source,
         task_union,
     )
     document_names, document_columns = _document_columns(
+        source,
         target,
         task_union,
         conditioning_rows,
@@ -658,33 +642,79 @@ def measure_audio_chirplet_relation(
         conditioning_error,
         complete_layout,
     )
-    return AudioChirpletMeasurementRelation(
-        sample_ids=target.sample_ids,
-        document_metric_names=document_names,
-        document_metric_columns=document_columns,
-        frame_document_ids=frame_coordinates[:, 0],
-        frame_coordinates=frame_coordinates[:, 1:],
-        frame_metric_names=(
-            "autoencoding_coefficient_mse",
-            "coefficient_histogram_kl",
-            "coefficient_error_energy",
-            "support_recall",
-            "support_precision",
-            "target_rows",
-            "reconstruction_rows",
+    frame_sample_ids = source.sample_ids[frame_coordinates[:, 0]]
+    component_sample_ids = source.sample_ids[component_documents]
+    return TaskMetricRelation(
+        basis_name="source_assigned_complex_audio_chirplet_frame_v2",
+        retained_population_tables=(
+            "document",
+            "coefficient_time",
+            "coefficient_component_histogram",
         ),
-        frame_metric_columns=frame_columns,
-        component_document_ids=component_documents,
-        component_channels=channels,
-        component_complex_parts=complex_parts,
-        component_histogram_kl=histogram_kl,
-        coordinate_covariance_names=covariance_names,
-        coordinate_error_covariance=covariance,
+        tables=(
+            TaskMetricTable(
+                name="document",
+                axis_names=(
+                    "source_identity",
+                    "duration_index",
+                    "artifact_id",
+                    "media_start_sample",
+                ),
+                axis_coordinates=torch.stack(
+                    (
+                        source.sample_ids,
+                        source.duration_indices,
+                        source.artifact_ids,
+                        source.media_start_samples,
+                    ),
+                    dim=1,
+                ),
+                metric_names=document_names,
+                metric_columns=document_columns,
+            ),
+            TaskMetricTable(
+                name="coefficient_time",
+                axis_names=("source_identity", "time_bin_24hz"),
+                axis_coordinates=torch.cat(
+                    (frame_sample_ids[:, None], frame_coordinates[:, 1:]),
+                    dim=1,
+                ),
+                metric_names=(
+                    "autoencoding_coefficient_mse",
+                    "coefficient_histogram_kl",
+                    "coefficient_error_energy",
+                    "support_recall",
+                    "support_precision",
+                    "target_rows",
+                    "reconstruction_rows",
+                ),
+                metric_columns=frame_columns,
+            ),
+            TaskMetricTable(
+                name="coefficient_component_histogram",
+                axis_names=("source_identity", "channel", "complex_part"),
+                axis_coordinates=torch.stack(
+                    (
+                        component_sample_ids,
+                        channels,
+                        complex_parts,
+                    ),
+                    dim=1,
+                ),
+                metric_names=("coefficient_histogram_kl",),
+                metric_columns=histogram_kl[:, None],
+            ),
+            TaskMetricTable(
+                name="coefficient_error_covariance",
+                axis_names=("source_identity",),
+                axis_coordinates=source.sample_ids[:, None],
+                metric_names=covariance_names,
+                metric_columns=covariance,
+            ),
+        ),
     )
 
 
 __all__ = [
-    "AudioChirpletMeasurementRelation",
-    "audio_chirplet_coefficient_union",
     "measure_audio_chirplet_relation",
 ]

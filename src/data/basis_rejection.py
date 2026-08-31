@@ -4,12 +4,19 @@ from typing import NamedTuple
 
 import torch
 
+from .basis_geometry import basis_geometry_with_body_row_counts
 from .basis_refinement_graph import (
     close_refinement_node_mask,
     induced_refinement_graph,
+    minimum_refinement_coefficient_row_floor,
+    refinement_log_epsilon_rate_coordinates,
     select_refinement_nodes_from_node_mask,
 )
 from .basis_rows import (
+    CompleteTaskBasisDocuments,
+    PackedBasisRateObservations,
+    RealizedTaskBasisSelectionRateReceipt,
+    SelectedTaskBasisDocuments,
     live_row_energy,
     BasisRefinementSelection,
     PackedBasisRefinementGraph,
@@ -341,7 +348,7 @@ def realize_coefficient_row_pdf_budget(
     )
 
 
-def realize_uniform_coefficient_row_budget(
+def _realize_uniform_coefficient_row_budget(
     complete: PackedBasisRows,
     intrinsic_graph: PackedBasisRefinementGraph,
     complete_coefficient_energy: torch.Tensor,
@@ -368,6 +375,56 @@ def realize_uniform_coefficient_row_budget(
             complete,
             source_identities,
             replay_seed,
+        ),
+    )
+
+
+def realize_uniform_task_basis_documents(
+    complete: CompleteTaskBasisDocuments,
+    coefficient_row_budgets: torch.Tensor,
+    source_identities: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> tuple[
+    SelectedTaskBasisDocuments,
+    RealizedTaskBasisSelectionRateReceipt,
+]:
+    """Realize the one shared selected-document and rate-receipt products."""
+
+    realized = _realize_uniform_coefficient_row_budget(
+        complete.rows,
+        complete.intrinsic_graph,
+        complete.coefficient_energy,
+        coefficient_row_budgets,
+        source_identities,
+        replay_seed=replay_seed,
+    )
+    rate = refinement_log_epsilon_rate_coordinates(
+        complete.intrinsic_graph,
+        coefficient_row_budgets,
+    )
+    return (
+        SelectedTaskBasisDocuments(
+            rows=realized.rows,
+            complete=complete,
+            geometry=basis_geometry_with_body_row_counts(
+                complete.geometry,
+                realized.document_row_counts,
+            ),
+            realized_graph=realized.graph,
+            retained_coefficient_energy=realized.retained_coefficient_energy,
+        ),
+        RealizedTaskBasisSelectionRateReceipt(
+            coefficient_row_budgets=coefficient_row_budgets,
+            achieved_conditioning_rows=realized.document_row_counts,
+            mandatory_row_floor=minimum_refinement_coefficient_row_floor(
+                complete.intrinsic_graph
+            ),
+            rate_observations=PackedBasisRateObservations(
+                observed=rate.observed,
+                sampled_log_epsilon=rate.sampled_log_epsilon,
+            ),
+            achieved_intrinsic_rows=rate.achieved_coefficient_rows,
         ),
     )
 
@@ -428,5 +485,5 @@ __all__ = [
     "coefficient_row_replay_uniforms",
     "document_coefficient_row_budgets",
     "realize_coefficient_row_pdf_budget",
-    "realize_uniform_coefficient_row_budget",
+    "realize_uniform_task_basis_documents",
 ]

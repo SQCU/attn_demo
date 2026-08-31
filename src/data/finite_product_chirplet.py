@@ -47,7 +47,7 @@ from typing import NamedTuple
 import torch
 
 from .source_sampling import exclusive_prefix_offsets
-from .wavelets import butterfly_fold, butterfly_unfold
+from .haar import butterfly_fold, butterfly_unfold
 from .product_refinement import mixed_radix_coordinates, mixed_radix_ordinals
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
@@ -271,7 +271,7 @@ def _axis_fold_split(child_first: int, child_count: int) -> tuple[int, int, int]
     return head, pairs, tail
 
 
-def _pyramid_forward(
+def coarse_to_fine_pyramid_forward(
     root_tensor: torch.Tensor,
     root_extents: torch.Tensor,
     declared_widths: list[int],
@@ -284,7 +284,7 @@ def _pyramid_forward(
     a butterfly partner pass through as smooth singletons, so window-family
     phase offsets fold digit-aligned with zero padding and zero fake atoms.
     Returns emission-order values, stages, and ABSOLUTE stage-lattice
-    coordinates. Unitary; inverse is `_pyramid_inverse`.
+    coordinates. Unitary; inverse is ``coarse_to_fine_pyramid_inverse``.
     """
 
     stage_lattices = _pyramid_stage_extents(
@@ -430,13 +430,13 @@ def _pyramid_forward(
     return values, stages, coordinates_list
 
 
-def _pyramid_inverse(
+def coarse_to_fine_pyramid_inverse(
     slot_values: torch.Tensor,
     root_extents: torch.Tensor,
     declared_widths: list[int],
     axis_offsets: torch.Tensor,
 ) -> torch.Tensor:
-    """Invert `_pyramid_forward` from emission-order slot values."""
+    """Invert ``coarse_to_fine_pyramid_forward`` from emitted slot values."""
 
     stage_lattices = _pyramid_stage_extents(
         root_extents, declared_widths, axis_offsets
@@ -840,7 +840,7 @@ def analyze_finite_product_chirplets(
                 fields.values.shape[1],
             )
             folded_values, folded_stages, folded_coordinates = (
-                _pyramid_forward(
+                coarse_to_fine_pyramid_forward(
                     root_tensor,
                     effective_extents,
                     [
@@ -1209,7 +1209,7 @@ def synthesize_finite_product_chirplets(
                 )
             )
             root_block_count = int(torch.prod(effective))
-            root_tensor = _pyramid_inverse(
+            root_tensor = coarse_to_fine_pyramid_inverse(
                 slot_spectra[slot_cursor : slot_cursor + root_block_count],
                 effective,
                 [
@@ -1307,6 +1307,8 @@ __all__ = [
     "PackedFiniteProductFields",
     "RecoveredFiniteProductChirpletFunctional",
     "analyze_finite_product_chirplets",
+    "coarse_to_fine_pyramid_forward",
+    "coarse_to_fine_pyramid_inverse",
     "explicit_finite_product_chirplet_documents",
     "finite_product_chirplet_addresses",
     "finite_product_block_coordinates",

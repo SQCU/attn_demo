@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import torch
 
-from .basis_rows import PackedBasisLayout, PackedBasisRows
-from .finite_product_chirplet import finite_product_block_coordinates
-from .task_metric_relation import (
+from .finite_product_chirplet_documents import (
+    FiniteProductChirpletSourceEvidence,
+)
+from .header import (
+    PackedBasisLayout,
+    PackedBasisRows,
+    SelectedTaskBasisDocuments,
     TaskMetricRelation,
     TaskMetricTable,
     basis_coefficient_document_metrics,
@@ -15,6 +19,7 @@ from .task_metric_relation import (
     basis_coordinate_error_covariance,
     basis_row_group_histogram_kl,
     basis_scalar_histogram_kl,
+    finite_product_block_coordinates,
     sum_by,
 )
 
@@ -40,7 +45,8 @@ def _document_coordinate_scales(
 
 
 def finite_product_chirplet_temporal_metric_table(
-    target,
+    source_evidence: FiniteProductChirpletSourceEvidence,
+    source_identities: torch.Tensor,
     task_target_rows: PackedBasisRows,
     reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
@@ -65,12 +71,12 @@ def finite_product_chirplet_temporal_metric_table(
     temporal_blocks = finite_product_block_coordinates(
         union.addresses[:, 0],
         union.document_ids,
-        target.domain_extents,
-        target.block_extents,
+        source_evidence.domain_extents,
+        source_evidence.block_extents,
     )[:, :temporal_axis_count]
     temporal_samples = (
         temporal_blocks
-        * target.block_extents[None, :temporal_axis_count]
+        * source_evidence.block_extents[None, :temporal_axis_count]
     )
     group_coordinates, groups = torch.unique(
         torch.cat((union.document_ids[:, None], temporal_samples), dim=1),
@@ -112,7 +118,7 @@ def finite_product_chirplet_temporal_metric_table(
         axis_names=("source_identity",) + temporal_axis_names,
         axis_coordinates=torch.cat(
             (
-                target.source_identities.index_select(
+                source_identities.index_select(
                     0,
                     group_documents,
                 )[:, None],
@@ -141,7 +147,9 @@ def finite_product_chirplet_temporal_metric_table(
 
 
 def finite_product_chirplet_task_metric_relation(
-    target,
+    source_evidence: FiniteProductChirpletSourceEvidence,
+    source_identities: torch.Tensor,
+    target: SelectedTaskBasisDocuments,
     conditioning_rows: PackedBasisRows,
     conditioning_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
@@ -170,7 +178,7 @@ def finite_product_chirplet_task_metric_relation(
         reconstruction,
         scalar_capacity=scalar_capacity,
     )
-    document_count = target.source_identities.shape[0]
+    document_count = source_identities.shape[0]
     conditioning_reconstruction_squared_error = sum_by(
         conditioning_union.squared_error,
         conditioning_union.document_ids,
@@ -178,7 +186,7 @@ def finite_product_chirplet_task_metric_relation(
     )
     del conditioning_union
     task_union = basis_coefficient_union(
-        target.complete_rows,
+        target.complete.rows,
         reconstruction,
         scalar_capacity=scalar_capacity,
     )
@@ -206,18 +214,18 @@ def finite_product_chirplet_task_metric_relation(
         document_count,
     )
     selection_rejection_squared_error = (
-        target.complete_coefficient_energy
+        target.complete.coefficient_energy
         - conditioning_energy
     )
-    active_scalar_counts = target.runtime_scalar_counts * 2
+    active_scalar_counts = source_evidence.runtime_scalar_counts * 2
     complete_scalar_counts = (
-        target.complete_coefficient_counts * active_scalar_counts
+        target.complete.coefficient_counts * active_scalar_counts
     )
     document_names, document_columns, _ = (
         basis_coefficient_document_metrics(
             task_union,
             document_count=document_count,
-            complete_coefficient_rows=target.complete_coefficient_counts,
+            complete_coefficient_rows=target.complete.coefficient_counts,
             complete_scalar_counts=complete_scalar_counts,
             retained_coefficient_rows=retained_coefficient_rows,
             retained_scalar_counts=retained_scalar_counts,
@@ -258,14 +266,14 @@ def finite_product_chirplet_task_metric_relation(
             TaskMetricTable(
                 name="document",
                 axis_names=("source_identity",),
-                axis_coordinates=target.source_identities[:, None],
+                axis_coordinates=source_identities[:, None],
                 metric_names=document_names,
                 metric_columns=document_columns,
             ),
             TaskMetricTable(
                 name="coefficient_error_covariance",
                 axis_names=("source_identity",),
-                axis_coordinates=target.source_identities[:, None],
+                axis_coordinates=source_identities[:, None],
                 metric_names=covariance_names,
                 metric_columns=covariance,
             ),
@@ -274,7 +282,7 @@ def finite_product_chirplet_task_metric_relation(
                 axis_names=("source_identity", "scalar_lane"),
                 axis_coordinates=torch.stack(
                     (
-                        target.source_identities.index_select(
+                        source_identities.index_select(
                             0,
                             histogram_documents,
                         ),

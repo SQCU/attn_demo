@@ -8,7 +8,6 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .finite_product_chirplet import _pyramid_inverse
 from .audio_chirplet_analysis import (
     CHIRPLET_BOUNDARY_RECORD,
     CHIRPLET_RATE_ASSIGNMENT_RECORD,
@@ -24,7 +23,7 @@ from .audio_chirplet_types import (
     WINDOW_FAMILY_ADDRESS_COLUMN,
     WINDOW_ORDINAL_ADDRESS_COLUMN,
 )
-from .basis_rows import PackedBasisRows
+from .header import PackedBasisRows, coarse_to_fine_pyramid_inverse
 from .source_sampling import exclusive_prefix_offsets
 
 
@@ -361,7 +360,7 @@ def synthesize_audio_chirplets(
                 epoch_slot_count = epoch_count * length
                 time_offset = int(window_times[window_cursor]) >> stride_bits
                 dense[window_cursor : window_cursor + epoch_count] = (
-                    _pyramid_inverse(
+                    coarse_to_fine_pyramid_inverse(
                         dense_slots[
                             slot_cursor : slot_cursor + epoch_slot_count
                         ],

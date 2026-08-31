@@ -5,13 +5,16 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
-from src.data import wavelets
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .basis_rows import PackedBasisLayout, PackedBasisRows
-from .haar import haar_idwt2
-from .source_sampling import exclusive_prefix_offsets
+from .header import (
+    PackedBasisLayout,
+    PackedBasisRows,
+    coefficient_band_slices,
+    exclusive_prefix_offsets,
+    haar_idwt2,
+)
 
 
 class HaarSynthesisGeometry(NamedTuple):
@@ -134,7 +137,7 @@ def _document_mallat_plane(
     row_end = int(rows.document_offsets[document + 1])
     addresses = rows.addresses[row_begin:row_end]
     values = rows.values[row_begin:row_end, :channel_capacity].to(torch.float32)
-    slices = wavelets.band_slices(height, width, level_count)
+    slices = coefficient_band_slices(height, width, level_count)
     plane = values.new_zeros(height * width, channel_capacity)
 
     for basis_round in range(level_count + 1):
@@ -180,7 +183,7 @@ def _inverse_orthonormal_haar(
     """Apply the existing source analysis functional's exact inverse."""
 
     height, width = tuple(int(value) for value in mallat_plane.shape[-2:])
-    slices = wavelets.band_slices(height, width, levels)
+    slices = coefficient_band_slices(height, width, levels)
     approximation_rows, approximation_columns = slices["approx"]
     reconstruction = mallat_plane[
         ...,

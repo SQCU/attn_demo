@@ -3,17 +3,16 @@
 from collections.abc import Mapping
 from typing import NamedTuple
 
-from src.data import wavelets
-
 from .coefficients import (
     CoefficientBatch,
     CoefficientDocument,
     CoefficientLayout,
+    CoefficientSubbands,
     pack_documents,
     pack_subbands,
     unpack_subbands,
 )
-from .haar import haar_idwt2
+from .header import cdf97_idwt2, haar_idwt2
 
 
 CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT = "cell_major_component_minor"
@@ -63,10 +62,10 @@ class ImageCoefficientSerialization(NamedTuple):
 
 
 def _coarsen_same_basis(
-    bands: wavelets.Subbands,
+    bands: CoefficientSubbands,
     transform: str,
     target_levels: int,
-) -> wavelets.Subbands:
+) -> CoefficientSubbands:
     merged = bands.approx
     merge_count = bands.levels - target_levels
     level_shapes = []
@@ -79,7 +78,7 @@ def _coarsen_same_basis(
         merged = (
             haar_idwt2(merged, lh, hl, hh)
             if transform == "haar"
-            else wavelets.idwt2(
+            else cdf97_idwt2(
                 merged,
                 lh,
                 hl,
@@ -88,7 +87,7 @@ def _coarsen_same_basis(
                 level_shapes[bands.levels - 1 - coarse_level],
             )
         )
-    return wavelets.Subbands(
+    return CoefficientSubbands(
         levels=target_levels,
         shape=bands.shape,
         approx=merged,

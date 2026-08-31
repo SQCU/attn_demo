@@ -1,4 +1,4 @@
-"""Tensor relations at the image-source to Haar selection boundary."""
+"""Haar-owned evidence around the shared complete coefficient product."""
 
 from __future__ import annotations
 
@@ -6,45 +6,27 @@ from typing import NamedTuple
 
 import torch
 
-from .basis_rows import PackedBasisRefinementGraph, PackedBasisRows
+from .header import CompleteTaskBasisDocuments
 
 
-class HaarCoefficientRelation(NamedTuple):
-    """Complete explicit Haar coordinates before row-PDF selection."""
+class HaarTaskBasisSourceEvidence(NamedTuple):
+    """Compact raster/source coordinates retained after Haar selection."""
 
-    rows: PackedBasisRows
-    graph: PackedBasisRefinementGraph
-    geometry: object
-    address_column_counts: torch.Tensor
+    sample_ids: torch.Tensor
     heights: torch.Tensor
     widths: torch.Tensor
     channel_counts: torch.Tensor
-    channel_capacity: int
     levels: torch.Tensor
-    coefficient_energy: torch.Tensor
-    support_rms: torch.Tensor
-    sample_ids: torch.Tensor
 
 
-class PackedHaarDocuments(NamedTuple):
-    """One selected Haar relation and its complete source authority."""
+class AnalyzedHaarTaskBasisSource(NamedTuple):
+    """One shared complete coefficient analysis plus Haar-owned evidence."""
 
-    rows: PackedBasisRows
-    complete_rows: PackedBasisRows
-    intrinsic_graph: PackedBasisRefinementGraph
-    realized_graph: PackedBasisRefinementGraph
-    geometry: object
-    address_column_counts: torch.Tensor
-    heights: torch.Tensor
-    widths: torch.Tensor
-    channel_counts: torch.Tensor
-    channel_capacity: int
-    levels: torch.Tensor
-    complete_coefficient_counts: torch.Tensor
-    complete_coefficient_energy: torch.Tensor
-    retained_coefficient_energy: torch.Tensor
-    support_rms: torch.Tensor
-    sample_ids: torch.Tensor
+    complete: CompleteTaskBasisDocuments
+    evidence: HaarTaskBasisSourceEvidence
 
 
-__all__ = ["HaarCoefficientRelation", "PackedHaarDocuments"]
+__all__ = [
+    "AnalyzedHaarTaskBasisSource",
+    "HaarTaskBasisSourceEvidence",
+]

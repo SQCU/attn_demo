@@ -1,0 +1,81 @@
+# Task-basis source boundary AGENDA
+
+## Protocol
+
+- States are `[ ]` unattended, `[~]` partial, and `[x]` full.
+- Every state transition requires an appended entry in
+  `docs/task-basis-source-boundary-RECORD.md`.
+- Frontiers are never deleted. A regression changes state and appends evidence.
+- Requirements are indexed only by
+  `docs/task-basis-source-boundary-SPEC.md`.
+
+## Shared semantic products
+
+- [x] Every source lowers selected and complete coefficient rows, geometry,
+  intrinsic graph, realized graph, and support fields through one shared
+  header-exported document product, with selection and rate fields in one
+  shared header-exported receipt. (R3)
+- [x] No source-specific selected-document or model-boundary carrier
+  republishes the shared selected rows, realized graph, selection receipt, or
+  rate-observation fields. (R3)
+- [x] Intrinsic and realized scalar fields share one packed refinement index;
+  packing does not reconstruct the index for each field. (R4)
+- [x] Every source contributes document-aligned epsilon-rate observations from
+  its configured budget sampling through the same shared realization
+  operation. (R3)
+- [x] Selection is represented by exactly one complete-row PDF plus one scalar
+  row budget per document; the uniform producer reaches the same general
+  selector and is not exported as a competing selector. (R8)
+- [x] Audio, Haar, motion, and pulse-echo analysis all publish the same
+  `CompleteTaskBasisDocuments` product before the one shared selection tail;
+  prepared source references retain only source analysis, synthesis, and
+  metric evidence. (R10)
+- [x] The selected product owns one reference to the complete product instead
+  of flattening and recopying its rows, graph, counts, energy, address widths,
+  and support field. (R10)
+- [x] The selection/rate receipt and encoder packet share one
+  `PackedBasisRateObservations` product instead of copying its two fields.
+  (R10)
+
+## Source-owned evidence
+
+- [x] Sampling schedules, raw source fields, codec-donor measurements, and
+  synthesis operands remain private to the selected source operation. (R3)
+- [x] The model, shared packet construction, and shared selection code import no
+  audio, Haar, motion, or pulse document type. (R5)
+- [x] Source metric operations consume the shared target/selection relation plus
+  source-owned evidence without rebuilding row identity or selection state.
+  (R5)
+- [x] Audio evidence retained beside the shared target contains only PCM,
+  Opus-donor evidence, and source metric coordinates; it does not retain a
+  second copy of shared rows, geometry, graph, counts, energy, or support RMS.
+  (R6)
+- [x] Audio and finite-product chirplets use one public header-exported
+  coarse-to-fine pyramid analysis/synthesis operation; audio imports no private
+  finite-product transform. (R7)
+- [x] Physical scalar-lane capacity is derived from the shared row relation and
+  is not republished as Haar task semantics. (R11)
+
+## Bounded materialization
+
+- [ ] Complete logical target identity is separated from simultaneous target
+  value residency.
+- [ ] Rejected descendant intervals are removed before coefficient value
+  materialization, transfer, embedding, sequence allocation, and attention.
+- [ ] One retained four-source run demonstrates the shared boundary without a
+  source-analysis allocation failure.
+
+## Repository boundary
+
+- [x] Disconnected alternate codec/model packages with private Morton, RVQ,
+  transform, or NumPy evaluation paths are absent from `attn_demo`; preserved
+  historical mouse-trajectory code remains only in the declared archive.
+  (R12)
+- [x] Immutable Python products in the tracked repository use `NamedTuple`;
+  no dataclass declaration or dataclass serialization remains. (R12)
+- [x] The obsolete mixed-owner `wavelets.py` module and its broken
+  root-level Morton demonstration are absent; CDF lifting, coefficient Mallat
+  storage, and orthonormal butterfly algebra each have one canonical owner and
+  are presented to consumers through `src.data.header`. (R13)
+- [x] Codec, tool, model, and source consumers import header-owned coefficient
+  concepts from `src.data.header`, not their implementation modules. (R13)

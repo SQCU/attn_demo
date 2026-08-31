@@ -17,36 +17,22 @@ from typing import NamedTuple
 import torch
 
 from . import basis_geometry as geometry_schema
-from .basis_rows import (
-    PackedBasisRefinementGraph,
-    PackedBasisRows,
-)
-from .coefficient_population_preconditioning import (
-    CoefficientPopulationPreconditioning,
-    bind_configured_coefficient_preconditioning,
-)
-from .document_lowering import empty_geometry_payload_rows
-from .finite_product_chirplet import (
+from .header import (
     CHIRP_RATE_Q16_DENOMINATOR,
-    PackedFiniteProductBlockCoordinates,
+    PackedBasisRows,
     PackedFiniteProductFields,
+    TaskMetricRelation,
+    empty_geometry_payload_rows,
     synthesize_finite_product_chirplets,
 )
 from .finite_product_chirplet_documents import (
-    finite_product_chirplet_coefficient_row_boundary,
+    AnalyzedFiniteProductChirpletDocuments,
+    FiniteProductChirpletSourceEvidence,
     prepare_complete_finite_product_chirplet_documents,
 )
 from .finite_product_chirplet_relation import (
     finite_product_chirplet_task_metric_relation,
     finite_product_chirplet_temporal_metric_table,
-)
-from .model_tensor_packets import (
-    empty_basis_rate_observations,
-    task_basis_encoder_packet,
-)
-from .header import (
-    document_coefficient_row_budgets,
-    realize_uniform_coefficient_row_budget,
 )
 from .parametric_scenegraph import (
     ParametricSceneConfig,
@@ -63,11 +49,7 @@ from .source_sampling import (
     integer_range,
     mixed_stream_seed,
 )
-from .task_basis_types import (
-    PreparedTaskBasisAutoencoding,
-    UniformCoefficientRowPDFPreparation,
-)
-from .task_metric_relation import TaskMetricRelation
+from .task_basis_types import PreparedTaskBasisAutoencoding
 
 
 PULSE_ECHO_TEMPORAL_AXIS_COUNT = 2
@@ -130,30 +112,16 @@ class PackedPulseEchoFields(NamedTuple):
     axis_spacing_denominators: torch.Tensor
 
 
-class PackedPulseEchoDocuments(NamedTuple):
-    """Complete or selected pulse chirplet rows with exact-dual operands."""
-
-    rows: PackedBasisRows
-    complete_rows: PackedBasisRows
-    geometry: object
-    intrinsic_graph: PackedBasisRefinementGraph
-    realized_graph: PackedBasisRefinementGraph
-    address_column_counts: torch.Tensor
-    blocks: PackedFiniteProductBlockCoordinates
-    block_extents: torch.Tensor
-    domain_extents: torch.Tensor
-    padded_domain_extents: torch.Tensor
-    runtime_scalar_counts: torch.Tensor
-    complete_coefficient_counts: torch.Tensor
-    complete_coefficient_energy: torch.Tensor
-    retained_coefficient_energy: torch.Tensor
-    support_rms: torch.Tensor
-    source_identities: torch.Tensor
-
-
 class AnalyzedPulseEchoSource(NamedTuple):
     fields: PackedPulseEchoFields
-    complete: PackedPulseEchoDocuments
+    task_basis: AnalyzedFiniteProductChirpletDocuments
+
+
+class PulseEchoSourceEvidence(NamedTuple):
+    """Pulse-owned fields plus finite-product synthesis operands."""
+
+    fields: PackedPulseEchoFields
+    chirplet: FiniteProductChirpletSourceEvidence
 
 
 def pulse_echo_config_from_mapping(
@@ -561,8 +529,8 @@ def analyze_pulse_echo_chirplets(
     source: PulseEchoSource,
     basis: PulseEchoConfig,
     descriptor_width: int,
-) -> PackedPulseEchoDocuments:
-    generic = prepare_complete_finite_product_chirplet_documents(
+) -> AnalyzedFiniteProductChirpletDocuments:
+    task_basis = prepare_complete_finite_product_chirplet_documents(
         PackedFiniteProductFields(
             values=fields.values,
             document_offsets=fields.document_offsets,
@@ -597,65 +565,7 @@ def analyze_pulse_echo_chirplets(
         support_rms_law=basis.support_rms_law,
         descriptor_width=descriptor_width,
     )
-    return PackedPulseEchoDocuments(
-        rows=generic.rows,
-        complete_rows=generic.rows,
-        geometry=generic.geometry,
-        intrinsic_graph=generic.intrinsic_graph,
-        realized_graph=generic.intrinsic_graph,
-        address_column_counts=generic.address_column_counts,
-        blocks=generic.blocks,
-        block_extents=generic.block_extents,
-        domain_extents=generic.domain_extents,
-        padded_domain_extents=generic.padded_domain_extents,
-        runtime_scalar_counts=generic.runtime_scalar_counts,
-        complete_coefficient_counts=generic.complete_coefficient_counts,
-        complete_coefficient_energy=generic.complete_coefficient_energy,
-        retained_coefficient_energy=generic.complete_coefficient_energy,
-        support_rms=generic.support_rms,
-        source_identities=fields.source_identities,
-    )
-
-
-def _selected_pulse_documents(
-    complete: PackedPulseEchoDocuments,
-    selection_preparation: UniformCoefficientRowPDFPreparation,
-) -> PackedPulseEchoDocuments:
-    budgets = document_coefficient_row_budgets(
-        complete.source_identities,
-        selection_preparation.coefficient_row_budget,
-        replay_seed=selection_preparation.replay_seed,
-        device=complete.complete_rows.values.device,
-    )
-    selected = realize_uniform_coefficient_row_budget(
-        complete.complete_rows,
-        complete.intrinsic_graph,
-        complete.complete_coefficient_energy,
-        budgets,
-        complete.source_identities,
-        replay_seed=selection_preparation.replay_seed,
-    )
-    return PackedPulseEchoDocuments(
-        rows=selected.rows,
-        complete_rows=complete.complete_rows,
-        geometry=geometry_schema.basis_geometry_with_body_row_counts(
-            complete.geometry,
-            selected.document_row_counts,
-        ),
-        intrinsic_graph=complete.intrinsic_graph,
-        realized_graph=selected.graph,
-        address_column_counts=complete.address_column_counts,
-        blocks=complete.blocks,
-        block_extents=complete.block_extents,
-        domain_extents=complete.domain_extents,
-        padded_domain_extents=complete.padded_domain_extents,
-        runtime_scalar_counts=complete.runtime_scalar_counts,
-        complete_coefficient_counts=complete.complete_coefficient_counts,
-        complete_coefficient_energy=complete.complete_coefficient_energy,
-        retained_coefficient_energy=selected.retained_coefficient_energy,
-        support_rms=complete.support_rms,
-        source_identities=complete.source_identities,
-    )
+    return task_basis
 
 
 def analyze_pulse_echo_source(
@@ -673,68 +583,13 @@ def analyze_pulse_echo_source(
         sample_ids,
     )
     return AnalyzedPulseEchoSource(
-        fields,
-        analyze_pulse_echo_chirplets(
+        fields=fields,
+        task_basis=analyze_pulse_echo_chirplets(
             fields,
             source,
             basis,
             int(model_configuration["metadata_rvq"]["descriptor_width"]),
         ),
-    )
-
-
-def prepare_analyzed_pulse_echo_autoencoding(
-    analyzed: AnalyzedPulseEchoSource,
-    selection_preparation: UniformCoefficientRowPDFPreparation,
-    coefficient_preconditioning: CoefficientPopulationPreconditioning,
-) -> PreparedTaskBasisAutoencoding:
-    target = _selected_pulse_documents(
-        analyzed.complete,
-        selection_preparation,
-    )
-    boundary = finite_product_chirplet_coefficient_row_boundary(
-        target.complete_rows
-    )
-    return PreparedTaskBasisAutoencoding(
-        source_reference=analyzed.fields,
-        target=target,
-        encoder=task_basis_encoder_packet(
-            target,
-            empty_basis_rate_observations(
-                target.rows.document_offsets,
-                target.intrinsic_graph.critical_log_epsilon,
-            ),
-            bind_configured_coefficient_preconditioning(
-                coefficient_preconditioning,
-                boundary,
-                target.complete_rows.values,
-            ),
-        ),
-        selection_preparation=selection_preparation,
-    )
-
-
-def prepare_pulse_echo_autoencoding(
-    source: PulseEchoSource,
-    basis: PulseEchoConfig,
-    model_configuration: Mapping[str, object],
-    source_configuration: Mapping[str, object],
-    device: torch.device,
-    sample_ids: Sequence[int],
-    selection_preparation: UniformCoefficientRowPDFPreparation,
-    coefficient_preconditioning: CoefficientPopulationPreconditioning,
-) -> PreparedTaskBasisAutoencoding:
-    return prepare_analyzed_pulse_echo_autoencoding(
-        analyze_pulse_echo_source(
-            source,
-            basis,
-            model_configuration,
-            source_configuration,
-            device,
-            sample_ids,
-        ),
-        selection_preparation,
-        coefficient_preconditioning,
     )
 
 
@@ -758,7 +613,16 @@ def pulse_echo_task_metric_relation(
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     target = prepared.target
+    match prepared.source_reference:
+        case PulseEchoSourceEvidence() as source_evidence:
+            pass
+        case unsupported:
+            raise TypeError(
+                f"pulse-echo metric has no source evidence {unsupported!r}"
+            )
     return finite_product_chirplet_task_metric_relation(
+        source_evidence.chirplet,
+        source_evidence.fields.source_identities,
         target,
         conditioning_rows,
         conditioning_energy,
@@ -784,8 +648,9 @@ def pulse_echo_task_metric_relation(
         ),
         additional_tables=(
             finite_product_chirplet_temporal_metric_table(
-                target,
-                target.complete_rows,
+                source_evidence.chirplet,
+                source_evidence.fields.source_identities,
+                target.complete.rows,
                 reconstruction,
                 prepared.encoder.complete_layout,
                 temporal_axis_names=(
@@ -806,15 +671,13 @@ def pulse_echo_source_metrics(
 __all__ = [
     "AnalyzedPulseEchoSource",
     "PULSE_ECHO_RUNTIME_SCALAR_COUNT",
-    "PackedPulseEchoDocuments",
     "PackedPulseEchoFields",
     "PulseEchoConfig",
     "PulseEchoSource",
+    "PulseEchoSourceEvidence",
     "analyze_pulse_echo_chirplets",
     "analyze_pulse_echo_source",
     "open_pulse_echo_source",
-    "prepare_analyzed_pulse_echo_autoencoding",
-    "prepare_pulse_echo_autoencoding",
     "pulse_echo_config_from_mapping",
     "pulse_echo_source_metrics",
     "pulse_echo_task_metric_relation",

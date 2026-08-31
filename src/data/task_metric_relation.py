@@ -15,6 +15,7 @@ from .basis_rows import (
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
 )
+from .basis_rows import RealizedTaskBasisSelectionRateReceipt
 
 
 BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES = (
@@ -712,6 +713,67 @@ class TaskMetricRelation(NamedTuple):
     tables: tuple[TaskMetricTable, ...]
 
 
+def realized_coefficient_selection_metric_table(
+    source_identities: torch.Tensor,
+    selection_rate: RealizedTaskBasisSelectionRateReceipt,
+) -> TaskMetricTable:
+    """Retain the realized row-budget outcome for each source identity."""
+
+    return TaskMetricTable(
+        name="coefficient_selection",
+        axis_names=("source_identity",),
+        axis_coordinates=source_identities[:, None],
+        metric_names=(
+            "coefficient_row_budget",
+            "achieved_conditioning_coefficient_rows",
+            "mandatory_coefficient_row_floor",
+        ),
+        metric_columns=torch.stack(
+            (
+                selection_rate.coefficient_row_budgets,
+                selection_rate.achieved_conditioning_rows,
+                selection_rate.mandatory_row_floor,
+            ),
+            dim=1,
+        ).to(torch.float64),
+    )
+
+
+def epsilon_rate_observation_metric_table(
+    source_identities: torch.Tensor,
+    selection_rate: RealizedTaskBasisSelectionRateReceipt,
+) -> TaskMetricTable:
+    """Retain the defined intrinsic epsilon-rate coordinates by identity."""
+
+    observations = selection_rate.rate_observations
+    observed_documents = torch.nonzero(observations.observed).flatten()
+    return TaskMetricTable(
+        name="epsilon_rate_observation",
+        axis_names=("source_identity",),
+        axis_coordinates=source_identities.index_select(
+            0,
+            observed_documents,
+        )[:, None],
+        metric_names=(
+            "observed_log_critical_epsilon",
+            "achieved_intrinsic_coefficient_rows",
+        ),
+        metric_columns=torch.stack(
+            (
+                observations.sampled_log_epsilon.index_select(
+                    0,
+                    observed_documents,
+                ).to(torch.float64),
+                selection_rate.achieved_intrinsic_rows.index_select(
+                    0,
+                    observed_documents,
+                ).to(torch.float64),
+            ),
+            dim=1,
+        ),
+    )
+
+
 def task_metric_table(
     relation: TaskMetricRelation,
     name: str,
@@ -780,8 +842,10 @@ __all__ = [
     "basis_rows_population_sigmas",
     "basis_scalar_histogram_kl",
     "concatenate_task_metric_relations",
+    "epsilon_rate_observation_metric_table",
     "finalize_normalized_group_histogram_kl",
     "normalized_group_histogram_kl",
+    "realized_coefficient_selection_metric_table",
     "sum_by",
     "task_metric_table",
 ]

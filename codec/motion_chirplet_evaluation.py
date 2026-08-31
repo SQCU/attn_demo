@@ -27,6 +27,7 @@ from src.data.header import (
 )
 from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
 from src.data.motion_chirplet_source_documents import (
+    MotionChirpletSourceEvidence,
     synthesize_motion_chirplets,
 )
 
@@ -40,6 +41,16 @@ _MOTION_PRESENTATION_FUNCTIONAL = "chromatic_motion_field"
 class MotionChirpletInterpretation(NamedTuple):
     reconstruction: object | None
     relation: TaskMetricRelation
+
+
+def _motion_source_fields(source_reference):
+    match source_reference:
+        case MotionChirpletSourceEvidence(fields=fields):
+            return fields
+        case unsupported:
+            raise TypeError(
+                f"motion interpretation has no source evidence {unsupported!r}"
+            )
 
 
 def motion_chirplet_evaluation_context() -> Mapping[str, object]:
@@ -134,13 +145,14 @@ def interpret_motion_chirplet_output(
     geometry,
 ) -> MotionChirpletInterpretation:
     del evaluation_configuration
+    target = _motion_source_fields(prepared.source_reference)
     reconstruction = synthesize_motion_chirplets(rows, geometry)
-    match _motion_domains_match(prepared.source_reference, reconstruction):
+    match _motion_domains_match(target, reconstruction):
         case True:
             return MotionChirpletInterpretation(
                 reconstruction=reconstruction,
                 relation=_motion_chromatic_field_relation(
-                    prepared.source_reference,
+                    target,
                     reconstruction,
                 ),
             )
@@ -148,7 +160,7 @@ def interpret_motion_chirplet_output(
             return MotionChirpletInterpretation(
                 reconstruction=None,
                 relation=_undefined_motion_field_relation(
-                    prepared.source_reference
+                    target
                 ),
             )
 
@@ -174,16 +186,17 @@ def publish_motion_chirplet_evaluation_artifacts(
         case None:
             return None
         case reconstruction:
+            target = _motion_source_fields(prepared.source_reference)
             selected = representative_document_indices(
                 task_metric_table(relation, "document"),
                 representative_source_identities,
             )
             selected_documents = tuple(int(value) for value in selected)
             target_fields = selected_packed_document_fields(
-                prepared.source_reference.values,
-                prepared.source_reference.document_offsets,
-                prepared.source_reference.domain_extents,
-                prepared.source_reference.runtime_scalar_counts,
+                target.values,
+                target.document_offsets,
+                target.domain_extents,
+                target.runtime_scalar_counts,
                 selected_documents,
             )
             reconstruction_fields = selected_packed_document_fields(

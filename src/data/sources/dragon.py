@@ -8,18 +8,14 @@ from typing import NamedTuple
 import torch
 
 from src.data.sources import dragonviews
-from src.data.cdf97 import (
-    analyze_packed_scanlines as analyze_cdf97_packed_scanlines,
-    analyze_single_scanlines as analyze_cdf97_single_scanlines,
-)
-from src.data.haar import (
-    analyze_packed_scanlines as analyze_haar_packed_scanlines,
-    analyze_single_scanlines as analyze_haar_single_scanlines,
-)
-from src.data.coefficients import (
+from src.data.header import (
     CoefficientBatch,
     CoefficientDocument,
     CoefficientLayout,
+    analyze_cdf97_packed_scanlines,
+    analyze_cdf97_single_scanlines,
+    analyze_haar_packed_scanlines,
+    analyze_haar_single_scanlines,
     pack_bricks,
     pack_documents,
     pack_packed_subbands,

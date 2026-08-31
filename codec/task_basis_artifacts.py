@@ -5,8 +5,9 @@ from collections.abc import Sequence
 import torch
 import torch.nn.functional as F
 
-from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
-from src.data.task_metric_relation import (
+from src.data.header import (
+    PackedBasisLayout,
+    PackedBasisRows,
     TaskMetricRelation,
     TaskMetricTable,
     basis_coefficient_union,
@@ -247,4 +248,3 @@ __all__ = [
 
 def retain_arrived_values(values):
     return values
-

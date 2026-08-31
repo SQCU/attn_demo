@@ -37,7 +37,7 @@ from codec.task_basis_source_operations import (
     open_task_basis_source,
     prepare_task_basis_autoencoding_microbatch,
 )
-from src.data.coefficient_population_preconditioning import (
+from src.data.header import (
     coefficient_population_sigmas,
     precondition_coefficient_values,
     restore_coefficient_values,

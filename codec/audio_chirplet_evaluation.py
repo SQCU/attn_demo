@@ -25,28 +25,24 @@ from src.data.audio_chirplet_synthesis import (
     synthesize_audio_chirplets,
 )
 from src.data.audio_waveform_relation import (
-    AudioWaveformSynthesisRelation,
+    AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
     audio_mel_relation_config_from_mapping,
     measure_audio_waveform_synthesis_relation,
 )
 from src.data.header import (
     PackedBasisRows,
     TaskMetricRelation,
-    TaskMetricTable,
 )
 from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
 
 
-_AUDIO_SOURCE_FORM_FUNCTIONAL = (
-    "source_assigned_canonical_dual_audio_chirplet_synthesis_v2"
-)
 _AUDIO_PRESENTATION_FUNCTIONAL = (
     "sampled_waveform_amplitude_after_source_assigned_chirplet_canonical_dual"
 )
 
 
 class AudioTaskBasisInterpretation(NamedTuple):
-    relation: AudioWaveformSynthesisRelation
+    relation: TaskMetricRelation
     reconstruction: PackedAudioChirpletSynthesis | None
 
 
@@ -60,7 +56,7 @@ def _audio_source_forms_match(target, reconstruction) -> bool:
 
 def audio_chirplet_evaluation_context() -> Mapping[str, object]:
     return {
-        "secondary_interpretation": _AUDIO_SOURCE_FORM_FUNCTIONAL,
+        "secondary_interpretation": AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
         "presentation": _AUDIO_PRESENTATION_FUNCTIONAL,
     }
 
@@ -97,39 +93,7 @@ def audio_chirplet_secondary_relation(
 ) -> TaskMetricRelation:
     """Expose permitted source-form MSE while retaining mel device measures."""
 
-    relation = interpretation.relation
-    time = relation.time
-    return TaskMetricRelation(
-        basis_name=_AUDIO_SOURCE_FORM_FUNCTIONAL,
-        retained_population_tables=("secondary_document",),
-        tables=(
-            TaskMetricTable(
-                name="secondary_document",
-                axis_names=("source_identity",),
-                axis_coordinates=relation.sample_ids[:, None],
-                metric_names=relation.metric_names,
-                metric_columns=relation.metric_columns,
-            ),
-            TaskMetricTable(
-                name="secondary_mel_time",
-                axis_names=(
-                    "source_identity",
-                    "mel_frame_center_nanoseconds",
-                ),
-                axis_coordinates=torch.stack(
-                    (
-                        time.sample_ids,
-                        torch.round(time.seconds * 1_000_000_000).to(
-                            torch.int64
-                        ),
-                    ),
-                    dim=1,
-                ),
-                metric_names=time.metric_names,
-                metric_columns=time.metric_columns,
-            ),
-        ),
-    )
+    return interpretation.relation
 
 
 def publish_audio_chirplet_evaluation_artifacts(
@@ -176,7 +140,7 @@ def publish_audio_chirplet_evaluation_artifacts(
         reconstruction_waveforms,
         selection=selection_preparation,
         representative_source_identities=representative_source_identities,
-        source_form_functional=_AUDIO_SOURCE_FORM_FUNCTIONAL,
+        source_form_functional=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
         presentation_functional=_AUDIO_PRESENTATION_FUNCTIONAL,
         target_sample_rate=target.sample_rate,
         reconstruction_sample_rate=reconstruction.sample_rate,

@@ -11,7 +11,7 @@ from de_fault_transformer.factorized_projection import (
 )
 from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQTokenLayout
 from torch import nn
-from src.data.basis_rows import PackedBasisLayout, PackedBasisRows
+from src.data.header import PackedBasisLayout, PackedBasisRows
 
 from .packed_causal_transformer import PackedCausalTransformer
 from .packed_literal_prefix import (

@@ -8,26 +8,10 @@ from typing import NamedTuple
 import torch
 
 from .coefficients import CoefficientBatch
-from .basis_rows import PackedBasisRows
-from .coefficient_population_preconditioning import (
-    CoefficientPopulationPreconditioning,
+from .header import (
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
-    bind_configured_coefficient_preconditioning,
-)
-from .haar_coefficient_policy import reject_haar_coefficients
-from .haar_coefficient_source import coefficient_batch_haar_relation
-from .haar_coefficient_types import HaarCoefficientRelation, PackedHaarDocuments
-from .image_serialization import ImageCoefficientSerialization
-from .model_tensor_packets import (
-    empty_basis_rate_observations,
-    task_basis_encoder_packet,
-)
-from .sources.dragon import (
-    open_source as open_dragon_source,
-    prepare as prepare_dragon_source,
-)
-from .task_metric_relation import (
+    PackedBasisRows,
     TaskMetricRelation,
     TaskMetricTable,
     basis_coefficient_document_metrics,
@@ -37,10 +21,17 @@ from .task_metric_relation import (
     basis_scalar_histogram_kl,
     sum_by,
 )
-from .task_basis_types import (
-    PreparedTaskBasisAutoencoding,
-    UniformCoefficientRowPDFPreparation,
+from .haar_coefficient_source import coefficient_batch_haar_relation
+from .haar_coefficient_types import (
+    AnalyzedHaarTaskBasisSource,
+    HaarTaskBasisSourceEvidence,
 )
+from .image_serialization import ImageCoefficientSerialization
+from .sources.dragon import (
+    open_source as open_dragon_source,
+    prepare as prepare_dragon_source,
+)
+from .task_basis_types import PreparedTaskBasisAutoencoding
 
 
 class HaarTaskBasisConfig(NamedTuple):
@@ -107,12 +98,20 @@ def haar_task_metric_relation(
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     target = prepared.target
+    match prepared.source_reference:
+        case HaarTaskBasisSourceEvidence() as source_evidence:
+            pass
+        case unsupported:
+            raise TypeError(
+                f"Haar metric has no source evidence {unsupported!r}"
+            )
+    scalar_capacity = target.complete.rows.values.shape[1]
     conditioning_union = basis_coefficient_union(
         conditioning_rows,
         reconstruction,
-        scalar_capacity=target.channel_capacity,
+        scalar_capacity=scalar_capacity,
     )
-    document_count = target.heights.shape[0]
+    document_count = source_evidence.heights.shape[0]
     conditioning_error = sum_by(
         conditioning_union.squared_error,
         conditioning_union.document_ids,
@@ -120,9 +119,9 @@ def haar_task_metric_relation(
     )
     del conditioning_union
     task_union = basis_coefficient_union(
-        target.complete_rows,
+        target.complete.rows,
         reconstruction,
-        scalar_capacity=target.channel_capacity,
+        scalar_capacity=scalar_capacity,
     )
     total_error = sum_by(
         task_union.squared_error,
@@ -147,14 +146,14 @@ def haar_task_metric_relation(
         conditioning_rows.document_ids,
         document_count,
     )
-    rejected = target.complete_coefficient_energy - conditioning_energy
+    rejected = target.complete.coefficient_energy - conditioning_energy
     complete_scalars = (
-        target.complete_coefficient_counts * target.channel_counts
+        target.complete.coefficient_counts * source_evidence.channel_counts
     )
     document_names, document_columns, _ = basis_coefficient_document_metrics(
         task_union,
         document_count=document_count,
-        complete_coefficient_rows=target.complete_coefficient_counts,
+        complete_coefficient_rows=target.complete.coefficient_counts,
         complete_scalar_counts=complete_scalars,
         retained_coefficient_rows=retained_rows,
         retained_scalar_counts=retained_scalars,
@@ -168,11 +167,17 @@ def haar_task_metric_relation(
     normalized_coordinates = torch.stack(
         (
             task_union.addresses[:, 0].to(torch.float32)
-            / target.levels.index_select(0, task_union.document_ids).clamp_min(1),
+            / source_evidence.levels.index_select(
+                0, task_union.document_ids
+            ).clamp_min(1),
             task_union.addresses[:, 1].to(torch.float32)
-            / target.heights.index_select(0, task_union.document_ids).clamp_min(1),
+            / source_evidence.heights.index_select(
+                0, task_union.document_ids
+            ).clamp_min(1),
             task_union.addresses[:, 2].to(torch.float32)
-            / target.widths.index_select(0, task_union.document_ids).clamp_min(1),
+            / source_evidence.widths.index_select(
+                0, task_union.document_ids
+            ).clamp_min(1),
             task_union.addresses[:, 3].to(torch.float32) / 3.0,
         ),
         dim=1,
@@ -187,8 +192,8 @@ def haar_task_metric_relation(
         basis_scalar_histogram_kl(
             task_union,
             prepared.encoder.complete_layout,
-            target.channel_counts,
-            scalar_capacity=target.channel_capacity,
+            source_evidence.channel_counts,
+            scalar_capacity=scalar_capacity,
         )
     )
     return TaskMetricRelation(
@@ -202,14 +207,14 @@ def haar_task_metric_relation(
             TaskMetricTable(
                 name="document",
                 axis_names=("source_identity",),
-                axis_coordinates=target.sample_ids[:, None],
+                axis_coordinates=source_evidence.sample_ids[:, None],
                 metric_names=document_names,
                 metric_columns=document_columns,
             ),
             TaskMetricTable(
                 name="coefficient_error_covariance",
                 axis_names=("source_identity",),
-                axis_coordinates=target.sample_ids[:, None],
+                axis_coordinates=source_evidence.sample_ids[:, None],
                 metric_names=covariance_names,
                 metric_columns=covariance,
             ),
@@ -218,7 +223,9 @@ def haar_task_metric_relation(
                 axis_names=("source_identity", "channel"),
                 axis_coordinates=torch.stack(
                     (
-                        target.sample_ids.index_select(0, histogram_documents),
+                        source_evidence.sample_ids.index_select(
+                            0, histogram_documents
+                        ),
                         histogram_channels,
                     ),
                     dim=1,
@@ -280,7 +287,7 @@ def analyze_haar_task_basis_source(
     task_basis: HaarTaskBasisConfig,
     model_configuration: Mapping[str, object],
     sample_ids: Sequence[int],
-) -> HaarCoefficientRelation:
+) -> AnalyzedHaarTaskBasisSource:
     identities = tuple(int(value) for value in sample_ids)
     metadata = model_configuration["metadata_rvq"]
     return coefficient_batch_haar_relation(
@@ -288,57 +295,6 @@ def analyze_haar_task_basis_source(
         identities,
         descriptor_width=int(metadata["descriptor_width"]),
         support_rms_law=task_basis.support_rms_law,
-    )
-
-
-def prepare_analyzed_haar_task_basis_autoencoding(
-    complete: HaarCoefficientRelation,
-    selection_preparation: UniformCoefficientRowPDFPreparation,
-    coefficient_preconditioning: CoefficientPopulationPreconditioning,
-) -> PreparedTaskBasisAutoencoding:
-    target = reject_haar_coefficients(
-        complete,
-        selection_preparation,
-    )
-    boundary = haar_coefficient_row_boundary(target.complete_rows)
-    return PreparedTaskBasisAutoencoding(
-        source_reference=target.complete_rows,
-        target=target,
-        encoder=task_basis_encoder_packet(
-            target,
-            empty_basis_rate_observations(
-                target.rows.document_offsets,
-                target.intrinsic_graph.critical_log_epsilon
-            ),
-            bind_configured_coefficient_preconditioning(
-                coefficient_preconditioning,
-                boundary,
-                target.complete_rows.values,
-            ),
-        ),
-        selection_preparation=selection_preparation,
-    )
-
-
-def prepare_haar_task_basis_autoencoding(
-    source,
-    task_basis: HaarTaskBasisConfig,
-    model_configuration: Mapping[str, object],
-    device: torch.device,
-    sample_ids: Sequence[int],
-    selection_preparation: UniformCoefficientRowPDFPreparation,
-    coefficient_preconditioning: CoefficientPopulationPreconditioning,
-) -> PreparedTaskBasisAutoencoding:
-    del device
-    return prepare_analyzed_haar_task_basis_autoencoding(
-        analyze_haar_task_basis_source(
-            source,
-            task_basis,
-            model_configuration,
-            sample_ids,
-        ),
-        selection_preparation,
-        coefficient_preconditioning,
     )
 
 
@@ -355,14 +311,11 @@ def haar_task_basis_source_metrics(source) -> Mapping[str, float | int]:
 
 __all__ = [
     "HaarTaskBasisConfig",
-    "PackedHaarDocuments",
     "analyze_haar_task_basis_source",
     "haar_task_basis_config_from_mapping",
     "haar_coefficient_row_boundary",
     "haar_task_basis_source_metrics",
     "haar_task_metric_relation",
     "open_haar_task_basis_source",
-    "prepare_analyzed_haar_task_basis_autoencoding",
-    "prepare_haar_task_basis_autoencoding",
     "sample_haar_task_basis_source",
 ]

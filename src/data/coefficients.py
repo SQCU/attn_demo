@@ -6,7 +6,6 @@ from typing import NamedTuple
 import torch
 
 from src.data.cdf97 import PackedSubbands
-from src.data import wavelets
 
 
 # ── Dataset-format-v1 archival cell order (quarantined) ─────────────────
@@ -129,6 +128,118 @@ class CoefficientLayout(NamedTuple):
     @property
     def brick_width(self) -> int:
         return self.channels * self.cells_per_brick
+
+
+class CoefficientSubbands(NamedTuple):
+    """One dense separable coefficient hierarchy in coarse-to-fine order."""
+
+    levels: int
+    shape: tuple[int, int]
+    approx: torch.Tensor
+    details: tuple[
+        tuple[torch.Tensor, torch.Tensor, torch.Tensor],
+        ...,
+    ]
+    normalized: bool
+
+
+def _coefficient_level_shapes(
+    height: int,
+    width: int,
+    levels: int,
+) -> tuple[tuple[int, int], ...]:
+    """Shapes entering each separable level, ordered fine to coarse."""
+
+    shapes = []
+    for _ in range(levels):
+        shapes.append((height, width))
+        height, width = (height + 1) // 2, (width + 1) // 2
+    return tuple(shapes)
+
+
+def coefficient_band_slices(
+    height: int,
+    width: int,
+    levels: int,
+) -> dict[object, tuple[slice, slice]]:
+    """Map coarse-first coefficient-band names to dense Mallat slices."""
+
+    shapes = _coefficient_level_shapes(height, width, levels)
+    slices: dict[object, tuple[slice, slice]] = {}
+    for level in range(levels):
+        fine_height, fine_width = shapes[levels - 1 - level]
+        coarse_height = (fine_height + 1) // 2
+        coarse_width = (fine_width + 1) // 2
+        slices[("lh", level)] = (
+            slice(0, coarse_height),
+            slice(coarse_width, fine_width),
+        )
+        slices[("hl", level)] = (
+            slice(coarse_height, fine_height),
+            slice(0, coarse_width),
+        )
+        slices[("hh", level)] = (
+            slice(coarse_height, fine_height),
+            slice(coarse_width, fine_width),
+        )
+    coarsest_height, coarsest_width = shapes[-1]
+    slices["approx"] = (
+        slice(0, (coarsest_height + 1) // 2),
+        slice(0, (coarsest_width + 1) // 2),
+    )
+    return slices
+
+
+def _coefficient_subbands_to_mallat(
+    bands: CoefficientSubbands,
+) -> torch.Tensor:
+    """Pack one coarse-first subband hierarchy into its dense Mallat plane."""
+
+    plane = bands.approx
+    for lh, hl, hh in bands.details:
+        plane = torch.cat(
+            (
+                torch.cat((plane, lh), dim=-1),
+                torch.cat((hl, hh), dim=-1),
+            ),
+            dim=-2,
+        )
+    return plane
+
+
+def _coefficient_subbands_from_mallat(
+    plane: torch.Tensor,
+    levels: int = 1,
+    normalized: bool = True,
+    shape: tuple[int, int] | None = None,
+) -> CoefficientSubbands:
+    """Recover the coarse-first subband view of one dense Mallat plane."""
+
+    height, width = (
+        (int(plane.size(-2)), int(plane.size(-1)))
+        if shape is None
+        else shape
+    )
+    slices = coefficient_band_slices(height, width, levels)
+    details = tuple(
+        tuple(
+            plane[
+                ...,
+                slices[(name, level)][0],
+                slices[(name, level)][1],
+            ]
+            for name in ("lh", "hl", "hh")
+        )
+        for level in range(levels)
+    )
+    approximation_rows, approximation_columns = slices["approx"]
+    return CoefficientSubbands(
+        levels=levels,
+        shape=(height, width),
+        approx=plane[..., approximation_rows, approximation_columns],
+        details=details,
+        normalized=normalized,
+    )
 
 
 class CoefficientDocument(NamedTuple):
@@ -389,7 +500,7 @@ def pack_packed_subbands(
             layout.channels,
         )
         for band, band_name in enumerate(band_names):
-            slices = wavelets.band_slices(
+            slices = coefficient_band_slices(
                 layout.height,
                 layout.width,
                 layout.levels,
@@ -599,12 +710,12 @@ def encoder_coefficient_training(
 
 
 def pack_subbands(
-    bands: wavelets.Subbands,
+    bands: CoefficientSubbands,
     layout: CoefficientLayout,
 ) -> torch.Tensor:
     """Pack CDF 9/7 subbands into Morton-ranked coefficient bricks."""
 
-    plane = wavelets.to_mallat(bands)
+    plane = _coefficient_subbands_to_mallat(bands)
     lead = plane.shape[:-3]
     order, _ = _format_v1_plane_order(
         layout.height,
@@ -638,7 +749,7 @@ def pack_subbands(
 def unpack_subbands(
     bricks: torch.Tensor,
     layout: CoefficientLayout,
-) -> wavelets.Subbands:
+) -> CoefficientSubbands:
     """Recover the basis-neutral subband view without synthesizing a field."""
 
     lead = bricks.shape[:-2]
@@ -659,7 +770,7 @@ def unpack_subbands(
         layout.height,
         layout.width,
     )
-    return wavelets.from_mallat(
+    return _coefficient_subbands_from_mallat(
         plane,
         layout.levels,
         shape=(layout.height, layout.width),

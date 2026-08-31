@@ -8,28 +8,30 @@ from typing import NamedTuple
 import torch
 
 from . import basis_geometry as geometry_schema
-from .basis_geometry import stacked_axis_records
-from .basis_refinement_graph import refinement_graph
-from .basis_rows import document_coefficient_row_l2_rms
-from .document_lowering import (
+from .header import (
+    CompleteTaskBasisDocuments,
     ExplicitCoefficientDocuments,
+    PackedCausalRootSpans,
     PackedGeometryPayloadRows,
+    document_coefficient_row_l2_rms,
+    dyadic_product_schedule,
     empty_geometry_payload_rows,
+    exclusive_prefix_offsets,
     lower_declared_documents,
+    plane_morton_order,
+    refinement_graph,
+    refinement_schedule_event_rows,
+    source_order_values,
+    stacked_axis_records,
 )
 from .coefficients import CoefficientBatch, unpack_subbands
-from .haar_coefficient_types import HaarCoefficientRelation
+from .haar_coefficient_types import (
+    AnalyzedHaarTaskBasisSource,
+    HaarTaskBasisSourceEvidence,
+)
 # CONSOLIDATION (2026-08-28): root ordering comes from the one header-owned
 # declared-schedule order; the deleted fixed-2-D morton module is not a
 # permissible source of orderings.
-from .header import plane_morton_order
-from .product_refinement import (
-    source_order_values,
-    PackedCausalRootSpans,
-    dyadic_product_schedule,
-    refinement_schedule_event_rows,
-)
-from .source_sampling import exclusive_prefix_offsets
 
 
 HAAR_SUPPORT_AXIS_COUNT = 2
@@ -225,7 +227,7 @@ def coefficient_batch_haar_relation(
     *,
     descriptor_width: int,
     support_rms_law: str,
-) -> HaarCoefficientRelation:
+) -> AnalyzedHaarTaskBasisSource:
     """Publish ``R=2,T=0`` Haar rows through the common source lowerer."""
 
     documents = tuple(
@@ -365,32 +367,42 @@ def coefficient_batch_haar_relation(
             prepared.refinement_index.coefficient_row_positions,
         ),
     )
-    return HaarCoefficientRelation(
-        rows=rows,
-        graph=graph,
-        geometry=prepared.geometry,
-        address_column_counts=explicit.address_column_counts,
-        heights=torch.tensor(
-            tuple(layout.height for layout in coefficients.layouts),
-            dtype=torch.int64,
-            device=device,
+    return AnalyzedHaarTaskBasisSource(
+        complete=CompleteTaskBasisDocuments(
+            rows=rows,
+            geometry=prepared.geometry,
+            intrinsic_graph=graph,
+            address_column_counts=explicit.address_column_counts,
+            coefficient_counts=document_counts,
+            coefficient_energy=torch.stack(
+                tuple(document.coefficient_energy for document in documents)
+            ),
+            support_rms=support_rms,
         ),
-        widths=torch.tensor(
-            tuple(layout.width for layout in coefficients.layouts),
-            dtype=torch.int64,
-            device=device,
+        evidence=HaarTaskBasisSourceEvidence(
+            sample_ids=torch.as_tensor(
+                sample_ids,
+                dtype=torch.int64,
+                device=device,
+            ),
+            heights=torch.tensor(
+                tuple(layout.height for layout in coefficients.layouts),
+                dtype=torch.int64,
+                device=device,
+            ),
+            widths=torch.tensor(
+                tuple(layout.width for layout in coefficients.layouts),
+                dtype=torch.int64,
+                device=device,
+            ),
+            channel_counts=channel_counts,
+            levels=torch.tensor(
+                tuple(layout.levels for layout in coefficients.layouts),
+                dtype=torch.int64,
+                device=device,
+            ),
         ),
-        channel_counts=channel_counts,
-        channel_capacity=channel_capacity,
-        levels=torch.tensor(
-            tuple(layout.levels for layout in coefficients.layouts),
-            dtype=torch.int64,
-            device=device,
-        ),
-        coefficient_energy=torch.stack(
-            tuple(document.coefficient_energy for document in documents)
-        ),
-        support_rms=support_rms,
-        sample_ids=torch.as_tensor(sample_ids, dtype=torch.int64, device=device),
     )
+
+
 __all__ = ["coefficient_batch_haar_relation"]

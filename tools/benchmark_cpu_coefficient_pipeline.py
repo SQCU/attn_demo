@@ -6,26 +6,23 @@ import time
 
 import torch
 
-from src.data import cdf97
-from src.data.coefficients import CoefficientLayout, pack_packed_subbands
+from src.data.header import (
+    CoefficientLayout,
+    analyze_cdf97_single_scanlines,
+    pack_packed_subbands,
+)
 
 
 def analyze(
     values: torch.Tensor,
     height: int,
     width: int,
-) -> cdf97.PackedSubbands:
-    current = cdf97.PackedPlane(values, ((height, width),))
-    details = []
-    for _ in range(4):
-        current, lh, hl, hh = cdf97._dwt2_packed(current)
-        details.append((lh, hl, hh))
-    details.reverse()
-    return cdf97.PackedSubbands(
+) -> object:
+    return analyze_cdf97_single_scanlines(
+        lambda start, stop: values[start:stop],
+        shape=(height, width),
         levels=4,
-        shapes=((height, width),),
-        approx=current,
-        details=tuple(details),
+        maximum_points_per_call=height * width,
     )
 
 

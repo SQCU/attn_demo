@@ -7,6 +7,12 @@ import torch
 
 from .audio_media import PackedAudioClips
 from .audio_chirplet_synthesis import PackedAudioChirpletSynthesis
+from .header import TaskMetricRelation, TaskMetricTable
+
+
+AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL = (
+    "source_assigned_canonical_dual_audio_chirplet_synthesis_v2"
+)
 
 
 class AudioMelRelationConfig(NamedTuple):
@@ -21,20 +27,6 @@ class AudioMelRelationConfig(NamedTuple):
     power: float
     log_floor: float
     distribution_floor: float
-
-
-class AudioMelTimeRelation(NamedTuple):
-    sample_ids: torch.Tensor
-    seconds: torch.Tensor
-    metric_names: tuple[str, ...]
-    metric_columns: torch.Tensor
-
-
-class AudioWaveformSynthesisRelation(NamedTuple):
-    sample_ids: torch.Tensor
-    metric_names: tuple[str, ...]
-    metric_columns: torch.Tensor
-    time: AudioMelTimeRelation
 
 
 def audio_mel_relation_config_from_mapping(
@@ -122,7 +114,7 @@ def measure_audio_waveform_synthesis_relation(
     target: PackedAudioClips,
     reconstruction: PackedAudioChirpletSynthesis,
     mel: AudioMelRelationConfig,
-) -> AudioWaveformSynthesisRelation:
+) -> TaskMetricRelation:
     """Measure documents admitting an exact source-form coordinate join.
 
     Documents join by stable packed ordinal. Sample count, channel count, and
@@ -272,40 +264,62 @@ def measure_audio_waveform_synthesis_relation(
             retained_time_sample_ids = torch.cat(time_sample_ids)
             retained_time_seconds = torch.cat(time_seconds)
             retained_time_columns = torch.cat(time_columns)
-    return AudioWaveformSynthesisRelation(
-        sample_ids=target.sample_ids,
-        metric_names=(
-            "error_after_source_assigned_chirplet_canonical_dual_mse_v2",
-            (
-                "source_assigned_chirplet_canonical_dual_target_"
-                "amplitude_power_v2"
+    return TaskMetricRelation(
+        basis_name=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
+        retained_population_tables=("secondary_document",),
+        tables=(
+            TaskMetricTable(
+                name="secondary_document",
+                axis_names=("source_identity",),
+                axis_coordinates=target.sample_ids[:, None],
+                metric_names=(
+                    "error_after_source_assigned_chirplet_canonical_dual_mse_v2",
+                    (
+                        "source_assigned_chirplet_canonical_dual_target_"
+                        "amplitude_power_v2"
+                    ),
+                    (
+                        "error_after_source_assigned_chirplet_canonical_dual_"
+                        "normalized_mse_v2"
+                    ),
+                    (
+                        "error_after_source_assigned_chirplet_canonical_dual_"
+                        "snr_db_v2"
+                    ),
+                    "log_mel_spectrogram_mse",
+                    "mel_spectral_convergence",
+                    "mel_energy_symmetric_kl",
+                ),
+                metric_columns=torch.stack(tuple(document_columns)),
             ),
-            (
-                "error_after_source_assigned_chirplet_canonical_dual_"
-                "normalized_mse_v2"
+            TaskMetricTable(
+                name="secondary_mel_time",
+                axis_names=(
+                    "source_identity",
+                    "mel_frame_center_nanoseconds",
+                ),
+                axis_coordinates=torch.stack(
+                    (
+                        retained_time_sample_ids,
+                        torch.round(
+                            retained_time_seconds * 1_000_000_000
+                        ).to(torch.int64),
+                    ),
+                    dim=1,
+                ),
+                metric_names=(
+                    "log_mel_spectrogram_mse",
+                    "mel_energy_symmetric_kl",
+                ),
+                metric_columns=retained_time_columns,
             ),
-            "error_after_source_assigned_chirplet_canonical_dual_snr_db_v2",
-            "log_mel_spectrogram_mse",
-            "mel_spectral_convergence",
-            "mel_energy_symmetric_kl",
-        ),
-        metric_columns=torch.stack(tuple(document_columns)),
-        time=AudioMelTimeRelation(
-            sample_ids=retained_time_sample_ids,
-            seconds=retained_time_seconds,
-            metric_names=(
-                "log_mel_spectrogram_mse",
-                "mel_energy_symmetric_kl",
-            ),
-            metric_columns=retained_time_columns,
         ),
     )
 
 
 __all__ = [
+    "AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL",
     "AudioMelRelationConfig",
-    "AudioMelTimeRelation",
-    "AudioWaveformSynthesisRelation",
     "audio_mel_relation_config_from_mapping",
     "measure_audio_waveform_synthesis_relation",
 ]

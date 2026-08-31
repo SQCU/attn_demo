@@ -26,6 +26,7 @@ from src.data.header import (
     TaskMetricTable,
 )
 from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
+from src.data.haar_coefficient_types import HaarTaskBasisSourceEvidence
 from src.data.haar_task_basis import HaarTaskBasisConfig
 from src.data.haar_source_form import (
     HaarSynthesisGeometry,
@@ -159,6 +160,13 @@ def interpret_haar_task_basis_output(
     geometry,
 ) -> HaarTaskBasisInterpretation:
     del evaluation_configuration
+    match prepared.source_reference:
+        case HaarTaskBasisSourceEvidence() as source_evidence:
+            pass
+        case unsupported:
+            raise TypeError(
+                f"Haar interpretation has no source evidence {unsupported!r}"
+            )
     target_geometry = haar_synthesis_geometry(
         prepared.target.geometry,
         prepared.encoder.complete_layout,
@@ -186,7 +194,7 @@ def interpret_haar_task_basis_output(
     match domains_match:
         case True:
             target = synthesize_haar_raster_amplitudes(
-                prepared.target.complete_rows,
+                prepared.target.complete.rows,
                 target_domain,
             )
             reconstruction = synthesize_haar_raster_amplitudes(
@@ -194,7 +202,7 @@ def interpret_haar_task_basis_output(
                 reconstructed_domain,
             )
             relation = _haar_raster_amplitude_relation(
-                prepared.target.sample_ids,
+                source_evidence.sample_ids,
                 target,
                 reconstruction,
             )
@@ -202,8 +210,8 @@ def interpret_haar_task_basis_output(
             target = None
             reconstruction = None
             relation = _undefined_haar_raster_amplitude_relation(
-                prepared.target.sample_ids,
-                prepared.target.complete_rows.values,
+                source_evidence.sample_ids,
+                prepared.target.complete.rows.values,
             )
     return HaarTaskBasisInterpretation(
         target_geometry,

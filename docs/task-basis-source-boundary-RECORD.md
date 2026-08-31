@@ -1,0 +1,461 @@
+# Task-basis source boundary RECORD
+
+## R1 — 2026-08-30 — duplicated source document products: unattended to partial
+
+Code — four source-specific products repeat the shared row/graph prefix:
+
+> class PackedAudioChirpletDocuments(NamedTuple):
+>     rows: PackedBasisRows
+>     complete_rows: PackedBasisRows
+>     geometry: PackedIntegerDescriptorRows
+>     intrinsic_graph: PackedBasisRefinementGraph
+>     realized_graph: PackedBasisRefinementGraph
+
+> class PackedHaarDocuments(NamedTuple):
+>     rows: PackedBasisRows
+>     complete_rows: PackedBasisRows
+>     intrinsic_graph: PackedBasisRefinementGraph
+>     realized_graph: PackedBasisRefinementGraph
+>     geometry: object
+
+> class PackedMotionChirpletDocuments(NamedTuple):
+>     rows: PackedBasisRows
+>     complete_rows: PackedBasisRows
+>     geometry: object
+>     intrinsic_graph: PackedBasisRefinementGraph
+>     realized_graph: PackedBasisRefinementGraph
+
+> class PackedPulseEchoDocuments(NamedTuple):
+>     rows: PackedBasisRows
+>     complete_rows: PackedBasisRows
+>     geometry: object
+>     intrinsic_graph: PackedBasisRefinementGraph
+>     realized_graph: PackedBasisRefinementGraph
+
+History — `git blame` locates the audio document carrier at `765e3750`, the
+audio-only rate-example carrier at `e51ff1cc`, the three copied source products
+and analyzed-source wrappers at `c3b3fff3`, and the PDF-budget fields added to
+the audio-only carrier at `38d03506`.
+
+## R2 — 2026-08-30 — duplicate packed graph index: unattended to partial
+
+Code before the correction — `pack_basis_autoencoding_packets` invoked the
+same index-packing operation independently for both scalar fields:
+
+> intrinsic_sparsity=_pack_graph_fields(
+>     intrinsic_fields,
+>     original_node_namespace_sizes,
+>     complete_row_sizes,
+> ),
+> realized_sparsity=_pack_graph_fields(
+>     realized_fields,
+>     original_node_namespace_sizes,
+>     complete_row_sizes,
+> ),
+
+Working-tree correction — one `packed_refinement_index` is constructed and
+passed to both field-value packings. This remains partial until committed and
+exercised through the retained joint evaluation path.
+
+## R3 — 2026-08-30 — one shared selected document and receipt: partial to full
+
+Code — `src/data/basis_rows.py` defines the source-independent selected target
+and the document-aligned realization receipt:
+
+> class SelectedTaskBasisDocuments(NamedTuple):
+>     """One source-independent complete target and realized conditioning relation."""
+>
+>     rows: PackedBasisRows
+>     complete_rows: PackedBasisRows
+>     geometry: PackedIntegerDescriptorRows
+>     intrinsic_graph: PackedBasisRefinementGraph
+>     realized_graph: PackedBasisRefinementGraph
+>     address_column_counts: torch.Tensor
+>     complete_coefficient_counts: torch.Tensor
+>     complete_coefficient_energy: torch.Tensor
+>     retained_coefficient_energy: torch.Tensor
+>     support_rms: torch.Tensor
+
+> class RealizedTaskBasisSelectionRateReceipt(NamedTuple):
+>     """Document-aligned selection realization and intrinsic rate coordinate."""
+>
+>     coefficient_row_budgets: torch.Tensor
+>     achieved_conditioning_rows: torch.Tensor
+>     mandatory_row_floor: torch.Tensor
+>     rate_observed: torch.Tensor
+>     sampled_log_epsilon: torch.Tensor
+>     achieved_intrinsic_rows: torch.Tensor
+
+Code — `src/data/basis_rejection.py` constructs both products once after a
+complete source analysis:
+
+> realized = realize_uniform_coefficient_row_budget(
+>     complete,
+>     intrinsic_graph,
+>     complete_coefficient_energy,
+>     coefficient_row_budgets,
+>     source_identities,
+>     replay_seed=replay_seed,
+> )
+> rate = refinement_log_epsilon_rate_coordinates(
+>     intrinsic_graph,
+>     coefficient_row_budgets,
+> )
+> return (
+>     SelectedTaskBasisDocuments(
+
+Code — after source-case matching has selected complete analysis and
+source-owned evidence, `codec/task_basis_source_operations.py` has one shared
+integration tail:
+
+> budgets = document_coefficient_row_budgets(
+>     source_identities,
+>     selection_preparation.coefficient_row_budget,
+>     replay_seed=selection_preparation.replay_seed,
+>     device=complete_rows.values.device,
+> )
+> target, selection_rate = realize_uniform_task_basis_documents(
+>     complete_rows,
+>     intrinsic_graph,
+>     complete_coefficient_energy,
+>     geometry,
+>     address_column_counts,
+>     support_rms,
+>     budgets,
+>     source_identities,
+>     replay_seed=selection_preparation.replay_seed,
+> )
+> return PreparedTaskBasisAutoencoding(
+>     source_reference=source_reference,
+>     target=target,
+>     selection_rate=selection_rate,
+
+The former source-specific selected-document carriers quoted in R1 are absent
+from this integration boundary. `PackedAudioChirpletDocuments` remains only as
+the complete audio analysis and synthesis/metric operand; it no longer owns a
+selected row relation, a realized graph, or a selection/rate receipt. This is
+static working-tree evidence, not a runtime, training, or evaluation claim.
+
+## R4 — 2026-08-30 — one packed graph index: partial to full
+
+Code — `src/data/model_tensor_packets.py` constructs the packed refinement
+index once and supplies the identical relation to both scalar-field packings:
+
+> packed_refinement_index = pack_product_refinement_indices(
+>     tuple(field.index for field in intrinsic_fields),
+>     original_node_namespace_sizes=original_node_namespace_sizes,
+>     original_coefficient_namespace_sizes=complete_row_sizes,
+> )
+
+> intrinsic_sparsity=_pack_graph_field_values(
+>     intrinsic_fields,
+>     packed_refinement_index,
+>     node_bases,
+> ),
+> realized_sparsity=_pack_graph_field_values(
+>     realized_fields,
+>     packed_refinement_index,
+>     node_bases,
+> ),
+
+This closes the structural duplication recorded in R2 in the current working
+tree. No executed packet construction or retained joint evaluation is claimed.
+
+## R5 — 2026-08-30 — shared packet and metric seams: unattended to full
+
+Code — `src/data/model_tensor_packets.py` accepts only the shared selected
+document product at the encoder-packet boundary:
+
+> def task_basis_encoder_packet(
+>     documents: SelectedTaskBasisDocuments,
+>     rate_observations: PackedBasisRateObservations,
+>     coefficient_preconditioning: PackedCoefficientPreconditioning,
+> ) -> "BasisEncoderTensorPacket":
+
+Logged static search over the shared packet, selection, and tokenizer modules:
+
+> $ rg -n "audio|haar|motion|pulse|Audio|Haar|Motion|Pulse" src/data/model_tensor_packets.py src/data/basis_rejection.py src/dnn/modules/task_basis_tokenizer.py src/dnn/modules/task_basis_operations.py
+> [no matches]
+
+Code — `codec/task_basis_source_operations.py` appends the same selection and
+epsilon-rate tables after each source-owned task relation has returned:
+
+> tables=(
+>     *measured.tables,
+>     realized_coefficient_selection_metric_table(
+>         source_identities,
+>         selection_rate,
+>     ),
+>     epsilon_rate_observation_metric_table(
+>         source_identities,
+>         selection_rate,
+>     ),
+> ),
+
+These are static import, type, and call-site observations only. They do not
+claim source/configuration execution or runtime validation.
+
+## R6 — 2026-08-30 — compact audio evidence: partial to full
+
+Code — `AudioChirpletSourceEvidence` retains source-only operands and no
+shared coefficient carrier:
+
+> class AudioChirpletSourceEvidence(NamedTuple):
+>     source_clips: PackedAudioClips
+>     donor_evidence: PackedAudioChirpletDonorEvidence
+>     sample_counts: torch.Tensor
+>     channel_counts: torch.Tensor
+>     sample_rate: int
+>     window_lengths: tuple[int, ...]
+>     hop_lengths: tuple[int, ...]
+>     window_start_samples: tuple[int, ...]
+>     chirp_rates_hz_per_second: tuple[float, ...]
+>     sample_ids: torch.Tensor
+>     duration_indices: torch.Tensor
+>     media_start_samples: torch.Tensor
+>     artifact_ids: torch.Tensor
+
+Code — `codec/task_basis_source_operations.py` extracts the shared complete
+coefficient operands once, constructs the shared target once, and retains only
+the source metric coordinates above for audio. The former
+`complete_analysis: PackedAudioChirpletDocuments` field is absent. This is a
+static type-and-construction observation, not runtime evidence.
+
+## R7 — 2026-08-30 — private transform import: unattended to full
+
+Code — the shared coarse-to-fine transform is a named operation exported by
+`src/data/header.py`:
+
+> from .finite_product_chirplet import (
+>     coarse_to_fine_pyramid_forward,
+>     coarse_to_fine_pyramid_inverse,
+> )
+
+Code — audio analysis and synthesis import those operations from the one
+header; the private `_pyramid_forward` and `_pyramid_inverse` names no longer
+exist. The finite-product implementation and audio application therefore share
+one definition rather than a private cross-source dependency.
+
+## R8 — 2026-08-30 — PDF/budget surface: partial to full
+
+Code — the only general selection input has exactly the two realized fields
+named by the specification:
+
+> class CoefficientRowPDFSelection(NamedTuple):
+>     coefficient_row_budget: torch.Tensor
+>     complete_coefficient_pdf: torch.Tensor
+
+Code — every current source reaches `realize_coefficient_row_pdf_budget`
+through the one shared post-source integration tail. The uniform producer
+constructs an all-ones complete PDF and invokes that reduction; its helper is
+private and is not exported by `src/data/header.py`. The epsilon-ZTC rate
+receipt is constructed after selection and is not a third selector operand.
+This is static source evidence only.
+
+## R9 — 2026-08-30 — final static correction and remaining carrier defect
+
+Correction to R1 — commit `38d03506` did not add PDF fields to
+`PackedAudioChirpletDocuments`. Its audio document change only renamed the
+docstring from policy-selected to row-PDF-selected. In the separate
+`PackedAudioChirpletRateExample`, it renamed the already-present budget field:
+
+> -    policy_row_budgets: torch.Tensor
+> +    coefficient_row_budgets: torch.Tensor
+
+The two-field PDF/budget selector recorded in R8 was introduced in shared
+selection code, not added to the audio document carrier.
+
+Correction to R3 — the current shared realization accepts one
+`CompleteTaskBasisDocuments` product, not the separately passed row, graph,
+energy, geometry, count, and support operands quoted in R3:
+
+> def realize_uniform_task_basis_documents(
+>     complete: CompleteTaskBasisDocuments,
+>     coefficient_row_budgets: torch.Tensor,
+>     source_identities: torch.Tensor,
+>     *,
+>     replay_seed: int,
+> ) -> tuple[
+>     SelectedTaskBasisDocuments,
+>     RealizedTaskBasisSelectionRateReceipt,
+> ]:
+
+> target, selection_rate = realize_uniform_task_basis_documents(
+>     complete_documents,
+>     budgets,
+>     source_identities,
+>     replay_seed=selection_preparation.replay_seed,
+> )
+
+The corresponding AGENDA wording is also singular where the implementation
+has two distinct shared document products: `CompleteTaskBasisDocuments` owns
+complete analysis, `SelectedTaskBasisDocuments` owns the realized conditioning
+relation and complete target reference, and
+`RealizedTaskBasisSelectionRateReceipt` owns the selection/rate receipt.
+
+The R3 statement that `PackedAudioChirpletDocuments` remains is also
+superseded. Static lookup of all four former specialized selected-document
+names now returns no definitions or consumers:
+
+> $ rg -n "PackedAudioChirpletDocuments|PackedHaarDocuments|PackedMotionChirpletDocuments|PackedPulseEchoDocuments" src codec
+> [no matches]
+
+Correction to R6 — audio evidence is now nested through one source-owned
+analysis-coordinate product rather than repeating those coordinate fields on
+the outer evidence product:
+
+> class AudioChirpletSourceEvidence(NamedTuple):
+>     source_clips: PackedAudioClips
+>     donor_evidence: PackedAudioChirpletDonorEvidence
+>     analysis: AudioChirpletAnalysisEvidence
+
+Remaining source-carrier defect — finite-product analysis correctly separates
+the shared complete product from five source-owned operands:
+
+> class AnalyzedFiniteProductChirpletDocuments(NamedTuple):
+>     """Shared complete task documents plus finite-product source evidence."""
+>
+>     complete: CompleteTaskBasisDocuments
+>     source_evidence: FiniteProductChirpletSourceEvidence
+
+However, the motion and pulse branches retain the entire analyzed wrapper as
+the prepared source reference after extracting that shared complete product:
+
+> case MotionChirpletConfig(), AnalyzedMotionChirpletSource():
+>     complete_documents = analyzed.task_basis.complete
+>     source_identities = analyzed.fields.source_identities
+>     boundary = finite_product_chirplet_coefficient_row_boundary(
+>         complete_documents.rows
+>     )
+>     source_reference = analyzed
+
+> case PulseEchoConfig(), AnalyzedPulseEchoSource():
+>     complete_documents = analyzed.task_basis.complete
+>     source_identities = analyzed.fields.source_identities
+>     boundary = finite_product_chirplet_coefficient_row_boundary(
+>         complete_documents.rows
+>     )
+>     source_reference = analyzed
+
+Consequently those two `source_reference` values still retain
+`task_basis.complete` beside the shared selected target. Audio and Haar already
+project compact source-only evidence at this boundary. The AGENDA has no
+explicit frontier for eliminating a retained second reference to shared
+*complete* document semantics; its completed carrier item names only selected
+rows, realized graph, selection receipt, and rate observations. This is static
+working-tree evidence only. No source/configuration execution, training,
+evaluation, or runtime validation is claimed.
+
+## R10 — 2026-08-30 — copied complete and rate products: unattended to full
+
+The remaining defect recorded in R9 is corrected. Motion and pulse-echo now
+retain compact prepared-source evidence containing their source fields and the
+rank-generic finite-product synthesis operands, but not the complete task-basis
+analysis:
+
+> class MotionChirpletSourceEvidence(NamedTuple):
+>     fields: PackedMotionFields
+>     chirplet: FiniteProductChirpletSourceEvidence
+
+> class PulseEchoSourceEvidence(NamedTuple):
+>     fields: PackedPulseEchoFields
+>     chirplet: FiniteProductChirpletSourceEvidence
+
+Code — the selected product now owns the complete relation once rather than
+flattening and copying its members:
+
+> class SelectedTaskBasisDocuments(NamedTuple):
+>     rows: PackedBasisRows
+>     complete: CompleteTaskBasisDocuments
+>     geometry: PackedIntegerDescriptorRows
+>     realized_graph: PackedBasisRefinementGraph
+>     retained_coefficient_energy: torch.Tensor
+
+Code — the two rate fields are one product shared by the selection receipt and
+the encoder packet:
+
+> class PackedBasisRateObservations(NamedTuple):
+>     observed: torch.Tensor
+>     sampled_log_epsilon: torch.Tensor
+
+> class RealizedTaskBasisSelectionRateReceipt(NamedTuple):
+>     coefficient_row_budgets: torch.Tensor
+>     achieved_conditioning_rows: torch.Tensor
+>     mandatory_row_floor: torch.Tensor
+>     rate_observations: PackedBasisRateObservations
+>     achieved_intrinsic_rows: torch.Tensor
+
+The central preparation operation passes
+`selection_rate.rate_observations` directly to `task_basis_encoder_packet`.
+The packet packer constructs only the necessary heterogeneous-microbatch
+concatenation. These are static ownership and call-site observations only.
+
+## R11 — 2026-08-30 — Haar physical capacity is not source semantics
+
+Code — `HaarTaskBasisSourceEvidence` retains source raster geometry and live
+channel counts, but no physical high-water scalar capacity:
+
+> class HaarTaskBasisSourceEvidence(NamedTuple):
+>     sample_ids: torch.Tensor
+>     heights: torch.Tensor
+>     widths: torch.Tensor
+>     channel_counts: torch.Tensor
+>     levels: torch.Tensor
+
+The Haar task metric obtains the allocation width from
+`target.complete.rows.values.shape[1]`. That width is used only to operate on
+the shared physical row storage; it is not a source coordinate, model field,
+serialization choice, or task semantic. This is static source evidence only.
+
+## R12 — 2026-08-30 — disconnected alternate architectures: unattended to full
+
+Static reference and history inspection found no live repository consumer of
+`codexroom` or `mouse_trajectory`. `codexroom` retained a second model family,
+fixed brick-width projection, private Morton path, and separate RVQ codec whose
+required root-level dependencies and runnable program had already been
+deleted. The remaining mouse-trajectory package retained a standalone NumPy
+Haar/RVQ pipeline after its model, configuration, and documentation were
+removed.
+
+The two retained mouse-trajectory implementation files were compared byte for
+byte with their declared preserved copies under
+`/Users/mdot/dff_sparsify/legacy/mouse-gpt/mouse_trajectory` before deletion.
+The disconnected local `codexroom` and `mouse_trajectory` packages are now
+deleted, and the README points the whole historical mouse probe and codec to
+that archive.
+
+The same deletion removes the remaining repository dataclass declarations.
+`src/data/wavelets.py::Subbands`, which remains on a live coefficient path,
+was converted to one immutable `NamedTuple` definition. A tracked-source scan
+now finds no `dataclass`, `dataclasses.replace`, or generated dataclass
+serialization. These are static source and byte-comparison observations only.
+
+## R13 — 2026-08-30 — obsolete mixed transform owner: unattended to full
+
+Correction to the last paragraph of R12: the `Subbands` conversion was an
+intermediate working-tree state. The mixed-owner `src/data/wavelets.py` module
+is now deleted rather than retained.
+
+History — commit `6cf42a6b` moved the old root wavelet module into `src/data`
+and recorded `Claude Fable 5 <noreply@anthropic.com>` as co-author. That move
+left CDF 9/7 lifting, dense Mallat source storage, and orthonormal Haar
+butterflies in one module. Later source consumers imported that mixed owner
+directly, while a root `surface_chroma.py` and
+`tools/render_dragon_icosa.py` still depended on the already-deleted and
+forbidden root `mortcoder` module.
+
+Current code assigns each surviving telic operation once:
+
+- `src/data/cdf97.py` owns CDF 9/7 lifting and its inverse;
+- `src/data/coefficients.py` owns `CoefficientSubbands`, Mallat slices, and
+  archive packing/unpacking;
+- `src/data/haar.py` owns the orthonormal butterfly pair and Haar inverse;
+- `src/data/header.py` is the consumer import surface for all three.
+
+The unused dense CDF orchestration, level map, and duplicate subband helper
+methods were not moved. The broken root surface/Morton demonstration was
+deleted with the obsolete wavelet module. Static searches find no executable
+reference to `wavelets`, `mortcoder`, `surface_chroma`, or the removed render
+tool, and no codec, tool, model, or source consumer imports header-owned rows,
+graphs, packets, selections, metrics, CDF, Haar, or coefficient storage from an
+implementation module. No runtime or evaluation claim is made.

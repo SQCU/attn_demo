@@ -5,7 +5,7 @@ from typing import NamedTuple
 import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
-from src.data.basis_rows import PackedBasisLayout
+from src.data.header import PackedBasisLayout
 
 from .task_basis_graph_field_rvq import GraphFieldRVQCode
 

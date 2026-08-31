@@ -15,9 +15,8 @@ and rollout stack moved to `../dff_sparsify/legacy/pgpt`. Generic tensor and
 signal utilities shared by spectral data preparation remain here; language-
 model owners do not.
 
-The causal mouse-trajectory token-model probe likewise moved to the archived
-`../dff_sparsify/legacy/mouse-gpt` subtree; its Haar coefficient codec remains
-here.
+The causal mouse-trajectory token-model probe and its standalone Haar codec
+likewise moved to the archived `../dff_sparsify/legacy/mouse-gpt` subtree.
 
 Before interpreting a source, loss, metric, or rendered artifact, read
 [`docs/representation-ontology-and-metric-authority.md`](docs/representation-ontology-and-metric-authority.md).
@@ -119,10 +118,8 @@ See:
 - `src/dnn/modules/`: admitted reusable neural-network mechanisms.
 - `codec/`: task-basis configuration, invariant metric reduction, checkpoint
   evaluation, training-trajectory reporting, and selected artifact arrivals.
-- `dragonviews.py`: point-sampled analytic source definition; it has no
-  sampled-grid API.
-- `wavelets.py`: CDF 9/7 lifting algebra.
-- `mortcoder.py`: Morton ordering primitives.
+- `src/data/sources/`: source-owned analytic field definitions with no shared
+  sampled-grid or coefficient-processing API.
 
 Incorrect RGB-first and inferred-basis codec paths are unsupported.  The
 literal task-basis trainer consumes source-authored coefficient documents and

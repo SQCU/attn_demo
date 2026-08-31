@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
+from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from typing import TYPE_CHECKING
 
@@ -460,6 +461,50 @@ class PackedBasisRefinementGraph(NamedTuple):
     child_log_priority: torch.Tensor
 
 
+class CompleteTaskBasisDocuments(NamedTuple):
+    """One source-independent complete coefficient analysis relation."""
+
+    rows: PackedBasisRows
+    geometry: PackedIntegerDescriptorRows
+    intrinsic_graph: PackedBasisRefinementGraph
+    address_column_counts: torch.Tensor
+    coefficient_counts: torch.Tensor
+    coefficient_energy: torch.Tensor
+    support_rms: torch.Tensor
+
+
+class SelectedTaskBasisDocuments(NamedTuple):
+    """One source-independent complete target and realized conditioning relation."""
+
+    rows: PackedBasisRows
+    complete: CompleteTaskBasisDocuments
+    geometry: PackedIntegerDescriptorRows
+    realized_graph: PackedBasisRefinementGraph
+    retained_coefficient_energy: torch.Tensor
+
+
+class PackedBasisRateObservations(NamedTuple):
+    """One structural observation slot per packet document.
+
+    ``observed`` selects the document slots containing a swept outcome. The
+    aligned dense relation makes duplicate document observations
+    unrepresentable and removes document-id search joins from the estimator.
+    """
+
+    observed: torch.Tensor
+    sampled_log_epsilon: torch.Tensor
+
+
+class RealizedTaskBasisSelectionRateReceipt(NamedTuple):
+    """Document-aligned selection realization and intrinsic rate coordinate."""
+
+    coefficient_row_budgets: torch.Tensor
+    achieved_conditioning_rows: torch.Tensor
+    mandatory_row_floor: torch.Tensor
+    rate_observations: PackedBasisRateObservations
+    achieved_intrinsic_rows: torch.Tensor
+
+
 __all__ = [
     "BasisCompleteRowIdentityJoin",
     "BasisLayoutValueJoin",
@@ -468,8 +513,12 @@ __all__ = [
     "PackedBasisLayout",
     "PackedBasisRefinementGraph",
     "PackedBasisRows",
+    "PackedBasisRateObservations",
     "BasisRefinementSelection",
+    "CompleteTaskBasisDocuments",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
+    "RealizedTaskBasisSelectionRateReceipt",
+    "SelectedTaskBasisDocuments",
     "align_basis_layout_values",
     "align_basis_values_by_complete_row_identity",
     "align_basis_rows",

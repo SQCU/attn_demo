@@ -12,10 +12,10 @@ from de_fault_transformer.cuda_arrival import (
     CudaDoubleBufferedArrivalPublisher,
 )
 
-from src.data.basis_rows import basis_graph_field_document_relation
-from src.data.task_metric_relation import (
+from src.data.header import (
     TaskMetricRelation,
     TaskMetricTable,
+    basis_graph_field_document_relation,
     task_metric_table,
 )
 from src.dnn.modules.task_basis_metadata_types import (

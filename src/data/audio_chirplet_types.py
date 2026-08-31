@@ -4,12 +4,6 @@ from collections.abc import Mapping
 from typing import NamedTuple
 
 import torch
-from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
-
-from .basis_rows import (
-    PackedBasisRefinementGraph,
-    PackedBasisRows,
-)
 
 
 WINDOW_FAMILY_ADDRESS_COLUMN = 0
@@ -76,18 +70,11 @@ def audio_chirplet_config_from_mapping(
             )
 
 
-class PackedAudioChirpletDocuments(NamedTuple):
-    """A complete or row-PDF-selected audio chirplet coefficient relation."""
+class AudioChirpletAnalysisEvidence(NamedTuple):
+    """Source-owned audio coordinates accompanying one complete analysis."""
 
-    rows: PackedBasisRows
-    complete_rows: PackedBasisRows
-    geometry: PackedIntegerDescriptorRows
-    intrinsic_graph: PackedBasisRefinementGraph
-    realized_graph: PackedBasisRefinementGraph
-    address_column_counts: torch.Tensor
     sample_counts: torch.Tensor
     channel_counts: torch.Tensor
-    channel_capacity: int
     sample_rate: int
     window_lengths: tuple[int, ...]
     hop_lengths: tuple[int, ...]
@@ -97,10 +84,6 @@ class PackedAudioChirpletDocuments(NamedTuple):
     boundary_law: str
     root_epoch_samples: int
     common_time_quantum_samples: int
-    complete_coefficient_counts: torch.Tensor
-    complete_coefficient_energy: torch.Tensor
-    retained_coefficient_energy: torch.Tensor
-    support_rms: torch.Tensor
     sample_ids: torch.Tensor
     duration_indices: torch.Tensor
     media_indices: torch.Tensor
@@ -109,9 +92,9 @@ class PackedAudioChirpletDocuments(NamedTuple):
 
 
 __all__ = [
+    "AudioChirpletAnalysisEvidence",
     "AudioChirpletConfig",
     "CHIRP_RATE_ADDRESS_COLUMN",
-    "PackedAudioChirpletDocuments",
     "SIGNED_FREQUENCY_ADDRESS_COLUMN",
     "WINDOW_FAMILY_ADDRESS_COLUMN",
     "WINDOW_ORDINAL_ADDRESS_COLUMN",

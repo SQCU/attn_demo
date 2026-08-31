@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import torch
 
-from src.data.task_metric_relation import (
+from src.data.header import (
     TaskMetricRelation,
     TaskMetricTable,
     normalized_group_histogram_kl,

@@ -28,6 +28,7 @@ from src.data.header import (
 )
 from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
 from src.data.pulse_echo_source_documents import (
+    PulseEchoSourceEvidence,
     synthesize_pulse_echo_chirplets,
 )
 
@@ -43,6 +44,17 @@ _PULSE_ECHO_PRESENTATION_FUNCTIONAL = (
 class PulseEchoTaskBasisInterpretation(NamedTuple):
     reconstruction: object | None
     relation: TaskMetricRelation
+
+
+def _pulse_echo_source_fields(source_reference):
+    match source_reference:
+        case PulseEchoSourceEvidence(fields=fields):
+            return fields
+        case unsupported:
+            raise TypeError(
+                "pulse-echo interpretation has no source evidence "
+                f"{unsupported!r}"
+            )
 
 
 def pulse_echo_evaluation_context() -> Mapping[str, object]:
@@ -181,13 +193,14 @@ def interpret_pulse_echo_output(
     geometry,
 ) -> PulseEchoTaskBasisInterpretation:
     del evaluation_configuration
+    target = _pulse_echo_source_fields(prepared.source_reference)
     reconstruction = synthesize_pulse_echo_chirplets(rows, geometry)
-    match _pulse_echo_domains_match(prepared.source_reference, reconstruction):
+    match _pulse_echo_domains_match(target, reconstruction):
         case True:
             return PulseEchoTaskBasisInterpretation(
                 reconstruction=reconstruction,
                 relation=_pulse_echo_receiver_field_relation(
-                    prepared.source_reference,
+                    target,
                     reconstruction,
                 ),
             )
@@ -195,7 +208,7 @@ def interpret_pulse_echo_output(
             return PulseEchoTaskBasisInterpretation(
                 reconstruction=None,
                 relation=_undefined_pulse_echo_receiver_field_relation(
-                    prepared.source_reference
+                    target
                 ),
             )
 
@@ -221,16 +234,17 @@ def publish_pulse_echo_evaluation_artifacts(
         case None:
             return None
         case reconstruction:
+            target = _pulse_echo_source_fields(prepared.source_reference)
             selected = representative_document_indices(
                 task_metric_table(relation, "document"),
                 representative_source_identities,
             )
             selected_documents = tuple(int(value) for value in selected)
             target_fields = selected_packed_document_fields(
-                prepared.source_reference.values,
-                prepared.source_reference.document_offsets,
-                prepared.source_reference.domain_extents,
-                prepared.source_reference.runtime_scalar_counts,
+                target.values,
+                target.document_offsets,
+                target.domain_extents,
+                target.runtime_scalar_counts,
                 selected_documents,
             )
             reconstruction_fields = selected_packed_document_fields(

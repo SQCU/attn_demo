@@ -2,12 +2,35 @@
 
 import torch
 
-from .wavelets import INVERSE_SQRT2, butterfly_fold, butterfly_unfold
 from .cdf97 import (
     PackedSubbands,
     analyze_packed_scanlines as analyze_packed_scanlines_with,
     analyze_single_scanlines as analyze_single_scanlines_with,
 )
+
+
+INVERSE_SQRT2 = 2.0 ** -0.5
+
+
+def butterfly_fold(
+    even: torch.Tensor,
+    odd: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """One unitary Haar butterfly: paired operands to smooth and detail."""
+
+    return (even + odd) * INVERSE_SQRT2, (even - odd) * INVERSE_SQRT2
+
+
+def butterfly_unfold(
+    smooth: torch.Tensor,
+    detail: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Invert one unitary Haar butterfly into its paired operands."""
+
+    return (
+        (smooth + detail) * INVERSE_SQRT2,
+        (smooth - detail) * INVERSE_SQRT2,
+    )
 
 
 def haar_dwt2_sequence_tile(
@@ -99,8 +122,11 @@ def analyze_single_scanlines(*args, **kwargs) -> PackedSubbands:
 
 
 __all__ = [
+    "INVERSE_SQRT2",
     "analyze_packed_scanlines",
     "analyze_single_scanlines",
+    "butterfly_fold",
+    "butterfly_unfold",
     "haar_dwt2_sequence_tile",
     "haar_idwt1",
     "haar_idwt2",

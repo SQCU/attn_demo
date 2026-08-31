@@ -13,57 +13,50 @@ from typing import NamedTuple
 
 import torch
 
-from .basis_geometry import stacked_axis_records
-
-from .basis_refinement_graph import refinement_graph
-from .basis_rows import (
-    live_row_energy,
-    PackedBasisRefinementGraph,
+from .header import (
+    CompleteTaskBasisDocuments,
     PackedBasisRows,
-)
-from .coefficient_population_preconditioning import (
+    PackedCausalRootSpans,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
-)
-from .document_lowering import (
-    PackedGeometryPayloadRows,
-    concatenate_geometry_payload_rows,
-    lower_declared_documents,
-)
-from .finite_product_chirplet import (
     FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD,
     FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD,
     PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
     PackedFiniteProductBlockCoordinates,
     PackedFiniteProductFields,
+    PackedGeometryPayloadRows,
     analyze_finite_product_chirplets,
+    concatenate_geometry_payload_rows,
+    dyadic_product_schedule,
+    exclusive_prefix_offsets,
     explicit_finite_product_chirplet_documents,
-)
-from .product_refinement import (
-    source_order_values,
-    PackedCausalRootSpans,
+    live_row_energy,
+    lower_declared_documents,
     mixed_radix_coordinates,
     mixed_radix_ordinals,
-    dyadic_product_schedule,
+    refinement_graph,
     refinement_schedule_event_rows,
+    source_order_values,
+    stacked_axis_records,
+    sum_by,
 )
-from .source_sampling import exclusive_prefix_offsets
-from .task_metric_relation import sum_by
 
 
-class PackedFiniteProductChirpletDocuments(NamedTuple):
-    rows: PackedBasisRows
-    geometry: object
-    intrinsic_graph: PackedBasisRefinementGraph
-    address_column_counts: torch.Tensor
+class FiniteProductChirpletSourceEvidence(NamedTuple):
+    """Rank-generic finite-product synthesis and metric operands."""
+
     blocks: PackedFiniteProductBlockCoordinates
     block_extents: torch.Tensor
     domain_extents: torch.Tensor
     padded_domain_extents: torch.Tensor
     runtime_scalar_counts: torch.Tensor
-    complete_coefficient_counts: torch.Tensor
-    complete_coefficient_energy: torch.Tensor
-    support_rms: torch.Tensor
+
+
+class AnalyzedFiniteProductChirpletDocuments(NamedTuple):
+    """Shared complete task documents plus finite-product source evidence."""
+
+    complete: CompleteTaskBasisDocuments
+    source_evidence: FiniteProductChirpletSourceEvidence
 
 
 def finite_product_chirplet_coefficient_row_boundary(
@@ -380,7 +373,7 @@ def prepare_complete_finite_product_chirplet_documents(
     *,
     support_rms_law: str,
     descriptor_width: int,
-) -> PackedFiniteProductChirpletDocuments:
+) -> AnalyzedFiniteProductChirpletDocuments:
     """Apply one support-RMS-bound finite-product analysis/lowering."""
 
     extents = block_extents.to(dtype=torch.int64, device=fields.values.device)
@@ -510,29 +503,34 @@ def prepare_complete_finite_product_chirplet_documents(
             prepared.refinement_index.coefficient_row_positions,
         ),
     )
-    return PackedFiniteProductChirpletDocuments(
-        rows=rows,
-        geometry=prepared.geometry,
-        intrinsic_graph=intrinsic_graph,
-        address_column_counts=torch.full(
-            (document_count,),
-            address_column_count,
-            dtype=torch.int64,
-            device=fields.values.device,
+    return AnalyzedFiniteProductChirpletDocuments(
+        complete=CompleteTaskBasisDocuments(
+            rows=rows,
+            geometry=prepared.geometry,
+            intrinsic_graph=intrinsic_graph,
+            address_column_counts=torch.full(
+                (document_count,),
+                address_column_count,
+                dtype=torch.int64,
+                device=fields.values.device,
+            ),
+            coefficient_counts=complete_counts,
+            coefficient_energy=complete_energy,
+            support_rms=support_rms,
         ),
-        blocks=blocks,
-        block_extents=extents,
-        domain_extents=fields.domain_extents,
-        padded_domain_extents=analyzed.padded_domain_extents,
-        runtime_scalar_counts=fields.runtime_scalar_counts,
-        complete_coefficient_counts=complete_counts,
-        complete_coefficient_energy=complete_energy,
-        support_rms=support_rms,
+        source_evidence=FiniteProductChirpletSourceEvidence(
+            blocks=blocks,
+            block_extents=extents,
+            domain_extents=fields.domain_extents,
+            padded_domain_extents=analyzed.padded_domain_extents,
+            runtime_scalar_counts=fields.runtime_scalar_counts,
+        ),
     )
 
 
 __all__ = [
-    "PackedFiniteProductChirpletDocuments",
+    "AnalyzedFiniteProductChirpletDocuments",
+    "FiniteProductChirpletSourceEvidence",
     "finite_product_chirplet_coefficient_row_boundary",
     "prepare_complete_finite_product_chirplet_documents",
 ]

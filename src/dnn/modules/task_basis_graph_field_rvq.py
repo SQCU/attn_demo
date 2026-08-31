@@ -6,12 +6,12 @@ from typing import NamedTuple
 
 import torch
 
-from src.data.basis_rows import live_scalar_mask
 from torch import nn
 
-from src.data.basis_rows import (
+from src.data.header import (
     PackedBasisGraphField,
     basis_graph_field_document_relation,
+    live_scalar_mask,
 )
 
 

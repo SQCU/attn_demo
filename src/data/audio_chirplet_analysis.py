@@ -9,28 +9,28 @@ from typing import NamedTuple
 
 import torch
 
-from .basis_geometry import stacked_axis_records
-from .basis_rows import document_coefficient_row_l2_rms, live_row_energy
-
-from .audio_chirplet_types import AudioChirpletConfig, PackedAudioChirpletDocuments
+from .audio_chirplet_types import (
+    AudioChirpletAnalysisEvidence,
+    AudioChirpletConfig,
+)
 from .audio_media import PackedAudioClips
-from .basis_refinement_graph import refinement_graph
-from .finite_product_chirplet import _pyramid_forward
-from .document_lowering import (
+from .header import (
     ExplicitCoefficientDocuments,
-    PackedGeometryPayloadRows,
-    lower_declared_documents,
-)
-from .product_refinement import (
-    source_order_values,
+    CompleteTaskBasisDocuments,
     PackedCausalRootSpans,
+    PackedGeometryPayloadRows,
+    coarse_to_fine_pyramid_forward,
+    document_coefficient_row_l2_rms,
     dyadic_product_schedule,
-    lexicographic_relation_order,
-    refinement_schedule_event_rows,
-)
-from .source_sampling import (
     exclusive_prefix_offsets,
+    lexicographic_relation_order,
+    live_row_energy,
+    lower_declared_documents,
     mix_uint64,
+    refinement_graph,
+    refinement_schedule_event_rows,
+    source_order_values,
+    stacked_axis_records,
     unsigned_remainder,
 )
 
@@ -73,9 +73,10 @@ class AudioCompleteFrameRowChunk(NamedTuple):
 
 
 class AnalyzedAudioChirpletDocuments(NamedTuple):
-    """Complete documents plus the source generator-to-serialized swizzle."""
+    """Shared complete documents plus audio evidence and row swizzle."""
 
-    documents: PackedAudioChirpletDocuments
+    complete: CompleteTaskBasisDocuments
+    evidence: AudioChirpletAnalysisEvidence
     generator_to_serialized_row_positions: torch.Tensor
 
 
@@ -388,7 +389,7 @@ def _complete_frame_row_chunks(
                 local_times = time_coordinates.index_select(0, positions)
                 time_offset = int(local_times[0]) >> stride_bits
                 folded_values, folded_stages, folded_coordinates = (
-                    _pyramid_forward(
+                    coarse_to_fine_pyramid_forward(
                         grid,
                         torch.tensor(
                             (epoch_count, length),
@@ -944,21 +945,23 @@ def analyze_audio_chirplet_complete_frame(
         coefficient_own_log_epsilon=source_log_epsilon,
         coefficient_child_log_priority=source_log_epsilon,
     )
-    documents = PackedAudioChirpletDocuments(
+    complete = CompleteTaskBasisDocuments(
         rows=rows,
-        complete_rows=rows,
         geometry=prepared.geometry,
         intrinsic_graph=intrinsic_graph,
-        realized_graph=intrinsic_graph,
         address_column_counts=torch.full(
             (document_count,),
             SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
             dtype=torch.int64,
             device=rows.values.device,
         ),
+        coefficient_counts=complete_counts,
+        coefficient_energy=complete_energy,
+        support_rms=support_rms,
+    )
+    evidence = AudioChirpletAnalysisEvidence(
         sample_counts=sample_counts,
         channel_counts=clips.channel_counts.to(torch.int64),
-        channel_capacity=clips.values.shape[1],
         sample_rate=clips.sample_rate,
         window_lengths=config.window_lengths,
         hop_lengths=config.hop_lengths,
@@ -971,10 +974,6 @@ def analyze_audio_chirplet_complete_frame(
         boundary_law=config.boundary_law,
         root_epoch_samples=root_epoch_samples,
         common_time_quantum_samples=common_time_quantum,
-        complete_coefficient_counts=complete_counts,
-        complete_coefficient_energy=complete_energy,
-        retained_coefficient_energy=complete_energy,
-        support_rms=support_rms,
         sample_ids=clips.sample_ids,
         duration_indices=clips.duration_indices,
         media_indices=clips.media_indices,
@@ -996,31 +995,16 @@ def analyze_audio_chirplet_complete_frame(
         ),
     )
     return AnalyzedAudioChirpletDocuments(
-        documents,
-        generator_to_serialized,
+        complete=complete,
+        evidence=evidence,
+        generator_to_serialized_row_positions=generator_to_serialized,
     )
-
-
-def analyze_audio_chirplets(
-    clips: PackedAudioClips,
-    config: AudioChirpletConfig,
-    *,
-    descriptor_width: int,
-) -> PackedAudioChirpletDocuments:
-    """Emit the exact complete frame and its shared 2D causal refinement forest."""
-
-    return analyze_audio_chirplet_complete_frame(
-        clips,
-        config,
-        descriptor_width=descriptor_width,
-    ).documents
 
 
 __all__ = [
     "AnalyzedAudioChirpletDocuments",
     "AudioCompleteFrameRowChunk",
     "analyze_audio_chirplet_complete_frame",
-    "analyze_audio_chirplets",
     "audio_chirplet_assigned_rate_indices",
     "audio_chirplet_demodulations",
     "audio_chirplet_rate_assignment_phases",

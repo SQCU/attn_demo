@@ -2,6 +2,10 @@
 
 from typing import NamedTuple
 
+from .basis_rows import (
+    RealizedTaskBasisSelectionRateReceipt,
+    SelectedTaskBasisDocuments,
+)
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
     PackedBasisAutoencoding,
@@ -26,9 +30,9 @@ class UniformCoefficientRowPDFPreparation(NamedTuple):
 
 class PreparedTaskBasisAutoencoding(NamedTuple):
     source_reference: object
-    target: object
+    target: SelectedTaskBasisDocuments
+    selection_rate: RealizedTaskBasisSelectionRateReceipt
     encoder: BasisEncoderTensorPacket
-    selection_preparation: UniformCoefficientRowPDFPreparation
 
 
 class PreparedTaskBasisSourceGroup(NamedTuple):
@@ -49,6 +53,8 @@ __all__ = [
     "PreparedTaskBasisAutoencoding",
     "PreparedTaskBasisMicrobatch",
     "PreparedTaskBasisSourceGroup",
+    "RealizedTaskBasisSelectionRateReceipt",
+    "SelectedTaskBasisDocuments",
     "UniformCoefficientRowPDFPreparation",
     "UniformIntegerCoefficientRowBudgetDistribution",
 ]

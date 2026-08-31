@@ -7,25 +7,24 @@ from typing import NamedTuple
 
 import torch
 
-from .basis_rows import live_scalar_mask
-
 from .audio_chirplet_analysis import audio_complete_frame_row_chunks
 from .audio_chirplet_types import (
+    AudioChirpletAnalysisEvidence,
     AudioChirpletConfig,
-    PackedAudioChirpletDocuments,
 )
 from .audio_opus_donor import (
     AudioOpusDonorPopulation,
     AudioOpusDonorTransportTelemetry,
+    PackedDecodedAudioOpusDonor,
     decode_audio_opus_donor_selection,
     open_audio_opus_donor_population,
     sample_audio_opus_source_clips,
     select_audio_opus_donor_tiles,
 )
 from .audio_media import AudioMediaPopulation, PackedAudioClips
-from .basis_refinement_graph import (
-    minimum_refinement_coefficient_row_floor,
-    refinement_log_epsilon_rate_coordinates,
+from .header import (
+    CompleteTaskBasisDocuments,
+    live_scalar_mask,
     select_refinement_nodes_from_coefficient_mask,
 )
 from .dataset_service import (
@@ -50,23 +49,8 @@ class AudioChirpletRateAuthorityPopulation(NamedTuple):
     authority: OpusPacketReanalysisRateAuthorityConfig
 
 
-class PackedAudioCodecDonorObservation(NamedTuple):
-    """Actual codec evidence before task-basis comparison.
-
-    ``refit_clips`` are decoded from the declared Opus packet byte ranges.
-    The unchanged complete chirplet analysis produces the coefficient
-    comparison later; this transport relation contains no coefficient guess.
-    """
-
-    refit_clips: PackedAudioClips
-    encoded_byte_counts: torch.Tensor
-    configured_bitrate_bits_per_second: torch.Tensor
-    actual_bitrate_bits_per_second: torch.Tensor
-    transport: AudioOpusDonorTransportTelemetry
-
-
 class PackedAudioChirpletDonorEvidence(NamedTuple):
-    """Document-level Opus donor measurements retained after selection."""
+    """Document-level Opus donor measurements from complete analysis."""
 
     comparator_coefficient_counts: torch.Tensor
     coefficient_distortion: torch.Tensor
@@ -77,28 +61,23 @@ class PackedAudioChirpletDonorEvidence(NamedTuple):
     transport: AudioOpusDonorTransportTelemetry
 
 
-class PackedAudioChirpletRateExample(NamedTuple):
-    """Complete C target, donor evidence, and shared selected C_R."""
+class AudioChirpletSourceEvidence(NamedTuple):
+    """Source-owned PCM, codec, and task-metric coordinates.
+
+    Complete coefficient analysis lives in ``CompleteTaskBasisDocuments``;
+    realized selection and its receipts live in the shared selected product.
+    """
 
     source_clips: PackedAudioClips
-    complete_target: PackedAudioChirpletDocuments
-    conditioning: PackedAudioChirpletDocuments
     donor_evidence: PackedAudioChirpletDonorEvidence
-    coefficient_row_budgets: torch.Tensor
-    achieved_conditioning_rows: torch.Tensor
-    mandatory_row_floor: torch.Tensor
-    rate_observed: torch.Tensor
-    sampled_log_epsilon: torch.Tensor
-    achieved_intrinsic_rows: torch.Tensor
+    analysis: AudioChirpletAnalysisEvidence
 
 
 def audio_chirplet_reference_clips(source_reference) -> PackedAudioClips:
     """Project source evidence to the exact PCM relation used by synthesis."""
 
     match source_reference:
-        case PackedAudioChirpletRateExample(source_clips=clips):
-            return clips
-        case PackedAudioClips() as clips:
+        case AudioChirpletSourceEvidence(source_clips=clips):
             return clips
         case unsupported:
             raise TypeError(f"unsupported audio source reference {unsupported!r}")
@@ -198,7 +177,7 @@ def sample_opus_packet_donor_observation(
     sample_ids,
     *,
     device: torch.device | str,
-) -> PackedAudioCodecDonorObservation:
+) -> PackedDecodedAudioOpusDonor:
     """Fetch and decode the exact donor records selected by source identity."""
 
     authority = population.authority
@@ -209,33 +188,22 @@ def sample_opus_packet_donor_observation(
         configured_bitrates=authority.configured_bitrates,
         sampling_seed=authority.sampling_seed,
     )
-    decoded = decode_audio_opus_donor_selection(
+    return decode_audio_opus_donor_selection(
         population.donor,
         selection,
         device=device,
     )
-    return PackedAudioCodecDonorObservation(
-        refit_clips=decoded.refit_clips,
-        encoded_byte_counts=decoded.encoded_byte_counts,
-        configured_bitrate_bits_per_second=(
-            decoded.configured_bitrate_bits_per_second
-        ),
-        actual_bitrate_bits_per_second=(
-            decoded.actual_bitrate_bits_per_second
-        ),
-        transport=decoded.transport,
-    )
 
 
 def audio_chirplet_donor_evidence(
-    complete: PackedAudioChirpletDocuments,
+    complete: CompleteTaskBasisDocuments,
     generator_to_serialized_row_positions: torch.Tensor,
     chirplet: AudioChirpletConfig,
-    observation: PackedAudioCodecDonorObservation,
+    observation: PackedDecodedAudioOpusDonor,
 ) -> PackedAudioChirpletDonorEvidence:
     """Stream Opus refit coefficients against C without a second graph."""
 
-    target_rows = complete.complete_rows
+    target_rows = complete.rows
     document_count = target_rows.document_offsets.shape[0] - 1
     comparator_row_mask = torch.zeros(
         (target_rows.values.shape[0],),
@@ -327,48 +295,13 @@ def audio_chirplet_donor_evidence(
     )
 
 
-def audio_chirplet_rate_example(
-    source_clips: PackedAudioClips,
-    complete: PackedAudioChirpletDocuments,
-    conditioning: PackedAudioChirpletDocuments,
-    donor_evidence: PackedAudioChirpletDonorEvidence,
-    coefficient_row_budgets: torch.Tensor,
-) -> PackedAudioChirpletRateExample:
-    """Attach donor evidence and epsilon-rate observation to shared C_R."""
-
-    budgets = coefficient_row_budgets.to(
-        dtype=torch.int64,
-        device=complete.complete_rows.values.device,
-    )
-    epsilon_rate = refinement_log_epsilon_rate_coordinates(
-        complete.intrinsic_graph,
-        budgets,
-    )
-    return PackedAudioChirpletRateExample(
-        source_clips=source_clips,
-        complete_target=complete,
-        conditioning=conditioning,
-        donor_evidence=donor_evidence,
-        coefficient_row_budgets=budgets,
-        achieved_conditioning_rows=conditioning.rows.document_offsets.diff(),
-        mandatory_row_floor=minimum_refinement_coefficient_row_floor(
-            complete.intrinsic_graph
-        ),
-        rate_observed=epsilon_rate.observed,
-        sampled_log_epsilon=epsilon_rate.sampled_log_epsilon,
-        achieved_intrinsic_rows=epsilon_rate.achieved_coefficient_rows,
-    )
-
-
 __all__ = [
+    "AudioChirpletSourceEvidence",
     "AudioChirpletRateAuthorityPopulation",
     "OpusPacketReanalysisRateAuthorityConfig",
     "PackedAudioChirpletDonorEvidence",
-    "PackedAudioChirpletRateExample",
-    "PackedAudioCodecDonorObservation",
     "audio_chirplet_donor_evidence",
     "audio_chirplet_rate_authority_from_source_configuration",
-    "audio_chirplet_rate_example",
     "audio_chirplet_reference_clips",
     "open_audio_chirplet_rate_authority",
     "sample_opus_packet_donor_observation",

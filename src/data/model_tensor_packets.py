@@ -11,7 +11,9 @@ from .basis_refinement_graph import (
 from .basis_rows import (
     PackedBasisGraphField,
     PackedBasisLayout,
+    PackedBasisRateObservations,
     PackedBasisRows,
+    SelectedTaskBasisDocuments,
     coefficient_row_projection_family_ids,
     select_basis_layout_rows,
 )
@@ -23,6 +25,7 @@ from .product_refinement import (
     concatenate_offsets,
     leading_bases,
     pack_product_refinement_indices,
+    ProductRefinementIndex,
 )
 
 
@@ -43,7 +46,6 @@ def _pack_basis_rows(
 ) -> PackedBasisRows:
     value_width = max(relation.values.shape[1] for relation in relations)
     address_width = max(relation.addresses.shape[1] for relation in relations)
-    row_sizes = tuple(relation.values.shape[0] for relation in relations)
     return PackedBasisRows(
         values=torch.cat(
             tuple(
@@ -145,7 +147,6 @@ def _pack_basis_layouts(
     population_bases: tuple[int, ...],
 ) -> PackedBasisLayout:
     address_width = max(layout.addresses.shape[1] for layout in layouts)
-    row_sizes = tuple(layout.addresses.shape[0] for layout in layouts)
     return PackedBasisLayout(
         addresses=torch.cat(
             tuple(
@@ -222,23 +223,16 @@ def _pack_basis_layouts(
     )
 
 
-def _pack_graph_fields(
+def _pack_graph_field_values(
     fields: tuple[PackedBasisGraphField, ...],
-    original_node_namespace_sizes: tuple[int, ...],
-    original_coefficient_namespace_sizes: tuple[int, ...],
+    packed_index: ProductRefinementIndex,
+    node_bases: tuple[int, ...],
 ) -> PackedBasisGraphField:
-    node_bases = leading_bases(
-        tuple(field.index.node_stages.shape[0] for field in fields)
-    )
+    """Pack one scalar column on an already-packed shared graph index."""
+
     return PackedBasisGraphField(
         values=torch.cat(tuple(field.values for field in fields)),
-        index=pack_product_refinement_indices(
-            tuple(field.index for field in fields),
-            original_node_namespace_sizes=original_node_namespace_sizes,
-            original_coefficient_namespace_sizes=(
-                original_coefficient_namespace_sizes
-            ),
-        ),
+        index=packed_index,
         field_node_positions=torch.cat(
             tuple(
                 field.field_node_positions + node_base
@@ -279,37 +273,8 @@ def _complete_basis_layout(
     )
 
 
-class PackedBasisRateObservations(NamedTuple):
-    """One structural observation slot per packet document.
-
-    ``observed`` selects the document slots containing a swept outcome.  The
-    aligned dense relation makes duplicate document observations
-    unrepresentable and removes document-id search joins from the estimator.
-    """
-
-    observed: torch.Tensor
-    sampled_log_epsilon: torch.Tensor
-
-
-def empty_basis_rate_observations(
-    document_offsets: torch.Tensor,
-    critical_log_epsilon: torch.Tensor,
-) -> PackedBasisRateObservations:
-    """Construct the ordinary empty observation relation without a sentinel."""
-
-    document_count = document_offsets.shape[0] - 1
-    return PackedBasisRateObservations(
-        observed=torch.zeros(
-            document_count,
-            dtype=torch.bool,
-            device=critical_log_epsilon.device,
-        ),
-        sampled_log_epsilon=critical_log_epsilon.new_zeros(document_count),
-    )
-
-
 def task_basis_encoder_packet(
-    documents,
+    documents: SelectedTaskBasisDocuments,
     rate_observations: PackedBasisRateObservations,
     coefficient_preconditioning: PackedCoefficientPreconditioning,
 ) -> "BasisEncoderTensorPacket":
@@ -323,13 +288,13 @@ def task_basis_encoder_packet(
             )
         )
     )
-    intrinsic = intrinsic_refinement_field(documents.intrinsic_graph)
+    intrinsic = intrinsic_refinement_field(documents.complete.intrinsic_graph)
     realized = realized_refinement_field(
-        documents.intrinsic_graph,
+        documents.complete.intrinsic_graph,
         documents.realized_graph,
     )
     complete_layout = _complete_basis_layout(
-        documents.complete_rows,
+        documents.complete.rows,
         coefficient_preconditioning.complete_row_sigma_positions,
         coefficient_preconditioning.population,
     )
@@ -417,9 +382,6 @@ def pack_basis_autoencoding_packets(
     metadata_width = max(
         packet.metadata_img_values.shape[1] for packet in packets
     )
-    metadata_sizes = tuple(
-        packet.metadata_img_values.shape[0] for packet in packets
-    )
     packed_complete_rows = _pack_basis_rows(
         complete_rows,
         root_bases,
@@ -440,6 +402,11 @@ def pack_basis_autoencoding_packets(
         document_bases,
         population,
         population_bases,
+    )
+    packed_refinement_index = pack_product_refinement_indices(
+        tuple(field.index for field in intrinsic_fields),
+        original_node_namespace_sizes=original_node_namespace_sizes,
+        original_coefficient_namespace_sizes=complete_row_sizes,
     )
     return PackedBasisAutoencoding(
         complete_rows=packed_complete_rows,
@@ -463,15 +430,15 @@ def pack_basis_autoencoding_packets(
                     packet.metadata_img_document_row_offsets
                     for packet in packets
                 )),
-            intrinsic_sparsity=_pack_graph_fields(
+            intrinsic_sparsity=_pack_graph_field_values(
                 intrinsic_fields,
-                original_node_namespace_sizes,
-                complete_row_sizes,
+                packed_refinement_index,
+                node_bases,
             ),
-            realized_sparsity=_pack_graph_fields(
+            realized_sparsity=_pack_graph_field_values(
                 realized_fields,
-                original_node_namespace_sizes,
-                complete_row_sizes,
+                packed_refinement_index,
+                node_bases,
             ),
             rate_observations=PackedBasisRateObservations(
                 observed=torch.cat(
@@ -495,7 +462,6 @@ __all__ = [
     "BasisEncoderTensorPacket",
     "PackedBasisAutoencoding",
     "PackedBasisRateObservations",
-    "empty_basis_rate_observations",
     "pack_basis_autoencoding_packets",
     "task_basis_encoder_packet",
 ]
