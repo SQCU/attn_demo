@@ -586,3 +586,27 @@ preceded it and therefore stopped with `ModuleNotFoundError`. The actual module
 is `src.dnn.modules.task_basis_operations`; the corrected pushed-commit
 invocation imported it successfully. This was an invocation error, not a
 working-tree edit or a repository import failure.
+
+## R17 — 2026-08-30 — canonical graph reductions and clean-runtime evidence
+
+Commit `c710b761` (`Collapse redundant refinement graph reductions`) removes
+the second full causal sort/reindex from `refinement_graph`: every public
+constructor of `ProductRefinementIndex` already establishes the canonical
+causal generalized-Morton order, packing preserves document order, and
+topology-changing restriction remains the only site that reindexes.
+
+The same commit routes node and coefficient masks through one ancestor-closure
+reduction. Once that mask is closed, accepted edges are exactly those whose
+parent and child are retained, while rejected frontier edges are exactly those
+with a retained parent and rejected child. This replaces the stage-by-stage
+mask reconstruction and its first duplicate descendant-interval expansion;
+the returned skip relation still gathers the one required interval set.
+
+The commit was pushed to `origin/main` and workstation branch
+`runtime/graph-reductions` before execution. A detached clean worktree at
+`/home/user/attn_demo-runtime-c710b761` completed local/workstation compile,
+imports of the shared header/source/operation modules, and the existing 64 by
+64 coefficient pipeline benchmark with 256 packed bricks (approximately
+0.00165 seconds end to end). The final workstation status was detached and
+clean. This is bounded integration evidence, not a test, training result, task
+quality claim, or closure of four-source acceptance.

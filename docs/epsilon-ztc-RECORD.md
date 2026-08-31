@@ -372,3 +372,31 @@ Committed tree evidence:
 The committed source blobs make R7 through R10 durable evidence rather than
 claims about an uncommitted worktree. Runtime behavior remains partial until a
 pushed-revision end-to-end artifact closes the open AGENDA entries.
+
+## R12 — 2026-08-30 — present candidate edge reconciliation
+
+Repository authority — `AGENTS.md`:
+
+> The epsilon-ZTC estimator emits one threshold and one positive transition
+> precision per present candidate edge from the causal prefix ending at its
+> accepted parent.
+
+The unqualified phrase “every present edge” in SPEC is therefore read through
+the repository's explicit candidate definition, not as every edge of the
+complete structural graph. For accepted node mask `A` and structural edge set
+`E`, the estimator domain is the parallel relation
+
+> Q(A) = { (parent, child) in E | parent in A }.
+
+Working-tree code constructs that relation without a per-edge walk:
+
+> parent_present = node_present.index_select(0, edge_parents)
+> candidate_edge_positions = edge_positions[parent_present]
+> selected_parents = edge_parents[parent_present]
+
+Each candidate has the required selected-stream K/V prefix ending at its
+accepted parent. An edge below a rejected parent remains in the intrinsic and
+realized structural target fields but is not a present candidate for that
+pass, because its parent-ending selected-stream prefix does not exist. This
+reconciliation does not claim the still-open four-source end-to-end candidate
+cardinality artifact.

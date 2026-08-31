@@ -15,10 +15,11 @@
 - [~] One logical ragged batched causal-attention field covers every
   accepted-parent present candidate edge; bounded physical spans do not create
   another logical estimator field. (R2, R4, R9)
-- [ ] Reconcile the SPEC's unqualified "every present edge" with the current
-  accepted-parent query boundary. The estimator does not emit queries for
-  structural edges below rejected parents because their parent-ending K/V
-  prefixes do not exist in the selected coefficient stream. (R10)
+- [x] Reconcile the SPEC's unqualified "every present edge" with the
+  repository ontology: a present estimator candidate is a structural edge
+  whose parent is accepted, so its causal prefix exists. Structural edges
+  below rejected parents remain complete-graph targets but are not present
+  candidates in that pass. (R10, R12)
 - [~] Candidate identity is the source-declared present-edge relation and is
   not a fixed-arity child tensor or serialized Morton/address operand. (R2)
 - [~] Every candidate query is label-censored and its K/V prefix ends at its
