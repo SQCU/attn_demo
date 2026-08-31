@@ -14,6 +14,7 @@ from .basis_refinement_graph import (
 )
 from .basis_rows import (
     CompleteTaskBasisDocuments,
+    PackedBasisGraphField,
     PackedBasisRateObservations,
     RealizedTaskBasisSelectionRateReceipt,
     SelectedTaskBasisDocuments,
@@ -39,6 +40,21 @@ class CoefficientRowPDFSelection(NamedTuple):
 
     coefficient_row_budget: torch.Tensor
     complete_coefficient_pdf: torch.Tensor
+
+
+class PackedDocumentLogEpsilonProbabilityMeasure(NamedTuple):
+    """One ragged probability measure over log-epsilon for each document.
+
+    ``document_offsets`` partitions the aligned ``log_epsilon`` and
+    ``probability_mass`` rows.  Each document's masses are the pushforward of
+    its configured coefficient-row budget distribution through the shared
+    intrinsic rate-coordinate law.  This measure produces a PDF; it is not a
+    third operand of ``CoefficientRowPDFSelection``.
+    """
+
+    document_offsets: torch.Tensor
+    log_epsilon: torch.Tensor
+    probability_mass: torch.Tensor
 
 
 def coefficient_row_replay_uniforms(
@@ -359,6 +375,109 @@ def uniform_complete_coefficient_row_pdf(
     )
 
 
+def epsilon_ztc_complete_coefficient_row_pdf(
+    complete: CompleteTaskBasisDocuments,
+    complete_edge_field: PackedBasisGraphField,
+    rate_measure: PackedDocumentLogEpsilonProbabilityMeasure,
+) -> torch.Tensor:
+    """Integrate one complete epsilon-ZTC edge field into complete-row weights.
+
+    ``complete_edge_field.values`` has columns ``[log_critical_epsilon,
+    positive_precision]`` and one row for every child in the complete graph's
+    present CSR edge relation.  For edge ``e`` owned by document ``d``, this
+    reduction evaluates
+
+    ``sum_z mass[d, z] * sigmoid(precision[e] * (critical[e] - z))``.
+
+    The resulting conditional transition priority is scattered to the edge's
+    child node and gathered through each complete coefficient row's explicit
+    refinement-node position.  Every row owned by one node consequently has
+    the same edge priority, while connector-only nodes allocate no row.
+    Roots have zero weight because the shared selector retains them
+    unconditionally.  No path product appears here: the edge field describes
+    child survival conditional on its accepted-parent prefix, while
+    ``realize_coefficient_row_pdf_budget`` owns the one ancestor-closure and
+    exact node-cost reduction.
+
+    Edge/atom pairing is a packed ragged Cartesian product within each
+    document.  All field evaluation, integration, scatter, and gather steps
+    are tensor reductions independent of source kind, support rank, arity, or
+    refinement depth.
+    """
+
+    index = complete_edge_field.index
+    child_nodes = complete_edge_field.field_node_positions
+    edge_root_spans = index.node_root_span_positions.index_select(
+        0,
+        child_nodes,
+    )
+    edge_documents = index.root_spans.document_ids.index_select(
+        0,
+        edge_root_spans,
+    )
+    rate_document_offsets = rate_measure.document_offsets.to(
+        dtype=torch.int64,
+        device=child_nodes.device,
+    )
+    atom_counts = rate_document_offsets.diff().index_select(
+        0,
+        edge_documents,
+    )
+    edge_atom_offsets = torch.cat(
+        (atom_counts.new_zeros(1), atom_counts.cumsum(0))
+    )
+    edge_positions = torch.repeat_interleave(
+        torch.arange(
+            child_nodes.shape[0],
+            dtype=torch.int64,
+            device=child_nodes.device,
+        ),
+        atom_counts,
+    )
+    local_atom_positions = torch.arange(
+        edge_positions.shape[0],
+        dtype=torch.int64,
+        device=child_nodes.device,
+    ) - torch.repeat_interleave(edge_atom_offsets[:-1], atom_counts)
+    paired_documents = edge_documents.index_select(0, edge_positions)
+    atom_positions = rate_document_offsets.index_select(
+        0,
+        paired_documents,
+    ) + local_atom_positions
+
+    field_values = complete_edge_field.values.to(torch.float64)
+    paired_critical = field_values[:, 0].index_select(0, edge_positions)
+    paired_precision = field_values[:, 1].index_select(0, edge_positions)
+    paired_log_epsilon = rate_measure.log_epsilon.to(
+        dtype=torch.float64,
+        device=field_values.device,
+    ).index_select(0, atom_positions)
+    paired_mass = rate_measure.probability_mass.to(
+        dtype=torch.float64,
+        device=field_values.device,
+    ).index_select(0, atom_positions)
+    edge_priority = field_values.new_zeros(child_nodes.shape[0]).index_add(
+        0,
+        edge_positions,
+        paired_mass
+        * torch.sigmoid(
+            paired_precision * (paired_critical - paired_log_epsilon)
+        ),
+    )
+
+    node_priority = field_values.new_zeros(index.node_stages.shape[0])
+    node_priority.index_copy_(0, child_nodes, edge_priority)
+    node_priority = torch.where(
+        index.parent_positions < 0,
+        torch.zeros_like(node_priority),
+        node_priority,
+    )
+    return node_priority.index_select(
+        0,
+        complete.rows.refinement_node_positions,
+    )
+
+
 def realize_task_basis_documents(
     complete: CompleteTaskBasisDocuments,
     selection: CoefficientRowPDFSelection,
@@ -464,9 +583,11 @@ def realize_basis_selection(
 
 __all__ = [
     "CoefficientRowPDFSelection",
+    "PackedDocumentLogEpsilonProbabilityMeasure",
     "RealizedBasisRejection",
     "coefficient_row_replay_uniforms",
     "document_coefficient_row_budgets",
+    "epsilon_ztc_complete_coefficient_row_pdf",
     "realize_coefficient_row_pdf_budget",
     "realize_task_basis_documents",
     "uniform_complete_coefficient_row_pdf",

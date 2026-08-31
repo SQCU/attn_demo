@@ -45,8 +45,11 @@
 - [ ] Select a non-degenerate budget distribution in the acceptance
   configuration and retain its document-aligned budget receipt through the
   existing evaluation path.
-- [ ] Define an epsilon-ZTC-to-complete-row-PDF producer that is exogenous to
+- [~] Define an epsilon-ZTC-to-complete-row-PDF producer that is exogenous to
   the pass it selects, or bind a previous/frozen estimator artifact explicitly.
+  The conditional transition-priority algebra and exact ragged budget-rate
+  quadrature are defined; immutable full-frontier deep/B artifact production,
+  service binding, and identity alignment remain open. (R13)
 
 ## Ragged and bounded execution
 

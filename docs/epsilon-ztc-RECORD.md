@@ -400,3 +400,90 @@ realized structural target fields but is not a present candidate for that
 pass, because its parent-ending selected-stream prefix does not exist. This
 reconciliation does not claim the still-open four-source end-to-end candidate
 cardinality artifact.
+
+## R13 — 2026-08-30 — frozen deep-field transition-priority algebra
+
+Algorithmic definition.  Let a frozen full-frontier deep/B artifact carry one
+threshold location `mu[e]` and one positive transition precision `p[e]` for
+every structural edge `e`.  Let `d(e)` be the document owning that edge.  A
+ragged budget-rate quadrature is represented by offsets `o[d]`, positive masses
+`alpha[k]`, and log-epsilon coordinates `t[k]`, with
+
+> ```text
+> sum(alpha[k] for o[d] <= k < o[d + 1]) = 1
+> t[k] = rho_G[d](b[k])
+> ```
+
+where `rho_G[d]` is the existing deterministic inversion from a scalar
+coefficient-row budget to the complete intrinsic graph's log-epsilon rate
+coordinate.  The frozen field's conditional transition priority is
+
+> ```text
+> q[e, k] = sigmoid(p[e] * (mu[e] - t[k]))
+> priority[e] = sum(
+>     alpha[k] * q[e, k]
+>     for o[d(e)] <= k < o[d(e) + 1]
+> )
+> ```
+
+A point budget has one atom of mass one.  For an inclusive uniform integer law
+`B_d ~ UniformInteger[L_d, U_d]`, let the integer support be partitioned into
+the maximal constant regions of `rho_G[d]`,
+
+> ```text
+> I[d, j] = [lo[d, j], hi[d, j]] intersect Z
+> t[d, j] = rho_G[d](lo[d, j])
+> alpha[d, j] =
+>     (hi[d, j] - lo[d, j] + 1) / (U_d - L_d + 1)
+> ```
+
+after intersecting every region with `[L_d, U_d]` and dropping empty regions.
+The region boundaries are exactly the mandatory-floor and cumulative
+indivisible-node row-cost breakpoints already used by the rate inversion.
+This is exact quadrature over the declared discrete budget law, not a sample
+of that law and not an allocation proportional to the numeric width of a
+log-epsilon interval.  Its ragged storage cardinality is the number of rate
+regions reached by each document, not `U_d - L_d + 1`.
+
+Let `v(r)` be the graph node that owns complete coefficient row `r`, and let
+`e(v)` be the incoming edge of a non-root node.  The epsilon-derived
+complete-row PDF is the direct transition priority
+
+> ```text
+> complete_coefficient_pdf[r] = priority[e(v(r))]
+> ```
+
+for discretionary non-root rows.  Root rows carry zero because the selector
+retains them independently of PDF rank.  Source-mandatory descendants may
+carry their incoming edge priority because the selector's mandatory closure
+also retains them independently; that value does not consume a race slot.
+Connector-only nodes carry no invented row.
+
+There is deliberately no product of transition probabilities along the
+root-to-row path.  Each `q[e,k]` is already the conditional priority of taking
+that transition given the accepted-parent prefix used by its estimator query.
+The sole selector subsequently reduces descendant row race ranks to node
+activation ranks and applies root/mandatory/ancestor closure.  Multiplying by
+ancestor transition probabilities before that reduction would penalize the
+same ancestry once in the PDF and again in selector closure, suppressing deep
+rows for an operation the selector is already required to perform.  The
+producer supplies conditional transition priorities; it does not attempt to
+predict a marginal whole-path occupancy measure.
+
+The deep/B field is the frozen producer field.  The current objective gives B
+the direct swept-rate outcome objective, while shallow/A is trained as the
+early approximation with detached B agreement.  Averaging threshold and
+precision parameters is not a probability mixture, and mixing their
+post-sigmoid probabilities would introduce a new policy operand.  Neither is
+part of this definition.
+
+This completes the pure algebra once an immutable, full-edge-aligned deep
+field is supplied.  The remaining gap is integration: current checkpoints
+contain B's weights and evaluation computes B's candidate field, but no
+retained service artifact binds source identity, checkpoint/training-contract
+digest, complete graph identity, stable original child-node identities,
+full-frontier edge cardinality, threshold values, precision values, byte
+counts, and digests.  Producing, retaining, serving, resolving, and aligning
+that artifact is missing plumbing, not a missing field-to-PDF functional.  A
+partial accepted-parent field cannot be silently promoted to the required
+full-frontier artifact.

@@ -61,6 +61,27 @@ class PackedAudioChirpletDonorEvidence(NamedTuple):
     transport: AudioOpusDonorTransportTelemetry
 
 
+class OpusRateTelescopeRowReceipt(NamedTuple):
+    """Exact rowwise columns of one bounded Opus rate telescope.
+
+    The first axis of every rate-bearing tensor is the configured-rate axis;
+    the second is the complete coefficient-row axis of this bounded cover.
+    ``distortion_envelope`` includes the zero-coefficient baseline at row zero,
+    so its first difference is exactly ``positive_distortion_reduction`` and
+    its terminal difference from ``zero_row_distortion`` is the telescoped
+    gain. ``row_bitrate_increments`` exposes the positive resource intervals
+    used to bound and weight that gain. The returned weights are raw: document
+    normalization and the zero-gain uniform law remain outside this operation.
+    """
+
+    zero_row_distortion: torch.Tensor
+    row_coefficient_distortion: torch.Tensor
+    distortion_envelope: torch.Tensor
+    positive_distortion_reduction: torch.Tensor
+    row_bitrate_increments: torch.Tensor
+    raw_complete_coefficient_row_weights: torch.Tensor
+
+
 class AudioChirpletSourceEvidence(NamedTuple):
     """Source-owned PCM, codec, and task-metric coordinates.
 
@@ -71,6 +92,80 @@ class AudioChirpletSourceEvidence(NamedTuple):
     source_clips: PackedAudioClips
     donor_evidence: PackedAudioChirpletDonorEvidence
     analysis: AudioChirpletAnalysisEvidence
+
+
+def opus_rate_telescope_rows(
+    target_values: torch.Tensor,
+    target_valid_counts: torch.Tensor,
+    refit_values_by_rate: torch.Tensor,
+    configured_bitrates_bits_per_second: torch.Tensor,
+    row_document_ids: torch.Tensor,
+) -> OpusRateTelescopeRowReceipt:
+    """Apply the Opus rate telescope to one complete-row-aligned cover.
+
+    ``refit_values_by_rate`` is the literal ``K x N x H`` coefficient tensor,
+    ``target_values`` is ``N x H``, configured bitrates are ``K x D``, and
+    ``row_document_ids`` selects the resource column for each of the ``N``
+    rows. This operation is only tensor algebra: masked quadratic distortion,
+    cumulative minimum, first difference, positive rate increments, and one
+    reduction over the rate axis. It performs no sampling, graph closure,
+    budget realization, source read, or document fallback.
+    """
+
+    live = live_scalar_mask(
+        target_values,
+        target_valid_counts,
+    ).to(torch.float32)
+    zero_row_distortion = (
+        target_values.to(torch.float32).square() * live
+    ).sum(1)
+    row_coefficient_distortion = (
+        (target_values[None] - refit_values_by_rate)
+        .to(torch.float32)
+        .square()
+        .mul(live[None])
+        .sum(2)
+    )
+    distortion_envelope = torch.cummin(
+        torch.cat(
+            (zero_row_distortion[None], row_coefficient_distortion),
+            dim=0,
+        ),
+        dim=0,
+    ).values
+    positive_distortion_reduction = (
+        distortion_envelope[:-1] - distortion_envelope[1:]
+    ).clamp_min(0.0)
+    configured_bitrates = configured_bitrates_bits_per_second.to(
+        dtype=torch.float32,
+        device=target_values.device,
+    )
+    bitrate_increments = torch.diff(
+        torch.cat(
+            (
+                configured_bitrates.new_zeros(
+                    (1, configured_bitrates.shape[1])
+                ),
+                configured_bitrates,
+            ),
+            dim=0,
+        ),
+        dim=0,
+    )
+    row_bitrate_increments = bitrate_increments.index_select(
+        1,
+        row_document_ids,
+    )
+    return OpusRateTelescopeRowReceipt(
+        zero_row_distortion=zero_row_distortion,
+        row_coefficient_distortion=row_coefficient_distortion,
+        distortion_envelope=distortion_envelope,
+        positive_distortion_reduction=positive_distortion_reduction,
+        row_bitrate_increments=row_bitrate_increments,
+        raw_complete_coefficient_row_weights=(
+            positive_distortion_reduction / row_bitrate_increments
+        ).sum(0),
+    )
 
 
 def audio_chirplet_reference_clips(source_reference) -> PackedAudioClips:
@@ -232,16 +327,6 @@ def audio_chirplet_donor_evidence(
         dtype=torch.float32,
         device=target_rows.values.device,
     )
-    bitrate_increments = torch.diff(
-        torch.cat(
-            (
-                configured_bitrates.new_zeros((1, document_count)),
-                configured_bitrates,
-            ),
-            dim=0,
-        ),
-        dim=0,
-    )
     generator_begin = 0
 
     for refit_chunk in audio_complete_frame_row_chunks(
@@ -261,59 +346,35 @@ def audio_chirplet_donor_evidence(
             0,
             complete_target_positions,
         )
-        live = live_scalar_mask(
-            target_values,
-            valid_counts,
-        ).to(torch.float32)
-        zero_row_distortion = (
-            target_values.to(torch.float32).square() * live
-        ).sum(1)
-        refit_row_distortion = (
-            (
-                target_values[None]
-                - refit_chunk.values.reshape(
-                    bitrate_count,
-                    rows_per_rate,
-                    refit_chunk.values.shape[1],
-                )
-            )
-            .to(torch.float32)
-            .square()
-            .mul(live[None])
-            .sum(2)
-        )
-        distortion_envelope = torch.cummin(
-            torch.cat(
-                (zero_row_distortion[None], refit_row_distortion),
-                dim=0,
-            ),
-            dim=0,
-        ).values
-        positive_row_reduction = (
-            distortion_envelope[:-1] - distortion_envelope[1:]
-        ).clamp_min(0.0)
         target_documents = target_rows.document_ids.index_select(
             0,
             complete_target_positions,
         )
-        row_rate_increments = bitrate_increments.index_select(
-            1,
+        telescope = opus_rate_telescope_rows(
+            target_values,
+            valid_counts,
+            refit_chunk.values.reshape(
+                bitrate_count,
+                rows_per_rate,
+                refit_chunk.values.shape[1],
+            ),
+            configured_bitrates,
             target_documents,
         )
         complete_coefficient_pdf.index_copy_(
             0,
             complete_target_positions,
-            (positive_row_reduction / row_rate_increments).sum(0),
+            telescope.raw_complete_coefficient_row_weights,
         )
         coefficient_distortion.index_add_(
             1,
             target_documents,
-            refit_row_distortion,
+            telescope.row_coefficient_distortion,
         )
         positive_distortion_reduction.index_add_(
             1,
             target_documents,
-            positive_row_reduction,
+            telescope.positive_distortion_reduction,
         )
         generator_begin = generator_end
 
@@ -351,12 +412,14 @@ def audio_chirplet_donor_evidence(
 __all__ = [
     "AudioChirpletSourceEvidence",
     "AudioChirpletRateAuthorityPopulation",
+    "OpusRateTelescopeRowReceipt",
     "OpusPacketReanalysisRateAuthorityConfig",
     "PackedAudioChirpletDonorEvidence",
     "audio_chirplet_donor_evidence",
     "audio_chirplet_rate_authority_from_source_configuration",
     "audio_chirplet_reference_clips",
     "open_audio_chirplet_rate_authority",
+    "opus_rate_telescope_rows",
     "sample_opus_packet_donor_observation",
     "sample_opus_source_clips",
 ]

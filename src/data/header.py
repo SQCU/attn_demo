@@ -83,9 +83,11 @@ from .basis_refinement_graph import (
 )
 from .basis_rejection import (
     CoefficientRowPDFSelection,
+    PackedDocumentLogEpsilonProbabilityMeasure,
     RealizedBasisRejection,
     coefficient_row_replay_uniforms,
     document_coefficient_row_budgets,
+    epsilon_ztc_complete_coefficient_row_pdf,
     realize_coefficient_row_pdf_budget,
     realize_task_basis_documents,
     uniform_complete_coefficient_row_pdf,
@@ -332,6 +334,7 @@ __all__ = [
     "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
     "CompleteTaskBasisDocuments",
     "CoefficientRowPDFSelection",
+    "PackedDocumentLogEpsilonProbabilityMeasure",
     "CoefficientPopulationPreconditioning",
     "CoefficientRowPopulationCoordinateLaw",
     "ExplicitCoefficientDocuments",
@@ -388,6 +391,7 @@ __all__ = [
     "complete_task_basis_documents",
     "concatenate_geometry_payload_rows",
     "document_coefficient_row_budgets",
+    "epsilon_ztc_complete_coefficient_row_pdf",
     "dyadic_product_schedule",
     "edge_parent_positions",
     "exclusive_prefix_offsets",

@@ -68,26 +68,91 @@ actual container bits per decoded second, dataset range/retry/byte/time
 counters, and decoder wall/CPU time.
 
 Original and refit chirplet rows join through stable complete-row identity.
-For complete coefficient row `i` and strictly increasing configured rates
-`q[1] ... q[K]`, define
+The join is a literal permutation, not a statistical correspondence.  Let
+`C` have shape `N x W` in complete serialized-row order, let `Chat_generator`
+have shape `K x N x W` in refit-generator order, and let `p(g)` be the retained
+bijection from generator row `g` to complete serialized row `p(g)`.  Then
 
 ```text
-e[0,i] = ||C[i]||_2^2
-e[k,i] = ||C[i] - C_opus[k,i]||_2^2
-m[k,i] = min(e[0,i], ..., e[k,i])
-gain[k,i] = m[k-1,i] - m[k,i]
-complete_coefficient_pdf[i] = sum_k gain[k,i] / (q[k] - q[k-1])
-q[0] = 0
+Chat[k, p(g), lane] = Chat_generator[k, g, lane]
 ```
 
-The cumulative-minimum envelope absorbs ordinary non-monotonicity between
-codec rate points. Every gain and resulting PDF weight is nonnegative. Rows
-recovered economically at earlier rate increments receive more mass. This is
-a parallel tensor reduction over the complete row/rate relation; it constructs
-no ancestor closure and no donor-local conditioning support. If every rate has
-zero gain for one document, that producer explicitly supplies uniform weights
-for that document so the complete PDF remains defined and the scalar budget
-still governs non-mandatory selection.
+for every configured rate `k`.  Equivalently, if `P[g,i]` is the permutation
+matrix whose only nonzero in generator row `g` is `P[g,p(g)] = 1`, then each
+serialized refit matrix is `P^T Chat_generator[k]`.
+
+Let `valid_count[i]` be the row's runtime coefficient width and define the live
+lane mask `M[i,lane] = 1[lane < valid_count[i]]`.  For strictly increasing
+configured rates `q[1] ... q[K]`, with `q[0] = 0`, the complete tensor
+reduction is
+
+```text
+d[0,i] = sum_lane M[i,lane] * C[i,lane]^2
+d[k,i] = sum_lane M[i,lane] * (C[i,lane] - Chat[k,i,lane])^2
+m[k,i] = min(d[0,i], d[1,i], ..., d[k,i])
+g[k,i] = m[k-1,i] - m[k,i]
+delta_q[k] = q[k] - q[k-1]
+w[i] = sum_(k=1..K) g[k,i] / delta_q[k]
+```
+
+The `cummin` is a coefficient-row oracle envelope over the observed rate
+ladder.  It absorbs codec non-monotonicity without assuming that increasing an
+Opus bitrate improves every chirplet row.  The following statements are
+algebraic identities and bounds:
+
+```text
+g[k,i] >= 0
+sum_(k=1..K) g[k,i] = d[0,i] - m[K,i]
+0 <= d[0,i] - m[K,i] <= d[0,i]
+```
+
+Because the configured rates are strictly increasing, every
+`delta_q[k] > 0`.  With
+`delta_min = min_k delta_q[k]`, `delta_max = max_k delta_q[k]`, and
+`G[i] = d[0,i] - m[K,i]`, the telescope weight obeys
+
+```text
+G[i] / delta_max <= w[i] <= G[i] / delta_min
+0 <= w[i] <= d[0,i] / delta_min
+```
+
+These bounds concern configured bitrate increments; actual container bitrate
+remains separately retained comparator evidence and does not silently replace
+`q` in this producer.
+
+For document `d`, let `R_d` be its complete serialized row set and
+`Z[d] = sum_(i in R_d) w[i]`.  The producer passes
+
+```text
+w_tilde[i] = w[i]  when Z[d(i)] > 0
+w_tilde[i] = 1     when Z[d(i)] = 0
+```
+
+to the shared selector.  The selector, not the Opus source, performs the
+document normalization
+
+```text
+pdf[i] = w_tilde[i] / sum_(j in R_d(i)) w_tilde[j].
+```
+
+The all-zero-gain case is therefore exactly uniform over that document's
+complete rows.  Every gain, producer weight, and normalized PDF entry is
+nonnegative.  Rows recovered economically at earlier configured-rate
+increments receive more mass.  This is a parallel tensor reduction over the
+complete row/rate relation; it constructs no ancestor closure and no
+donor-local conditioning support.
+
+This telescope is a coefficientwise prior, not one global Opus operating
+point.  Different rows may attain their envelope minima at different rates,
+so the vector `m[K,:]` need not equal the chirplet analysis of any single Opus
+decode, and the selected coefficient document is not claimed to be an Opus
+bitstream.  The donor supplies rowwise evidence about where bitrate purchased
+coefficient-space distortion reduction; the shared PDF/budget selector alone
+realizes a causally ordered ancestor-closed coefficient document.  The
+nonnegativity, telescope identity, and bounds above do not by themselves claim
+better task-space support, values, rate, or rendered audio.  Those are
+end-to-end evaluation claims and require retained execution evidence from the
+immutable donor service.
 
 Selection has exactly two policy operands for each document: one scalar
 `coefficient_row_budget` and one nonnegative `complete_coefficient_pdf`
