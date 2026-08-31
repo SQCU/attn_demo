@@ -26,19 +26,16 @@ from .header import (
     PackedFiniteProductFields,
     PackedGeometryPayloadRows,
     analyze_finite_product_chirplets,
+    complete_task_basis_documents,
     concatenate_geometry_payload_rows,
     dyadic_product_schedule,
     exclusive_prefix_offsets,
     explicit_finite_product_chirplet_documents,
-    live_row_energy,
     lower_declared_documents,
     mixed_radix_coordinates,
     mixed_radix_ordinals,
-    refinement_graph,
     refinement_schedule_event_rows,
-    source_order_values,
     stacked_axis_records,
-    sum_by,
 )
 
 
@@ -474,45 +471,22 @@ def prepare_complete_finite_product_chirplet_documents(
         ),
         descriptor_width=descriptor_width,
     )
-    rows = prepared.rows
-    row_energy = live_row_energy(rows.values, rows.valid_counts)
-    complete_energy = sum_by(row_energy, rows.document_ids, document_count)
-    complete_counts = rows.document_offsets.diff()
-    # Express each row's epsilon/ZTC support against the complete-document RMS
-    # of row L2 norms. Complex quadrature and runtime channels are value lanes,
-    # so 2C cannot rescale the shared epsilon coordinate.
     support_rms = analyzed.support_rms
-    serialized_log_epsilon = torch.log(
-        (
-            row_energy.sqrt()
-            / support_rms.index_select(0, rows.document_ids)
-        ).clamp_min(torch.finfo(torch.float32).tiny)
-    )
-    intrinsic_graph = refinement_graph(
-        index=prepared.refinement_index,
-        coefficient_mandatory=torch.zeros_like(
-            serialized_log_epsilon,
-            dtype=torch.bool,
-        ),
-        coefficient_own_log_epsilon=source_order_values(
-            serialized_log_epsilon,
-            prepared.refinement_index.coefficient_row_positions,
-        ),
-    )
     return AnalyzedFiniteProductChirpletDocuments(
-        complete=CompleteTaskBasisDocuments(
-            rows=rows,
-            geometry=prepared.geometry,
-            intrinsic_graph=intrinsic_graph,
+        complete=complete_task_basis_documents(
+            prepared,
+            support_rms,
             address_column_counts=torch.full(
                 (document_count,),
                 address_column_count,
                 dtype=torch.int64,
                 device=fields.values.device,
             ),
-            coefficient_counts=complete_counts,
-            coefficient_energy=complete_energy,
-            support_rms=support_rms,
+            serialized_coefficient_mandatory=torch.zeros(
+                prepared.rows.values.shape[0],
+                dtype=torch.bool,
+                device=prepared.rows.values.device,
+            ),
         ),
         source_evidence=FiniteProductChirpletSourceEvidence(
             blocks=blocks,

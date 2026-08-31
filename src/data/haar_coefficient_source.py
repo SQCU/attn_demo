@@ -13,15 +13,14 @@ from .header import (
     ExplicitCoefficientDocuments,
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
+    complete_task_basis_documents,
     document_coefficient_row_l2_rms,
     dyadic_product_schedule,
     empty_geometry_payload_rows,
     exclusive_prefix_offsets,
     lower_declared_documents,
     plane_morton_order,
-    refinement_graph,
     refinement_schedule_event_rows,
-    source_order_values,
     stacked_axis_records,
 )
 from .coefficients import CoefficientBatch, unpack_subbands
@@ -50,7 +49,6 @@ class _HaarDocumentReduction(NamedTuple):
     axis_rows: torch.Tensor
     event_rows: torch.Tensor
     stage_count: int
-    coefficient_energy: torch.Tensor
     support_rms: torch.Tensor
 
 
@@ -153,7 +151,6 @@ def _document_reduction(
     packed_addresses = torch.cat(addresses)
     packed_roots = torch.cat(coefficient_root_spans)
     packed_stages = torch.cat(refinement_stages)
-    energy = packed_values.to(torch.float32).square().sum()
     match support_rms_law:
         case "document_coefficient_row_l2_rms_v1":
             support_rms = document_coefficient_row_l2_rms(
@@ -206,7 +203,6 @@ def _document_reduction(
             )
         ),
         stage_count=stage_count,
-        coefficient_energy=energy,
         support_rms=support_rms,
     )
 
@@ -344,36 +340,14 @@ def coefficient_batch_haar_relation(
         empty_geometry_payload_rows(coefficients.document_count, device),
         descriptor_width=descriptor_width,
     )
-    rows = prepared.rows
-    row_energy = rows.values.to(torch.float32).square().sum(1)
-    serialized_log_epsilon = torch.log(
-        (
-            row_energy.sqrt()
-            / support_rms.index_select(0, rows.document_ids)
-        ).clamp_min(torch.finfo(torch.float32).tiny)
-    )
-    graph = refinement_graph(
-        index=prepared.refinement_index,
-        coefficient_mandatory=source_order_values(
-            rows.refinement_stages.eq(0),
-            prepared.refinement_index.coefficient_row_positions,
-        ),
-        coefficient_own_log_epsilon=source_order_values(
-            serialized_log_epsilon,
-            prepared.refinement_index.coefficient_row_positions,
-        ),
-    )
     return AnalyzedHaarTaskBasisSource(
-        complete=CompleteTaskBasisDocuments(
-            rows=rows,
-            geometry=prepared.geometry,
-            intrinsic_graph=graph,
+        complete=complete_task_basis_documents(
+            prepared,
+            support_rms,
             address_column_counts=explicit.address_column_counts,
-            coefficient_counts=document_counts,
-            coefficient_energy=torch.stack(
-                tuple(document.coefficient_energy for document in documents)
+            serialized_coefficient_mandatory=(
+                prepared.rows.refinement_stages.eq(0)
             ),
-            support_rms=support_rms,
         ),
         evidence=HaarTaskBasisSourceEvidence(
             sample_ids=torch.as_tensor(

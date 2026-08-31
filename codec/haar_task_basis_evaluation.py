@@ -21,19 +21,17 @@ from codec.task_basis_artifacts import (
     task_metric_table,
 )
 from src.data.header import (
+    HaarSynthesisGeometry,
     PackedBasisRows,
+    PackedHaarRasterSynthesis,
     TaskMetricRelation,
     TaskMetricTable,
+    haar_synthesis_geometry,
+    synthesize_haar_raster_amplitudes,
 )
 from src.data.task_basis_types import CoefficientRowSelectionPreparation
 from src.data.haar_coefficient_types import HaarTaskBasisSourceEvidence
 from src.data.haar_task_basis import HaarTaskBasisConfig
-from src.data.haar_source_form import (
-    HaarSynthesisGeometry,
-    PackedHaarRasterSynthesis,
-    haar_synthesis_geometry,
-    synthesize_haar_raster_amplitudes,
-)
 
 
 _HAAR_SOURCE_FORM_FUNCTIONAL = (

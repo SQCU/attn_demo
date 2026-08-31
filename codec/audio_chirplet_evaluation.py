@@ -20,18 +20,16 @@ from codec.task_basis_artifacts import (
 from src.data.audio_chirplet_rate_authority import (
     audio_chirplet_reference_clips,
 )
-from src.data.audio_chirplet_synthesis import (
+from src.data.header import (
+    PackedBasisRows,
     PackedAudioChirpletSynthesis,
+    TaskMetricRelation,
     synthesize_audio_chirplets,
 )
 from src.data.audio_waveform_relation import (
     AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
     audio_mel_relation_config_from_mapping,
     measure_audio_waveform_synthesis_relation,
-)
-from src.data.header import (
-    PackedBasisRows,
-    TaskMetricRelation,
 )
 from src.data.task_basis_types import CoefficientRowSelectionPreparation
 

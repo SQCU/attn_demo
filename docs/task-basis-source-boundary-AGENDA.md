@@ -45,6 +45,10 @@
   `CompleteTaskBasisDocuments` product before the one shared selection tail;
   prepared source references retain only source analysis, synthesis, and
   metric evidence. (R10)
+- [x] Complete-row energy/counts, support significance, source-order graph
+  operands, and `CompleteTaskBasisDocuments` construction are realized once by
+  the header-exported shared lowering operation rather than repeated in each
+  source producer. (R22)
 - [x] The selected product owns one reference to the complete product instead
   of flattening and recopying its rows, graph, counts, energy, address widths,
   and support field. (R10)
@@ -94,3 +98,6 @@
   are presented to consumers through `src.data.header`. (R13)
 - [x] Codec, tool, model, and source consumers import header-owned coefficient
   concepts from `src.data.header`, not their implementation modules. (R13)
+- [x] Codec synthesis consumers import exact audio/Haar duals and generic
+  finite-product synthesis through the header; motion and pulse no longer
+  publish argument-reversing synthesis aliases. (R22)

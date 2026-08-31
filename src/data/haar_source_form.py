@@ -8,13 +8,10 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .header import (
-    PackedBasisLayout,
-    PackedBasisRows,
-    coefficient_band_slices,
-    exclusive_prefix_offsets,
-    haar_idwt2,
-)
+from .basis_rows import PackedBasisLayout, PackedBasisRows
+from .coefficients import coefficient_band_slices
+from .haar import haar_idwt2
+from .source_sampling import exclusive_prefix_offsets
 
 
 class HaarSynthesisGeometry(NamedTuple):

@@ -25,11 +25,11 @@ from src.data.header import (
     PackedBasisRows,
     TaskMetricRelation,
     TaskMetricTable,
+    synthesize_finite_product_chirplets,
 )
 from src.data.task_basis_types import CoefficientRowSelectionPreparation
 from src.data.pulse_echo_source_documents import (
     PulseEchoSourceEvidence,
-    synthesize_pulse_echo_chirplets,
 )
 
 
@@ -194,7 +194,7 @@ def interpret_pulse_echo_output(
 ) -> PulseEchoTaskBasisInterpretation:
     del evaluation_configuration
     target = _pulse_echo_source_fields(prepared.source_reference)
-    reconstruction = synthesize_pulse_echo_chirplets(rows, geometry)
+    reconstruction = synthesize_finite_product_chirplets(geometry, rows)
     match _pulse_echo_domains_match(target, reconstruction):
         case True:
             return PulseEchoTaskBasisInterpretation(

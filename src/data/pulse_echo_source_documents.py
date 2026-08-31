@@ -23,7 +23,6 @@ from .header import (
     PackedFiniteProductFields,
     TaskMetricRelation,
     empty_geometry_payload_rows,
-    synthesize_finite_product_chirplets,
 )
 from .finite_product_chirplet_documents import (
     AnalyzedFiniteProductChirpletDocuments,
@@ -593,18 +592,6 @@ def analyze_pulse_echo_source(
     )
 
 
-def synthesize_pulse_echo_chirplets(
-    rows: PackedBasisRows,
-    recovered_geometry,
-) -> PackedFiniteProductFields:
-    """Synthesize only from decoded geometry and explicit coefficient rows."""
-
-    return synthesize_finite_product_chirplets(
-        recovered_geometry,
-        rows,
-    )
-
-
 def pulse_echo_task_metric_relation(
     basis: PulseEchoConfig,
     prepared: PreparedTaskBasisAutoencoding,
@@ -682,5 +669,4 @@ __all__ = [
     "pulse_echo_source_metrics",
     "pulse_echo_task_metric_relation",
     "sample_pulse_echo_source",
-    "synthesize_pulse_echo_chirplets",
 ]

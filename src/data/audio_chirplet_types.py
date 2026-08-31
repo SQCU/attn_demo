@@ -1,6 +1,7 @@
 """Source and document products for the source-assigned audio chirplet frame."""
 
 from collections.abc import Mapping
+import math
 from typing import NamedTuple
 
 import torch
@@ -10,6 +11,54 @@ WINDOW_FAMILY_ADDRESS_COLUMN = 0
 WINDOW_ORDINAL_ADDRESS_COLUMN = 1
 SIGNED_FREQUENCY_ADDRESS_COLUMN = 2
 CHIRP_RATE_ADDRESS_COLUMN = 3
+
+CHIRPLET_WINDOW_FAMILY_RECORD = 2
+CHIRPLET_RATE_RECORD = 3
+CHIRPLET_BOUNDARY_RECORD = 4
+CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD = 5
+SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD = 6
+CHIRPLET_RATE_ASSIGNMENT_RECORD = 7
+SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT = 4
+
+
+def audio_chirplet_demodulations(
+    length: int,
+    chirp_rates_hz_per_second: torch.Tensor,
+    sample_rate: int,
+    *,
+    device: torch.device,
+) -> torch.Tensor:
+    """Construct the shared analysis/synthesis chirp demodulation table."""
+
+    seconds = (
+        torch.arange(length, dtype=torch.float32, device=device)
+        - 0.5 * (length - 1)
+    ) / sample_rate
+    phase = (
+        -2.0
+        * math.pi
+        * 0.5
+        * chirp_rates_hz_per_second.to(torch.float32)[:, None]
+        * seconds.square()[None, :]
+    )
+    return torch.polar(torch.ones_like(phase), phase)
+
+
+def audio_chirplet_assigned_rate_indices(
+    document_phases: torch.Tensor,
+    window_documents: torch.Tensor,
+    window_family: int,
+    window_ordinals: torch.Tensor,
+    rate_count: int,
+) -> torch.Tensor:
+    """Assign one allowed chirp-rate ordinal to every source window."""
+
+    return torch.remainder(
+        document_phases.index_select(0, window_documents)
+        + window_family
+        + window_ordinals,
+        rate_count,
+    )
 
 
 class AudioChirpletConfig(NamedTuple):
@@ -94,9 +143,18 @@ class AudioChirpletAnalysisEvidence(NamedTuple):
 __all__ = [
     "AudioChirpletAnalysisEvidence",
     "AudioChirpletConfig",
+    "CHIRPLET_BOUNDARY_RECORD",
+    "CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD",
+    "CHIRPLET_RATE_ASSIGNMENT_RECORD",
+    "CHIRPLET_RATE_RECORD",
+    "CHIRPLET_WINDOW_FAMILY_RECORD",
     "CHIRP_RATE_ADDRESS_COLUMN",
     "SIGNED_FREQUENCY_ADDRESS_COLUMN",
+    "SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT",
+    "SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD",
     "WINDOW_FAMILY_ADDRESS_COLUMN",
     "WINDOW_ORDINAL_ADDRESS_COLUMN",
+    "audio_chirplet_assigned_rate_indices",
     "audio_chirplet_config_from_mapping",
+    "audio_chirplet_demodulations",
 ]

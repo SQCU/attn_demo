@@ -682,3 +682,39 @@ published-output authority admits only documents/second, loss,
 four-times residual presentations; this correction does not create a new
 codec-rate report family. Runtime evidence follows only after a committed,
 pushed clean revision.
+
+## R21 — 2026-08-30 — pushed Opus invariant evidence
+
+Commit `72c03afe` (`Correct Opus prior integration invariants`) was pushed to
+`origin/main` and workstation branch `runtime/opus-invariants` before
+execution. A detached clean worktree at
+`/home/user/attn_demo-runtime-72c03afe` completed local/workstation compilation,
+imports of the corrected Opus carrier, rate authority, source metric relation,
+checkpoint-format authority, and central integration, and the existing 64 by
+64 coefficient pipeline benchmark with 256 packed bricks (approximately
+0.00166 seconds end to end). The final workstation status was detached and
+clean. This remains import/existing-pipeline evidence, not donor-data or
+task-quality evidence.
+
+## R22 — 2026-08-30 — one complete-document constructor and synthesis surface
+
+Working-tree source introduces one header-exported
+`complete_task_basis_documents` operation over `PreparedSourceDocuments`,
+document support RMS, document address widths, and a serialized-row mandatory
+mask. It alone computes live-row energy, document row counts/energy,
+`log(||c_r|| / rms_d)`, both source-order graph operands, the intrinsic graph,
+and `CompleteTaskBasisDocuments`.
+
+Audio, Haar, and finite-product chirplet producers now supply only their
+source-authored analysis operands. Haar supplies its stage-zero mandatory mask;
+audio and finite-product chirplets supply the ordinary all-false mask. Their
+three private copies of graph/energy/significance/product assembly are removed.
+
+Motion and pulse evaluation now call the header-exported finite-product
+synthesis directly, and their source-named argument-reversing aliases are
+deleted. Codec audio/Haar evaluation imports their lawful exact-dual synthesis
+types and operations from the header. Shared audio analysis/synthesis constants
+and chirp operations live in the source type/operand module so the header does
+not acquire a circular import through the analysis implementation. This entry
+records a working-tree refactor; runtime evidence follows only after a
+committed, pushed clean revision.

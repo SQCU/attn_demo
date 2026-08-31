@@ -30,7 +30,12 @@ from .source_sampling import exclusive_prefix_offsets
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .basis_rows import PackedBasisRows
+from .basis_refinement_graph import refinement_graph
+from .basis_rows import (
+    CompleteTaskBasisDocuments,
+    PackedBasisRows,
+    live_row_energy,
+)
 from .product_refinement import (
     PackedCausalRootSpans,
     ProductRefinementIndex,
@@ -38,6 +43,7 @@ from .product_refinement import (
     construct_product_refinement_index,
     lexicographic_relation_order,
     pack_product_refinement_indices,
+    source_order_values,
 )
 
 
@@ -141,6 +147,58 @@ class PreparedSourceDocuments(NamedTuple):
     geometry: PackedIntegerDescriptorRows
     refinement_index: ProductRefinementIndex
     serialized_input_row_positions: torch.Tensor
+
+
+def complete_task_basis_documents(
+    prepared: PreparedSourceDocuments,
+    support_rms: torch.Tensor,
+    address_column_counts: torch.Tensor,
+    serialized_coefficient_mandatory: torch.Tensor,
+) -> CompleteTaskBasisDocuments:
+    """Construct the shared complete relation from source-authored operands.
+
+    ``serialized_coefficient_mandatory`` aligns with ``prepared.rows``.  The
+    refinement graph owns the source-order coefficient namespace, so both the
+    mandatory mask and epsilon/ZTC coordinate cross that one explicit swizzle
+    before graph construction.  Support RMS and address width remain
+    document-aligned operands; neither is inferred from a source kind.
+    """
+
+    rows = prepared.rows
+    document_count = rows.document_offsets.shape[0] - 1
+    coefficient_counts = rows.document_offsets.diff()
+    row_energy = live_row_energy(rows.values, rows.valid_counts)
+    coefficient_energy = torch.zeros(
+        document_count,
+        dtype=row_energy.dtype,
+        device=row_energy.device,
+    ).index_add(0, rows.document_ids, row_energy)
+    serialized_log_epsilon = torch.log(
+        (
+            row_energy.sqrt()
+            / support_rms.index_select(0, rows.document_ids)
+        ).clamp_min(torch.finfo(row_energy.dtype).tiny)
+    )
+    source_positions = prepared.refinement_index.coefficient_row_positions
+    return CompleteTaskBasisDocuments(
+        rows=rows,
+        geometry=prepared.geometry,
+        intrinsic_graph=refinement_graph(
+            index=prepared.refinement_index,
+            coefficient_mandatory=source_order_values(
+                serialized_coefficient_mandatory,
+                source_positions,
+            ),
+            coefficient_own_log_epsilon=source_order_values(
+                serialized_log_epsilon,
+                source_positions,
+            ),
+        ),
+        address_column_counts=address_column_counts,
+        coefficient_counts=coefficient_counts,
+        coefficient_energy=coefficient_energy,
+        support_rms=support_rms,
+    )
 
 
 
@@ -417,6 +475,7 @@ def lower_declared_documents(
 
 
 __all__ = [
+    "complete_task_basis_documents",
     "concatenate_geometry_payload_rows",
     "ExplicitCoefficientDocuments",
     "PackedCausalRootSpans",

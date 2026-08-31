@@ -12,6 +12,15 @@ import torch
 from .audio_chirplet_types import (
     AudioChirpletAnalysisEvidence,
     AudioChirpletConfig,
+    CHIRPLET_BOUNDARY_RECORD,
+    CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD,
+    CHIRPLET_RATE_ASSIGNMENT_RECORD,
+    CHIRPLET_RATE_RECORD,
+    CHIRPLET_WINDOW_FAMILY_RECORD,
+    SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
+    SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
+    audio_chirplet_assigned_rate_indices,
+    audio_chirplet_demodulations,
 )
 from .audio_media import PackedAudioClips
 from .header import (
@@ -20,6 +29,7 @@ from .header import (
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
     coarse_to_fine_pyramid_forward,
+    complete_task_basis_documents,
     document_coefficient_row_l2_rms,
     dyadic_product_schedule,
     exclusive_prefix_offsets,
@@ -27,21 +37,11 @@ from .header import (
     live_row_energy,
     lower_declared_documents,
     mix_uint64,
-    refinement_graph,
     refinement_schedule_event_rows,
-    source_order_values,
     stacked_axis_records,
     unsigned_remainder,
 )
 
-
-CHIRPLET_WINDOW_FAMILY_RECORD = 2
-CHIRPLET_RATE_RECORD = 3
-CHIRPLET_BOUNDARY_RECORD = 4
-CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD = 5
-SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD = 6
-CHIRPLET_RATE_ASSIGNMENT_RECORD = 7
-SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT = 4
 
 RECTANGULAR_WINDOW_IDENTIFIER = 1
 SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER = 2
@@ -197,27 +197,6 @@ def _packed_windows(
     )
 
 
-def audio_chirplet_demodulations(
-    length: int,
-    chirp_rates_hz_per_second: torch.Tensor,
-    sample_rate: int,
-    *,
-    device: torch.device,
-) -> torch.Tensor:
-    seconds = (
-        torch.arange(length, dtype=torch.float32, device=device)
-        - 0.5 * (length - 1)
-    ) / sample_rate
-    phase = (
-        -2.0
-        * math.pi
-        * 0.5
-        * chirp_rates_hz_per_second.to(torch.float32)[:, None]
-        * seconds.square()[None, :]
-    )
-    return torch.polar(torch.ones_like(phase), phase)
-
-
 def audio_chirplet_rate_assignment_phases(
     sample_ids: torch.Tensor,
     rate_count: int,
@@ -227,23 +206,6 @@ def audio_chirplet_rate_assignment_phases(
     return unsigned_remainder(
         mix_uint64(sample_ids),
         torch.full_like(sample_ids, rate_count),
-    )
-
-
-def audio_chirplet_assigned_rate_indices(
-    document_phases: torch.Tensor,
-    window_documents: torch.Tensor,
-    window_family: int,
-    window_ordinals: torch.Tensor,
-    rate_count: int,
-) -> torch.Tensor:
-    """Assign one allowed chirp-rate ordinal to every source window."""
-
-    return torch.remainder(
-        document_phases.index_select(0, window_documents)
-        + window_family
-        + window_ordinals,
-        rate_count,
     )
 
 
@@ -820,17 +782,12 @@ def analyze_audio_chirplet_complete_frame(
         rooted.values,
         runtime_scalar_counts.index_select(0, rooted.document_ids),
     )
-    complete_energy = torch.zeros(
-        document_count,
-        dtype=torch.float32,
-        device=rooted.values.device,
-    ).index_add(0, rooted.document_ids, row_energy)
-    complete_counts = rooted.document_offsets.diff()
+    analysis_counts = rooted.document_offsets.diff()
     support_rms = document_coefficient_row_l2_rms(
         row_energy,
         rooted.document_ids,
         document_count,
-        complete_counts,
+        analysis_counts,
     )
     support_rms_log2_q16 = torch.round(
         torch.log2(support_rms) * (1 << 16)
@@ -921,42 +878,20 @@ def analyze_audio_chirplet_complete_frame(
         descriptor_width=descriptor_width,
     )
 
-    rows = prepared.rows
-    serialized_row_energy = live_row_energy(
-        rows.values,
-        rows.valid_counts,
-    )
-    serialized_log_epsilon = torch.log(
-        (
-            serialized_row_energy.sqrt()
-            / support_rms.index_select(0, rows.document_ids)
-        ).clamp_min(torch.finfo(torch.float32).tiny)
-    )
-    source_log_epsilon = source_order_values(
-        serialized_log_epsilon,
-        prepared.refinement_index.coefficient_row_positions,
-    )
-    intrinsic_graph = refinement_graph(
-        index=prepared.refinement_index,
-        coefficient_mandatory=torch.zeros_like(
-            source_log_epsilon,
-            dtype=torch.bool,
-        ),
-        coefficient_own_log_epsilon=source_log_epsilon,
-    )
-    complete = CompleteTaskBasisDocuments(
-        rows=rows,
-        geometry=prepared.geometry,
-        intrinsic_graph=intrinsic_graph,
+    complete = complete_task_basis_documents(
+        prepared,
+        support_rms,
         address_column_counts=torch.full(
             (document_count,),
             SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
             dtype=torch.int64,
-            device=rows.values.device,
+            device=prepared.rows.values.device,
         ),
-        coefficient_counts=complete_counts,
-        coefficient_energy=complete_energy,
-        support_rms=support_rms,
+        serialized_coefficient_mandatory=torch.zeros(
+            prepared.rows.values.shape[0],
+            dtype=torch.bool,
+            device=prepared.rows.values.device,
+        ),
     )
     evidence = AudioChirpletAnalysisEvidence(
         sample_counts=sample_counts,

@@ -24,11 +24,11 @@ from src.data.header import (
     PackedBasisRows,
     TaskMetricRelation,
     TaskMetricTable,
+    synthesize_finite_product_chirplets,
 )
 from src.data.task_basis_types import CoefficientRowSelectionPreparation
 from src.data.motion_chirplet_source_documents import (
     MotionChirpletSourceEvidence,
-    synthesize_motion_chirplets,
 )
 
 
@@ -146,7 +146,7 @@ def interpret_motion_chirplet_output(
 ) -> MotionChirpletInterpretation:
     del evaluation_configuration
     target = _motion_source_fields(prepared.source_reference)
-    reconstruction = synthesize_motion_chirplets(rows, geometry)
+    reconstruction = synthesize_finite_product_chirplets(geometry, rows)
     match _motion_domains_match(target, reconstruction):
         case True:
             return MotionChirpletInterpretation(

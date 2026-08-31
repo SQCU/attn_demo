@@ -8,7 +8,7 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .audio_chirplet_analysis import (
+from .audio_chirplet_types import (
     CHIRPLET_BOUNDARY_RECORD,
     CHIRPLET_RATE_ASSIGNMENT_RECORD,
     CHIRPLET_RATE_RECORD,
@@ -16,14 +16,13 @@ from .audio_chirplet_analysis import (
     SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
     audio_chirplet_assigned_rate_indices,
     audio_chirplet_demodulations,
-)
-from .audio_chirplet_types import (
     CHIRP_RATE_ADDRESS_COLUMN,
     SIGNED_FREQUENCY_ADDRESS_COLUMN,
     WINDOW_FAMILY_ADDRESS_COLUMN,
     WINDOW_ORDINAL_ADDRESS_COLUMN,
 )
-from .header import PackedBasisRows, coarse_to_fine_pyramid_inverse
+from .basis_rows import PackedBasisRows
+from .finite_product_chirplet import coarse_to_fine_pyramid_inverse
 from .source_sampling import exclusive_prefix_offsets
 
 

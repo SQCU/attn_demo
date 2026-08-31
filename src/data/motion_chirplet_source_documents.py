@@ -15,7 +15,6 @@ from .header import (
     PackedFiniteProductFields,
     TaskMetricRelation,
     empty_geometry_payload_rows,
-    synthesize_finite_product_chirplets,
 )
 from .finite_product_chirplet_documents import (
     AnalyzedFiniteProductChirpletDocuments,
@@ -375,18 +374,6 @@ def analyze_motion_chirplet_source(
     )
 
 
-def synthesize_motion_chirplets(
-    rows: PackedBasisRows,
-    recovered_geometry,
-) -> PackedFiniteProductFields:
-    """Synthesize only from decoded geometry and explicit coefficient rows."""
-
-    return synthesize_finite_product_chirplets(
-        recovered_geometry,
-        rows,
-    )
-
-
 def motion_chirplet_task_metric_relation(
     basis: MotionChirpletConfig,
     prepared: PreparedTaskBasisAutoencoding,
@@ -460,5 +447,4 @@ __all__ = [
     "motion_chirplet_task_metric_relation",
     "open_motion_chirplet_source",
     "sample_motion_chirplet_source",
-    "synthesize_motion_chirplets",
 ]
