@@ -943,7 +943,6 @@ def analyze_audio_chirplet_complete_frame(
             dtype=torch.bool,
         ),
         coefficient_own_log_epsilon=source_log_epsilon,
-        coefficient_child_log_priority=source_log_epsilon,
     )
     complete = CompleteTaskBasisDocuments(
         rows=rows,

@@ -87,7 +87,8 @@ from .basis_rejection import (
     coefficient_row_replay_uniforms,
     document_coefficient_row_budgets,
     realize_coefficient_row_pdf_budget,
-    realize_uniform_task_basis_documents,
+    realize_task_basis_documents,
+    uniform_complete_coefficient_row_pdf,
 )
 from .source_sampling import (
     exclusive_prefix_offsets,
@@ -385,7 +386,7 @@ __all__ = [
     "pack_product_refinement_indices",
     "plane_morton_order",
     "realize_coefficient_row_pdf_budget",
-    "realize_uniform_task_basis_documents",
+    "realize_task_basis_documents",
     "refinement_graph",
     "realized_coefficient_selection_metric_table",
     "refinement_schedule_event_rows",
@@ -398,6 +399,7 @@ __all__ = [
     "select_refinement_nodes_from_coefficient_mask",
     "synthesize_finite_product_chirplets",
     "task_basis_encoder_packet",
+    "uniform_complete_coefficient_row_pdf",
     "accumulate_normalized_group_histogram_counts_",
     "allocate_normalized_group_histogram_counts",
     "finalize_normalized_group_histogram_kl",

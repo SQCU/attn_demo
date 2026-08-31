@@ -33,7 +33,7 @@ from src.data.header import (
     PackedBasisRows,
     TaskMetricRelation,
 )
-from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
+from src.data.task_basis_types import CoefficientRowSelectionPreparation
 
 
 _AUDIO_PRESENTATION_FUNCTIONAL = (
@@ -102,7 +102,7 @@ def publish_audio_chirplet_evaluation_artifacts(
     rows: PackedBasisRows,
     interpretation: AudioTaskBasisInterpretation,
     relation: TaskMetricRelation,
-    selection_preparation: UniformCoefficientRowPDFPreparation,
+    selection_preparation: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:

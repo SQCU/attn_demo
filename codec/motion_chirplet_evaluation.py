@@ -25,7 +25,7 @@ from src.data.header import (
     TaskMetricRelation,
     TaskMetricTable,
 )
-from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
+from src.data.task_basis_types import CoefficientRowSelectionPreparation
 from src.data.motion_chirplet_source_documents import (
     MotionChirpletSourceEvidence,
     synthesize_motion_chirplets,
@@ -177,7 +177,7 @@ def publish_motion_chirplet_evaluation_artifacts(
     rows: PackedBasisRows,
     interpretation: MotionChirpletInterpretation,
     relation: TaskMetricRelation,
-    selection_preparation: UniformCoefficientRowPDFPreparation,
+    selection_preparation: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:

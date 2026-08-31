@@ -26,6 +26,17 @@
 - [x] Selection is represented by exactly one complete-row PDF plus one scalar
   row budget per document; the uniform producer reaches the same general
   selector and is not exported as a competing selector. (R8)
+- [x] The realized selector operand contains only the complete-row-aligned PDF
+  tensor and scalar-per-document budget tensor. Budget-law realization and
+  replay identity remain outside that operand; uniform weighting is one named
+  producer of the PDF tensor. (R15)
+- [ ] A frozen epsilon-ZTC field, codec telescope, or other external prior can
+  be lowered to one immutable nonnegative weight per complete row and supplied
+  through that same selector seam without adding a source-specific selector.
+- [x] Randomly sampling the budget supplies rate coverage but does not turn a
+  current-pass learned PDF into an acyclic input-selection relation. A learned
+  producer used for current selection must therefore be external or frozen
+  with respect to that realization. (R15)
 - [x] Audio, Haar, motion, and pulse-echo analysis all publish the same
   `CompleteTaskBasisDocuments` product before the one shared selection tail;
   prepared source references retain only source analysis, synthesis, and

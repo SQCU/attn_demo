@@ -79,13 +79,6 @@ class PreparedEpsilonZTCRelation(NamedTuple):
     conditioning_omissions: "PackedEncoderConditioningOmissionCounts"
 
 
-class PackedEpsilonZTCDocumentCounts(NamedTuple):
-    """Exact candidate and swept-observation denominators by document."""
-
-    candidate_counts: torch.Tensor
-    rate_observation_counts: torch.Tensor
-
-
 class PackedEncoderConditioningOmissionCounts(NamedTuple):
     """Rows omitted from coefficient conditioning before H projection.
 
@@ -171,36 +164,6 @@ def encoder_conditioning_omission_counts(
         omitted_coefficient_scalar_counts=skipped_scalar_counts,
         omitted_coefficient_input_bytes=(
             skipped_scalar_counts * packet.rows.values.element_size()
-        ),
-    )
-
-
-def epsilon_ztc_document_counts(
-    packet: BasisEncoderTensorPacket,
-) -> PackedEpsilonZTCDocumentCounts:
-    """Count the packet's owned accepted-parent candidates without labels."""
-
-    edge_parents = _candidate_edge_parents(packet)
-    parent_present = _present_node_mask(packet).index_select(0, edge_parents)
-    candidate_parents = edge_parents[parent_present]
-    candidate_documents = _node_document_ids(packet).index_select(
-        0,
-        candidate_parents,
-    )
-    document_count = packet.rows.document_offsets.shape[0] - 1
-    candidate_counts = torch.bincount(
-        candidate_documents,
-        minlength=document_count,
-    )
-    observed = packet.rate_observations.observed.index_select(
-        0,
-        candidate_documents,
-    )
-    return PackedEpsilonZTCDocumentCounts(
-        candidate_counts=candidate_counts,
-        rate_observation_counts=torch.bincount(
-            candidate_documents[observed],
-            minlength=document_count,
         ),
     )
 
@@ -316,11 +279,10 @@ def prepare_epsilon_ztc_relation(
         device=edge_parents.device,
     )
     parent_present = node_present.index_select(0, edge_parents)
-    selected_field_edges = edge_positions[parent_present]
-    selected_complete_edges = selected_field_edges
+    candidate_edge_positions = edge_positions[parent_present]
     selected_parents = edge_parents[parent_present]
     selected_sibling_ordinals = (
-        selected_complete_edges
+        candidate_edge_positions
         - index.child_offsets.index_select(0, selected_parents)
     )
 
@@ -419,12 +381,12 @@ def prepare_epsilon_ztc_relation(
         candidate_documents,
     )
     observed_candidate_positions = torch.nonzero(observed_candidates).flatten()
-    observed_edges = selected_field_edges.index_select(
+    observed_edges = candidate_edge_positions.index_select(
         0,
         observed_candidate_positions,
     )
     candidates = PackedEpsilonZTCCandidateEdges(
-        edge_positions=selected_complete_edges,
+        edge_positions=candidate_edge_positions,
         parent_node_positions=selected_parents,
         query_sequence_positions=query_sequence_positions,
         parent_key_positions=parent_key_positions,
@@ -444,7 +406,7 @@ def prepare_epsilon_ztc_relation(
             log_critical_epsilon=(
                 packet.intrinsic_sparsity.values.index_select(
                     0,
-                    selected_field_edges,
+                    candidate_edge_positions,
                 )[:, 0]
             ),
             rate=PackedEpsilonZTCRateTargets(
@@ -472,12 +434,10 @@ def prepare_epsilon_ztc_relation(
 __all__ = [
     "PackedEpsilonZTCCandidateEdges",
     "PackedEpsilonZTCCensoredSequenceLayout",
-    "PackedEpsilonZTCDocumentCounts",
     "PackedEncoderConditioningOmissionCounts",
     "PackedEpsilonZTCRateTargets",
     "PackedEpsilonZTCTargets",
     "PreparedEpsilonZTCRelation",
-    "epsilon_ztc_document_counts",
     "encoder_conditioning_omission_counts",
     "prepare_epsilon_ztc_relation",
 ]

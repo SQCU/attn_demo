@@ -25,7 +25,7 @@ from src.data.header import (
     TaskMetricRelation,
     TaskMetricTable,
 )
-from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
+from src.data.task_basis_types import CoefficientRowSelectionPreparation
 from src.data.haar_coefficient_types import HaarTaskBasisSourceEvidence
 from src.data.haar_task_basis import HaarTaskBasisConfig
 from src.data.haar_source_form import (
@@ -234,7 +234,7 @@ def publish_haar_task_basis_evaluation_artifacts(
     rows: PackedBasisRows,
     interpretation: HaarTaskBasisInterpretation,
     relation: TaskMetricRelation,
-    selection_preparation: UniformCoefficientRowPDFPreparation,
+    selection_preparation: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:

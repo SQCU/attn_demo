@@ -32,7 +32,7 @@ from codec.task_basis_selection_serialization import (
     coefficient_row_budget_mapping,
 )
 from src.data.task_basis_types import (
-    UniformCoefficientRowPDFPreparation,
+    CoefficientRowSelectionPreparation,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
 from src.data.video_export import write_rgb_video
@@ -68,7 +68,7 @@ class SourceFormArtifactArrival(NamedTuple):
 
 
 def task_basis_selection_descriptor(
-    selection: UniformCoefficientRowPDFPreparation,
+    selection: CoefficientRowSelectionPreparation,
 ) -> str:
     """One path-safe descriptor for the active selection execution."""
 
@@ -425,7 +425,7 @@ def _artifact_layout(
     presentation_case: str,
     source_form_functional: str,
     presentation_functional: str,
-    selection: UniformCoefficientRowPDFPreparation,
+    selection: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     size: int = 0,
     frame_rate: int = 0,
@@ -486,7 +486,7 @@ def publish_source_form_image_artifacts(
     target_fields: tuple[torch.Tensor, ...],
     reconstruction_fields: tuple[torch.Tensor, ...],
     *,
-    selection: UniformCoefficientRowPDFPreparation,
+    selection: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     source_form_functional: str,
     presentation_functional: str,
@@ -522,7 +522,7 @@ def publish_source_form_video_artifacts(
     target_frame_documents: tuple[torch.Tensor, ...],
     reconstruction_frame_documents: tuple[torch.Tensor, ...],
     *,
-    selection: UniformCoefficientRowPDFPreparation,
+    selection: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     source_form_functional: str,
     presentation_functional: str,
@@ -561,7 +561,7 @@ def publish_source_form_audio_artifacts(
     target_waveforms: tuple[torch.Tensor, ...],
     reconstruction_waveforms: tuple[torch.Tensor, ...],
     *,
-    selection: UniformCoefficientRowPDFPreparation,
+    selection: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     source_form_functional: str,
     presentation_functional: str,

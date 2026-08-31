@@ -145,7 +145,7 @@ def _document_normalized_row_pdf(
     )
 
 
-def _weighted_row_proposal_keys(
+def _weighted_row_race_keys(
     normalized_row_pdf: torch.Tensor,
     replay_uniforms: torch.Tensor,
 ) -> torch.Tensor:
@@ -166,33 +166,33 @@ def _weighted_row_proposal_keys(
 
 def _document_weighted_row_ranks(
     complete: PackedBasisRows,
-    proposal_keys: torch.Tensor,
+    race_keys: torch.Tensor,
     positive_support: torch.Tensor,
 ) -> torch.Tensor:
-    """Return each complete row's document-local weighted proposal rank."""
+    """Return every complete row's document-local weighted race rank."""
 
     row_positions = torch.arange(
-        proposal_keys.shape[0],
+        race_keys.shape[0],
         dtype=torch.int64,
-        device=proposal_keys.device,
+        device=race_keys.device,
     )
-    key_order = torch.argsort(proposal_keys, stable=True)
+    key_order = torch.argsort(race_keys, stable=True)
     keyed_rows = row_positions.index_select(0, key_order)
     document_order = torch.argsort(
         complete.document_ids.index_select(0, keyed_rows),
         stable=True,
     )
-    proposal_order = keyed_rows.index_select(0, document_order)
-    proposal_documents = complete.document_ids.index_select(
+    race_order = keyed_rows.index_select(0, document_order)
+    race_documents = complete.document_ids.index_select(
         0,
-        proposal_order,
+        race_order,
     )
     ordered_ranks = row_positions - complete.document_offsets.index_select(
         0,
-        proposal_documents,
+        race_documents,
     )
-    row_ranks = torch.empty_like(proposal_order)
-    row_ranks.index_copy_(0, proposal_order, ordered_ranks)
+    row_ranks = torch.empty_like(race_order)
+    row_ranks.index_copy_(0, race_order, ordered_ranks)
     return torch.where(
         positive_support,
         row_ranks,
@@ -202,12 +202,12 @@ def _document_weighted_row_ranks(
 
 def _node_activation_ranks(
     graph: PackedBasisRefinementGraph,
-    row_proposal_ranks: torch.Tensor,
+    row_race_ranks: torch.Tensor,
 ) -> torch.Tensor:
-    """Propagate each earliest descendant row proposal to its ancestors."""
+    """Reduce each node to its earliest descendant weighted-race rank."""
 
     index = graph.index
-    unactivated_rank = row_proposal_ranks.shape[0]
+    unactivated_rank = row_race_ranks.shape[0]
     activation_ranks = torch.full_like(
         index.node_stages,
         unactivated_rank,
@@ -215,7 +215,7 @@ def _node_activation_ranks(
     activation_ranks.scatter_reduce_(
         0,
         index.coefficient_node_positions,
-        row_proposal_ranks,
+        row_race_ranks,
         reduce="amin",
         include_self=True,
     )
@@ -244,15 +244,14 @@ def realize_coefficient_row_pdf_budget(
 
     The PDF has exactly one nonnegative weight per complete coefficient row.
     Each document is normalized and sampled independently by a replayable
-    weighted-without-replacement exponential race. Node activation ranks are
-    the earliest proposals among all coefficient rows in their descendant
-    subtrees, so every node and all rows it owns are charged exactly once at
-    first activation. The first activation group that would exceed the scalar
-    row budget terminates the accepted proposal prefix; this is not a knapsack
-    fill. Roots and the ancestor closure of source-mandatory nodes are the
-    unavoidable floor, including when that floor already exceeds the budget.
-    Final rows and rejection intervals are gathered by the shared causal graph
-    reduction, not by proposal order.
+    weighted-without-replacement exponential race. All row keys, ranks, node
+    activation ranks, and cumulative costs are tensor reductions. Each node's
+    activation rank is the minimum rank among rows in its descendant subtree,
+    so every node and all rows it owns are charged exactly once. The scalar row
+    budget admits one ranked cut; it is not a serial draw or a knapsack fill.
+    Roots and the ancestor closure of source-mandatory nodes are the unavoidable
+    floor, including when that floor already exceeds the budget. Final rows and
+    rejection intervals are gathered by the shared causal graph reduction.
     """
 
     index = intrinsic_graph.index
@@ -260,18 +259,18 @@ def realize_coefficient_row_pdf_budget(
         complete,
         selection.complete_coefficient_pdf,
     )
-    proposal_keys = _weighted_row_proposal_keys(
+    race_keys = _weighted_row_race_keys(
         normalized_pdf,
         replay_uniforms,
     )
-    row_proposal_ranks = _document_weighted_row_ranks(
+    row_race_ranks = _document_weighted_row_ranks(
         complete,
-        proposal_keys,
+        race_keys,
         normalized_pdf > 0,
     )
     node_activation_ranks = _node_activation_ranks(
         intrinsic_graph,
-        row_proposal_ranks,
+        row_race_ranks,
     )
     minimum_retained_nodes = close_refinement_node_mask(
         intrinsic_graph,
@@ -348,40 +347,21 @@ def realize_coefficient_row_pdf_budget(
     )
 
 
-def _realize_uniform_coefficient_row_budget(
-    complete: PackedBasisRows,
-    intrinsic_graph: PackedBasisRefinementGraph,
-    complete_coefficient_energy: torch.Tensor,
-    coefficient_row_budget: torch.Tensor,
-    source_identities: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> RealizedBasisRejection:
-    """Realize the immediate uniform-PDF baseline through the sole selector."""
+def uniform_complete_coefficient_row_pdf(
+    complete: CompleteTaskBasisDocuments,
+) -> torch.Tensor:
+    """Return the uniform baseline weight aligned with every complete row."""
 
-    return realize_coefficient_row_pdf_budget(
-        complete,
-        intrinsic_graph,
-        complete_coefficient_energy,
-        CoefficientRowPDFSelection(
-            coefficient_row_budget=coefficient_row_budget,
-            complete_coefficient_pdf=torch.ones(
-                complete.values.shape[0],
-                dtype=torch.float32,
-                device=complete.values.device,
-            ),
-        ),
-        replay_uniforms=coefficient_row_replay_uniforms(
-            complete,
-            source_identities,
-            replay_seed,
-        ),
+    return torch.ones(
+        complete.rows.values.shape[0],
+        dtype=torch.float32,
+        device=complete.rows.values.device,
     )
 
 
-def realize_uniform_task_basis_documents(
+def realize_task_basis_documents(
     complete: CompleteTaskBasisDocuments,
-    coefficient_row_budgets: torch.Tensor,
+    selection: CoefficientRowPDFSelection,
     source_identities: torch.Tensor,
     *,
     replay_seed: int,
@@ -391,17 +371,20 @@ def realize_uniform_task_basis_documents(
 ]:
     """Realize the one shared selected-document and rate-receipt products."""
 
-    realized = _realize_uniform_coefficient_row_budget(
+    realized = realize_coefficient_row_pdf_budget(
         complete.rows,
         complete.intrinsic_graph,
         complete.coefficient_energy,
-        coefficient_row_budgets,
-        source_identities,
-        replay_seed=replay_seed,
+        selection,
+        replay_uniforms=coefficient_row_replay_uniforms(
+            complete.rows,
+            source_identities,
+            replay_seed,
+        ),
     )
     rate = refinement_log_epsilon_rate_coordinates(
         complete.intrinsic_graph,
-        coefficient_row_budgets,
+        selection.coefficient_row_budget,
     )
     return (
         SelectedTaskBasisDocuments(
@@ -415,7 +398,7 @@ def realize_uniform_task_basis_documents(
             retained_coefficient_energy=realized.retained_coefficient_energy,
         ),
         RealizedTaskBasisSelectionRateReceipt(
-            coefficient_row_budgets=coefficient_row_budgets,
+            coefficient_row_budgets=selection.coefficient_row_budget,
             achieved_conditioning_rows=realized.document_row_counts,
             mandatory_row_floor=minimum_refinement_coefficient_row_floor(
                 complete.intrinsic_graph
@@ -485,5 +468,6 @@ __all__ = [
     "coefficient_row_replay_uniforms",
     "document_coefficient_row_budgets",
     "realize_coefficient_row_pdf_budget",
-    "realize_uniform_task_basis_documents",
+    "realize_task_basis_documents",
+    "uniform_complete_coefficient_row_pdf",
 ]

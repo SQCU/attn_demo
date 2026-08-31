@@ -50,7 +50,7 @@ from codec.task_basis_source_operations import (
     task_basis_secondary_relation,
     task_basis_source_metrics,
 )
-from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
+from src.data.task_basis_types import CoefficientRowSelectionPreparation
 from src.data.task_basis_document_execution import (
     accumulate_task_basis_document_span_receipt_relation,
     allocate_task_basis_document_receipt_relation,
@@ -397,7 +397,7 @@ class IdentitySelectionEvaluation(NamedTuple):
 
 
 class SelectionEvaluationAccumulator(NamedTuple):
-    selection_preparation: UniformCoefficientRowPDFPreparation
+    selection_preparation: CoefficientRowSelectionPreparation
     representative_source_identities: tuple[int, ...]
     task_relation_arrivals: TaskMetricRelationArrivalQueue
     secondary_relation_arrivals: TaskMetricRelationArrivalQueue
@@ -412,7 +412,7 @@ def _consume_required_source_form_artifact(
     rows,
     interpretation,
     relation,
-    selection_preparation: UniformCoefficientRowPDFPreparation,
+    selection_preparation: CoefficientRowSelectionPreparation,
     source_identity: int,
     presentation_configuration: Mapping[str, object],
     output_directory: Path,
@@ -473,7 +473,7 @@ def _evaluate_identity_selection(
     evaluation_configuration: Mapping[str, object],
     device: torch.device,
     source_identity: int,
-    selection_preparation: UniformCoefficientRowPDFPreparation,
+    selection_preparation: CoefficientRowSelectionPreparation,
     coefficient_preconditioning,
     output_directory: Path,
     publish_artifact: bool,
@@ -536,7 +536,7 @@ def _evaluate_identity_selection(
 
 
 def _selection_evaluation_accumulator(
-    selection_preparation: UniformCoefficientRowPDFPreparation,
+    selection_preparation: CoefficientRowSelectionPreparation,
     presentation_configuration: Mapping[str, object],
     device: torch.device,
 ) -> SelectionEvaluationAccumulator:

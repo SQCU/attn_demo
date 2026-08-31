@@ -106,9 +106,8 @@ def refinement_graph(
     index: ProductRefinementIndex,
     coefficient_mandatory: torch.Tensor,
     coefficient_own_log_epsilon: torch.Tensor,
-    coefficient_child_log_priority: torch.Tensor,
 ) -> PackedBasisRefinementGraph:
-    """Publish one ordered forest with distinct threshold and priority fields."""
+    """Publish one ordered forest with its descendant support threshold field."""
 
     node_order = causal_product_order(index)
     ordered_index = reindex_product_refinement(index, node_order)
@@ -117,10 +116,6 @@ def refinement_graph(
         ordered_index.coefficient_row_positions,
     )
     epsilon_values = coefficient_own_log_epsilon.index_select(
-        0,
-        ordered_index.coefficient_row_positions,
-    )
-    priority_values = coefficient_child_log_priority.index_select(
         0,
         ordered_index.coefficient_row_positions,
     )
@@ -147,29 +142,11 @@ def refinement_graph(
         reduce="amax",
         include_self=True,
     )
-    own_log_priority = torch.full(
-        (node_count,),
-        -torch.inf,
-        dtype=priority_values.dtype,
-        device=priority_values.device,
-    )
-    own_log_priority.scatter_reduce_(
-        0,
-        ordered_index.coefficient_node_positions,
-        priority_values,
-        reduce="amax",
-        include_self=True,
-    )
     return PackedBasisRefinementGraph(
         index=ordered_index,
         node_mandatory=mandatory_count > 0,
         critical_log_epsilon=critical_refinement_field(
             own_log_epsilon,
-            ordered_index.parent_positions,
-            ordered_index.node_stages,
-        ),
-        child_log_priority=critical_refinement_field(
-            own_log_priority,
             ordered_index.parent_positions,
             ordered_index.node_stages,
         ),
@@ -180,7 +157,7 @@ def _realize_refinement_node_mask(
     graph: PackedBasisRefinementGraph,
     raw_retained: torch.Tensor,
 ) -> BasisRefinementSelection:
-    """Apply one ancestor-aware node proposal to the present CSR frontier."""
+    """Apply one ancestor-aware node mask to the present CSR frontier."""
 
     index = graph.index
     node_count = index.node_stages.shape[0]
@@ -555,10 +532,6 @@ def induced_refinement_graph(
             selection.node_positions,
         ),
         critical_log_epsilon=graph.critical_log_epsilon.index_select(
-            0,
-            selection.node_positions,
-        ),
-        child_log_priority=graph.child_log_priority.index_select(
             0,
             selection.node_positions,
         ),

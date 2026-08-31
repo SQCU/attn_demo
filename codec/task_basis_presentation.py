@@ -9,7 +9,7 @@ from codec.task_basis_selection_serialization import (
     coefficient_row_budget_from_value,
 )
 from src.data.task_basis_types import (
-    UniformCoefficientRowPDFPreparation,
+    CoefficientRowSelectionPreparation,
 )
 
 
@@ -17,7 +17,7 @@ def uniform_coefficient_row_pdf_preparation(
     values: object,
     *,
     replay_seed: int,
-) -> UniformCoefficientRowPDFPreparation:
+) -> CoefficientRowSelectionPreparation:
     match values:
         case {
             "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
@@ -29,7 +29,7 @@ def uniform_coefficient_row_pdf_preparation(
                     "coefficient-row selection has fields beyond its "
                     f"PDF and budget: {remaining!r}"
                 )
-            return UniformCoefficientRowPDFPreparation(
+            return CoefficientRowSelectionPreparation(
                 coefficient_row_budget=coefficient_row_budget_from_value(
                     budget,
                     "configuration",
@@ -89,7 +89,7 @@ def task_basis_member_configuration(
 
 def task_basis_presentation_source_identities(
     presentation: Mapping[str, object],
-    selection: UniformCoefficientRowPDFPreparation,
+    selection: CoefficientRowSelectionPreparation,
 ) -> tuple[int, ...]:
     matching_cases = []
     for values in presentation["cases"]:
@@ -131,7 +131,7 @@ def task_basis_presentation_source_identities(
 
 def task_basis_training_trajectory_selection(
     presentation: Mapping[str, object],
-) -> UniformCoefficientRowPDFPreparation:
+) -> CoefficientRowSelectionPreparation:
     match presentation:
         case {
             "training_trajectory_selection": Mapping() as values,
@@ -154,7 +154,7 @@ def task_basis_training_trajectory_selection(
 def task_basis_selection_for_step(
     training: Mapping[str, object],
     step: int,
-) -> UniformCoefficientRowPDFPreparation:
+) -> CoefficientRowSelectionPreparation:
     """Bind uniform-PDF preparation and operational replay for one step."""
 
     match training:

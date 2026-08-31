@@ -485,3 +485,82 @@ and archive packing with 256 packed bricks. This is bounded integration evidence
 for imports and the moved CDF/storage operations. It is not a four-source run,
 training result, task-quality claim, or closure of the bounded-materialization
 frontier.
+
+## R15 — 2026-08-30 — generic two-operand selector seam
+
+Authority — User, 2026-08-30:
+
+> rejection smapling was specified in terms of two things: budget and pdf. a pdf that covers the entire coefficient tensor is complete. a budget which has a scalar value is compelte. that is two fields and if the serialization/morton lowering for representing causally ordered coarse-to-fine ordered coefficients was written at all, there is only one way to impose budgets on inputs. that way of imposing budgets could be a pdf drawn from converting the eps ztc field into a pdf, but any pdf would do, including a uniform pdf.
+
+Authority — User, 2026-08-30:
+
+> " The current pass’s learned estimator cannot choose its own input—it would be cyclic." would it be cyclic? construct a proof immediately under a sampling setting where the sampling budget is sampled from a distribution of budgets instead of fixed at all steps
+
+Working-tree code — the realized selector remains exactly one
+complete-row-aligned weight tensor and one scalar-per-document budget tensor:
+
+> class CoefficientRowPDFSelection(NamedTuple):
+>     coefficient_row_budget: torch.Tensor
+>     complete_coefficient_pdf: torch.Tensor
+
+Working-tree code — selection no longer enters through a uniform-specialized
+document operation. The shared realization accepts the two-field product
+directly:
+
+> def realize_task_basis_documents(
+>     complete: CompleteTaskBasisDocuments,
+>     selection: CoefficientRowPDFSelection,
+>     source_identities: torch.Tensor,
+>     *,
+>     replay_seed: int,
+> ) -> tuple[
+>     SelectedTaskBasisDocuments,
+>     RealizedTaskBasisSelectionRateReceipt,
+> ]:
+
+The integration boundary realizes the configured budget law first, constructs
+the complete-row PDF independently, and then forms the selector operand. Replay
+identity and replay-uniform construction remain arguments to the realization,
+not fields of `CoefficientRowPDFSelection`. Uniform weighting is therefore one
+PDF producer, not a second selector:
+
+> budgets = document_coefficient_row_budgets(
+>     source_identities,
+>     selection_preparation.coefficient_row_budget,
+>     replay_seed=selection_preparation.replay_seed,
+>     device=complete_documents.rows.values.device,
+> )
+> target, selection_rate = realize_task_basis_documents(
+>     complete_documents,
+>     CoefficientRowPDFSelection(
+>         coefficient_row_budget=budgets,
+>         complete_coefficient_pdf=(
+>             uniform_complete_coefficient_row_pdf(complete_documents)
+>         ),
+>     ),
+>     source_identities,
+>     replay_seed=selection_preparation.replay_seed,
+> )
+
+Consequently an external codec telescope, a frozen epsilon-ZTC field, or any
+other prior does not require another selection algorithm. Its producer must
+emit one immutable nonnegative weight aligned with each row of
+`complete.rows`; the existing generalized-Morton graph and the scalar budget
+then determine the ancestor-closed realized relation. No such nonuniform
+producer is claimed by this entry.
+
+Random budget sampling does not remove a same-pass learned fixed point. For
+complete input and graph `(X, G)`, replay randomness `U`, sampled budget `B`,
+selector reduction `R`, and learned producer `F`, allowing the current
+selection `S` to determine its own PDF requires, separately at every realized
+budget value,
+
+> S = R(X, G, CoefficientRowPDFSelection(B, F(S)), U).
+
+Sampling `B` changes which fixed-point equation is presented; it does not
+remove the dependence of `F(S)` on `S`. Random budget sweeps can supply targets
+across rates. Current-pass selection remains acyclic only when the PDF is an
+exogenous complete-row tensor, such as a uniform producer, a frozen/offline
+epsilon-ZTC producer evaluated over the complete frontier, or a codec-derived
+producer. This is a dataflow proof and static working-tree observation, not a
+runtime, training, or evaluation claim.

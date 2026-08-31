@@ -458,7 +458,6 @@ class PackedBasisRefinementGraph(NamedTuple):
     index: ProductRefinementIndex
     node_mandatory: torch.Tensor
     critical_log_epsilon: torch.Tensor
-    child_log_priority: torch.Tensor
 
 
 class CompleteTaskBasisDocuments(NamedTuple):

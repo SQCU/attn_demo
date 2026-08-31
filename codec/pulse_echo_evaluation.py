@@ -26,7 +26,7 @@ from src.data.header import (
     TaskMetricRelation,
     TaskMetricTable,
 )
-from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
+from src.data.task_basis_types import CoefficientRowSelectionPreparation
 from src.data.pulse_echo_source_documents import (
     PulseEchoSourceEvidence,
     synthesize_pulse_echo_chirplets,
@@ -225,7 +225,7 @@ def publish_pulse_echo_evaluation_artifacts(
     rows: PackedBasisRows,
     interpretation: PulseEchoTaskBasisInterpretation,
     relation: TaskMetricRelation,
-    selection_preparation: UniformCoefficientRowPDFPreparation,
+    selection_preparation: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:

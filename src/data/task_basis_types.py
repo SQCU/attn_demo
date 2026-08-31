@@ -19,8 +19,8 @@ class UniformIntegerCoefficientRowBudgetDistribution(NamedTuple):
     maximum: int
 
 
-class UniformCoefficientRowPDFPreparation(NamedTuple):
-    """Configuration-bound uniform PDF/budget law plus replay identity."""
+class CoefficientRowSelectionPreparation(NamedTuple):
+    """Configuration-bound coefficient-row selection plus replay identity."""
 
     coefficient_row_budget: (
         int | UniformIntegerCoefficientRowBudgetDistribution
@@ -55,6 +55,6 @@ __all__ = [
     "PreparedTaskBasisSourceGroup",
     "RealizedTaskBasisSelectionRateReceipt",
     "SelectedTaskBasisDocuments",
-    "UniformCoefficientRowPDFPreparation",
+    "CoefficientRowSelectionPreparation",
     "UniformIntegerCoefficientRowBudgetDistribution",
 ]

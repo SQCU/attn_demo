@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from codec.literal_numeric import literal_integer
 from src.data.task_basis_types import (
-    UniformCoefficientRowPDFPreparation,
+    CoefficientRowSelectionPreparation,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
 
@@ -137,7 +137,7 @@ def coefficient_row_budget_descriptor(
 
 
 def task_basis_selection_coordinate_mapping(
-    selection: UniformCoefficientRowPDFPreparation,
+    selection: CoefficientRowSelectionPreparation,
 ) -> dict[str, object]:
     """Serialize the complete PDF, budget policy, and replay state once."""
 

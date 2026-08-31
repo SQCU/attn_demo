@@ -362,10 +362,6 @@ def coefficient_batch_haar_relation(
             serialized_log_epsilon,
             prepared.refinement_index.coefficient_row_positions,
         ),
-        coefficient_child_log_priority=source_order_values(
-            serialized_log_epsilon,
-            prepared.refinement_index.coefficient_row_positions,
-        ),
     )
     return AnalyzedHaarTaskBasisSource(
         complete=CompleteTaskBasisDocuments(
