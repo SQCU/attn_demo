@@ -459,3 +459,29 @@ reference to `wavelets`, `mortcoder`, `surface_chroma`, or the removed render
 tool, and no codec, tool, model, or source consumer imports header-owned rows,
 graphs, packets, selections, metrics, CDF, Haar, or coefficient storage from an
 implementation module. No runtime or evaluation claim is made.
+
+## R14 — 2026-08-30 — committed runtime import and coefficient pipeline
+
+Revision `59237b9b` preserved the complete consolidation before execution and
+was pushed to `origin/main` and the workstation repository as an isolated
+runtime branch. Local compile-all completed; the Mac import could not begin
+because its Python environment has no `torch`. A clean detached checkout of
+that pushed revision on `ws-2` compiled, then exposed one missing header export:
+`PackedBasisGraphField` remained defined once in `basis_rows.py` but was not
+bound by `src.data.header`.
+
+That rejected executed revision remains intact. Revision `df192160` adds only
+the missing header binding, was committed and pushed, and was deployed into a
+new clean detached workstation checkout. Under the frozen project environment:
+
+> import src.data.header
+> import codec.task_basis_source_operations
+> import src.dnn.modules.task_basis_encoder
+> import src.dnn.modules.task_basis_decoder
+
+completed successfully. The existing coefficient-pipeline benchmark, invoked
+as the repository module at side 64 with one repetition, completed CDF analysis
+and archive packing with 256 packed bricks. This is bounded integration evidence
+for imports and the moved CDF/storage operations. It is not a four-source run,
+training result, task-quality claim, or closure of the bounded-materialization
+frontier.
