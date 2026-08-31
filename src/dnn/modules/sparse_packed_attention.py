@@ -148,7 +148,7 @@ def _sparse_packed_local_causal_block_tensors(
     return SparseAttentionBandTensors(document_ids, *band)
 
 
-def build_sparse_packed_local_causal_block_mask_from_tensors(
+def _build_sparse_packed_local_causal_block_mask_from_tensors(
     *,
     document_offsets: torch.Tensor,
     positions: torch.Tensor,
@@ -210,44 +210,6 @@ def build_sparse_packed_local_causal_block_mask_from_tensors(
     return block_mask
 
 
-def build_sparse_packed_local_causal_block_mask(
-    *,
-    document_offsets: torch.Tensor,
-    document_ids: torch.Tensor,
-    positions: torch.Tensor,
-    local_window: int,
-    block_size: int = 128,
-) -> BlockMask:
-    """Build only the block band that a local causal program can inspect.
-
-    Each forward row begins at the first query row's same-document window;
-    each reverse row ends at the last key row's same-document window. Only
-    partial boundary blocks remain supersets for ``mask_mod`` to resolve.
-    Metadata storage is linear in physical rows for a fixed local window and
-    never contains a square block-presence grid.
-    """
-
-    if document_ids.ndim != 1 or positions.shape != document_ids.shape:
-        raise ValueError("packed attention rows require aligned 1D operands")
-    if local_window <= 0 or block_size <= 0:
-        raise ValueError("local window and block size must be positive")
-    tensors = _sparse_packed_local_causal_block_tensors(
-        document_offsets,
-        document_ids,
-        positions,
-        local_window,
-        block_size,
-    )
-    return build_sparse_packed_local_causal_block_mask_from_tensors(
-        document_offsets=document_offsets,
-        positions=positions,
-        logical_row_terminal=document_offsets[-1],
-        local_window=local_window,
-        block_size=block_size,
-        tensors=tensors,
-    )
-
-
 def build_capacity_padded_local_causal_block_mask(
     *,
     document_offsets: torch.Tensor,
@@ -271,7 +233,7 @@ def build_capacity_padded_local_causal_block_mask(
         local_window,
         block_size,
     )
-    return build_sparse_packed_local_causal_block_mask_from_tensors(
+    return _build_sparse_packed_local_causal_block_mask_from_tensors(
         document_offsets=document_offsets,
         positions=positions,
         logical_row_terminal=row_terminal,
@@ -284,6 +246,4 @@ def build_capacity_padded_local_causal_block_mask(
 __all__ = [
     "SparseAttentionBandTensors",
     "build_capacity_padded_local_causal_block_mask",
-    "build_sparse_packed_local_causal_block_mask",
-    "build_sparse_packed_local_causal_block_mask_from_tensors",
 ]

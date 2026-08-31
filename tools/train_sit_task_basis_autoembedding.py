@@ -411,7 +411,6 @@ def train(configuration_path: str | Path) -> Path:
     sources = {
         member.name: open_task_basis_source(
             member.source_case,
-            model_configuration=model_values,
             dataset_configuration=member.dataset_configuration,
             source_configuration=member.source_configuration,
             device=device,

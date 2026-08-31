@@ -1,5 +1,24 @@
 # Task-basis source boundary SPEC
 
+## User, 2026-08-31 — products are not transcribed adapters
+
+> are you writing hundreds of lines of code htat could have been *args,
+> **kwargs? please fix all struct unloading and repacking pythonslop
+
+> use structural pattern matching where relevant too
+
+## User, 2026-08-31 — one construction, old alternatives deleted
+
+> "the old x still does y" then make it use the new contract and modules or
+> subsume it into the current code by replacing all callers with the current
+> caller then get rid o the old one. refactoring means recovering capabilities
+> then *getting rid of old shit*. we *have to refactor* or our code becomes
+> unusable
+
+> why is there a pattern of push and pull instead of using the esingle correct
+> construction in one place, deleting all attempts to inline alternatives, and
+> settling the issue forever?
+
 ## User, 2026-08-30 — eliminate specialized shared semantics
 
 > why or how are there specialized types which exist only for audio and not for other data? what has been inlined or placed at the wrong site of responsibility in the codebase if this happened? who fucked around and what repo rules were violated? how is this to be handled and how are you going to eliminate all duplicated or 'specialized' (never allwoed) code?

@@ -2,75 +2,155 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import torch
 
+from codec.task_basis_artifacts import representative_document_indices
+from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
+    PackedSampledFields,
     TaskMetricRelation,
     TaskMetricTable,
+    mixed_radix_coordinates,
     normalized_group_histogram_kl,
+    packed_document_ids,
+    packed_local_positions,
     sum_by,
+    task_metric_table,
+    weighted_grouped_coordinate_covariance,
 )
 
 
-def _packed_domain_coordinates(
+_FIELD_METRIC_REDUCTION_CHUNK_ROWS = 65536
+
+
+def packed_field_domains_match(
+    target: PackedSampledFields,
+    reconstruction: PackedSampledFields,
+) -> bool:
+    """Compare the literal ragged domains of two sampled-field relations."""
+
+    return (
+        tuple(target.values.shape) == tuple(reconstruction.values.shape)
+        and torch.equal(
+            target.document_offsets,
+            reconstruction.document_offsets,
+        )
+        and torch.equal(target.domain_extents, reconstruction.domain_extents)
+        and torch.equal(
+            target.runtime_scalar_counts,
+            reconstruction.runtime_scalar_counts,
+        )
+    )
+
+
+def _packed_field_coordinates(
     document_offsets: torch.Tensor,
     domain_extents: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Recover mixed-radix coordinates for one ragged device relation."""
+    """Apply the shared mixed-radix lowering to each ragged document."""
 
     document_count = domain_extents.shape[0]
-    document_ids = torch.repeat_interleave(
-        torch.arange(
-            document_count,
-            dtype=torch.int64,
-            device=document_offsets.device,
-        ),
-        document_offsets.diff(),
-    )
-    row_count = document_ids.shape[0]
-    local_ordinals = (
-        torch.arange(
-            row_count,
-            dtype=torch.int64,
-            device=document_offsets.device,
+    document_ids = packed_document_ids(document_offsets)
+    local_positions = packed_local_positions(document_offsets)
+    coordinates = torch.cat(
+        tuple(
+            mixed_radix_coordinates(
+                local_positions[
+                    int(document_offsets[document]):
+                    int(document_offsets[document + 1])
+                ],
+                domain_extents[document],
+            )
+            for document in range(document_count)
         )
-        - document_offsets.index_select(0, document_ids)
-    )
-    row_extents = domain_extents.index_select(0, document_ids)
-    reverse_products = torch.flip(
-        torch.cumprod(torch.flip(row_extents, dims=(1,)), dim=1),
-        dims=(1,),
-    )
-    strides = torch.cat(
-        (
-            reverse_products[:, 1:],
-            torch.ones(
-                row_count,
-                1,
-                dtype=torch.int64,
-                device=document_offsets.device,
-            ),
-        ),
-        dim=1,
-    )
-    coordinates = torch.remainder(
-        torch.div(
-            local_ordinals[:, None],
-            strides,
-            rounding_mode="floor",
-        ),
-        row_extents,
     )
     return document_ids, coordinates
 
 
+def undefined_packed_field_temporal_metric_relation(
+    source_identities: torch.Tensor,
+    reference_values: torch.Tensor,
+    *,
+    functional_name: str,
+    temporal_axis_names: tuple[str, ...],
+    support_axis_names: tuple[str, ...],
+) -> TaskMetricRelation:
+    """Retain one source-neutral secondary-field schema without a domain."""
+
+    amplitude_metric = f"error_after_{functional_name}_mse"
+    color_metric = f"channel_histogram_kl_after_{functional_name}"
+    document_count = source_identities.shape[0]
+    covariance_names, _ = weighted_grouped_coordinate_covariance(
+        reference_values.new_empty(0),
+        source_identities.new_empty(0),
+        reference_values.new_empty((0, len(support_axis_names))),
+        support_axis_names,
+        group_count=document_count,
+        metric_name_prefix="spatial_error_covariance_",
+        chunk_rows=_FIELD_METRIC_REDUCTION_CHUNK_ROWS,
+    )
+    undefined = reference_values.new_full(
+        (document_count, 1),
+        torch.nan,
+        dtype=torch.float32,
+    )
+    match temporal_axis_names:
+        case ():
+            time_coordinates = source_identities[:, None]
+            time_columns = undefined.expand(
+                document_count,
+                2 + len(covariance_names),
+            )
+        case _:
+            time_coordinates = source_identities.new_empty(
+                (0, 1 + len(temporal_axis_names))
+            )
+            time_columns = undefined.new_empty(
+                (0, 2 + len(covariance_names))
+            )
+    return TaskMetricRelation(
+        basis_name=functional_name,
+        retained_population_tables=(
+            "secondary_document",
+            "secondary_channel_histogram_time",
+        ),
+        tables=(
+            TaskMetricTable(
+                name="secondary_document",
+                axis_names=("source_identity",),
+                axis_coordinates=source_identities[:, None],
+                metric_names=(amplitude_metric,),
+                metric_columns=undefined,
+            ),
+            TaskMetricTable(
+                name="secondary_field_time",
+                axis_names=("source_identity",) + temporal_axis_names,
+                axis_coordinates=time_coordinates,
+                metric_names=(amplitude_metric, color_metric)
+                + covariance_names,
+                metric_columns=time_columns,
+            ),
+            TaskMetricTable(
+                name="secondary_channel_histogram_time",
+                axis_names=("source_identity",)
+                + temporal_axis_names
+                + ("channel",),
+                axis_coordinates=source_identities.new_empty(
+                    (0, 2 + len(temporal_axis_names))
+                ),
+                metric_names=(color_metric,),
+                metric_columns=undefined.new_empty((0, 1)),
+            ),
+        ),
+    )
+
+
 def packed_field_temporal_metric_relation(
     source_identities: torch.Tensor,
-    document_offsets: torch.Tensor,
-    domain_extents: torch.Tensor,
-    runtime_scalar_counts: torch.Tensor,
-    target: torch.Tensor,
-    reconstruction: torch.Tensor,
+    target: PackedSampledFields,
+    reconstruction: PackedSampledFields,
     *,
     functional_name: str,
     temporal_axis_names: tuple[str, ...],
@@ -80,20 +160,37 @@ def packed_field_temporal_metric_relation(
 ) -> TaskMetricRelation:
     """Measure one ragged field population at its full temporal product."""
 
-    document_count = domain_extents.shape[0]
-    scalar_capacity = target.shape[1]
-    document_ids, coordinates = _packed_domain_coordinates(
-        document_offsets,
-        domain_extents,
+    match packed_field_domains_match(
+        target,
+        reconstruction,
+    ):
+        case True:
+            pass
+        case False:
+            return undefined_packed_field_temporal_metric_relation(
+                source_identities,
+                target.values,
+                functional_name=functional_name,
+                temporal_axis_names=temporal_axis_names,
+                support_axis_names=support_axis_names,
+            )
+    document_count = target.domain_extents.shape[0]
+    scalar_capacity = target.values.shape[1]
+    document_ids, coordinates = _packed_field_coordinates(
+        target.document_offsets,
+        target.domain_extents,
     )
-    target_values = target.to(torch.float32)
-    reconstruction_values = reconstruction.to(torch.float32)
+    target_values = target.values.to(torch.float32)
+    reconstruction_values = reconstruction.values.to(torch.float32)
     scalar_lanes = torch.arange(
         scalar_capacity,
         dtype=torch.int64,
-        device=target.device,
+        device=target.values.device,
     )
-    row_scalar_counts = runtime_scalar_counts.index_select(0, document_ids)
+    row_scalar_counts = target.runtime_scalar_counts.index_select(
+        0,
+        document_ids,
+    )
     live = scalar_lanes[None, :] < row_scalar_counts[:, None]
     squared_error = (target_values - reconstruction_values).square() * live
     row_squared_error = squared_error.sum(1)
@@ -101,7 +198,7 @@ def packed_field_temporal_metric_relation(
     temporal_ordinals = torch.tensor(
         temporal_axis_ordinals,
         dtype=torch.int64,
-        device=target.device,
+        device=target.values.device,
     )
     time_relation = torch.cat(
         (
@@ -159,70 +256,35 @@ def packed_field_temporal_metric_relation(
     ).reshape(time_count, scalar_capacity)
     time_lane_live = (
         scalar_lanes[None, :]
-        < runtime_scalar_counts.index_select(0, time_documents)[:, None]
+        < target.runtime_scalar_counts.index_select(0, time_documents)[:, None]
     )
     mean_histogram_kl = (
         (histogram_kl * time_lane_live).sum(1)
         / time_lane_live.sum(1).clamp_min(1)
     )
 
-    match support_axis_names:
-        case ():
-            # The empty support product carries no error-covariance columns.
-            covariance_pairs: tuple[tuple[int, int], ...] = ()
-            covariance = row_squared_error.new_zeros(time_count, 0)
-        case _:
-            support_ordinals = torch.tensor(
-                support_axis_ordinals,
-                dtype=torch.int64,
-                device=target.device,
-            )
-            support_coordinates = coordinates.index_select(1, support_ordinals)
-            support_extents = domain_extents.index_select(
-                0,
-                document_ids,
-            ).index_select(1, support_ordinals)
-            normalized_support = support_coordinates.to(torch.float32) / (
-                support_extents - 1
-            ).clamp_min(1).to(torch.float32)
-            weight_sum = time_squared_error.clamp_min(
-                torch.finfo(torch.float32).tiny
-            )
-            support_means = torch.stack(
-                tuple(
-                    sum_by(
-                        row_squared_error * normalized_support[:, axis],
-                        time_groups,
-                        time_count,
-                    )
-                    / weight_sum
-                    for axis in range(len(support_axis_names))
-                ),
-                dim=1,
-            )
-            centered_support = normalized_support - support_means.index_select(
-                0,
-                time_groups,
-            )
-            covariance_pairs = tuple(
-                (left, right)
-                for left in range(len(support_axis_names))
-                for right in range(left, len(support_axis_names))
-            )
-            covariance = torch.stack(
-                tuple(
-                    sum_by(
-                        row_squared_error
-                        * centered_support[:, left]
-                        * centered_support[:, right],
-                        time_groups,
-                        time_count,
-                    )
-                    / weight_sum
-                    for left, right in covariance_pairs
-                ),
-                dim=1,
-            )
+    support_ordinals = torch.tensor(
+        support_axis_ordinals,
+        dtype=torch.int64,
+        device=target.values.device,
+    )
+    support_coordinates = coordinates.index_select(1, support_ordinals)
+    support_extents = target.domain_extents.index_select(
+        0,
+        document_ids,
+    ).index_select(1, support_ordinals)
+    normalized_support = support_coordinates.to(torch.float64) / (
+        support_extents - 1
+    ).clamp_min(1).to(torch.float64)
+    covariance_names, covariance = weighted_grouped_coordinate_covariance(
+        row_squared_error,
+        time_groups,
+        normalized_support,
+        support_axis_names,
+        group_count=time_count,
+        metric_name_prefix="spatial_error_covariance_",
+        chunk_rows=_FIELD_METRIC_REDUCTION_CHUNK_ROWS,
+    )
 
     document_squared_error = sum_by(
         row_squared_error,
@@ -236,11 +298,6 @@ def packed_field_temporal_metric_relation(
     )
     amplitude_metric = f"error_after_{functional_name}_mse"
     color_metric = f"channel_histogram_kl_after_{functional_name}"
-    covariance_names = tuple(
-        f"spatial_error_covariance_{support_axis_names[left]}_"
-        f"{support_axis_names[right]}"
-        for left, right in covariance_pairs
-    )
     time_axis_coordinates = torch.cat(
         (
             source_identities.index_select(0, time_documents)[:, None],
@@ -314,4 +371,110 @@ def packed_field_temporal_metric_relation(
     )
 
 
-__all__ = ["packed_field_temporal_metric_relation"]
+def packed_field_task_basis_interpretation(
+    source_identities: torch.Tensor,
+    target: PackedSampledFields,
+    reconstruction: PackedSampledFields,
+    *,
+    functional_name: str,
+    temporal_axis_names: tuple[str, ...],
+    temporal_axis_ordinals: tuple[int, ...],
+    support_axis_names: tuple[str, ...],
+    support_axis_ordinals: tuple[int, ...],
+) -> TaskBasisInterpretation:
+    """Build the one secondary-field interpretation from a synthesized pair."""
+
+    relation = packed_field_temporal_metric_relation(
+        source_identities,
+        target,
+        reconstruction,
+        functional_name=functional_name,
+        temporal_axis_names=temporal_axis_names,
+        temporal_axis_ordinals=temporal_axis_ordinals,
+        support_axis_names=support_axis_names,
+        support_axis_ordinals=support_axis_ordinals,
+    )
+    match packed_field_domains_match(target, reconstruction):
+        case True:
+            retained_reconstruction = reconstruction
+        case False:
+            retained_reconstruction = None
+    return TaskBasisInterpretation(
+        relation=relation,
+        target=target,
+        reconstruction=retained_reconstruction,
+    )
+
+
+def _selected_packed_field_document_pairs(
+    target: PackedSampledFields,
+    reconstruction: PackedSampledFields,
+    selected_documents: Sequence[int],
+) -> tuple[tuple[torch.Tensor, ...], tuple[torch.Tensor, ...]]:
+    """Extract selected target/reconstruction fields in packed document order."""
+
+    target_fields = []
+    reconstruction_fields = []
+    for document in selected_documents:
+        target_begin = int(target.document_offsets[document])
+        target_end = int(target.document_offsets[document + 1])
+        target_extents = tuple(
+            int(value) for value in target.domain_extents[document]
+        )
+        target_scalar_count = int(target.runtime_scalar_counts[document])
+        target_fields.append(
+            target.values[
+                target_begin:target_end,
+                :target_scalar_count,
+            ].reshape(*target_extents, target_scalar_count)
+        )
+        reconstruction_begin = int(reconstruction.document_offsets[document])
+        reconstruction_end = int(
+            reconstruction.document_offsets[document + 1]
+        )
+        reconstruction_extents = tuple(
+            int(value) for value in reconstruction.domain_extents[document]
+        )
+        reconstruction_scalar_count = int(
+            reconstruction.runtime_scalar_counts[document]
+        )
+        reconstruction_fields.append(
+            reconstruction.values[
+                reconstruction_begin:reconstruction_end,
+                :reconstruction_scalar_count,
+            ].reshape(*reconstruction_extents, reconstruction_scalar_count)
+        )
+    return tuple(target_fields), tuple(reconstruction_fields)
+
+
+def selected_representative_packed_field_pairs(
+    relation: TaskMetricRelation,
+    target: PackedSampledFields,
+    reconstruction: PackedSampledFields,
+    representative_source_identities: tuple[int, ...],
+) -> tuple[
+    torch.Tensor,
+    tuple[torch.Tensor, ...],
+    tuple[torch.Tensor, ...],
+]:
+    """Resolve and extract representative packed fields once."""
+
+    selected = representative_document_indices(
+        task_metric_table(relation, "document"),
+        representative_source_identities,
+    )
+    target_fields, reconstruction_fields = _selected_packed_field_document_pairs(
+        target,
+        reconstruction,
+        tuple(int(value) for value in selected),
+    )
+    return selected, target_fields, reconstruction_fields
+
+
+__all__ = [
+    "packed_field_domains_match",
+    "packed_field_task_basis_interpretation",
+    "packed_field_temporal_metric_relation",
+    "selected_representative_packed_field_pairs",
+    "undefined_packed_field_temporal_metric_relation",
+]

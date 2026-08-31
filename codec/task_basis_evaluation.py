@@ -15,35 +15,6 @@ from de_fault_transformer.cuda_arrival import (
 from src.data.header import (
     TaskMetricRelation,
     TaskMetricTable,
-    basis_graph_field_document_relation,
-    task_metric_table,
-)
-from src.dnn.modules.task_basis_metadata_types import (
-    METADATA_GEOMETRY_METRIC_NAMES,
-    METADATA_SPARSITY_METRIC_NAMES,
-)
-from src.dnn.modules.task_basis_operations import (
-    task_basis_decoded_geometry_metric_columns,
-)
-TASK_BASIS_SEQUENCE_RATE_METRIC_NAMES = (
-    "metadata_img_rows",
-    "metadata_img_rvq_tokens",
-    "intrinsic_sparsity_rvq_tokens",
-    "realized_rejection_graph_rvq_tokens",
-    "total_metadata_tokens",
-    "intrinsic_sparsity_field_nodes",
-    "realized_rejection_graph_nodes",
-    "conditioning_selected_coefficient_rows",
-    "complete_output_coefficient_rows",
-    "conditioning_selected_coefficient_scalars",
-    "complete_output_coefficient_scalars",
-    "continuous_latent_scalars",
-    "encoder_attention_sequence_positions",
-    "decoder_attention_sequence_positions",
-    "encoder_metadata_attention_position_fraction",
-    "decoder_metadata_attention_position_fraction",
-    "intrinsic_nodes_per_rvq_token",
-    "realized_nodes_per_rvq_token",
 )
 
 class TaskMetricTableHostReceipt(NamedTuple):
@@ -126,145 +97,6 @@ class _TaskMetricColumnDeviceSummary(NamedTuple):
 
 
 _TASK_METRIC_SUMMARY_CHUNK_ROWS = 65536
-
-
-def task_basis_sequence_rate_columns(
-    packet,
-    encoder_output,
-    reconstruction,
-) -> torch.Tensor:
-    """Measure the one literal logical header/body sequence per document."""
-
-    encoding = encoder_output.encoding
-    metadata = encoder_output.metadata_tokens
-    metadata_tokens = encoding.metadata_document_offsets.diff()
-    intrinsic_tokens = metadata.sparsity_token_counts[:, 0]
-    realized_tokens = metadata.sparsity_token_counts[:, 1]
-    metadata_img_tokens = metadata_tokens - intrinsic_tokens - realized_tokens
-    conditioning_rows = packet.rows.document_offsets.diff()
-    complete_output_rows = reconstruction.document_offsets.diff()
-    conditioning_scalars = torch.zeros_like(conditioning_rows).index_add(
-        0,
-        packet.rows.document_ids,
-        packet.rows.valid_counts,
-    )
-    complete_output_scalars = torch.zeros_like(complete_output_rows).index_add(
-        0,
-        reconstruction.document_ids,
-        reconstruction.valid_counts,
-    )
-    _, intrinsic_offsets = basis_graph_field_document_relation(
-        packet.intrinsic_sparsity
-    )
-    _, realized_offsets = basis_graph_field_document_relation(
-        packet.realized_sparsity
-    )
-    intrinsic_nodes = intrinsic_offsets.diff()
-    realized_nodes = realized_offsets.diff()
-    encoder_attention_positions = metadata_tokens + conditioning_rows
-    decoder_attention_positions = metadata_tokens + complete_output_rows
-    latent_scalars = conditioning_rows * encoding.latent_scalar_width
-    return torch.stack(
-        (
-            packet.metadata_img_document_row_offsets.diff(),
-            metadata_img_tokens,
-            intrinsic_tokens,
-            realized_tokens,
-            metadata_tokens,
-            intrinsic_nodes,
-            realized_nodes,
-            conditioning_rows,
-            complete_output_rows,
-            conditioning_scalars,
-            complete_output_scalars,
-            latent_scalars,
-            encoder_attention_positions,
-            decoder_attention_positions,
-            metadata_tokens.to(torch.float64)
-            / encoder_attention_positions.clamp_min(1).to(torch.float64),
-            metadata_tokens.to(torch.float64)
-            / decoder_attention_positions.clamp_min(1).to(torch.float64),
-            intrinsic_nodes.to(torch.float64)
-            / intrinsic_tokens.clamp_min(1).to(torch.float64),
-            realized_nodes.to(torch.float64)
-            / realized_tokens.clamp_min(1).to(torch.float64),
-        ),
-        dim=1,
-    ).to(torch.float64)
-
-
-def append_task_sequence_rate_relation(
-    relation: TaskMetricRelation,
-    packet,
-    encoder_output,
-    reconstruction,
-    decoded_geometry,
-) -> TaskMetricRelation:
-    """Attach literal sequence rates to the same task metric relation.
-
-    The transmitted sequence is counted from its actual ragged operands:
-    geometry RVQ tokens, intrinsic sparsity-field RVQ tokens, realized
-    rejection-graph RVQ tokens, selected conditioning rows, and complete
-    decoder-output rows. Graph-node
-    populations measure how much structure each literal block-RVQ prefix
-    summarizes; they are not themselves attention positions.
-    """
-
-    document_table = task_metric_table(relation, "document")
-    metadata = encoder_output.metadata_tokens
-    geometry_metric_columns = task_basis_decoded_geometry_metric_columns(
-        packet,
-        metadata,
-        decoded_geometry,
-    )
-    epsilon_ztc = encoder_output.epsilon_ztc.training
-    augmented_document_table = TaskMetricTable(
-        name=document_table.name,
-        axis_names=document_table.axis_names,
-        axis_coordinates=document_table.axis_coordinates,
-        metric_names=(
-            document_table.metric_names
-            + METADATA_GEOMETRY_METRIC_NAMES
-            + METADATA_SPARSITY_METRIC_NAMES
-            + epsilon_ztc.metric_names
-        ),
-        metric_columns=torch.cat(
-            (
-                document_table.metric_columns,
-                geometry_metric_columns,
-                metadata.sparsity_metric_columns,
-                epsilon_ztc.metric_columns,
-            ),
-            dim=1,
-        ),
-    )
-    rate_columns = task_basis_sequence_rate_columns(
-        packet,
-        encoder_output,
-        reconstruction,
-    )
-    retained_tables = []
-    for table in relation.tables:
-        match table.name:
-            case "document":
-                retained_tables.append(augmented_document_table)
-            case _:
-                retained_tables.append(table)
-    return TaskMetricRelation(
-        basis_name=relation.basis_name,
-        retained_population_tables=relation.retained_population_tables
-        + ("sequence_rate",),
-        tables=tuple(retained_tables)
-        + (
-            TaskMetricTable(
-                name="sequence_rate",
-                axis_names=document_table.axis_names,
-                axis_coordinates=document_table.axis_coordinates,
-                metric_names=TASK_BASIS_SEQUENCE_RATE_METRIC_NAMES,
-                metric_columns=rate_columns,
-            ),
-        ),
-    )
 
 
 def _task_metric_relation_arrival_layout(
@@ -722,13 +554,9 @@ def concatenate_task_metric_relation_receipts(
     """Combine host receipts without reconstructing suppressed populations."""
 
     first = relations[0]
-    return TaskMetricRelationHostReceipt(
-        basis_name=first.basis_name,
-        retained_population_tables=first.retained_population_tables,
+    return first._replace(
         tables=tuple(
-            TaskMetricTableHostReceipt(
-                name=first_table.name,
-                axis_names=first_table.axis_names,
+            first_table._replace(
                 population_row_count=sum(
                     relation.tables[table_index].population_row_count
                     for relation in relations
@@ -739,7 +567,6 @@ def concatenate_task_metric_relation_receipts(
                         for relation in relations
                     )
                 ),
-                metric_names=first_table.metric_names,
                 metric_columns=torch.cat(
                     tuple(
                         relation.tables[table_index].metric_columns
@@ -788,28 +615,6 @@ def concatenate_task_metric_relation_receipts(
     )
 
 
-def task_metric_receipt_table(
-    relation: TaskMetricRelationHostReceipt,
-    name: str,
-) -> TaskMetricTableHostReceipt:
-    """Select one uniquely named table from a host receipt."""
-
-    selected = []
-    for table in relation.tables:
-        match table.name == name:
-            case True:
-                selected.append(table)
-            case False:
-                pass
-    match tuple(selected):
-        case (table,):
-            return table
-        case malformed:
-            raise KeyError(
-                f"metric receipt table {name!r} is not unique: {malformed!r}"
-            )
-
-
 def _metric_distribution_from_receipt(
     table: TaskMetricTableHostReceipt,
     metric_position: int,
@@ -851,59 +656,6 @@ def _metric_distribution_from_receipt(
                 "values_retained": retain_values,
                 "values": retained_values,
             }
-
-
-def serialize_task_metric_relation(
-    relation: TaskMetricRelationHostReceipt,
-) -> dict[str, object]:
-    """Retain population rows and mean/variance for every task measure."""
-
-    match relation:
-        case TaskMetricRelationHostReceipt() as receipt:
-            pass
-        case malformed:
-            raise TypeError(
-                "task metric serialization requires a consumed host arrival, "
-                f"not {malformed!r}"
-            )
-    output = []
-    for table in receipt.tables:
-        retain_population = table.name in receipt.retained_population_tables
-        match retain_population:
-            case True:
-                retained_coordinates = table.axis_coordinates.tolist()
-                retained_columns = {
-                    name: table.metric_columns[:, index].tolist()
-                    for index, name in enumerate(table.metric_names)
-                }
-            case False:
-                retained_coordinates = []
-                retained_columns = {}
-        output.append(
-            {
-                "name": table.name,
-                "axes": list(table.axis_names),
-                "population_retained": retain_population,
-                "population_row_count": table.population_row_count,
-                "coordinates": retained_coordinates,
-                "columns": retained_columns,
-                "distributions": {
-                    name: _metric_distribution_from_receipt(
-                        table,
-                        index,
-                        retain_values=retain_population,
-                    )
-                    for index, name in enumerate(table.metric_names)
-                },
-            }
-        )
-    return {
-        "basis": receipt.basis_name,
-        "retained_population_tables": list(
-            receipt.retained_population_tables
-        ),
-        "tables": output,
-    }
 
 
 def _reported_quality_metric(name: str) -> bool:
@@ -992,18 +744,7 @@ def serialize_task_basis_quality_relation(
 
 
 __all__ = [
-    "TaskMetricRelationArrival",
-    "TaskMetricRelationArrivalPublisher",
     "TaskMetricRelationArrivalQueue",
-    "TaskMetricRelationArrivalQueueStatistics",
-    "TaskMetricRelationHostReceipt",
-    "TaskMetricTableHostReceipt",
-    "TaskMetricRelation",
-    "append_task_sequence_rate_relation",
     "concatenate_task_metric_relation_receipts",
-    "consume_task_metric_relation_arrival",
-    "serialize_task_metric_relation",
     "serialize_task_basis_quality_relation",
-    "task_basis_sequence_rate_columns",
-    "task_metric_receipt_table",
 ]

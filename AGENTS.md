@@ -318,6 +318,43 @@ and inherited branches do not bypass the rule.
 
 ## Coefficient data authority
 
+### One sampled-field carrier
+
+> “why is there a pattern of push and pull instead of using the esingle
+> correct construction in one place, deleting all attempts to inline
+> alternatives, and settling the issue forever?”
+>
+> — User, 2026-08-31
+
+`PackedSampledFields` is the single storage product for every ragged sampled
+field on either side of an explicit analysis/synthesis boundary: values,
+document offsets, domain extents, and runtime scalar counts. Source evidence
+composes that product with genuinely source-owned operands; it may not repeat
+those four fields, expose forwarding properties, or add a source-named carrier
+with the same shape. Domain comparison, mixed-radix coordinate recovery,
+undefined secondary relations, bounded covariance, and selected-document
+extraction each have one source-neutral implementation. Replace every caller
+before deleting an old definition; aliases, wrappers, fallbacks, and dead
+exports do not count as refactoring.
+
+### No product transcription adapters
+
+> “are you writing hundreds of lines of code htat could have been *args,
+> **kwargs? please fix all struct unloading and repacking pythonslop”
+>
+> “use structural pattern matching where relevant too”
+>
+> — User, 2026-08-31
+
+Pass an immutable product intact when the callee consumes that product. For
+an exactly identical destination schema, use the product directly, `_replace`,
+`*product`, or `**product._asdict()` instead of spelling every field again.
+When one schema extends or projects another, that transformation has one named
+owner; callers use it rather than inlining the projection. Use Python 3.10
+structural pattern matching where source-case or evidence-type discrimination
+is part of the operation. Variadic forwarding may not blur distinct schemas,
+bypass literal configuration validation, or hide genuinely computed operands.
+
 `src.data.CoefficientBatch` is source-side storage for the Haar basis, not an
 alternate model API. Audio chirplets, motion chirplets, pulse-echo chirplets,
 and Haar all lower to the one `PackedBasisRows` relation before model execution. Each row names one explicit

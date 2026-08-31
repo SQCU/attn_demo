@@ -14,7 +14,6 @@ with the expected machine identity.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import shlex
 import subprocess
 from typing import NamedTuple, Sequence, TypeAlias
@@ -61,32 +60,12 @@ class RemoteJob(NamedTuple):
 
 
 class ReadOnlyInputArtifact(NamedTuple):
-    """One digest-bound repository-relative input staged onto an island."""
+    """One digest-bound repository-relative input declared to an island."""
 
     label: str
     path: str
     size: int
     sha256: str
-
-
-class ReadOnlyInputStaging(NamedTuple):
-    """The Mac source for one remote read-only input artifact."""
-
-    source_path: str
-    artifact: ReadOnlyInputArtifact
-
-
-def read_only_input_mapping(
-    artifact: ReadOnlyInputArtifact,
-) -> dict[str, object]:
-    """Publish the one literal form shared by launch and retention records."""
-
-    return {
-        "label": artifact.label,
-        "path": artifact.path,
-        "size": artifact.size,
-        "sha256": artifact.sha256,
-    }
 
 
 class RemoteRepositoryState(NamedTuple):
@@ -203,7 +182,7 @@ def resolve_transport(
 
 def _input_artifact_argument(artifact: ReadOnlyInputArtifact) -> str:
     return json.dumps(
-        read_only_input_mapping(artifact),
+        artifact._asdict(),
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -364,82 +343,6 @@ def verify_read_only_input_artifacts(
                     f"{artifact.label!r} {artifact.path!r}: "
                     f"{completed.stderr.strip()}"
                 )
-
-
-def stage_read_only_input_artifacts(
-    transport: str,
-    remote_root: str,
-    local_root: str | Path,
-    stagings: Sequence[ReadOnlyInputStaging],
-) -> None:
-    """Stage exact Mac files, then atomically publish them mode 0444."""
-
-    local = Path(local_root)
-    for staging in stagings:
-        artifact = staging.artifact
-        pending_path = f"{artifact.path}.pending"
-        parent = Path(artifact.path).parent.as_posix()
-        prepared = _ssh(
-            transport,
-            f"cd {shlex.quote(remote_root)} && "
-            f"mkdir -p {shlex.quote(parent)}",
-        )
-        match prepared.returncode:
-            case 0:
-                pass
-            case _:
-                raise RuntimeError(
-                    f"could not prepare remote input directory {parent!r}: "
-                    f"{prepared.stderr.strip()}"
-                )
-        remote_pending = (
-            f"{remote_root.rstrip('/')}/{pending_path}"
-        )
-        transferred = subprocess.run(
-            (
-                "rsync",
-                "--archive",
-                "--checksum",
-                "--timeout=30",
-                "--rsh=ssh -o BatchMode=yes -o ConnectTimeout=6",
-                str(local / staging.source_path),
-                f"{transport}:{shlex.quote(remote_pending)}",
-            ),
-            capture_output=True,
-            text=True,
-        )
-        match transferred.returncode:
-            case 0:
-                pass
-            case _:
-                raise RuntimeError(
-                    f"could not stage read-only input {artifact.label!r}: "
-                    f"{transferred.stderr.strip()}"
-                )
-        published = _ssh(
-            transport,
-            (
-                f"cd {shlex.quote(remote_root)} && "
-                f"{_input_content_predicate(pending_path, artifact)} && "
-                f"chmod 0444 {shlex.quote(pending_path)} && "
-                f"{_read_only_input_predicate(pending_path, artifact)} && "
-                f"mv -f {shlex.quote(pending_path)} "
-                f"{shlex.quote(artifact.path)}"
-            ),
-        )
-        match published.returncode:
-            case 0:
-                pass
-            case _:
-                raise RuntimeError(
-                    f"could not publish read-only input {artifact.label!r}: "
-                    f"{published.stderr.strip()}"
-                )
-    verify_read_only_input_artifacts(
-        transport,
-        remote_root,
-        tuple(staging.artifact for staging in stagings),
-    )
 
 
 def job_state(transport: str, job: RemoteJob) -> RemoteJobState:
@@ -628,7 +531,6 @@ __all__ = [
     "ExitedJob",
     "LostJob",
     "ReadOnlyInputArtifact",
-    "ReadOnlyInputStaging",
     "RemoteJob",
     "RemoteRepositoryState",
     "RemoteJobState",
@@ -641,9 +543,7 @@ __all__ = [
     "remote_repository_state",
     "remote_retained_entries",
     "remote_retained_files",
-    "read_only_input_mapping",
     "renew_retention_lease",
     "start_detached",
-    "stage_read_only_input_artifacts",
     "verify_read_only_input_artifacts",
 ]

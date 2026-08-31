@@ -11,34 +11,29 @@ from de_fault_transformer.integer_metadata_rvq import (
     straight_through_integer_atoms,
 )
 
-from src.data import basis_geometry as basis_geometry_schema
 from src.data.header import (
     BasisEncoderTensorPacket,
     COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
+    PackedEpsilonZTCCandidateEdges,
+    PackedEpsilonZTCCensoredSequenceLayout,
     PackedBasisLayout,
     PackedBasisRows,
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+    SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
+    SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
     align_basis_rows,
+    basis_rows_with_values,
     basis_graph_field_document_relation,
     coefficient_population_sigmas,
     live_scalar_mask,
-    precondition_coefficient_values,
-    restore_coefficient_values,
-)
-from src.data.epsilon_ztc_estimator_relation import (
-    PackedEpsilonZTCCandidateEdges,
-    PackedEpsilonZTCCensoredSequenceLayout,
-    prepare_epsilon_ztc_relation,
-)
-from src.data.local_causal_cones import (
     local_causal_cone_starts,
     maximal_capacity_partition,
-)
-from src.data.task_basis_document_execution import (
+    precondition_coefficient_values,
+    prepare_epsilon_ztc_relation,
+    restore_coefficient_values,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
 )
-
 from .counted_document_ids import (
     counted_document_ids,
     document_sum,
@@ -179,92 +174,6 @@ def _ffn_projection_flops_per_row(encoder: "TaskBasisEncoder") -> int:
             )
 
 
-def _geometry_integer_metric_columns(
-    target: PackedIntegerDescriptorRows,
-    recovered: PackedIntegerDescriptorRows,
-) -> torch.Tensor:
-    """Measure the decoded header in its declared integer representation."""
-
-    document_count = target.document_row_offsets.shape[0] - 1
-    target_counts = target.document_row_offsets.diff()
-    recovered_counts = recovered.document_row_offsets.diff()
-    target_document_ids = counted_document_ids(
-        target.document_row_offsets,
-        target.values.shape[0],
-    )
-    recovered_document_ids = counted_document_ids(
-        recovered.document_row_offsets,
-        recovered.values.shape[0],
-    )
-    recovered_local_rows = (
-        torch.arange(recovered.values.shape[0], device=recovered.values.device)
-        - recovered.document_row_offsets.index_select(0, recovered_document_ids)
-    )
-    recovered_in_target = recovered_local_rows < target_counts.index_select(
-        0,
-        recovered_document_ids,
-    )
-    recovered_positions = torch.nonzero(recovered_in_target).flatten()
-    recovered_destinations = (
-        target.document_row_offsets.index_select(
-            0,
-            recovered_document_ids.index_select(0, recovered_positions),
-        )
-        + recovered_local_rows.index_select(0, recovered_positions)
-    )
-    recovered_values = torch.zeros(
-        target.values.shape,
-        dtype=torch.int64,
-        device=target.values.device,
-    )
-    recovered_values.index_copy_(
-        0,
-        recovered_destinations,
-        torch.round(
-            recovered.values.index_select(0, recovered_positions)
-        ).to(torch.int64),
-    )
-    recovered_present = torch.zeros(
-        target.values.shape[0],
-        dtype=torch.bool,
-        device=target.values.device,
-    )
-    recovered_present.index_fill_(0, recovered_destinations, True)
-    integer_error = torch.where(
-        recovered_present[:, None],
-        target.values.to(torch.int64) - recovered_values,
-        torch.ones_like(recovered_values),
-    )
-    aligned_mismatch_counts = document_sum(
-        (
-            target.values.to(torch.int64).ne(recovered_values)
-            | ~recovered_present[:, None]
-        ).to(torch.float32).sum(1),
-        target_document_ids,
-        document_count,
-    )
-    aligned_squared_error = document_sum(
-        integer_error.to(torch.float64).square().sum(1),
-        target_document_ids,
-        document_count,
-    )
-    extra_scalar_counts = (
-        recovered_counts - target_counts
-    ).clamp_min(0) * target.values.shape[1]
-    mismatch_counts = aligned_mismatch_counts + extra_scalar_counts
-    squared_error = aligned_squared_error + extra_scalar_counts
-    scalar_counts = (
-        torch.maximum(target_counts, recovered_counts) * target.values.shape[1]
-    ).clamp_min(1).to(torch.float64)
-    return torch.stack(
-        (
-            mismatch_counts.to(torch.float64) / scalar_counts,
-            squared_error / scalar_counts,
-        ),
-        dim=1,
-    ).to(torch.float32)
-
-
 def _task_basis_geometry_target(
     packet: BasisEncoderTensorPacket,
     sparsity_token_counts: torch.Tensor,
@@ -275,28 +184,15 @@ def _task_basis_geometry_target(
     summary_positions = packet.metadata_img_document_row_offsets[:-1]
     geometry_values[
         summary_positions,
-        basis_geometry_schema.SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
+        SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
     ] = sparsity_token_counts[:, 0]
     geometry_values[
         summary_positions,
-        basis_geometry_schema.SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
+        SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
     ] = sparsity_token_counts[:, 1]
     return PackedIntegerDescriptorRows(
         values=geometry_values,
         document_row_offsets=packet.metadata_img_document_row_offsets,
-    )
-
-
-def task_basis_decoded_geometry_metric_columns(
-    packet: BasisEncoderTensorPacket,
-    metadata: PackedTaskBasisMetadataTokens,
-    decoded_geometry: PackedIntegerDescriptorRows,
-) -> torch.Tensor:
-    """Measure the final framed-and-decoded metadata relation per document."""
-
-    return _geometry_integer_metric_columns(
-        _task_basis_geometry_target(packet, metadata.sparsity_token_counts),
-        decoded_geometry,
     )
 
 
@@ -393,25 +289,6 @@ def _select_task_basis_scalar_lanes(
     return torch.where(live, selected, torch.zeros_like(selected))
 
 
-def _task_basis_rows_with_values(
-    layout: PackedBasisLayout,
-    values: torch.Tensor,
-) -> PackedBasisRows:
-    """Pair values with the exact source-authored decoder row relation."""
-
-    return PackedBasisRows(
-        values=values,
-        addresses=layout.addresses,
-        root_span_positions=layout.root_span_positions,
-        refinement_stages=layout.refinement_stages,
-        refinement_node_positions=layout.refinement_node_positions,
-        complete_row_positions=layout.complete_row_positions,
-        valid_counts=layout.valid_counts,
-        document_ids=layout.document_ids,
-        document_offsets=layout.document_offsets,
-    )
-
-
 def autoembed_normalized_task_basis_row_span(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
@@ -429,80 +306,13 @@ def autoembed_normalized_task_basis_row_span(
         embed_task_basis_rows(model, values, layout),
         layout,
     )
-    return _task_basis_rows_with_values(
+    return basis_rows_with_values(
         layout,
         _select_task_basis_scalar_lanes(
             normalized,
             layout.valid_counts,
             torch.arange(values.shape[1], device=normalized.device),
         ),
-    )
-
-
-def autoembed_normalized_task_basis_rows(
-    model: "TaskBasisSpectralTokenizer",
-    packet: BasisEncoderTensorPacket,
-    *,
-    row_capacity: int,
-) -> PackedBasisRows:
-    """Fold bounded production affine spans into one C-lane row relation."""
-
-    normalized_values = packet.rows.values.new_empty(
-        packet.rows.values.shape,
-        dtype=torch.float32,
-    )
-    row_count = packet.rows.values.shape[0]
-    for row_start in range(0, row_count, row_capacity):
-        row_stop = min(row_count, row_start + row_capacity)
-        # fixed-capacity span: the tail repeats the final row so kernel
-        # shapes never depend on the data; only the valid prefix lands
-        span_positions = torch.arange(
-            row_start,
-            row_start + row_capacity,
-            dtype=torch.int64,
-            device=packet.rows.values.device,
-        ).clamp_(max=row_count - 1)
-        normalized_span = autoembed_normalized_task_basis_row_span(
-            model,
-            packet,
-            span_positions,
-        )
-        valid_count = row_stop - row_start
-        normalized_values.index_copy_(
-            0,
-            span_positions[:valid_count],
-            normalized_span.values[:valid_count].detach(),
-        )
-    return _task_basis_rows_with_values(
-        packet.content_layout,
-        normalized_values,
-    )
-
-
-def autoembed_task_basis_rows(
-    model: "TaskBasisSpectralTokenizer",
-    packet: BasisEncoderTensorPacket,
-    *,
-    row_capacity: int,
-) -> PackedBasisRows:
-    """Apply the production affine pair without either transformer trunk."""
-
-    normalized = autoembed_normalized_task_basis_rows(
-        model,
-        packet,
-        row_capacity=row_capacity,
-    )
-    layout = packet.content_layout
-    population_sigmas = coefficient_population_sigmas(
-        layout.population_sigma,
-        layout.population_sigma_positions,
-        normalized.values,
-    )
-    return normalized._replace(
-        values=restore_coefficient_values(
-            normalized.values,
-            population_sigmas,
-        )
     )
 
 
@@ -729,11 +539,11 @@ def decode_task_basis_metadata(
     summary_positions = geometry.document_row_offsets[:-1]
     intrinsic_counts = geometry.values[
         summary_positions,
-        basis_geometry_schema.SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
+        SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
     ]
     realized_counts = geometry.values[
         summary_positions,
-        basis_geometry_schema.SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
+        SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
     ]
     intrinsic_tokens = _metadata_field_token_documents(
         token_ids,
@@ -1197,7 +1007,6 @@ def execute_task_basis_encoder_logical_receipt(
     layout = prepared.sequence_layout
     schedule = task_basis_document_continuation_schedule(
         layout.document_ids,
-        layout.document_offsets,
         layout.local_ordinals,
         layout.continuous_positions,
         physical_row_capacity=physical_row_capacity,
@@ -1259,7 +1068,6 @@ def execute_epsilon_ztc_encoder_logical_receipt(
     )
     schedule = task_basis_document_continuation_schedule(
         sequence.document_ids,
-        sequence.document_offsets,
         logical_positions,
         body_physical_positions,
         physical_row_capacity=physical_row_capacity,
@@ -1678,27 +1486,6 @@ def estimate_deep_epsilon_ztc_candidate_span(
     )
 
 
-def execute_deep_epsilon_ztc_candidate_span(
-    model: "TaskBasisSpectralTokenizer",
-    prepared: PreparedTaskBasisEncoding,
-    span: EpsilonZTCCandidateExecutionSpan,
-    workspace: PackedCausalTransformerWorkspace,
-) -> ContinuousEpsilonZTCField:
-    """Run deep epsilon-ZTC for one bounded candidate/KV carrier."""
-
-    return estimate_deep_epsilon_ztc_candidate_span(
-        model,
-        prepared,
-        span,
-        encode_deep_epsilon_ztc_candidate_span(
-            model,
-            prepared,
-            span,
-            workspace,
-        ),
-    )
-
-
 def execute_shallow_epsilon_ztc_candidate_span(
     model: "TaskBasisSpectralTokenizer",
     prepared: PreparedTaskBasisEncoding,
@@ -1750,11 +1537,16 @@ def execute_epsilon_ztc_candidate_spans(
         physical_row_capacity=physical_row_capacity,
     )
     for span in spans:
-        deep = execute_deep_epsilon_ztc_candidate_span(
+        deep = estimate_deep_epsilon_ztc_candidate_span(
             model,
             prepared,
             span,
-            workspace,
+            encode_deep_epsilon_ztc_candidate_span(
+                model,
+                prepared,
+                span,
+                workspace,
+            ),
         )
         dependency_physical_row_counts.append(
             span.deep_recompute_span.input_logical_positions.shape[0]
@@ -2175,7 +1967,7 @@ def decode_task_basis_document_span(
                 owned_layout.population_sigma_positions,
                 normalized_values,
             )
-            normalized_rows = _task_basis_rows_with_values(
+            normalized_rows = basis_rows_with_values(
                 owned_layout,
                 normalized_values,
             )
@@ -2331,8 +2123,6 @@ __all__ = [
     "accumulate_task_basis_optimizer_router_load_counts_",
     "allocate_task_basis_optimizer_router_load_counts",
     "autoembed_normalized_task_basis_row_span",
-    "autoembed_normalized_task_basis_rows",
-    "autoembed_task_basis_rows",
     "decode_task_basis_document_span",
     "decode_task_basis_metadata",
     "embed_task_basis_rows",
@@ -2341,7 +2131,6 @@ __all__ = [
     "encode_task_basis_metadata",
     "epsilon_ztc_candidate_execution_spans",
     "estimate_deep_epsilon_ztc_candidate_span",
-    "execute_deep_epsilon_ztc_candidate_span",
     "execute_epsilon_ztc_candidate_spans",
     "execute_epsilon_ztc_encoder_logical_receipt",
     "execute_shallow_epsilon_ztc_candidate_span",
@@ -2353,6 +2142,5 @@ __all__ = [
     "reset_task_basis_execution_router_load_counts_",
     "task_basis_document_execution_workspace",
     "task_basis_decoder_encoder_dependency_spans",
-    "task_basis_decoded_geometry_metric_columns",
     "install_task_basis_optimizer_router_loads_",
 ]

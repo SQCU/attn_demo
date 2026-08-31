@@ -148,7 +148,7 @@ def _packed_windows(
     hop: int,
     first_window_start: int,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    sample_counts = clips.document_offsets.diff()
+    sample_counts = clips.samples.domain_extents[:, 0]
     window_counts = torch.div(
         sample_counts - first_window_start + hop - 1,
         hop,
@@ -159,7 +159,7 @@ def _packed_windows(
         torch.arange(
             sample_counts.shape[0],
             dtype=torch.int64,
-            device=clips.values.device,
+            device=clips.samples.values.device,
         ),
         window_counts,
     )
@@ -167,28 +167,28 @@ def _packed_windows(
         torch.arange(
             int(window_offsets[-1]),
             dtype=torch.int64,
-            device=clips.values.device,
+            device=clips.samples.values.device,
         )
         - window_offsets.index_select(0, documents)
     )
     local_samples = (
         first_window_start
         + ordinals[:, None] * hop
-        + torch.arange(length, device=clips.values.device)[None, :]
+        + torch.arange(length, device=clips.samples.values.device)[None, :]
     )
     live = (local_samples >= 0) & (
         local_samples < sample_counts.index_select(0, documents)[:, None]
     )
     source_positions = (
-        clips.document_offsets.index_select(0, documents)[:, None]
+        clips.samples.document_offsets.index_select(0, documents)[:, None]
         + local_samples.clamp_min(0).minimum(
             sample_counts.index_select(0, documents)[:, None] - 1
         )
     )
-    gathered = clips.values.index_select(
+    gathered = clips.samples.values.index_select(
         0,
         source_positions.reshape(-1),
-    ).view(documents.shape[0], length, clips.values.shape[1])
+    ).view(documents.shape[0], length, clips.samples.values.shape[1])
     return (
         torch.where(live[..., None], gathered, torch.zeros_like(gathered)),
         documents,
@@ -240,7 +240,9 @@ def _complete_frame_row_chunks(
     incomparable window shapes therefore never become graph ancestors.
     """
 
-    runtime_scalar_counts = clips.channel_counts.to(torch.int64) * 2
+    runtime_scalar_counts = (
+        clips.samples.runtime_scalar_counts.to(torch.int64) * 2
+    )
     rate_count = len(config.chirp_rates_hz_per_second)
     assignment_phases = audio_chirplet_rate_assignment_phases(
         clips.sample_ids,
@@ -249,7 +251,7 @@ def _complete_frame_row_chunks(
     configured_rates = torch.tensor(
         config.chirp_rates_hz_per_second,
         dtype=torch.float32,
-        device=clips.values.device,
+        device=clips.samples.values.device,
     )
     for window_family, (length, hop) in enumerate(
         zip(config.window_lengths, config.hop_lengths)
@@ -261,8 +263,15 @@ def _complete_frame_row_chunks(
             hop=hop,
             first_window_start=first_window_start,
         )
-        window = _window_values(length, config.window_law, device=clips.values.device)
-        signed_frequencies = _signed_frequencies(length, device=clips.values.device)
+        window = _window_values(
+            length,
+            config.window_law,
+            device=clips.samples.values.device,
+        )
+        signed_frequencies = _signed_frequencies(
+            length,
+            device=clips.samples.values.device,
+        )
         shifted_frequencies = signed_frequencies + length // 2
         availability_samples = first_window_start + window_ordinals * hop + length
         root_epochs = torch.div(
@@ -286,7 +295,7 @@ def _complete_frame_row_chunks(
             length,
             configured_rates.index_select(0, assigned_rate_indices),
             clips.sample_rate,
-            device=clips.values.device,
+            device=clips.samples.values.device,
         )
         coefficients = torch.fft.fft(
             windows.to(torch.complex64)
@@ -324,7 +333,7 @@ def _complete_frame_row_chunks(
         epoch_parts: list[torch.Tensor] = []
         stage_parts: list[torch.Tensor] = []
         document_parts: list[torch.Tensor] = []
-        document_count = clips.document_offsets.shape[0] - 1
+        document_count = clips.samples.document_offsets.shape[0] - 1
         for document in range(document_count):
             in_document = torch.nonzero(
                 window_documents.eq(document)
@@ -392,7 +401,7 @@ def _complete_frame_row_chunks(
                     value_parts.append(
                         torch.view_as_real(values_part).reshape(
                             node_count,
-                            clips.values.shape[1] * 2,
+                            clips.samples.values.shape[1] * 2,
                         )
                     )
                     address_parts.append(
@@ -758,7 +767,7 @@ def analyze_audio_chirplet_complete_frame(
                 f"unsupported complete chirplet-frame functional {unsupported!r}"
             )
 
-    sample_counts = clips.document_offsets.diff()
+    sample_counts = clips.samples.domain_extents[:, 0]
     document_count = sample_counts.shape[0]
     root_epoch_samples, common_time_quantum, root_time_extent = _frame_lattice(
         config
@@ -777,7 +786,9 @@ def analyze_audio_chirplet_complete_frame(
         document_count,
         root_epoch_samples,
     )
-    runtime_scalar_counts = clips.channel_counts.to(torch.int64) * 2
+    runtime_scalar_counts = (
+        clips.samples.runtime_scalar_counts.to(torch.int64) * 2
+    )
     row_energy = live_row_energy(
         rooted.values,
         runtime_scalar_counts.index_select(0, rooted.document_ids),
@@ -895,7 +906,7 @@ def analyze_audio_chirplet_complete_frame(
     )
     evidence = AudioChirpletAnalysisEvidence(
         sample_counts=sample_counts,
-        channel_counts=clips.channel_counts.to(torch.int64),
+        channel_counts=clips.samples.runtime_scalar_counts.to(torch.int64),
         sample_rate=clips.sample_rate,
         window_lengths=config.window_lengths,
         hop_lengths=config.hop_lengths,

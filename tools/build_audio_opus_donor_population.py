@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping
 from pathlib import Path
 import sys
 
@@ -17,9 +16,8 @@ from src.data.audio_opus_donor_export import (
     AudioOpusDonorBuildConfig,
     build_audio_opus_donor_population,
 )
-from src.data.task_basis_source_case import (
-    task_basis_source_member_by_name,
-    task_basis_source_members_from_mapping,
+from tools.audio_rate_authority_configuration import (
+    audio_rate_authority_configurations,
 )
 
 
@@ -59,32 +57,16 @@ def main() -> None:
     parser.add_argument("--maximum-packet-bytes", type=int, required=True)
     arguments = parser.parse_args()
     configuration = load_configuration(arguments.configuration)
-    member = task_basis_source_member_by_name(
-        task_basis_source_members_from_mapping(configuration),
-        arguments.source_member,
+    media_dataset_configuration, source_configuration = (
+        audio_rate_authority_configurations(
+            configuration,
+            arguments.source_member,
+        )
     )
-    match (member.dataset_configuration, member.source_configuration):
-        case (
-            {
-                "case": "audio_chirplet_rate_authority_datasets_v1",
-                "media": Mapping() as media_dataset_configuration,
-                "donor": Mapping(),
-            },
-            {
-                "case": "audio_chirplet_codec_rate_authority_v1",
-                "manifest_blob": str(),
-                "discovery": Mapping(),
-            } as source_configuration,
-        ):
-            population = load_audio_media_population(
-                media_dataset_configuration,
-                source_configuration,
-            )
-        case unsupported:
-            raise TypeError(
-                f"Opus donor builder requires served PCM audio, got "
-                f"{unsupported!r}"
-            )
+    population = load_audio_media_population(
+        media_dataset_configuration,
+        source_configuration,
+    )
     built = build_audio_opus_donor_population(
         population,
         arguments.output_directory,

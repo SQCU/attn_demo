@@ -8,10 +8,14 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .basis_rows import PackedBasisLayout, PackedBasisRows
+from .basis_rows import PackedBasisRows
 from .coefficients import coefficient_band_slices
 from .haar import haar_idwt2
+from .sampled_fields import PackedSampledFields
 from .source_sampling import exclusive_prefix_offsets
+
+
+HAAR_SYNTHESIS_LEVEL_COUNT_RECORD = 7100
 
 
 class HaarSynthesisGeometry(NamedTuple):
@@ -23,25 +27,13 @@ class HaarSynthesisGeometry(NamedTuple):
     channel_counts: torch.Tensor
 
 
-class PackedHaarRasterSynthesis(NamedTuple):
-    """Ragged raster amplitudes after the declared inverse Haar functional."""
-
-    values: torch.Tensor
-    document_offsets: torch.Tensor
-    heights: torch.Tensor
-    widths: torch.Tensor
-    channel_counts: torch.Tensor
-
-
 def haar_synthesis_geometry(
     geometry: PackedIntegerDescriptorRows,
-    complete_layout: PackedBasisLayout,
 ) -> HaarSynthesisGeometry | None:
-    """Reduce a well-formed decoded Haar domain without cardinality assumptions."""
+    """Decode the complete Haar synthesis functional from metadata alone."""
 
     summaries = geometry_schema.summary_rows(geometry)
     document_count = summaries.shape[0]
-    layout_document_count = complete_layout.document_offsets.shape[0] - 1
     axis_records = geometry_schema.select_records(
         geometry,
         geometry_schema.BASIS_GEOMETRY_AXIS_RECORD,
@@ -84,31 +76,56 @@ def haar_synthesis_geometry(
         geometry,
         geometry_schema.BASIS_GEOMETRY_SUMMARY_RECORD,
     )
+    source_records = geometry_schema.select_records(
+        geometry,
+        geometry_schema.BASIS_GEOMETRY_SOURCE_RECORD,
+    )
+    haar_records = source_records.values[
+        source_records.values[
+            :, geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN
+        ].eq(HAAR_SYNTHESIS_LEVEL_COUNT_RECORD)
+    ]
+    haar_record_documents = torch.repeat_interleave(
+        torch.arange(
+            document_count,
+            dtype=torch.int64,
+            device=source_records.values.device,
+        ),
+        source_records.document_row_offsets.diff(),
+        output_size=source_records.values.shape[0],
+    )[
+        source_records.values[
+            :, geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN
+        ].eq(HAAR_SYNTHESIS_LEVEL_COUNT_RECORD)
+    ]
+    haar_record_counts = torch.bincount(
+        haar_record_documents,
+        minlength=document_count,
+    )
+    levels = torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=source_records.values.device,
+    ).index_add(
+        0,
+        haar_record_documents,
+        haar_records[
+            :, geometry_schema.SOURCE_RECORD_PAYLOAD_BEGIN_COLUMN
+        ],
+    )
     domain_is_well_formed = (
         axis_counts.eq(2)
         & ordinal_counts.eq(1).all(1)
         & summary_records.document_row_offsets.diff().eq(1)
         & summaries[:, geometry_schema.SUMMARY_AXIS_RECORD_COUNT_COLUMN].eq(2)
+        & haar_record_counts.eq(1)
+        & levels.ge(0)
     )
-    match (
-        document_count == layout_document_count,
-        bool(domain_is_well_formed.all().to("cpu")),
-    ):
-        case True, True:
+    match bool(domain_is_well_formed.all().to("cpu")):
+        case True:
             pass
-        case _:
+        case False:
             return None
-    levels = torch.zeros(
-        document_count,
-        dtype=torch.int64,
-        device=complete_layout.addresses.device,
-    ).scatter_reduce(
-        0,
-        complete_layout.document_ids,
-        complete_layout.addresses[:, 0],
-        reduce="amax",
-        include_self=True,
-    )
     return HaarSynthesisGeometry(
         heights=axis_extents[:, 0],
         widths=axis_extents[:, 1],
@@ -201,7 +218,7 @@ def _inverse_orthonormal_haar(
 def synthesize_haar_raster_amplitudes(
     rows: PackedBasisRows,
     geometry: HaarSynthesisGeometry,
-) -> PackedHaarRasterSynthesis:
+) -> PackedSampledFields:
     """Synthesize every ragged document without reopening its source.
 
     Missing explicit rows remain zero coefficients.  The only coefficient
@@ -227,18 +244,19 @@ def synthesize_haar_raster_amplitudes(
             raster.permute(1, 2, 0).reshape(-1, channel_capacity)
         )
     sample_counts = geometry.heights * geometry.widths
-    return PackedHaarRasterSynthesis(
+    return PackedSampledFields(
         values=torch.cat(tuple(documents)),
         document_offsets=exclusive_prefix_offsets(sample_counts),
-        heights=geometry.heights,
-        widths=geometry.widths,
-        channel_counts=geometry.channel_counts,
+        domain_extents=torch.stack(
+            (geometry.heights, geometry.widths),
+            dim=1,
+        ),
+        runtime_scalar_counts=geometry.channel_counts,
     )
 
 
 __all__ = [
     "HaarSynthesisGeometry",
-    "PackedHaarRasterSynthesis",
     "haar_synthesis_geometry",
     "synthesize_haar_raster_amplitudes",
 ]

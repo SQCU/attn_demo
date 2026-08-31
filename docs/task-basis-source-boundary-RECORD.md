@@ -765,3 +765,56 @@ seconds end to end). The final workstation status was detached and clean.
 This establishes bounded import and existing-pipeline integration for the
 refactor. It is not donor-data execution, a retained task-quality report, a
 training result, or the required heterogeneous four-source acceptance run.
+
+## R26 — 2026-08-31 — removal of duplicated carriers and transcriptions
+
+Authority — User, 2026-08-31:
+
+> "the old x still does y" then make it use the new contract and modules or
+> subsume it into the current code by replacing all callers with the current
+> caller then get rid o the old one. refactoring means recovering capabilities
+> then *getting rid of old shit*. we *have to refactor* or our code becomes
+> unusable
+
+> why is there a pattern of push and pull instead of using the esingle correct
+> construction in one place, deleting all attempts to inline alternatives, and
+> settling the issue forever?
+
+> are you writing hundreds of lines of code htat could have been *args,
+> **kwargs? please fix all struct unloading and repacking pythonslop
+
+> use structural pattern matching where relevant too
+
+The working tree establishes `PackedSampledFields` as the sole values/offsets/
+domain-extents/runtime-scalar-count carrier for sampled analysis and synthesis
+fields. Motion, pulse, audio, and Haar compose that product with only their
+additional evidence. One source-neutral field relation now owns domain
+matching, mixed-radix coordinate recovery, undefined secondary relations,
+bounded coordinate covariance, representative selection, and packed-field
+extraction. Four source-named interpretation products, secondary-relation
+forwarders, artifact consumers, and evaluation-context aliases are deleted.
+
+Every source analysis now returns the same `AnalyzedTaskBasisSource` pair of
+complete coefficient documents and intact source evidence. The central
+structural match validates the concrete evidence case, passes that product
+through without unloading and repacking it, and projects source identities in
+one place. Motion and pulse share the one finite-product analyzed/evidence
+products. Audio realizes the donor-tile selection once and passes it intact to
+the distinct PCM and Opus fetches. Exact-schema updates use `_replace` or
+`_asdict`; repeated argument bundles use exact `*operands`/`**operands`; the
+larger-layout-to-coefficient-row projection has one header-exported owner.
+
+The same removal pass deletes disconnected CDF97, image serialization and open
+image geometry, old coefficient packing/writer paths, callback Haar sampling,
+CPU coefficient benchmarking, source-sampling AOT, Dragon/TinyStories native
+builders and payloads, and the orphan AVC/video-bitstream subsystem. These are
+not aliases, compatibility paths, or fallbacks. Source-specific exact inverse
+functionals, metric coordinate laws, acquisition math, and terminal media
+writers remain where they compute distinct relations.
+
+Static reference sweeps and `git diff --check` are clean at this working-tree
+revision. No source or configuration has been executed and no runtime evidence
+is claimed here: the repository mandate requires committing and pushing the
+entire tree before local or workstation execution. The bounded-materialization
+frontier remains open; this refactor does not claim that rejected descendant
+values are skipped before initial complete-source materialization.

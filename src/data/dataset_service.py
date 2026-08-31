@@ -175,21 +175,17 @@ def _read_json_line(stream) -> Mapping[str, object]:
     return json.loads(stream.readline())
 
 
-def _descriptor_mapping(descriptor: DatasetDescriptor) -> dict[str, object]:
+def dataset_descriptor_mapping(
+    descriptor: DatasetDescriptor,
+) -> dict[str, object]:
+    """Publish the canonical JSON relation for a computed descriptor."""
+
     return {
         "format": DATASET_DESCRIPTOR_FORMAT,
         "identity": descriptor.identity,
         "digest": descriptor.digest,
         "blobs": _blob_payload(descriptor.blobs),
     }
-
-
-def dataset_descriptor_mapping(
-    descriptor: DatasetDescriptor,
-) -> dict[str, object]:
-    """Publish the canonical JSON relation for a computed descriptor."""
-
-    return _descriptor_mapping(descriptor)
 
 
 def cpu_tensor_byte_view(values: torch.Tensor) -> CpuTensorByteView:
@@ -235,7 +231,7 @@ def _serve_connection(
                     "descriptor": (
                         None
                         if replica is None
-                        else _descriptor_mapping(replica.descriptor)
+                        else dataset_descriptor_mapping(replica.descriptor)
                     ),
                 },
             )

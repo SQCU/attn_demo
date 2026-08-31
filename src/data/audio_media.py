@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 import torch
 
+from .header import PackedSampledFields
 from .source_sampling import (
     exclusive_prefix_offsets,
     mix_uint64,
@@ -55,9 +56,7 @@ class AudioClipSchedule(NamedTuple):
 
 
 class PackedAudioClips(NamedTuple):
-    values: torch.Tensor
-    document_offsets: torch.Tensor
-    channel_counts: torch.Tensor
+    samples: PackedSampledFields
     sample_rate: int
     sample_ids: torch.Tensor
     duration_indices: torch.Tensor
@@ -248,13 +247,16 @@ def pack_audio_clips(
     read_dataset_ranges(population.dataset, ranges, destinations)
     values = packed.to(device=target, non_blocking=target.type == "cuda")
     return PackedAudioClips(
-        values=values,
-        document_offsets=offsets.to(device=device),
-        channel_counts=torch.full(
-            (counts.shape[0],),
-            population.channel_count,
-            dtype=torch.int64,
-            device=device,
+        samples=PackedSampledFields(
+            values=values,
+            document_offsets=offsets.to(device=device),
+            domain_extents=counts.to(device=device)[:, None],
+            runtime_scalar_counts=torch.full(
+                (counts.shape[0],),
+                population.channel_count,
+                dtype=torch.int64,
+                device=device,
+            ),
         ),
         sample_rate=population.sample_rate,
         sample_ids=schedule.sample_ids.to(device=device),

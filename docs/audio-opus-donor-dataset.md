@@ -156,9 +156,11 @@ immutable donor service.
 
 ## Tensor-algebra execution receipt
 
-Revision `a051eaa5` factors the production row relation into
-`opus_rate_telescope_rows`.  The revision was pushed to `origin/main` and to
-workstation branch `runtime/epsilon-opus-algebra` before execution.  A clean
+Revision `a051eaa5` established the tensor algebra now owned by
+`complete_coefficient_rate_distortion_prior`; the later source-neutral rename
+does not change that receipt's executed revision. The original revision was
+pushed to `origin/main` and to workstation branch
+`runtime/epsilon-opus-algebra` before execution. A clean
 detached worktree at `/home/user/attn_demo-runtime-a051eaa5` compiled the source
 and evaluated four configured rate rows over two ragged documents.  The first
 document deliberately included rate-nonmonotone row distortions; the second had

@@ -37,6 +37,9 @@ The one concept-per-definition map:
   adding a policy coordinate.
 - Alignment: `align_basis_values_by_complete_row_identity` over source-authored
   `(document_ids, complete_row_positions)` identities.
+- Bounded causal execution: `local_causal_reachable_rows` is the one exact
+  present-row cone union; document continuation schedules and receipts consume
+  that same relation without an alternate offsets-bearing reachability API.
 - Support/value measurement: `basis_coefficient_union` (a true union) and
   `basis_coefficient_document_metrics`.
 """
@@ -46,16 +49,11 @@ from __future__ import annotations
 import torch
 
 from .haar import (
-    analyze_packed_scanlines as analyze_haar_packed_scanlines,
-    analyze_single_scanlines as analyze_haar_single_scanlines,
+    PackedSubbands,
+    analyze_flat_values as analyze_haar_flat_values,
     butterfly_fold,
     butterfly_unfold,
     haar_idwt2,
-)
-from .cdf97 import (
-    analyze_packed_scanlines as analyze_cdf97_packed_scanlines,
-    analyze_single_scanlines as analyze_cdf97_single_scanlines,
-    cdf97_idwt2,
 )
 from .coefficients import (
     CoefficientBatch,
@@ -63,9 +61,6 @@ from .coefficients import (
     CoefficientLayout,
     CoefficientSubbands,
     coefficient_band_slices,
-    pack_bricks,
-    pack_documents,
-    pack_packed_subbands,
 )
 
 from .basis_geometry import (
@@ -73,6 +68,8 @@ from .basis_geometry import (
     BASIS_GEOMETRY_AXIS_RECORD,
     BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD,
     BASIS_GEOMETRY_SUMMARY_RECORD,
+    SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
+    SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
     pack_basis_geometry,
     select_records,
 )
@@ -119,6 +116,7 @@ from .basis_rows import (
     align_basis_rows,
     align_basis_values_by_complete_row_identity,
     basis_complete_row_storage_positions,
+    basis_rows_with_values,
     basis_graph_field_document_relation,
     join_basis_complete_row_identity_positions,
 )
@@ -130,6 +128,10 @@ from .document_lowering import (
     empty_geometry_payload_rows,
     lower_declared_documents,
 )
+from .rate_distortion_prior import (
+    RateDistortionPriorRows,
+    complete_coefficient_rate_distortion_prior,
+)
 from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
     CoefficientRowPopulationCoordinateLaw,
@@ -140,13 +142,13 @@ from .coefficient_population_preconditioning import (
     precondition_coefficient_values,
     restore_coefficient_values,
 )
+from .sampled_fields import PackedSampledFields
 from .finite_product_chirplet import (
     CHIRP_RATE_Q16_DENOMINATOR,
     FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD,
     FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD,
     PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
     PackedFiniteProductBlockCoordinates,
-    PackedFiniteProductFields,
     analyze_finite_product_chirplets,
     coarse_to_fine_pyramid_forward,
     coarse_to_fine_pyramid_inverse,
@@ -159,6 +161,18 @@ from .model_tensor_packets import (
     PackedBasisAutoencoding,
     pack_basis_autoencoding_packets,
     task_basis_encoder_packet,
+)
+from .task_basis_types import AnalyzedTaskBasisSource
+from .epsilon_ztc_estimator_relation import (
+    PackedEpsilonZTCCandidateEdges,
+    PackedEpsilonZTCCensoredSequenceLayout,
+    PreparedEpsilonZTCRelation,
+    prepare_epsilon_ztc_relation,
+)
+from .local_causal_cones import (
+    local_causal_cone_starts,
+    local_causal_reachable_rows,
+    maximal_capacity_partition,
 )
 from .product_refinement import (
     PackedCausalRootSpans,
@@ -178,6 +192,18 @@ from .product_refinement import (
     pack_product_refinement_indices,
     refinement_schedule_event_rows,
 )
+from .task_basis_document_execution import (
+    PackedTaskBasisDocumentContinuationSchedule,
+    TaskBasisDocumentContinuationSpan,
+    TaskBasisDocumentReceiptRelation,
+    TaskBasisNormalizedRowError,
+    accumulate_task_basis_document_span_receipt_relation,
+    allocate_task_basis_document_receipt_relation,
+    materialize_task_basis_document_rows,
+    task_basis_complete_population_normalized_span_error,
+    task_basis_document_continuation_schedule,
+    task_basis_document_continuation_span,
+)
 from .task_metric_relation import (
     BasisCoefficientUnion,
     PrimaryTaskBasisDocumentMetrics,
@@ -188,7 +214,6 @@ from .task_metric_relation import (
     basis_coefficient_document_metrics,
     basis_coefficient_union,
     basis_coefficient_union_population_sigmas,
-    basis_coordinate_error_covariance,
     basis_row_group_histogram_kl,
     basis_scalar_histogram_kl,
     epsilon_rate_observation_metric_table,
@@ -197,6 +222,7 @@ from .task_metric_relation import (
     primary_task_basis_document_metrics,
     realized_coefficient_selection_metric_table,
     sum_by,
+    weighted_grouped_coordinate_covariance,
     task_metric_table,
 )
 from .audio_chirplet_synthesis import (
@@ -207,7 +233,6 @@ from .audio_chirplet_synthesis import (
 )
 from .haar_source_form import (
     HaarSynthesisGeometry,
-    PackedHaarRasterSynthesis,
     haar_synthesis_geometry,
     synthesize_haar_raster_amplitudes,
 )
@@ -310,9 +335,14 @@ __all__ = [
     "live_scalar_mask",
     "live_row_energy",
     "leading_bases",
+    "local_causal_cone_starts",
+    "local_causal_reachable_rows",
+    "maximal_capacity_partition",
     "integer_range",
     "float_range",
     "haar_idwt2",
+    "analyze_haar_flat_values",
+    "PackedSubbands",
     "haar_synthesis_geometry",
     "document_coefficient_row_l2_rms",
     "concatenate_offsets",
@@ -322,6 +352,8 @@ __all__ = [
     "BASIS_GEOMETRY_AXIS_RECORD",
     "BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD",
     "BASIS_GEOMETRY_SUMMARY_RECORD",
+    "SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN",
+    "SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN",
     "CHIRP_RATE_Q16_DENOMINATOR",
     "CoefficientBatch",
     "CoefficientDocument",
@@ -335,6 +367,8 @@ __all__ = [
     "CompleteTaskBasisDocuments",
     "CoefficientRowPDFSelection",
     "PackedDocumentLogEpsilonProbabilityMeasure",
+    "PackedEpsilonZTCCandidateEdges",
+    "PackedEpsilonZTCCensoredSequenceLayout",
     "CoefficientPopulationPreconditioning",
     "CoefficientRowPopulationCoordinateLaw",
     "ExplicitCoefficientDocuments",
@@ -346,45 +380,46 @@ __all__ = [
     "SelectedTaskBasisDocuments",
     "TaskMetricRelation",
     "TaskMetricTable",
+    "AnalyzedTaskBasisSource",
+    "TaskBasisDocumentContinuationSpan",
+    "TaskBasisDocumentReceiptRelation",
+    "TaskBasisNormalizedRowError",
     "PackedBasisAutoencoding",
     "PackedBasisRateObservations",
     "PackedBasisLayout",
     "PackedBasisGraphField",
     "PackedBasisRefinementGraph",
     "PackedBasisRows",
+    "PackedTaskBasisDocumentContinuationSchedule",
     "PackedAudioChirpletSynthesis",
     "PackedGeometryPayloadRows",
     "PackedCausalRootSpans",
     "PackedCoefficientRowBoundary",
     "PackedCoefficientRowStatisticalCoordinates",
     "PackedFiniteProductBlockCoordinates",
-    "PackedFiniteProductFields",
-    "PackedHaarRasterSynthesis",
+    "PackedSampledFields",
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "ProductRefinementSchedule",
+    "PreparedEpsilonZTCRelation",
     "RecoveredAudioChirpletFunctional",
     "align_basis_values_by_complete_row_identity",
     "align_basis_rows",
     "basis_complete_row_storage_positions",
+    "basis_rows_with_values",
     "basis_graph_field_document_relation",
     "bind_configured_coefficient_preconditioning",
     "analyze_finite_product_chirplets",
-    "analyze_cdf97_packed_scanlines",
-    "analyze_cdf97_single_scanlines",
-    "analyze_haar_packed_scanlines",
-    "analyze_haar_single_scanlines",
     "basis_coefficient_document_metrics",
     "basis_coefficient_union",
     "basis_coefficient_union_population_sigmas",
-    "basis_coordinate_error_covariance",
     "basis_row_group_histogram_kl",
     "basis_scalar_histogram_kl",
+    "weighted_grouped_coordinate_covariance",
     "epsilon_rate_observation_metric_table",
     "causal_product_order",
     "construct_product_refinement_index",
     "coefficient_population_sigmas",
     "coefficient_band_slices",
-    "cdf97_idwt2",
     "coarse_to_fine_pyramid_forward",
     "coarse_to_fine_pyramid_inverse",
     "coefficient_row_replay_uniforms",
@@ -405,9 +440,6 @@ __all__ = [
     "lower_declared_documents",
     "join_basis_complete_row_identity_positions",
     "pack_basis_autoencoding_packets",
-    "pack_bricks",
-    "pack_documents",
-    "pack_packed_subbands",
     "pack_basis_geometry",
     "pack_product_refinement_indices",
     "plane_morton_order",
@@ -418,7 +450,10 @@ __all__ = [
     "realized_coefficient_selection_metric_table",
     "refinement_schedule_event_rows",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
+    "RateDistortionPriorRows",
+    "complete_coefficient_rate_distortion_prior",
     "precondition_coefficient_values",
+    "prepare_epsilon_ztc_relation",
     "recovered_audio_chirplet_functional",
     "restore_coefficient_values",
     "schedule_morton_digits",
@@ -429,6 +464,12 @@ __all__ = [
     "synthesize_finite_product_chirplets",
     "synthesize_haar_raster_amplitudes",
     "task_basis_encoder_packet",
+    "accumulate_task_basis_document_span_receipt_relation",
+    "allocate_task_basis_document_receipt_relation",
+    "materialize_task_basis_document_rows",
+    "task_basis_complete_population_normalized_span_error",
+    "task_basis_document_continuation_schedule",
+    "task_basis_document_continuation_span",
     "uniform_complete_coefficient_row_pdf",
     "accumulate_normalized_group_histogram_counts_",
     "allocate_normalized_group_histogram_counts",

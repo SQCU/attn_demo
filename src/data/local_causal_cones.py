@@ -31,17 +31,7 @@ of data-dependent host control flow.
 
 from __future__ import annotations
 
-from typing import NamedTuple
-
 import torch
-
-
-class PackedLocalCausalCones(NamedTuple):
-    """Per-row L-layer cone starts beside their packed search coordinates."""
-
-    cone_starts: torch.Tensor
-    document_ids: torch.Tensor
-    logical_positions: torch.Tensor
 
 
 def local_causal_predecessor_starts(
@@ -262,7 +252,6 @@ def maximal_capacity_partition(
 
 
 __all__ = [
-    "PackedLocalCausalCones",
     "capacity_prefix_cut",
     "local_causal_cone_starts",
     "local_causal_predecessor_starts",

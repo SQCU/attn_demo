@@ -13,7 +13,6 @@ from typing import Literal, NamedTuple
 from codec.literal_numeric import literal_integer
 from codec.task_basis_evidence_receipt import quality_metric_case
 from codec.metric_figure_rendering import (
-    MetricFigureLayout,
     MetricSeries,
     metric_figure_layout_from_mapping,
     write_metric_grid,
@@ -26,6 +25,7 @@ from codec.task_basis_formats import (
 )
 from codec.task_basis_presentation import (
     coefficient_row_selection_preparation,
+    task_basis_member_presentation,
 )
 from codec.task_basis_selection_serialization import (
     coefficient_row_budget_from_mapping,
@@ -518,26 +518,6 @@ def _validated_aggregate_reports(
             raise ValueError("training trajectory has no validated reports")
 
 
-def _member_trajectory_configuration(
-    presentation: Mapping[str, object],
-    member_name: str,
-) -> Mapping[str, object]:
-    match presentation:
-        case {"members": Mapping() as members}:
-            common = dict(presentation)
-            common.pop("members")
-            match members[member_name]:
-                case Mapping() as member:
-                    return common | dict(member)
-                case malformed:
-                    raise TypeError(
-                        f"unsupported trajectory presentation {member_name!r}: "
-                        f"{malformed!r}"
-                    )
-        case malformed:
-            raise TypeError(f"unsupported presentation {malformed!r}")
-
-
 def _telemetry_records(
     path: str | Path,
     incomplete_tail: Literal["reject", "ignore"] = "reject",
@@ -626,15 +606,6 @@ def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
     }
 
 
-def _telemetry_series_mapping(series: TelemetryMetricSeries) -> dict[str, object]:
-    return {
-        "name": series.name,
-        "training_seconds": series.training_seconds,
-        "mean": series.mean,
-        "variance": series.variance,
-    }
-
-
 def _overview_panels(
     series: tuple[TelemetryMetricSeries, ...],
 ) -> tuple[MetricSeries, ...]:
@@ -710,11 +681,8 @@ def _write_training_overview(
     overview_path = write_metric_grid(
         output / "training_overview.png",
         _overview_panels(telemetry),
-        MetricFigureLayout(
-            columns=layout.columns,
+        layout._replace(
             rows=(len(telemetry) + layout.columns - 1) // layout.columns,
-            panel_width=layout.panel_width,
-            panel_height=layout.panel_height,
         ),
         heading="Documents/second, loss, and d_loss/d_second",
     )
@@ -731,7 +699,7 @@ def _write_training_overview(
             ).hexdigest(),
             "telemetry": repository_reference(telemetry_path),
             "series": [
-                _telemetry_series_mapping(item) for item in telemetry
+                dict(item._asdict()) for item in telemetry
             ],
             "figures": [repository_reference(overview_path)],
             "overview_figure": repository_reference(overview_path),
@@ -793,7 +761,7 @@ def write_task_basis_training_trajectory(
     for member_name, reports in _member_report_collections(
         aggregate_reports
     ):
-        member_presentation = _member_trajectory_configuration(
+        member_presentation = task_basis_member_presentation(
             presentation,
             member_name,
         )
@@ -835,12 +803,9 @@ def write_task_basis_training_trajectory(
                     write_metric_grid(
                         output / file_name,
                         tuple(_quality_metric_panel(item) for item in selected),
-                        MetricFigureLayout(
-                            columns=layout.columns,
+                        layout._replace(
                             rows=(len(selected) + layout.columns - 1)
                             // layout.columns,
-                            panel_width=layout.panel_width,
-                            panel_height=layout.panel_height,
                         ),
                         heading=heading,
                     )

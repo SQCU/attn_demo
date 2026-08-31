@@ -122,61 +122,69 @@ def measure_audio_waveform_synthesis_relation(
     resampling, channel projection, truncation, or padding functional.
     """
 
-    document_count = target.document_offsets.shape[0] - 1
-    reconstruction_document_count = (
-        reconstruction.document_offsets.shape[0] - 1
-    )
+    target_samples = target.samples
+    samples = reconstruction.samples
+    document_count = target_samples.domain_extents.shape[0]
+    reconstruction_document_count = samples.domain_extents.shape[0]
     document_columns = []
     time_sample_ids = []
     time_seconds = []
     time_columns = []
     for document in range(document_count):
-        target_begin = int(target.document_offsets[document])
-        target_end = int(target.document_offsets[document + 1])
-        target_channel_count = int(target.channel_counts[document])
+        target_begin = int(target_samples.document_offsets[document])
+        target_end = int(target_samples.document_offsets[document + 1])
+        target_channel_count = int(
+            target_samples.runtime_scalar_counts[document]
+        )
         match document < reconstruction_document_count:
             case True:
                 reconstruction_begin = int(
-                    reconstruction.document_offsets[document]
+                    samples.document_offsets[document]
                 )
                 reconstruction_end = int(
-                    reconstruction.document_offsets[document + 1]
+                    samples.document_offsets[document + 1]
                 )
                 reconstruction_channel_count = int(
-                    reconstruction.channel_counts[document]
+                    samples.runtime_scalar_counts[document]
+                )
+                reconstruction_sample_rate = int(
+                    reconstruction.sample_rates[document]
                 )
                 coordinates_match = (
-                    target.sample_rate == reconstruction.sample_rate
-                    and target_end - target_begin
-                    == reconstruction_end - reconstruction_begin
+                    target.sample_rate == reconstruction_sample_rate
+                    and torch.equal(
+                        target_samples.domain_extents[document],
+                        samples.domain_extents[document],
+                    )
                     and target_channel_count == reconstruction_channel_count
                 )
             case False:
                 reconstruction_begin = 0
                 reconstruction_end = 0
                 reconstruction_channel_count = 0
+                reconstruction_sample_rate = 0
                 coordinates_match = False
         match coordinates_match:
             case False:
                 document_columns.append(
-                    target.values.new_full((7,), torch.nan)
+                    target_samples.values.new_full((7,), torch.nan)
                 )
                 continue
             case True:
                 pass
 
-        target_values = target.values[
+        target_values = target_samples.values[
             target_begin:target_end,
             :target_channel_count,
         ]
-        reconstruction_values = reconstruction.values[
+        reconstruction_values = samples.values[
             reconstruction_begin:reconstruction_end,
             :reconstruction_channel_count,
         ]
         mse = (target_values - reconstruction_values).square().mean()
         power = target_values.square().mean()
         normalized = mse / power.clamp_min(
-            torch.finfo(target.values.dtype).tiny
+            torch.finfo(target_samples.values.dtype).tiny
         )
         target_mel = _mel_spectrogram(
             target_values,
@@ -186,7 +194,7 @@ def measure_audio_waveform_synthesis_relation(
         reconstruction_mel = _mel_spectrogram(
             reconstruction_values,
             mel,
-            reconstruction.sample_rate,
+            reconstruction_sample_rate,
         )
         target_log = torch.log(target_mel.clamp_min(mel.log_floor))
         reconstruction_log = torch.log(
@@ -224,7 +232,7 @@ def measure_audio_waveform_synthesis_relation(
                     -10.0
                     * torch.log10(
                         normalized.clamp_min(
-                            torch.finfo(target.values.dtype).tiny
+                            torch.finfo(target_samples.values.dtype).tiny
                         )
                     ),
                     frame_mse.mean(),
@@ -244,19 +252,19 @@ def measure_audio_waveform_synthesis_relation(
             torch.arange(
                 frame_count,
                 dtype=torch.float32,
-                device=target.values.device,
+                device=target_samples.values.device,
             )
-            * (mel.hop_length / reconstruction.sample_rate)
+            * (mel.hop_length / reconstruction_sample_rate)
         )
         time_columns.append(torch.stack((frame_mse, frame_kl), dim=1))
     match tuple(time_columns):
         case ():
             retained_time_sample_ids = target.sample_ids.new_empty(0)
-            retained_time_seconds = target.values.new_empty(
+            retained_time_seconds = target_samples.values.new_empty(
                 0,
                 dtype=torch.float32,
             )
-            retained_time_columns = target.values.new_empty(
+            retained_time_columns = target_samples.values.new_empty(
                 (0, 2),
                 dtype=torch.float32,
             )

@@ -23,11 +23,11 @@ from de_fault_transformer.factorized_projection import (
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 
-from src.data.epsilon_ztc_estimator_relation import (
+from src.data.header import (
     PackedEpsilonZTCCensoredSequenceLayout,
     PreparedEpsilonZTCRelation,
+    exclusive_prefix_offsets,
 )
-from src.data.source_sampling import exclusive_prefix_offsets
 
 
 class EpsilonZTCEstimatorConfig(NamedTuple):
@@ -62,13 +62,6 @@ class EpsilonZTCTrainingRelation(NamedTuple):
     metric_names: tuple[str, ...]
     metric_columns: torch.Tensor
     objective: torch.Tensor
-
-
-class EpsilonZTCSpanObjectives(NamedTuple):
-    """Additive shallow/deep objectives under full-document denominators."""
-
-    shallow: torch.Tensor
-    deep: torch.Tensor
 
 
 class EpsilonZTCEstimatorPair(NamedTuple):
@@ -544,8 +537,10 @@ def epsilon_ztc_deep_span_objective(
         rate_documents,
     ).clamp_min(1).to(torch.float32)
     deep_rate_field = ContinuousEpsilonZTCField(
-        deep.log_critical_epsilon.index_select(0, local_rate_positions),
-        deep.positive_precision.index_select(0, local_rate_positions),
+        *(
+            value.index_select(0, local_rate_positions)
+            for value in deep
+        )
     )
     deep_rate_logits = epsilon_ztc_field_logits(
         deep_rate_field,
@@ -559,29 +554,6 @@ def epsilon_ztc_deep_span_objective(
     return (deep_field_error / candidate_denominators).sum() + (
         deep_realized_bce / rate_denominators
     ).sum()
-
-
-def epsilon_ztc_span_objectives(
-    shallow: ContinuousEpsilonZTCField,
-    deep: ContinuousEpsilonZTCField,
-    relation: PreparedEpsilonZTCRelation,
-    candidate_positions: torch.Tensor,
-) -> EpsilonZTCSpanObjectives:
-    """Partition the unchanged document objective over candidate spans."""
-
-    return EpsilonZTCSpanObjectives(
-        shallow=epsilon_ztc_shallow_span_objective(
-            shallow,
-            deep,
-            relation,
-            candidate_positions,
-        ),
-        deep=epsilon_ztc_deep_span_objective(
-            deep,
-            relation,
-            candidate_positions,
-        ),
-    )
 
 
 def _causal_attention_pair_counts(
@@ -665,24 +637,16 @@ def epsilon_ztc_training_relation(
     rate = targets.rate
     target_present = rate.realized_present.to(torch.float32)
     shallow_rate_field = ContinuousEpsilonZTCField(
-        shallow.log_critical_epsilon.index_select(
-            0,
-            rate.candidate_positions,
-        ),
-        shallow.positive_precision.index_select(
-            0,
-            rate.candidate_positions,
-        ),
+        *(
+            value.index_select(0, rate.candidate_positions)
+            for value in shallow
+        )
     )
     deep_rate_field = ContinuousEpsilonZTCField(
-        deep.log_critical_epsilon.index_select(
-            0,
-            rate.candidate_positions,
-        ),
-        deep.positive_precision.index_select(
-            0,
-            rate.candidate_positions,
-        ),
+        *(
+            value.index_select(0, rate.candidate_positions)
+            for value in deep
+        )
     )
     shallow_logits = epsilon_ztc_field_logits(
         shallow_rate_field,
@@ -882,12 +846,10 @@ __all__ = [
     "EpsilonZTCEstimator",
     "EpsilonZTCEstimatorConfig",
     "EpsilonZTCEstimatorPair",
-    "EpsilonZTCSpanObjectives",
     "EpsilonZTCTrainingRelation",
     "build_epsilon_ztc_cross_attention_mask",
     "epsilon_ztc_field_logits",
     "epsilon_ztc_deep_span_objective",
     "epsilon_ztc_shallow_span_objective",
-    "epsilon_ztc_span_objectives",
     "epsilon_ztc_training_relation",
 ]

@@ -14,19 +14,20 @@ import torch
 
 from .local_causal_cones import (
     local_causal_cone_starts,
-    local_causal_reachable_rows,
     maximal_capacity_partition,
 )
-
-from .header import (
+from .basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
-    coefficient_population_sigmas,
+    basis_rows_with_values,
     join_basis_complete_row_identity_positions,
     live_scalar_mask,
-    precondition_coefficient_values,
-    sum_by,
 )
+from .coefficient_population_preconditioning import (
+    coefficient_population_sigmas,
+    precondition_coefficient_values,
+)
+from .task_metric_relation import sum_by
 
 
 class PackedTaskBasisDocumentContinuationSchedule(NamedTuple):
@@ -69,35 +70,8 @@ class TaskBasisNormalizedRowError(NamedTuple):
     reconstruction_scalar_counts: torch.Tensor
 
 
-def present_local_causal_reachability(
-    present_document_ids: torch.Tensor,
-    present_document_offsets: torch.Tensor,
-    present_logical_positions: torch.Tensor,
-    owned_physical_positions: torch.Tensor,
-    *,
-    layer_count: int,
-    local_window: int,
-) -> torch.Tensor:
-    """Return physical present rows that can reach packed owned outputs.
-
-    Exact per the interval lemmas of ``local_causal_cones``: each row's
-    L-layer cone is one interval, so the reachable relation is a union of
-    merged runs computed without any per-layer set growth.
-    """
-
-    del present_document_offsets
-    return local_causal_reachable_rows(
-        present_document_ids,
-        present_logical_positions,
-        owned_physical_positions,
-        layer_count=layer_count,
-        local_window=local_window,
-    )
-
-
 def task_basis_document_continuation_schedule(
     available_document_ids: torch.Tensor,
-    available_document_offsets: torch.Tensor,
     available_logical_positions: torch.Tensor,
     body_physical_positions: torch.Tensor,
     *,
@@ -112,7 +86,6 @@ def task_basis_document_continuation_schedule(
     searches exist.
     """
 
-    del available_document_offsets
     cone_starts = local_causal_cone_starts(
         available_document_ids,
         available_logical_positions,
@@ -159,42 +132,6 @@ def task_basis_document_continuation_span(
             dtype=torch.int64,
             device=available_logical_positions.device,
         ),
-    )
-
-
-def select_task_basis_rows(
-    rows: PackedBasisRows,
-    row_positions: torch.Tensor,
-) -> PackedBasisRows:
-    """Select explicit coefficient rows while retaining complete identities."""
-
-    document_ids = rows.document_ids.index_select(0, row_positions)
-    document_counts = torch.bincount(
-        document_ids,
-        minlength=rows.document_offsets.shape[0] - 1,
-    )
-    document_offsets = torch.cat(
-        (document_counts.new_zeros(1), document_counts.cumsum(0))
-    )
-    return PackedBasisRows(
-        values=rows.values.index_select(0, row_positions),
-        addresses=rows.addresses.index_select(0, row_positions),
-        root_span_positions=rows.root_span_positions.index_select(
-            0,
-            row_positions,
-        ),
-        refinement_stages=rows.refinement_stages.index_select(0, row_positions),
-        refinement_node_positions=rows.refinement_node_positions.index_select(
-            0,
-            row_positions,
-        ),
-        complete_row_positions=rows.complete_row_positions.index_select(
-            0,
-            row_positions,
-        ),
-        valid_counts=rows.valid_counts.index_select(0, row_positions),
-        document_ids=document_ids,
-        document_offsets=document_offsets,
     )
 
 
@@ -300,37 +237,6 @@ def task_basis_population_normalized_row_error_at_positions(
     )
 
 
-def task_basis_population_normalized_row_error(
-    target: PackedBasisRows,
-    normalized_reconstruction: PackedBasisRows,
-    target_layout: PackedBasisLayout,
-) -> TaskBasisNormalizedRowError:
-    """Measure an arbitrary nested row relation before population ``c_out``."""
-
-    identity_join = join_basis_complete_row_identity_positions(
-        normalized_reconstruction.document_ids,
-        normalized_reconstruction.complete_row_positions,
-        target.document_ids,
-        target.complete_row_positions,
-    )
-    return task_basis_population_normalized_row_error_at_positions(
-        target,
-        normalized_reconstruction,
-        target_layout,
-        identity_join.matched_target_positions,
-        identity_join.matched_source_positions,
-        torch.bincount(
-            target.document_ids,
-            minlength=target.document_offsets.shape[0] - 1,
-        ),
-        sum_by(
-            target.valid_counts,
-            target.document_ids,
-            target.document_offsets.shape[0] - 1,
-        ),
-    )
-
-
 def task_basis_complete_population_normalized_span_error(
     complete_target: PackedBasisRows,
     normalized_span: PackedBasisRows,
@@ -417,18 +323,9 @@ def materialize_task_basis_document_rows(
     exact_spans = bool(receipts.span_receipt_counts.eq(1).all().to("cpu"))
     match exact_rows, exact_spans:
         case True, True:
-            return PackedBasisRows(
-                values=receipts.summed_values,
-                addresses=complete_layout.addresses,
-                root_span_positions=complete_layout.root_span_positions,
-                refinement_stages=complete_layout.refinement_stages,
-                refinement_node_positions=(
-                    complete_layout.refinement_node_positions
-                ),
-                complete_row_positions=complete_layout.complete_row_positions,
-                valid_counts=complete_layout.valid_counts,
-                document_ids=complete_layout.document_ids,
-                document_offsets=complete_layout.document_offsets,
+            return basis_rows_with_values(
+                complete_layout,
+                receipts.summed_values,
             )
         case receipt_state:
             raise ValueError(
@@ -445,11 +342,7 @@ __all__ = [
     "accumulate_task_basis_document_span_receipt_relation",
     "allocate_task_basis_document_receipt_relation",
     "materialize_task_basis_document_rows",
-    "present_local_causal_reachability",
-    "select_task_basis_rows",
     "task_basis_complete_population_normalized_span_error",
     "task_basis_document_continuation_schedule",
     "task_basis_document_continuation_span",
-    "task_basis_population_normalized_row_error",
-    "task_basis_population_normalized_row_error_at_positions",
 ]

@@ -14,12 +14,12 @@ from .header import (
     TaskMetricRelation,
     TaskMetricTable,
     basis_coefficient_union,
-    basis_coordinate_error_covariance,
     basis_row_group_histogram_kl,
     basis_scalar_histogram_kl,
     finite_product_block_coordinates,
     primary_task_basis_document_metrics,
     sum_by,
+    weighted_grouped_coordinate_covariance,
 )
 
 
@@ -191,12 +191,14 @@ def finite_product_chirplet_task_metric_relation(
         task_union.document_ids,
         document_count,
     )
-    covariance_names, covariance = basis_coordinate_error_covariance(
-        task_union,
+    covariance_names, covariance = weighted_grouped_coordinate_covariance(
+        task_union.squared_error,
+        task_union.document_ids,
         task_union.addresses.to(torch.float32)
         / coordinate_scales.index_select(0, task_union.document_ids),
         address_names,
-        document_count=document_count,
+        group_count=document_count,
+        metric_name_prefix="coefficient_error_covariance_",
     )
     histogram_documents, histogram_lanes, histogram_kl = (
         basis_scalar_histogram_kl(

@@ -10,22 +10,6 @@ from src.data.header import PackedBasisLayout
 from .task_basis_graph_field_rvq import GraphFieldRVQCode
 
 
-METADATA_SPARSITY_METRIC_NAMES = (
-    "intrinsic_sparsity_field_mse",
-    "realized_rejection_edge_bce",
-    "rejection_edge_accuracy",
-    "rejection_edge_recall",
-    "rejection_edge_precision",
-    "rejection_target_positive_fraction",
-    "rejection_decoded_positive_fraction",
-)
-
-METADATA_GEOMETRY_METRIC_NAMES = (
-    "metadata_img_integer_mismatch_fraction",
-    "metadata_img_integer_mse",
-)
-
-
 class PackedTaskBasisMetadataTokens(NamedTuple):
     token_ids: torch.Tensor
     document_token_offsets: torch.Tensor
@@ -46,7 +30,5 @@ class DecodedTaskBasisMetadata(NamedTuple):
 
 __all__ = [
     "DecodedTaskBasisMetadata",
-    "METADATA_GEOMETRY_METRIC_NAMES",
-    "METADATA_SPARSITY_METRIC_NAMES",
     "PackedTaskBasisMetadataTokens",
 ]

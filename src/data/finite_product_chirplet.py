@@ -49,6 +49,7 @@ import torch
 from .source_sampling import exclusive_prefix_offsets
 from .haar import butterfly_fold, butterfly_unfold
 from .product_refinement import mixed_radix_coordinates, mixed_radix_ordinals
+from . import sampled_fields
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
@@ -66,15 +67,6 @@ FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD = 7202
 CHIRP_RATE_Q16_DENOMINATOR = 1 << 16
 SUPPORT_RMS_LOG2_Q16_DENOMINATOR = 1 << 16
 FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN = 0
-
-
-class PackedFiniteProductFields(NamedTuple):
-    """Ragged sampled fields with support axes followed by codomain width C."""
-
-    values: torch.Tensor
-    document_offsets: torch.Tensor
-    domain_extents: torch.Tensor
-    runtime_scalar_counts: torch.Tensor
 
 
 class PackedFiniteProductBlockCoordinates(NamedTuple):
@@ -178,14 +170,6 @@ def recovered_finite_product_chirplet_functional(
         ),
         boundary_identifiers=header_rows[:, 2],
     )
-
-
-
-
-def _products(extents: torch.Tensor) -> torch.Tensor:
-    return torch.prod(extents, dim=1)
-
-
 def _padded_extents(
     domain_extents: torch.Tensor,
     block_extents: torch.Tensor,
@@ -761,7 +745,7 @@ def _document_support_rms(
 
 
 def analyze_finite_product_chirplets(
-    fields: PackedFiniteProductFields,
+    fields: sampled_fields.PackedSampledFields,
     blocks: PackedFiniteProductBlockCoordinates,
     block_extents: torch.Tensor,
     declared_root_extents: torch.Tensor,
@@ -1070,7 +1054,7 @@ def _synthesize_document(
 def synthesize_finite_product_chirplets(
     geometry: PackedIntegerDescriptorRows,
     rows: PackedBasisRows,
-) -> PackedFiniteProductFields:
+) -> sampled_fields.PackedSampledFields:
     """Apply the exact dual of the canonical finite-product task address.
 
     The sampled domain, block shape, boundary, and runtime width are recovered
@@ -1288,7 +1272,7 @@ def synthesize_finite_product_chirplets(
         domain_parts.append(domain_extents)
         output_counts.append(torch.prod(domain_extents))
     recovered_domain_extents = torch.stack(domain_parts)
-    return PackedFiniteProductFields(
+    return sampled_fields.PackedSampledFields(
         values=torch.cat(output_parts),
         document_offsets=exclusive_prefix_offsets(torch.stack(output_counts)),
         domain_extents=recovered_domain_extents,
@@ -1304,7 +1288,6 @@ __all__ = [
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "PackedFiniteProductBlockCoordinates",
     "PackedFiniteProductChirpletRows",
-    "PackedFiniteProductFields",
     "RecoveredFiniteProductChirpletFunctional",
     "analyze_finite_product_chirplets",
     "coarse_to_fine_pyramid_forward",

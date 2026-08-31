@@ -98,34 +98,7 @@ def load_configuration(path: Path) -> dict[str, object]:
             raise TypeError(f"configuration root is not a mapping: {values!r}")
 
 
-def select_configuration_fold(
-    configuration: Mapping[str, object],
-    fold_index: int | None,
-) -> dict[str, object]:
-    selected = dict(configuration)
-    folds = selected.pop("folds", None)
-    match (folds, fold_index):
-        case (None, _):
-            return selected
-        case (list() as variants, int() as index):
-            match variants[index]:
-                case Mapping() as variant:
-                    return merge_configuration(selected, variant)
-                case values:
-                    raise TypeError(
-                        f"configuration fold is not a mapping: {values!r}"
-                    )
-        case (list(), None):
-            raise ValueError("a configuration with folds requires --fold-index")
-        case (values, _):
-            raise TypeError(f"configuration folds are not a list: {values!r}")
-
-
 __all__ = [
-    "ApplyExecutionRecipe",
-    "ConfigurationImport",
-    "MergeConfiguration",
     "load_configuration",
     "merge_configuration",
-    "select_configuration_fold",
 ]

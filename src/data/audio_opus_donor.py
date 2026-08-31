@@ -25,6 +25,7 @@ from .audio_media import (
     PackedAudioClips,
     pack_audio_clips,
 )
+from .header import PackedSampledFields
 from .dataset_service import (
     DatasetByteRange,
     DatasetClient,
@@ -773,24 +774,13 @@ def select_audio_opus_donor_tiles(
     )
 
 
-def _selected_tiles(
+def _tiles_at_positions(
     population: AudioOpusDonorPopulation,
-    selection: PackedAudioOpusDonorSelection,
+    record_positions: torch.Tensor,
 ) -> tuple[AudioOpusDonorTile, ...]:
     return tuple(
         population.manifest.tiles[int(position)]
-        for position in selection.record_positions
-    )
-
-
-def _selected_source_tiles(
-    population: AudioOpusDonorPopulation,
-    selection: PackedAudioOpusDonorSelection,
-) -> tuple[AudioOpusDonorTile, ...]:
-    document_count = selection.sample_ids.shape[0]
-    return tuple(
-        population.manifest.tiles[int(position)]
-        for position in selection.record_positions[:document_count]
+        for position in record_positions
     )
 
 
@@ -800,7 +790,10 @@ def audio_opus_source_schedule(
 ) -> AudioClipSchedule:
     """Recover the exact original PCM intervals named by donor records."""
 
-    tiles = _selected_source_tiles(population, selection)
+    tiles = _tiles_at_positions(
+        population,
+        selection.record_positions[: selection.sample_ids.shape[0]],
+    )
     return AudioClipSchedule(
         sample_ids=selection.sample_ids,
         duration_indices=selection.duration_indices,
@@ -907,7 +900,7 @@ def decode_audio_opus_donor_selection(
 ) -> PackedDecodedAudioOpusDonor:
     """Decode the selected K-by-D rate ladder as one ragged refit pack."""
 
-    tiles = _selected_tiles(population, selection)
+    tiles = _tiles_at_positions(population, selection.record_positions)
     target = torch.device(device)
     containers = tuple(
         torch.empty(
@@ -985,13 +978,19 @@ def decode_audio_opus_donor_selection(
         )
     )
     refit = PackedAudioClips(
-        values=packed.to(device=target, non_blocking=target.type == "cuda"),
-        document_offsets=offsets.to(device=target),
-        channel_counts=torch.full(
-            (sample_counts.shape[0],),
-            population.manifest.channel_count,
-            dtype=torch.int64,
-            device=target,
+        samples=PackedSampledFields(
+            values=packed.to(
+                device=target,
+                non_blocking=target.type == "cuda",
+            ),
+            document_offsets=offsets.to(device=target),
+            domain_extents=sample_counts.to(device=target)[:, None],
+            runtime_scalar_counts=torch.full(
+                (sample_counts.shape[0],),
+                population.manifest.channel_count,
+                dtype=torch.int64,
+                device=target,
+            ),
         ),
         sample_rate=population.manifest.sample_rate,
         sample_ids=selection.sample_ids.index_select(

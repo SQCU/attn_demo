@@ -9,10 +9,10 @@ from typing import NamedTuple
 
 import torch
 
+from codec.document_presentation import consume_source_form_artifacts
 from codec.task_basis_experiment import (
     DTYPES,
     build_task_basis_codec,
-    complete_checkpoint_model_configuration,
 )
 from codec.task_basis_training_contract import (
     task_basis_training_contract,
@@ -40,18 +40,16 @@ from codec.task_basis_selection_serialization import (
 )
 from codec.task_basis_source_operations import (
     analyze_task_basis_source,
-    consume_task_basis_artifacts,
     interpret_task_basis_output,
     open_task_basis_source,
     prepare_analyzed_task_basis_source_autoencoding,
     publish_task_basis_evaluation_artifacts,
     conditioned_task_basis_metric_relation,
     task_basis_evaluation_context,
-    task_basis_secondary_relation,
     task_basis_source_metrics,
 )
 from src.data.task_basis_types import CoefficientRowSelectionPreparation
-from src.data.task_basis_document_execution import (
+from src.data.header import (
     accumulate_task_basis_document_span_receipt_relation,
     allocate_task_basis_document_receipt_relation,
     materialize_task_basis_document_rows,
@@ -80,8 +78,6 @@ from src.dnn.modules.packed_causal_transformer import (
 )
 
 
-CHECKPOINT_FORMAT = TASK_BASIS_CHECKPOINT_FORMAT
-REPORT_FORMAT = TASK_BASIS_EVALUATION_FORMAT
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -265,7 +261,6 @@ def _evaluate_complete_document(
     decoder_layout = decoding.sequence_layout
     schedule = task_basis_document_continuation_schedule(
         decoder_layout.document_ids,
-        decoder_layout.document_offsets,
         decoder_layout.local_ordinals,
         decoder_layout.continuous_positions,
         physical_row_capacity=physical_row_capacity,
@@ -435,8 +430,7 @@ def _consume_required_source_form_artifact(
                 f"source identity {source_identity} at {output_directory}"
             )
         case retained_arrival:
-            receipt = consume_task_basis_artifacts(
-                source_case,
+            receipt = consume_source_form_artifacts(
                 retained_arrival,
                 str(output_directory),
             )
@@ -527,10 +521,9 @@ def _evaluate_identity_selection(
             )
         case False:
             artifact_publication = None
-    secondary = task_basis_secondary_relation(source_case, interpretation)
     return IdentitySelectionEvaluation(
         task_relation=task_relation,
-        secondary_relation=secondary,
+        secondary_relation=interpretation.relation,
         artifact_publication=artifact_publication,
     )
 
@@ -721,7 +714,6 @@ def _evaluate_member(
     output_directory.mkdir(parents=True, exist_ok=True)
     source = open_task_basis_source(
         member.source_case,
-        model_configuration=model_values,
         dataset_configuration=member.dataset_configuration,
         source_configuration=member.source_configuration,
         device=device,
@@ -794,7 +786,7 @@ def _evaluate_member(
     report_path.write_text(
         json.dumps(
             {
-                "format": REPORT_FORMAT,
+                "format": TASK_BASIS_EVALUATION_FORMAT,
                 "checkpoint_format": envelope["format"],
                 "checkpoint": repository_reference(path),
                 "checkpoint_configuration_reference": envelope[
@@ -839,9 +831,7 @@ def evaluate_checkpoint_envelope(
     checkpoint_finiteness = finite_checkpoint_model_state(
         envelope["model_state"]
     )
-    model_values = complete_checkpoint_model_configuration(
-        retained_training_contract
-    )
+    model_values = dict(retained_training_contract["model"])
     device = torch.device(device_name)
     torch.cuda.set_device(device)
     model = build_task_basis_codec(
@@ -889,7 +879,7 @@ def evaluate_checkpoint_envelope(
     report_path.write_text(
         json.dumps(
             {
-                "format": REPORT_FORMAT,
+                "format": TASK_BASIS_EVALUATION_FORMAT,
                 "checkpoint_format": envelope["format"],
                 "checkpoint": repository_reference(path),
                 "checkpoint_configuration_reference": envelope[
@@ -932,7 +922,7 @@ def evaluate_checkpoint(
 ) -> Path:
     path = Path(checkpoint_path).expanduser().resolve()
     envelope = torch.load(path, map_location="cpu", weights_only=False)
-    match envelope["format"] == CHECKPOINT_FORMAT:
+    match envelope["format"] == TASK_BASIS_CHECKPOINT_FORMAT:
         case True:
             return evaluate_checkpoint_envelope(
                 path,
@@ -949,7 +939,6 @@ def evaluate_checkpoint(
 
 
 __all__ = [
-    "CHECKPOINT_FORMAT",
     "bound_checkpoint_training_contract",
     "evaluate_checkpoint",
     "evaluate_checkpoint_envelope",

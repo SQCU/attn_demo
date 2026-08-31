@@ -7,40 +7,27 @@ from collections.abc import Mapping, Sequence
 import torch
 
 from codec.audio_chirplet_evaluation import (
-    audio_chirplet_evaluation_context,
-    audio_chirplet_secondary_relation,
-    consume_audio_chirplet_artifacts,
     interpret_audio_chirplet_output,
     publish_audio_chirplet_evaluation_artifacts,
 )
 from codec.haar_task_basis_evaluation import (
-    consume_haar_task_basis_artifacts,
-    haar_task_basis_evaluation_context,
-    haar_task_basis_secondary_relation,
     interpret_haar_task_basis_output,
     publish_haar_task_basis_evaluation_artifacts,
 )
 from codec.motion_chirplet_evaluation import (
-    consume_motion_chirplet_artifacts,
     interpret_motion_chirplet_output,
-    motion_chirplet_evaluation_context,
-    motion_chirplet_secondary_relation,
     publish_motion_chirplet_evaluation_artifacts,
 )
 from codec.pulse_echo_evaluation import (
-    consume_pulse_echo_artifacts,
     interpret_pulse_echo_output,
     publish_pulse_echo_evaluation_artifacts,
-    pulse_echo_evaluation_context,
-    pulse_echo_secondary_relation,
 )
+from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.audio_chirplet_autoencoding import (
-    AnalyzedAudioChirpletSource,
     analyze_audio_chirplet_source,
     audio_chirplet_coefficient_row_boundary,
     audio_chirplet_source_metrics,
     open_audio_chirplet_source,
-    sample_audio_chirplet_source,
 )
 from src.data.audio_chirplet_rate_authority import AudioChirpletSourceEvidence
 from src.data.audio_chirplet_task_relation import (
@@ -50,6 +37,7 @@ from src.data.audio_chirplet_types import (
     AudioChirpletConfig,
 )
 from src.data.header import (
+    AnalyzedTaskBasisSource,
     CoefficientPopulationPreconditioning,
     CoefficientRowPDFSelection,
     PackedBasisAutoencoding,
@@ -71,34 +59,27 @@ from src.data.haar_task_basis import (
     haar_task_basis_source_metrics,
     haar_task_metric_relation,
     open_haar_task_basis_source,
-    sample_haar_task_basis_source,
 )
-from src.data.haar_coefficient_types import (
-    AnalyzedHaarTaskBasisSource,
-    HaarTaskBasisSourceEvidence,
-)
+from src.data.haar_coefficient_types import HaarTaskBasisSourceEvidence
 from src.data.motion_chirplet_source_documents import (
-    AnalyzedMotionChirpletSource,
     MotionChirpletConfig,
-    MotionChirpletSourceEvidence,
+    PackedMotionFields,
     analyze_motion_chirplet_source,
     motion_chirplet_source_metrics,
     motion_chirplet_task_metric_relation,
     open_motion_chirplet_source,
-    sample_motion_chirplet_source,
 )
 from src.data.finite_product_chirplet_documents import (
+    FiniteProductChirpletTaskSourceEvidence,
     finite_product_chirplet_coefficient_row_boundary,
 )
 from src.data.pulse_echo_source_documents import (
-    AnalyzedPulseEchoSource,
+    PackedPulseEchoFields,
     PulseEchoConfig,
-    PulseEchoSourceEvidence,
     analyze_pulse_echo_source,
     open_pulse_echo_source,
     pulse_echo_source_metrics,
     pulse_echo_task_metric_relation,
-    sample_pulse_echo_source,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceCase,
@@ -119,76 +100,27 @@ from src.data.task_basis_types import (
 def open_task_basis_source(
     source_case: TaskBasisSourceCase,
     *,
-    model_configuration: Mapping[str, object],
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
     device: torch.device,
 ) -> object:
+    operands = {
+        "dataset_configuration": dataset_configuration,
+        "source_configuration": source_configuration,
+        "device": device,
+    }
     match source_case:
         case AudioChirpletConfig():
             return open_audio_chirplet_source(
-                model_configuration=model_configuration,
                 dataset_configuration=dataset_configuration,
                 source_configuration=source_configuration,
-                device=device,
-            )
-        case HaarTaskBasisConfig() as basis:
-            return open_haar_task_basis_source(
-                basis,
-                model_configuration=model_configuration,
-                dataset_configuration=dataset_configuration,
-                source_configuration=source_configuration,
-                device=device,
-            )
-        case MotionChirpletConfig():
-            return open_motion_chirplet_source(
-                model_configuration=model_configuration,
-                dataset_configuration=dataset_configuration,
-                source_configuration=source_configuration,
-                device=device,
-            )
-        case PulseEchoConfig():
-            return open_pulse_echo_source(
-                model_configuration=model_configuration,
-                dataset_configuration=dataset_configuration,
-                source_configuration=source_configuration,
-                device=device,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported task-basis source case {unsupported!r}")
-
-
-def sample_task_basis_source(
-    source_case: TaskBasisSourceCase,
-    source: object,
-    source_configuration: Mapping[str, object],
-    device: torch.device,
-    sample_ids: Sequence[int],
-) -> object:
-    match source_case:
-        case AudioChirpletConfig():
-            return sample_audio_chirplet_source(
-                source,
-                source_configuration,
-                device,
-                sample_ids,
             )
         case HaarTaskBasisConfig():
-            return sample_haar_task_basis_source(source, sample_ids)
+            return open_haar_task_basis_source(**operands)
         case MotionChirpletConfig():
-            return sample_motion_chirplet_source(
-                source,
-                source_configuration,
-                device,
-                sample_ids,
-            )
+            return open_motion_chirplet_source(**operands)
         case PulseEchoConfig():
-            return sample_pulse_echo_source(
-                source,
-                source_configuration,
-                device,
-                sample_ids,
-            )
+            return open_pulse_echo_source(**operands)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
@@ -295,94 +227,79 @@ def analyze_task_basis_source(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-) -> object:
+) -> AnalyzedTaskBasisSource:
+    operands = (
+        source,
+        source_case,
+        model_configuration,
+        sample_ids,
+    )
     match source_case:
-        case AudioChirpletConfig() as basis:
+        case AudioChirpletConfig():
             return analyze_audio_chirplet_source(
                 source,
-                basis,
+                source_case,
                 model_configuration,
                 source_configuration,
                 device,
                 sample_ids,
             )
-        case HaarTaskBasisConfig() as basis:
-            return analyze_haar_task_basis_source(
-                source,
-                basis,
-                model_configuration,
-                sample_ids,
-            )
-        case MotionChirpletConfig() as basis:
-            return analyze_motion_chirplet_source(
-                source,
-                basis,
-                model_configuration,
-                source_configuration,
-                device,
-                sample_ids,
-            )
-        case PulseEchoConfig() as basis:
-            return analyze_pulse_echo_source(
-                source,
-                basis,
-                model_configuration,
-                source_configuration,
-                device,
-                sample_ids,
-            )
+        case HaarTaskBasisConfig():
+            return analyze_haar_task_basis_source(*operands)
+        case MotionChirpletConfig():
+            return analyze_motion_chirplet_source(*operands)
+        case PulseEchoConfig():
+            return analyze_pulse_echo_source(*operands)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
 
 def prepare_analyzed_task_basis_source_autoencoding(
     source_case: TaskBasisSourceCase,
-    analyzed: object,
+    analyzed: AnalyzedTaskBasisSource,
     selection_preparation: CoefficientRowSelectionPreparation,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     match source_case, analyzed:
-        case AudioChirpletConfig(), AnalyzedAudioChirpletSource():
-            complete_documents = analyzed.complete
-            source_identities = analyzed.evidence.sample_ids
+        case AudioChirpletConfig(), AnalyzedTaskBasisSource(
+            complete=complete_documents,
+            source_reference=AudioChirpletSourceEvidence() as source_reference,
+        ):
             boundary = audio_chirplet_coefficient_row_boundary(
                 complete_documents.rows
             )
-            source_reference = AudioChirpletSourceEvidence(
-                source_clips=analyzed.source_clips,
-                donor_evidence=analyzed.donor_evidence,
-                analysis=analyzed.evidence,
-            )
-        case HaarTaskBasisConfig(), AnalyzedHaarTaskBasisSource():
-            complete_documents = analyzed.complete
-            source_identities = analyzed.evidence.sample_ids
+        case HaarTaskBasisConfig(), AnalyzedTaskBasisSource(
+            complete=complete_documents,
+            source_reference=HaarTaskBasisSourceEvidence() as source_reference,
+        ):
             boundary = haar_coefficient_row_boundary(complete_documents.rows)
-            source_reference = analyzed.evidence
-        case MotionChirpletConfig(), AnalyzedMotionChirpletSource():
-            complete_documents = analyzed.task_basis.complete
-            source_identities = analyzed.fields.source_identities
+        case MotionChirpletConfig(), AnalyzedTaskBasisSource(
+            complete=complete_documents,
+            source_reference=FiniteProductChirpletTaskSourceEvidence(
+                fields=PackedMotionFields()
+            ) as source_reference,
+        ):
             boundary = finite_product_chirplet_coefficient_row_boundary(
                 complete_documents.rows
             )
-            source_reference = MotionChirpletSourceEvidence(
-                fields=analyzed.fields,
-                chirplet=analyzed.task_basis.source_evidence,
-            )
-        case PulseEchoConfig(), AnalyzedPulseEchoSource():
-            complete_documents = analyzed.task_basis.complete
-            source_identities = analyzed.fields.source_identities
+        case PulseEchoConfig(), AnalyzedTaskBasisSource(
+            complete=complete_documents,
+            source_reference=FiniteProductChirpletTaskSourceEvidence(
+                fields=PackedPulseEchoFields()
+            ) as source_reference,
+        ):
             boundary = finite_product_chirplet_coefficient_row_boundary(
                 complete_documents.rows
-            )
-            source_reference = PulseEchoSourceEvidence(
-                fields=analyzed.fields,
-                chirplet=analyzed.task_basis.source_evidence,
             )
         case unsupported:
             raise TypeError(
                 f"unsupported analyzed task-basis source case {unsupported!r}"
             )
 
+    source_identities = _task_basis_source_identities(
+        source_case,
+        source_reference,
+    )
     budgets = document_coefficient_row_budgets(
         source_identities,
         selection_preparation.coefficient_row_budget,
@@ -392,7 +309,7 @@ def prepare_analyzed_task_basis_source_autoencoding(
     match (
         selection_preparation.complete_coefficient_pdf_producer,
         source_case,
-        analyzed,
+        source_reference,
     ):
         case "uniform_complete_coefficient_rows_v1", _, _:
             complete_coefficient_pdf = (
@@ -401,10 +318,10 @@ def prepare_analyzed_task_basis_source_autoencoding(
         case (
             "opus_rate_telescope_complete_coefficient_rows_v1",
             AudioChirpletConfig(),
-            AnalyzedAudioChirpletSource(),
+            AudioChirpletSourceEvidence(donor_evidence=donor_evidence),
         ):
             complete_coefficient_pdf = (
-                analyzed.donor_evidence.complete_coefficient_pdf
+                donor_evidence.complete_coefficient_pdf
             )
         case unsupported:
             raise TypeError(
@@ -453,13 +370,43 @@ def task_basis_source_metrics(
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
 
-def _task_basis_metric_relation(
+def _task_basis_source_identities(
+    source_case: TaskBasisSourceCase,
+    source_reference: object,
+) -> torch.Tensor:
+    """Project source identities through the one evidence-case match."""
+
+    match source_case, source_reference:
+        case AudioChirpletConfig(), AudioChirpletSourceEvidence(
+            analysis=analysis
+        ):
+            return analysis.sample_ids
+        case HaarTaskBasisConfig(), HaarTaskBasisSourceEvidence(
+            sample_ids=sample_ids
+        ):
+            return sample_ids
+        case MotionChirpletConfig(), FiniteProductChirpletTaskSourceEvidence(
+            fields=PackedMotionFields(source_identities=source_identities)
+        ):
+            return source_identities
+        case PulseEchoConfig(), FiniteProductChirpletTaskSourceEvidence(
+            fields=PackedPulseEchoFields(source_identities=source_identities)
+        ):
+            return source_identities
+        case unsupported:
+            raise TypeError(
+                f"task source evidence is malformed {unsupported!r}"
+            )
+
+
+def conditioned_task_basis_metric_relation(
     source_case: TaskBasisSourceCase,
     prepared: PreparedTaskBasisAutoencoding,
-    conditioning_rows: PackedBasisRows,
-    conditioning_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
+    target = prepared.target
+    conditioning_rows = target.rows
+    conditioning_energy = target.retained_coefficient_energy
     match source_case:
         case AudioChirpletConfig() as basis:
             measured = audio_chirplet_task_metric_relation(
@@ -495,25 +442,12 @@ def _task_basis_metric_relation(
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
-    match source_case, prepared.source_reference:
-        case AudioChirpletConfig(), AudioChirpletSourceEvidence() as evidence:
-            source_identities = evidence.analysis.sample_ids
-        case HaarTaskBasisConfig(), HaarTaskBasisSourceEvidence() as evidence:
-            source_identities = evidence.sample_ids
-        case MotionChirpletConfig(), MotionChirpletSourceEvidence(
-            fields=fields
-        ):
-            source_identities = fields.source_identities
-        case PulseEchoConfig(), PulseEchoSourceEvidence(fields=fields):
-            source_identities = fields.source_identities
-        case unsupported:
-            raise TypeError(
-                f"task metric source evidence is malformed {unsupported!r}"
-            )
+    source_identities = _task_basis_source_identities(
+        source_case,
+        prepared.source_reference,
+    )
     selection_rate = prepared.selection_rate
-    return TaskMetricRelation(
-        basis_name=measured.basis_name,
-        retained_population_tables=measured.retained_population_tables,
+    return measured._replace(
         tables=(
             *measured.tables,
             realized_coefficient_selection_metric_table(
@@ -528,33 +462,49 @@ def _task_basis_metric_relation(
     )
 
 
-def conditioned_task_basis_metric_relation(
-    source_case: TaskBasisSourceCase,
-    prepared: PreparedTaskBasisAutoencoding,
-    reconstruction: PackedBasisRows,
-) -> TaskMetricRelation:
-    target = prepared.target
-    return _task_basis_metric_relation(
-        source_case,
-        prepared,
-        target.rows,
-        target.retained_coefficient_energy,
-        reconstruction,
-    )
-
-
 def task_basis_evaluation_context(
     source_case: TaskBasisSourceCase,
 ) -> Mapping[str, object]:
     match source_case:
         case AudioChirpletConfig():
-            return audio_chirplet_evaluation_context()
-        case HaarTaskBasisConfig() as basis:
-            return haar_task_basis_evaluation_context(basis)
+            return {
+                "secondary_interpretation": (
+                    "source_assigned_canonical_dual_audio_chirplet_"
+                    "synthesis_v2"
+                ),
+                "presentation": (
+                    "sampled_waveform_amplitude_after_source_assigned_"
+                    "chirplet_canonical_dual"
+                ),
+            }
+        case HaarTaskBasisConfig():
+            return {
+                "secondary_interpretation": (
+                    "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
+                ),
+                "presentation": (
+                    "raster_amplitude_after_orthonormal_haar_2d_inverse_"
+                    "synthesis"
+                ),
+                "transform": "haar",
+            }
         case MotionChirpletConfig():
-            return motion_chirplet_evaluation_context()
+            return {
+                "secondary_interpretation": (
+                    "finite_product_motion_chirplet_exact_dual_chromatic_field"
+                ),
+                "presentation": "chromatic_motion_field",
+            }
         case PulseEchoConfig():
-            return pulse_echo_evaluation_context()
+            return {
+                "secondary_interpretation": (
+                    "finite_product_pulse_echo_chirplet_exact_dual_receiver_"
+                    "field"
+                ),
+                "presentation": (
+                    "slow_time_range_beam_maximum_projection_phase_false_color"
+                ),
+            }
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
@@ -565,53 +515,17 @@ def interpret_task_basis_output(
     prepared: PreparedTaskBasisAutoencoding,
     rows: PackedBasisRows,
     geometry: object,
-) -> object:
+) -> TaskBasisInterpretation:
+    operands = evaluation_configuration, prepared, rows, geometry
     match source_case:
         case AudioChirpletConfig():
-            return interpret_audio_chirplet_output(
-                evaluation_configuration,
-                prepared,
-                rows,
-                geometry,
-            )
+            return interpret_audio_chirplet_output(*operands)
         case HaarTaskBasisConfig():
-            return interpret_haar_task_basis_output(
-                evaluation_configuration,
-                prepared,
-                rows,
-                geometry,
-            )
+            return interpret_haar_task_basis_output(*operands)
         case MotionChirpletConfig():
-            return interpret_motion_chirplet_output(
-                evaluation_configuration,
-                prepared,
-                rows,
-                geometry,
-            )
+            return interpret_motion_chirplet_output(*operands)
         case PulseEchoConfig():
-            return interpret_pulse_echo_output(
-                evaluation_configuration,
-                prepared,
-                rows,
-                geometry,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported task-basis source case {unsupported!r}")
-
-
-def task_basis_secondary_relation(
-    source_case: TaskBasisSourceCase,
-    interpretation: object,
-) -> TaskMetricRelation:
-    match source_case:
-        case AudioChirpletConfig():
-            return audio_chirplet_secondary_relation(interpretation)
-        case HaarTaskBasisConfig():
-            return haar_task_basis_secondary_relation(interpretation)
-        case MotionChirpletConfig():
-            return motion_chirplet_secondary_relation(interpretation)
-        case PulseEchoConfig():
-            return pulse_echo_secondary_relation(interpretation)
+            return interpret_pulse_echo_output(*operands)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
@@ -621,91 +535,43 @@ def publish_task_basis_evaluation_artifacts(
     device: torch.device,
     prepared: PreparedTaskBasisAutoencoding,
     rows: PackedBasisRows,
-    interpretation: object,
+    interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
     selection_preparation: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ):
+    operands = (
+        device,
+        prepared,
+        rows,
+        interpretation,
+        relation,
+        selection_preparation,
+        representative_source_identities,
+        configuration,
+    )
     match source_case:
         case AudioChirpletConfig():
-            return publish_audio_chirplet_evaluation_artifacts(
-                device,
-                prepared,
-                rows,
-                interpretation,
-                relation,
-                selection_preparation,
-                representative_source_identities,
-                configuration,
-            )
+            return publish_audio_chirplet_evaluation_artifacts(*operands)
         case HaarTaskBasisConfig():
-            return publish_haar_task_basis_evaluation_artifacts(
-                device,
-                prepared,
-                rows,
-                interpretation,
-                relation,
-                selection_preparation,
-                representative_source_identities,
-                configuration,
-            )
+            return publish_haar_task_basis_evaluation_artifacts(*operands)
         case MotionChirpletConfig():
-            return publish_motion_chirplet_evaluation_artifacts(
-                device,
-                prepared,
-                rows,
-                interpretation,
-                relation,
-                selection_preparation,
-                representative_source_identities,
-                configuration,
-            )
+            return publish_motion_chirplet_evaluation_artifacts(*operands)
         case PulseEchoConfig():
-            return publish_pulse_echo_evaluation_artifacts(
-                device,
-                prepared,
-                rows,
-                interpretation,
-                relation,
-                selection_preparation,
-                representative_source_identities,
-                configuration,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported task-basis source case {unsupported!r}")
-
-
-def consume_task_basis_artifacts(
-    source_case: TaskBasisSourceCase,
-    arrival: object,
-    output_directory: str,
-) -> dict[str, object]:
-    match source_case:
-        case AudioChirpletConfig():
-            return consume_audio_chirplet_artifacts(arrival, output_directory)
-        case HaarTaskBasisConfig():
-            return consume_haar_task_basis_artifacts(arrival, output_directory)
-        case MotionChirpletConfig():
-            return consume_motion_chirplet_artifacts(arrival, output_directory)
-        case PulseEchoConfig():
-            return consume_pulse_echo_artifacts(arrival, output_directory)
+            return publish_pulse_echo_evaluation_artifacts(*operands)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
 
 __all__ = [
     "analyze_task_basis_source",
-    "consume_task_basis_artifacts",
     "interpret_task_basis_output",
     "open_task_basis_source",
     "prepare_analyzed_task_basis_source_autoencoding",
     "prepare_task_basis_autoencoding_microbatch",
-    "prepare_task_basis_source_autoencoding",
     "publish_task_basis_evaluation_artifacts",
-    "sample_task_basis_source",
     "conditioned_task_basis_metric_relation",
     "task_basis_evaluation_context",
-    "task_basis_secondary_relation",
     "task_basis_source_metrics",
 ]

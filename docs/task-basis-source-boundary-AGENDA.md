@@ -55,6 +55,10 @@
 - [x] The selection/rate receipt and encoder packet share one
   `PackedBasisRateObservations` product instead of copying its two fields.
   (R10)
+- [x] Analysis for every source returns one `AnalyzedTaskBasisSource` containing
+  the complete coefficient document and one intact source-evidence product;
+  source-specific analyzed wrappers and central evidence repacking are absent.
+  (R26)
 
 ## Source-owned evidence
 
@@ -78,6 +82,14 @@
   finite-product transform. (R7)
 - [x] Physical scalar-lane capacity is derived from the shared row relation and
   is not republished as Haar task semantics. (R11)
+- [x] Every sampled analysis/synthesis field uses one `PackedSampledFields`
+  carrier; source products compose only genuinely additional evidence. (R26)
+- [x] Domain matching, mixed-radix field coordinates, undefined secondary
+  relations, bounded coordinate covariance, representative selection, and
+  packed-field extraction each have one source-neutral owner. (R26)
+- [x] Exact-schema product updates and serialization retain the product through
+  `_replace`, `_asdict`, or intact argument passing; schema projections and
+  source-evidence discrimination each have one named structural owner. (R26)
 
 ## Bounded materialization
 
@@ -97,11 +109,15 @@
 - [x] Immutable Python products in the tracked repository use `NamedTuple`;
   no dataclass declaration or dataclass serialization remains. (R12)
 - [x] The obsolete mixed-owner `wavelets.py` module and its broken
-  root-level Morton demonstration are absent; CDF lifting, coefficient Mallat
-  storage, and orthonormal butterfly algebra each have one canonical owner and
-  are presented to consumers through `src.data.header`. (R13)
+  root-level Morton demonstration are absent; coefficient archive storage and
+  orthonormal Haar analysis each have one canonical owner and are presented to
+  consumers through `src.data.header`. (R13)
 - [x] Codec, tool, model, and source consumers import header-owned coefficient
   concepts from `src.data.header`, not their implementation modules. (R13)
 - [x] Codec synthesis consumers import exact audio/Haar duals and generic
   finite-product synthesis through the header; motion and pulse no longer
   publish argument-reversing synthesis aliases. (R22)
+- [x] Orphan CDF97, image-serialization, raster-geometry, CPU coefficient,
+  source-sampling AOT, Dragon/TinyStories native, and AVC/video-bitstream
+  alternatives and artifacts are absent rather than retained as fallbacks.
+  (R26)

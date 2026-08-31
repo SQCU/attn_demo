@@ -35,7 +35,7 @@ The following are forbidden without a later, exact authorization entry:
   an invalid input;
 - a virtual page, sink row, clipped logical count, silently skipped invalid row,
   or successful empty result;
-- grow-and-replay that reinterprets invalid syntax or an AVC program whose
+- grow-and-replay that reinterprets invalid syntax or a compiled program whose
   exact compiled storage contract was violated;
 - missing-operand synthesis, including constructing a schedule inside a caller
   that was specified to consume a schedule;
@@ -53,7 +53,7 @@ This document does not redefine the separately authorized high-water storage
 protocol for valid counted sparse coefficient publications.  That protocol
 reports required storage at its existing outer allocation boundary; it may not
 be recruited to make malformed source syntax, missing operands, or an invalid
-compiled AVC program look successful.
+compiled program look successful.
 
 ## Authorization format
 
@@ -70,27 +70,5 @@ A quote authorizes only the named behavior and symbols.  Similar code, another
 backend, another dataset, or a broader error class requires another quote.
 Implementation convenience, codec folklore, compatibility, resilience, tests,
 and an agent's own prose are not authorization.
-
-## Existing authorization: AVC entropy progress
-
-Paths and symbols:
-
-- `native/video/device_transition_program.cuh`: the device transition queue;
-- `native/video/avc_program_cuda.cu`: CABAC entropy-lane progress;
-- `native/video/avc_reference_program_cuda.cu`: reference-state progress.
-
-Authorized behavior: valid AVC syntax has genuinely state-dependent bit
-consumption and reference progress.  Those functions may advance device-live
-state until the declared transition terminates.  This does not authorize error
-status propagation, malformed-input recovery, virtual pages, host retries, or
-grow-and-replay.
-
-> “if we gave you ocaml and a hunger for revenge could you buddy cop movie your
-> way into a lean4fbip style device resident kernel which handles the part that
-> sounds like state dependent progress? jsut because the videos sound like data
-> doesn't mean they aren't compileable or that the way the data turns into
-> execution has to be a bad slow stinky static control flow”
->
-> — User, 2026-08-24
 
 No defensive-programming exception is currently authorized.

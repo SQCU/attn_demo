@@ -3,6 +3,7 @@
 from typing import NamedTuple
 
 from .basis_rows import (
+    CompleteTaskBasisDocuments,
     RealizedTaskBasisSelectionRateReceipt,
     SelectedTaskBasisDocuments,
 )
@@ -29,6 +30,13 @@ class CoefficientRowSelectionPreparation(NamedTuple):
     replay_seed: int
 
 
+class AnalyzedTaskBasisSource(NamedTuple):
+    """One complete coefficient document plus intact source-owned evidence."""
+
+    complete: CompleteTaskBasisDocuments
+    source_reference: object
+
+
 class PreparedTaskBasisAutoencoding(NamedTuple):
     source_reference: object
     target: SelectedTaskBasisDocuments
@@ -51,11 +59,10 @@ class PreparedTaskBasisMicrobatch(NamedTuple):
 
 
 __all__ = [
+    "AnalyzedTaskBasisSource",
     "PreparedTaskBasisAutoencoding",
     "PreparedTaskBasisMicrobatch",
     "PreparedTaskBasisSourceGroup",
-    "RealizedTaskBasisSelectionRateReceipt",
-    "SelectedTaskBasisDocuments",
     "CoefficientRowSelectionPreparation",
     "UniformIntegerCoefficientRowBudgetDistribution",
 ]

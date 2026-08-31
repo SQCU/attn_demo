@@ -120,42 +120,6 @@ class DragonSheet:
         return torch.sign(s) * cover * self.inside_solid(p).to(p.dtype)
 
 
-def block_sampler(sheet, side, extent=1.0):
-    """-> sampler(origin, block) for highdim.encode, in world coords over [-extent, extent]^3.
-
-    The grid is a COORDINATE SYSTEM. This closure converts block-local indices to world
-    points and evaluates the SDF there; nothing ever holds the whole grid."""
-    def sampler(origin, block):
-        axes = [(torch.arange(block[d], dtype=torch.float32) + origin[d] + 0.5) / side
-                for d in range(3)]
-        gz, gy, gx = torch.meshgrid(*axes, indexing="ij")
-        p = torch.stack([gz.reshape(-1), gy.reshape(-1), gx.reshape(-1)], dim=1)
-        p = (p * 2.0 - 1.0) * extent
-        return sheet.texture(p).reshape(*block)
-    return sampler
-
-
-def block_sampler_4d(sheet, side, frames, extent=1.0, spin=1.0):
-    """the k=4 case: the same volume over TIME, as one 4-D field.
-
-    Time enters as a rotation of the sheet about z, which is a rigid motion of the same
-    fractal -- so the 4-D content is a 3-D moving boundary, and its support should scale
-    like N**3 against an N**4 grid."""
-    def sampler(origin, block):
-        at = [(torch.arange(block[d], dtype=torch.float32) + origin[d] + 0.5)
-              for d in range(4)]
-        tt, gz, gy, gx = torch.meshgrid(*at, indexing="ij")
-        p = torch.stack([gz.reshape(-1) / side, gy.reshape(-1) / side,
-                         gx.reshape(-1) / side], dim=1)
-        p = (p * 2.0 - 1.0) * extent
-        ang = (tt.reshape(-1) / frames) * spin * 2.0 * math.pi
-        c, s = torch.cos(ang), torch.sin(ang)
-        q = torch.stack([c * p[:, 0] - s * p[:, 1], s * p[:, 0] + c * p[:, 1], p[:, 2]],
-                        dim=1)
-        return sheet.texture(q).reshape(*block)
-    return sampler
-
-
 if __name__ == "__main__":
     sheet = DragonSheet()
     g = torch.linspace(-1, 1, 48)

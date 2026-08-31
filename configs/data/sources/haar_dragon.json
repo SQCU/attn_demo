@@ -9,10 +9,7 @@
       "task_basis_source": {
         "name": "orthonormal_haar_2d_v1",
         "image_haar": {
-          "transform": "haar",
           "levels": 3,
-          "cells_per_brick": 16,
-          "ordering": "refinement_stage_major_morton_minor",
           "support_rms_law": "document_coefficient_row_l2_rms_v1"
         }
       },

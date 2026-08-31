@@ -1,4 +1,14 @@
-# Durable repository memory
+# Non-authoritative repository memory
+
+Requirements live in user-authored block quotes and `AGENTS.md`; this file is
+a navigation aid and may not establish or override behavior.
+
+> here is a heirarchy of epistemic certainty:
+> 1: block quotes from transcript. this is epistemologically from the user.
+> 2: "the user said..." this is not epistemologically from the user, and can't be spec if it doesn't have a block quote.
+> 3: "the repo says/does/is..." by principle of charity in communication, this can only be said when there is a message. the message cannot be 'the repo says/does/is xyz' unless the claim is block quoting code, or is an algebra, or a proof written in text. therefore anythign annotated iwth 'the repo says/does/is' is not only epistemologically certain to not be from the user, it is also epistemologically certain to be a lie.
+>
+> — User, 2026-08-29
 
 ## No tests without one-test user authorization
 
@@ -26,18 +36,19 @@ Video or audio carried as chirplet documents therefore requires chirplet
 support/value/rate evaluation rather than substitution by Haar support,
 amplitude-raster error, pure FM support, or waveform error.
 
-## Codec data defines training
+## Current coefficient and sampled-field seams
 
-Every executable trainer was removed while the codec data contract was
-rewritten. `src.data.open_source()` now resolves an imported coefficient
-producer. That producer emits independently shaped `CoefficientDocument`
-objects and `prepare_batch()` forms the only admitted training representation:
-a packed `CoefficientBatch`. Future training work must start from that
-interface; it must not restore an RGB-first loader or materialize a
-raster-shaped torch image.
+All four source cases lower to `PackedBasisRows` before model execution.
+`CoefficientBatch` is only an ingress for the archived packed-Haar storage
+format; the procedural Haar source analyzes flat values directly and enters
+the same declared-document lowering as archive ingress. It is not a model or
+training interface.
 
-Display conversion is terminal-only through `src.data.export`, which streams
-inverse lifting scanlines into CPU arrays or encoded image files.
+`PackedSampledFields` is the one ragged sampled-field carrier on analysis and
+synthesis boundaries. Source evidence composes it with source-owned operands;
+it does not republish values, offsets, extents, or runtime scalar counts.
+Dense display forms remain terminal selected artifacts after a named source
+synthesis functional.
 
 ## Training packs are ragged coefficient streams
 
@@ -49,9 +60,9 @@ inverse lifting scanlines into CPU arrays or encoded image files.
 >
 > — User, 2026-07-29
 
-`CoefficientBatch.bricks` is one concatenated stream. Document offsets and
-per-document layouts delimit independently sampled shapes. Never restore a
-rectangular document axis, shape buckets, common-length padding, or
+`PackedBasisRows` and `PackedSampledFields` are concatenated ragged relations.
+Their document offsets delimit independently sampled documents. Never restore
+a rectangular document axis, shape buckets, common-length padding, or
 same-resolution microbatches.
 
 The central source loader treats source configuration as opaque. Sampling

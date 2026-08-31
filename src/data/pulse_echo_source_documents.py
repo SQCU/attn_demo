@@ -20,13 +20,14 @@ from . import basis_geometry as geometry_schema
 from .header import (
     CHIRP_RATE_Q16_DENOMINATOR,
     PackedBasisRows,
-    PackedFiniteProductFields,
+    PackedSampledFields,
     TaskMetricRelation,
     empty_geometry_payload_rows,
 )
 from .finite_product_chirplet_documents import (
     AnalyzedFiniteProductChirpletDocuments,
     FiniteProductChirpletSourceEvidence,
+    FiniteProductChirpletTaskSourceEvidence,
     prepare_complete_finite_product_chirplet_documents,
 )
 from .finite_product_chirplet_relation import (
@@ -48,7 +49,10 @@ from .source_sampling import (
     integer_range,
     mixed_stream_seed,
 )
-from .task_basis_types import PreparedTaskBasisAutoencoding
+from .task_basis_types import (
+    AnalyzedTaskBasisSource,
+    PreparedTaskBasisAutoencoding,
+)
 
 
 PULSE_ECHO_TEMPORAL_AXIS_COUNT = 2
@@ -100,27 +104,12 @@ class PulseEchoSample(NamedTuple):
 
 
 class PackedPulseEchoFields(NamedTuple):
-    """Ragged real receiver fields over ``[P,tau,E,A,C]``."""
+    """Shared sampled fields plus pulse acquisition evidence columns."""
 
-    values: torch.Tensor
-    document_offsets: torch.Tensor
-    domain_extents: torch.Tensor
-    runtime_scalar_counts: torch.Tensor
+    samples: PackedSampledFields
     source_identities: torch.Tensor
     axis_spacing_numerators: torch.Tensor
     axis_spacing_denominators: torch.Tensor
-
-
-class AnalyzedPulseEchoSource(NamedTuple):
-    fields: PackedPulseEchoFields
-    task_basis: AnalyzedFiniteProductChirpletDocuments
-
-
-class PulseEchoSourceEvidence(NamedTuple):
-    """Pulse-owned fields plus finite-product synthesis operands."""
-
-    fields: PackedPulseEchoFields
-    chirplet: FiniteProductChirpletSourceEvidence
 
 
 def pulse_echo_config_from_mapping(
@@ -253,7 +242,6 @@ def _pulse_source_from_mapping(
 
 def open_pulse_echo_source(
     *,
-    model_configuration: Mapping[str, object],
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
     device: torch.device,
@@ -455,10 +443,8 @@ def _scan_pulse_field(
     ).permute(0, 3, 1, 2)[..., None]
 
 
-def sample_pulse_echo_source(
+def _sample_pulse_echo_fields(
     source: PulseEchoSource,
-    source_configuration: Mapping[str, object],
-    device: torch.device,
     sample_ids: Sequence[int],
 ) -> PackedPulseEchoFields:
     """Acquire independently sampled ragged receiver fields."""
@@ -497,14 +483,16 @@ def sample_pulse_echo_source(
         device=source.device,
     )
     return PackedPulseEchoFields(
-        values=torch.cat(value_parts),
-        document_offsets=exclusive_prefix_offsets(counts),
-        domain_extents=domain_extents,
-        runtime_scalar_counts=torch.full(
-            (len(samples),),
-            PULSE_ECHO_RUNTIME_SCALAR_COUNT,
-            dtype=torch.int64,
-            device=source.device,
+        samples=PackedSampledFields(
+            values=torch.cat(value_parts),
+            document_offsets=exclusive_prefix_offsets(counts),
+            domain_extents=domain_extents,
+            runtime_scalar_counts=torch.full(
+                (len(samples),),
+                PULSE_ECHO_RUNTIME_SCALAR_COUNT,
+                dtype=torch.int64,
+                device=source.device,
+            ),
         ),
         source_identities=torch.tensor(
             tuple(sample.scene.source_identity for sample in samples),
@@ -529,22 +517,18 @@ def analyze_pulse_echo_chirplets(
     basis: PulseEchoConfig,
     descriptor_width: int,
 ) -> AnalyzedFiniteProductChirpletDocuments:
+    samples = fields.samples
     task_basis = prepare_complete_finite_product_chirplet_documents(
-        PackedFiniteProductFields(
-            values=fields.values,
-            document_offsets=fields.document_offsets,
-            domain_extents=fields.domain_extents,
-            runtime_scalar_counts=fields.runtime_scalar_counts,
-        ),
+        samples,
         torch.tensor(
             basis.block_extents,
             dtype=torch.int64,
-            device=fields.values.device,
+            device=samples.values.device,
         ),
         torch.round(
             torch.tensor(
                 basis.chirp_rates_cycles_per_block,
-                device=fields.values.device,
+                device=samples.values.device,
             )
             * CHIRP_RATE_Q16_DENOMINATOR
         ).to(torch.int64),
@@ -552,14 +536,14 @@ def analyze_pulse_echo_chirplets(
         torch.tensor(
             source.temporal_root_block_extents,
             dtype=torch.int64,
-            device=fields.values.device,
+            device=samples.values.device,
         ),
         PULSE_ECHO_ADDRESS_COLUMN_COUNT,
         fields.axis_spacing_numerators,
         fields.axis_spacing_denominators,
         empty_geometry_payload_rows(
             fields.source_identities.shape[0],
-            fields.values.device,
+            samples.values.device,
         ),
         support_rms_law=basis.support_rms_law,
         descriptor_width=descriptor_width,
@@ -571,23 +555,23 @@ def analyze_pulse_echo_source(
     source: PulseEchoSource,
     basis: PulseEchoConfig,
     model_configuration: Mapping[str, object],
-    source_configuration: Mapping[str, object],
-    device: torch.device,
     sample_ids: Sequence[int],
-) -> AnalyzedPulseEchoSource:
-    fields = sample_pulse_echo_source(
+) -> AnalyzedTaskBasisSource:
+    fields = _sample_pulse_echo_fields(
         source,
-        source_configuration,
-        device,
         sample_ids,
     )
-    return AnalyzedPulseEchoSource(
-        fields=fields,
-        task_basis=analyze_pulse_echo_chirplets(
-            fields,
-            source,
-            basis,
-            int(model_configuration["metadata_rvq"]["descriptor_width"]),
+    task_basis = analyze_pulse_echo_chirplets(
+        fields,
+        source,
+        basis,
+        int(model_configuration["metadata_rvq"]["descriptor_width"]),
+    )
+    return AnalyzedTaskBasisSource(
+        complete=task_basis.complete,
+        source_reference=FiniteProductChirpletTaskSourceEvidence(
+            fields=fields,
+            chirplet=task_basis.source_evidence,
         ),
     )
 
@@ -601,15 +585,18 @@ def pulse_echo_task_metric_relation(
 ) -> TaskMetricRelation:
     target = prepared.target
     match prepared.source_reference:
-        case PulseEchoSourceEvidence() as source_evidence:
+        case FiniteProductChirpletTaskSourceEvidence(
+            fields=PackedPulseEchoFields() as fields,
+            chirplet=FiniteProductChirpletSourceEvidence() as chirplet,
+        ):
             pass
         case unsupported:
             raise TypeError(
                 f"pulse-echo metric has no source evidence {unsupported!r}"
             )
     return finite_product_chirplet_task_metric_relation(
-        source_evidence.chirplet,
-        source_evidence.fields.source_identities,
+        chirplet,
+        fields.source_identities,
         target,
         conditioning_rows,
         conditioning_energy,
@@ -635,8 +622,8 @@ def pulse_echo_task_metric_relation(
         ),
         additional_tables=(
             finite_product_chirplet_temporal_metric_table(
-                source_evidence.chirplet,
-                source_evidence.fields.source_identities,
+                chirplet,
+                fields.source_identities,
                 target.complete.rows,
                 reconstruction,
                 prepared.encoder.complete_layout,
@@ -656,17 +643,14 @@ def pulse_echo_source_metrics(
 
 
 __all__ = [
-    "AnalyzedPulseEchoSource",
     "PULSE_ECHO_RUNTIME_SCALAR_COUNT",
     "PackedPulseEchoFields",
     "PulseEchoConfig",
     "PulseEchoSource",
-    "PulseEchoSourceEvidence",
     "analyze_pulse_echo_chirplets",
     "analyze_pulse_echo_source",
     "open_pulse_echo_source",
     "pulse_echo_config_from_mapping",
     "pulse_echo_source_metrics",
     "pulse_echo_task_metric_relation",
-    "sample_pulse_echo_source",
 ]

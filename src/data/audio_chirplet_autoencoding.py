@@ -3,35 +3,28 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import NamedTuple
-
 import torch
 
 from .audio_chirplet_analysis import analyze_audio_chirplet_complete_frame
 from .audio_chirplet_rate_authority import (
     AudioChirpletRateAuthorityPopulation,
-    PackedAudioChirpletDonorEvidence,
+    AudioChirpletSourceEvidence,
     audio_chirplet_donor_evidence,
     open_audio_chirplet_rate_authority,
     sample_opus_packet_donor_observation,
     sample_opus_source_clips,
+    select_audio_chirplet_rate_authority,
 )
-from .audio_chirplet_types import (
-    AudioChirpletAnalysisEvidence,
-    WINDOW_FAMILY_ADDRESS_COLUMN,
-)
-from .audio_media import (
-    PackedAudioClips,
-    load_audio_media_population,
-)
+from .audio_chirplet_types import WINDOW_FAMILY_ADDRESS_COLUMN
+from .audio_media import load_audio_media_population
 from .header import (
     CoefficientRowPopulationCoordinateLaw,
-    CompleteTaskBasisDocuments,
     PackedBasisRows,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
 )
 from .dataset_service import dataset_client_metrics
+from .task_basis_types import AnalyzedTaskBasisSource
 
 
 AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW: CoefficientRowPopulationCoordinateLaw = (
@@ -66,19 +59,10 @@ def audio_chirplet_coefficient_row_boundary(
     )
 
 
-class AnalyzedAudioChirpletSource(NamedTuple):
-    source_clips: PackedAudioClips
-    complete: CompleteTaskBasisDocuments
-    evidence: AudioChirpletAnalysisEvidence
-    donor_evidence: PackedAudioChirpletDonorEvidence
-
-
 def open_audio_chirplet_source(
     *,
-    model_configuration: Mapping[str, object],
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
-    device: torch.device,
 ):
     """Open the configured content-addressed audio population."""
 
@@ -103,26 +87,6 @@ def open_audio_chirplet_source(
             raise TypeError(f"unsupported audio source configuration {values!r}")
 
 
-def sample_audio_chirplet_source(
-    population,
-    source_configuration: Mapping[str, object],
-    device: torch.device,
-    sample_ids: Sequence[int],
-) -> PackedAudioClips:
-    match (source_configuration, population):
-        case (
-            {"case": "audio_chirplet_codec_rate_authority_v1"},
-            AudioChirpletRateAuthorityPopulation() as authority,
-        ):
-            return sample_opus_source_clips(
-                authority,
-                sample_ids,
-                device=device,
-            )
-        case values:
-            raise TypeError(f"unsupported audio source configuration {values!r}")
-
-
 def analyze_audio_chirplet_source(
     population,
     chirplet,
@@ -130,12 +94,22 @@ def analyze_audio_chirplet_source(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-) -> AnalyzedAudioChirpletSource:
-    clips = sample_audio_chirplet_source(
-        population,
-        source_configuration,
-        device,
-        sample_ids,
+) -> AnalyzedTaskBasisSource:
+    match source_configuration, population:
+        case (
+            {"case": "audio_chirplet_codec_rate_authority_v1"},
+            AudioChirpletRateAuthorityPopulation() as authority,
+        ):
+            selected = select_audio_chirplet_rate_authority(
+                authority,
+                sample_ids,
+            )
+        case values:
+            raise TypeError(f"unsupported audio rate preparation {values!r}")
+    clips = sample_opus_source_clips(selected, device=device)
+    observation = sample_opus_packet_donor_observation(
+        selected,
+        device=device,
     )
     metadata = model_configuration["metadata_rvq"]
     complete_analysis = analyze_audio_chirplet_complete_frame(
@@ -144,30 +118,20 @@ def analyze_audio_chirplet_source(
         descriptor_width=int(metadata["descriptor_width"]),
     )
     complete = complete_analysis.complete
-    match (source_configuration, population):
-        case (
-            {"case": "audio_chirplet_codec_rate_authority_v1"},
-            AudioChirpletRateAuthorityPopulation(),
-        ):
-            observation = sample_opus_packet_donor_observation(
-                population,
-                sample_ids,
-                device=device,
-            )
-            donor = audio_chirplet_donor_evidence(
-                complete,
-                complete_analysis.generator_to_serialized_row_positions,
-                chirplet,
-                observation,
-            )
-            return AnalyzedAudioChirpletSource(
-                source_clips=clips,
-                complete=complete,
-                evidence=complete_analysis.evidence,
-                donor_evidence=donor,
-            )
-        case values:
-            raise TypeError(f"unsupported audio rate preparation {values!r}")
+    donor = audio_chirplet_donor_evidence(
+        complete,
+        complete_analysis.generator_to_serialized_row_positions,
+        chirplet,
+        observation,
+    )
+    return AnalyzedTaskBasisSource(
+        complete=complete,
+        source_reference=AudioChirpletSourceEvidence(
+            source_clips=clips,
+            donor_evidence=donor,
+            analysis=complete_analysis.evidence,
+        ),
+    )
 
 
 def audio_chirplet_source_metrics(source) -> Mapping[str, float | int]:
@@ -196,11 +160,9 @@ def audio_chirplet_source_metrics(source) -> Mapping[str, float | int]:
 
 __all__ = [
     "AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW",
-    "AnalyzedAudioChirpletSource",
     "analyze_audio_chirplet_source",
     "audio_chirplet_coefficient_row_boundary",
     "audio_chirplet_row_statistical_coordinates",
     "audio_chirplet_source_metrics",
     "open_audio_chirplet_source",
-    "sample_audio_chirplet_source",
 ]

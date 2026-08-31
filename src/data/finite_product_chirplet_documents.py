@@ -23,7 +23,7 @@ from .header import (
     FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD,
     PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
     PackedFiniteProductBlockCoordinates,
-    PackedFiniteProductFields,
+    PackedSampledFields,
     PackedGeometryPayloadRows,
     analyze_finite_product_chirplets,
     complete_task_basis_documents,
@@ -54,6 +54,13 @@ class AnalyzedFiniteProductChirpletDocuments(NamedTuple):
 
     complete: CompleteTaskBasisDocuments
     source_evidence: FiniteProductChirpletSourceEvidence
+
+
+class FiniteProductChirpletTaskSourceEvidence(NamedTuple):
+    """Source-owned fields paired with shared synthesis and metric operands."""
+
+    fields: object
+    chirplet: FiniteProductChirpletSourceEvidence
 
 
 def finite_product_chirplet_coefficient_row_boundary(
@@ -130,7 +137,7 @@ def _finite_product_synthesis_geometry(
 
 
 def _analysis_blocks_and_roots(
-    fields: PackedFiniteProductFields,
+    fields: PackedSampledFields,
     block_extents: torch.Tensor,
     chirp_rates_q16: torch.Tensor,
     temporal_axis_count: int,
@@ -313,7 +320,7 @@ def _analysis_blocks_and_roots(
 
 
 def _axis_geometry(
-    fields: PackedFiniteProductFields,
+    fields: PackedSampledFields,
     root_extents: torch.Tensor,
     axis_digit_counts: tuple[torch.Tensor, ...],
     spacing_numerators: torch.Tensor,
@@ -358,7 +365,7 @@ def _axis_geometry(
 
 
 def prepare_complete_finite_product_chirplet_documents(
-    fields: PackedFiniteProductFields,
+    fields: PackedSampledFields,
     block_extents: torch.Tensor,
     chirp_rates_q16: torch.Tensor,
     temporal_axis_count: int,
@@ -501,6 +508,7 @@ def prepare_complete_finite_product_chirplet_documents(
 __all__ = [
     "AnalyzedFiniteProductChirpletDocuments",
     "FiniteProductChirpletSourceEvidence",
+    "FiniteProductChirpletTaskSourceEvidence",
     "finite_product_chirplet_coefficient_row_boundary",
     "prepare_complete_finite_product_chirplet_documents",
 ]

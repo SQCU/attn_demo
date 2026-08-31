@@ -1,11 +1,8 @@
-"""Typed storage for packed coarse-to-fine Morton coefficient documents."""
+"""Source-side storage for the archived packed Haar coefficient format."""
 
-import math
 from typing import NamedTuple
 
 import torch
-
-from src.data.cdf97 import PackedSubbands
 
 
 # ── Dataset-format-v1 archival cell order (quarantined) ─────────────────
@@ -66,36 +63,17 @@ def _format_v1_rectangular_ranks(
     return ranks
 
 
-def _format_v1_plane_order(
-    height: int,
-    width: int,
-    device: torch.device | str | None = None,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    inverse = _format_v1_rectangular_ranks(
-        height,
-        width,
-        (max(height, width) - 1).bit_length(),
-        device,
-    )
-    plane_indices = torch.arange(
-        inverse.shape[0],
-        dtype=torch.int64,
-        device=inverse.device,
-    )
-    order = torch.empty_like(inverse)
-    order.scatter_(0, inverse, plane_indices)
-    return order, inverse
-
-
-def _format_v1_complete_4x4_tile_inverse(
+def _format_v1_plane_inverse(
     height: int,
     width: int,
     device: torch.device | str | None = None,
 ) -> torch.Tensor:
+    """Recover archived cell rank for every dense Mallat-plane position."""
+
     return _format_v1_rectangular_ranks(
-        height // 4,
-        width // 4,
-        (torch.iinfo(torch.int64).bits - 1) // 2,
+        height,
+        width,
+        (max(height, width) - 1).bit_length(),
         device,
     )
 
@@ -190,23 +168,6 @@ def coefficient_band_slices(
     return slices
 
 
-def _coefficient_subbands_to_mallat(
-    bands: CoefficientSubbands,
-) -> torch.Tensor:
-    """Pack one coarse-first subband hierarchy into its dense Mallat plane."""
-
-    plane = bands.approx
-    for lh, hl, hh in bands.details:
-        plane = torch.cat(
-            (
-                torch.cat((plane, lh), dim=-1),
-                torch.cat((hl, hh), dim=-1),
-            ),
-            dim=-2,
-        )
-    return plane
-
-
 def _coefficient_subbands_from_mallat(
     plane: torch.Tensor,
     levels: int = 1,
@@ -243,7 +204,7 @@ def _coefficient_subbands_from_mallat(
 
 
 class CoefficientDocument(NamedTuple):
-    """One model-ready coefficient document."""
+    """One document in the source-owned packed-brick archive format."""
 
     bricks: torch.Tensor
     layout: CoefficientLayout
@@ -251,17 +212,11 @@ class CoefficientDocument(NamedTuple):
 
 
 class CoefficientGeometry(NamedTuple):
-    """Public framing required to decode packed coefficient documents.
-
-    The geometry contains no sampled field values and no source parameters.
-    It is therefore the complete non-token input admitted at the decoder
-    boundary.
-    """
+    """Source-side framing required to decode packed archive documents."""
 
     document_offsets: torch.Tensor
     document_block_counts: tuple[int, ...]
     layouts: tuple[CoefficientLayout, ...]
-    layout_coordinates: torch.Tensor
 
     @property
     def document_count(self) -> int:
@@ -271,30 +226,18 @@ class CoefficientGeometry(NamedTuple):
     def brick_count(self) -> int:
         return sum(self.document_block_counts)
 
-    def materialize(self, bricks: torch.Tensor) -> "CoefficientBatch":
-        return CoefficientBatch(
-            bricks=bricks,
-            geometry=self,
-            source_parameters=(None,) * self.document_count,
-        )
-
 
 class CoefficientBatch(NamedTuple):
-    """A heterogeneous training pack with no padded document axis.
+    """A heterogeneous source archive pack with no padded document axis.
 
-    ``bricks`` is one pack-high-water scalar slab for full or prefix Morton
-    coefficient documents.  Each document occupies only its compact
+    ``bricks`` is one pack-high-water scalar slab of archived Haar coefficient
+    documents. Each document occupies only its compact
     cell-major ``layout.brick_width`` prefix; the remaining columns are
-    storage and never alter document geometry or token count.
-    ``document_offsets`` names their half-open spans exactly as ``cu_seqlens``
-    does for packed attention.  Resolution and aspect ratio therefore change
-    only an individual span's length; they never determine which documents may
-    share an optimization batch.
+    physical source storage and never alter document geometry.
 
     ``layouts`` declares the original field while ``document_block_counts``
-    declares how much of its Morton stream is present. Local Morton rank is
-    ``brick_index - document_offsets[document]``. It is
-    deliberately not stored as a second per-brick tensor.
+    declares the archived brick span. This carrier is unpacked and lowered to
+    ``PackedBasisRows`` before model execution; it is not a model API.
     """
 
     bricks: torch.Tensor
@@ -313,10 +256,6 @@ class CoefficientBatch(NamedTuple):
     def layouts(self) -> tuple[CoefficientLayout, ...]:
         return self.geometry.layouts
 
-    @property
-    def layout_coordinates(self) -> torch.Tensor:
-        return self.geometry.layout_coordinates
-
     def document(self, index: int) -> CoefficientDocument:
         start = sum(self.geometry.document_block_counts[:index])
         layout = self.layouts[index]
@@ -327,424 +266,6 @@ class CoefficientBatch(NamedTuple):
             source_parameters=self.source_parameters[index],
         )
 
-    def slice(self, start: int, stop: int) -> "CoefficientBatch":
-        return pack_documents(
-            tuple(self.document(index) for index in range(start, stop))
-        )
-
-
-class EncoderCoefficientStream(NamedTuple):
-    """Causal Morton prefixes explored by the encoder.
-
-    ``document_offsets`` delimit only prefix rows presented to the encoder.
-    Complete decoder geometry remains outside this type. Increasing a field's
-    declared resolution therefore changes only shared layout coordinates after
-    the configured context maximum has been reached.
-    """
-
-    bricks: torch.Tensor
-    document_offsets: torch.Tensor
-    layout_coordinates: torch.Tensor
-    explored_block_counts: tuple[int, ...]
-
-    @property
-    def document_count(self) -> int:
-        return len(self.explored_block_counts)
-
-
-class EncoderCoefficientExecution(NamedTuple):
-    """Fixed flat storage for one packed ragged encoder context.
-
-    Live Morton-prefix rows remain gaplessly concatenated at the beginning of
-    ``bricks``. ``document_offsets`` delimit those live rows exactly. The
-    remaining global suffix is zero execution storage and belongs to no
-    document; document membership and legality are defined only by attention
-    mask geometry derived from the offsets.
-    """
-
-    bricks: torch.Tensor
-    document_offsets: torch.Tensor
-    layout_coordinates: torch.Tensor
-
-    @property
-    def document_count(self) -> int:
-        return self.document_offsets.shape[0] - 1
-
-
-def coefficient_geometry(
-    layouts: tuple[CoefficientLayout, ...],
-    *,
-    device: torch.device | str,
-    document_block_counts: tuple[int, ...] | None = None,
-) -> CoefficientGeometry:
-    """Build public geometry for full or Morton-prefix documents."""
-
-    counts = (
-        tuple(layout.brick_count for layout in layouts)
-        if document_block_counts is None
-        else document_block_counts
-    )
-    offsets = [0]
-    for count in counts:
-        offsets.append(offsets[-1] + count)
-    return CoefficientGeometry(
-        document_offsets=torch.tensor(
-            offsets,
-            dtype=torch.int32,
-            device=device,
-        ),
-        document_block_counts=counts,
-        layouts=layouts,
-        layout_coordinates=torch.tensor(
-            tuple(
-                (
-                    math.log2(layout.height),
-                    math.log2(layout.width),
-                    math.log2(layout.channels),
-                    float(layout.levels),
-                    math.log2(layout.cells_per_brick),
-                )
-                for layout in layouts
-            ),
-            dtype=torch.float32,
-            device=device,
-        ),
-    )
-
-
-def pack_documents(
-    documents: tuple[CoefficientDocument, ...],
-) -> CoefficientBatch:
-    """Concatenate unrelated document lengths into one packed training unit."""
-
-    device = documents[0].bricks.device
-    layouts = tuple(document.layout for document in documents)
-    counts = tuple(document.bricks.shape[0] for document in documents)
-    maximum_width = max(layout.brick_width for layout in layouts)
-    total_rows = sum(counts)
-    bricks = documents[0].bricks.new_zeros(total_rows, maximum_width)
-    row_start = 0
-    for document, count, layout in zip(documents, counts, layouts):
-        bricks[
-            row_start : row_start + count,
-            : layout.brick_width,
-        ].copy_(document.bricks[:, : layout.brick_width])
-        row_start += count
-    return CoefficientBatch(
-        bricks=bricks,
-        geometry=coefficient_geometry(
-            layouts,
-            device=device,
-            document_block_counts=counts,
-        ),
-        source_parameters=tuple(
-            document.source_parameters for document in documents
-        ),
-    )
-
-
-def pack_bricks(
-    bricks: torch.Tensor,
-    layouts: tuple[CoefficientLayout, ...],
-    source_parameters: tuple[object, ...],
-) -> CoefficientBatch:
-    """Frame an already packed heterogeneous coefficient sequence."""
-
-    maximum_width = max(layout.brick_width for layout in layouts)
-    compact_rows = []
-    row_start = 0
-    for layout in layouts:
-        row_stop = row_start + layout.brick_count
-        compact_rows.append(
-            CoefficientDocument(
-                bricks=bricks[row_start:row_stop, : layout.brick_width],
-                layout=layout,
-                source_parameters=source_parameters[len(compact_rows)],
-            )
-        )
-        row_start = row_stop
-    packed = pack_documents(tuple(compact_rows))
-    return CoefficientBatch(
-        bricks=packed.bricks[:, :maximum_width],
-        geometry=packed.geometry,
-        source_parameters=packed.source_parameters,
-    )
-
-
-def pack_packed_subbands(
-    bands: PackedSubbands,
-    layouts: tuple[CoefficientLayout, ...],
-) -> torch.Tensor:
-    """Assemble flat Mallat planes and permute only complete Morton tiles."""
-
-    sources = [bands.approx.values]
-    sources.extend(
-        plane.values
-        for detail in bands.details
-        for plane in detail
-    )
-    device = bands.approx.values.device
-    band_names: tuple[object, ...] = (
-        "approx",
-        *(
-            (name, level)
-            for level in range(bands.levels)
-            for name in ("lh", "hl", "hh")
-        ),
-    )
-    source_offsets = [0 for _ in sources]
-    packed_documents = []
-    for document, layout in enumerate(layouts):
-        plane = bands.approx.values.new_empty(
-            layout.coefficient_count,
-            layout.channels,
-        )
-        for band, band_name in enumerate(band_names):
-            slices = coefficient_band_slices(
-                layout.height,
-                layout.width,
-                layout.levels,
-            )[band_name]
-            row_count = slices[0].stop - slices[0].start
-            column_count = slices[1].stop - slices[1].start
-            count = row_count * column_count
-            source = sources[band][
-                source_offsets[band] : source_offsets[band] + count
-            ]
-            source_offsets[band] += count
-            destination = torch.as_strided(
-                plane,
-                size=(row_count, column_count, layout.channels),
-                stride=(
-                    layout.width * layout.channels,
-                    layout.channels,
-                    1,
-                ),
-                storage_offset=(
-                    (
-                        slices[0].start * layout.width
-                        + slices[1].start
-                    )
-                    * layout.channels
-                ),
-            )
-            destination.copy_(
-                source.view(
-                    row_count,
-                    column_count,
-                    layout.channels,
-                )
-            )
-
-        tile_height = layout.height // 4
-        tile_width = layout.width // 4
-        morton_local_tiles = (
-            plane.view(
-                tile_height,
-                2,
-                2,
-                tile_width,
-                2,
-                2,
-                layout.channels,
-            )
-            .permute(0, 3, 1, 4, 2, 5, 6)
-            .reshape(-1, 16, layout.channels)
-        )
-        morton_tiles = torch.empty_like(morton_local_tiles)
-        morton_tiles.index_copy_(
-            0,
-            _format_v1_complete_4x4_tile_inverse(
-                layout.height,
-                layout.width,
-                device,
-            ),
-            morton_local_tiles,
-        )
-        packed_documents.append(
-            _pack_morton_tile_scalars(morton_tiles, layout)
-        )
-    maximum_width = max(layout.brick_width for layout in layouts)
-    total_rows = sum(values.shape[0] for values in packed_documents)
-    packed = bands.approx.values.new_zeros(total_rows, maximum_width)
-    row_start = 0
-    for values, layout in zip(packed_documents, layouts):
-        row_stop = row_start + values.shape[0]
-        packed[row_start:row_stop, : layout.brick_width].copy_(values)
-        row_start = row_stop
-    return packed
-
-
-def pack_encoder_morton_prefixes(
-    coefficients: CoefficientBatch,
-    maximum_blocks: int,
-    context_fraction: float = 1.0,
-) -> EncoderCoefficientStream:
-    """Pack a bounded fraction of leading Morton blocks per document.
-
-    Selection is value-blind and strictly prefix-causal. No suffix block is
-    embedded, routed, padded, or materialized in the encoder stream.
-    """
-
-    prefixes = []
-    explored_counts = []
-    stream_offsets = [0]
-    source_offset = 0
-    for document in range(coefficients.document_count):
-        available_count = coefficients.geometry.document_block_counts[
-            document
-        ]
-        explored_count = min(
-            maximum_blocks,
-            max(1, math.ceil(available_count * context_fraction)),
-        )
-        prefixes.append(
-            coefficients.bricks[
-                source_offset : source_offset + explored_count
-            ]
-        )
-        explored_counts.append(explored_count)
-        stream_offsets.append(stream_offsets[-1] + explored_count)
-        source_offset += available_count
-    return EncoderCoefficientStream(
-        bricks=torch.cat(tuple(prefixes)),
-        document_offsets=torch.tensor(
-            stream_offsets,
-            dtype=torch.int32,
-            device=coefficients.bricks.device,
-        ),
-        layout_coordinates=coefficients.layout_coordinates,
-        explored_block_counts=tuple(explored_counts),
-    )
-
-
-def pack_coefficient_morton_prefixes(
-    coefficients: CoefficientBatch,
-    maximum_blocks: int,
-    context_fraction: float = 1.0,
-) -> CoefficientBatch:
-    """Type the value-blind streamed Morton prefixes as reconstruction truth."""
-
-    stream = pack_encoder_morton_prefixes(
-        coefficients,
-        maximum_blocks,
-        context_fraction,
-    )
-    return CoefficientBatch(
-        bricks=stream.bricks,
-        geometry=coefficient_geometry(
-            coefficients.layouts,
-            device=coefficients.bricks.device,
-            document_block_counts=stream.explored_block_counts,
-        ),
-        source_parameters=coefficients.source_parameters,
-    )
-
-
-def pack_coefficient_prefix_counts(
-    coefficients: CoefficientBatch,
-    block_counts: tuple[int, ...],
-) -> CoefficientBatch:
-    """Select caller-declared leading Morton block counts without resampling."""
-
-    return pack_documents(
-        tuple(
-            CoefficientDocument(
-                bricks=coefficients.document(index).bricks[: int(count)],
-                layout=coefficients.layouts[index],
-                source_parameters=coefficients.source_parameters[index],
-            )
-            for index, count in enumerate(block_counts)
-        )
-    )
-
-
-def encoder_coefficient_execution(
-    coefficients: CoefficientBatch,
-    maximum_blocks: int,
-    execution_capacity: int,
-    context_fraction: float = 1.0,
-) -> EncoderCoefficientExecution:
-    """Place one gapless ragged Morton prefix in fixed global storage."""
-
-    stream = pack_encoder_morton_prefixes(
-        coefficients,
-        maximum_blocks,
-        context_fraction,
-    )
-    suffix = stream.bricks.new_zeros(
-        execution_capacity - stream.bricks.shape[0],
-        stream.bricks.shape[1],
-    )
-    return EncoderCoefficientExecution(
-        bricks=torch.cat((stream.bricks, suffix)),
-        document_offsets=stream.document_offsets,
-        layout_coordinates=stream.layout_coordinates,
-    )
-
-
-def encoder_coefficient_training(
-    coefficients: CoefficientBatch,
-    maximum_blocks: int,
-    execution_capacity: int,
-    context_fraction: float = 1.0,
-) -> tuple[CoefficientBatch, EncoderCoefficientExecution]:
-    """Use the same streamed Morton document as input and reconstruction truth."""
-
-    target = pack_coefficient_morton_prefixes(
-        coefficients,
-        maximum_blocks,
-        context_fraction,
-    )
-    stream = pack_encoder_morton_prefixes(target, maximum_blocks)
-    suffix = stream.bricks.new_zeros(
-        execution_capacity - stream.bricks.shape[0],
-        stream.bricks.shape[1],
-    )
-    execution = EncoderCoefficientExecution(
-        bricks=torch.cat((stream.bricks, suffix)),
-        document_offsets=stream.document_offsets,
-        layout_coordinates=stream.layout_coordinates,
-    )
-    return target, execution
-
-
-def pack_subbands(
-    bands: CoefficientSubbands,
-    layout: CoefficientLayout,
-) -> torch.Tensor:
-    """Pack CDF 9/7 subbands into Morton-ranked coefficient bricks."""
-
-    plane = _coefficient_subbands_to_mallat(bands)
-    lead = plane.shape[:-3]
-    order, _ = _format_v1_plane_order(
-        layout.height,
-        layout.width,
-        plane.device,
-    )
-    sequence = plane.reshape(
-        *lead,
-        layout.channels,
-        layout.coefficient_count,
-    )[..., order]
-    padded_count = layout.brick_count * layout.cells_per_brick
-    padding = padded_count - layout.coefficient_count
-    if padding:
-        sequence = torch.cat(
-            (
-                sequence,
-                sequence.new_zeros(*lead, layout.channels, padding),
-            ),
-            dim=-1,
-        )
-    cells = sequence.reshape(
-        *lead,
-        layout.channels,
-        layout.brick_count,
-        layout.cells_per_brick,
-    ).movedim(-3, -1)
-    return _pack_brick_scalars(cells, layout)
-
 
 def unpack_subbands(
     bricks: torch.Tensor,
@@ -753,7 +274,7 @@ def unpack_subbands(
     """Recover the basis-neutral subband view without synthesizing a field."""
 
     lead = bricks.shape[:-2]
-    _, inverse = _format_v1_plane_order(
+    inverse = _format_v1_plane_inverse(
         layout.height,
         layout.width,
         bricks.device,
@@ -774,28 +295,6 @@ def unpack_subbands(
         plane,
         layout.levels,
         shape=(layout.height, layout.width),
-    )
-
-
-def _pack_morton_tile_scalars(
-    cells: torch.Tensor,
-    layout: CoefficientLayout,
-) -> torch.Tensor:
-    """Flatten one cell-major `[brick, cell, channel]` tensor."""
-
-    return cells.reshape(-1, layout.brick_width)
-
-
-def _pack_brick_scalars(
-    cells: torch.Tensor,
-    layout: CoefficientLayout,
-) -> torch.Tensor:
-    """Flatten packed cell-major `[brick, cell, channel]` values."""
-
-    return cells.reshape(
-        *cells.shape[:-3],
-        layout.brick_count,
-        layout.brick_width,
     )
 
 

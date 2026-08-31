@@ -25,9 +25,8 @@ from src.data.audio_media import (
 )
 from src.data.dataset_service import dataset_client_metrics, dataset_service_metrics
 from codec.sit_configuration_io import load_configuration
-from src.data.task_basis_source_case import (
-    task_basis_source_member_by_name,
-    task_basis_source_members_from_mapping,
+from tools.audio_rate_authority_configuration import (
+    audio_rate_authority_configurations,
 )
 
 
@@ -128,7 +127,7 @@ def _receive_audio_clip(
     )
     started = time.perf_counter()
     clips = pack_audio_clips(population, schedule, device=device)
-    energy = clips.values.to(torch.float32).square().sum()
+    energy = clips.samples.values.to(torch.float32).square().sum()
     match device.type:
         case "cuda":
             torch.cuda.synchronize(device)
@@ -152,25 +151,17 @@ def main() -> None:
     parser.add_argument("--output-directory", type=Path, required=True)
     arguments = parser.parse_args()
     configuration = load_configuration(arguments.configuration)
-    member = task_basis_source_member_by_name(
-        task_basis_source_members_from_mapping(configuration),
+    media_dataset, source = audio_rate_authority_configurations(
+        configuration,
         arguments.source_member,
     )
-    match (member.dataset_configuration, member.source_configuration):
-        case (
-            {
-                "case": "audio_chirplet_rate_authority_datasets_v1",
-                "media": dict() as media_dataset,
-                "donor": dict(),
+    match source:
+        case {
+            "rate_authority": {
+                "duration_classes_seconds": list() as durations_seconds,
+                "sampling_seed": int() as sampling_seed,
             },
-            {
-                "case": "audio_chirplet_codec_rate_authority_v1",
-                "rate_authority": {
-                    "duration_classes_seconds": list() as durations_seconds,
-                    "sampling_seed": int() as sampling_seed,
-                },
-            } as source,
-        ):
+        }:
             pass
         case values:
             raise TypeError(f"unsupported benchmark configuration {values!r}")

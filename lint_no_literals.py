@@ -60,7 +60,7 @@ SCOPED_DIRS = ("src/models",)
 
 # third-party roots a scoped file may import. the ban is not followed into these -- see the
 # header. anything NOT here, imported from inside the scope, is reported.
-ALLOWED_THIRD_PARTY = ("torch", "numpy", "math", "typing", "dataclasses", "__future__",
+ALLOWED_THIRD_PARTY = ("torch", "numpy", "math", "typing", "__future__",
                        "abc", "collections", "functools", "itertools", "operator")
 
 # ast.Constant covers these too, and they are not numbers, strings or bytes.

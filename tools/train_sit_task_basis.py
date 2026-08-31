@@ -38,7 +38,7 @@ from codec.task_basis_source_operations import (
     open_task_basis_source,
     prepare_task_basis_autoencoding_microbatch,
 )
-from src.data.task_basis_document_execution import (
+from src.data.header import (
     task_basis_complete_population_normalized_span_error,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
@@ -268,8 +268,7 @@ def _train_bounded_epsilon_ztc(
             case gradient:
                 deep_state_cotangent = gradient.detach()
         deep_detached = ContinuousEpsilonZTCField(
-            deep.log_critical_epsilon.detach(),
-            deep.positive_precision.detach(),
+            *(value.detach() for value in deep)
         )
         deep_log_critical.index_copy_(
             0,
@@ -441,7 +440,6 @@ def _packed_training_cover_round(
     decoder_layout = prepared_decoding.sequence_layout
     schedule = task_basis_document_continuation_schedule(
         decoder_layout.document_ids,
-        decoder_layout.document_offsets,
         decoder_layout.local_ordinals,
         decoder_layout.continuous_positions,
         physical_row_capacity=physical_row_capacity,
@@ -680,7 +678,6 @@ def train(configuration_path: str | Path) -> Path:
     sources = {
         member.name: open_task_basis_source(
             member.source_case,
-            model_configuration=model_values,
             dataset_configuration=member.dataset_configuration,
             source_configuration=member.source_configuration,
             device=device,

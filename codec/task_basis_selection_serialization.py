@@ -126,28 +126,9 @@ def coefficient_row_budget_from_mapping(
         } if "coefficient_row_budget_distribution" not in values:
             return literal_integer(fixed_value, f"{scope} coefficient row budget")
         case {
-            "coefficient_row_budget_distribution": {
-                "case": "uniform_integer_coefficient_row_budget_v1",
-                "minimum": minimum_value,
-                "maximum": maximum_value,
-                **distribution_remaining,
-            },
+            "coefficient_row_budget_distribution": Mapping() as distribution,
         } if "coefficient_row_budget" not in values:
-            match tuple(distribution_remaining):
-                case ():
-                    return coefficient_row_budget_from_value(
-                        {
-                            "case": "uniform_integer_coefficient_row_budget_v1",
-                            "minimum": minimum_value,
-                            "maximum": maximum_value,
-                        },
-                        scope,
-                    )
-                case unsupported:
-                    raise TypeError(
-                        f"{scope} coefficient row budget distribution has "
-                        f"unsupported fields {unsupported!r}"
-                    )
+            return coefficient_row_budget_from_value(distribution, scope)
         case malformed:
             raise TypeError(
                 f"{scope} must carry exactly one fixed coefficient row budget "

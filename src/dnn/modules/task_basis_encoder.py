@@ -7,8 +7,11 @@ from de_fault_transformer.factorized_projection import ConfiguredProjection
 from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQ
 from torch import nn
 
-from src.data.header import PackedBasisLayout, PackedBasisRows
-from src.data.epsilon_ztc_estimator_relation import PreparedEpsilonZTCRelation
+from src.data.header import (
+    PackedBasisLayout,
+    PackedBasisRows,
+    PreparedEpsilonZTCRelation,
+)
 
 from .packed_causal_transformer import PackedCausalTransformer
 from .epsilon_ztc_estimator import EpsilonZTCEstimator, EpsilonZTCEstimatorPair

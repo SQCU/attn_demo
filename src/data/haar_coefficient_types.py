@@ -6,9 +6,6 @@ from typing import NamedTuple
 
 import torch
 
-from .header import CompleteTaskBasisDocuments
-
-
 class HaarTaskBasisSourceEvidence(NamedTuple):
     """Compact raster/source coordinates retained after Haar selection."""
 
@@ -19,14 +16,6 @@ class HaarTaskBasisSourceEvidence(NamedTuple):
     levels: torch.Tensor
 
 
-class AnalyzedHaarTaskBasisSource(NamedTuple):
-    """One shared complete coefficient analysis plus Haar-owned evidence."""
-
-    complete: CompleteTaskBasisDocuments
-    evidence: HaarTaskBasisSourceEvidence
-
-
 __all__ = [
-    "AnalyzedHaarTaskBasisSource",
     "HaarTaskBasisSourceEvidence",
 ]

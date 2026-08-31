@@ -35,7 +35,7 @@ class GraphFieldRVQEncoding(NamedTuple):
     row_fit_numerators: torch.Tensor
 
 
-class GraphFieldBlocks(NamedTuple):
+class _GraphFieldBlocks(NamedTuple):
     values: torch.Tensor
     document_offsets: torch.Tensor
     row_block_ids: torch.Tensor
@@ -43,10 +43,10 @@ class GraphFieldBlocks(NamedTuple):
     valid_counts: torch.Tensor
 
 
-def graph_field_blocks(
+def _graph_field_blocks(
     field: PackedBasisGraphField,
     block_width: int,
-) -> GraphFieldBlocks:
+) -> _GraphFieldBlocks:
     """Split the already ordered field rows into document-local float blocks."""
 
     row_document_ids, row_document_offsets = basis_graph_field_document_relation(
@@ -96,43 +96,13 @@ def graph_field_blocks(
         reduce="amax",
         include_self=True,
     )
-    return GraphFieldBlocks(
+    return _GraphFieldBlocks(
         values=blocks,
         document_offsets=document_block_offsets,
         row_block_ids=block_ids,
         row_block_ordinals=block_ordinals,
         valid_counts=block_valid_counts,
     )
-
-
-def decode_graph_field(
-    module: "GraphFieldResidualVQ",
-    code: GraphFieldRVQCode,
-    field: PackedBasisGraphField,
-) -> torch.Tensor:
-    """Decode tokens into the same ordered field-row relation."""
-
-    blocks = graph_field_blocks(field, module.config.block_width)
-    match blocks.values.shape[0]:
-        case 0:
-            return field.values.new_empty(field.values.shape)
-        case _:
-            selected = code.token_ids.reshape(-1, module.config.stage_count)
-    reconstructed = module.base_field.expand(
-        selected.shape[0],
-        module.config.block_width,
-        -1,
-    )
-    for stage in range(module.config.stage_count):
-        local_ids = selected[:, stage] - stage * module.config.codebook_size
-        reconstructed = reconstructed + module.codebook[stage].index_select(
-            0,
-            local_ids,
-        )
-    return reconstructed[
-        blocks.row_block_ids,
-        blocks.row_block_ordinals,
-    ]
 
 
 class GraphFieldResidualVQ(nn.Module):
@@ -174,7 +144,7 @@ class GraphFieldResidualVQ(nn.Module):
         field: PackedBasisGraphField,
     ) -> GraphFieldRVQEncoding:
         source = field.values.to(torch.float32)
-        blocks = graph_field_blocks(field, self.config.block_width)
+        blocks = _graph_field_blocks(field, self.config.block_width)
         match blocks.values.shape[0]:
             case 0:
                 return GraphFieldRVQEncoding(
@@ -236,11 +206,8 @@ class GraphFieldResidualVQ(nn.Module):
 
 
 __all__ = [
-    "GraphFieldBlocks",
     "GraphFieldRVQCode",
     "GraphFieldRVQConfig",
     "GraphFieldRVQEncoding",
     "GraphFieldResidualVQ",
-    "decode_graph_field",
-    "graph_field_blocks",
 ]

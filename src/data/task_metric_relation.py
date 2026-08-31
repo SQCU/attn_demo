@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Literal, NamedTuple
 
 import torch
@@ -446,28 +445,6 @@ def basis_coefficient_union(
     )
 
 
-def basis_rows_population_sigmas(
-    rows: PackedBasisRows,
-    complete_layout: PackedBasisLayout,
-) -> torch.Tensor:
-    """Gather the source-authored population sigma for explicit rows."""
-
-    storage_positions = basis_complete_row_storage_positions(
-        complete_layout,
-        rows.document_ids,
-        rows.complete_row_positions,
-    )
-    sigma_positions = complete_layout.population_sigma_positions.index_select(
-        0,
-        storage_positions,
-    )
-    return coefficient_population_sigmas(
-        complete_layout.population_sigma,
-        sigma_positions,
-        rows.values,
-    )
-
-
 def basis_coefficient_union_population_sigmas(
     union: BasisCoefficientUnion,
     complete_layout: PackedBasisLayout,
@@ -741,58 +718,117 @@ def primary_task_basis_document_metrics(
     )
 
 
-def basis_coordinate_error_covariance(
-    union: BasisCoefficientUnion,
+def weighted_grouped_coordinate_covariance(
+    row_weights: torch.Tensor,
+    group_ids: torch.Tensor,
     normalized_coordinates: torch.Tensor,
     coordinate_names: tuple[str, ...],
     *,
-    document_count: int,
+    group_count: int,
+    metric_name_prefix: str,
+    chunk_rows: int = _TASK_METRIC_REDUCTION_CHUNK_ROWS,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
-    """Measure the same error covariance over a basis-declared coordinate."""
+    """Reduce grouped weighted covariance in bounded float64 row covers."""
 
-    weight = union.squared_error
-    weight_sum = sum_by(weight, union.document_ids, document_count).clamp_min(
-        torch.finfo(torch.float32).tiny
-    )
-    means = torch.stack(
-        tuple(
-            sum_by(
-                weight * normalized_coordinates[:, axis],
-                union.document_ids,
-                document_count,
-            )
-            / weight_sum
-            for axis in range(normalized_coordinates.shape[1])
-        ),
-        dim=1,
-    )
-    centered = normalized_coordinates - means.index_select(
-        0,
-        union.document_ids,
-    )
-    pairs = tuple(
+    coordinate_pairs = tuple(
         (left, right)
         for left in range(normalized_coordinates.shape[1])
         for right in range(left, normalized_coordinates.shape[1])
     )
-    return (
-        tuple(
-            f"coefficient_error_covariance_{coordinate_names[left]}_"
-            f"{coordinate_names[right]}"
-            for left, right in pairs
-        ),
-        torch.stack(
+    metric_names = tuple(
+        f"{metric_name_prefix}{coordinate_names[left]}_"
+        f"{coordinate_names[right]}"
+        for left, right in coordinate_pairs
+    )
+    match coordinate_pairs:
+        case ():
+            return (
+                metric_names,
+                torch.zeros(
+                    group_count,
+                    0,
+                    dtype=torch.float64,
+                    device=row_weights.device,
+                ),
+            )
+        case _:
+            pass
+    total_weight = torch.zeros(
+        group_count,
+        dtype=torch.float64,
+        device=row_weights.device,
+    )
+    mean = torch.zeros(
+        group_count,
+        normalized_coordinates.shape[1],
+        dtype=torch.float64,
+        device=row_weights.device,
+    )
+    centered_products = torch.zeros(
+        group_count,
+        len(coordinate_pairs),
+        dtype=torch.float64,
+        device=row_weights.device,
+    )
+    float64_tiny = torch.finfo(torch.float64).tiny
+    for begin in range(0, row_weights.shape[0], chunk_rows):
+        length = min(chunk_rows, row_weights.shape[0] - begin)
+        row_slice = slice(begin, begin + length)
+        chunk_group_ids = group_ids[row_slice]
+        chunk_weights = row_weights[row_slice].to(torch.float64)
+        coordinates = normalized_coordinates[row_slice].to(torch.float64)
+        chunk_weight = torch.zeros_like(total_weight).index_add(
+            0,
+            chunk_group_ids,
+            chunk_weights,
+        )
+        chunk_mean = torch.zeros_like(mean).index_add(
+            0,
+            chunk_group_ids,
+            chunk_weights[:, None] * coordinates,
+        ) / chunk_weight.clamp_min(float64_tiny)[:, None]
+        centered = coordinates - chunk_mean.index_select(
+            0,
+            chunk_group_ids,
+        )
+        chunk_centered_products = torch.stack(
             tuple(
-                sum_by(
-                    weight * centered[:, left] * centered[:, right],
-                    union.document_ids,
-                    document_count,
+                torch.zeros_like(chunk_weight).index_add(
+                    0,
+                    chunk_group_ids,
+                    chunk_weights
+                    * centered[:, left]
+                    * centered[:, right],
                 )
-                / weight_sum
-                for left, right in pairs
+                for left, right in coordinate_pairs
             ),
             dim=1,
-        ),
+        )
+        merged_weight = total_weight + chunk_weight
+        delta = chunk_mean - mean
+        chunk_share = chunk_weight / merged_weight.clamp_min(float64_tiny)
+        merge_weight = (
+            total_weight
+            * chunk_weight
+            / merged_weight.clamp_min(float64_tiny)
+        )
+        delta_products = torch.stack(
+            tuple(
+                delta[:, left] * delta[:, right]
+                for left, right in coordinate_pairs
+            ),
+            dim=1,
+        )
+        total_weight = merged_weight
+        mean = mean + delta * chunk_share[:, None]
+        centered_products = (
+            centered_products
+            + chunk_centered_products
+            + merge_weight[:, None] * delta_products
+        )
+    return (
+        metric_names,
+        centered_products / total_weight.clamp_min(float64_tiny)[:, None],
     )
 
 
@@ -895,38 +931,6 @@ def task_metric_table(
             raise KeyError(f"metric table {name!r} is not unique: {malformed!r}")
 
 
-def concatenate_task_metric_relations(
-    relations: Sequence[TaskMetricRelation],
-) -> TaskMetricRelation:
-    """Concatenate independently measured rows in the one table grammar."""
-
-    first = relations[0]
-    return TaskMetricRelation(
-        basis_name=first.basis_name,
-        retained_population_tables=first.retained_population_tables,
-        tables=tuple(
-            TaskMetricTable(
-                name=first_table.name,
-                axis_names=first_table.axis_names,
-                axis_coordinates=torch.cat(
-                    tuple(
-                        relation.tables[table_index].axis_coordinates
-                        for relation in relations
-                    )
-                ),
-                metric_names=first_table.metric_names,
-                metric_columns=torch.cat(
-                    tuple(
-                        relation.tables[table_index].metric_columns
-                        for relation in relations
-                    )
-                ),
-            )
-            for table_index, first_table in enumerate(first.tables)
-        ),
-    )
-
-
 __all__ = [
     "BasisCoefficientUnion",
     "BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES",
@@ -938,12 +942,9 @@ __all__ = [
     "allocate_normalized_group_histogram_counts",
     "basis_coefficient_union",
     "basis_coefficient_document_metrics",
-    "basis_coordinate_error_covariance",
     "basis_coefficient_union_population_sigmas",
     "basis_row_group_histogram_kl",
-    "basis_rows_population_sigmas",
     "basis_scalar_histogram_kl",
-    "concatenate_task_metric_relations",
     "epsilon_rate_observation_metric_table",
     "finalize_normalized_group_histogram_kl",
     "normalized_group_histogram_kl",
@@ -951,4 +952,5 @@ __all__ = [
     "realized_coefficient_selection_metric_table",
     "sum_by",
     "task_metric_table",
+    "weighted_grouped_coordinate_covariance",
 ]

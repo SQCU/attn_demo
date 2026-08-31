@@ -153,6 +153,25 @@ class PackedBasisLayout(NamedTuple):
     population_sigma: PackedCoefficientPopulationSigma
 
 
+def basis_rows_with_values(
+    layout: PackedBasisLayout,
+    values: torch.Tensor,
+) -> PackedBasisRows:
+    """Project one layout to coefficient rows without schema transcription."""
+
+    return PackedBasisRows(
+        values=values,
+        addresses=layout.addresses,
+        root_span_positions=layout.root_span_positions,
+        refinement_stages=layout.refinement_stages,
+        refinement_node_positions=layout.refinement_node_positions,
+        complete_row_positions=layout.complete_row_positions,
+        valid_counts=layout.valid_counts,
+        document_ids=layout.document_ids,
+        document_offsets=layout.document_offsets,
+    )
+
+
 def coefficient_row_projection_family_ids(
     rows: PackedBasisRows,
 ) -> torch.Tensor:
@@ -211,13 +230,6 @@ def select_basis_layout_rows(
         ),
         population_sigma=complete_layout.population_sigma,
     )
-
-
-class BasisLayoutValueJoin(NamedTuple):
-    """Target-aligned values beside source rows outside that target."""
-
-    target_values: torch.Tensor
-    unmatched_source_positions: torch.Tensor
 
 
 class BasisCompleteRowIdentityJoin(NamedTuple):
@@ -329,77 +341,6 @@ def align_basis_values_by_complete_row_identity(
     return values
 
 
-def align_basis_layout_values(
-    source_values: torch.Tensor,
-    source_layout: PackedBasisLayout,
-    target_layout: PackedBasisLayout,
-) -> torch.Tensor:
-    """Align one selected subset through its stable complete-row identity."""
-
-    return align_basis_values_by_complete_row_identity(
-        source_values,
-        source_layout.document_ids,
-        source_layout.complete_row_positions,
-        target_layout.document_ids,
-        target_layout.complete_row_positions,
-    )
-
-
-def join_basis_layout_values(
-    source_values: torch.Tensor,
-    source_layout: PackedBasisLayout,
-    target_layout: PackedBasisLayout,
-) -> BasisLayoutValueJoin:
-    """Join a bounded target subset while retaining context-only source rows.
-
-    Complete-row identities are stable source authority.  A source row absent
-    from the physical target is decoder context, not a request to index a
-    nonexistent target position and not an all-zero target row.
-    """
-
-    identity_join = join_basis_complete_row_identity_positions(
-        source_layout.document_ids,
-        source_layout.complete_row_positions,
-        target_layout.document_ids,
-        target_layout.complete_row_positions,
-    )
-    target_values = source_values.new_zeros(
-        target_layout.addresses.shape[0],
-        source_values.shape[1],
-    )
-    target_values.index_copy_(
-        0,
-        identity_join.matched_target_positions,
-        source_values.index_select(
-            0,
-            identity_join.matched_source_positions,
-        ),
-    )
-    return BasisLayoutValueJoin(
-        target_values=target_values,
-        unmatched_source_positions=identity_join.unmatched_source_positions,
-    )
-
-
-def expand_basis_layout_values(
-    source_values: torch.Tensor,
-    source_layout: PackedBasisLayout,
-    complete_layout: PackedBasisLayout,
-) -> torch.Tensor:
-    """Scatter a selected subset through its packed physical row positions."""
-
-    values = source_values.new_zeros(
-        complete_layout.addresses.shape[0],
-        source_values.shape[1],
-    )
-    values.index_copy_(
-        0,
-        source_layout.complete_row_storage_positions,
-        source_values,
-    )
-    return values
-
-
 def align_basis_rows(
     source: PackedBasisRows,
     layout: PackedBasisLayout,
@@ -413,17 +354,7 @@ def align_basis_rows(
         layout.document_ids,
         layout.complete_row_positions,
     )
-    return PackedBasisRows(
-        values=values,
-        addresses=layout.addresses,
-        root_span_positions=layout.root_span_positions,
-        refinement_stages=layout.refinement_stages,
-        refinement_node_positions=layout.refinement_node_positions,
-        complete_row_positions=layout.complete_row_positions,
-        valid_counts=layout.valid_counts,
-        document_ids=layout.document_ids,
-        document_offsets=layout.document_offsets,
-    )
+    return basis_rows_with_values(layout, values)
 
 
 class BasisRefinementSelection(NamedTuple):
@@ -506,7 +437,6 @@ class RealizedTaskBasisSelectionRateReceipt(NamedTuple):
 
 __all__ = [
     "BasisCompleteRowIdentityJoin",
-    "BasisLayoutValueJoin",
     "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
     "PackedBasisGraphField",
     "PackedBasisLayout",
@@ -518,7 +448,6 @@ __all__ = [
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "RealizedTaskBasisSelectionRateReceipt",
     "SelectedTaskBasisDocuments",
-    "align_basis_layout_values",
     "align_basis_values_by_complete_row_identity",
     "align_basis_rows",
     "document_coefficient_row_l2_rms",
@@ -526,9 +455,8 @@ __all__ = [
     "live_scalar_mask",
     "basis_graph_field_document_relation",
     "basis_complete_row_storage_positions",
+    "basis_rows_with_values",
     "coefficient_row_projection_family_ids",
-    "expand_basis_layout_values",
-    "join_basis_layout_values",
     "join_basis_complete_row_identity_positions",
     "select_basis_layout_rows",
 ]

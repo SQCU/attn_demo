@@ -95,9 +95,7 @@ def audio_chirplet_task_metric_relation(
             raise TypeError(
                 f"audio task relation has no codec donor evidence {unsupported!r}"
             )
-    return TaskMetricRelation(
-        basis_name=measured.basis_name,
-        retained_population_tables=measured.retained_population_tables,
+    return measured._replace(
         tables=(*measured.tables, donor_table),
     )
 

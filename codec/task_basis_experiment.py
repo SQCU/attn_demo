@@ -12,12 +12,6 @@ from codec.task_basis_configuration import (
 from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
 
 
-def complete_checkpoint_model_configuration(
-    checkpoint_configuration: Mapping[str, object],
-) -> dict[str, object]:
-    return dict(checkpoint_configuration["model"])
-
-
 def _bind_projection_backend(
     projection: Mapping[str, object],
     device: torch.device | str,
@@ -67,6 +61,5 @@ def build_task_basis_codec(
 __all__ = [
     "DTYPES",
     "build_task_basis_codec",
-    "complete_checkpoint_model_configuration",
     "load_configuration",
 ]

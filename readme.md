@@ -113,8 +113,8 @@ See:
 
 ## Source layout
 
-- `src/data/`: authoritative imported coefficient sources, layouts, Morton
-  packing, streaming CDF 9/7 analysis, and explicit display export.
+- `src/data/`: authoritative imported coefficient sources, layouts, archival
+  packing, orthonormal Haar analysis, and explicit display export.
 - `src/dnn/modules/`: admitted reusable neural-network mechanisms.
 - `codec/`: task-basis configuration, invariant metric reduction, checkpoint
   evaluation, training-trajectory reporting, and selected artifact arrivals.

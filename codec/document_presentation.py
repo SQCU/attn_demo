@@ -106,47 +106,6 @@ def target_amplitude_denominator(target: torch.Tensor) -> torch.Tensor:
     return target.abs().amax().clamp_min(torch.finfo(torch.float32).tiny)
 
 
-def selected_packed_document_fields(
-    values: torch.Tensor,
-    document_offsets: torch.Tensor,
-    domain_extents: torch.Tensor,
-    channel_counts: torch.Tensor,
-    selected_documents: Sequence[int],
-) -> tuple[torch.Tensor, ...]:
-    """Extract documents using the selected relation's own geometry."""
-
-    fields = []
-    for document in selected_documents:
-        begin = int(document_offsets[document])
-        end = int(document_offsets[document + 1])
-        extents = tuple(int(value) for value in domain_extents[document])
-        channel_count = int(channel_counts[document])
-        fields.append(
-            values[begin:end, :channel_count].reshape(
-                *extents,
-                channel_count,
-            )
-        )
-    return tuple(fields)
-
-
-def selected_packed_waveforms(
-    values: torch.Tensor,
-    document_offsets: torch.Tensor,
-    channel_counts: torch.Tensor,
-    selected_documents: Sequence[int],
-) -> tuple[torch.Tensor, ...]:
-    """Extract waveforms using the selected relation's own offsets and lanes."""
-
-    waveforms = []
-    for document in selected_documents:
-        begin = int(document_offsets[document])
-        end = int(document_offsets[document + 1])
-        channel_count = int(channel_counts[document])
-        waveforms.append(values[begin:end, :channel_count])
-    return tuple(waveforms)
-
-
 def _bounded_rgb_rasters(
     fields: tuple[torch.Tensor, ...],
     *,
@@ -891,18 +850,8 @@ def consume_source_form_artifacts(
 
 __all__ = [
     "SourceFormArtifactArrival",
-    "SourceFormArtifactLayout",
-    "artifact_prefix",
     "consume_source_form_artifacts",
     "publish_source_form_audio_artifacts",
     "publish_source_form_image_artifacts",
     "publish_source_form_video_artifacts",
-    "selected_packed_document_fields",
-    "selected_packed_waveforms",
-    "signed_difference_false_color",
-    "source_form_audio_stream",
-    "source_form_image_stream",
-    "source_form_video_stream",
-    "target_amplitude_denominator",
-    "task_basis_selection_descriptor",
 ]

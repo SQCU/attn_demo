@@ -1,15 +1,30 @@
 """Packed separable Haar analysis for spectral-tokenizer data sources."""
 
-import torch
+from typing import NamedTuple
 
-from .cdf97 import (
-    PackedSubbands,
-    analyze_packed_scanlines as analyze_packed_scanlines_with,
-    analyze_single_scanlines as analyze_single_scanlines_with,
-)
+import torch
 
 
 INVERSE_SQRT2 = 2.0 ** -0.5
+
+
+class PackedPlane(NamedTuple):
+    """Document-major flat values and their unrelated two-dimensional shapes."""
+
+    values: torch.Tensor
+    shapes: tuple[tuple[int, int], ...]
+
+
+class PackedSubbands(NamedTuple):
+    """A packed ragged orthonormal Haar coefficient hierarchy."""
+
+    levels: int
+    shapes: tuple[tuple[int, int], ...]
+    approx: PackedPlane
+    details: tuple[
+        tuple[PackedPlane, PackedPlane, PackedPlane],
+        ...,
+    ]
 
 
 def butterfly_fold(
@@ -69,6 +84,71 @@ def haar_dwt2_sequence_tile(
     )
 
 
+def _concatenate_documents(
+    values: tuple[torch.Tensor, ...],
+) -> torch.Tensor:
+    return values[0] if len(values) == 1 else torch.cat(values)
+
+
+def _haar_dwt2_packed(
+    plane: PackedPlane,
+) -> tuple[PackedPlane, PackedPlane, PackedPlane, PackedPlane]:
+    """Analyze unrelated document shapes without point-routing tensors."""
+
+    document_values = []
+    offset = 0
+    for height, width in plane.shapes:
+        count = height * width
+        document_values.append(
+            haar_dwt2_sequence_tile(
+                plane.values[offset : offset + count],
+                height,
+                width,
+            )
+        )
+        offset += count
+
+    low_heights = tuple((height + 1) // 2 for height, _ in plane.shapes)
+    high_heights = tuple(height // 2 for height, _ in plane.shapes)
+    low_widths = tuple((width + 1) // 2 for _, width in plane.shapes)
+    high_widths = tuple(width // 2 for _, width in plane.shapes)
+    band_shapes = (
+        tuple(zip(low_heights, low_widths)),
+        tuple(zip(low_heights, high_widths)),
+        tuple(zip(high_heights, low_widths)),
+        tuple(zip(high_heights, high_widths)),
+    )
+    return tuple(
+        PackedPlane(
+            _concatenate_documents(
+                tuple(values[band] for values in document_values)
+            ),
+            band_shapes[band],
+        )
+        for band in range(4)
+    )
+
+
+def _analyze_packed_plane(
+    plane: PackedPlane,
+    levels: int,
+) -> PackedSubbands:
+    """Apply the one multilevel Haar scanline traversal."""
+
+    current = plane
+    details = []
+    for _ in range(levels):
+        current, lh, hl, hh = _haar_dwt2_packed(current)
+        details.append((lh, hl, hh))
+    details.reverse()
+    return PackedSubbands(
+        levels=levels,
+        shapes=plane.shapes,
+        approx=current,
+        details=tuple(details),
+    )
+
+
 def haar_idwt1(
     low: torch.Tensor,
     high: torch.Tensor,
@@ -101,30 +181,28 @@ def haar_idwt2(
     return haar_idwt1(horizontal_low, horizontal_high)
 
 
-def analyze_packed_scanlines(*args, **kwargs) -> PackedSubbands:
-    """Analyze unrelated flat fields with the Haar tile operation."""
+def analyze_flat_values(
+    values: torch.Tensor,
+    *,
+    shape: tuple[int, int],
+    levels: int,
+) -> PackedSubbands:
+    """Analyze one already sampled flat field without a source callback.
 
-    return analyze_packed_scanlines_with(
-        *args,
-        **kwargs,
-        analysis_tile=haar_dwt2_sequence_tile,
-    )
+    This is the procedural-source boundary: source sampling finishes first,
+    then the ordinary orthonormal Haar operation consumes the literal flat
+    value relation.  No function-valued source record or captured sampling
+    closure enters coefficient analysis.
+    """
 
-
-def analyze_single_scanlines(*args, **kwargs) -> PackedSubbands:
-    """Analyze one flat field with the Haar tile operation."""
-
-    return analyze_single_scanlines_with(
-        *args,
-        **kwargs,
-        analysis_tile=haar_dwt2_sequence_tile,
-    )
+    return _analyze_packed_plane(PackedPlane(values, (shape,)), levels)
 
 
 __all__ = [
     "INVERSE_SQRT2",
-    "analyze_packed_scanlines",
-    "analyze_single_scanlines",
+    "PackedPlane",
+    "PackedSubbands",
+    "analyze_flat_values",
     "butterfly_fold",
     "butterfly_unfold",
     "haar_dwt2_sequence_tile",

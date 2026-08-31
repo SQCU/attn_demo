@@ -54,17 +54,16 @@ def task_basis_member_presentation(
     member_name: str,
 ) -> Mapping[str, object]:
     match presentation:
-        case {"members": Mapping() as members}:
+        case {"members": Mapping()}:
             common = dict(presentation)
             common.pop("members")
-            match members[member_name]:
-                case Mapping() as member:
-                    return common | dict(member)
-                case malformed:
-                    raise TypeError(
-                        f"unsupported presentation member {member_name!r}: "
-                        f"{malformed!r}"
-                    )
+            return common | dict(
+                task_basis_member_configuration(
+                    presentation,
+                    member_name,
+                    "presentation",
+                )
+            )
         case malformed:
             raise TypeError(
                 f"unsupported presentation configuration {malformed!r}"
@@ -136,28 +135,6 @@ def task_basis_presentation_source_identities(
             )
 
 
-def task_basis_training_trajectory_selection(
-    presentation: Mapping[str, object],
-) -> CoefficientRowSelectionPreparation:
-    match presentation:
-        case {
-            "training_trajectory_selection": Mapping() as values,
-            "training_trajectory_replay_seed": replay_seed_value,
-        }:
-            return coefficient_row_selection_preparation(
-                values,
-                replay_seed=literal_integer(
-                    replay_seed_value,
-                    "training trajectory replay seed",
-                ),
-            )
-        case malformed:
-            raise TypeError(
-                "task-basis presentation has no training trajectory selection: "
-                f"{malformed!r}"
-            )
-
-
 def task_basis_selection_for_step(
     training: Mapping[str, object],
     step: int,
@@ -190,6 +167,5 @@ __all__ = [
     "task_basis_member_presentation",
     "task_basis_presentation_source_identities",
     "task_basis_selection_for_step",
-    "task_basis_training_trajectory_selection",
     "coefficient_row_selection_preparation",
 ]

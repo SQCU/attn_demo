@@ -708,12 +708,14 @@ The source corrections correspond one-for-one to the ledger:
     explicit format and publish only documents/second, loss, and
     `d_loss/d_second` beside structural coordinates. Physical continuation
     observations do not become additional printed telemetry columns or pages.
-24. `present_local_causal_reachability` performs the same reverse layerwise
-    union over present logical positions for both schedule capacity and actual
-    recomputation. The numeric radius is only a bounded candidate search; holes
-    are not dependencies. The schedule retains only O(span-count) disjoint
-    ownership bounds; the exact bounded predecessor positions are materialized
-    only for the active continuation call and are then released.
+24. `local_causal_reachable_rows` performs the same reverse layerwise union
+    over present logical positions for both schedule capacity and actual
+    recomputation. The deleted `present_local_causal_reachability` wrapper had
+    only discarded an offsets operand before calling this operation. The
+    numeric radius is only a bounded candidate search; holes are not
+    dependencies. The schedule retains only O(span-count) disjoint ownership
+    bounds; the exact bounded predecessor positions are materialized only for
+    the active continuation call and are then released.
 25. The span reducer remains only the differentiable loss partition. Ordinary
     training publishes its loss, documents/second, and `d_loss/d_second`.
     Checkpoint evaluation applies the complete-document metric functional once

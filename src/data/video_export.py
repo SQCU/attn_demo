@@ -80,33 +80,4 @@ def write_rgb_video(
     sink.close()
 
 
-def read_video_frames(path: str | Path, width: int, height: int) -> torch.Tensor:
-    """Decode one evidence video as ``[T,H,W,3]`` float RGB."""
-
-    decode = subprocess.run(
-        [
-            "ffmpeg",
-            "-loglevel",
-            "error",
-            "-i",
-            str(path),
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-",
-        ],
-        capture_output=True,
-        check=True,
-    )
-    raw = torch.frombuffer(bytearray(decode.stdout), dtype=torch.uint8).double()
-    count = raw.numel() // (width * height * 3)
-    return raw[: count * width * height * 3].reshape(
-        count,
-        height,
-        width,
-        3,
-    ) / 255.0
-
-
-__all__ = ["VideoSink", "open_video_sink", "read_video_frames", "write_rgb_video"]
+__all__ = ["VideoSink", "open_video_sink", "write_rgb_video"]

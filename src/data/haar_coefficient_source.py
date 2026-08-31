@@ -7,16 +7,15 @@ from typing import NamedTuple
 
 import torch
 
-from . import basis_geometry as geometry_schema
 from .header import (
     CompleteTaskBasisDocuments,
     ExplicitCoefficientDocuments,
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
+    PackedSubbands,
     complete_task_basis_documents,
     document_coefficient_row_l2_rms,
     dyadic_product_schedule,
-    empty_geometry_payload_rows,
     exclusive_prefix_offsets,
     lower_declared_documents,
     plane_morton_order,
@@ -24,10 +23,11 @@ from .header import (
     stacked_axis_records,
 )
 from .coefficients import CoefficientBatch, unpack_subbands
-from .haar_coefficient_types import (
-    AnalyzedHaarTaskBasisSource,
-    HaarTaskBasisSourceEvidence,
-)
+from .haar_coefficient_types import HaarTaskBasisSourceEvidence
+from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
+from .task_basis_types import AnalyzedTaskBasisSource
+
+
 # CONSOLIDATION (2026-08-28): root ordering comes from the one header-owned
 # declared-schedule order; the deleted fixed-2-D morton module is not a
 # permissible source of orderings.
@@ -53,15 +53,17 @@ class _HaarDocumentReduction(NamedTuple):
 
 
 def _document_reduction(
-    coefficients: CoefficientBatch,
-    document: int,
+    approximation: torch.Tensor,
+    details: tuple[tuple[torch.Tensor, torch.Tensor, torch.Tensor], ...],
+    detail_shapes: tuple[tuple[int, int], ...],
+    source_shape: tuple[int, int],
     support_rms_law: str,
 ) -> _HaarDocumentReduction:
-    source = coefficients.document(document)
-    bands = unpack_subbands(source.bricks, source.layout)
-    approximation = bands.approx
-    channels = source.layout.channels
-    root_height, root_width = approximation.shape[-2:]
+    channels = approximation.shape[1]
+    root_height, root_width = (
+        (source_shape[0] + (1 << len(details)) - 1) >> len(details),
+        (source_shape[1] + (1 << len(details)) - 1) >> len(details),
+    )
     root_count = root_height * root_width
     root_order, root_inverse = plane_morton_order(
         root_height,
@@ -76,10 +78,7 @@ def _document_reduction(
         device=root_order.device,
     )
     values = [
-        approximation.movedim(-3, -1).reshape(root_count, channels).index_select(
-            0,
-            root_order,
-        )
+        approximation.index_select(0, root_order)
     ]
     addresses = [
         torch.stack(
@@ -96,8 +95,8 @@ def _document_reduction(
     refinement_coordinates = [root_positions.new_zeros((root_count, 2))]
     refinement_stages = [torch.zeros_like(root_positions)]
 
-    for stage, detail in enumerate(bands.details):
-        height, width = detail[0].shape[-2:]
+    for stage, (detail, detail_shape) in enumerate(zip(details, detail_shapes)):
+        height, width = detail_shape
         rows, columns = torch.meshgrid(
             torch.arange(height, dtype=torch.int64, device=approximation.device),
             torch.arange(width, dtype=torch.int64, device=approximation.device),
@@ -119,7 +118,7 @@ def _document_reduction(
         )
         for orientation, tensor in enumerate(detail, 1):
             point_count = flat_rows.shape[0]
-            values.append(tensor.movedim(-3, -1).reshape(point_count, channels))
+            values.append(tensor)
             addresses.append(
                 torch.stack(
                     (
@@ -137,7 +136,7 @@ def _document_reduction(
             refinement_coordinates.append(local_coordinates)
             refinement_stages.append(torch.full_like(flat_rows, stage))
 
-    match bands.details:
+    match details:
         case ():
             detail_root_count = 0
             refinement_extent = 1
@@ -172,7 +171,7 @@ def _document_reduction(
             )
     axis_ordinals = root_positions.new_tensor((0, 1))
     axis_extents = root_positions.new_tensor(
-        (source.layout.height, source.layout.width)
+        source_shape
     )
     return _HaarDocumentReduction(
         values=packed_values,
@@ -207,6 +206,49 @@ def _document_reduction(
     )
 
 
+def _packed_subbands_document_reduction(
+    bands: PackedSubbands,
+    support_rms_law: str,
+) -> _HaarDocumentReduction:
+    """Lower one already analyzed procedural document without archive packing."""
+
+    return _document_reduction(
+        bands.approx.values,
+        tuple(
+            tuple(plane.values for plane in detail)
+            for detail in bands.details
+        ),
+        tuple(detail[0].shapes[0] for detail in bands.details),
+        bands.shapes[0],
+        support_rms_law,
+    )
+
+
+def _archive_document_reduction(
+    coefficients: CoefficientBatch,
+    document: int,
+    support_rms_law: str,
+) -> _HaarDocumentReduction:
+    """Decode one true packed-brick archive before the shared Haar reduction."""
+
+    source = coefficients.document(document)
+    bands = unpack_subbands(source.bricks, source.layout)
+    channels = source.layout.channels
+    return _document_reduction(
+        bands.approx.movedim(-3, -1).reshape(-1, channels),
+        tuple(
+            tuple(
+                tensor.movedim(-3, -1).reshape(-1, channels)
+                for tensor in detail
+            )
+            for detail in bands.details
+        ),
+        tuple(detail[0].shape[-2:] for detail in bands.details),
+        bands.shape,
+        support_rms_law,
+    )
+
+
 def _pad_scalar_lanes(values: torch.Tensor, capacity: int) -> torch.Tensor:
     return torch.cat(
         (
@@ -217,20 +259,19 @@ def _pad_scalar_lanes(values: torch.Tensor, capacity: int) -> torch.Tensor:
     )
 
 
-def coefficient_batch_haar_relation(
-    coefficients: CoefficientBatch,
+def _haar_document_reductions_relation(
+    documents: tuple[_HaarDocumentReduction, ...],
     sample_ids: Sequence[int] | torch.Tensor,
+    source_shapes: tuple[tuple[int, int], ...],
+    channel_counts: torch.Tensor,
+    level_counts: torch.Tensor,
     *,
     descriptor_width: int,
-    support_rms_law: str,
-) -> AnalyzedHaarTaskBasisSource:
+) -> AnalyzedTaskBasisSource:
     """Publish ``R=2,T=0`` Haar rows through the common source lowerer."""
 
-    documents = tuple(
-        _document_reduction(coefficients, document, support_rms_law)
-        for document in range(coefficients.document_count)
-    )
-    device = coefficients.bricks.device
+    document_count = len(documents)
+    device = documents[0].values.device
     document_counts = torch.tensor(
         tuple(document.values.shape[0] for document in documents),
         dtype=torch.int64,
@@ -243,7 +284,7 @@ def coefficient_batch_haar_relation(
     )
     root_offsets = exclusive_prefix_offsets(root_counts)
     root_document_ids = torch.repeat_interleave(
-        torch.arange(coefficients.document_count, device=device),
+        torch.arange(document_count, device=device),
         root_counts,
     )
     root_span_positions = torch.cat(
@@ -252,15 +293,10 @@ def coefficient_batch_haar_relation(
             for position, document in enumerate(documents)
         )
     )
-    channel_counts = torch.tensor(
-        tuple(layout.channels for layout in coefficients.layouts),
-        dtype=torch.int64,
-        device=device,
-    )
     support_rms = torch.stack(
         tuple(document.support_rms for document in documents)
     )
-    channel_capacity = max(layout.channels for layout in coefficients.layouts)
+    channel_capacity = int(channel_counts.max())
     support_rms_log2_q16 = torch.round(
         torch.log2(support_rms) * (1 << 16)
     ).to(torch.int64)
@@ -316,7 +352,7 @@ def coefficient_batch_haar_relation(
             values=torch.cat(tuple(document.axis_rows for document in documents)),
             document_offsets=torch.arange(
                 0,
-                coefficients.document_count * HAAR_SUPPORT_AXIS_COUNT + 1,
+                document_count * HAAR_SUPPORT_AXIS_COUNT + 1,
                 HAAR_SUPPORT_AXIS_COUNT,
                 dtype=torch.int64,
                 device=device,
@@ -337,10 +373,26 @@ def coefficient_batch_haar_relation(
                 )
             ),
         ),
-        empty_geometry_payload_rows(coefficients.document_count, device),
+        PackedGeometryPayloadRows(
+            values=torch.stack(
+                (
+                    torch.full_like(
+                        level_counts,
+                        HAAR_SYNTHESIS_LEVEL_COUNT_RECORD,
+                    ),
+                    level_counts,
+                ),
+                dim=1,
+            ),
+            document_offsets=torch.arange(
+                document_count + 1,
+                dtype=torch.int64,
+                device=device,
+            ),
+        ),
         descriptor_width=descriptor_width,
     )
-    return AnalyzedHaarTaskBasisSource(
+    return AnalyzedTaskBasisSource(
         complete=complete_task_basis_documents(
             prepared,
             support_rms,
@@ -349,30 +401,87 @@ def coefficient_batch_haar_relation(
                 prepared.rows.refinement_stages.eq(0)
             ),
         ),
-        evidence=HaarTaskBasisSourceEvidence(
+        source_reference=HaarTaskBasisSourceEvidence(
             sample_ids=torch.as_tensor(
                 sample_ids,
                 dtype=torch.int64,
                 device=device,
             ),
             heights=torch.tensor(
-                tuple(layout.height for layout in coefficients.layouts),
+                tuple(shape[0] for shape in source_shapes),
                 dtype=torch.int64,
                 device=device,
             ),
             widths=torch.tensor(
-                tuple(layout.width for layout in coefficients.layouts),
+                tuple(shape[1] for shape in source_shapes),
                 dtype=torch.int64,
                 device=device,
             ),
             channel_counts=channel_counts,
-            levels=torch.tensor(
-                tuple(layout.levels for layout in coefficients.layouts),
-                dtype=torch.int64,
-                device=device,
-            ),
+            levels=level_counts,
         ),
     )
 
 
-__all__ = ["coefficient_batch_haar_relation"]
+def coefficient_batch_haar_relation(
+    coefficients: CoefficientBatch,
+    sample_ids: Sequence[int] | torch.Tensor,
+    *,
+    descriptor_width: int,
+    support_rms_law: str,
+) -> AnalyzedTaskBasisSource:
+    """Decode true archive storage and enter the shared Haar relation."""
+
+    return _haar_document_reductions_relation(
+        tuple(
+            _archive_document_reduction(coefficients, document, support_rms_law)
+            for document in range(coefficients.document_count)
+        ),
+        sample_ids,
+        tuple((layout.height, layout.width) for layout in coefficients.layouts),
+        torch.tensor(
+            tuple(layout.channels for layout in coefficients.layouts),
+            dtype=torch.int64,
+            device=coefficients.bricks.device,
+        ),
+        torch.tensor(
+            tuple(layout.levels for layout in coefficients.layouts),
+            dtype=torch.int64,
+            device=coefficients.bricks.device,
+        ),
+        descriptor_width=descriptor_width,
+    )
+
+
+def packed_subbands_haar_relation(
+    documents: tuple[PackedSubbands, ...],
+    sample_ids: Sequence[int] | torch.Tensor,
+    *,
+    descriptor_width: int,
+    support_rms_law: str,
+) -> AnalyzedTaskBasisSource:
+    """Enter shared lowering directly from procedural Haar analysis."""
+
+    device = documents[0].approx.values.device
+    return _haar_document_reductions_relation(
+        tuple(
+            _packed_subbands_document_reduction(document, support_rms_law)
+            for document in documents
+        ),
+        sample_ids,
+        tuple(document.shapes[0] for document in documents),
+        torch.tensor(
+            tuple(document.approx.values.shape[1] for document in documents),
+            dtype=torch.int64,
+            device=device,
+        ),
+        torch.tensor(
+            tuple(document.levels for document in documents),
+            dtype=torch.int64,
+            device=device,
+        ),
+        descriptor_width=descriptor_width,
+    )
+
+
+__all__ = ["coefficient_batch_haar_relation", "packed_subbands_haar_relation"]

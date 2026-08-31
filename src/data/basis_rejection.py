@@ -6,6 +6,7 @@ import torch
 
 from .basis_geometry import basis_geometry_with_body_row_counts
 from .basis_refinement_graph import (
+    PackedRefinementLogEpsilonRateCoordinates,
     close_refinement_node_mask,
     induced_refinement_graph,
     minimum_refinement_coefficient_row_floor,
@@ -505,6 +506,16 @@ def realize_task_basis_documents(
         complete.intrinsic_graph,
         selection.coefficient_row_budget,
     )
+    match rate:
+        case PackedRefinementLogEpsilonRateCoordinates(
+            observed,
+            sampled_log_epsilon,
+            achieved_intrinsic_rows,
+        ):
+            rate_observations = PackedBasisRateObservations(
+                observed,
+                sampled_log_epsilon,
+            )
     return (
         SelectedTaskBasisDocuments(
             rows=realized.rows,
@@ -522,11 +533,8 @@ def realize_task_basis_documents(
             mandatory_row_floor=minimum_refinement_coefficient_row_floor(
                 complete.intrinsic_graph
             ),
-            rate_observations=PackedBasisRateObservations(
-                observed=rate.observed,
-                sampled_log_epsilon=rate.sampled_log_epsilon,
-            ),
-            achieved_intrinsic_rows=rate.achieved_coefficient_rows,
+            rate_observations=rate_observations,
+            achieved_intrinsic_rows=achieved_intrinsic_rows,
         ),
     )
 

@@ -3,22 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import NamedTuple
 
 import torch
 
 from codec.document_presentation import (
     SourceFormArtifactArrival,
-    consume_source_form_artifacts,
     publish_source_form_audio_artifacts,
-    selected_packed_waveforms,
 )
-from codec.task_basis_artifacts import (
-    representative_document_indices,
-    task_metric_table,
+from codec.field_temporal_metric_relation import (
+    packed_field_domains_match,
+    selected_representative_packed_field_pairs,
 )
+from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.audio_chirplet_rate_authority import (
-    audio_chirplet_reference_clips,
+    AudioChirpletSourceEvidence,
 )
 from src.data.header import (
     PackedBasisRows,
@@ -39,24 +37,18 @@ _AUDIO_PRESENTATION_FUNCTIONAL = (
 )
 
 
-class AudioTaskBasisInterpretation(NamedTuple):
-    relation: TaskMetricRelation
-    reconstruction: PackedAudioChirpletSynthesis | None
-
-
 def _audio_source_forms_match(target, reconstruction) -> bool:
+    samples = reconstruction.samples
     return (
-        target.sample_rate == reconstruction.sample_rate
-        and torch.equal(target.document_offsets, reconstruction.document_offsets)
-        and torch.equal(target.channel_counts, reconstruction.channel_counts)
+        torch.equal(
+            reconstruction.sample_rates,
+            torch.full_like(reconstruction.sample_rates, target.sample_rate),
+        )
+        and packed_field_domains_match(
+            target.samples,
+            samples,
+        )
     )
-
-
-def audio_chirplet_evaluation_context() -> Mapping[str, object]:
-    return {
-        "secondary_interpretation": AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
-        "presentation": _AUDIO_PRESENTATION_FUNCTIONAL,
-    }
 
 
 def interpret_audio_chirplet_output(
@@ -64,11 +56,17 @@ def interpret_audio_chirplet_output(
     prepared,
     rows: PackedBasisRows,
     geometry,
-) -> AudioTaskBasisInterpretation:
+) -> TaskBasisInterpretation:
     """Synthesize from decoded geometry and measure the named source dual."""
 
     reconstruction = synthesize_audio_chirplets(rows, geometry)
-    target = audio_chirplet_reference_clips(prepared.source_reference)
+    match prepared.source_reference:
+        case AudioChirpletSourceEvidence(source_clips=target):
+            pass
+        case unsupported:
+            raise TypeError(
+                f"audio interpretation has no source evidence {unsupported!r}"
+            )
     relation = measure_audio_waveform_synthesis_relation(
         target,
         reconstruction,
@@ -76,8 +74,9 @@ def interpret_audio_chirplet_output(
             evaluation_configuration["secondary_metrics"]["audio_synthesis"]
         ),
     )
-    return AudioTaskBasisInterpretation(
+    return TaskBasisInterpretation(
         relation=relation,
+        target=target,
         reconstruction=(
             reconstruction
             if _audio_source_forms_match(target, reconstruction)
@@ -86,19 +85,11 @@ def interpret_audio_chirplet_output(
     )
 
 
-def audio_chirplet_secondary_relation(
-    interpretation: AudioTaskBasisInterpretation,
-) -> TaskMetricRelation:
-    """Expose permitted source-form MSE while retaining mel device measures."""
-
-    return interpretation.relation
-
-
 def publish_audio_chirplet_evaluation_artifacts(
     device: torch.device,
     prepared,
     rows: PackedBasisRows,
-    interpretation: AudioTaskBasisInterpretation,
+    interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
     selection_preparation: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
@@ -106,30 +97,21 @@ def publish_audio_chirplet_evaluation_artifacts(
 ) -> SourceFormArtifactArrival | None:
     """Publish only selected waveform forms and their ``4 * difference``."""
 
-    del rows
-    target = audio_chirplet_reference_clips(prepared.source_reference)
+    del prepared, rows
+    target = interpretation.target
     reconstruction = interpretation.reconstruction
-    match reconstruction:
-        case None:
+    match target, reconstruction:
+        case (None, _) | (_, None):
             return None
-        case PackedAudioChirpletSynthesis():
+        case target, PackedAudioChirpletSynthesis() as reconstruction:
             pass
-    selected = representative_document_indices(
-        task_metric_table(relation, "document"),
-        representative_source_identities,
-    )
-    selected_documents = tuple(int(value) for value in selected)
-    target_waveforms = selected_packed_waveforms(
-        target.values,
-        target.document_offsets,
-        target.channel_counts,
-        selected_documents,
-    )
-    reconstruction_waveforms = selected_packed_waveforms(
-        reconstruction.values,
-        reconstruction.document_offsets,
-        reconstruction.channel_counts,
-        selected_documents,
+    selected, target_waveforms, reconstruction_waveforms = (
+        selected_representative_packed_field_pairs(
+            relation,
+            target.samples,
+            reconstruction.samples,
+            representative_source_identities,
+        )
     )
     return publish_source_form_audio_artifacts(
         device,
@@ -141,7 +123,7 @@ def publish_audio_chirplet_evaluation_artifacts(
         source_form_functional=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
         presentation_functional=_AUDIO_PRESENTATION_FUNCTIONAL,
         target_sample_rate=target.sample_rate,
-        reconstruction_sample_rate=reconstruction.sample_rate,
+        reconstruction_sample_rate=int(reconstruction.sample_rates[0]),
         difference_video_frame_count=int(
             configuration["difference_video_frame_count"]
         ),
@@ -153,18 +135,7 @@ def publish_audio_chirplet_evaluation_artifacts(
     )
 
 
-def consume_audio_chirplet_artifacts(
-    arrival: SourceFormArtifactArrival,
-    output_directory: str,
-) -> dict[str, object]:
-    return consume_source_form_artifacts(arrival, output_directory)
-
-
 __all__ = [
-    "AudioTaskBasisInterpretation",
-    "audio_chirplet_evaluation_context",
-    "audio_chirplet_secondary_relation",
-    "consume_audio_chirplet_artifacts",
     "interpret_audio_chirplet_output",
     "publish_audio_chirplet_evaluation_artifacts",
 ]

@@ -7,35 +7,30 @@ from typing import NamedTuple
 
 import torch
 
-from .coefficients import CoefficientBatch
 from .header import (
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
     PackedBasisRows,
     TaskMetricRelation,
     TaskMetricTable,
-    basis_coordinate_error_covariance,
     basis_scalar_histogram_kl,
     primary_task_basis_document_metrics,
+    weighted_grouped_coordinate_covariance,
 )
-from .haar_coefficient_source import coefficient_batch_haar_relation
-from .haar_coefficient_types import (
-    AnalyzedHaarTaskBasisSource,
-    HaarTaskBasisSourceEvidence,
-)
-from .image_serialization import ImageCoefficientSerialization
+from .haar_coefficient_source import packed_subbands_haar_relation
+from .haar_coefficient_types import HaarTaskBasisSourceEvidence
 from .sources.dragon import (
+    dragon_haar_subband_documents,
     open_source as open_dragon_source,
-    prepare as prepare_dragon_source,
 )
-from .task_basis_types import PreparedTaskBasisAutoencoding
+from .task_basis_types import (
+    AnalyzedTaskBasisSource,
+    PreparedTaskBasisAutoencoding,
+)
 
 
 class HaarTaskBasisConfig(NamedTuple):
-    transform: str
     levels: int
-    cells_per_brick: int
-    ordering: str
     support_rms_law: str
 
 
@@ -60,10 +55,7 @@ def haar_task_basis_config_from_mapping(
 ) -> HaarTaskBasisConfig:
     match values:
         case {
-            "transform": "haar" as transform,
             "levels": int() as levels,
-            "cells_per_brick": int() as cells_per_brick,
-            "ordering": "refinement_stage_major_morton_minor" as ordering,
             "support_rms_law": (
                 "document_coefficient_row_l2_rms_v1" as support_rms_law
             ),
@@ -72,10 +64,7 @@ def haar_task_basis_config_from_mapping(
             match tuple(remaining):
                 case ():
                     return HaarTaskBasisConfig(
-                        transform=transform,
                         levels=levels,
-                        cells_per_brick=cells_per_brick,
-                        ordering=ordering,
                         support_rms_law=support_rms_law,
                     )
                 case unsupported:
@@ -134,11 +123,13 @@ def haar_task_metric_relation(
         ),
         dim=1,
     )
-    covariance_names, covariance = basis_coordinate_error_covariance(
-        task_union,
+    covariance_names, covariance = weighted_grouped_coordinate_covariance(
+        task_union.squared_error,
+        task_union.document_ids,
         normalized_coordinates,
         ("basis_round", "row", "column", "orientation"),
-        document_count=document_count,
+        group_count=document_count,
+        metric_name_prefix="coefficient_error_covariance_",
     )
     histogram_documents, histogram_channels, histogram_kl = (
         basis_scalar_histogram_kl(
@@ -190,13 +181,11 @@ def haar_task_metric_relation(
 
 
 def open_haar_task_basis_source(
-    task_basis: HaarTaskBasisConfig,
     *,
-    model_configuration: Mapping[str, object],
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
     device: torch.device,
-) :
+):
     match dataset_configuration:
         case {
             "case": "procedural_source_v1",
@@ -205,13 +194,6 @@ def open_haar_task_basis_source(
             pass
         case values:
             raise TypeError(f"unsupported Haar dataset configuration {values!r}")
-    serialization = ImageCoefficientSerialization(
-        transform=task_basis.transform,
-        levels=task_basis.levels,
-        cells_per_brick=task_basis.cells_per_brick,
-        ordering=task_basis.ordering,
-        variable_depth=False,
-    )
     match source_configuration:
         case {
             "case": "dragon_haar_v1",
@@ -220,18 +202,10 @@ def open_haar_task_basis_source(
             source = open_dragon_source(
                 config=source_values,
                 device=device,
-                serialization=serialization,
             )
         case values:
             raise TypeError(f"unsupported Haar source configuration {values!r}")
     return source
-
-
-def sample_haar_task_basis_source(source, sample_ids: Sequence[int]) -> CoefficientBatch:
-    return prepare_dragon_source(
-        source,
-        tuple(int(value) for value in sample_ids),
-    )
 
 
 def analyze_haar_task_basis_source(
@@ -239,11 +213,15 @@ def analyze_haar_task_basis_source(
     task_basis: HaarTaskBasisConfig,
     model_configuration: Mapping[str, object],
     sample_ids: Sequence[int],
-) -> AnalyzedHaarTaskBasisSource:
+) -> AnalyzedTaskBasisSource:
     identities = tuple(int(value) for value in sample_ids)
     metadata = model_configuration["metadata_rvq"]
-    return coefficient_batch_haar_relation(
-        sample_haar_task_basis_source(source, identities),
+    return packed_subbands_haar_relation(
+        dragon_haar_subband_documents(
+            source,
+            identities,
+            levels=task_basis.levels,
+        ),
         identities,
         descriptor_width=int(metadata["descriptor_width"]),
         support_rms_law=task_basis.support_rms_law,
@@ -269,5 +247,4 @@ __all__ = [
     "haar_task_basis_source_metrics",
     "haar_task_metric_relation",
     "open_haar_task_basis_source",
-    "sample_haar_task_basis_source",
 ]

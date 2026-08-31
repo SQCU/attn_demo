@@ -12,13 +12,14 @@ from . import basis_geometry as geometry_schema
 from .header import (
     CHIRP_RATE_Q16_DENOMINATOR,
     PackedBasisRows,
-    PackedFiniteProductFields,
+    PackedSampledFields,
     TaskMetricRelation,
     empty_geometry_payload_rows,
 )
 from .finite_product_chirplet_documents import (
     AnalyzedFiniteProductChirpletDocuments,
     FiniteProductChirpletSourceEvidence,
+    FiniteProductChirpletTaskSourceEvidence,
     prepare_complete_finite_product_chirplet_documents,
 )
 from .finite_product_chirplet_relation import (
@@ -37,16 +38,16 @@ from .source_sampling import (
     integer_range,
     mixed_stream_seed,
 )
-from .task_basis_types import PreparedTaskBasisAutoencoding
+from .task_basis_types import (
+    AnalyzedTaskBasisSource,
+    PreparedTaskBasisAutoencoding,
+)
 
 
 MOTION_AXIS_COUNT = 3
 MOTION_TEMPORAL_AXIS_COUNT = 1
 MOTION_ADDRESS_COLUMN_COUNT = 7
 MOTION_RUNTIME_SCALAR_COUNT = 3
-MOTION_MINIMUM_DESCRIPTOR_WIDTH = (
-    geometry_schema.BASIS_GEOMETRY_MINIMUM_DESCRIPTOR_WIDTH
-)
 
 
 class MotionChirpletConfig(NamedTuple):
@@ -65,23 +66,10 @@ class MotionChirpletSource(NamedTuple):
 
 
 class PackedMotionFields(NamedTuple):
-    values: torch.Tensor
-    document_offsets: torch.Tensor
-    domain_extents: torch.Tensor
-    runtime_scalar_counts: torch.Tensor
+    """Shared sampled fields plus motion-owned source identities."""
+
+    samples: PackedSampledFields
     source_identities: torch.Tensor
-
-
-class AnalyzedMotionChirpletSource(NamedTuple):
-    fields: PackedMotionFields
-    task_basis: AnalyzedFiniteProductChirpletDocuments
-
-
-class MotionChirpletSourceEvidence(NamedTuple):
-    """Motion-owned fields plus finite-product synthesis operands."""
-
-    fields: PackedMotionFields
-    chirplet: FiniteProductChirpletSourceEvidence
 
 
 def motion_chirplet_config_from_mapping(
@@ -177,7 +165,6 @@ def _motion_source_from_mapping(
 
 def open_motion_chirplet_source(
     *,
-    model_configuration: Mapping[str, object],
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
     device: torch.device,
@@ -230,10 +217,8 @@ def _motion_field(
     return ((field + noise).clamp(0.0, 1.0) * receiver_live).reshape(-1, 3)
 
 
-def sample_motion_chirplet_source(
+def _sample_motion_chirplet_fields(
     source: MotionChirpletSource,
-    source_configuration: Mapping[str, object],
-    device: torch.device,
     sample_ids: Sequence[int],
 ) -> PackedMotionFields:
     samples = tuple(
@@ -256,14 +241,16 @@ def sample_motion_chirplet_source(
     )
     counts = torch.prod(extents, dim=1)
     return PackedMotionFields(
-        values=torch.cat(values),
-        document_offsets=exclusive_prefix_offsets(counts),
-        domain_extents=extents,
-        runtime_scalar_counts=torch.full(
-            (len(samples),),
-            MOTION_RUNTIME_SCALAR_COUNT,
-            dtype=torch.int64,
-            device=source.device,
+        samples=PackedSampledFields(
+            values=torch.cat(values),
+            document_offsets=exclusive_prefix_offsets(counts),
+            domain_extents=extents,
+            runtime_scalar_counts=torch.full(
+                (len(samples),),
+                MOTION_RUNTIME_SCALAR_COUNT,
+                dtype=torch.int64,
+                device=source.device,
+            ),
         ),
         source_identities=torch.tensor(
             tuple(sample.source_identity for sample in samples),
@@ -277,12 +264,13 @@ def _axis_spacings(
     fields: PackedMotionFields,
     source: MotionChirpletSource,
 ) -> tuple[torch.Tensor, torch.Tensor]:
+    samples = fields.samples
     document_count = fields.source_identities.shape[0]
     numerators = torch.ones(
         document_count,
         MOTION_AXIS_COUNT,
         dtype=torch.int64,
-        device=fields.values.device,
+        device=samples.values.device,
     )
     denominators = torch.stack(
         (
@@ -290,10 +278,10 @@ def _axis_spacings(
                 (document_count,),
                 source.frame_rate,
                 dtype=torch.int64,
-                device=fields.values.device,
+                device=samples.values.device,
             ),
-            fields.domain_extents[:, 1],
-            fields.domain_extents[:, 2],
+            samples.domain_extents[:, 1],
+            samples.domain_extents[:, 2],
         ),
         dim=1,
     )
@@ -308,23 +296,19 @@ def analyze_motion_chirplets(
     descriptor_width: int,
 ) -> AnalyzedFiniteProductChirpletDocuments:
     spacing_numerators, spacing_denominators = _axis_spacings(fields, source)
+    samples = fields.samples
     task_basis = prepare_complete_finite_product_chirplet_documents(
-        PackedFiniteProductFields(
-            values=fields.values,
-            document_offsets=fields.document_offsets,
-            domain_extents=fields.domain_extents,
-            runtime_scalar_counts=fields.runtime_scalar_counts,
-        ),
+        samples,
         torch.tensor(
             basis.block_extents,
             dtype=torch.int64,
-            device=fields.values.device,
+            device=samples.values.device,
         ),
         torch.round(
             torch.tensor(
                 basis.chirp_rates_cycles_per_block,
                 dtype=torch.float32,
-                device=fields.values.device,
+                device=samples.values.device,
             )
             * CHIRP_RATE_Q16_DENOMINATOR
         ).to(torch.int64),
@@ -332,14 +316,14 @@ def analyze_motion_chirplets(
         torch.tensor(
             source.temporal_root_block_extents,
             dtype=torch.int64,
-            device=fields.values.device,
+            device=samples.values.device,
         ),
         MOTION_ADDRESS_COLUMN_COUNT,
         spacing_numerators,
         spacing_denominators,
         empty_geometry_payload_rows(
             fields.source_identities.shape[0],
-            fields.values.device,
+            samples.values.device,
         ),
         support_rms_law=basis.support_rms_law,
         descriptor_width=descriptor_width,
@@ -351,25 +335,25 @@ def analyze_motion_chirplet_source(
     source: MotionChirpletSource,
     basis: MotionChirpletConfig,
     model_configuration: Mapping[str, object],
-    source_configuration: Mapping[str, object],
-    device: torch.device,
     sample_ids: Sequence[int],
-) -> AnalyzedMotionChirpletSource:
-    fields = sample_motion_chirplet_source(
+) -> AnalyzedTaskBasisSource:
+    fields = _sample_motion_chirplet_fields(
         source,
-        source_configuration,
-        device,
         sample_ids,
     )
-    return AnalyzedMotionChirpletSource(
-        fields=fields,
-        task_basis=analyze_motion_chirplets(
-            fields,
-            source,
-            basis,
-            descriptor_width=int(
-                model_configuration["metadata_rvq"]["descriptor_width"]
-            ),
+    task_basis = analyze_motion_chirplets(
+        fields,
+        source,
+        basis,
+        descriptor_width=int(
+            model_configuration["metadata_rvq"]["descriptor_width"]
+        ),
+    )
+    return AnalyzedTaskBasisSource(
+        complete=task_basis.complete,
+        source_reference=FiniteProductChirpletTaskSourceEvidence(
+            fields=fields,
+            chirplet=task_basis.source_evidence,
         ),
     )
 
@@ -383,15 +367,18 @@ def motion_chirplet_task_metric_relation(
 ) -> TaskMetricRelation:
     target = prepared.target
     match prepared.source_reference:
-        case MotionChirpletSourceEvidence() as source_evidence:
+        case FiniteProductChirpletTaskSourceEvidence(
+            fields=PackedMotionFields() as fields,
+            chirplet=FiniteProductChirpletSourceEvidence() as chirplet,
+        ):
             pass
         case unsupported:
             raise TypeError(
                 f"motion metric has no source evidence {unsupported!r}"
             )
     return finite_product_chirplet_task_metric_relation(
-        source_evidence.chirplet,
-        source_evidence.fields.source_identities,
+        chirplet,
+        fields.source_identities,
         target,
         conditioning_rows,
         conditioning_energy,
@@ -415,8 +402,8 @@ def motion_chirplet_task_metric_relation(
         ),
         additional_tables=(
             finite_product_chirplet_temporal_metric_table(
-                source_evidence.chirplet,
-                source_evidence.fields.source_identities,
+                chirplet,
+                fields.source_identities,
                 target.complete.rows,
                 reconstruction,
                 prepared.encoder.complete_layout,
@@ -433,12 +420,9 @@ def motion_chirplet_source_metrics(
 
 
 __all__ = [
-    "AnalyzedMotionChirpletSource",
-    "MOTION_MINIMUM_DESCRIPTOR_WIDTH",
     "MOTION_RUNTIME_SCALAR_COUNT",
     "MotionChirpletConfig",
     "MotionChirpletSource",
-    "MotionChirpletSourceEvidence",
     "PackedMotionFields",
     "analyze_motion_chirplets",
     "analyze_motion_chirplet_source",
@@ -446,5 +430,4 @@ __all__ = [
     "motion_chirplet_source_metrics",
     "motion_chirplet_task_metric_relation",
     "open_motion_chirplet_source",
-    "sample_motion_chirplet_source",
 ]

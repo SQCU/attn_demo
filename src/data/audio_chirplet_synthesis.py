@@ -22,7 +22,10 @@ from .audio_chirplet_types import (
     WINDOW_ORDINAL_ADDRESS_COLUMN,
 )
 from .basis_rows import PackedBasisRows
-from .finite_product_chirplet import coarse_to_fine_pyramid_inverse
+from .finite_product_chirplet import (
+    coarse_to_fine_pyramid_inverse,
+)
+from .sampled_fields import PackedSampledFields
 from .source_sampling import exclusive_prefix_offsets
 
 
@@ -50,12 +53,10 @@ class RecoveredAudioChirpletFunctional(NamedTuple):
 
 
 class PackedAudioChirpletSynthesis(NamedTuple):
-    """Ragged sampled audio recovered only from transmitted model output."""
+    """Shared sampled fields plus recovered per-document sample rates."""
 
-    values: torch.Tensor
-    document_offsets: torch.Tensor
-    channel_counts: torch.Tensor
-    sample_rate: int
+    samples: PackedSampledFields
+    sample_rates: torch.Tensor
 
 
 def _record_documents(records: PackedIntegerDescriptorRows) -> torch.Tensor:
@@ -397,10 +398,13 @@ def synthesize_audio_chirplets(
 
     output = output / denominator[:, None]
     return PackedAudioChirpletSynthesis(
-        values=output,
-        document_offsets=output_offsets,
-        channel_counts=functional.channel_counts,
-        sample_rate=int(functional.sample_rates[0]),
+        samples=PackedSampledFields(
+            values=output,
+            document_offsets=output_offsets,
+            domain_extents=functional.sample_counts[:, None],
+            runtime_scalar_counts=functional.channel_counts,
+        ),
+        sample_rates=functional.sample_rates,
     )
 
 

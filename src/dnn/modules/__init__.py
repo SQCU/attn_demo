@@ -24,8 +24,6 @@ _MODULE_EXPORTS = {
         "TaskBasisDocumentEncodingOutput",
         "TaskBasisExecutionWorkspace",
         "autoembed_normalized_task_basis_row_span",
-        "autoembed_normalized_task_basis_rows",
-        "autoembed_task_basis_rows",
         "decode_task_basis_document_span",
         "decode_task_basis_metadata",
         "embed_task_basis_rows",
@@ -49,7 +47,6 @@ _MODULE_EXPORTS = {
         "TaskBasisTransformerConfig",
     ),
 }
-_ALIASES = {}
 _EXPORT_MODULES = {
     name: module
     for module, names in _MODULE_EXPORTS.items()
@@ -63,7 +60,7 @@ def __getattr__(name: str):
     if module_name is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     module = import_module(f".{module_name}", __name__)
-    value = getattr(module, _ALIASES.get(name, name))
+    value = getattr(module, name)
     globals()[name] = value
     return value
 

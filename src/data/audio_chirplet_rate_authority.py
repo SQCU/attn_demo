@@ -15,6 +15,7 @@ from .audio_chirplet_types import (
 from .audio_opus_donor import (
     AudioOpusDonorPopulation,
     AudioOpusDonorTransportTelemetry,
+    PackedAudioOpusDonorSelection,
     PackedDecodedAudioOpusDonor,
     decode_audio_opus_donor_selection,
     open_audio_opus_donor_population,
@@ -24,7 +25,7 @@ from .audio_opus_donor import (
 from .audio_media import AudioMediaPopulation, PackedAudioClips
 from .header import (
     CompleteTaskBasisDocuments,
-    live_scalar_mask,
+    complete_coefficient_rate_distortion_prior,
 )
 from .dataset_service import (
     DatasetDiscoveryConfig,
@@ -48,6 +49,13 @@ class AudioChirpletRateAuthorityPopulation(NamedTuple):
     authority: OpusPacketReanalysisRateAuthorityConfig
 
 
+class AudioChirpletRateAuthoritySelection(NamedTuple):
+    """One identity-selected donor ladder reused by PCM and Opus reads."""
+
+    population: AudioChirpletRateAuthorityPopulation
+    donor_selection: PackedAudioOpusDonorSelection
+
+
 class PackedAudioChirpletDonorEvidence(NamedTuple):
     """Complete-row Opus telescope PDF and compact rate/document receipts."""
 
@@ -61,27 +69,6 @@ class PackedAudioChirpletDonorEvidence(NamedTuple):
     transport: AudioOpusDonorTransportTelemetry
 
 
-class OpusRateTelescopeRowReceipt(NamedTuple):
-    """Exact rowwise columns of one bounded Opus rate telescope.
-
-    The first axis of every rate-bearing tensor is the configured-rate axis;
-    the second is the complete coefficient-row axis of this bounded cover.
-    ``distortion_envelope`` includes the zero-coefficient baseline at row zero,
-    so its first difference is exactly ``positive_distortion_reduction`` and
-    its terminal difference from ``zero_row_distortion`` is the telescoped
-    gain. ``row_bitrate_increments`` exposes the positive resource intervals
-    used to bound and weight that gain. The returned weights are raw: document
-    normalization and the zero-gain uniform law remain outside this operation.
-    """
-
-    zero_row_distortion: torch.Tensor
-    row_coefficient_distortion: torch.Tensor
-    distortion_envelope: torch.Tensor
-    positive_distortion_reduction: torch.Tensor
-    row_bitrate_increments: torch.Tensor
-    raw_complete_coefficient_row_weights: torch.Tensor
-
-
 class AudioChirpletSourceEvidence(NamedTuple):
     """Source-owned PCM, codec, and task-metric coordinates.
 
@@ -92,90 +79,6 @@ class AudioChirpletSourceEvidence(NamedTuple):
     source_clips: PackedAudioClips
     donor_evidence: PackedAudioChirpletDonorEvidence
     analysis: AudioChirpletAnalysisEvidence
-
-
-def opus_rate_telescope_rows(
-    target_values: torch.Tensor,
-    target_valid_counts: torch.Tensor,
-    refit_values_by_rate: torch.Tensor,
-    configured_bitrates_bits_per_second: torch.Tensor,
-    row_document_ids: torch.Tensor,
-) -> OpusRateTelescopeRowReceipt:
-    """Apply the Opus rate telescope to one complete-row-aligned cover.
-
-    ``refit_values_by_rate`` is the literal ``K x N x H`` coefficient tensor,
-    ``target_values`` is ``N x H``, configured bitrates are ``K x D``, and
-    ``row_document_ids`` selects the resource column for each of the ``N``
-    rows. This operation is only tensor algebra: masked quadratic distortion,
-    cumulative minimum, first difference, positive rate increments, and one
-    reduction over the rate axis. It performs no sampling, graph closure,
-    budget realization, source read, or document fallback.
-    """
-
-    live = live_scalar_mask(
-        target_values,
-        target_valid_counts,
-    ).to(torch.float32)
-    zero_row_distortion = (
-        target_values.to(torch.float32).square() * live
-    ).sum(1)
-    row_coefficient_distortion = (
-        (target_values[None] - refit_values_by_rate)
-        .to(torch.float32)
-        .square()
-        .mul(live[None])
-        .sum(2)
-    )
-    distortion_envelope = torch.cummin(
-        torch.cat(
-            (zero_row_distortion[None], row_coefficient_distortion),
-            dim=0,
-        ),
-        dim=0,
-    ).values
-    positive_distortion_reduction = (
-        distortion_envelope[:-1] - distortion_envelope[1:]
-    ).clamp_min(0.0)
-    configured_bitrates = configured_bitrates_bits_per_second.to(
-        dtype=torch.float32,
-        device=target_values.device,
-    )
-    bitrate_increments = torch.diff(
-        torch.cat(
-            (
-                configured_bitrates.new_zeros(
-                    (1, configured_bitrates.shape[1])
-                ),
-                configured_bitrates,
-            ),
-            dim=0,
-        ),
-        dim=0,
-    )
-    row_bitrate_increments = bitrate_increments.index_select(
-        1,
-        row_document_ids,
-    )
-    return OpusRateTelescopeRowReceipt(
-        zero_row_distortion=zero_row_distortion,
-        row_coefficient_distortion=row_coefficient_distortion,
-        distortion_envelope=distortion_envelope,
-        positive_distortion_reduction=positive_distortion_reduction,
-        row_bitrate_increments=row_bitrate_increments,
-        raw_complete_coefficient_row_weights=(
-            positive_distortion_reduction / row_bitrate_increments
-        ).sum(0),
-    )
-
-
-def audio_chirplet_reference_clips(source_reference) -> PackedAudioClips:
-    """Project source evidence to the exact PCM relation used by synthesis."""
-
-    match source_reference:
-        case AudioChirpletSourceEvidence(source_clips=clips):
-            return clips
-        case unsupported:
-            raise TypeError(f"unsupported audio source reference {unsupported!r}")
 
 
 def audio_chirplet_rate_authority_from_source_configuration(
@@ -243,51 +146,66 @@ def open_audio_chirplet_rate_authority(
     return AudioChirpletRateAuthorityPopulation(media, donor, authority)
 
 
-def sample_opus_source_clips(
+def select_audio_chirplet_rate_authority(
     population: AudioChirpletRateAuthorityPopulation,
     sample_ids,
+) -> AudioChirpletRateAuthoritySelection:
+    """Realize one donor-tile relation for both source and rate observations."""
+
+    authority = population.authority
+    return AudioChirpletRateAuthoritySelection(
+        population=population,
+        donor_selection=select_audio_opus_donor_tiles(
+            population.donor,
+            sample_ids,
+            duration_classes_seconds=authority.duration_classes_seconds,
+            configured_bitrates=authority.configured_bitrates,
+            sampling_seed=authority.sampling_seed,
+        ),
+    )
+
+
+def sample_opus_source_clips(
+    selected: AudioChirpletRateAuthoritySelection,
     *,
     device: torch.device | str,
 ) -> PackedAudioClips:
-    """Stream original PCM from the exact identity-selected donor interval."""
+    """Stream original PCM from one already-selected donor interval."""
 
-    authority = population.authority
-    selection = select_audio_opus_donor_tiles(
-        population.donor,
-        sample_ids,
-        duration_classes_seconds=authority.duration_classes_seconds,
-        configured_bitrates=authority.configured_bitrates,
-        sampling_seed=authority.sampling_seed,
-    )
-    return sample_audio_opus_source_clips(
-        population.media,
-        population.donor,
-        selection,
-        device=device,
-    )
+    match selected:
+        case AudioChirpletRateAuthoritySelection(
+            population=population,
+            donor_selection=donor_selection,
+        ):
+            return sample_audio_opus_source_clips(
+                population.media,
+                population.donor,
+                donor_selection,
+                device=device,
+            )
+        case unsupported:
+            raise TypeError(f"unsupported audio rate selection {unsupported!r}")
 
 
 def sample_opus_packet_donor_observation(
-    population: AudioChirpletRateAuthorityPopulation,
-    sample_ids,
+    selected: AudioChirpletRateAuthoritySelection,
     *,
     device: torch.device | str,
 ) -> PackedDecodedAudioOpusDonor:
-    """Fetch and decode the exact donor records selected by source identity."""
+    """Fetch and decode the Opus ladder from the same donor selection."""
 
-    authority = population.authority
-    selection = select_audio_opus_donor_tiles(
-        population.donor,
-        sample_ids,
-        duration_classes_seconds=authority.duration_classes_seconds,
-        configured_bitrates=authority.configured_bitrates,
-        sampling_seed=authority.sampling_seed,
-    )
-    return decode_audio_opus_donor_selection(
-        population.donor,
-        selection,
-        device=device,
-    )
+    match selected:
+        case AudioChirpletRateAuthoritySelection(
+            population=population,
+            donor_selection=donor_selection,
+        ):
+            return decode_audio_opus_donor_selection(
+                population.donor,
+                donor_selection,
+                device=device,
+            )
+        case unsupported:
+            raise TypeError(f"unsupported audio rate selection {unsupported!r}")
 
 
 def audio_chirplet_donor_evidence(
@@ -350,7 +268,7 @@ def audio_chirplet_donor_evidence(
             0,
             complete_target_positions,
         )
-        telescope = opus_rate_telescope_rows(
+        telescope = complete_coefficient_rate_distortion_prior(
             target_values,
             valid_counts,
             refit_chunk.values.reshape(
@@ -369,7 +287,7 @@ def audio_chirplet_donor_evidence(
         coefficient_distortion.index_add_(
             1,
             target_documents,
-            telescope.row_coefficient_distortion,
+            telescope.operating_point_row_distortion,
         )
         positive_distortion_reduction.index_add_(
             1,
@@ -412,14 +330,13 @@ def audio_chirplet_donor_evidence(
 __all__ = [
     "AudioChirpletSourceEvidence",
     "AudioChirpletRateAuthorityPopulation",
-    "OpusRateTelescopeRowReceipt",
+    "AudioChirpletRateAuthoritySelection",
     "OpusPacketReanalysisRateAuthorityConfig",
     "PackedAudioChirpletDonorEvidence",
     "audio_chirplet_donor_evidence",
     "audio_chirplet_rate_authority_from_source_configuration",
-    "audio_chirplet_reference_clips",
     "open_audio_chirplet_rate_authority",
-    "opus_rate_telescope_rows",
     "sample_opus_packet_donor_observation",
     "sample_opus_source_clips",
+    "select_audio_chirplet_rate_authority",
 ]

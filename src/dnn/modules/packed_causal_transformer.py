@@ -21,9 +21,7 @@ from de_fault_transformer.counted_terminal import (
 )
 from dc_attention import ProjectedAttention
 
-from src.data.task_basis_document_execution import (
-    present_local_causal_reachability,
-)
+from src.data.header import local_causal_reachable_rows
 
 from .capacity_execution import (
     capacity_padded_span_operands,
@@ -69,9 +67,8 @@ def packed_causal_recompute_span(
 ) -> PackedCausalRecomputeSpan:
     """Select exact same-document raw rows for packed owned outputs."""
 
-    input_physical_positions = present_local_causal_reachability(
+    input_physical_positions = local_causal_reachable_rows(
         available_document_ids,
-        available_document_offsets,
         available_logical_positions,
         owned_physical_positions,
         layer_count=layer_count,
