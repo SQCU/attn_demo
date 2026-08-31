@@ -639,3 +639,21 @@ budget admission, closure, or metric alignment was added. Existing committed
 configurations remain uniform until an explicit configuration selects the
 Opus producer. This entry is a working-tree implementation record; runtime
 evidence follows only after a committed, pushed clean revision.
+
+## R19 — 2026-08-30 — pushed Opus integration evidence
+
+Commit `9cea4bbf` (`Connect Opus rate telescope PDF producer`) was pushed to
+`origin/main` and workstation branch `runtime/opus-telescope` before execution.
+A detached clean worktree at `/home/user/attn_demo-runtime-9cea4bbf` completed
+local and workstation compilation, imported the Opus carrier, chirplet rate
+authority, source-owned codec metric relation, central source integration,
+presentation parser, and shared signal-processing header, and completed the
+existing 64 by 64 coefficient pipeline benchmark with 256 packed bricks
+(approximately 0.00168 seconds end to end). The final workstation status was
+detached and clean.
+
+This establishes bounded import and existing-pipeline integration only. It is
+not a test, did not contact the configured immutable donor dataset service, and
+does not claim telescope values, task-quality improvement, training evidence,
+or four-source acceptance. Those claims require the repository's ordinary
+retained data/evaluation workload at this pushed revision.
