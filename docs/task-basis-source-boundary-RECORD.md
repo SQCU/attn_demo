@@ -750,3 +750,18 @@ histogram. Finite-product sources retain their coordinate scaling/covariance,
 scalar-lane histogram, temporal tables, and source-specific identities. This
 entry records a working-tree refactor; runtime evidence follows only after a
 committed, pushed clean revision.
+
+## R25 — 2026-08-30 — pushed primary-metric refactor evidence
+
+Commit `fa767834` (`Centralize primary task basis metrics`) was pushed to
+`origin/main` and workstation branch `runtime/primary-metrics` before
+execution. A detached clean worktree at
+`/home/user/attn_demo-runtime-fa767834` completed local/workstation compilation,
+imported the header, shared metric owner, all three migrated source metric
+modules, and central source integration, and completed the existing 64 by 64
+coefficient pipeline benchmark with 256 packed bricks (approximately 0.00191
+seconds end to end). The final workstation status was detached and clean.
+
+This establishes bounded import and existing-pipeline integration for the
+refactor. It is not donor-data execution, a retained task-quality report, a
+training result, or the required heterogeneous four-source acceptance run.
