@@ -14,12 +14,9 @@ from .header import (
     PackedBasisRows,
     TaskMetricRelation,
     TaskMetricTable,
-    basis_coefficient_document_metrics,
-    basis_coefficient_union,
-    basis_coefficient_union_population_sigmas,
     basis_coordinate_error_covariance,
     basis_scalar_histogram_kl,
-    sum_by,
+    primary_task_basis_document_metrics,
 )
 from .haar_coefficient_source import coefficient_batch_haar_relation
 from .haar_coefficient_types import (
@@ -106,64 +103,19 @@ def haar_task_metric_relation(
                 f"Haar metric has no source evidence {unsupported!r}"
             )
     scalar_capacity = target.complete.rows.values.shape[1]
-    conditioning_union = basis_coefficient_union(
-        conditioning_rows,
-        reconstruction,
-        scalar_capacity=scalar_capacity,
-    )
     document_count = source_evidence.heights.shape[0]
-    conditioning_error = sum_by(
-        conditioning_union.squared_error,
-        conditioning_union.document_ids,
-        document_count,
-    )
-    del conditioning_union
-    task_union = basis_coefficient_union(
-        target.complete.rows,
-        reconstruction,
-        scalar_capacity=scalar_capacity,
-    )
-    total_error = sum_by(
-        task_union.squared_error,
-        task_union.document_ids,
-        document_count,
-    )
-    task_population_sigmas = basis_coefficient_union_population_sigmas(
-        task_union,
-        prepared.encoder.complete_layout,
-    )
-    population_normalized_total_error = sum_by(
-        task_union.squared_error / task_population_sigmas.square(),
-        task_union.document_ids,
-        document_count,
-    )
-    retained_rows = torch.bincount(
-        conditioning_rows.document_ids,
-        minlength=document_count,
-    )
-    retained_scalars = sum_by(
-        conditioning_rows.valid_counts,
-        conditioning_rows.document_ids,
-        document_count,
-    )
-    rejected = target.complete.coefficient_energy - conditioning_energy
     complete_scalars = (
         target.complete.coefficient_counts * source_evidence.channel_counts
     )
-    document_names, document_columns, _ = basis_coefficient_document_metrics(
-        task_union,
-        document_count=document_count,
-        complete_coefficient_rows=target.complete.coefficient_counts,
-        complete_scalar_counts=complete_scalars,
-        retained_coefficient_rows=retained_rows,
-        retained_scalar_counts=retained_scalars,
-        conditioning_reconstruction_squared_error=conditioning_error,
-        selection_rejection_squared_error=rejected,
-        total_squared_error=total_error,
-        population_normalized_total_squared_error=(
-            population_normalized_total_error
-        ),
+    primary_metrics = primary_task_basis_document_metrics(
+        target,
+        conditioning_rows,
+        conditioning_energy,
+        reconstruction,
+        prepared.encoder.complete_layout,
+        complete_scalars,
     )
+    task_union = primary_metrics.task_union
     normalized_coordinates = torch.stack(
         (
             task_union.addresses[:, 0].to(torch.float32)
@@ -208,8 +160,8 @@ def haar_task_metric_relation(
                 name="document",
                 axis_names=("source_identity",),
                 axis_coordinates=source_evidence.sample_ids[:, None],
-                metric_names=document_names,
-                metric_columns=document_columns,
+                metric_names=primary_metrics.metric_names,
+                metric_columns=primary_metrics.metric_columns,
             ),
             TaskMetricTable(
                 name="coefficient_error_covariance",

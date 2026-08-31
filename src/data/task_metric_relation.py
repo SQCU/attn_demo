@@ -10,6 +10,7 @@ import torch
 from .basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
+    SelectedTaskBasisDocuments,
     basis_complete_row_storage_positions,
 )
 from .coefficient_population_preconditioning import (
@@ -48,6 +49,17 @@ class BasisCoefficientUnion(NamedTuple):
     target_present: torch.Tensor
     reconstruction_present: torch.Tensor
     squared_error: torch.Tensor
+
+
+class PrimaryTaskBasisDocumentMetrics(NamedTuple):
+    """Invariant task-space reduction shared by every coefficient source."""
+
+    task_union: BasisCoefficientUnion
+    metric_names: tuple[str, ...]
+    metric_columns: torch.Tensor
+    autoencoding_squared_error: torch.Tensor
+    retained_coefficient_rows: torch.Tensor
+    retained_scalar_counts: torch.Tensor
 
 
 class NormalizedGroupHistogramCounts(NamedTuple):
@@ -640,6 +652,95 @@ def basis_coefficient_document_metrics(
     return names, columns, conditioning_reconstruction_squared_error
 
 
+def primary_task_basis_document_metrics(
+    target: SelectedTaskBasisDocuments,
+    conditioning_rows: PackedBasisRows,
+    conditioning_energy: torch.Tensor,
+    reconstruction: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
+    complete_scalar_counts: torch.Tensor,
+) -> PrimaryTaskBasisDocumentMetrics:
+    """Reduce the source-independent primary coefficient-document metric.
+
+    Sources supply only their document-aligned complete scalar cardinality.
+    Complete-row identity, support unions, coefficient error decomposition,
+    population normalization, and retained rate all belong to this shared
+    task-basis functional.
+    """
+
+    document_count = complete_scalar_counts.shape[0]
+    scalar_capacity = target.complete.rows.values.shape[1]
+    conditioning_union = basis_coefficient_union(
+        conditioning_rows,
+        reconstruction,
+        scalar_capacity=scalar_capacity,
+    )
+    conditioning_reconstruction_squared_error = sum_by(
+        conditioning_union.squared_error,
+        conditioning_union.document_ids,
+        document_count,
+    )
+    task_union = basis_coefficient_union(
+        target.complete.rows,
+        reconstruction,
+        scalar_capacity=scalar_capacity,
+    )
+    total_squared_error = sum_by(
+        task_union.squared_error,
+        task_union.document_ids,
+        document_count,
+    )
+    task_population_sigmas = basis_coefficient_union_population_sigmas(
+        task_union,
+        complete_layout,
+    )
+    population_normalized_total_squared_error = sum_by(
+        task_union.squared_error / task_population_sigmas.square(),
+        task_union.document_ids,
+        document_count,
+    )
+    retained_coefficient_rows = torch.bincount(
+        conditioning_rows.document_ids,
+        minlength=document_count,
+    )
+    retained_scalar_counts = sum_by(
+        conditioning_rows.valid_counts,
+        conditioning_rows.document_ids,
+        document_count,
+    )
+    selection_rejection_squared_error = (
+        target.complete.coefficient_energy - conditioning_energy
+    )
+    metric_names, metric_columns, autoencoding_squared_error = (
+        basis_coefficient_document_metrics(
+            task_union,
+            document_count=document_count,
+            complete_coefficient_rows=target.complete.coefficient_counts,
+            complete_scalar_counts=complete_scalar_counts,
+            retained_coefficient_rows=retained_coefficient_rows,
+            retained_scalar_counts=retained_scalar_counts,
+            conditioning_reconstruction_squared_error=(
+                conditioning_reconstruction_squared_error
+            ),
+            selection_rejection_squared_error=(
+                selection_rejection_squared_error
+            ),
+            total_squared_error=total_squared_error,
+            population_normalized_total_squared_error=(
+                population_normalized_total_squared_error
+            ),
+        )
+    )
+    return PrimaryTaskBasisDocumentMetrics(
+        task_union=task_union,
+        metric_names=metric_names,
+        metric_columns=metric_columns,
+        autoencoding_squared_error=autoencoding_squared_error,
+        retained_coefficient_rows=retained_coefficient_rows,
+        retained_scalar_counts=retained_scalar_counts,
+    )
+
+
 def basis_coordinate_error_covariance(
     union: BasisCoefficientUnion,
     normalized_coordinates: torch.Tensor,
@@ -830,6 +931,7 @@ __all__ = [
     "BasisCoefficientUnion",
     "BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES",
     "NormalizedGroupHistogramCounts",
+    "PrimaryTaskBasisDocumentMetrics",
     "TaskMetricRelation",
     "TaskMetricTable",
     "accumulate_normalized_group_histogram_counts_",
@@ -845,6 +947,7 @@ __all__ = [
     "epsilon_rate_observation_metric_table",
     "finalize_normalized_group_histogram_kl",
     "normalized_group_histogram_kl",
+    "primary_task_basis_document_metrics",
     "realized_coefficient_selection_metric_table",
     "sum_by",
     "task_metric_table",

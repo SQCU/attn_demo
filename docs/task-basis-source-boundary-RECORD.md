@@ -718,3 +718,35 @@ and chirp operations live in the source type/operand module so the header does
 not acquire a circular import through the analysis implementation. This entry
 records a working-tree refactor; runtime evidence follows only after a
 committed, pushed clean revision.
+
+## R23 — 2026-08-30 — pushed complete-document refactor evidence
+
+Commit `3f3e867e` (`Centralize complete document graph construction`) was pushed
+to `origin/main` and workstation branch
+`runtime/complete-document-constructor` before execution. A detached clean
+worktree at `/home/user/attn_demo-runtime-3f3e867e` completed local/workstation
+compilation, imported the shared header, all three migrated analysis producers,
+the audio/Haar exact duals, and all four codec evaluation modules, and completed
+the existing 64 by 64 coefficient pipeline benchmark with 256 packed bricks
+(approximately 0.00189 seconds end to end). The final workstation status was
+detached and clean. This is bounded integration evidence rather than a task
+quality or four-source acceptance claim.
+
+## R24 — 2026-08-30 — one primary coefficient-document metric reduction
+
+Working-tree source introduces one header-exported
+`primary_task_basis_document_metrics` operation. Given the shared selected
+target, conditioning rows/energy, reconstruction rows, complete layout, and
+source-declared complete scalar cardinality, it alone constructs the
+conditioning union, complete task union, document error reductions,
+population-normalized error, retained row/scalar counts, rejected energy, and
+the primary document metric columns.
+
+Haar, audio chirplet, and the generic finite-product chirplet metric path now
+consume that result. Audio retains only its duration-relative supplemental
+columns, time relation, complex-component histogram, and coordinate covariance.
+Haar retains its declared normalized address covariance and orientation
+histogram. Finite-product sources retain their coordinate scaling/covariance,
+scalar-lane histogram, temporal tables, and source-specific identities. This
+entry records a working-tree refactor; runtime evidence follows only after a
+committed, pushed clean revision.

@@ -13,13 +13,12 @@ from .header import (
     SelectedTaskBasisDocuments,
     TaskMetricRelation,
     TaskMetricTable,
-    basis_coefficient_document_metrics,
     basis_coefficient_union,
-    basis_coefficient_union_population_sigmas,
     basis_coordinate_error_covariance,
     basis_row_group_histogram_kl,
     basis_scalar_histogram_kl,
     finite_product_block_coordinates,
+    primary_task_basis_document_metrics,
     sum_by,
 )
 
@@ -173,72 +172,20 @@ def finite_product_chirplet_task_metric_relation(
     """
 
     scalar_capacity = conditioning_rows.values.shape[1]
-    conditioning_union = basis_coefficient_union(
-        conditioning_rows,
-        reconstruction,
-        scalar_capacity=scalar_capacity,
-    )
     document_count = source_identities.shape[0]
-    conditioning_reconstruction_squared_error = sum_by(
-        conditioning_union.squared_error,
-        conditioning_union.document_ids,
-        document_count,
-    )
-    del conditioning_union
-    task_union = basis_coefficient_union(
-        target.complete.rows,
-        reconstruction,
-        scalar_capacity=scalar_capacity,
-    )
-    total_squared_error = sum_by(
-        task_union.squared_error,
-        task_union.document_ids,
-        document_count,
-    )
-    task_population_sigmas = basis_coefficient_union_population_sigmas(
-        task_union,
-        complete_layout,
-    )
-    population_normalized_total_squared_error = sum_by(
-        task_union.squared_error / task_population_sigmas.square(),
-        task_union.document_ids,
-        document_count,
-    )
-    retained_coefficient_rows = torch.bincount(
-        conditioning_rows.document_ids,
-        minlength=document_count,
-    )
-    retained_scalar_counts = sum_by(
-        conditioning_rows.valid_counts,
-        conditioning_rows.document_ids,
-        document_count,
-    )
-    selection_rejection_squared_error = (
-        target.complete.coefficient_energy
-        - conditioning_energy
-    )
     active_scalar_counts = source_evidence.runtime_scalar_counts * 2
     complete_scalar_counts = (
         target.complete.coefficient_counts * active_scalar_counts
     )
-    document_names, document_columns, _ = (
-        basis_coefficient_document_metrics(
-            task_union,
-            document_count=document_count,
-            complete_coefficient_rows=target.complete.coefficient_counts,
-            complete_scalar_counts=complete_scalar_counts,
-            retained_coefficient_rows=retained_coefficient_rows,
-            retained_scalar_counts=retained_scalar_counts,
-            conditioning_reconstruction_squared_error=(
-                conditioning_reconstruction_squared_error
-            ),
-            selection_rejection_squared_error=selection_rejection_squared_error,
-            total_squared_error=total_squared_error,
-            population_normalized_total_squared_error=(
-                population_normalized_total_squared_error
-            ),
-        )
+    primary_metrics = primary_task_basis_document_metrics(
+        target,
+        conditioning_rows,
+        conditioning_energy,
+        reconstruction,
+        complete_layout,
+        complete_scalar_counts,
     )
+    task_union = primary_metrics.task_union
     coordinate_scales = _document_coordinate_scales(
         task_union.addresses,
         task_union.document_ids,
@@ -267,8 +214,8 @@ def finite_product_chirplet_task_metric_relation(
                 name="document",
                 axis_names=("source_identity",),
                 axis_coordinates=source_identities[:, None],
-                metric_names=document_names,
-                metric_columns=document_columns,
+                metric_names=primary_metrics.metric_names,
+                metric_columns=primary_metrics.metric_columns,
             ),
             TaskMetricTable(
                 name="coefficient_error_covariance",

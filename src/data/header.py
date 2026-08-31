@@ -178,6 +178,7 @@ from .product_refinement import (
 )
 from .task_metric_relation import (
     BasisCoefficientUnion,
+    PrimaryTaskBasisDocumentMetrics,
     TaskMetricRelation,
     TaskMetricTable,
     accumulate_normalized_group_histogram_counts_,
@@ -191,6 +192,7 @@ from .task_metric_relation import (
     epsilon_rate_observation_metric_table,
     finalize_normalized_group_histogram_kl,
     normalized_group_histogram_kl,
+    primary_task_basis_document_metrics,
     realized_coefficient_selection_metric_table,
     sum_by,
     task_metric_table,
@@ -326,6 +328,7 @@ __all__ = [
     "BasisEncoderTensorPacket",
     "BasisCompleteRowIdentityJoin",
     "BasisCoefficientUnion",
+    "PrimaryTaskBasisDocumentMetrics",
     "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
     "CompleteTaskBasisDocuments",
     "CoefficientRowPDFSelection",
@@ -404,6 +407,7 @@ __all__ = [
     "pack_basis_geometry",
     "pack_product_refinement_indices",
     "plane_morton_order",
+    "primary_task_basis_document_metrics",
     "realize_coefficient_row_pdf_budget",
     "realize_task_basis_documents",
     "refinement_graph",

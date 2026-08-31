@@ -65,6 +65,10 @@
 - [x] Source metric operations consume the shared target/selection relation plus
   source-owned evidence without rebuilding row identity or selection state.
   (R5)
+- [x] The conditioning union, complete task union, document support/value/error
+  decomposition, population-normalized error, and retained row/scalar counts
+  are one header-owned primary metric reduction used by Haar, audio chirplet,
+  motion chirplet, and pulse-echo metrics. (R24)
 - [x] Audio evidence retained beside the shared target contains only PCM,
   Opus-donor evidence, and source metric coordinates; it does not retain a
   second copy of shared rows, geometry, graph, counts, energy, or support RMS.

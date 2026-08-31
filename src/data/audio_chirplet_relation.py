@@ -21,13 +21,10 @@ from .header import (
     accumulate_normalized_group_histogram_counts_,
     allocate_normalized_group_histogram_counts,
     basis_complete_row_storage_positions,
-    basis_coefficient_document_metrics,
-    basis_coefficient_union,
-    basis_coefficient_union_population_sigmas,
     basis_scalar_histogram_kl,
     coefficient_population_sigmas,
     finalize_normalized_group_histogram_kl,
-    sum_by,
+    primary_task_basis_document_metrics,
 )
 
 
@@ -53,82 +50,6 @@ class _WeightedCoordinateMoments(NamedTuple):
     weight: torch.Tensor
     mean: torch.Tensor
     centered_products: torch.Tensor
-
-
-def _document_columns(
-    source: AudioChirpletAnalysisEvidence,
-    target: SelectedTaskBasisDocuments,
-    task_union: BasisCoefficientUnion,
-    conditioning_rows: PackedBasisRows,
-    conditioning_energy: torch.Tensor,
-    conditioning_error: torch.Tensor,
-    complete_layout: PackedBasisLayout,
-) -> tuple[tuple[str, ...], torch.Tensor]:
-    document_count = source.sample_counts.shape[0]
-    total_error = sum_by(
-        task_union.squared_error,
-        task_union.document_ids,
-        document_count,
-    )
-    task_population_sigmas = basis_coefficient_union_population_sigmas(
-        task_union,
-        complete_layout,
-    )
-    population_normalized_total_error = sum_by(
-        task_union.squared_error / task_population_sigmas.square(),
-        task_union.document_ids,
-        document_count,
-    )
-    retained_rows = torch.bincount(
-        conditioning_rows.document_ids,
-        minlength=document_count,
-    )
-    retained_scalars = sum_by(
-        conditioning_rows.valid_counts,
-        conditioning_rows.document_ids,
-        document_count,
-    )
-    complete_scalar_count = (
-        target.complete.coefficient_counts * source.channel_counts * 2
-    )
-    rejected_error = (
-        target.complete.coefficient_energy - conditioning_energy
-    )
-    names, columns, autoencoding_error = basis_coefficient_document_metrics(
-        task_union,
-        document_count=document_count,
-        complete_coefficient_rows=target.complete.coefficient_counts,
-        complete_scalar_counts=complete_scalar_count,
-        retained_coefficient_rows=retained_rows,
-        retained_scalar_counts=retained_scalars,
-        conditioning_reconstruction_squared_error=conditioning_error,
-        selection_rejection_squared_error=rejected_error,
-        total_squared_error=total_error,
-        population_normalized_total_squared_error=(
-            population_normalized_total_error
-        ),
-    )
-    duration_seconds = source.sample_counts / source.sample_rate
-    extra = torch.stack(
-        (
-            autoencoding_error
-            / conditioning_energy.clamp_min(
-                torch.finfo(torch.float32).tiny
-            ),
-            retained_rows / duration_seconds,
-            retained_scalars / duration_seconds,
-        ),
-        dim=1,
-    )
-    return (
-        names
-        + (
-            "conditioning_reconstruction_relative_squared_error",
-            "conditioning_coefficient_rows_per_second",
-            "conditioning_coefficient_scalars_per_second",
-        ),
-        torch.cat((columns, extra), dim=1),
-    )
 
 
 def _audio_presentation_operands(
@@ -600,22 +521,15 @@ def measure_audio_chirplet_relation(
     """Measure support, values, and rate in the declared chirplet frame."""
 
     scalar_capacity = target.complete.rows.values.shape[1]
-    conditioning_union = basis_coefficient_union(
+    primary = primary_task_basis_document_metrics(
+        target,
         conditioning_rows,
+        conditioning_energy,
         reconstruction,
-        scalar_capacity=scalar_capacity,
+        complete_layout,
+        target.complete.coefficient_counts * source.channel_counts * 2,
     )
-    conditioning_error = sum_by(
-        conditioning_union.squared_error,
-        conditioning_union.document_ids,
-        source.sample_counts.shape[0],
-    )
-    del conditioning_union
-    task_union = basis_coefficient_union(
-        target.complete.rows,
-        reconstruction,
-        scalar_capacity=scalar_capacity,
-    )
+    task_union = primary.task_union
     frame_coordinates, frame_columns = _frame_relation(
         source,
         task_union,
@@ -633,14 +547,26 @@ def measure_audio_chirplet_relation(
         source,
         task_union,
     )
-    document_names, document_columns = _document_columns(
-        source,
-        target,
-        task_union,
-        conditioning_rows,
-        conditioning_energy,
-        conditioning_error,
-        complete_layout,
+    duration_seconds = source.sample_counts / source.sample_rate
+    audio_document_columns = torch.stack(
+        (
+            primary.autoencoding_squared_error
+            / conditioning_energy.clamp_min(
+                torch.finfo(torch.float32).tiny
+            ),
+            primary.retained_coefficient_rows / duration_seconds,
+            primary.retained_scalar_counts / duration_seconds,
+        ),
+        dim=1,
+    )
+    document_names = primary.metric_names + (
+        "conditioning_reconstruction_relative_squared_error",
+        "conditioning_coefficient_rows_per_second",
+        "conditioning_coefficient_scalars_per_second",
+    )
+    document_columns = torch.cat(
+        (primary.metric_columns, audio_document_columns),
+        dim=1,
     )
     frame_sample_ids = source.sample_ids[frame_coordinates[:, 0]]
     component_sample_ids = source.sample_ids[component_documents]
