@@ -318,6 +318,17 @@ def audio_chirplet_donor_evidence(
         generator_begin = generator_end
 
     positive_telescope_rows = complete_coefficient_pdf > 0
+    document_pdf_mass = complete_coefficient_pdf.new_zeros(document_count)
+    document_pdf_mass.index_add_(
+        0,
+        target_rows.document_ids,
+        complete_coefficient_pdf,
+    )
+    complete_coefficient_pdf = torch.where(
+        document_pdf_mass.index_select(0, target_rows.document_ids) > 0,
+        complete_coefficient_pdf,
+        torch.ones_like(complete_coefficient_pdf),
+    )
     return PackedAudioChirpletDonorEvidence(
         complete_coefficient_pdf=complete_coefficient_pdf,
         comparator_coefficient_counts=torch.bincount(

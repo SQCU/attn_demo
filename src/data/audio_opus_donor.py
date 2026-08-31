@@ -720,7 +720,9 @@ def select_audio_opus_donor_tiles(
         tuple(tile.tile_identity for tile in population.manifest.tiles),
         dtype=torch.int64,
     )
-    tile_stream = mix_uint64(identities ^ (sampling_seed + 1))
+    # Preserve the historical interval replay stream. The removed +1 stream
+    # selected one bitrate; +2 has always selected the immutable source tile.
+    tile_stream = mix_uint64(identities ^ (sampling_seed + 2))
     for document in range(identities.shape[0]):
         candidates = torch.nonzero(
             population.duration_class_samples.eq(selected_durations[document])

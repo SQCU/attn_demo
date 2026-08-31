@@ -55,16 +55,16 @@ def _audio_codec_donor_rate_table(
         ),
         metric_columns=torch.stack(
             (
-                comparator_counts,
-                evidence.encoded_byte_counts,
-                evidence.configured_bitrate_bits_per_second,
-                evidence.actual_bitrate_bits_per_second,
-                zero_distortion,
-                evidence.coefficient_distortion,
-                evidence.positive_distortion_reduction,
+                comparator_counts.to(torch.float64),
+                evidence.encoded_byte_counts.to(torch.float64),
+                evidence.configured_bitrate_bits_per_second.to(torch.float64),
+                evidence.actual_bitrate_bits_per_second.to(torch.float64),
+                zero_distortion.to(torch.float64),
+                evidence.coefficient_distortion.to(torch.float64),
+                evidence.positive_distortion_reduction.to(torch.float64),
             ),
             dim=2,
-        ).reshape(-1, 7).to(torch.float64),
+        ).reshape(-1, 7),
     )
 
 

@@ -657,3 +657,28 @@ not a test, did not contact the configured immutable donor dataset service, and
 does not claim telescope values, task-quality improvement, training evidence,
 or four-source acceptance. Those claims require the repository's ordinary
 retained data/evaluation workload at this pushed revision.
+
+## R20 — 2026-08-30 — residual Opus integration corrections
+
+Static review after R19 identified four integration defects. The rate-ladder
+change had reused replay stream `sampling_seed + 1`, which historically chose
+the now-deleted single bitrate; immutable source interval selection belongs to
+the preserved `sampling_seed + 2` stream. A document with no positive codec
+gain produced zero total PDF mass. The checkpoint format identity still named
+the uniform producer even though producer identity is now explicit. Finally,
+source codec metric columns stacked int64 counts with float32 values before the
+terminal float64 conversion.
+
+The working tree restores the historical `+2` interval stream, defines the
+Opus producer's zero-gain case as uniform complete-row weights for that
+document, changes the checkpoint format to producer-neutral version 22, and
+converts every retained codec metric column directly to float64 before
+stacking. The per-document uniform zero-gain case is part of the named Opus
+producer law; it is not a selector fallback and does not add a policy field.
+
+The codec-rate table remains a device-local intermediate. The exhaustive
+published-output authority admits only documents/second, loss,
+`d_loss/d_second`, MSE, channel-histogram KL, selected source-form outputs, and
+four-times residual presentations; this correction does not create a new
+codec-rate report family. Runtime evidence follows only after a committed,
+pushed clean revision.

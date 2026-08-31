@@ -84,7 +84,10 @@ The cumulative-minimum envelope absorbs ordinary non-monotonicity between
 codec rate points. Every gain and resulting PDF weight is nonnegative. Rows
 recovered economically at earlier rate increments receive more mass. This is
 a parallel tensor reduction over the complete row/rate relation; it constructs
-no ancestor closure and no donor-local conditioning support.
+no ancestor closure and no donor-local conditioning support. If every rate has
+zero gain for one document, that producer explicitly supplies uniform weights
+for that document so the complete PDF remains defined and the scalar budget
+still governs non-mandatory selection.
 
 Selection has exactly two policy operands for each document: one scalar
 `coefficient_row_budget` and one nonnegative `complete_coefficient_pdf`

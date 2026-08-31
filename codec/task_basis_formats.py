@@ -1,7 +1,7 @@
 """One format authority for complete task-basis training and evaluation."""
 
 TASK_BASIS_CHECKPOINT_FORMAT = (
-    "sit_task_basis_training_v21_uniform_complete_row_pdf_budget_"
+    "sit_task_basis_training_v22_named_complete_row_pdf_budget_"
     "fp32_master_wallclock_population_rms_packed_ragged_320_640"
 )
 TASK_BASIS_EVALUATION_FORMAT = (
