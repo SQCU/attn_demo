@@ -108,8 +108,8 @@ Video evaluation should therefore report, as applicable:
 - missed and invented chirplet support by time, frequency, refinement support,
   orientation, phase, and spatial support;
 - coefficient error on matched or declared-union support;
-- error versus independently swept epsilon, child-tail, and serialized-rate
-  operands rather than one refinement-depth-only comparison;
+- support/value/rate error under sampled document budgets and declared
+  complete-row PDFs rather than one refinement-depth-only comparison;
 - serialized coefficient and metadata rate per unit presentation time;
 - recovered temporal or gauge metadata error; and
 - population variation across independent source documents and trajectories.

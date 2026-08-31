@@ -16,7 +16,8 @@ from .basis_rows import (
     PackedBasisRows,
 )
 from .product_refinement import bounded_maximum_stage
-from .source_sampling import mix_uint64
+from .source_sampling import mix_uint64, unsigned_remainder
+from .task_basis_types import UniformIntegerCoefficientRowBudgetDistribution
 
 
 class RealizedBasisRejection(NamedTuple):
@@ -27,9 +28,9 @@ class RealizedBasisRejection(NamedTuple):
 
 
 class CoefficientRowPDFSelection(NamedTuple):
-    """One mandatory row budget and one weight per complete coefficient row."""
+    """One scalar budget per document and one weight per complete row."""
 
-    coefficient_row_budget: int
+    coefficient_row_budget: torch.Tensor
     complete_coefficient_pdf: torch.Tensor
 
 
@@ -66,6 +67,44 @@ def coefficient_row_replay_uniforms(
         mixed.new_tensor((1 << mantissa_bits) - 1),
     )
     return (mantissa.to(torch.float64) + 1.0) * (2.0 ** -mantissa_bits)
+
+
+def document_coefficient_row_budgets(
+    source_identities: torch.Tensor,
+    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+    *,
+    replay_seed: int,
+    device: torch.device | str,
+) -> torch.Tensor:
+    """Realize one configured scalar budget for each document identity.
+
+    The returned int64 vector is the packed form of the policy's scalar budget;
+    the replay seed remains operational draw state rather than a policy field.
+    A literal integer is the point-mass distribution used by existing runs.
+    """
+
+    identities = torch.as_tensor(
+        source_identities,
+        dtype=torch.int64,
+        device=device,
+    )
+    match configured_budget:
+        case int() as budget:
+            return torch.full_like(identities, budget)
+        case UniformIntegerCoefficientRowBudgetDistribution(
+            minimum=minimum,
+            maximum=maximum,
+        ):
+            cardinality = maximum - minimum + 1
+            mixed = mix_uint64(
+                mix_uint64(identities)
+                ^ identities.new_tensor(replay_seed)
+                ^ identities.new_tensor(0x425544474554)
+            )
+            return minimum + unsigned_remainder(
+                mixed,
+                torch.full_like(identities, cardinality),
+            )
 
 
 def _document_normalized_row_pdf(
@@ -269,12 +308,13 @@ def realize_coefficient_row_pdf_budget(
     document_cumulative_costs = cumulative_costs - (
         document_cost_origins.index_select(0, complete.document_ids)
     )
+    document_budgets = selection.coefficient_row_budget.to(
+        dtype=torch.int64,
+        device=floor_row_counts.device,
+    )
     effective_row_ceilings = torch.maximum(
         floor_row_counts,
-        floor_row_counts.new_full(
-            floor_row_counts.shape,
-            selection.coefficient_row_budget,
-        ),
+        document_budgets,
     )
     accepted_rank_slots = (
         document_cumulative_costs
@@ -305,7 +345,7 @@ def realize_uniform_coefficient_row_budget(
     complete: PackedBasisRows,
     intrinsic_graph: PackedBasisRefinementGraph,
     complete_coefficient_energy: torch.Tensor,
-    coefficient_row_budget: int,
+    coefficient_row_budget: torch.Tensor,
     source_identities: torch.Tensor,
     *,
     replay_seed: int,
@@ -386,6 +426,7 @@ __all__ = [
     "CoefficientRowPDFSelection",
     "RealizedBasisRejection",
     "coefficient_row_replay_uniforms",
+    "document_coefficient_row_budgets",
     "realize_coefficient_row_pdf_budget",
     "realize_uniform_coefficient_row_budget",
 ]

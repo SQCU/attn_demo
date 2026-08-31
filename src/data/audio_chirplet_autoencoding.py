@@ -39,7 +39,11 @@ from .model_tensor_packets import (
     PackedBasisRateObservations,
     task_basis_encoder_packet,
 )
-from .header import RealizedBasisRejection, realize_uniform_coefficient_row_budget
+from .header import (
+    RealizedBasisRejection,
+    document_coefficient_row_budgets,
+    realize_uniform_coefficient_row_budget,
+)
 from .task_basis_types import (
     PreparedTaskBasisAutoencoding,
     UniformCoefficientRowPDFPreparation,
@@ -226,11 +230,17 @@ def prepare_analyzed_audio_chirplet_autoencoding(
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     complete = analyzed.complete
+    budgets = document_coefficient_row_budgets(
+        complete.sample_ids,
+        selection_preparation.coefficient_row_budget,
+        replay_seed=selection_preparation.replay_seed,
+        device=complete.complete_rows.values.device,
+    )
     realized = realize_uniform_coefficient_row_budget(
         complete.complete_rows,
         complete.intrinsic_graph,
         complete.complete_coefficient_energy,
-        selection_preparation.coefficient_row_budget,
+        budgets,
         complete.sample_ids,
         replay_seed=selection_preparation.replay_seed,
     )
@@ -243,7 +253,7 @@ def prepare_analyzed_audio_chirplet_autoencoding(
         complete,
         conditioning,
         analyzed.donor_evidence,
-        selection_preparation.coefficient_row_budget,
+        budgets,
     )
     boundary = audio_chirplet_coefficient_row_boundary(
         example.conditioning.complete_rows

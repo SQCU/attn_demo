@@ -379,27 +379,50 @@ The separate trunk-free autoembedding policy uses the same bounded
 unembedding, but it has its own optimizer step and never adds an objective or
 backward pass to backbone training.
 
+The epsilon-ZTC candidate cuts are authored as one packed device schedule
+before any physical-call loop. For every possible candidate start, one
+vectorized monotone search computes the rightmost candidate stop whose exact
+candidate-plus-K/V dependency charge fits the carrier. Those stops form a
+forward-only successor forest; parallel pointer doubling marks the cuts
+reachable from every nonempty document start. Only the resulting compact
+candidate/K/V bounds cross to the host to issue bounded calls. Those calls
+partition ownership of the one ragged relation over every accepted-parent
+candidate edge. They are physical continuations of one logical field
+evaluation, not a
+serial proposal process, repeated estimator fields, or independently sampled
+prefixes.
+
 Complete source analysis first produces the complete coefficient tensor `C`
-and its source-authored refinement relation. Selection then consumes exactly
-one mandatory scalar coefficient-row budget `B` and one complete PDF `pi`
-aligned with every row of `C`. Uniform, epsilon-ZTC-derived, donor-derived,
+and its source-authored refinement relation. Source preparation realizes one
+scalar coefficient-row budget `B_d` for every document `d` from
+the declared budget distribution. A literal integer is its point-mass case;
+the admitted non-degenerate case is an inclusive discrete uniform distribution
+with explicit minimum and maximum. This distribution and the operational draw
+seed are preparation operands and are absent from the realized selection
+policy.
+
+Selection then consumes exactly two realized operands: the document-aligned
+vector of scalar budgets `B_d` and one complete PDF `pi` aligned with every row
+of `C`. The logical selection for document `d` observes only its scalar `B_d`
+and its complete-row PDF slice. Uniform, epsilon-ZTC-derived, donor-derived,
 and other source/configuration-selected PDFs are ordinary instances of this
 same input relation; the shared selector does not enumerate or infer a PDF
-family. Sampling replay state is execution state, not another policy
-coordinate.
+family. PDF replay uniforms and budget-draw replay state are execution state,
+not policy coordinates.
 
 The one selection reduction forms one weighted-without-replacement row proposal
 order from the positive-mass rows of `pi` and the replay uniforms. Zero-mass
 rows never propose; an all-zero document therefore retains only its mandatory
 root/ancestor floor. It begins from that unavoidable source-mandatory/root
 ancestor closure, then considers each proposed row once.
-A proposal is admitted only when every newly required node and ancestor's
-indivisible coefficient-row cost fits inside `B`. The first proposal group
-whose complete new ancestor-closure cost would cross `B` ends consumption; no
-later proposal is considered as a knapsack fill. The accepted set is therefore
-the longest proposal prefix whose complete closure cost is within `B`, except
+A proposal in document `d` is admitted only when every newly required node and
+ancestor's indivisible coefficient-row cost fits inside `B_d`. The first
+proposal group whose complete new ancestor-closure cost would cross `B_d` ends
+consumption; no later proposal is considered as a knapsack fill. The accepted
+set is therefore the longest proposal prefix whose complete closure cost is
+within `B_d`, except
 that the mandatory/root closure remains the unavoidable floor when it already
-exceeds `B`. There is no independent Bernoulli mask and no post-hoc density
+exceeds `B_d`. There is no independent Bernoulli mask and no post-hoc density
 trim. The accepted rows are finally gathered without changing their
 temporal-key, stage-major, generalized-Morton order. Only after that reduction
 may `c_in`, `C -> H` projection, coefficient embedding, selected-body sequence
@@ -411,8 +434,9 @@ activation rank: the minimum proposal position of any coefficient row on that
 node or a descendant. Mandatory/root-closure nodes have floor rank. A node's
 indivisible cost is the number of coefficient rows it owns. Reducing node costs
 by activation rank and prefix-summing them gives the complete closure cost of
-every proposal prefix; the selected rank is the last prefix before the first
-cost greater than `max(B, mandatory_root_floor_cost)`. This activation-rank
+every proposal prefix; the selected rank for document `d` is the last prefix
+before the first cost greater than
+`max(B_d, mandatory_root_floor_cost_d)`. This activation-rank
 form is exactly the prefix-stopping reduction above, not an approximation or a
 second selection law.
 
@@ -630,9 +654,10 @@ physical visible K/V rows ending at that parent. Candidate-only query ordinals
 remain RoPE geometry; they cannot evict the parent prefix or create an empty
 attention row. Consequently the candidate child, descendants, later roots,
 intrinsic/realized header codes, and held-out edge outcome are all absent from
-visibility. This extra view is part of one model invocation, objective, and
-backward pass; its rows, attention work, and wallclock are retained rather
-than hidden.
+visibility. This extra view contributes to one logical ragged field and
+objective. Bounded physical calls partition its candidate rows and backward
+work without creating additional field or document semantics; their rows,
+attention work, and wallclock are retained rather than hidden.
 
 The censored view has two distinct coordinates which may never be mixed.
 Physical row position indexes the packed tensor; induced event position is
@@ -664,10 +689,11 @@ task ontology, or inference branch.
 The estimator's two parameters are a continuous field and do not depend on
 the sampled rate. A swept rate is used only afterward to evaluate
 `tau * (ell - rho)` against its retained/rejected observation. The joint
-trainer supplies the same mandatory scalar coefficient-row budget and complete
-row PDF for audio as for every other source. Opus distortion evidence may
-author that complete PDF; uniform and epsilon-ZTC-derived PDFs remain equally
-valid instances of the shared relation. The source then inverts the complete
+trainer supplies the same declared budget law and complete row PDF for audio
+as for every other source, then realizes one scalar budget for each sampled
+document. Opus distortion evidence may author that complete PDF; uniform and
+epsilon-ZTC-derived PDFs remain equally valid instances of the shared relation.
+The source then inverts the complete
 intrinsic epsilon-selection rate curve at the attained row budget under the
 same mandatory closure, ancestor closure, and indivisible node-row costs. An
 interior discrete rate interval uses the midpoint of its adjacent distinct
@@ -949,8 +975,9 @@ graph axes or roots. Multiple task rows may occupy one finest graph node and
 are ordered there by the literal task address.
 
 This lowering retains the exact complete-frame coefficient population before
-any rate policy. Critical-epsilon and child-tail decisions operate only on the
-resulting present-edge forest. A context or storage limit may split physical
+the complete-row-PDF plus document-budget selection. Intrinsic
+critical-epsilon targets are measured on the resulting present-edge forest;
+they are not a second selector. A context or storage limit may split physical
 execution into exact bounded continuation spans, but it may not delete complete
 coefficients or redefine the target before this relation exists. One sampled
 document prepares one header prefix, one selected
@@ -991,16 +1018,22 @@ matched-wallclock page family is a run output.
 
 ## Policy family
 
-Every training and evaluation selection has exactly two policy operands:
+Every training and evaluation selection has exactly two realized policy
+operands:
 
 ```text
-coefficient_row_budget : scalar integer
+coefficient_row_budget : one scalar integer aligned with each document
 complete_coefficient_pdf : one value aligned with every complete coefficient row
 ```
 
-The budget is mandatory. The PDF is complete over the already analyzed
-coefficient tensor. Uniform, epsilon-ZTC-derived, donor-derived, and composed
-PDFs are all valid; naming one does not create another selector. The one shared
+The budget distribution is declared and sampled during source preparation;
+the realized document-aligned scalar vector above, not that distribution, is
+the selector operand. A literal integer configuration is the point-mass
+distribution. Replay state used to draw budgets or weighted proposal order is
+operational and does not add policy fields. The PDF is complete over the
+already analyzed coefficient tensor. Uniform, epsilon-ZTC-derived,
+donor-derived, and composed PDFs are all valid; naming one does not create
+another selector. The one shared
 weighted-without-replacement proposal-prefix/closure-cost admission/causal-
 gather reduction always produces an ordinary coefficient document and its
 realized graph. The first unaffordable proposal stops the prefix; no later

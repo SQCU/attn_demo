@@ -372,13 +372,31 @@ type coefficient =
   }
 
 (** The complete coefficient tensor already exists when selection begins.
- * A selection policy has exactly these two operands. completeCoefficientPDF
- * is row-aligned with that complete tensor; uniform, epsilon/ZTC-derived,
- * donor-derived, and composed PDFs are ordinary values of the same type. *)
+ * This is the logical per-document projection of the two-field realized
+ * policy: coefficientRowBudget is one scalar for this document and
+ * completeCoefficientPDF is aligned with every complete row of this
+ * document. The packed implementation stores those scalar budgets in one
+ * document-aligned int64 vector and the PDFs in one complete-row-aligned
+ * tensor. Uniform, epsilon/ZTC-derived, donor-derived, and composed PDFs are
+ * ordinary values of the same type. *)
 type coefficientSelectionInput =
   { coefficientRowBudget : int
   , completeCoefficientPDF : scalar vector
   }
+
+(** Budget distributions belong to source preparation, before construction
+ * of coefficientSelectionInput. LiteralCoefficientRowBudget is a point mass;
+ * UniformIntegerCoefficientRowBudget is inclusive. Realization draws one
+ * scalar for every document identity. Neither the distribution
+ * nor its replay state is a third field of coefficientSelectionInput. *)
+datatype coefficientRowBudgetPreparation =
+    LiteralCoefficientRowBudget of int
+  | UniformIntegerCoefficientRowBudget of
+      { minimum : int
+      , maximum : int
+      }
+
+type packedDocumentCoefficientRowBudgets = int vector
 
 (** Replay uniforms belong to execution, not to the policy relation. The one
  * repository sampler uses them with the complete row PDF to form a weighted
@@ -458,6 +476,20 @@ type edgeField =
   { edgePositions : int vector
   , logCriticalEpsilon : scalar vector
   , positiveTransitionPrecision : scalar vector
+  }
+
+(** One packed, device-authored physical cut schedule for the logical ragged
+ * edgeField evaluation. Candidate intervals partition every accepted-parent
+ * present candidate edge exactly once; key intervals are the bounded
+ * parent-visible K/V carriers for those candidates. Materializing several
+ * physical calls from this schedule
+ * does not create several estimator fields, documents, prefixes, or policies.
+ *)
+type epsilonZTCCandidateCutSchedule =
+  { candidateStarts : int vector
+  , candidateStops : int vector
+  , keyStarts : int vector
+  , keyStops : int vector
   }
 
 type codecRateExample =

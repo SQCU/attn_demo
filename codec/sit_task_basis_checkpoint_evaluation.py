@@ -35,6 +35,9 @@ from codec.task_basis_presentation import (
     uniform_coefficient_row_pdf_preparation,
 )
 from codec.repository_paths import repository_reference
+from codec.task_basis_selection_serialization import (
+    task_basis_selection_coordinate_mapping,
+)
 from codec.task_basis_source_operations import (
     analyze_task_basis_source,
     consume_task_basis_artifacts,
@@ -622,9 +625,7 @@ def _complete_selection_evaluation(
         accumulator.task_relation_arrivals.finish()
     )
     return {
-        "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
-        "coefficient_row_budget": selection.coefficient_row_budget,
-        "selection_replay_seed": selection.replay_seed,
+        **task_basis_selection_coordinate_mapping(selection),
         "task_relation": serialize_task_basis_quality_relation(task_relation),
         "secondary_synthesis_relation": _optional_secondary_relation_report(
             accumulator.secondary_relation_arrivals

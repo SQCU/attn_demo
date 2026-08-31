@@ -60,6 +60,7 @@ from .basis_rejection import (
     CoefficientRowPDFSelection,
     RealizedBasisRejection,
     coefficient_row_replay_uniforms,
+    document_coefficient_row_budgets,
     realize_coefficient_row_pdf_budget,
     realize_uniform_coefficient_row_budget,
 )
@@ -275,6 +276,7 @@ __all__ = [
     "construct_product_refinement_index",
     "coefficient_population_sigmas",
     "coefficient_row_replay_uniforms",
+    "document_coefficient_row_budgets",
     "dyadic_product_schedule",
     "edge_parent_positions",
     "exclusive_prefix_offsets",

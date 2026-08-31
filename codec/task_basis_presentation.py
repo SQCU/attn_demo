@@ -5,7 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from codec.literal_numeric import literal_integer
-from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
+from codec.task_basis_selection_serialization import (
+    coefficient_row_budget_from_value,
+)
+from src.data.task_basis_types import (
+    UniformCoefficientRowPDFPreparation,
+)
 
 
 def uniform_coefficient_row_pdf_preparation(
@@ -25,9 +30,9 @@ def uniform_coefficient_row_pdf_preparation(
                     f"PDF and budget: {remaining!r}"
                 )
             return UniformCoefficientRowPDFPreparation(
-                coefficient_row_budget=literal_integer(
+                coefficient_row_budget=coefficient_row_budget_from_value(
                     budget,
-                    "coefficient row budget",
+                    "configuration",
                 ),
                 replay_seed=replay_seed,
             )

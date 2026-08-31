@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from . import basis_geometry as geometry_schema
-from .header import realize_uniform_coefficient_row_budget
+from .header import (
+    document_coefficient_row_budgets,
+    realize_uniform_coefficient_row_budget,
+)
 from .haar_coefficient_types import HaarCoefficientRelation, PackedHaarDocuments
 from .task_basis_types import UniformCoefficientRowPDFPreparation
 
@@ -14,11 +17,17 @@ def reject_haar_coefficients(
 ) -> PackedHaarDocuments:
     """Select Haar conditioning rows from the uniform complete-row PDF."""
 
+    budgets = document_coefficient_row_budgets(
+        relation.sample_ids,
+        selection_preparation.coefficient_row_budget,
+        replay_seed=selection_preparation.replay_seed,
+        device=relation.rows.values.device,
+    )
     selected = realize_uniform_coefficient_row_budget(
         relation.rows,
         relation.graph,
         relation.coefficient_energy,
-        selection_preparation.coefficient_row_budget,
+        budgets,
         relation.sample_ids,
         replay_seed=selection_preparation.replay_seed,
     )

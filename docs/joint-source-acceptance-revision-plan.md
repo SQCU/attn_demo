@@ -202,13 +202,12 @@ decoder emits a normalized row, and `c_out` multiplies it by `sigma_r`. The
    normalized error before `c_out` is loss-bearing. Task-coefficient MSE and
    source synthesis consume the restored row after `c_out`.
 
-For Haar specifically, one source-owned policy record remains inside
-`metadata_img`, carrying Q16 `log2(critical_epsilon)` and Q16
-`child_logit_tail_mass`. Root placement is already exact in the source-owned
+For Haar specifically, root placement is already exact in the source-owned
 complete coefficient layout through each row's
 `(basis_round, row, column, orientation)` task address. It is not duplicated as
-one metadata record per causal root. The policy tag parses the already selected
-Haar synthesis grammar; it does not select Haar or create a model branch.
+one metadata record per causal root. No epsilon/tail policy record remains in
+`metadata_img`; selection consumes the same complete-row PDF and scalar
+document budget used by every other source.
 
 ### 5. Motion source
 

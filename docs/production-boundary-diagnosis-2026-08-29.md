@@ -2,6 +2,13 @@
 
 Date: 2026-08-29. Prompted by review of the r9 recovery renders.
 
+Status: archival diagnosis. Its present-tense implementation descriptions name
+the 2026-08-29 source state, not the current repository. In particular,
+finding 3's epsilon/tail and density selectors were deleted and superseded by
+the sole complete-row-PDF plus document-budget selector described in
+`docs/literal-metadata-coefficient-sequence-revision-plan.md`. This file is
+retained as dated evidence and has no current interface authority.
+
 ## 1. Video rendered as PNG grids — a probe regression, not a repo one
 
 The canonical machinery has existed throughout: `src/data/video_export.

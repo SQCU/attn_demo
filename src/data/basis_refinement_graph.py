@@ -386,118 +386,156 @@ def refinement_log_epsilon_rate_coordinates(
         0,
         index.node_root_span_positions,
     )
-    observed_document_parts = []
-    sampled_log_epsilon_parts = []
-    achieved_row_parts = []
-    valid_parts = []
+    document_count = row_budgets.shape[0]
+    floor = node_counts.new_zeros(document_count)
+    floor.index_add_(
+        0,
+        node_documents[minimum_retained],
+        node_counts[minimum_retained],
+    )
+    discretionary = ~minimum_retained & torch.isfinite(
+        graph.critical_log_epsilon
+    )
+    critical = graph.critical_log_epsilon[discretionary]
+    costs = node_counts[discretionary]
+    documents = node_documents[discretionary]
 
-    for document in range(row_budgets.shape[0]):
-        document_nodes = node_documents.eq(document)
-        floor = node_counts[document_nodes & minimum_retained].sum().reshape(1)
-        discretionary = (
-            document_nodes
-            & ~minimum_retained
-            & torch.isfinite(graph.critical_log_epsilon)
+    critical_order = torch.argsort(critical, descending=True, stable=True)
+    critical_ordered_documents = documents.index_select(0, critical_order)
+    document_order = torch.argsort(
+        critical_ordered_documents,
+        stable=True,
+    )
+    order = critical_order.index_select(0, document_order)
+    ordered_critical = critical.index_select(0, order)
+    ordered_costs = costs.index_select(0, order)
+    ordered_documents = documents.index_select(0, order)
+    ordered_positions = torch.arange(
+        ordered_critical.shape[0],
+        dtype=torch.int64,
+        device=ordered_critical.device,
+    )
+    previous_positions = (ordered_positions - 1).clamp_min(0)
+    level_starts = ordered_positions.eq(0) | ordered_documents.ne(
+        ordered_documents.index_select(0, previous_positions)
+    ) | ordered_critical.ne(
+        ordered_critical.index_select(0, previous_positions)
+    )
+    level_ids = level_starts.to(torch.int64).cumsum(0) - 1
+    level_id_positions = level_ids[level_starts]
+    level_cost_storage = torch.zeros_like(ordered_costs)
+    level_cost_storage.index_add_(0, level_ids, ordered_costs)
+    level_costs = level_cost_storage.index_select(0, level_id_positions)
+    level_critical = ordered_critical[level_starts]
+    level_documents = ordered_documents[level_starts]
+
+    level_counts = torch.bincount(
+        level_documents,
+        minlength=document_count,
+    )
+    level_offsets = exclusive_prefix_offsets(level_counts)
+    cumulative_level_costs = level_costs.cumsum(0)
+    cumulative_with_origin = torch.cat(
+        (cumulative_level_costs.new_zeros(1), cumulative_level_costs)
+    )
+    document_cost_origins = cumulative_with_origin.index_select(
+        0,
+        level_offsets[:-1],
+    )
+    document_level_costs = cumulative_level_costs - (
+        document_cost_origins.index_select(0, level_documents)
+    )
+    achieved_at_levels = document_level_costs + floor.index_select(
+        0,
+        level_documents,
+    )
+    feasible_levels = achieved_at_levels <= row_budgets.index_select(
+        0,
+        level_documents,
+    )
+    feasible_level_counts = torch.bincount(
+        level_documents[feasible_levels],
+        minlength=document_count,
+    )
+
+    level_count = level_critical.shape[0]
+    safe_critical = torch.cat(
+        (level_critical, level_critical.new_zeros(1))
+    )
+    safe_achieved = torch.cat(
+        (achieved_at_levels, achieved_at_levels.new_zeros(1))
+    )
+    has_levels = level_counts > 0
+    first_level_positions = torch.where(
+        has_levels,
+        level_offsets[:-1],
+        level_offsets.new_full((document_count,), level_count),
+    )
+    first_levels = safe_critical.index_select(0, first_level_positions)
+    upper_extremes = torch.nextafter(
+        first_levels,
+        torch.full_like(first_levels, torch.inf),
+    )
+
+    level_positions = torch.arange(
+        level_count,
+        dtype=torch.int64,
+        device=level_critical.device,
+    )
+    last_document_levels = level_positions + 1 == level_offsets.index_select(
+        0,
+        level_documents + 1,
+    )
+    next_levels = safe_critical.index_select(
+        0,
+        (level_positions + 1).clamp_max(level_count),
+    )
+    threshold_after_level = torch.where(
+        last_document_levels,
+        level_critical,
+        next_levels + (level_critical - next_levels) * 0.5,
+    )
+    safe_threshold_after_level = torch.cat(
+        (
+            threshold_after_level,
+            threshold_after_level.new_zeros(1),
         )
-        critical = graph.critical_log_epsilon[discretionary]
-        costs = node_counts[discretionary]
-        finite_levels = torch.unique(critical, sorted=True)
-        match finite_levels.shape[0]:
-            case 0:
-                continue
-            case _:
-                level_positions = torch.searchsorted(finite_levels, critical)
-                level_costs = costs.new_zeros(finite_levels.shape[0])
-                level_costs.index_add_(0, level_positions, costs)
-                descending_levels = finite_levels.flip(0)
-                descending_costs = level_costs.flip(0)
-                achieved_candidates = torch.cat(
-                    (
-                        floor,
-                        floor + descending_costs.cumsum(0),
-                    )
-                )
-                upper_extreme = torch.nextafter(
-                    descending_levels[:1],
-                    torch.full_like(descending_levels[:1], torch.inf),
-                )
-                interior = descending_levels[1:] + (
-                    descending_levels[:-1] - descending_levels[1:]
-                ) * 0.5
-                threshold_candidates = torch.cat(
-                    (
-                        upper_extreme,
-                        interior,
-                        descending_levels[-1:],
-                    )
-                )
-                candidate_positions = torch.arange(
-                    achieved_candidates.shape[0],
-                    dtype=torch.int64,
-                    device=achieved_candidates.device,
-                )
-                feasible = (
-                    achieved_candidates <= row_budgets[document]
-                ) | candidate_positions.eq(0)
-                attained = torch.where(
-                    feasible,
-                    achieved_candidates,
-                    torch.full_like(achieved_candidates, -1),
-                ).max()
-                selected_position = torch.where(
-                    feasible & achieved_candidates.eq(attained),
-                    candidate_positions,
-                    torch.full_like(candidate_positions, -1),
-                ).max().reshape(1)
-                observed_document_parts.append(
-                    torch.full_like(selected_position, document)
-                )
-                sampled_log_epsilon_parts.append(
-                    threshold_candidates.index_select(0, selected_position)
-                )
-                achieved_row_parts.append(
-                    achieved_candidates.index_select(0, selected_position)
-                )
-                valid_parts.append(level_costs.sum().gt(0).reshape(1))
-
-    match observed_document_parts:
-        case []:
-            return PackedRefinementLogEpsilonRateCoordinates(
-                observed=torch.zeros_like(row_budgets, dtype=torch.bool),
-                sampled_log_epsilon=graph.critical_log_epsilon.new_zeros(
-                    row_budgets.shape
-                ),
-                achieved_coefficient_rows=row_budgets.new_zeros(
-                    row_budgets.shape
-                ),
-            )
-        case _:
-            documents = torch.cat(observed_document_parts)
-            sampled = torch.cat(sampled_log_epsilon_parts)
-            achieved = torch.cat(achieved_row_parts)
-            valid = torch.cat(valid_parts)
-            observed_documents = documents[valid]
-            observed = torch.zeros_like(row_budgets, dtype=torch.bool)
-            observed.index_fill_(0, observed_documents, True)
-            sampled_by_document = graph.critical_log_epsilon.new_zeros(
-                row_budgets.shape
-            )
-            sampled_by_document.index_copy_(
-                0,
-                observed_documents,
-                sampled[valid],
-            )
-            achieved_by_document = row_budgets.new_zeros(row_budgets.shape)
-            achieved_by_document.index_copy_(
-                0,
-                observed_documents,
-                achieved[valid],
-            )
-            return PackedRefinementLogEpsilonRateCoordinates(
-                observed=observed,
-                sampled_log_epsilon=sampled_by_document,
-                achieved_coefficient_rows=achieved_by_document,
-            )
+    )
+    selected_level_positions = torch.where(
+        feasible_level_counts > 0,
+        level_offsets[:-1] + feasible_level_counts - 1,
+        level_offsets.new_full((document_count,), level_count),
+    )
+    sampled = torch.where(
+        feasible_level_counts > 0,
+        safe_threshold_after_level.index_select(0, selected_level_positions),
+        upper_extremes,
+    )
+    achieved = torch.where(
+        feasible_level_counts > 0,
+        safe_achieved.index_select(0, selected_level_positions),
+        floor,
+    )
+    total_discretionary_cost = node_counts.new_zeros(document_count)
+    total_discretionary_cost.index_add_(
+        0,
+        level_documents,
+        level_costs,
+    )
+    observed = total_discretionary_cost > 0
+    return PackedRefinementLogEpsilonRateCoordinates(
+        observed=observed,
+        sampled_log_epsilon=torch.where(
+            observed,
+            sampled,
+            torch.zeros_like(sampled),
+        ),
+        achieved_coefficient_rows=torch.where(
+            observed,
+            achieved,
+            torch.zeros_like(achieved),
+        ),
+    )
 
 
 def induced_refinement_graph(

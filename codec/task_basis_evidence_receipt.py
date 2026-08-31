@@ -7,12 +7,20 @@ import json
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+import codec.task_basis_formats as task_basis_formats
 from codec.literal_numeric import literal_integer, literal_real
 from codec.task_basis_formats import (
     TASK_BASIS_EVALUATION_FORMAT,
     TASK_BASIS_EVALUATION_SERIES_FORMAT,
     TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT,
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
+)
+from codec.task_basis_selection_serialization import (
+    coefficient_row_budget_from_mapping,
+    coefficient_row_budget_mapping,
+)
+from src.data.task_basis_types import (
+    UniformIntegerCoefficientRowBudgetDistribution,
 )
 
 
@@ -32,7 +40,9 @@ class TaskBasisArtifactReceipt(NamedTuple):
     artifact_case: str
     publication_case: Literal["model_reconstruction"]
     selection_name: str
-    coefficient_row_budget: int
+    coefficient_row_budget: (
+        int | UniformIntegerCoefficientRowBudgetDistribution
+    )
     selection_replay_seed: int
     source_identities: tuple[int, ...]
     paths: tuple[Path, ...]
@@ -199,7 +209,7 @@ def _representative_artifact_receipt(
 ) -> _RepresentativeArtifactReceipt:
     match artifact_case, representative:
         case (
-            "source_selected_presentation_artifacts_v2",
+            task_basis_formats.TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT,
             {
                 "case": "source_form_representative_v1",
                 "representative": str(),
@@ -217,7 +227,7 @@ def _representative_artifact_receipt(
             )
             literal_real_fields = ()
         case (
-            "source_selected_presentation_artifacts_v2",
+            task_basis_formats.TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT,
             {
                 "case": "source_form_representative_v1",
                 "representative": str(),
@@ -245,7 +255,7 @@ def _representative_artifact_receipt(
                 ),
             )
         case (
-            "source_selected_presentation_artifacts_v2",
+            task_basis_formats.TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT,
             {
                 "case": "source_form_representative_v1",
                 "representative": str(),
@@ -335,11 +345,11 @@ def task_basis_artifact_receipt(
     match artifact:
         case {
             "case": (
-                "source_selected_presentation_artifacts_v2" as artifact_case
+                task_basis_formats.TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
+                as artifact_case
             ),
             "publication_case": "model_reconstruction" as publication_case,
             "complete_coefficient_pdf": str() as selection_name,
-            "coefficient_row_budget": coefficient_row_budget,
             "selection_replay_seed": selection_replay_seed,
             "source_form_functional": str() as source_form_functional,
             "presentation_functional": str() as presentation_functional,
@@ -351,7 +361,13 @@ def task_basis_artifact_receipt(
             "representatives": list() as representatives,
             **remaining,
         }:
-            if remaining:
+            coefficient_row_budget = coefficient_row_budget_from_mapping(
+                remaining,
+                "artifact",
+            )
+            if dict(remaining) != coefficient_row_budget_mapping(
+                coefficient_row_budget
+            ):
                 raise TypeError(
                     "source-selected artifact v2 has undeclared fields: "
                     f"{remaining!r}"
@@ -432,10 +448,7 @@ def task_basis_artifact_receipt(
         artifact_case=artifact_case,
         publication_case=publication_case,
         selection_name=selection_name,
-        coefficient_row_budget=literal_integer(
-            coefficient_row_budget,
-            "artifact coefficient row budget",
-        ),
+        coefficient_row_budget=coefficient_row_budget,
         selection_replay_seed=literal_integer(
             selection_replay_seed,
             "artifact selection replay seed",
@@ -535,16 +548,15 @@ def _member_report_paths(
         match output:
             case {
                 "complete_coefficient_pdf": str() as complete_pdf,
-                "coefficient_row_budget": coefficient_row_budget_value,
                 "selection_replay_seed": selection_replay_seed_value,
                 "task_relation": task_relation,
                 "secondary_synthesis_relation": secondary_relation,
                 "representative_artifact_publication": publication,
                 "artifacts": list() as artifacts,
             } as retained_output:
-                coefficient_row_budget = literal_integer(
-                    coefficient_row_budget_value,
-                    "evaluation coefficient row budget",
+                coefficient_row_budget = coefficient_row_budget_from_mapping(
+                    retained_output,
+                    "evaluation",
                 )
                 selection_replay_seed = literal_integer(
                     selection_replay_seed_value,
@@ -713,16 +725,15 @@ def _trajectory_quality_series(
                 "relation": str() as relation,
                 "table": str(),
                 "complete_coefficient_pdf": str(),
-                "coefficient_row_budget": coefficient_row_budget_value,
                 "selection_replay_seed": selection_replay_seed_value,
                 "metric": str() as metric,
                 "training_seconds": list() as training_seconds,
                 "mean": list() as means,
                 "variance": list() as variances,
-            }:
-                literal_integer(
-                    coefficient_row_budget_value,
-                    "trajectory coefficient row budget",
+            } as retained_series:
+                coefficient_row_budget_from_mapping(
+                    retained_series,
+                    "trajectory",
                 )
                 literal_integer(
                     selection_replay_seed_value,

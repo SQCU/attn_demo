@@ -8,10 +8,19 @@ from .model_tensor_packets import (
 )
 
 
-class UniformCoefficientRowPDFPreparation(NamedTuple):
-    """Configuration-bound uniform PDF plus operational replay identity."""
+class UniformIntegerCoefficientRowBudgetDistribution(NamedTuple):
+    """Inclusive uniform distribution for one scalar budget per document."""
 
-    coefficient_row_budget: int
+    minimum: int
+    maximum: int
+
+
+class UniformCoefficientRowPDFPreparation(NamedTuple):
+    """Configuration-bound uniform PDF/budget law plus replay identity."""
+
+    coefficient_row_budget: (
+        int | UniformIntegerCoefficientRowBudgetDistribution
+    )
     replay_seed: int
 
 
@@ -41,4 +50,5 @@ __all__ = [
     "PreparedTaskBasisMicrobatch",
     "PreparedTaskBasisSourceGroup",
     "UniformCoefficientRowPDFPreparation",
+    "UniformIntegerCoefficientRowBudgetDistribution",
 ]

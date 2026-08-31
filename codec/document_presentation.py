@@ -26,7 +26,15 @@ from de_fault_transformer.arrival import Arrival
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
 from codec.repository_paths import repository_reference
 from codec.task_basis_artifacts import retain_arrived_values
-from src.data.task_basis_types import UniformCoefficientRowPDFPreparation
+from codec.task_basis_formats import TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
+from codec.task_basis_selection_serialization import (
+    coefficient_row_budget_descriptor,
+    coefficient_row_budget_mapping,
+)
+from src.data.task_basis_types import (
+    UniformCoefficientRowPDFPreparation,
+    UniformIntegerCoefficientRowBudgetDistribution,
+)
 from src.data.video_export import write_rgb_video
 
 
@@ -37,7 +45,9 @@ class SourceFormArtifactLayout(NamedTuple):
     source_form_functional: str
     presentation_functional: str
     complete_coefficient_pdf: str
-    coefficient_row_budget: int
+    coefficient_row_budget: (
+        int | UniformIntegerCoefficientRowBudgetDistribution
+    )
     selection_descriptor: str
     selection_replay_seed: int
     representative_names: tuple[str, ...]
@@ -62,9 +72,9 @@ def task_basis_selection_descriptor(
 ) -> str:
     """One path-safe descriptor for the active selection execution."""
 
-    budget = selection.coefficient_row_budget
     return (
-        f"uniform_complete_coefficient_rows_budget_{budget:d}_"
+        "uniform_complete_coefficient_rows_"
+        f"{coefficient_row_budget_descriptor(selection.coefficient_row_budget)}_"
         f"replay_{selection.replay_seed:d}"
     )
 
@@ -858,11 +868,11 @@ def consume_source_form_artifacts(
             }
         )
     return {
-        "case": "source_selected_presentation_artifacts_v2",
+        "case": TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT,
         "source_form_functional": layout.source_form_functional,
         "presentation_functional": layout.presentation_functional,
         "complete_coefficient_pdf": layout.complete_coefficient_pdf,
-        "coefficient_row_budget": layout.coefficient_row_budget,
+        **coefficient_row_budget_mapping(layout.coefficient_row_budget),
         "selection_replay_seed": layout.selection_replay_seed,
         "difference_magnification": layout.difference_magnification,
         "difference_law": (

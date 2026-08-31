@@ -36,7 +36,10 @@ from .model_tensor_packets import (
     empty_basis_rate_observations,
     task_basis_encoder_packet,
 )
-from .header import realize_uniform_coefficient_row_budget
+from .header import (
+    document_coefficient_row_budgets,
+    realize_uniform_coefficient_row_budget,
+)
 from .parametric_scenegraph import (
     ParametricSceneConfig,
     ParametricSceneSample,
@@ -396,11 +399,17 @@ def _select_motion_chirplets(
     complete: PackedMotionChirpletDocuments,
     selection_preparation: UniformCoefficientRowPDFPreparation,
 ) -> PackedMotionChirpletDocuments:
+    budgets = document_coefficient_row_budgets(
+        complete.source_identities,
+        selection_preparation.coefficient_row_budget,
+        replay_seed=selection_preparation.replay_seed,
+        device=complete.complete_rows.values.device,
+    )
     selected = realize_uniform_coefficient_row_budget(
         complete.complete_rows,
         complete.intrinsic_graph,
         complete.complete_coefficient_energy,
-        selection_preparation.coefficient_row_budget,
+        budgets,
         complete.source_identities,
         replay_seed=selection_preparation.replay_seed,
     )

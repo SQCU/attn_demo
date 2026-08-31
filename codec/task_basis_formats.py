@@ -5,16 +5,19 @@ TASK_BASIS_CHECKPOINT_FORMAT = (
     "fp32_master_wallclock_population_rms_packed_ragged_320_640"
 )
 TASK_BASIS_EVALUATION_FORMAT = (
-    "sit_task_basis_evaluation_v24_uniform_complete_row_pdf_budget_"
+    "sit_task_basis_evaluation_v25_document_row_budget_distribution_"
     "model_reconstruction_mse_histogram_kl"
 )
 TASK_BASIS_EVALUATION_SERIES_FORMAT = (
-    "sit_task_basis_evaluation_series_v24_uniform_complete_row_pdf_budget_"
+    "sit_task_basis_evaluation_series_v25_document_row_budget_distribution_"
     "model_reconstruction_mse_histogram_kl"
 )
 TASK_BASIS_TRAINING_TRAJECTORY_FORMAT = (
-    "task_basis_training_trajectory_v28_uniform_complete_row_pdf_budget_"
+    "task_basis_training_trajectory_v29_document_row_budget_distribution_"
     "documents_loss_mse_histogram_kl"
+)
+TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT = (
+    "source_selected_presentation_artifacts_v3_document_row_budget_distribution"
 )
 TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT = (
     "task_basis_training_telemetry_record_v5_documents_loss_derivative"
@@ -26,6 +29,7 @@ __all__ = [
     "TASK_BASIS_CHECKPOINT_FORMAT",
     "TASK_BASIS_EVALUATION_FORMAT",
     "TASK_BASIS_EVALUATION_SERIES_FORMAT",
+    "TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT",
     "TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT",
     "TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT",
     "TASK_BASIS_TRAINING_TRAJECTORY_FORMAT",

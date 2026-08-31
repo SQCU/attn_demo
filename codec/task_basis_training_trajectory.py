@@ -24,10 +24,20 @@ from codec.task_basis_formats import (
     TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT,
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
 )
+from codec.task_basis_presentation import (
+    uniform_coefficient_row_pdf_preparation,
+)
+from codec.task_basis_selection_serialization import (
+    coefficient_row_budget_from_mapping,
+    coefficient_row_budget_mapping,
+)
 from codec.task_basis_training_contract import (
     task_basis_training_contract_sha256,
 )
 from codec.repository_paths import repository_reference
+from src.data.task_basis_types import (
+    UniformIntegerCoefficientRowBudgetDistribution,
+)
 from tools.direct_style import write_json_atomic
 
 
@@ -38,7 +48,9 @@ class TrainingMetricSeries(NamedTuple):
     relation: str
     table: str
     complete_coefficient_pdf: str
-    coefficient_row_budget: int
+    coefficient_row_budget: (
+        int | UniformIntegerCoefficientRowBudgetDistribution
+    )
     selection_replay_seed: int
     metric: str
     training_seconds: tuple[float, ...]
@@ -122,9 +134,9 @@ def _append_evaluation_series(
             relation=relation_name,
             table=first[relation_key]["tables"][table_index]["name"],
             complete_coefficient_pdf=str(first["complete_coefficient_pdf"]),
-            coefficient_row_budget=literal_integer(
-                first["coefficient_row_budget"],
-                "evaluation coefficient row budget",
+            coefficient_row_budget=coefficient_row_budget_from_mapping(
+                first,
+                "evaluation",
             ),
             selection_replay_seed=literal_integer(
                 first["selection_replay_seed"],
@@ -144,7 +156,9 @@ def _append_evaluation_series(
 def _trajectory_output_index(
     outputs: Sequence[Mapping[str, object]],
     complete_coefficient_pdf: str,
-    coefficient_row_budget: int,
+    coefficient_row_budget: (
+        int | UniformIntegerCoefficientRowBudgetDistribution
+    ),
     selection_replay_seed: int,
 ) -> int:
     selected = []
@@ -152,12 +166,11 @@ def _trajectory_output_index(
         match output:
             case {
                 "complete_coefficient_pdf": str() as candidate_pdf,
-                "coefficient_row_budget": candidate_budget_value,
                 "selection_replay_seed": candidate_replay_seed_value,
-            }:
-                candidate_budget = literal_integer(
-                    candidate_budget_value,
-                    "evaluation coefficient row budget",
+            } as retained_output:
+                candidate_budget = coefficient_row_budget_from_mapping(
+                    retained_output,
+                    "evaluation",
                 )
                 candidate_replay_seed = literal_integer(
                     candidate_replay_seed_value,
@@ -254,20 +267,19 @@ def _evaluation_series(
 ) -> tuple[TrainingMetricSeries, ...]:
     match trajectory:
         case {
-            "training_trajectory_selection": {
-                "complete_coefficient_pdf": str() as complete_pdf,
-                "coefficient_row_budget": coefficient_row_budget_value,
-            },
+            "training_trajectory_selection": Mapping() as selection_values,
             "training_trajectory_replay_seed": replay_seed_value,
         }:
-            coefficient_row_budget = literal_integer(
-                coefficient_row_budget_value,
-                "training trajectory coefficient row budget",
-            )
             selection_replay_seed = literal_integer(
                 replay_seed_value,
                 "training trajectory replay seed",
             )
+            selection = uniform_coefficient_row_pdf_preparation(
+                selection_values,
+                replay_seed=selection_replay_seed,
+            )
+            complete_pdf = str(selection_values["complete_coefficient_pdf"])
+            coefficient_row_budget = selection.coefficient_row_budget
         case malformed:
             raise TypeError(
                 f"unsupported training trajectory configuration {malformed!r}"
@@ -378,9 +390,9 @@ def _member_evaluation_schema(
     return tuple(
         (
             str(output["complete_coefficient_pdf"]),
-            literal_integer(
-                output["coefficient_row_budget"],
-                "evaluation coefficient row budget",
+            coefficient_row_budget_from_mapping(
+                output,
+                "evaluation",
             ),
             literal_integer(
                 output["selection_replay_seed"],
@@ -605,7 +617,7 @@ def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
         "relation": series.relation,
         "table": series.table,
         "complete_coefficient_pdf": series.complete_coefficient_pdf,
-        "coefficient_row_budget": series.coefficient_row_budget,
+        **coefficient_row_budget_mapping(series.coefficient_row_budget),
         "selection_replay_seed": series.selection_replay_seed,
         "metric": series.metric,
         "training_seconds": series.training_seconds,

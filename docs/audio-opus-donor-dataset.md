@@ -76,40 +76,45 @@ priority[i] = log(D_pos[i] / sum_j E_zero[j])  when D_pos[i] > 0
               -infinity                       otherwise
 ```
 
-The existing product-refinement reduction propagates those priorities through
-the source graph. Positive-reduction coefficient nodes are ancestor-closed to
-form the donor comparator support. The run's supplied
-`(critical_epsilon, child_logit_tail_mass)` policy is first realized on the
-complete intrinsic graph. Its attainable selected coefficient-row count is
-the policy row budget. Donor priority density defines one global ordering of
-the discretionary coefficient-bearing nodes. The conditioning support is the
-longest prefix whose indivisible cumulative row cost fits beneath that budget;
-an unaffordable node ends the prefix rather than allowing a later edge to enter
-and then disappear at a higher rate. Only afterward is that coefficient support
-ancestor-closed, so unselected connector branches never enter the realized
-graph. Prefix nesting is the source-side monotonicity required by the positive-
-precision epsilon-ZTC transition field. Thus Opus supplies the allocation
-ordering, while the one shared run policy controls the rate ceiling for audio
-exactly as it does for every other member. The retained
-`policy_row_budgets` and `achieved_conditioning_rows` columns expose any
-indivisibility gap. Neither the donor bitrate nor model context changes the
-complete target.
+The positive-reduction mask is ancestor-closed only to form the retained Opus
+comparator support and its compact rate/distortion evidence. It is not a
+second conditioning selector.
 
-The same policy row budget is mapped back into the complete source graph's
-intrinsic epsilon coordinate for the swept epsilon-ZTC observation. The
-inversion retains the roots and mandatory ancestor closure, charges all
-coefficient rows on one node indivisibly, and charges connector-only nodes
-zero. It chooses the largest attainable row count no greater than the budget
-unless the mandatory floor itself is larger. The reported log epsilon is the
-midpoint between adjacent distinct finite critical values; the empty
-discretionary extreme is
-`nextafter(max_finite, +infinity)`, and the all-finite extreme is the inclusive
-minimum finite value. A document without a finite coefficient-bearing
-transition retains an `observed = false` document slot; its aligned scalar is
-storage-only and contributes no epsilon-ZTC target. For observed documents the
-scalar is a same-rate coordinate for supervision. The realized target remains the
-Opus-distortion-priority ancestor-closed support, not a threshold-generated
-substitute.
+Selection has exactly two policy operands for each document: one scalar
+`coefficient_row_budget` and one nonnegative `complete_coefficient_pdf`
+aligned with every row of the already analyzed complete coefficient relation.
+Source preparation may realize that scalar from a declared inclusive-uniform
+integer distribution for every document; a literal integer is
+the point-mass case. The distribution and budget/PDF replay state are outside
+the realized two-field policy relation. The current immediate baseline
+supplies a uniform complete-row PDF. A future explicitly configured Opus PDF
+producer may transform the row-aligned `D_pos` evidence above into another
+complete-row PDF; it must still call the same shared selector.
+
+The shared selector normalizes the PDF per document, constructs the packed
+weighted-without-replacement proposal ranks, propagates activation ranks to
+ancestors, and computes closure costs by packed prefix reductions. A proposal
+rank is retained only while every newly required node and ancestor's complete
+coefficient-row cost fits the scalar budget. The first unaffordable rank ends
+the accepted prefix. Roots and source-mandatory ancestor closure remain the
+unavoidable floor. Selected rows are finally gathered in unchanged
+generalized-Morton causal order. No epsilon threshold, child-tail mass,
+Bernoulli mask, donor-only selector, or post-hoc cap is another policy path.
+
+The retained audio relation reports `coefficient_row_budgets`, achieved
+conditioning rows, mandatory row floors, and donor comparator counts. The
+supplied budget is also mapped into the complete intrinsic graph's epsilon
+coordinate for the swept epsilon-ZTC observation. This rate-coordinate
+inversion retains roots and mandatory closure, charges every coefficient row
+owned by a node indivisibly, and charges connector-only nodes zero. An interior
+discrete rate interval uses the midpoint between adjacent distinct finite
+critical values; the empty discretionary extreme uses
+`nextafter(max_finite, +infinity)`, and the all-finite extreme uses the
+inclusive minimum finite value. A document without a finite
+coefficient-bearing transition retains an `observed = false` document slot;
+its aligned scalar is storage-only and contributes no swept-rate target.
+Neither donor bitrate nor model context changes the complete coefficient
+target.
 
 ## Authorized execution boundary
 

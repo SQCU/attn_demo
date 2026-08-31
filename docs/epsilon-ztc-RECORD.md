@@ -1,0 +1,353 @@
+# Epsilon-ZTC RECORD
+
+Entries are append-only. They quote code, algebra/proof, logged results,
+artifacts, or algorithmic work; they do not use an agent assertion as evidence.
+
+## R1 — 2026-08-30 — charter the selection frontier
+
+Algorithmic work — `docs/literal-metadata-coefficient-sequence.sml`:
+
+> ```sml
+> type coefficientSelectionInput =
+>   { coefficientRowBudget : int
+>   , completeCoefficientPDF : scalar vector
+>   }
+> ```
+
+## R2 — 2026-08-30 — present-edge identity and causal visibility: unattended to partial
+
+Code — `src/data/epsilon_ztc_estimator_relation.py`:
+
+> The graph's packed present-edge relation determines candidate identity and
+> order.  It never becomes a neural token.  Instead, this reduction constructs
+> one induced linear causal event ordinal per candidate query and one explicit
+> K/V boundary ending at the accepted parent.  The estimator receives only
+> those execution operands.  Exact critical-epsilon values and realized swept
+> outcomes remain in a separate target product which cannot enter its forward
+> signature.
+
+> ```python
+> parent_key_positions = (
+>     censored_document_offsets.index_select(0, candidate_documents)
+>     + geometry_token_counts.index_select(0, candidate_documents)
+>     + parent_local_coefficient_limits
+>     - 1
+> )
+> candidates = PackedEpsilonZTCCandidateEdges(
+>     edge_positions=selected_complete_edges,
+>     parent_node_positions=selected_parents,
+>     query_sequence_positions=query_sequence_positions,
+>     parent_key_positions=parent_key_positions,
+>     document_ids=candidate_documents,
+>     document_offsets=candidate_offsets,
+> )
+> ```
+
+Code — `src/dnn/modules/epsilon_ztc_estimator.py`:
+
+> The module receives a label-censored K/V stream and a pure-data ragged
+> candidate relation. Candidate identity is expressed only by its position in
+> the induced linear causal event order. That ordinal reaches RoPE and attention
+> mask geometry; it is never tokenized, embedded, decoded, or collapsed into a
+> Morton integer. Every query is capped at its accepted parent before attention.
+
+## R3 — 2026-08-30 — parallel complete-row-PDF selection: unattended to partial
+
+Code — `src/data/basis_rejection.py`:
+
+> ```python
+> normalized_pdf = _document_normalized_row_pdf(
+>     complete,
+>     selection.complete_coefficient_pdf,
+> )
+> proposal_keys = _weighted_row_proposal_keys(
+>     normalized_pdf,
+>     replay_uniforms,
+> )
+> row_proposal_ranks = _document_weighted_row_ranks(
+>     complete,
+>     proposal_keys,
+>     normalized_pdf > 0,
+> )
+> node_activation_ranks = _node_activation_ranks(
+>     intrinsic_graph,
+>     row_proposal_ranks,
+> )
+> ```
+
+> ```python
+> cumulative_costs = activation_row_costs.cumsum(0)
+> accepted_rank_slots = (
+>     document_cumulative_costs
+>     + floor_row_counts.index_select(0, complete.document_ids)
+>     <= effective_row_ceilings.index_select(0, complete.document_ids)
+> )
+> accepted_prefix_lengths = torch.bincount(
+>     complete.document_ids[accepted_rank_slots],
+>     minlength=document_count,
+> )
+> retained_nodes = minimum_retained_nodes | (
+>     node_activation_ranks
+>     < accepted_prefix_lengths.index_select(0, node_documents)
+> )
+> ```
+
+## R4 — 2026-08-30 — bounded ragged execution: unattended to partial
+
+Code — `tools/train_sit_task_basis.py`:
+
+> ```python
+> spans = epsilon_ztc_candidate_execution_spans(
+>     model,
+>     prepared_encoding,
+>     physical_row_capacity=physical_row_capacity,
+> )
+> for span in spans:
+>     with torch.no_grad():
+>         deep_states = encode_deep_epsilon_ztc_candidate_span(
+>             model,
+>             prepared_encoding,
+>             span,
+>             workspace,
+>         )
+> ```
+
+## R5 — 2026-08-30 — same-pass cyclicity under sampled budgets: unattended to full
+
+Proof. Let `X` be the complete source relation, `B ~ P_B` the sampled budget,
+`U` replay state, `R(X, pi, B, U)` the sole selector, `S` the selected
+conditioning relation, and `F_theta(S)` the current pass's learned complete-row
+PDF. Same-pass learned selection requires both equations:
+
+> ```text
+> pi = F_theta(S)
+> S  = R(X, pi, B, U)
+> ```
+
+Substitution gives:
+
+> ```text
+> S = R(X, F_theta(S), B, U).
+> ```
+
+Condition on any `b` with `P_B(B=b) > 0`:
+
+> ```text
+> S_b = R(X, F_theta(S_b), b, U).
+> ```
+
+The estimator input requires `S_b` before `F_theta(S_b)` is available, while
+the selector requires `F_theta(S_b)` before `S_b` exists. Marginalizing over
+`P_B` repeats that fixed-point dependency for every budget in its support; it
+does not orient the dependency graph. An acyclic realization therefore uses an
+exogenous PDF, a previous/frozen estimator relation, or an explicitly separate
+fixed-point/multipass algorithm rather than the current pass choosing its own
+input.
+
+## R6 — 2026-08-30 — current budget construction: chartered but unattended
+
+Historical revision: `3e707ea4`.
+
+Code at revision `3e707ea4` —
+`src/data/audio_chirplet_rate_authority.py`:
+
+> ```python
+> budgets = torch.full(
+>     (complete.complete_rows.document_offsets.shape[0] - 1,),
+>     coefficient_row_budget,
+>     dtype=torch.int64,
+>     device=complete.complete_rows.values.device,
+> )
+> epsilon_rate = refinement_log_epsilon_rate_coordinates(
+>     complete.intrinsic_graph,
+>     budgets,
+> )
+> ```
+
+## R7 — 2026-08-30 — documentary separation and obsolete-algorithm quarantine: unattended to partial
+
+Algorithmic documentation — `docs/eps-ztc-field-algorithms.md`:
+
+> This file is a tombstone for a rejected algorithm family. It does not define
+> the current epsilon-ZTC estimator, selector, decoder, or execution law.
+
+Algorithmic documentation — `docs/audio-opus-donor-dataset.md`:
+
+> Selection has exactly two policy operands for each document: one scalar
+> `coefficient_row_budget` and one nonnegative `complete_coefficient_pdf`
+> aligned with every row of the already analyzed complete coefficient relation.
+
+## R8 — 2026-08-30 — supersede R6 budget construction: unattended to full
+
+Code — `src/data/task_basis_types.py`:
+
+> ```python
+> class UniformIntegerCoefficientRowBudgetDistribution(NamedTuple):
+>     """Inclusive uniform distribution for one scalar budget per document."""
+>
+>     minimum: int
+>     maximum: int
+>
+>
+> class UniformCoefficientRowPDFPreparation(NamedTuple):
+>     """Configuration-bound uniform PDF/budget law plus replay identity."""
+>
+>     coefficient_row_budget: (
+>         int | UniformIntegerCoefficientRowBudgetDistribution
+>     )
+>     replay_seed: int
+> ```
+
+Code — `src/data/basis_rejection.py`:
+
+> ```python
+> class CoefficientRowPDFSelection(NamedTuple):
+>     """One scalar budget per document and one weight per complete row."""
+>
+>     coefficient_row_budget: torch.Tensor
+>     complete_coefficient_pdf: torch.Tensor
+> ```
+
+> ```python
+> match configured_budget:
+>     case int() as budget:
+>         return torch.full_like(identities, budget)
+>     case UniformIntegerCoefficientRowBudgetDistribution(
+>         minimum=minimum,
+>         maximum=maximum,
+>     ):
+>         cardinality = maximum - minimum + 1
+>         mixed = mix_uint64(
+>             mix_uint64(identities)
+>             ^ identities.new_tensor(replay_seed)
+>             ^ identities.new_tensor(0x425544474554)
+>         )
+>         return minimum + unsigned_remainder(
+>             mixed,
+>             torch.full_like(identities, cardinality),
+>         )
+> ```
+
+Code — `src/data/audio_chirplet_autoencoding.py`:
+
+> ```python
+> budgets = document_coefficient_row_budgets(
+>     complete.sample_ids,
+>     selection_preparation.coefficient_row_budget,
+>     replay_seed=selection_preparation.replay_seed,
+>     device=complete.complete_rows.values.device,
+> )
+> realized = realize_uniform_coefficient_row_budget(
+>     complete.complete_rows,
+>     complete.intrinsic_graph,
+>     complete.complete_coefficient_energy,
+>     budgets,
+>     complete.sample_ids,
+>     replay_seed=selection_preparation.replay_seed,
+> )
+> ```
+
+## R9 — 2026-08-30 — device-authored cuts for one logical ragged field: unattended to partial
+
+Code — `src/dnn/modules/task_basis_operations.py`:
+
+> ```python
+> candidate_stops = torch.minimum(
+>     torch.searchsorted(
+>         ordered_charge_keys,
+>         cone_bases + candidate_positions + physical_row_capacity,
+>         right=True,
+>     ),
+>     candidate_limits,
+> )
+> ```
+
+> ```python
+> reachable.index_fill_(0, nonempty_document_starts, True)
+> jumps = successors
+> for _level in range((candidate_count + 1).bit_length()):
+>     propagated = torch.zeros_like(successors)
+>     propagated.index_add_(0, jumps, reachable.to(torch.int64))
+>     reachable |= propagated > 0
+>     jumps = jumps.index_select(0, jumps)
+>
+> span_starts = torch.nonzero(reachable[:candidate_count]).flatten()
+> span_stops = candidate_stops.index_select(0, span_starts)
+> ```
+
+> ```python
+> schedule = _epsilon_ztc_candidate_segment_schedule(
+>     model,
+>     prepared,
+>     physical_row_capacity=physical_row_capacity,
+> )
+> call_bounds = torch.stack(schedule, dim=1).detach().to("cpu").tolist()
+> spans = []
+> for candidate_start, candidate_stop, key_start, key_stop in call_bounds:
+> ```
+
+Code — `src/dnn/modules/task_basis_operations.py`:
+
+> ```python
+> candidate_count = relation.sequence.candidates.edge_positions.shape[0]
+> reference = relation.targets.log_critical_epsilon
+> shallow_log_critical = reference.new_empty(candidate_count)
+> shallow_precision = reference.new_empty(candidate_count)
+> deep_log_critical = reference.new_empty(candidate_count)
+> deep_precision = reference.new_empty(candidate_count)
+> ```
+
+> ```python
+> shallow_log_critical.index_copy_(
+>     0,
+>     span.candidate_positions,
+>     shallow.log_critical_epsilon.detach(),
+> )
+> shallow_precision.index_copy_(
+>     0,
+>     span.candidate_positions,
+>     shallow.positive_precision.detach(),
+> )
+> deep_log_critical.index_copy_(
+>     0,
+>     span.candidate_positions,
+>     deep.log_critical_epsilon.detach(),
+> )
+> deep_precision.index_copy_(
+>     0,
+>     span.candidate_positions,
+>     deep.positive_precision.detach(),
+> )
+> ```
+
+## R10 — 2026-08-30 — distinguish complete structural edges from accepted-parent queries
+
+Code — `src/data/basis_refinement_graph.py`:
+
+> ```python
+> def intrinsic_refinement_field(
+>     graph: PackedBasisRefinementGraph,
+> ) -> PackedBasisGraphField:
+>     """Expose one transition coordinate for every present CSR edge."""
+>
+>     child_nodes = graph.index.child_positions
+>     return PackedBasisGraphField(
+>         values=graph.critical_log_epsilon.index_select(0, child_nodes)[:, None],
+>         index=graph.index,
+>         field_node_positions=child_nodes,
+>     )
+> ```
+
+Code — `src/data/epsilon_ztc_estimator_relation.py`:
+
+> ```python
+> parent_present = node_present.index_select(0, edge_parents)
+> selected_field_edges = edge_positions[parent_present]
+> selected_complete_edges = selected_field_edges
+> selected_parents = edge_parents[parent_present]
+> ```
+
+The first relation supplies one target row for every structural CSR edge. The
+second relation admits an estimator query only when that edge's parent is in
+the selected ancestor-closed frontier. This evidence does not establish neural
+field coverage for structural edges below rejected parents.

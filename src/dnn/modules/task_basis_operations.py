@@ -1024,6 +1024,15 @@ class EpsilonZTCCandidateExecutionSpan(NamedTuple):
     deep_recompute_span: PackedCausalRecomputeSpan
 
 
+class _EpsilonZTCCandidateSegmentSchedule(NamedTuple):
+    """Device-authored candidate and K/V bounds for physical calls."""
+
+    candidate_starts: torch.Tensor
+    candidate_stops: torch.Tensor
+    key_starts: torch.Tensor
+    key_stops: torch.Tensor
+
+
 class EpsilonZTCFieldExecution(NamedTuple):
     """Detached full candidate fields plus actual deep dependency calls."""
 
@@ -1347,24 +1356,43 @@ def encode_task_basis_content_dependencies(
     )
 
 
-def epsilon_ztc_candidate_execution_spans(
+def _epsilon_ztc_candidate_segment_schedule(
     model: "TaskBasisSpectralTokenizer",
     prepared: PreparedTaskBasisEncoding,
     *,
     physical_row_capacity: int,
-) -> tuple[EpsilonZTCCandidateExecutionSpan, ...]:
-    """Partition candidates by exact deep reach plus bounded query ownership.
+) -> _EpsilonZTCCandidateSegmentSchedule:
+    """Discover every document-segmented candidate cut on the device.
 
-    Key rows of one span are a contiguous physical range, so the deep cone
-    is one interval whose size is ``key_stop - cone_start[key_start]``
-    (interval lemmas of ``local_causal_cones``); the per-span charge is that
-    size plus the owned candidate count, monotone in the cut, so every cut
-    is one ``searchsorted`` — no bisection and no repeated searches.
+    For candidate span start ``s`` and prospective inclusive end ``j``, the
+    exact carrier charge is
+
+    ``parent[j] + j + 2 - cone_base[s] - s``.
+
+    The rightmost fitting stop for every possible ``s`` is therefore one
+    vectorized ``searchsorted``. Those stops form a forward-only successor
+    forest. Parallel pointer doubling marks exactly the successors reachable
+    from each nonempty document start, which are the greedy maximal span cuts.
+    Storage stays linear in candidate count; the loop count depends only on the
+    tensor extent, never on device values.
     """
 
     sequence = prepared.epsilon_ztc.relation.sequence
     candidates = sequence.candidates
-    estimator_context = model.config.epsilon_ztc_estimator.context_length
+    parent_key_positions = candidates.parent_key_positions
+    candidate_count = parent_key_positions.shape[0]
+    match candidate_count:
+        case 0:
+            empty = parent_key_positions.new_empty(0)
+            return _EpsilonZTCCandidateSegmentSchedule(
+                empty,
+                empty,
+                empty,
+                empty,
+            )
+        case _:
+            pass
+
     backbone = model.encoder.backbone
     cone_starts = local_causal_cone_starts(
         sequence.document_ids,
@@ -1372,98 +1400,144 @@ def epsilon_ztc_candidate_execution_spans(
         layer_count=backbone.config.num_layers,
         local_window=backbone.config.context_length,
     )
+    candidate_positions = torch.arange(
+        candidate_count,
+        dtype=torch.int64,
+        device=parent_key_positions.device,
+    )
+    candidate_documents = candidates.document_ids
+    candidate_limits = candidates.document_offsets.index_select(
+        0,
+        candidate_documents + 1,
+    )
+    sequence_starts = sequence.document_offsets.index_select(
+        0,
+        candidate_documents,
+    )
+    key_starts_by_candidate = torch.maximum(
+        sequence_starts,
+        parent_key_positions
+        - model.config.epsilon_ztc_estimator.context_length
+        + 1,
+    )
+    cone_bases = cone_starts.index_select(0, key_starts_by_candidate)
+    ordered_charge_keys = parent_key_positions + candidate_positions + 2
+    candidate_stops = torch.minimum(
+        torch.searchsorted(
+            ordered_charge_keys,
+            cone_bases + candidate_positions + physical_row_capacity,
+            right=True,
+        ),
+        candidate_limits,
+    )
+
+    document_count = candidates.document_offsets.shape[0] - 1
+    document_sentinels = candidate_count + candidate_documents
+    finished = candidate_stops.ge(candidate_limits)
+    cannot_fit = candidate_stops.le(candidate_positions)
+    candidate_successors = torch.where(
+        finished | cannot_fit,
+        document_sentinels,
+        candidate_stops,
+    )
+    sentinel_positions = torch.arange(
+        candidate_count,
+        candidate_count + document_count,
+        dtype=torch.int64,
+        device=parent_key_positions.device,
+    )
+    successors = torch.cat((candidate_successors, sentinel_positions))
+    reachable = torch.zeros_like(successors, dtype=torch.bool)
+    document_candidate_counts = candidates.document_offsets.diff()
+    nonempty_document_starts = candidates.document_offsets[:-1][
+        document_candidate_counts > 0
+    ]
+    reachable.index_fill_(0, nonempty_document_starts, True)
+    jumps = successors
+    for _level in range((candidate_count + 1).bit_length()):
+        propagated = torch.zeros_like(successors)
+        propagated.index_add_(0, jumps, reachable.to(torch.int64))
+        reachable |= propagated > 0
+        jumps = jumps.index_select(0, jumps)
+
+    span_starts = torch.nonzero(reachable[:candidate_count]).flatten()
+    span_stops = candidate_stops.index_select(0, span_starts)
+    span_key_starts = key_starts_by_candidate.index_select(0, span_starts)
+    live_span = span_stops > span_starts
+    safe_last_candidates = torch.where(
+        live_span,
+        span_stops - 1,
+        span_starts,
+    )
+    span_key_stops = torch.where(
+        live_span,
+        parent_key_positions.index_select(0, safe_last_candidates) + 1,
+        span_key_starts,
+    )
+    return _EpsilonZTCCandidateSegmentSchedule(
+        span_starts,
+        span_stops,
+        span_key_starts,
+        span_key_stops,
+    )
+
+
+def epsilon_ztc_candidate_execution_spans(
+    model: "TaskBasisSpectralTokenizer",
+    prepared: PreparedTaskBasisEncoding,
+    *,
+    physical_row_capacity: int,
+) -> tuple[EpsilonZTCCandidateExecutionSpan, ...]:
+    """Materialize bounded calls from one device-authored segmented schedule."""
+
+    sequence = prepared.epsilon_ztc.relation.sequence
+    backbone = model.encoder.backbone
+    schedule = _epsilon_ztc_candidate_segment_schedule(
+        model,
+        prepared,
+        physical_row_capacity=physical_row_capacity,
+    )
+    call_bounds = torch.stack(schedule, dim=1).detach().to("cpu").tolist()
     spans = []
-    document_count = sequence.document_offsets.shape[0] - 1
-    parent_key_positions = candidates.parent_key_positions
-    for document_ordinal in range(document_count):
-        sequence_start = int(
-            sequence.document_offsets[document_ordinal].detach().to("cpu")
-        )
-        candidate_start = int(
-            candidates.document_offsets[document_ordinal]
-            .detach()
-            .to("cpu")
-        )
-        candidate_limit = int(
-            candidates.document_offsets[document_ordinal + 1]
-            .detach()
-            .to("cpu")
-        )
-        while candidate_start < candidate_limit:
-            first_parent = int(
-                parent_key_positions[candidate_start].detach().to("cpu")
-            )
-            key_start = max(
-                sequence_start,
-                first_parent - estimator_context + 1,
-            )
-            cone_base = int(cone_starts[key_start].detach().to("cpu"))
-            window_parents = parent_key_positions[
-                candidate_start:candidate_limit
-            ]
-            charges = (
-                window_parents
-                + 1
-                - cone_base
-                + torch.arange(
-                    1,
-                    window_parents.shape[0] + 1,
-                    dtype=torch.int64,
-                    device=window_parents.device,
+    for candidate_start, candidate_stop, key_start, key_stop in call_bounds:
+        match candidate_stop > candidate_start:
+            case True:
+                pass
+            case False:
+                raise ValueError(
+                    "epsilon-ZTC candidate and exact deep dependency "
+                    "cannot fit the declared physical carrier"
                 )
+        candidate_positions = torch.arange(
+            candidate_start,
+            candidate_stop,
+            dtype=torch.int64,
+            device=sequence.sequence_positions.device,
+        )
+        key_physical_positions = torch.arange(
+            key_start,
+            key_stop,
+            dtype=torch.int64,
+            device=sequence.sequence_positions.device,
+        )
+        deep_span = packed_causal_recompute_span(
+            sequence.document_ids,
+            sequence.document_offsets,
+            sequence.sequence_positions,
+            key_physical_positions,
+            layer_count=backbone.config.num_layers,
+            local_window=backbone.config.context_length,
+        )
+        spans.append(
+            EpsilonZTCCandidateExecutionSpan(
+                candidate_positions=candidate_positions,
+                key_physical_positions=key_physical_positions,
+                deep_input_key_physical_positions=(
+                    deep_span.input_physical_positions
+                ),
+                deep_recompute_span=deep_span,
             )
-            admitted = int(
-                torch.searchsorted(
-                    charges,
-                    charges.new_tensor(physical_row_capacity),
-                    right=True,
-                )
-            )
-            match admitted:
-                case 0:
-                    raise ValueError(
-                        "epsilon-ZTC candidate and exact deep dependency "
-                        "cannot fit the declared physical carrier"
-                    )
-                case _:
-                    pass
-            accepted_stop = candidate_start + admitted
-            last_parent = int(
-                parent_key_positions[accepted_stop - 1]
-                .detach()
-                .to("cpu")
-            )
-            key_stop = last_parent + 1
-            key_physical_positions = torch.arange(
-                key_start,
-                key_stop,
-                dtype=torch.int64,
-                device=sequence.sequence_positions.device,
-            )
-            deep_span = packed_causal_recompute_span(
-                sequence.document_ids,
-                sequence.document_offsets,
-                sequence.sequence_positions,
-                key_physical_positions,
-                layer_count=backbone.config.num_layers,
-                local_window=backbone.config.context_length,
-            )
-            spans.append(
-                EpsilonZTCCandidateExecutionSpan(
-                    candidate_positions=torch.arange(
-                        candidate_start,
-                        accepted_stop,
-                        dtype=torch.int64,
-                        device=sequence.sequence_positions.device,
-                    ),
-                    key_physical_positions=key_physical_positions,
-                    deep_input_key_physical_positions=(
-                        deep_span.input_physical_positions
-                    ),
-                    deep_recompute_span=deep_span,
-                )
-            )
-            candidate_start = accepted_stop
+        )
     return tuple(spans)
 
 

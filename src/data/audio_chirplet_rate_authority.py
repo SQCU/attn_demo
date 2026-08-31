@@ -332,13 +332,11 @@ def audio_chirplet_rate_example(
     complete: PackedAudioChirpletDocuments,
     conditioning: PackedAudioChirpletDocuments,
     donor_evidence: PackedAudioChirpletDonorEvidence,
-    coefficient_row_budget: int,
+    coefficient_row_budgets: torch.Tensor,
 ) -> PackedAudioChirpletRateExample:
     """Attach donor evidence and epsilon-rate observation to shared C_R."""
 
-    budgets = torch.full(
-        (complete.complete_rows.document_offsets.shape[0] - 1,),
-        coefficient_row_budget,
+    budgets = coefficient_row_budgets.to(
         dtype=torch.int64,
         device=complete.complete_rows.values.device,
     )
