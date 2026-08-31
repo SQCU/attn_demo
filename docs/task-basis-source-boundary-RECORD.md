@@ -564,3 +564,25 @@ exogenous complete-row tensor, such as a uniform producer, a frozen/offline
 epsilon-ZTC producer evaluated over the complete frontier, or a codec-derived
 producer. This is a dataflow proof and static working-tree observation, not a
 runtime, training, or evaluation claim.
+
+## R16 — 2026-08-30 — pushed clean-runtime integration evidence
+
+Commit `df490e26` was pushed to `origin/main` and to workstation branch
+`runtime/df490e26` before execution. Workstation execution used the detached
+clean worktree `/home/user/attn_demo-runtime-df490e26` at that exact commit;
+the final status remained detached and clean.
+
+Local and workstation `compileall` completed. The workstation imported the
+shared header, source integration boundary, task-basis operations, shared
+encoder, and epsilon-ZTC estimator modules. The existing bounded coefficient
+pipeline benchmark completed for a 64 by 64 input with 256 packed bricks and
+reported approximately 0.00163 seconds end to end. These are import and
+existing-pipeline integration observations, not tests, training evidence, task
+quality evidence, or closure of the four-source acceptance run.
+
+An earlier workstation import invocation named nonexistent
+`codec.task_basis_operations` after successfully importing the modules that
+preceded it and therefore stopped with `ModuleNotFoundError`. The actual module
+is `src.dnn.modules.task_basis_operations`; the corrected pushed-commit
+invocation imported it successfully. This was an invocation error, not a
+working-tree edit or a repository import failure.
