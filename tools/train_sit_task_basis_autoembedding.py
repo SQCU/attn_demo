@@ -36,9 +36,7 @@ from codec.task_basis_source_operations import (
 )
 from src.data.header import (
     basis_row_layout_document_scalar_counts,
-    coefficient_population_sigmas,
-    precondition_coefficient_values,
-    restore_coefficient_values,
+    task_basis_population_normalized_span_error,
     uniform_task_basis_microbatch_selections,
 )
 from src.data.task_basis_source_case import (
@@ -190,20 +188,6 @@ def _save_checkpoint(
     os.replace(pending, path)
 
 
-def _document_squared_error_sums(
-    squared_error: torch.Tensor,
-    live: torch.Tensor,
-    document_ids: torch.Tensor,
-    document_count: int,
-) -> torch.Tensor:
-    row_sums = torch.where(live, squared_error, 0.0).sum(1)
-    return row_sums.new_zeros(document_count).index_add(
-        0,
-        document_ids,
-        row_sums,
-    )
-
-
 def _train_prepared_microbatch(
     model,
     packet,
@@ -227,11 +211,6 @@ def _train_prepared_microbatch(
     task_document_mse = rows.values.new_zeros(
         document_count, dtype=torch.float32
     )
-    lane_positions = torch.arange(
-        rows.values.shape[1],
-        device=rows.values.device,
-    )
-
     row_count = rows.values.shape[0]
     for row_start in range(0, row_count, row_capacity):
         row_stop = min(row_count, row_start + row_capacity)
@@ -256,49 +235,23 @@ def _train_prepared_microbatch(
         target_values = rows.values.index_select(0, row_positions).to(
             torch.float32
         )
-        valid_counts = rows.layout.valid_counts.index_select(0, row_positions)
-        document_ids = rows.layout.document_ids.index_select(0, row_positions)
-        sigma_positions = (
-            packet.content_layout.population_sigma_positions.index_select(
-                0,
-                row_positions,
-            )
-        )
-        population_sigmas = coefficient_population_sigmas(
-            packet.content_layout.population_sigma,
-            sigma_positions,
+        coefficient_error = task_basis_population_normalized_span_error(
             target_values,
-        )
-        normalized_target = precondition_coefficient_values(
-            target_values,
-            population_sigmas,
-        )
-        normalized_output = normalized_output_rows.values.to(torch.float32)
-        task_output = restore_coefficient_values(
-            normalized_output,
-            population_sigmas,
-        )
-        live = (
-            lane_positions[None, :] < valid_counts[:, None]
-        ) & row_validity[:, None]
-        normalized_document_sums = _document_squared_error_sums(
-            (normalized_output - normalized_target).square(),
-            live,
-            document_ids,
-            document_count,
-        )
-        task_document_sums = _document_squared_error_sums(
-            (task_output - target_values).square(),
-            live,
-            document_ids,
-            document_count,
+            *normalized_output_rows,
+            packet.content_layout,
+            row_validity,
         )
         normalized_document_contribution = (
-            normalized_document_sums / safe_scalar_counts
+            coefficient_error.normalized_squared_error / safe_scalar_counts
         )
-        task_document_contribution = task_document_sums / safe_scalar_counts
+        task_document_contribution = (
+            coefficient_error.task_squared_error / safe_scalar_counts
+        )
         objective = (
-            normalized_document_contribution[defined_documents].sum()
+            (
+                coefficient_error.differentiable_normalized_squared_error
+                / safe_scalar_counts
+            )[defined_documents].sum()
             / optimizer_batch_size
         )
         gradient_accumulator.begin_microbatch(final=False)

@@ -10,6 +10,7 @@ from .basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
     RealizedTaskBasisSelectionRateReceipt,
+    basis_row_layout_document_runtime_scalar_counts,
     basis_row_layout_document_scalar_counts,
 )
 from .coefficient_population_preconditioning import (
@@ -112,7 +113,7 @@ class TaskBasisCoefficientMetricAccumulator(NamedTuple):
     conditioning_storage_positions: torch.Tensor
     conditioning_order: torch.Tensor
     scalar_capacity: int
-    active_scalar_counts: torch.Tensor
+    runtime_scalar_counts: torch.Tensor
     baseline: TaskBasisCoefficientMetricBaseline
     complete_coefficient_rows: torch.Tensor
     complete_scalar_counts: torch.Tensor
@@ -491,12 +492,13 @@ def _member_values_in_complete_cover(
     return values, present, scalar_counts
 
 
-def basis_coefficient_metric_cover_from_layout(
+def basis_coefficient_metric_cover(
     target_values: torch.Tensor,
     reconstruction_values: torch.Tensor,
     reconstruction_layout: PackedBasisLayout,
+    population_sigmas: torch.Tensor,
 ) -> BasisCoefficientMetricCover:
-    """Measure one decoder span against row-aligned requested target values."""
+    """Measure one row-aligned decoder span in restored task coordinates."""
 
     target_values = target_values[:, : reconstruction_values.shape[1]]
     scalar_counts = reconstruction_layout.rows.valid_counts
@@ -509,11 +511,7 @@ def basis_coefficient_metric_cover_from_layout(
             reconstruction_values,
             scalar_counts,
         ),
-        population_sigmas=coefficient_population_sigmas(
-            reconstruction_layout.population_sigma,
-            reconstruction_layout.population_sigma_positions,
-            target_values,
-        ),
+        population_sigmas=population_sigmas,
     )
 
 
@@ -737,7 +735,6 @@ def allocate_task_basis_coefficient_metric_accumulator(
     complete_statistics: CompleteTaskBasisCoefficientStatistics,
     complete_layout: PackedBasisLayout,
     conditioning_layout: PackedBasisLayout,
-    active_scalar_counts: torch.Tensor,
     *,
     coordinate_count: int,
 ) -> TaskBasisCoefficientMetricAccumulator:
@@ -772,7 +769,11 @@ def allocate_task_basis_coefficient_metric_accumulator(
         conditioning_storage_positions=conditioning_storage,
         conditioning_order=conditioning_order,
         scalar_capacity=scalar_capacity,
-        active_scalar_counts=active_scalar_counts,
+        runtime_scalar_counts=(
+            basis_row_layout_document_runtime_scalar_counts(
+                complete_row_layout
+            )
+        ),
         baseline=TaskBasisCoefficientMetricBaseline(
             conditioning_squared_error=target.retained_coefficient_energy.to(
                 torch.float64
@@ -1055,7 +1056,7 @@ def finalize_task_basis_coefficient_metric_accumulator(
         rounding_mode="floor",
     )
     scalar_lanes = torch.remainder(group_ids, scalar_capacity)
-    active = scalar_lanes < accumulator.active_scalar_counts.index_select(
+    active = scalar_lanes < accumulator.runtime_scalar_counts.index_select(
         0,
         document_ids,
     )
@@ -1242,7 +1243,7 @@ __all__ = [
     "allocate_grouped_coefficient_cover_metric_accumulator",
     "allocate_grouped_coordinate_covariance_accumulator",
     "allocate_normalized_group_histogram_counts",
-    "basis_coefficient_metric_cover_from_layout",
+    "basis_coefficient_metric_cover",
     "epsilon_rate_observation_metric_table",
     "finalize_task_basis_coefficient_metric_accumulator",
     "finalize_grouped_coefficient_cover_metric_accumulator",

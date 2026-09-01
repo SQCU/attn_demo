@@ -628,21 +628,14 @@ def open_audio_opus_donor_population(
     )
 
 
-def select_audio_opus_donor_tiles(
+def select_audio_opus_source_schedule(
     population: AudioOpusDonorPopulation,
     sample_ids: Sequence[int] | torch.Tensor,
     *,
     duration_classes_seconds: tuple[int, ...],
-    configured_bitrates: tuple[int, ...],
     sampling_seed: int,
-) -> PackedAudioOpusDonorSelection:
-    """Select one interval and its complete configured bitrate ladder.
-
-    ``record_positions`` is the flattened rate-major relation ``k * D + d``.
-    Every rate row for document ``d`` names the same immutable source interval
-    and tile identity.  The source schedule therefore reads only the first
-    rate row instead of repeating the original PCM fetch for every rate.
-    """
+) -> AudioClipSchedule:
+    """Select source intervals from catalog identities, independent of PDF."""
 
     identities = torch.as_tensor(sample_ids, dtype=torch.int64, device="cpu")
     durations = torch.tensor(
@@ -652,108 +645,146 @@ def select_audio_opus_donor_tiles(
         ),
         dtype=torch.int64,
     )
-    bitrates = torch.tensor(configured_bitrates, dtype=torch.int64)
-    strictly_increasing_positive_bitrates = (
-        bitrates.shape[0] > 0
-        and bool(bitrates.gt(0).all())
-        and bool(bitrates[1:].gt(bitrates[:-1]).all())
-    )
-    match strictly_increasing_positive_bitrates:
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "configured Opus bitrate ladder must be strictly increasing "
-                "and positive"
-            )
     duration_indices = unsigned_remainder(
         mix_uint64(identities ^ sampling_seed),
         torch.full_like(identities, durations.shape[0]),
     )
     selected_durations = durations.index_select(0, duration_indices)
-    document_count = identities.shape[0]
-    bitrate_count = bitrates.shape[0]
-    document_indices = torch.arange(
-        document_count,
-        dtype=torch.int64,
-    ).repeat(bitrate_count)
-    bitrate_indices = torch.arange(
-        bitrate_count,
-        dtype=torch.int64,
-    ).repeat_interleave(document_count)
-    record_positions = torch.empty(
-        document_count * bitrate_count,
+    catalog = tuple(
+        tile
+        for position, tile in enumerate(population.manifest.tiles)
+        if position == 0
+        or tile.tile_identity
+        != population.manifest.tiles[position - 1].tile_identity
+    )
+    catalog_durations = torch.tensor(
+        tuple(tile.duration_class_samples for tile in catalog),
         dtype=torch.int64,
     )
-    selected_tile_identities = torch.empty_like(identities)
-    tile_identities = torch.tensor(
-        tuple(tile.tile_identity for tile in population.manifest.tiles),
-        dtype=torch.int64,
-    )
-    tile_duration_classes = torch.tensor(
-        tuple(
-            tile.duration_class_samples
-            for tile in population.manifest.tiles
-        ),
-        dtype=torch.int64,
-    )
-    tile_configured_bitrates = torch.tensor(
-        tuple(
-            tile.configured_bitrate_bits_per_second
-            for tile in population.manifest.tiles
-        ),
-        dtype=torch.int64,
-    )
-    # Preserve the historical interval replay stream. The removed +1 stream
-    # selected one bitrate; +2 has always selected the immutable source tile.
+    selected_positions = torch.empty_like(identities)
     tile_stream = mix_uint64(identities ^ (sampling_seed + 2))
     for document in range(identities.shape[0]):
         candidates = torch.nonzero(
-            tile_duration_classes.eq(selected_durations[document])
-            & tile_configured_bitrates.eq(bitrates[0])
+            catalog_durations.eq(selected_durations[document])
         ).flatten()
         match candidates.shape[0]:
             case 0:
                 raise ValueError(
-                    "configured Opus duration/bitrate has no immutable tile"
+                    "configured audio duration has no immutable source tile"
                 )
             case candidate_count:
-                local = unsigned_remainder(
-                    tile_stream[document : document + 1],
-                    torch.full_like(
+                selected_positions[document] = candidates[
+                    unsigned_remainder(
                         tile_stream[document : document + 1],
-                        candidate_count,
-                    ),
-                )
-                selected_tile_identities[document] = tile_identities[
-                    candidates[local[0]]
+                        torch.full_like(
+                            tile_stream[document : document + 1],
+                            candidate_count,
+                        ),
+                    )[0]
                 ]
-    for bitrate_index, bitrate in enumerate(bitrates):
+    selected = tuple(catalog[int(position)] for position in selected_positions)
+    return AudioClipSchedule(
+        sample_ids=identities,
+        duration_indices=duration_indices,
+        duration_samples=torch.tensor(
+            tuple(tile.source_sample_count for tile in selected),
+            dtype=torch.int64,
+        ),
+        media_indices=torch.tensor(
+            tuple(tile.source_media_index for tile in selected),
+            dtype=torch.int64,
+        ),
+        media_start_samples=torch.tensor(
+            tuple(tile.source_media_start_sample for tile in selected),
+            dtype=torch.int64,
+        ),
+        corpus_start_samples=torch.tensor(
+            tuple(tile.source_corpus_start_sample for tile in selected),
+            dtype=torch.int64,
+        ),
+    )
+
+
+def select_audio_opus_donor_tiles_for_source_schedule(
+    population: AudioOpusDonorPopulation,
+    source_schedule: AudioClipSchedule,
+    *,
+    configured_bitrates: tuple[int, ...],
+) -> PackedAudioOpusDonorSelection:
+    """Exact-join a planned source interval to its immutable donor ladder."""
+
+    tiles = population.manifest.tiles
+    media_indices = torch.tensor(
+        tuple(tile.source_media_index for tile in tiles), dtype=torch.int64
+    )
+    media_starts = torch.tensor(
+        tuple(tile.source_media_start_sample for tile in tiles),
+        dtype=torch.int64,
+    )
+    sample_counts = torch.tensor(
+        tuple(tile.source_sample_count for tile in tiles), dtype=torch.int64
+    )
+    tile_bitrates = torch.tensor(
+        tuple(tile.configured_bitrate_bits_per_second for tile in tiles),
+        dtype=torch.int64,
+    )
+    document_count = source_schedule.sample_ids.shape[0]
+    bitrate_count = len(configured_bitrates)
+    record_positions = torch.empty(
+        bitrate_count * document_count,
+        dtype=torch.int64,
+    )
+    for bitrate_position, bitrate in enumerate(configured_bitrates):
         for document in range(document_count):
             candidates = torch.nonzero(
-                tile_duration_classes.eq(
-                    selected_durations[document]
-                )
-                & tile_configured_bitrates.eq(bitrate)
-                & tile_identities.eq(selected_tile_identities[document])
+                media_indices.eq(source_schedule.media_indices[document])
+                & media_starts.eq(source_schedule.media_start_samples[document])
+                & sample_counts.eq(source_schedule.duration_samples[document])
+                & tile_bitrates.eq(bitrate)
             ).flatten()
             match candidates.shape[0]:
                 case 1:
                     record_positions[
-                        bitrate_index * document_count + document
+                        bitrate_position * document_count + document
                     ] = candidates[0]
                 case candidate_count:
                     raise ValueError(
-                        "configured Opus ladder must contain exactly one "
-                        "record per selected tile identity and bitrate; "
-                        f"found {candidate_count}"
+                        "planned audio interval has no unique immutable Opus "
+                        "donor row at configured bitrate; found "
+                        f"{candidate_count}"
                     )
     return PackedAudioOpusDonorSelection(
-        identities,
-        record_positions,
-        duration_indices,
-        document_indices,
-        bitrate_indices,
+        sample_ids=source_schedule.sample_ids,
+        record_positions=record_positions,
+        duration_indices=source_schedule.duration_indices,
+        document_indices=torch.arange(
+            document_count,
+            dtype=torch.int64,
+        ).repeat(bitrate_count),
+        configured_bitrate_indices=torch.arange(
+            bitrate_count,
+            dtype=torch.int64,
+        ).repeat_interleave(document_count),
+    )
+
+
+def audio_opus_donor_rate_selection(
+    selection: PackedAudioOpusDonorSelection,
+    rate_position: int,
+) -> PackedAudioOpusDonorSelection:
+    """Project one rate-major document cover without transcribing the product."""
+
+    document_count = selection.sample_ids.shape[0]
+    rows = slice(
+        rate_position * document_count,
+        (rate_position + 1) * document_count,
+    )
+    return selection._replace(
+        record_positions=selection.record_positions[rows],
+        document_indices=selection.document_indices[rows],
+        configured_bitrate_indices=(
+            selection.configured_bitrate_indices[rows]
+        ),
     )
 
 
@@ -764,38 +795,6 @@ def _tiles_at_positions(
     return tuple(
         population.manifest.tiles[int(position)]
         for position in record_positions
-    )
-
-
-def audio_opus_source_schedule(
-    population: AudioOpusDonorPopulation,
-    selection: PackedAudioOpusDonorSelection,
-) -> AudioClipSchedule:
-    """Recover the exact original PCM intervals named by donor records."""
-
-    tiles = _tiles_at_positions(
-        population,
-        selection.record_positions[: selection.sample_ids.shape[0]],
-    )
-    return AudioClipSchedule(
-        sample_ids=selection.sample_ids,
-        duration_indices=selection.duration_indices,
-        duration_samples=torch.tensor(
-            tuple(tile.source_sample_count for tile in tiles),
-            dtype=torch.int64,
-        ),
-        media_indices=torch.tensor(
-            tuple(tile.source_media_index for tile in tiles),
-            dtype=torch.int64,
-        ),
-        media_start_samples=torch.tensor(
-            tuple(tile.source_media_start_sample for tile in tiles),
-            dtype=torch.int64,
-        ),
-        corpus_start_samples=torch.tensor(
-            tuple(tile.source_corpus_start_sample for tile in tiles),
-            dtype=torch.int64,
-        ),
     )
 
 
@@ -1020,6 +1019,30 @@ def decode_audio_opus_donor_selection(
     )
 
 
+def merge_audio_opus_rate_evidence(
+    evidence: tuple[PackedAudioOpusRateEvidence, ...],
+) -> PackedAudioOpusRateEvidence:
+    """Merge rate-cover receipts in unchanged configured-rate order."""
+
+    transports = tuple(item.transport for item in evidence)
+    return PackedAudioOpusRateEvidence(
+        encoded_byte_counts=torch.cat(
+            tuple(item.encoded_byte_counts for item in evidence)
+        ),
+        configured_bitrate_bits_per_second=torch.cat(
+            tuple(
+                item.configured_bitrate_bits_per_second for item in evidence
+            )
+        ),
+        actual_bitrate_bits_per_second=torch.cat(
+            tuple(item.actual_bitrate_bits_per_second for item in evidence)
+        ),
+        transport=AudioOpusDonorTransportTelemetry(
+            *(sum(values) for values in zip(*transports, strict=True))
+        ),
+    )
+
+
 __all__ = [
     "AUDIO_OPUS_DONOR_MANIFEST_FORMAT",
     "AudioOpusDonorManifest",
@@ -1032,13 +1055,15 @@ __all__ = [
     "PackedAudioOpusDonorSelection",
     "PackedAudioOpusRateEvidence",
     "PackedDecodedAudioOpusDonor",
+    "audio_opus_donor_rate_selection",
     "audio_opus_donor_manifest_mapping",
     "audio_opus_donor_manifest_from_mapping",
-    "audio_opus_source_schedule",
     "decode_audio_opus_donor_selection",
     "ffmpeg_libopus_encoder_command",
     "ffmpeg_opus_decoder_command",
     "inspect_ffmpeg_libopus_runtime",
+    "merge_audio_opus_rate_evidence",
     "open_audio_opus_donor_population",
-    "select_audio_opus_donor_tiles",
+    "select_audio_opus_donor_tiles_for_source_schedule",
+    "select_audio_opus_source_schedule",
 ]

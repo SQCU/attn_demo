@@ -120,10 +120,10 @@ def audio_chirplet_task_metric_relation(
             raise TypeError(
                 f"audio task relation has no planned source {unsupported!r}"
             )
-    match planned.donor_receipts:
+    match prepared.prior_evidence:
         case ():
             return measured
-        case (donor_receipt,):
+        case PackedAudioChirpletDonorMetricReceipt() as donor_receipt:
             return measured._replace(
                 tables=(
                     *measured.tables,
@@ -135,8 +135,8 @@ def audio_chirplet_task_metric_relation(
             )
         case unsupported:
             raise TypeError(
-                "audio source evidence contains multiple codec donor "
-                f"receipts {unsupported!r}"
+                "audio selection has unsupported external prior evidence "
+                f"{unsupported!r}"
             )
 
 

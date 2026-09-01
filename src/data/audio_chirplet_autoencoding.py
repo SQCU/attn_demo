@@ -19,12 +19,11 @@ from .audio_chirplet_analysis import (
 from .audio_chirplet_rate_authority import (
     AudioChirpletDonorPrior,
     AudioChirpletRateAuthorityPopulation,
-    AudioChirpletRateAuthoritySelection,
     PackedAudioChirpletDonorMetricReceipt,
     audio_chirplet_donor_prior,
     immutable_audio_chirplet_source_intervals,
     open_audio_chirplet_rate_authority,
-    sample_opus_packet_donor_observation,
+    select_audio_chirplet_donor_prior,
     select_audio_chirplet_rate_authority,
 )
 from .audio_chirplet_types import (
@@ -58,7 +57,6 @@ class PlannedAudioChirpletSource(NamedTuple):
     analysis: AudioCompleteFrameAnalysisPlan
     complete_layout: CompleteTaskBasisDocumentLayout
     coefficient_documents: ImmutableCoefficientDocumentAuthority
-    donor_receipts: tuple[PackedAudioChirpletDonorMetricReceipt, ...]
 
 
 def audio_chirplet_row_statistical_coordinates(
@@ -121,7 +119,6 @@ def plan_audio_chirplet_source(
     chirplet: AudioChirpletConfig,
     model_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
-    complete_coefficient_pdf_producer: str,
     device: torch.device,
     sample_ids: Sequence[int],
 ) -> PlannedAudioChirpletSource:
@@ -135,7 +132,6 @@ def plan_audio_chirplet_source(
             selected = select_audio_chirplet_rate_authority(
                 authority,
                 sample_ids,
-                complete_coefficient_pdf_producer,
             )
         case values:
             raise TypeError(f"unsupported audio rate preparation {values!r}")
@@ -143,7 +139,7 @@ def plan_audio_chirplet_source(
     schedule = selected.source_schedule
     analysis_plan = compile_audio_complete_frame_analysis_plan(
         audio_clip_schedule_geometry(
-            selected.population.media,
+            selected.media,
             schedule,
             device=device,
         ),
@@ -154,14 +150,14 @@ def plan_audio_chirplet_source(
         source_intervals,
         chirplet,
         analysis_plan.complete_layout_topology_sha256,
-        sample_rate=selected.population.media.sample_rate,
-        channel_count=selected.population.media.channel_count,
+        sample_rate=selected.media.sample_rate,
+        channel_count=selected.media.channel_count,
     )
     metadata = model_configuration["metadata_rvq"]
     complete_layout = compile_audio_complete_frame_document_layout(
         chirplet,
         analysis_plan,
-        sample_rate=selected.population.media.sample_rate,
+        sample_rate=selected.media.sample_rate,
         descriptor_width=int(metadata["descriptor_width"]),
     )
     return PlannedAudioChirpletSource(
@@ -169,50 +165,31 @@ def plan_audio_chirplet_source(
         analysis=analysis_plan,
         complete_layout=complete_layout,
         coefficient_documents=coefficient_documents,
-        donor_receipts=(),
     )
 
 
 def realize_planned_audio_chirplet_complete_coefficient_pdf(
+    population: AudioChirpletRateAuthorityPopulation,
     planned: PlannedAudioChirpletSource,
     chirplet: AudioChirpletConfig,
-) -> tuple[torch.Tensor, PlannedAudioChirpletSource]:
-    """Realize uniform or Opus PDF before any target-source value read."""
+    device: torch.device,
+    maximum_rows_per_cover: int,
+) -> tuple[torch.Tensor, PackedAudioChirpletDonorMetricReceipt]:
+    """Realize the external Opus prior against an unchanged source plan."""
 
-    match planned.selection.donor_selections:
-        case ():
-            return (
-                torch.ones(
-                    planned.complete_layout.prepared.rows.addresses.shape[0],
-                    dtype=torch.float32,
-                    device=(
-                        planned.complete_layout.prepared.rows.addresses.device
-                    ),
-                ),
-                planned,
-            )
-        case (donor_selection,):
-            donor = audio_chirplet_donor_prior(
-                planned.complete_layout,
-                chirplet,
-                sample_opus_packet_donor_observation(
-                    donor_selection,
-                    device=(
-                        planned.complete_layout.prepared.rows.addresses.device
-                    ),
-                ),
-            )
-        case unsupported:
-            raise TypeError(
-                "audio PDF producer has incompatible planned donor relation "
-                f"{unsupported!r}"
-            )
+    donor = audio_chirplet_donor_prior(
+        planned.complete_layout,
+        chirplet,
+        select_audio_chirplet_donor_prior(
+            population,
+            planned.selection.source_schedule,
+        ),
+        device=device,
+        maximum_rows_per_cover=maximum_rows_per_cover,
+    )
     match donor:
         case AudioChirpletDonorPrior(complete_coefficient_pdf, metrics):
-            return complete_coefficient_pdf, planned._replace(
-                selection=planned.selection._replace(donor_selections=()),
-                donor_receipts=(metrics,),
-            )
+            return complete_coefficient_pdf, metrics
 
 
 def request_planned_audio_chirplet_rows(
@@ -264,13 +241,13 @@ def materialize_planned_audio_chirplet_rows(
     """Read and analyze only the selected request's required source samples."""
 
     source = read_audio_sample_rows(
-        planned.selection.population.media,
+        planned.selection.media,
         requested.source_sample_positions,
         device=device,
     )
     return materialize_audio_chirplet_requested_generator_rows(
         source,
-        planned.selection.population.media.sample_rate,
+        planned.selection.media.sample_rate,
         chirplet,
         planned.analysis,
         requested,

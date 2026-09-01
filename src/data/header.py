@@ -49,8 +49,12 @@ The one concept-per-definition map:
   present-row cone union; document continuation schedules consume that same
   relation without an alternate offsets-bearing reachability API.
 - Support/value measurement: decoder-owned
-  `basis_coefficient_metric_cover_from_layout` spans feed the one mergeable
+  `basis_coefficient_metric_cover` spans feed the one mergeable
   `TaskBasisCoefficientMetricAccumulator`.
+  `task_basis_population_normalized_span_error` is the one loss-bearing span
+  reduction for both complete-target backbone decoding and selected-target
+  standalone autoembedding; target layout and physical row validity are
+  explicit operands.
 """
 
 from __future__ import annotations
@@ -129,6 +133,7 @@ from .basis_rows import (
     RealizedTaskBasisSelectionRateReceipt,
     align_basis_rows,
     basis_complete_row_storage_positions,
+    basis_row_layout_document_runtime_scalar_counts,
     basis_row_layout_document_scalar_counts,
     basis_rows_with_values,
     basis_graph_field_document_relation,
@@ -159,8 +164,12 @@ from .document_lowering import (
     support_rms_log2_q16,
 )
 from .rate_distortion_prior import (
+    RateDistortionPriorAccumulator,
     RateDistortionPriorRows,
-    complete_coefficient_rate_distortion_prior,
+    accumulate_rate_distortion_prior_cover_,
+    allocate_rate_distortion_prior_accumulator,
+    finalize_rate_distortion_prior_accumulator,
+    initialize_rate_distortion_prior_reference_cover_,
 )
 from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
@@ -297,7 +306,7 @@ from .task_basis_document_execution import (
     PackedTaskBasisDocumentContinuationSchedule,
     TaskBasisDocumentContinuationSpan,
     TaskBasisNormalizedRowError,
-    task_basis_complete_population_normalized_span_error,
+    task_basis_population_normalized_span_error,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
 )
@@ -327,7 +336,7 @@ from .task_metric_relation import (
     allocate_grouped_coefficient_cover_metric_accumulator,
     allocate_grouped_coordinate_covariance_accumulator,
     allocate_normalized_group_histogram_counts,
-    basis_coefficient_metric_cover_from_layout,
+    basis_coefficient_metric_cover,
     epsilon_rate_observation_metric_table,
     finalize_task_basis_coefficient_metric_accumulator,
     finalize_grouped_coefficient_cover_metric_accumulator,
@@ -607,6 +616,7 @@ __all__ = [
     "RecoveredAudioChirpletFunctional",
     "align_basis_rows",
     "basis_complete_row_storage_positions",
+    "basis_row_layout_document_runtime_scalar_counts",
     "basis_row_layout_document_scalar_counts",
     "basis_rows_with_values",
     "basis_graph_field_document_relation",
@@ -638,7 +648,7 @@ __all__ = [
     "merge_haar_raster_synthesis_accumulator_",
     "apply_finite_product_pyramid_requested_values",
     "apply_finite_product_pyramid_values",
-    "basis_coefficient_metric_cover_from_layout",
+    "basis_coefficient_metric_cover",
     "TaskBasisCoefficientMetricAccumulator",
     "TaskBasisCoefficientMetricBaseline",
     "TaskBasisCoefficientMetricSummary",
@@ -715,8 +725,12 @@ __all__ = [
     "refinement_schedule_event_rows",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "RateDistortionPriorRows",
+    "RateDistortionPriorAccumulator",
     "UniformIntegerCoefficientRowBudgetDistribution",
-    "complete_coefficient_rate_distortion_prior",
+    "accumulate_rate_distortion_prior_cover_",
+    "allocate_rate_distortion_prior_accumulator",
+    "finalize_rate_distortion_prior_accumulator",
+    "initialize_rate_distortion_prior_reference_cover_",
     "precondition_coefficient_values",
     "prepare_epsilon_ztc_relation",
     "prepare_packed_literal_prefix_layout",
@@ -729,7 +743,7 @@ __all__ = [
     "select_basis_row_layout_positions",
     "select_coefficient_row_pdf_budget",
     "task_basis_encoder_packet",
-    "task_basis_complete_population_normalized_span_error",
+    "task_basis_population_normalized_span_error",
     "task_basis_document_continuation_schedule",
     "task_basis_document_continuation_span",
     "task_basis_microbatch_source_groups",

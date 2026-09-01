@@ -37,7 +37,7 @@ from codec.task_basis_source_operations import (
     prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.header import (
-    task_basis_complete_population_normalized_span_error,
+    task_basis_population_normalized_span_error,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
     uniform_task_basis_microbatch_selections,
@@ -511,11 +511,15 @@ def _packed_training_cover_round(
             decoder_output.layout.complete_row_storage_positions,
             decoder_output.normalized_values.device,
         )
-        coefficient_error = task_basis_complete_population_normalized_span_error(
+        coefficient_error = task_basis_population_normalized_span_error(
             target_values,
             decoder_output.normalized_values,
             decoder_output.layout,
             prepared_decoding.metadata.complete_layout,
+            torch.ones_like(
+                decoder_output.layout.rows.valid_counts,
+                dtype=torch.bool,
+            ),
         )
         coefficient_objective = (
             coefficient_error.differentiable_normalized_squared_error

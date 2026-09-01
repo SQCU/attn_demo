@@ -48,6 +48,7 @@ class RealizedTaskBasisSource(NamedTuple):
     source_authority: TaskBasisSourceValueAuthority
     complete: CompleteTaskBasisDocuments
     complete_coefficient_pdf: torch.Tensor
+    prior_evidence: object
 
 
 class PreparedTaskBasisAutoencoding(NamedTuple):
@@ -56,6 +57,7 @@ class PreparedTaskBasisAutoencoding(NamedTuple):
     target: SelectedTaskBasisDocuments
     selection_rate: RealizedTaskBasisSelectionRateReceipt
     encoder: BasisEncoderTensorPacket
+    prior_evidence: object
 
 
 class PreparedTaskBasisMicrobatch(NamedTuple):

@@ -2070,3 +2070,58 @@ revision. This receipt claims compilation and importability only. It is not a
 numerical source round trip, pre-read acquisition measurement, task
 evaluation, training run, or four-source acceptance. No persistent test or
 fixture was created, and pytest was not invoked.
+
+## R56 — 2026-09-01 — one coefficient span loss and metric reduction
+
+Authority — the user-authored refactoring requirements are quoted in R26.
+This entry records an unexecuted structural revision and makes no runtime,
+numerical, training, evaluation, or acceptance claim.
+
+The standalone autoembedding trainer no longer computes its own population
+sigmas, normalized targets, live-lane masks, normalized squared error, restored
+task values, task-coordinate squared error, or document grouping. Both the
+ordinary backbone trainer and standalone autoembedding now call
+`task_basis_population_normalized_span_error`. Complete decoder targets and
+selected autoembedding targets differ only through the explicit target-layout
+operand; fixed-capacity autoembedding tail rows are excluded by the explicit
+row-validity operand.
+
+The shared span functional delegates post-`c_out` task-coordinate error to
+`basis_coefficient_metric_cover`, the same coefficient-cover functional used
+by checkpoint evaluation. Its contract consumes the already-resolved
+population sigmas, so `c_in` loss normalization and `c_out` task restoration
+share one lookup rather than asking the metric cover to derive it again. The
+former autoembedding-local
+`_document_squared_error_sums` implementation, the private forwarding helper,
+and the obsolete complete-only span-function name are deleted, with every
+caller moved to the single public contract. No compatibility alias,
+persistent test, or fixture was added. Pytest was not invoked.
+
+## R57 — 2026-09-01 — source-owned donor population and bounded codec prior
+
+Authority — the user-authored refactoring requirements are quoted in R26.
+This entry records an unexecuted structural revision and makes no runtime,
+numerical, training, evaluation, codec-quality, or acceptance claim.
+
+Audio source planning no longer accepts a coefficient-PDF producer. The audio
+source case selects immutable intervals from its configured Opus donor catalog
+before policy realization, and that source schedule remains unchanged for
+uniform and Opus-derived complete-row PDFs. The Opus prior exact-joins its
+packet ladder to those already planned interval identities; a missing or
+non-unique donor row is an incompatibility rather than a request to change the
+source distribution or synthesize a fallback.
+
+The source-neutral rate/distortion prior is now a bounded coefficient-row
+fold. Opus decoding retains the terminal-rate waveform and one operating-rate
+waveform at a time, while chirplet comparisons are materialized only for the
+current bounded row cover. The completed fold emits one weight for every
+complete coefficient row plus compact per-document/per-rate evidence. Prior
+evidence belongs to realized and prepared policy state, not to the value-free
+source plan.
+
+The central coefficient metric allocator also derives each document's runtime
+scalar width from the canonical complete-row `valid_counts` relation. The
+former audio, Haar, motion, and pulse-echo width reconstructions are deleted;
+neither a source tag nor the physical high-water tensor width supplies metric
+semantics. No compatibility alias, persistent test, or fixture was added.
+Pytest was not invoked.

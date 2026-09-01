@@ -42,6 +42,9 @@ from src.data.audio_chirplet_autoencoding import (
 from src.data.audio_chirplet_task_relation import (
     audio_chirplet_task_metric_relation,
 )
+from src.data.audio_chirplet_rate_authority import (
+    AudioChirpletRateAuthorityPopulation,
+)
 from src.data.audio_chirplet_types import (
     AudioChirpletConfig,
 )
@@ -69,7 +72,8 @@ from src.data.header import (
     audio_chirplet_positions_by_packed_ordinal,
     allocate_task_basis_coefficient_metric_accumulator,
     allocate_finite_product_chirplet_evaluation_accumulator,
-    basis_coefficient_metric_cover_from_layout,
+    basis_coefficient_metric_cover,
+    coefficient_population_sigmas,
     complete_task_basis_coefficient_statistics,
     complete_task_basis_documents_from_statistics,
     bind_configured_coefficient_preconditioning,
@@ -179,7 +183,6 @@ def prepare_task_basis_autoencoding_microbatch(
             sources[member.name],
             model_configuration,
             member.source_configuration,
-            selection_preparation.complete_coefficient_pdf_producer,
             device,
             group.source_identities,
         )
@@ -223,7 +226,6 @@ def plan_task_basis_source(
     source: object,
     model_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
-    complete_coefficient_pdf_producer: str,
     device: torch.device,
     sample_ids: Sequence[int],
 ) -> object:
@@ -240,7 +242,6 @@ def plan_task_basis_source(
                 source_case,
                 model_configuration,
                 source_configuration,
-                complete_coefficient_pdf_producer,
                 device,
                 sample_ids,
             )
@@ -397,26 +398,33 @@ def _measure_task_basis_source_complete_statistics(
 
 def _realize_task_basis_complete_coefficient_pdf(
     source_case: TaskBasisSourceCase,
+    source: object,
     planned: object,
     producer: str,
+    device: torch.device,
+    maximum_rows_per_cover: int,
 ) -> tuple[torch.Tensor, object]:
     complete_layout = _task_basis_source_complete_layout(source_case, planned)
-    match producer, source_case, planned:
-        case "uniform_complete_coefficient_rows_v1", _, _:
+    match producer, source_case, source, planned:
+        case "uniform_complete_coefficient_rows_v1", _, _, _:
             return (
                 uniform_complete_coefficient_row_pdf(
                     complete_layout.prepared.rows
                 ),
-                planned,
+                (),
             )
         case (
             "opus_rate_telescope_complete_coefficient_rows_v1",
             AudioChirpletConfig() as chirplet,
+            AudioChirpletRateAuthorityPopulation() as population,
             PlannedAudioChirpletSource() as audio,
         ):
             return realize_planned_audio_chirplet_complete_coefficient_pdf(
+                population,
                 audio,
                 chirplet,
+                device,
+                maximum_rows_per_cover,
             )
         case unsupported:
             raise TypeError(
@@ -436,10 +444,13 @@ def realize_task_basis_source(
 ) -> RealizedTaskBasisSource:
     """Realize source statistics and one external prior exactly once."""
 
-    complete_pdf, planned = _realize_task_basis_complete_coefficient_pdf(
+    complete_pdf, prior_evidence = _realize_task_basis_complete_coefficient_pdf(
         source_case,
+        source,
         planned,
         complete_coefficient_pdf_producer,
+        device,
+        maximum_rows_per_cover,
     )
     complete_layout = _task_basis_source_complete_layout(source_case, planned)
     statistics = _measure_task_basis_source_complete_statistics(
@@ -460,6 +471,7 @@ def realize_task_basis_source(
             statistics,
         ),
         complete_coefficient_pdf=complete_pdf,
+        prior_evidence=prior_evidence,
     )
 
 
@@ -482,6 +494,7 @@ def prepare_realized_task_basis_source_autoencoding(
             ) as source_authority,
             complete,
             complete_coefficient_pdf,
+            prior_evidence,
         ):
             pass
     complete_layout = complete.layout
@@ -545,6 +558,7 @@ def prepare_realized_task_basis_source_autoencoding(
                 target.rows.values.device,
             ),
         ),
+        prior_evidence=prior_evidence,
     )
 
 
@@ -655,7 +669,6 @@ def allocate_conditioned_task_basis_metric_accumulator(
                     functional.chirp_rate_ordinals,
                 ),
             )
-            active_scalar_counts = functional.channel_counts * 2
             source_evaluation = allocate_audio_chirplet_evaluation_accumulator(
                 decoded_geometry,
                 prepared.encoder.complete_layout,
@@ -678,7 +691,6 @@ def allocate_conditioned_task_basis_metric_accumulator(
                 ),
                 dim=1,
             )
-            active_scalar_counts = field.runtime_scalar_counts
             source_evaluation = (
                 allocate_haar_task_basis_interpretation_accumulator(
                     prepared,
@@ -700,7 +712,6 @@ def allocate_conditioned_task_basis_metric_accumulator(
                     prepared.encoder.complete_layout,
                 )
             )
-            active_scalar_counts = fields.field_geometry.runtime_scalar_counts * 2
             source_evaluation = (
                 allocate_finite_product_chirplet_evaluation_accumulator(
                     fields,
@@ -726,7 +737,6 @@ def allocate_conditioned_task_basis_metric_accumulator(
                     prepared.encoder.complete_layout,
                 )
             )
-            active_scalar_counts = fields.field_geometry.runtime_scalar_counts * 2
             source_evaluation = (
                 allocate_finite_product_chirplet_evaluation_accumulator(
                     fields,
@@ -748,7 +758,6 @@ def allocate_conditioned_task_basis_metric_accumulator(
             prepared.complete_statistics,
             prepared.encoder.complete_layout,
             prepared.encoder.content_layout,
-            active_scalar_counts,
             coordinate_count=len(coordinate_names),
         ),
         coordinate_names,
@@ -850,10 +859,16 @@ def accumulate_conditioned_task_basis_metric_span_(
         reconstruction_layout.complete_row_storage_positions,
         reconstruction_values.device,
     )
-    cover = basis_coefficient_metric_cover_from_layout(
+    population_sigmas = coefficient_population_sigmas(
+        reconstruction_layout.population_sigma,
+        reconstruction_layout.population_sigma_positions,
+        target_values,
+    )
+    cover = basis_coefficient_metric_cover(
         target_values,
         reconstruction_values,
         reconstruction_layout,
+        population_sigmas,
     )
     normalized_coordinates = _normalized_task_basis_metric_coordinates(
         source_case,

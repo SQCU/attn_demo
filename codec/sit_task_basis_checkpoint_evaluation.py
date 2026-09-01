@@ -710,7 +710,6 @@ def _evaluate_member(
                 source,
                 model_values,
                 member.source_configuration,
-                pdf_producer,
                 device,
                 (source_identity,),
             )

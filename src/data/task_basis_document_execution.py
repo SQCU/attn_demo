@@ -24,8 +24,10 @@ from .basis_rows import (
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
     precondition_coefficient_values,
+    restore_coefficient_values,
 )
 from .grouped_reductions import grouped_sum
+from .task_metric_relation import basis_coefficient_metric_cover
 
 
 class PackedTaskBasisDocumentContinuationSchedule(NamedTuple):
@@ -50,6 +52,7 @@ class TaskBasisNormalizedRowError(NamedTuple):
     normalized_target_squared_sum: torch.Tensor
     normalized_reconstruction_squared_sum: torch.Tensor
     normalized_squared_error: torch.Tensor
+    task_squared_error: torch.Tensor
     differentiable_normalized_squared_error: torch.Tensor
     matched_row_counts: torch.Tensor
     matched_scalar_counts: torch.Tensor
@@ -118,13 +121,19 @@ def task_basis_document_continuation_span(
     )
 
 
-def _task_basis_population_normalized_span_error(
+def task_basis_population_normalized_span_error(
     target_values: torch.Tensor,
     normalized_reconstruction_values: torch.Tensor,
     span_layout: PackedBasisLayout,
-    complete_layout: PackedBasisLayout,
+    target_layout: PackedBasisLayout,
+    row_validity: torch.Tensor,
 ) -> TaskBasisNormalizedRowError:
-    """Reduce one already-aligned bounded row relation."""
+    """Measure one aligned bounded span in normalized and task coordinates.
+
+    Backbone decoding supplies a complete target layout; standalone
+    autoembedding supplies its selected target layout. ``row_validity`` is the
+    explicit physical-tail operand and does not change either target relation.
+    """
 
     population_sigmas = coefficient_population_sigmas(
         span_layout.population_sigma,
@@ -137,8 +146,18 @@ def _task_basis_population_normalized_span_error(
     )
     scalar_capacity = target_values.shape[1]
     valid_counts = span_layout.rows.valid_counts
-    live = live_scalar_mask(target_values, valid_counts)
+    live = live_scalar_mask(target_values, valid_counts) & row_validity[:, None]
     normalized_output = normalized_reconstruction_values[:, :scalar_capacity]
+    task_output = restore_coefficient_values(
+        normalized_output,
+        population_sigmas,
+    )
+    task_cover = basis_coefficient_metric_cover(
+        target_values,
+        task_output,
+        span_layout,
+        population_sigmas,
+    )
     zero = torch.zeros_like(normalized_target)
     normalized_target_energy = normalized_target.detach().to(torch.float64)
     normalized_output_energy = normalized_output.detach().to(torch.float64)
@@ -164,9 +183,11 @@ def _task_basis_population_normalized_span_error(
         zero,
     ).sum(1)
     matched_documents = span_layout.rows.document_ids
-    document_count = complete_layout.rows.document_offsets.shape[0] - 1
-    reconstruction_row_counts = (
-        span_layout.rows.document_offsets.diff()
+    document_count = target_layout.rows.document_offsets.shape[0] - 1
+    matched_row_counts = grouped_sum(
+        row_validity.to(torch.int64),
+        matched_documents,
+        document_count,
     )
     return TaskBasisNormalizedRowError(
         normalized_target_squared_sum=grouped_sum(
@@ -184,58 +205,38 @@ def _task_basis_population_normalized_span_error(
             matched_documents,
             document_count,
         ),
+        task_squared_error=grouped_sum(
+            task_cover.squared_error * row_validity,
+            matched_documents,
+            document_count,
+        ),
         differentiable_normalized_squared_error=grouped_sum(
             squared_error,
             matched_documents,
             document_count,
         ),
-        matched_row_counts=torch.bincount(
-            matched_documents,
-            minlength=document_count,
-        ),
+        matched_row_counts=matched_row_counts,
         matched_scalar_counts=grouped_sum(
-            valid_counts,
+            valid_counts * row_validity,
             matched_documents,
             document_count,
         ),
-        target_row_counts=complete_layout.rows.document_offsets.diff(),
+        target_row_counts=target_layout.rows.document_offsets.diff(),
         target_scalar_counts=basis_row_layout_document_scalar_counts(
-            complete_layout.rows
+            target_layout.rows
         ),
-        reconstruction_row_counts=reconstruction_row_counts,
-        reconstruction_scalar_counts=basis_row_layout_document_scalar_counts(
-            span_layout.rows
+        reconstruction_row_counts=matched_row_counts,
+        reconstruction_scalar_counts=grouped_sum(
+            valid_counts * row_validity,
+            matched_documents,
+            document_count,
         ),
     )
-
-
-def task_basis_complete_population_normalized_span_error(
-    target_span_values: torch.Tensor,
-    normalized_span_values: torch.Tensor,
-    normalized_span_layout: PackedBasisLayout,
-    complete_layout: PackedBasisLayout,
-) -> TaskBasisNormalizedRowError:
-    """Measure a decoder span through retained complete storage positions.
-
-    Decoder span layouts are selected from ``complete_layout`` and retain its
-    packed physical positions. The loss consumes that relation directly; it
-    does not reconstruct identity by sorting or joining document/ordinal
-    columns against the complete target.
-    """
-
-    return _task_basis_population_normalized_span_error(
-        target_span_values,
-        normalized_span_values,
-        normalized_span_layout,
-        complete_layout,
-    )
-
-
 __all__ = [
     "PackedTaskBasisDocumentContinuationSchedule",
     "TaskBasisDocumentContinuationSpan",
     "TaskBasisNormalizedRowError",
-    "task_basis_complete_population_normalized_span_error",
+    "task_basis_population_normalized_span_error",
     "task_basis_document_continuation_schedule",
     "task_basis_document_continuation_span",
 ]

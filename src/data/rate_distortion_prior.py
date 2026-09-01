@@ -23,109 +23,126 @@ from .basis_rows import live_scalar_mask
 
 
 class RateDistortionPriorRows(NamedTuple):
-    """Retained rowwise reductions of one bounded rate/distortion ladder.
+    """Compact document reductions and complete-row proposal weights."""
 
-    The first axis of every operating-point tensor is the rate axis and the
-    second is the complete coefficient-row axis. The returned weights are raw;
-    document normalization and the zero-gain uniform law remain outside this
-    operation. Intermediate envelope and rate-increment tensors do not cross
-    this boundary.
-    """
-
-    operating_point_row_distortion: torch.Tensor
-    positive_row_distortion_reduction: torch.Tensor
+    terminal_reference_zero_reconstruction_distortion: torch.Tensor
+    operating_point_document_distortion: torch.Tensor
+    positive_document_distortion_reduction: torch.Tensor
     raw_complete_coefficient_row_weights: torch.Tensor
 
 
-def complete_coefficient_rate_distortion_prior(
-    target_values: torch.Tensor,
-    target_valid_counts: torch.Tensor,
-    reconstruction_values: torch.Tensor,
-    reconstruction_target_row_positions: torch.Tensor,
-    reconstruction_rate_positions: torch.Tensor,
-    rate_coordinates_by_document: torch.Tensor,
+class RateDistortionPriorAccumulator(NamedTuple):
+    """Bounded row-cover fold over one rate-ordered codec telescope."""
+
+    row_distortion_envelope: torch.Tensor
+    raw_complete_coefficient_row_weights: torch.Tensor
+    terminal_reference_zero_reconstruction_distortion: torch.Tensor
+    operating_point_document_distortion: torch.Tensor
+    positive_document_distortion_reduction: torch.Tensor
+    rate_coordinates_by_document: torch.Tensor
+    row_document_ids: torch.Tensor
+
+
+def allocate_rate_distortion_prior_accumulator(
+    complete_row_count: int,
     row_document_ids: torch.Tensor,
-) -> RateDistortionPriorRows:
-    """Lower one codec ladder to exogenous complete-row proposal weights.
+    rate_coordinates_by_document: torch.Tensor,
+) -> RateDistortionPriorAccumulator:
+    """Allocate scalar state; no coefficient or codec payload is retained."""
 
-    ``reconstruction_values`` is one packed ``M x H`` relation.
-    ``reconstruction_target_row_positions`` maps each reconstructed row to one
-    of the ``N`` target rows, and ``reconstruction_rate_positions`` maps it to
-    one of the ``K`` operating points. Rate coordinates are ``K x D`` and
-    ``row_document_ids`` selects the document column for each target row. Rate
-    may be expressed in bits, bytes, bits per second, or another positive
-    scalar resource coordinate selected by the producer.
+    rate_count, document_count = rate_coordinates_by_document.shape
+    return RateDistortionPriorAccumulator(
+        row_distortion_envelope=torch.empty(
+            complete_row_count,
+            dtype=torch.float32,
+            device=row_document_ids.device,
+        ),
+        raw_complete_coefficient_row_weights=torch.zeros(
+            complete_row_count,
+            dtype=torch.float32,
+            device=row_document_ids.device,
+        ),
+        terminal_reference_zero_reconstruction_distortion=torch.zeros(
+            document_count,
+            dtype=torch.float32,
+            device=row_document_ids.device,
+        ),
+        operating_point_document_distortion=torch.zeros(
+            rate_count,
+            document_count,
+            dtype=torch.float32,
+            device=row_document_ids.device,
+        ),
+        positive_document_distortion_reduction=torch.zeros(
+            rate_count,
+            document_count,
+            dtype=torch.float32,
+            device=row_document_ids.device,
+        ),
+        rate_coordinates_by_document=rate_coordinates_by_document,
+        row_document_ids=row_document_ids,
+    )
 
-    Missing packed operating-point rows retain infinite distortion and cannot
-    improve the envelope. Repeated operating-point/target pairs contribute
-    their minimum distortion.
 
-    This operation performs only masked quadratic distortion, a rowwise lower
-    envelope, adjacent differences, and reduction over rate.  It performs no
-    source read, codec invocation, sampling, graph closure, budget realization,
-    document normalization, or zero-gain fallback.
-    """
+def initialize_rate_distortion_prior_reference_cover_(
+    accumulator: RateDistortionPriorAccumulator,
+    complete_row_positions: torch.Tensor,
+    reference_values: torch.Tensor,
+    valid_counts: torch.Tensor,
+) -> None:
+    """Bind one terminal-reference cover as the zero-reconstruction floor."""
 
     live = live_scalar_mask(
-        target_values,
-        target_valid_counts,
+        reference_values,
+        valid_counts,
     ).to(torch.float32)
-    zero_reconstruction_row_distortion = (
-        target_values.to(torch.float32).square() * live
+    row_distortion = (
+        reference_values.to(torch.float32).square() * live
     ).sum(1)
-    reconstructed_live = live.index_select(
+    accumulator.row_distortion_envelope.index_copy_(
         0,
-        reconstruction_target_row_positions,
+        complete_row_positions,
+        row_distortion,
     )
-    packed_operating_point_row_distortion = (
-        (
-            target_values.index_select(
-                0,
-                reconstruction_target_row_positions,
-            )
-            - reconstruction_values
-        )
+    accumulator.terminal_reference_zero_reconstruction_distortion.index_add_(
+        0,
+        accumulator.row_document_ids.index_select(0, complete_row_positions),
+        row_distortion,
+    )
+
+
+def accumulate_rate_distortion_prior_cover_(
+    accumulator: RateDistortionPriorAccumulator,
+    rate_position: int,
+    complete_row_positions: torch.Tensor,
+    reference_values: torch.Tensor,
+    reconstruction_values: torch.Tensor,
+    valid_counts: torch.Tensor,
+) -> None:
+    """Fold one rate/row cover through the cumulative-minimum telescope."""
+
+    live = live_scalar_mask(reference_values, valid_counts).to(torch.float32)
+    row_distortion = (
+        (reference_values - reconstruction_values)
         .to(torch.float32)
         .square()
-        .mul(reconstructed_live)
+        .mul(live)
         .sum(1)
     )
-    target_row_count = target_values.shape[0]
-    rate_count = rate_coordinates_by_document.shape[0]
-    packed_operating_point_positions = (
-        reconstruction_rate_positions * target_row_count
-        + reconstruction_target_row_positions
-    )
-    operating_point_row_distortion = target_values.new_full(
-        (rate_count * target_row_count,),
-        float("inf"),
-        dtype=torch.float32,
-    ).scatter_reduce(
+    prior_envelope = accumulator.row_distortion_envelope.index_select(
         0,
-        packed_operating_point_positions,
-        packed_operating_point_row_distortion,
-        reduce="amin",
-        include_self=True,
-    ).view(
-        rate_count,
-        target_row_count,
+        complete_row_positions,
     )
-    row_distortion_envelope = torch.cummin(
-        torch.cat(
-            (
-                zero_reconstruction_row_distortion[None],
-                operating_point_row_distortion,
-            ),
-            dim=0,
-        ),
-        dim=0,
-    ).values
-    positive_row_distortion_reduction = (
-        row_distortion_envelope[:-1] - row_distortion_envelope[1:]
-    ).clamp_min(0.0)
-    rate_coordinates = rate_coordinates_by_document.to(
+    next_envelope = torch.minimum(prior_envelope, row_distortion)
+    positive_reduction = prior_envelope - next_envelope
+    accumulator.row_distortion_envelope.index_copy_(
+        0,
+        complete_row_positions,
+        next_envelope,
+    )
+    rate_coordinates = accumulator.rate_coordinates_by_document.to(
         dtype=torch.float32,
-        device=target_values.device,
+        device=row_distortion.device,
     )
     rate_increments = torch.diff(
         torch.cat(
@@ -137,22 +154,46 @@ def complete_coefficient_rate_distortion_prior(
         ),
         dim=0,
     )
-    row_rate_increments = rate_increments.index_select(
-        1,
-        row_document_ids,
+    documents = accumulator.row_document_ids.index_select(
+        0,
+        complete_row_positions,
     )
+    accumulator.raw_complete_coefficient_row_weights.index_add_(
+        0,
+        complete_row_positions,
+        positive_reduction
+        / rate_increments[rate_position].index_select(0, documents),
+    )
+    accumulator.operating_point_document_distortion[rate_position].index_add_(
+        0,
+        documents,
+        row_distortion,
+    )
+    accumulator.positive_document_distortion_reduction[rate_position].index_add_(
+        0,
+        documents,
+        positive_reduction,
+    )
+
+
+def finalize_rate_distortion_prior_accumulator(
+    accumulator: RateDistortionPriorAccumulator,
+) -> RateDistortionPriorRows:
+    """Return the compact completed telescope without copying its products."""
+
     return RateDistortionPriorRows(
-        operating_point_row_distortion=operating_point_row_distortion,
-        positive_row_distortion_reduction=(
-            positive_row_distortion_reduction
-        ),
-        raw_complete_coefficient_row_weights=(
-            positive_row_distortion_reduction / row_rate_increments
-        ).sum(0),
+        accumulator.terminal_reference_zero_reconstruction_distortion,
+        accumulator.operating_point_document_distortion,
+        accumulator.positive_document_distortion_reduction,
+        accumulator.raw_complete_coefficient_row_weights,
     )
 
 
 __all__ = [
     "RateDistortionPriorRows",
-    "complete_coefficient_rate_distortion_prior",
+    "RateDistortionPriorAccumulator",
+    "accumulate_rate_distortion_prior_cover_",
+    "allocate_rate_distortion_prior_accumulator",
+    "finalize_rate_distortion_prior_accumulator",
+    "initialize_rate_distortion_prior_reference_cover_",
 ]
