@@ -1474,3 +1474,43 @@ finite-product block-request lowering into shared owners, construct selection
 before value acquisition, provide compact support-RMS authority, and remove the
 complete target/reconstruction and metric-union carriers. No persistent test or
 fixture was created and pytest was not invoked.
+
+## R43 — 2026-08-31 — pushed source-request numerical receipt
+
+Commit `9bdd858af6f8d9ef846d3eaf84996a9dca3cf106` (`Add
+coordinate-addressable source acquisition`) was pushed to `origin/main` and
+workstation branch `runtime/shared-representation-collapse` before workstation
+execution. The committed Mac checkout compiled `codec`, `src`, and `tools`; its
+system Python has no Torch installation, so the Torch-backed import was
+performed only from the pushed revision.
+
+A fresh detached ws-2 worktree at
+`/home/user/attn_demo-runtime-9bdd858a` resolved that exact revision. Its
+`uv run --frozen python` environment compiled the repository and imported the
+shared header, all changed source modules, central source integration,
+checkpoint evaluator, and ordinary trainer under Torch 2.13.0+cu130.
+
+Three non-persistent device comparisons selected repeated first/terminal source
+blocks or coefficient rows and compared the request-local result with the
+complete operation at the same canonical identities:
+
+> ```text
+> MOTION_REQUEST_MAX_ABS_ERROR 0.0
+> MOTION_DOMAIN (10, 32, 32) REQUEST_BLOCKS (0, 47, 0)
+> PULSE_REQUEST_MAX_ABS_ERROR 6.51925802230835e-09
+> PULSE_DOMAIN (8, 13, 4, 6) REQUEST_BLOCKS (0, 23, 0)
+> AUDIO_REQUEST_MAX_ABS_ERROR 8.195638656616211e-08
+> AUDIO_SOURCE_IDENTITY 7 COMPLETE_ROWS 577024
+> AUDIO_REQUESTED_PCM_ROWS 13824 UNIQUE_PCM_ROWS 9984
+> DEVICE NVIDIA GeForce RTX 5090
+> frozen-source-trainer-checkpoint-imports-ok
+> ```
+
+The audio comparison used the live immutable
+`ghost_in_the_shell_audio_v1` service. One valid replica was reachable while
+the desired count was two, so acquisition emitted the required redundancy
+warning and proceeded. The requested four coefficient rows, including a
+duplicate, reduced to 13,824 requested PCM positions and 9,984 unique source
+rows; the service completed five coalesced ranges with no retry. This is
+source-request and linear-algebra equivalence evidence, not an integrated
+pre-read selector, training run, task evaluation, or four-source acceptance.
