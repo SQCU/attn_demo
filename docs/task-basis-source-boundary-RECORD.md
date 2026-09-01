@@ -1166,3 +1166,72 @@ Both checkouts remained clean. This is bounded compilation/import/configuration
 evidence, not a task run, source-data round trip, pre-read rejection
 measurement, or four-source acceptance result. No test was created and pytest
 was not invoked.
+
+## R34 — 2026-08-31 — duplicated source-carrier deletion
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records the next deletion pass under the same authority.
+
+Haar no longer copies height, width, channel count, or level into a specialized
+evidence record. Metrics recover those operands from the already-authored
+complete geometry, and the source reference is only the source-identity tensor.
+`HaarTaskBasisSourceEvidence` and its module are deleted.
+
+Audio no longer constructs `AudioChirpletAnalysisEvidence`. Source identity,
+duration, artifact, and media coordinates remain on the intact
+`PackedAudioClips`; sample geometry, window laws, frame coordinates, channel
+counts, and chirp-rate records are decoded once from the selected document's
+`RecoveredAudioChirpletFunctional`. The repeated window-family field and two
+source-local inverse-permutation scatters are deleted; both swizzles use the
+header-owned `source_order_values` operation.
+
+Motion and pulse echo now share one immutable
+`FiniteProductChirpletFunctional` for block extents, chirp rates, boundary law,
+and support-RMS law while remaining distinct pure-data source cases. The
+generic finite-product preparation consumes that product intact and owns its
+tensor/Q16 lowering. The intermediate
+`AnalyzedFiniteProductChirpletDocuments`,
+`FiniteProductChirpletSourceEvidence`, and
+`FiniteProductChirpletTaskSourceEvidence` products are deleted, as are the
+one-caller motion/pulse analysis wrappers and the fixed 7/9-column address
+constants. Address width is derived once as `1 + 2R`. Pulse axis spacings are
+preparation-only operands and are no longer retained as task evidence.
+
+Exact same-authority row/layout/topology transformations use NamedTuple
+`_replace` rather than unloading and reconstructing every field. Shared task
+preparation types are exported through `src.data.header`, and external codec
+consumers import them there. Direct microbatch-sampling imports remain at the
+configuration/source-case cycle boundary; routing that module through the
+header would create `header -> task_basis_microbatch_sampling ->
+task_basis_source_case -> source module -> header`.
+
+This change removed 642 lines and added 441. Static reference sweeps found no
+Python caller of the deleted products or wrappers, `git diff --check` was
+clean, no test was created, and pytest was not invoked.
+
+## R35 — 2026-08-31 — pushed source-collapse integration receipt
+
+Commit `81357a941ae94c05ff3f01768a0d66dfbbd5db36` (`Collapse duplicated
+coefficient source carriers`) was pushed to `origin/main` and workstation
+branch `runtime/shared-representation-collapse` before workstation execution.
+The committed Mac checkout compiled `codec`, `src`, and `tools`; its frozen
+environment imported the shared header, central source integration, and all
+four source/metric modules. Full trainer imports are unavailable on the Mac
+because that environment does not install Triton.
+
+A fresh detached ws-2 worktree at
+`/home/user/attn_demo-runtime-81357a94` resolved the exact pushed revision. Its
+frozen environment compiled `codec`, `src`, and `tools`, then imported the
+shared header, central source integration, Haar, audio, motion, pulse echo,
+checkpoint evaluation, ordinary training, and autoembedding training:
+
+> ```text
+> REVISION 81357a941ae94c05ff3f01768a0d66dfbbd5db36
+> TORCH 2.13.0+cu130
+> accelerator-imports-ok
+> ```
+
+The detached workstation worktree remained clean. This is compile/import
+integration evidence only. It is not source-data execution, a donor-service
+experiment, pre-read rejection measurement, training, task evaluation, or the
+heterogeneous four-source acceptance run.
