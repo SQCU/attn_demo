@@ -23,7 +23,9 @@ from .header import (
     basis_complete_row_storage_positions,
     basis_scalar_histogram_kl,
     coefficient_population_sigmas,
+    exclusive_prefix_offsets,
     finalize_normalized_group_histogram_kl,
+    packed_document_ids,
     primary_task_basis_document_metrics,
     weighted_grouped_coordinate_covariance,
 )
@@ -173,17 +175,8 @@ def _compact_audio_time_bins(
         - minimum_by_document
         + occupied.to(torch.int64)
     )
-    group_offsets = torch.cat(
-        (group_counts.new_zeros(1), group_counts.cumsum(0))
-    )
-    document_ids = torch.repeat_interleave(
-        torch.arange(
-            document_count,
-            dtype=torch.int64,
-            device=union.addresses.device,
-        ),
-        group_counts,
-    )
+    group_offsets = exclusive_prefix_offsets(group_counts)
+    document_ids = packed_document_ids(group_offsets)
     group_positions = torch.arange(
         document_ids.shape[0],
         dtype=torch.int64,

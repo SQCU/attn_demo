@@ -52,6 +52,7 @@ from src.data.task_basis_types import CoefficientRowSelectionPreparation
 from src.data.header import (
     accumulate_task_basis_document_span_receipt_relation,
     allocate_task_basis_document_receipt_relation,
+    basis_rows_with_values,
     materialize_task_basis_document_rows,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
@@ -272,7 +273,7 @@ def _evaluate_complete_document(
     encoder_dependency_physical_row_counts = []
     receipts = allocate_task_basis_document_receipt_relation(
         prepared.target.complete.rows.values,
-        decoding.complete_layout,
+        decoding.metadata.complete_layout,
         decoder_span_count,
     )
     for span_ordinal in range(decoder_span_count):
@@ -347,7 +348,7 @@ def _evaluate_complete_document(
             receipts,
             span_ordinal,
             document_span.owned_body_row_positions,
-            span_output.rows,
+            basis_rows_with_values(span_output.layout, span_output.values),
         )
         del span_output, recompute_span, document_span
         del dependency_spans, dependency_latent_parts
@@ -355,7 +356,7 @@ def _evaluate_complete_document(
         del selected_decoder_body_positions
     reconstruction_rows = materialize_task_basis_document_rows(
         receipts,
-        decoding.complete_layout,
+        decoding.metadata.complete_layout,
     )
     return ExhaustiveTaskBasisDocumentEvaluation(
         reconstruction_rows=reconstruction_rows,
@@ -403,8 +404,6 @@ class SelectionEvaluationAccumulator(NamedTuple):
 def _consume_required_source_form_artifact(
     source_case,
     device: torch.device,
-    prepared,
-    rows,
     interpretation,
     relation,
     selection_preparation: CoefficientRowSelectionPreparation,
@@ -415,8 +414,6 @@ def _consume_required_source_form_artifact(
     arrival = publish_task_basis_evaluation_artifacts(
         source_case,
         device,
-        prepared,
-        rows,
         interpretation,
         relation,
         selection_preparation,
@@ -505,8 +502,6 @@ def _evaluate_identity_selection(
                 _consume_required_source_form_artifact(
                     source_case,
                     device,
-                    prepared,
-                    reconstruction_rows,
                     interpretation,
                     task_relation,
                     selection_preparation,
@@ -610,7 +605,6 @@ def _representative_artifact_publication_receipt(
 
 def _complete_selection_evaluation(
     accumulator: SelectionEvaluationAccumulator,
-    physical_row_capacity: int,
     publish_artifacts: bool,
 ) -> dict[str, object]:
     selection = accumulator.selection_preparation
@@ -777,7 +771,6 @@ def _evaluate_member(
     reports = [
         _complete_selection_evaluation(
             accumulator,
-            physical_row_capacity,
             publish_artifacts,
         )
         for accumulator in accumulators

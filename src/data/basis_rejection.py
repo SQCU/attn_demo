@@ -25,7 +25,11 @@ from .basis_rows import (
     PackedBasisRows,
 )
 from .product_refinement import bounded_maximum_stage
-from .source_sampling import mix_uint64, unsigned_remainder
+from .source_sampling import (
+    exclusive_prefix_offsets,
+    mix_uint64,
+    unsigned_remainder,
+)
 from .task_basis_types import UniformIntegerCoefficientRowBudgetDistribution
 
 
@@ -321,9 +325,7 @@ def realize_coefficient_row_pdf_budget(
         node_row_counts[activates_under_budget],
     )
     cumulative_costs = activation_row_costs.cumsum(0)
-    cumulative_with_origin = torch.cat(
-        (cumulative_costs.new_zeros(1), cumulative_costs)
-    )
+    cumulative_with_origin = exclusive_prefix_offsets(activation_row_costs)
     document_cost_origins = cumulative_with_origin.index_select(
         0,
         complete.document_offsets[:-1],
@@ -424,9 +426,7 @@ def epsilon_ztc_complete_coefficient_row_pdf(
         0,
         edge_documents,
     )
-    edge_atom_offsets = torch.cat(
-        (atom_counts.new_zeros(1), atom_counts.cumsum(0))
-    )
+    edge_atom_offsets = exclusive_prefix_offsets(atom_counts)
     edge_positions = torch.repeat_interleave(
         torch.arange(
             child_nodes.shape[0],
@@ -571,9 +571,7 @@ def realize_basis_selection(
             coefficient_positions,
         ),
         document_ids=documents,
-        document_offsets=torch.cat(
-            (document_counts.new_zeros(1), document_counts.cumsum(0))
-        ),
+        document_offsets=exclusive_prefix_offsets(document_counts),
     )
     retained_energy = complete_coefficient_energy.new_zeros(document_count)
     retained_energy.index_add_(

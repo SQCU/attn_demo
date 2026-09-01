@@ -35,7 +35,3 @@ def representative_document_indices(
 __all__ = [
     "representative_document_indices",
 ]
-
-
-def retain_arrived_values(values):
-    return values

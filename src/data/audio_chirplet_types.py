@@ -19,6 +19,32 @@ CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD = 5
 SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD = 6
 CHIRPLET_RATE_ASSIGNMENT_RECORD = 7
 SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT = 4
+RECTANGULAR_WINDOW_IDENTIFIER = 1
+SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER = 2
+
+
+def audio_chirplet_window_values(
+    length: int,
+    identifier: int,
+    *,
+    device: torch.device,
+) -> torch.Tensor:
+    """Construct the exact window shared by analysis and dual synthesis."""
+
+    match identifier:
+        case 1:
+            return torch.ones(length, dtype=torch.float32, device=device)
+        case 2:
+            return torch.hann_window(
+                length,
+                periodic=True,
+                dtype=torch.float32,
+                device=device,
+            ).sqrt()
+        case unsupported:
+            raise TypeError(
+                f"unsupported chirplet window identifier {unsupported!r}"
+            )
 
 
 def audio_chirplet_demodulations(
@@ -150,11 +176,14 @@ __all__ = [
     "CHIRPLET_WINDOW_FAMILY_RECORD",
     "CHIRP_RATE_ADDRESS_COLUMN",
     "SIGNED_FREQUENCY_ADDRESS_COLUMN",
+    "SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER",
     "SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT",
     "SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD",
+    "RECTANGULAR_WINDOW_IDENTIFIER",
     "WINDOW_FAMILY_ADDRESS_COLUMN",
     "WINDOW_ORDINAL_ADDRESS_COLUMN",
     "audio_chirplet_assigned_rate_indices",
     "audio_chirplet_config_from_mapping",
     "audio_chirplet_demodulations",
+    "audio_chirplet_window_values",
 ]

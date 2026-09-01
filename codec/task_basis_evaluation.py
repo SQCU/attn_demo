@@ -12,10 +12,13 @@ from de_fault_transformer.cuda_arrival import (
     CudaDoubleBufferedArrivalPublisher,
 )
 
+from codec.task_basis_quality import quality_metric_case
+
 from src.data.header import (
     TaskMetricRelation,
     TaskMetricTable,
 )
+
 
 class TaskMetricTableHostReceipt(NamedTuple):
     """Compact host arrival for one device metric table."""
@@ -658,20 +661,6 @@ def _metric_distribution_from_receipt(
             }
 
 
-def _reported_quality_metric(name: str) -> bool:
-    """Select only the requested coefficient/source-form quality measures."""
-
-    match name, tuple(name.split("_")):
-        case "total_coefficient_mse" | "coefficient_histogram_kl", _:
-            return True
-        case _, ("error", "after", *_, "mse"):
-            return True
-        case _, ("channel", "histogram", "kl", "after", *_):
-            return True
-        case _:
-            return False
-
-
 def serialize_task_basis_quality_relation(
     relation: TaskMetricRelationHostReceipt,
 ) -> dict[str, object]:
@@ -690,10 +679,10 @@ def serialize_task_basis_quality_relation(
     for table in receipt.tables:
         selected_positions = []
         for position, name in enumerate(table.metric_names):
-            match _reported_quality_metric(name):
-                case True:
+            match quality_metric_case(name, required=False):
+                case "mse" | "channel_histogram_kl":
                     selected_positions.append(position)
-                case False:
+                case None:
                     pass
         metric_positions = tuple(selected_positions)
         match metric_positions:

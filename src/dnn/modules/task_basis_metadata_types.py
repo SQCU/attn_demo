@@ -7,7 +7,7 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 
 from src.data.header import PackedBasisLayout
 
-from .task_basis_graph_field_rvq import GraphFieldRVQCode
+from .packed_token_documents import PackedTokenDocuments
 
 
 class PackedTaskBasisMetadataTokens(NamedTuple):
@@ -22,8 +22,8 @@ class PackedTaskBasisMetadataTokens(NamedTuple):
 
 class DecodedTaskBasisMetadata(NamedTuple):
     geometry: PackedIntegerDescriptorRows
-    intrinsic_code: GraphFieldRVQCode
-    realized_code: GraphFieldRVQCode
+    intrinsic_code: PackedTokenDocuments
+    realized_code: PackedTokenDocuments
     complete_layout: PackedBasisLayout
     layout: PackedBasisLayout
 

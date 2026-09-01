@@ -38,6 +38,15 @@ _PULSE_ECHO_PRESENTATION_FUNCTIONAL = (
 )
 
 
+def pulse_echo_evaluation_context() -> Mapping[str, object]:
+    """Publish the source-owned interpretation and presentation identities."""
+
+    return {
+        "secondary_interpretation": _PULSE_ECHO_SOURCE_FORM_FUNCTIONAL,
+        "presentation": _PULSE_ECHO_PRESENTATION_FUNCTIONAL,
+    }
+
+
 def chromatic_range_beam_projection(values: torch.Tensor) -> torch.Tensor:
     """Apply the pulse-selected chromatic range/beam projection."""
 
@@ -65,12 +74,10 @@ def chromatic_range_beam_projection(values: torch.Tensor) -> torch.Tensor:
 
 
 def interpret_pulse_echo_output(
-    evaluation_configuration: Mapping[str, object],
     prepared,
     rows: PackedBasisRows,
     geometry,
 ) -> TaskBasisInterpretation:
-    del evaluation_configuration
     match prepared.source_reference:
         case FiniteProductChirpletTaskSourceEvidence(
             fields=PackedPulseEchoFields() as fields,
@@ -95,15 +102,12 @@ def interpret_pulse_echo_output(
 
 def publish_pulse_echo_evaluation_artifacts(
     device: torch.device,
-    prepared,
-    rows: PackedBasisRows,
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
     selection_preparation: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:
-    del prepared, rows
     match interpretation.target, interpretation.reconstruction:
         case (None, _) | (_, None):
             return None
@@ -142,6 +146,7 @@ def publish_pulse_echo_evaluation_artifacts(
 
 
 __all__ = [
+    "pulse_echo_evaluation_context",
     "interpret_pulse_echo_output",
     "publish_pulse_echo_evaluation_artifacts",
 ]

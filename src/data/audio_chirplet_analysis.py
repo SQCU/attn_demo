@@ -17,10 +17,13 @@ from .audio_chirplet_types import (
     CHIRPLET_RATE_ASSIGNMENT_RECORD,
     CHIRPLET_RATE_RECORD,
     CHIRPLET_WINDOW_FAMILY_RECORD,
+    RECTANGULAR_WINDOW_IDENTIFIER,
+    SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER,
     SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
     SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
     audio_chirplet_assigned_rate_indices,
     audio_chirplet_demodulations,
+    audio_chirplet_window_values,
 )
 from .audio_media import PackedAudioClips
 from .header import (
@@ -37,14 +40,13 @@ from .header import (
     live_row_energy,
     lower_declared_documents,
     mix_uint64,
+    packed_document_ids,
     refinement_schedule_event_rows,
     stacked_axis_records,
     unsigned_remainder,
 )
 
 
-RECTANGULAR_WINDOW_IDENTIFIER = 1
-SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER = 2
 ZERO_EXTENSION_BOUNDARY_IDENTIFIER = 1
 PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER = 2
 SAMPLE_IDENTITY_PHASE_WINDOW_ROUND_ROBIN_IDENTIFIER = 1
@@ -92,26 +94,6 @@ class _RootedCompleteFrameRows(NamedTuple):
     generator_row_positions: torch.Tensor
 
 
-def _window_values(
-    length: int,
-    law: str,
-    *,
-    device: torch.device,
-) -> torch.Tensor:
-    match law:
-        case "rectangular_v1":
-            return torch.ones(length, dtype=torch.float32, device=device)
-        case "sqrt_hann_periodic_v1":
-            return torch.hann_window(
-                length,
-                periodic=True,
-                dtype=torch.float32,
-                device=device,
-            ).sqrt()
-        case unsupported:
-            raise TypeError(f"unsupported chirplet window law {unsupported!r}")
-
-
 def _window_law_identifier(law: str) -> int:
     match law:
         case "rectangular_v1":
@@ -155,14 +137,7 @@ def _packed_windows(
         rounding_mode="floor",
     )
     window_offsets = exclusive_prefix_offsets(window_counts)
-    documents = torch.repeat_interleave(
-        torch.arange(
-            sample_counts.shape[0],
-            dtype=torch.int64,
-            device=clips.samples.values.device,
-        ),
-        window_counts,
-    )
+    documents = packed_document_ids(window_offsets)
     ordinals = (
         torch.arange(
             int(window_offsets[-1]),
@@ -263,9 +238,9 @@ def _complete_frame_row_chunks(
             hop=hop,
             first_window_start=first_window_start,
         )
-        window = _window_values(
+        window = audio_chirplet_window_values(
             length,
-            config.window_law,
+            _window_law_identifier(config.window_law),
             device=clips.samples.values.device,
         )
         signed_frequencies = _signed_frequencies(

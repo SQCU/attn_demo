@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 import torch
 
-from .counted_document_ids import document_mean
+from .document_reductions import document_mean
 import torch.nn.functional as F
 from dc_attention import ProjectedAttention, lower_block_mask_to_csr
 from de_fault_transformer.factorized_projection import (

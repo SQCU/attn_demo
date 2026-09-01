@@ -37,6 +37,15 @@ _AUDIO_PRESENTATION_FUNCTIONAL = (
 )
 
 
+def audio_chirplet_evaluation_context() -> Mapping[str, object]:
+    """Publish the source-owned interpretation and presentation identities."""
+
+    return {
+        "secondary_interpretation": AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
+        "presentation": _AUDIO_PRESENTATION_FUNCTIONAL,
+    }
+
+
 def _audio_source_forms_match(target, reconstruction) -> bool:
     samples = reconstruction.samples
     return (
@@ -87,8 +96,6 @@ def interpret_audio_chirplet_output(
 
 def publish_audio_chirplet_evaluation_artifacts(
     device: torch.device,
-    prepared,
-    rows: PackedBasisRows,
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
     selection_preparation: CoefficientRowSelectionPreparation,
@@ -97,7 +104,6 @@ def publish_audio_chirplet_evaluation_artifacts(
 ) -> SourceFormArtifactArrival | None:
     """Publish only selected waveform forms and their ``4 * difference``."""
 
-    del prepared, rows
     target = interpretation.target
     reconstruction = interpretation.reconstruction
     match target, reconstruction:
@@ -136,6 +142,7 @@ def publish_audio_chirplet_evaluation_artifacts(
 
 
 __all__ = [
+    "audio_chirplet_evaluation_context",
     "interpret_audio_chirplet_output",
     "publish_audio_chirplet_evaluation_artifacts",
 ]

@@ -636,12 +636,6 @@ def pulse_echo_task_metric_relation(
     )
 
 
-def pulse_echo_source_metrics(
-    source: PulseEchoSource,
-) -> Mapping[str, float | int]:
-    return {}
-
-
 __all__ = [
     "PULSE_ECHO_RUNTIME_SCALAR_COUNT",
     "PackedPulseEchoFields",
@@ -651,6 +645,5 @@ __all__ = [
     "analyze_pulse_echo_source",
     "open_pulse_echo_source",
     "pulse_echo_config_from_mapping",
-    "pulse_echo_source_metrics",
     "pulse_echo_task_metric_relation",
 ]

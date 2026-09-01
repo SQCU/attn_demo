@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import torch
 
+from .source_sampling import exclusive_prefix_offsets
+
 
 def local_causal_predecessor_starts(
     document_ids: torch.Tensor,
@@ -54,9 +56,7 @@ def local_causal_predecessor_starts(
         )
         .add(1)
     )
-    position_bases = torch.cat(
-        (position_extents.new_zeros(1), position_extents.cumsum(0))
-    )
+    position_bases = exclusive_prefix_offsets(position_extents)
     packed = logical_positions + position_bases.index_select(0, document_ids)
     return torch.searchsorted(
         packed,
@@ -159,12 +159,7 @@ def union_rows(
         )
     )
     run_lengths = run_stops - run_starts + 1
-    run_offsets = torch.cat(
-        (
-            run_lengths.new_zeros(1),
-            run_lengths.cumsum(0)[:-1],
-        )
-    )
+    run_offsets = exclusive_prefix_offsets(run_lengths)[:-1]
     within = torch.arange(
         int(run_lengths.sum()),
         dtype=torch.int64,

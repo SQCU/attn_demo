@@ -4,22 +4,25 @@ from typing import NamedTuple
 
 import torch
 
-from .task_basis_encoder import _initialize_identity_projection_
 from de_fault_transformer.factorized_projection import (
     ConfiguredLatentEmbedding,
     ConfiguredProjection,
 )
 from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQTokenLayout
 from torch import nn
-from src.data.header import PackedBasisLayout, PackedBasisRows
+from src.data.header import PackedBasisLayout
 
 from .packed_causal_transformer import PackedCausalTransformer
+from .projection_initialization import initialize_identity_projection_
 from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixLayout,
 )
 from .task_basis_tokenizer_config import TaskBasisSITConfig
-from .task_basis_metadata_types import DecodedTaskBasisMetadata
+from .task_basis_metadata_types import (
+    DecodedTaskBasisMetadata,
+    PackedTaskBasisMetadataTokens,
+)
 
 
 class TaskBasisDocumentDecoding(NamedTuple):
@@ -31,9 +34,7 @@ class TaskBasisDocumentDecoding(NamedTuple):
     """
 
     metadata: DecodedTaskBasisMetadata
-    complete_layout: PackedBasisLayout
-    header_token_ids: torch.Tensor
-    header_document_offsets: torch.Tensor
+    metadata_tokens: PackedTaskBasisMetadataTokens
     sequence_layout: PackedLiteralPrefixLayout
     selected_content_layout: PackedBasisLayout
     selected_encoder_body_positions: torch.Tensor
@@ -42,8 +43,9 @@ class TaskBasisDocumentDecoding(NamedTuple):
 class TaskBasisDecoderSpanOutput(NamedTuple):
     """Newly owned coefficient rows from one exact continuation span."""
 
-    normalized_rows: PackedBasisRows
-    rows: PackedBasisRows
+    layout: PackedBasisLayout
+    normalized_values: torch.Tensor
+    values: torch.Tensor
     owned_hidden_rows: torch.Tensor
 
 
@@ -100,12 +102,10 @@ class TaskBasisDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        _initialize_identity_projection_(self.coarsest_basis_row_unembedding)
-        _initialize_identity_projection_(self.refined_basis_row_unembedding)
+        initialize_identity_projection_(self.coarsest_basis_row_unembedding)
+        initialize_identity_projection_(self.refined_basis_row_unembedding)
 
 
 __all__ = [
     "TaskBasisDecoder",
-    "TaskBasisDecoderSpanOutput",
-    "TaskBasisDocumentDecoding",
 ]

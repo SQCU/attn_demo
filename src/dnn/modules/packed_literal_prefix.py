@@ -5,6 +5,8 @@ from typing import NamedTuple
 import torch
 from torch import nn
 
+from src.data.header import exclusive_prefix_offsets, packed_document_ids
+
 
 class PackedLiteralPrefixLayout(NamedTuple):
     document_offsets: torch.Tensor
@@ -34,18 +36,10 @@ def prepare_packed_literal_prefix_layout(
         device=literal_offsets.device,
         dtype=torch.int64,
     )
-    document_ids = torch.arange(
-        literal_offsets.shape[0] - 1,
-        dtype=torch.int64,
-        device=literal_offsets.device,
-    )
     literal_lengths = literal_offsets.diff()
     continuous_lengths = continuous_offsets.diff()
-    literal_documents = torch.repeat_interleave(document_ids, literal_lengths)
-    continuous_documents = torch.repeat_interleave(
-        document_ids,
-        continuous_lengths,
-    )
+    literal_documents = packed_document_ids(literal_offsets)
+    continuous_documents = packed_document_ids(continuous_offsets)
     literal_positions = (
         torch.arange(literal_offsets[-1], device=literal_offsets.device)
         + continuous_offsets[literal_documents]
@@ -54,22 +48,15 @@ def prepare_packed_literal_prefix_layout(
         torch.arange(continuous_offsets[-1], device=literal_offsets.device)
         + literal_offsets[continuous_documents + 1]
     )
-    document_offsets = torch.cat(
-        (
-            torch.zeros(1, dtype=torch.int64, device=literal_offsets.device),
-            torch.cumsum(literal_lengths + continuous_lengths, dim=0),
-        )
+    document_offsets = exclusive_prefix_offsets(
+        literal_lengths + continuous_lengths
     )
     physical_positions = torch.arange(
         document_offsets[-1],
         dtype=torch.int64,
         device=literal_offsets.device,
     )
-    packed_documents = torch.bucketize(
-        physical_positions,
-        document_offsets[1:],
-        right=True,
-    )
+    packed_documents = packed_document_ids(document_offsets)
     return PackedLiteralPrefixLayout(
         document_offsets=document_offsets,
         document_ids=packed_documents,

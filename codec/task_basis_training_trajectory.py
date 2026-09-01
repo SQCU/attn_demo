@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from codec.literal_numeric import literal_integer
-from codec.task_basis_evidence_receipt import quality_metric_case
+from codec.task_basis_quality import quality_metric_case
 from codec.metric_figure_rendering import (
     MetricSeries,
     metric_figure_layout_from_mapping,
@@ -606,13 +606,6 @@ def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
     }
 
 
-def _overview_panels(
-    series: tuple[TelemetryMetricSeries, ...],
-) -> tuple[MetricSeries, ...]:
-    return tuple(_telemetry_panel(item) for item in series)
-
-
-
 def _quality_metric_panel(series: TrainingMetricSeries) -> MetricSeries:
     deviations = tuple(
         math.sqrt(max(variance, 0.0)) for variance in series.variance
@@ -680,7 +673,7 @@ def _write_training_overview(
     output.mkdir(parents=True, exist_ok=True)
     overview_path = write_metric_grid(
         output / "training_overview.png",
-        _overview_panels(telemetry),
+        tuple(_telemetry_panel(item) for item in telemetry),
         layout._replace(
             rows=(len(telemetry) + layout.columns - 1) // layout.columns,
         ),
@@ -699,7 +692,7 @@ def _write_training_overview(
             ).hexdigest(),
             "telemetry": repository_reference(telemetry_path),
             "series": [
-                dict(item._asdict()) for item in telemetry
+                item._asdict() for item in telemetry
             ],
             "figures": [repository_reference(overview_path)],
             "overview_figure": repository_reference(overview_path),

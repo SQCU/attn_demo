@@ -21,7 +21,7 @@ from de_fault_transformer.counted_terminal import (
 )
 from dc_attention import ProjectedAttention
 
-from src.data.header import local_causal_reachable_rows
+from src.data.header import exclusive_prefix_offsets, local_causal_reachable_rows
 
 from .capacity_execution import (
     capacity_padded_span_operands,
@@ -82,9 +82,7 @@ def packed_causal_recompute_span(
         input_document_ids,
         minlength=available_document_offsets.shape[0] - 1,
     )
-    input_document_offsets = torch.cat(
-        (document_counts.new_zeros(1), document_counts.cumsum(0))
-    )
+    input_document_offsets = exclusive_prefix_offsets(document_counts)
     owned_input_physical_positions = torch.searchsorted(
         input_physical_positions,
         owned_physical_positions,

@@ -39,6 +39,7 @@ from codec.task_basis_source_operations import (
     prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.header import (
+    basis_rows_with_values,
     task_basis_complete_population_normalized_span_error,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
@@ -528,8 +529,11 @@ def _packed_training_cover_round(
         )
         coefficient_error = task_basis_complete_population_normalized_span_error(
             full.complete_rows,
-            decoder_output.normalized_rows,
-            prepared_decoding.complete_layout,
+            basis_rows_with_values(
+                decoder_output.layout,
+                decoder_output.normalized_values,
+            ),
+            prepared_decoding.metadata.complete_layout,
             complete_document_row_counts,
             complete_document_scalar_counts,
         )

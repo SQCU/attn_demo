@@ -19,6 +19,7 @@ from codec.task_basis_selection_serialization import (
     coefficient_row_budget_from_mapping,
     coefficient_row_budget_mapping,
 )
+from codec.task_basis_quality import quality_metric_case
 from src.data.task_basis_types import (
     UniformIntegerCoefficientRowBudgetDistribution,
 )
@@ -63,25 +64,6 @@ def _four_times_difference_magnification(
         case unsupported:
             raise ValueError(
                 f"{scope} must be the declared 4x difference, not "
-                f"{unsupported!r}"
-            )
-
-
-def quality_metric_case(
-    name: str,
-) -> Literal["mse", "channel_histogram_kl"]:
-    match name, tuple(name.split("_")):
-        case "total_coefficient_mse", _:
-            return "mse"
-        case _, ("error", "after", *_, "mse"):
-            return "mse"
-        case "coefficient_histogram_kl", _:
-            return "channel_histogram_kl"
-        case _, ("channel", "histogram", "kl", "after", *_):
-            return "channel_histogram_kl"
-        case unsupported:
-            raise ValueError(
-                "ordinary evaluation retained a disallowed quality metric: "
                 f"{unsupported!r}"
             )
 

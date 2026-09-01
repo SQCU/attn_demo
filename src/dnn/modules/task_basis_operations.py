@@ -25,19 +25,18 @@ from src.data.header import (
     basis_rows_with_values,
     basis_graph_field_document_relation,
     coefficient_population_sigmas,
+    exclusive_prefix_offsets,
     live_scalar_mask,
     local_causal_cone_starts,
     maximal_capacity_partition,
+    packed_document_ids,
     precondition_coefficient_values,
     prepare_epsilon_ztc_relation,
     restore_coefficient_values,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
 )
-from .counted_document_ids import (
-    counted_document_ids,
-    document_sum,
-)
+from .document_reductions import document_sum
 from .packed_causal_transformer import (
     PackedCausalRecomputeSpan,
     PackedCausalTransformerWorkspace,
@@ -66,13 +65,12 @@ from .task_basis_encoder import (
     PreparedEpsilonZTCEncoding,
     PreparedTaskBasisEncoding,
     TaskBasisEncoderOutput,
-    TaskBasisEncoding,
 )
-from .task_basis_graph_field_rvq import GraphFieldRVQCode
 from .task_basis_metadata_types import (
     DecodedTaskBasisMetadata,
     PackedTaskBasisMetadataTokens,
 )
+from .packed_token_documents import PackedTokenDocuments
 
 match TYPE_CHECKING:
     case True:
@@ -83,11 +81,6 @@ match TYPE_CHECKING:
         from .task_basis_tokenizer import TaskBasisSpectralTokenizer
     case False:
         pass
-
-
-class PackedTokenDocuments(NamedTuple):
-    token_ids: torch.Tensor
-    document_offsets: torch.Tensor
 
 
 class TaskBasisExecutionWorkspace(NamedTuple):
@@ -121,7 +114,7 @@ def _packed_document_offsets(
     document_count: int,
 ) -> torch.Tensor:
     counts = torch.bincount(document_ids, minlength=document_count)
-    return torch.cat((counts.new_zeros(1), counts.cumsum(0)))
+    return exclusive_prefix_offsets(counts)
 
 
 def _activation_projection_flop_factor(activation: str) -> int:
@@ -327,18 +320,8 @@ def _concatenate_document_token_sequences(
         tuple(sequence.document_offsets.diff() for sequence in sequences)
     )
     total_lengths = lengths.sum(0)
-    document_offsets = torch.cat(
-        (
-            total_lengths.new_zeros(1),
-            total_lengths.cumsum(0),
-        )
-    )
+    document_offsets = exclusive_prefix_offsets(total_lengths)
     token_ids = sequences[0].token_ids.new_empty(document_offsets[-1])
-    documents = torch.arange(
-        document_count,
-        dtype=torch.int64,
-        device=token_ids.device,
-    )
     preceding = torch.zeros_like(total_lengths)
     for sequence, namespace, sequence_lengths in zip(
         sequences,
@@ -346,7 +329,7 @@ def _concatenate_document_token_sequences(
         lengths,
         strict=True,
     ):
-        source_documents = torch.repeat_interleave(documents, sequence_lengths)
+        source_documents = packed_document_ids(sequence.document_offsets)
         source_positions = torch.arange(
             source_documents.shape[0],
             device=token_ids.device,
@@ -377,7 +360,7 @@ def _geometry_token_documents(
 ) -> PackedTokenDocuments:
     """Recover the exact first prefix from its fixed RVQ framing token."""
 
-    documents = counted_document_ids(document_offsets, token_ids.shape[0])
+    documents = packed_document_ids(document_offsets)
     local_ordinals = (
         torch.arange(token_ids.shape[0], device=token_ids.device)
         - document_offsets.index_select(0, documents)
@@ -402,7 +385,7 @@ def _geometry_token_documents(
     )
     active = local_ordinals <= terminals.index_select(0, documents)
     lengths = torch.bincount(documents[active], minlength=document_count)
-    offsets = torch.cat((lengths.new_zeros(1), lengths.cumsum(0)))
+    offsets = exclusive_prefix_offsets(lengths)
     return PackedTokenDocuments(token_ids[active], offsets)
 
 
@@ -414,7 +397,7 @@ def _metadata_field_token_documents(
     counts: torch.Tensor,
     namespace: int,
 ) -> PackedTokenDocuments:
-    documents = counted_document_ids(document_offsets, token_ids.shape[0])
+    documents = packed_document_ids(document_offsets)
     local_ordinals = (
         torch.arange(token_ids.shape[0], device=token_ids.device)
         - document_offsets.index_select(0, documents)
@@ -422,7 +405,7 @@ def _metadata_field_token_documents(
     begins = geometry_lengths + preceding_counts
     relative = local_ordinals - begins.index_select(0, documents)
     active = (relative >= 0) & (relative < counts.index_select(0, documents))
-    offsets = torch.cat((counts.new_zeros(1), counts.cumsum(0)))
+    offsets = exclusive_prefix_offsets(counts)
     return PackedTokenDocuments(token_ids[active] - namespace, offsets)
 
 
@@ -489,10 +472,7 @@ def _geometry_rvq_fit_contribution(
         row_fit_numerator = row_fit_numerator + row_fit * active_float
         row_fit_count = row_fit_count + active_float
     document_count = rows.document_row_offsets.shape[0] - 1
-    document_ids = counted_document_ids(
-        rows.document_row_offsets,
-        rows.values.shape[0],
-    )
+    document_ids = packed_document_ids(rows.document_row_offsets)
     document_fit_numerator = document_sum(
         row_fit_numerator,
         document_ids,
@@ -561,14 +541,8 @@ def decode_task_basis_metadata(
         realized_counts,
         realized_namespace,
     )
-    intrinsic_code = GraphFieldRVQCode(
-        intrinsic_tokens.token_ids,
-        intrinsic_tokens.document_offsets,
-    )
-    realized_code = GraphFieldRVQCode(
-        realized_tokens.token_ids,
-        realized_tokens.document_offsets,
-    )
+    intrinsic_code = intrinsic_tokens
+    realized_code = realized_tokens
     return DecodedTaskBasisMetadata(
         geometry=geometry,
         intrinsic_code=intrinsic_code,
@@ -591,8 +565,8 @@ def encode_task_basis_metadata(
     realized = realized_rvq(packet.realized_sparsity)
     sparsity_token_counts = torch.stack(
         (
-            intrinsic.code.document_token_offsets.diff(),
-            realized.code.document_token_offsets.diff(),
+            intrinsic.code.document_offsets.diff(),
+            realized.code.document_offsets.diff(),
         ),
         dim=1,
     )
@@ -623,11 +597,11 @@ def encode_task_basis_metadata(
             ),
             PackedTokenDocuments(
                 intrinsic.code.token_ids,
-                intrinsic.code.document_token_offsets,
+                intrinsic.code.document_offsets,
             ),
             PackedTokenDocuments(
                 realized.code.token_ids,
-                realized.code.document_token_offsets,
+                realized.code.document_offsets,
             ),
         ),
         (0, intrinsic_namespace, realized_namespace),
@@ -746,7 +720,7 @@ def _literal_token_document_prefix(
     document_offsets: torch.Tensor,
     prefix_counts: torch.Tensor,
 ) -> PackedTokenDocuments:
-    documents = counted_document_ids(document_offsets, token_ids.shape[0])
+    documents = packed_document_ids(document_offsets)
     local_ordinals = (
         torch.arange(token_ids.shape[0], device=token_ids.device)
         - document_offsets.index_select(0, documents)
@@ -754,9 +728,7 @@ def _literal_token_document_prefix(
     retained = local_ordinals < prefix_counts.index_select(0, documents)
     return PackedTokenDocuments(
         token_ids=token_ids[retained],
-        document_offsets=torch.cat(
-            (prefix_counts.new_zeros(1), prefix_counts.cumsum(0))
-        ),
+        document_offsets=exclusive_prefix_offsets(prefix_counts),
     )
 
 
@@ -808,8 +780,6 @@ def prepare_task_basis_document_encoding(
         decoded_metadata=decoded,
         aligned_rows=aligned,
         sequence_layout=literal_layout,
-        content_layout=decoded.layout,
-        complete_layout=packet.complete_layout,
         epsilon_ztc=_prepare_epsilon_ztc_encoding(
             packet,
             metadata,
@@ -830,7 +800,6 @@ class EpsilonZTCCandidateExecutionSpan(NamedTuple):
 
     candidate_positions: torch.Tensor
     key_physical_positions: torch.Tensor
-    deep_input_key_physical_positions: torch.Tensor
     deep_recompute_span: PackedCausalRecomputeSpan
 
 
@@ -876,7 +845,7 @@ def materialize_task_basis_encoder_span(
         )
     )
     body_layout = _select_task_basis_layout_positions(
-        prepared.content_layout,
+        prepared.decoded_metadata.layout,
         positions.continuous_row_positions,
     )
     body_rows = embed_task_basis_rows(
@@ -966,7 +935,7 @@ def materialize_epsilon_ztc_key_rows(
         )
     )
     coefficient_layout = _select_task_basis_layout_positions(
-        prepared.content_layout,
+        prepared.decoded_metadata.layout,
         coefficient_row_positions,
     )
     coefficient_rows = embed_task_basis_rows(
@@ -1340,9 +1309,6 @@ def epsilon_ztc_candidate_execution_spans(
             EpsilonZTCCandidateExecutionSpan(
                 candidate_positions=candidate_positions,
                 key_physical_positions=key_physical_positions,
-                deep_input_key_physical_positions=(
-                    deep_span.input_physical_positions
-                ),
                 deep_recompute_span=deep_span,
             )
         )
@@ -1454,7 +1420,7 @@ def encode_deep_epsilon_ztc_candidate_span(
         materialize_epsilon_ztc_key_rows(
             model,
             prepared,
-            span.deep_input_key_physical_positions,
+            span.deep_recompute_span.input_physical_positions,
         ),
         span.deep_recompute_span,
         workspace,
@@ -1606,15 +1572,6 @@ def finalize_task_basis_document_encoding(
     encoder = model.encoder
     estimator = prepared.epsilon_ztc
     encoder_output = TaskBasisEncoderOutput(
-        encoding=TaskBasisEncoding(
-            metadata_token_ids=prepared.metadata_tokens.token_ids,
-            metadata_document_offsets=(
-                prepared.metadata_tokens.document_token_offsets
-            ),
-            content_layout=prepared.content_layout,
-            complete_layout=prepared.complete_layout,
-            latent_scalar_width=model.config.latent_dim,
-        ),
         metadata_tokens=prepared.metadata_tokens,
         decoded_metadata=prepared.decoded_metadata,
         epsilon_ztc=EpsilonZTCEstimatorPair(
@@ -1654,22 +1611,20 @@ def prepare_task_basis_document_decoding(
 ) -> TaskBasisDocumentDecoding:
     """Reuse the once-decoded header and retain a bounded decoder relation."""
 
-    encoding = encoder_output.encoding
+    metadata = encoder_output.metadata_tokens
     decoded = encoder_output.decoded_metadata
     selected_order = torch.argsort(
-        encoding.content_layout.complete_row_storage_positions
+        decoded.layout.complete_row_storage_positions
     )
     return TaskBasisDocumentDecoding(
         metadata=decoded,
-        complete_layout=decoded.complete_layout,
-        header_token_ids=encoding.metadata_token_ids,
-        header_document_offsets=encoding.metadata_document_offsets,
+        metadata_tokens=metadata,
         sequence_layout=prepare_packed_literal_prefix_layout(
-            encoding.metadata_document_offsets,
+            metadata.document_token_offsets,
             decoded.complete_layout.document_offsets,
         ),
         selected_content_layout=_select_task_basis_layout_positions(
-            encoding.content_layout,
+            decoded.layout,
             selected_order,
         ),
         selected_encoder_body_positions=selected_order,
@@ -1692,7 +1647,7 @@ def task_basis_decoder_encoder_dependency_spans(
     )
     body_ordinals = decoder_positions.continuous_row_positions
     complete_storage_positions = (
-        prepared_decoding.complete_layout.complete_row_storage_positions
+        prepared_decoding.metadata.complete_layout.complete_row_storage_positions
     )
     target_storage_positions = complete_storage_positions.index_select(
         0,
@@ -1780,9 +1735,9 @@ def materialize_task_basis_decoder_span(
         case (
             TaskBasisDocumentDecoding(
                 metadata=_,
-                complete_layout=_,
-                header_token_ids=header_token_ids,
-                header_document_offsets=_,
+                metadata_tokens=PackedTaskBasisMetadataTokens(
+                    token_ids=header_token_ids,
+                ),
                 sequence_layout=sequence_layout,
                 selected_content_layout=_,
                 selected_encoder_body_positions=_,
@@ -1844,9 +1799,7 @@ def _select_task_basis_layout_positions(
         document_ids,
         minlength=layout.document_offsets.shape[0] - 1,
     )
-    document_offsets = torch.cat(
-        (document_counts.new_zeros(1), document_counts.cumsum(0))
-    )
+    document_offsets = exclusive_prefix_offsets(document_counts)
     return PackedBasisLayout(
         addresses=layout.addresses.index_select(0, row_positions),
         root_span_positions=layout.root_span_positions.index_select(
@@ -1897,10 +1850,14 @@ def decode_task_basis_document_span(
     match prepared, span:
         case (
             TaskBasisDocumentDecoding(
-                metadata=_,
-                complete_layout=complete_layout,
-                header_token_ids=_,
-                header_document_offsets=_,
+                metadata=DecodedTaskBasisMetadata(
+                    geometry=_,
+                    intrinsic_code=_,
+                    realized_code=_,
+                    complete_layout=complete_layout,
+                    layout=_,
+                ),
+                metadata_tokens=_,
                 sequence_layout=sequence_layout,
                 selected_content_layout=_,
                 selected_encoder_body_positions=_,
@@ -1967,17 +1924,12 @@ def decode_task_basis_document_span(
                 owned_layout.population_sigma_positions,
                 normalized_values,
             )
-            normalized_rows = basis_rows_with_values(
-                owned_layout,
-                normalized_values,
-            )
             return TaskBasisDecoderSpanOutput(
-                normalized_rows=normalized_rows,
-                rows=normalized_rows._replace(
-                    values=restore_coefficient_values(
-                        normalized_values,
-                        population_sigmas,
-                    )
+                layout=owned_layout,
+                normalized_values=normalized_values,
+                values=restore_coefficient_values(
+                    normalized_values,
+                    population_sigmas,
                 ),
                 owned_hidden_rows=owned_hidden_rows,
             )
@@ -2116,7 +2068,6 @@ def install_task_basis_optimizer_router_loads_(
 
 
 __all__ = [
-    "PackedTokenDocuments",
     "TaskBasisExecutionWorkspace",
     "TaskBasisDocumentEncodingOutput",
     "TaskBasisOptimizerRouterLoadCounts",
@@ -2124,11 +2075,9 @@ __all__ = [
     "allocate_task_basis_optimizer_router_load_counts",
     "autoembed_normalized_task_basis_row_span",
     "decode_task_basis_document_span",
-    "decode_task_basis_metadata",
     "embed_task_basis_rows",
     "encode_deep_epsilon_ztc_candidate_span",
     "encode_task_basis_content_dependencies",
-    "encode_task_basis_metadata",
     "epsilon_ztc_candidate_execution_spans",
     "estimate_deep_epsilon_ztc_candidate_span",
     "execute_epsilon_ztc_candidate_spans",
@@ -2136,7 +2085,6 @@ __all__ = [
     "execute_shallow_epsilon_ztc_candidate_span",
     "execute_task_basis_encoder_logical_receipt",
     "finalize_task_basis_document_encoding",
-    "materialize_task_basis_decoder_span",
     "prepare_task_basis_document_decoding",
     "prepare_task_basis_document_encoding",
     "reset_task_basis_execution_router_load_counts_",

@@ -6,6 +6,8 @@ import torch
 from torch.nn.attention.flex_attention import BlockMask
 from dc_attention import lower_block_mask_to_csr
 
+from src.data.header import exclusive_prefix_offsets
+
 
 class SparseAttentionBandTensors(NamedTuple):
     """Exact O(K) operands for one packed local-causal BlockMask."""
@@ -50,12 +52,7 @@ def _sparse_packed_local_causal_block_tensor_program(
         )
         .add(1)
     )
-    position_bases = torch.cat(
-        (
-            position_extents.new_zeros(1),
-            position_extents.cumsum(0),
-        )
-    )
+    position_bases = exclusive_prefix_offsets(position_extents)
     global_positions = positions + position_bases.index_select(
         0,
         document_ids,

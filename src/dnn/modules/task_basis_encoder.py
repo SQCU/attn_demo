@@ -8,13 +8,13 @@ from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQ
 from torch import nn
 
 from src.data.header import (
-    PackedBasisLayout,
     PackedBasisRows,
     PreparedEpsilonZTCRelation,
 )
 
 from .packed_causal_transformer import PackedCausalTransformer
 from .epsilon_ztc_estimator import EpsilonZTCEstimator, EpsilonZTCEstimatorPair
+from .projection_initialization import initialize_identity_projection_
 from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixLayout,
@@ -27,16 +27,6 @@ from .task_basis_metadata_types import (
 )
 
 
-class TaskBasisEncoding(NamedTuple):
-    """Compact logical sequence identity, never a whole latent body."""
-
-    metadata_token_ids: torch.Tensor
-    metadata_document_offsets: torch.Tensor
-    content_layout: PackedBasisLayout
-    complete_layout: PackedBasisLayout
-    latent_scalar_width: int
-
-
 class PreparedTaskBasisEncoding(NamedTuple):
     """Once-prepared literal IDs and C-lane source-authored body relations."""
 
@@ -44,8 +34,6 @@ class PreparedTaskBasisEncoding(NamedTuple):
     decoded_metadata: DecodedTaskBasisMetadata
     aligned_rows: PackedBasisRows
     sequence_layout: PackedLiteralPrefixLayout
-    content_layout: PackedBasisLayout
-    complete_layout: PackedBasisLayout
     epsilon_ztc: "PreparedEpsilonZTCEncoding"
 
 
@@ -57,7 +45,6 @@ class PreparedEpsilonZTCEncoding(NamedTuple):
 
 
 class TaskBasisEncoderOutput(NamedTuple):
-    encoding: TaskBasisEncoding
     metadata_tokens: PackedTaskBasisMetadataTokens
     decoded_metadata: DecodedTaskBasisMetadata
     epsilon_ztc: EpsilonZTCEstimatorPair
@@ -116,8 +103,8 @@ class TaskBasisEncoder(nn.Module):
         # training explores from there. A random init leaves the pair's
         # constant component stamped per basis block — a lattice no
         # amount of doctrine survives.
-        _initialize_identity_projection_(self.coarsest_basis_row_embedding)
-        _initialize_identity_projection_(self.refined_basis_row_embedding)
+        initialize_identity_projection_(self.coarsest_basis_row_embedding)
+        initialize_identity_projection_(self.refined_basis_row_embedding)
         self.backbone = PackedCausalTransformer(
             config.encoder_backbone,
             device=device,
@@ -148,29 +135,6 @@ class TaskBasisEncoder(nn.Module):
         self.config = config
 
 
-def _initialize_identity_projection_(projection: ConfiguredProjection) -> None:
-    """Set one dense production projection to the exact identity map."""
-
-    with torch.no_grad():
-        projection.weight.copy_(
-            torch.eye(
-                projection.weight.shape[0],
-                device=projection.weight.device,
-                dtype=projection.weight.dtype,
-            )
-        )
-        for name, parameter in projection.named_parameters():
-            match name.endswith("bias"):
-                case True:
-                    parameter.zero_()
-                case False:
-                    pass
-
-
 __all__ = [
-    "PreparedEpsilonZTCEncoding",
-    "PreparedTaskBasisEncoding",
     "TaskBasisEncoder",
-    "TaskBasisEncoderOutput",
-    "TaskBasisEncoding",
 ]

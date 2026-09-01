@@ -353,9 +353,7 @@ def refinement_log_epsilon_rate_coordinates(
     )
     level_offsets = exclusive_prefix_offsets(level_counts)
     cumulative_level_costs = level_costs.cumsum(0)
-    cumulative_with_origin = torch.cat(
-        (cumulative_level_costs.new_zeros(1), cumulative_level_costs)
-    )
+    cumulative_with_origin = exclusive_prefix_offsets(level_costs)
     document_cost_origins = cumulative_with_origin.index_select(
         0,
         level_offsets[:-1],

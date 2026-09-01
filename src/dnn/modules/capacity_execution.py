@@ -27,6 +27,8 @@ from typing import NamedTuple
 
 import torch
 
+from src.data.header import exclusive_prefix_offsets
+
 
 ATTENTION_BLOCK_SIZE = 128
 
@@ -94,9 +96,7 @@ def capacity_padded_span_operands(
         padded_document_ids,
         minlength=document_count + 1,
     )
-    padded_document_offsets = torch.cat(
-        (document_counts.new_zeros(1), document_counts.cumsum(0))
-    )
+    padded_document_offsets = exclusive_prefix_offsets(document_counts)
     return CapacityPaddedSpanOperands(
         states=states,
         logical_positions=padded_positions,

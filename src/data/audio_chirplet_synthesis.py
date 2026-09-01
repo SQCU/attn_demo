@@ -16,6 +16,7 @@ from .audio_chirplet_types import (
     SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
     audio_chirplet_assigned_rate_indices,
     audio_chirplet_demodulations,
+    audio_chirplet_window_values,
     CHIRP_RATE_ADDRESS_COLUMN,
     SIGNED_FREQUENCY_ADDRESS_COLUMN,
     WINDOW_FAMILY_ADDRESS_COLUMN,
@@ -26,7 +27,7 @@ from .finite_product_chirplet import (
     coarse_to_fine_pyramid_inverse,
 )
 from .sampled_fields import PackedSampledFields
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import exclusive_prefix_offsets, packed_document_ids
 
 
 class RecoveredAudioChirpletFunctional(NamedTuple):
@@ -60,14 +61,7 @@ class PackedAudioChirpletSynthesis(NamedTuple):
 
 
 def _record_documents(records: PackedIntegerDescriptorRows) -> torch.Tensor:
-    return torch.repeat_interleave(
-        torch.arange(
-            records.document_row_offsets.shape[0] - 1,
-            dtype=torch.int64,
-            device=records.values.device,
-        ),
-        records.document_row_offsets.diff(),
-    )
+    return packed_document_ids(records.document_row_offsets)
 
 
 def recovered_audio_chirplet_functional(
@@ -134,28 +128,6 @@ def recovered_audio_chirplet_functional(
         time_boundary_identifiers=boundaries[:, 2],
         frequency_boundary_identifiers=boundaries[:, 3],
     )
-
-
-def _window_values_from_identifier(
-    length: int,
-    identifier: int,
-    *,
-    device: torch.device,
-) -> torch.Tensor:
-    match identifier:
-        case 1:
-            return torch.ones(length, dtype=torch.float32, device=device)
-        case 2:
-            return torch.hann_window(
-                length,
-                periodic=True,
-                dtype=torch.float32,
-                device=device,
-            ).sqrt()
-        case unsupported:
-            raise TypeError(
-                f"unsupported recovered chirplet window law {unsupported!r}"
-            )
 
 
 def _window_relation(
@@ -250,7 +222,7 @@ def synthesize_audio_chirplets(
                 hop=hop,
                 first_window_start=first_window_start,
             )
-            window = _window_values_from_identifier(
+            window = audio_chirplet_window_values(
                 length,
                 int(functional.window_law_identifiers[window_position]),
                 device=rows.values.device,

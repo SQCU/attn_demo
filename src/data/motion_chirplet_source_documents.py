@@ -413,12 +413,6 @@ def motion_chirplet_task_metric_relation(
     )
 
 
-def motion_chirplet_source_metrics(
-    source: MotionChirpletSource,
-) -> Mapping[str, float | int]:
-    return {}
-
-
 __all__ = [
     "MOTION_RUNTIME_SCALAR_COUNT",
     "MotionChirpletConfig",
@@ -427,7 +421,6 @@ __all__ = [
     "analyze_motion_chirplets",
     "analyze_motion_chirplet_source",
     "motion_chirplet_config_from_mapping",
-    "motion_chirplet_source_metrics",
     "motion_chirplet_task_metric_relation",
     "open_motion_chirplet_source",
 ]

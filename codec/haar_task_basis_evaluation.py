@@ -36,13 +36,21 @@ _HAAR_PRESENTATION_FUNCTIONAL = (
 )
 
 
+def haar_task_basis_evaluation_context() -> Mapping[str, object]:
+    """Publish the source-owned interpretation and presentation identities."""
+
+    return {
+        "secondary_interpretation": _HAAR_SOURCE_FORM_FUNCTIONAL,
+        "presentation": _HAAR_PRESENTATION_FUNCTIONAL,
+        "transform": "haar",
+    }
+
+
 def interpret_haar_task_basis_output(
-    evaluation_configuration: Mapping[str, object],
     prepared,
     rows: PackedBasisRows,
     geometry,
 ) -> TaskBasisInterpretation:
-    del evaluation_configuration
     match prepared.source_reference:
         case HaarTaskBasisSourceEvidence() as source_evidence:
             pass
@@ -111,15 +119,12 @@ def interpret_haar_task_basis_output(
 
 def publish_haar_task_basis_evaluation_artifacts(
     device: torch.device,
-    prepared,
-    rows: PackedBasisRows,
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
     selection_preparation: CoefficientRowSelectionPreparation,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:
-    del prepared, rows
     match interpretation.target, interpretation.reconstruction:
         case (
             PackedSampledFields() as target,
@@ -154,6 +159,7 @@ def publish_haar_task_basis_evaluation_artifacts(
 
 
 __all__ = [
+    "haar_task_basis_evaluation_context",
     "interpret_haar_task_basis_output",
     "publish_haar_task_basis_evaluation_artifacts",
 ]

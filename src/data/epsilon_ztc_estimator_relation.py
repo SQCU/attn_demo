@@ -16,7 +16,7 @@ from typing import NamedTuple
 import torch
 
 from .model_tensor_packets import BasisEncoderTensorPacket
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import exclusive_prefix_offsets, packed_document_ids
 
 
 class PackedEpsilonZTCCandidateEdges(NamedTuple):
@@ -199,22 +199,13 @@ def _packed_censored_positions(
     torch.Tensor,
     torch.Tensor,
 ]:
-    document_count = geometry_counts.shape[0]
     coefficient_counts = coefficient_document_offsets.diff()
     geometry_offsets = exclusive_prefix_offsets(geometry_counts)
     sequence_offsets = exclusive_prefix_offsets(
         geometry_counts + coefficient_counts
     )
-    documents = torch.arange(
-        document_count,
-        dtype=torch.int64,
-        device=geometry_counts.device,
-    )
-    geometry_documents = torch.repeat_interleave(documents, geometry_counts)
-    coefficient_documents = torch.repeat_interleave(
-        documents,
-        coefficient_counts,
-    )
+    geometry_documents = packed_document_ids(geometry_offsets)
+    coefficient_documents = packed_document_ids(coefficient_document_offsets)
     geometry_key_positions = (
         torch.arange(geometry_offsets[-1], device=geometry_counts.device)
         + coefficient_document_offsets.index_select(0, geometry_documents)
@@ -241,10 +232,7 @@ def _packed_censored_positions(
         coefficient_key_positions,
         coefficient_sequence_positions,
     )
-    document_ids = torch.repeat_interleave(
-        documents,
-        sequence_offsets.diff(),
-    )
+    document_ids = packed_document_ids(sequence_offsets)
     return (
         sequence_offsets,
         document_ids,
@@ -341,12 +329,9 @@ def prepare_epsilon_ztc_relation(
     )
 
     coefficient_prefix_limits = coefficient_counts_by_node.cumsum(0)
-    coefficient_prefix_offsets = torch.cat(
-        (
-            coefficient_prefix_limits.new_zeros(1),
-            coefficient_prefix_limits[:-1],
-        )
-    )
+    coefficient_prefix_offsets = exclusive_prefix_offsets(
+        coefficient_counts_by_node
+    )[:-1]
     document_coefficient_bases = _first_offsets_by_document(
         torch.cat(
             (

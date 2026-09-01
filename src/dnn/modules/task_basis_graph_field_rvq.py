@@ -11,8 +11,10 @@ from torch import nn
 from src.data.header import (
     PackedBasisGraphField,
     basis_graph_field_document_relation,
+    exclusive_prefix_offsets,
     live_scalar_mask,
 )
+from .packed_token_documents import PackedTokenDocuments
 
 
 class GraphFieldRVQConfig(NamedTuple):
@@ -22,15 +24,10 @@ class GraphFieldRVQConfig(NamedTuple):
     codebook_size: int
 
 
-class GraphFieldRVQCode(NamedTuple):
-    token_ids: torch.Tensor
-    document_token_offsets: torch.Tensor
-
-
 class GraphFieldRVQEncoding(NamedTuple):
     """Codes plus one unreduced fit numerator per source field row."""
 
-    code: GraphFieldRVQCode
+    code: PackedTokenDocuments
     reconstructed_values: torch.Tensor
     row_fit_numerators: torch.Tensor
 
@@ -58,12 +55,7 @@ def _graph_field_blocks(
         block_width,
         rounding_mode="floor",
     )
-    document_block_offsets = torch.cat(
-        (
-            document_block_counts.new_zeros(1),
-            document_block_counts.cumsum(0),
-        )
-    )
+    document_block_offsets = exclusive_prefix_offsets(document_block_counts)
     row_ordinals = torch.arange(
         field.values.shape[0],
         dtype=torch.int64,
@@ -148,9 +140,9 @@ class GraphFieldResidualVQ(nn.Module):
         match blocks.values.shape[0]:
             case 0:
                 return GraphFieldRVQEncoding(
-                    code=GraphFieldRVQCode(
+                    code=PackedTokenDocuments(
                         token_ids=field.field_node_positions.new_empty(0),
-                        document_token_offsets=blocks.document_offsets,
+                        document_offsets=blocks.document_offsets,
                     ),
                     reconstructed_values=source.new_empty(source.shape),
                     row_fit_numerators=source.new_empty(0),
@@ -199,14 +191,13 @@ class GraphFieldResidualVQ(nn.Module):
             + 0.25 * (reconstructed_values.detach() - source).square()
         ).sum(1)
         return GraphFieldRVQEncoding(
-            code=GraphFieldRVQCode(token_ids, token_offsets),
+            code=PackedTokenDocuments(token_ids, token_offsets),
             reconstructed_values=reconstructed_values,
             row_fit_numerators=row_fit_numerators,
         )
 
 
 __all__ = [
-    "GraphFieldRVQCode",
     "GraphFieldRVQConfig",
     "GraphFieldRVQEncoding",
     "GraphFieldResidualVQ",

@@ -10,6 +10,7 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 from typing import TYPE_CHECKING
 
 from .product_refinement import ProductRefinementIndex
+from .source_sampling import exclusive_prefix_offsets
 
 match TYPE_CHECKING:
     case True:
@@ -123,7 +124,7 @@ def basis_graph_field_document_relation(
     documents = field.index.root_spans.document_ids.index_select(0, roots)
     document_count = field.index.root_spans.document_offsets.shape[0] - 1
     counts = torch.bincount(documents, minlength=document_count)
-    return documents, torch.cat((counts.new_zeros(1), counts.cumsum(0)))
+    return documents, exclusive_prefix_offsets(counts)
 
 
 class PackedBasisLayout(NamedTuple):

@@ -25,16 +25,14 @@ from de_fault_transformer.arrival import Arrival
 
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
 from codec.repository_paths import repository_reference
-from codec.task_basis_artifacts import retain_arrived_values
 from codec.task_basis_formats import TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
 from codec.task_basis_selection_serialization import (
     complete_coefficient_row_pdf_producer_descriptor,
     coefficient_row_budget_descriptor,
-    coefficient_row_budget_mapping,
+    task_basis_selection_coordinate_mapping,
 )
 from src.data.task_basis_types import (
     CoefficientRowSelectionPreparation,
-    UniformIntegerCoefficientRowBudgetDistribution,
 )
 from src.data.video_export import write_rgb_video
 
@@ -45,13 +43,7 @@ class SourceFormArtifactLayout(NamedTuple):
     presentation_case: str
     source_form_functional: str
     presentation_functional: str
-    complete_coefficient_pdf: str
-    coefficient_row_budget: (
-        int | UniformIntegerCoefficientRowBudgetDistribution
-    )
-    selection_descriptor: str
-    selection_replay_seed: int
-    representative_names: tuple[str, ...]
+    selection: CoefficientRowSelectionPreparation
     representative_source_identities: tuple[int, ...]
     size: int
     frame_rate: int
@@ -399,21 +391,11 @@ def _artifact_layout(
     difference_video_frame_rate: int = 0,
     difference_magnification: float,
 ) -> SourceFormArtifactLayout:
-    descriptor = task_basis_selection_descriptor(selection)
     return SourceFormArtifactLayout(
         presentation_case=presentation_case,
         source_form_functional=source_form_functional,
         presentation_functional=presentation_functional,
-        complete_coefficient_pdf=(
-            selection.complete_coefficient_pdf_producer
-        ),
-        coefficient_row_budget=selection.coefficient_row_budget,
-        selection_descriptor=descriptor,
-        selection_replay_seed=selection.replay_seed,
-        representative_names=tuple(
-            f"source_identity_{value}"
-            for value in representative_source_identities
-        ),
+        selection=selection,
         representative_source_identities=tuple(
             int(value) for value in representative_source_identities
         ),
@@ -771,7 +753,7 @@ def consume_source_form_artifacts(
 ) -> dict[str, object]:
     """Write only the explicitly selected source-form media and receipt."""
 
-    values = arrival.values.wait_consume(retain_arrived_values)
+    values = arrival.values.wait_consume(dict)
     layout = arrival.layout
     output = Path(output_directory)
     output.mkdir(parents=True, exist_ok=True)
@@ -780,8 +762,12 @@ def consume_source_form_artifacts(
     frame_cursor = 0
     difference_cursor = 0
     records = []
-    for position, name in enumerate(layout.representative_names):
-        prefix = artifact_prefix(name, layout.selection_descriptor)
+    selection_descriptor = task_basis_selection_descriptor(layout.selection)
+    for position, source_identity in enumerate(
+        layout.representative_source_identities
+    ):
+        name = f"source_identity_{source_identity}"
+        prefix = artifact_prefix(name, selection_descriptor)
         match layout.presentation_case:
             case "source_form_image_v1":
                 media_record = _consume_image_representative(
@@ -823,9 +809,7 @@ def consume_source_form_artifacts(
             {
                 "case": "source_form_representative_v1",
                 "representative": name,
-                "source_identity": layout.representative_source_identities[
-                    position
-                ],
+                "source_identity": source_identity,
                 "document_index": int(
                     values["representative_document_indices"][position]
                 ),
@@ -836,9 +820,7 @@ def consume_source_form_artifacts(
         "case": TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT,
         "source_form_functional": layout.source_form_functional,
         "presentation_functional": layout.presentation_functional,
-        "complete_coefficient_pdf": layout.complete_coefficient_pdf,
-        **coefficient_row_budget_mapping(layout.coefficient_row_budget),
-        "selection_replay_seed": layout.selection_replay_seed,
+        **task_basis_selection_coordinate_mapping(layout.selection),
         "difference_magnification": layout.difference_magnification,
         "difference_law": (
             "four_times_target_minus_reconstruction_"

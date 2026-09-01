@@ -46,7 +46,7 @@ from typing import NamedTuple
 
 import torch
 
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import exclusive_prefix_offsets, packed_document_ids
 from .haar import butterfly_fold, butterfly_unfold
 from .product_refinement import mixed_radix_coordinates, mixed_radix_ordinals
 from . import sampled_fields
@@ -130,14 +130,7 @@ def recovered_finite_product_chirplet_functional(
         geometry,
         geometry_schema.BASIS_GEOMETRY_SOURCE_RECORD,
     )
-    source_documents = torch.repeat_interleave(
-        torch.arange(
-            sources.document_row_offsets.shape[0] - 1,
-            dtype=torch.int64,
-            device=sources.values.device,
-        ),
-        sources.document_row_offsets.diff(),
-    )
+    source_documents = packed_document_ids(sources.document_row_offsets)
     local_tags = sources.values[
         :,
         geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN,
