@@ -1,6 +1,8 @@
-"""Shared integer scheduling operations for source-owned sample programs."""
+"""Shared scheduling and coordinate-random operations for sampled sources."""
 
 from __future__ import annotations
+
+import math
 
 import torch
 
@@ -60,6 +62,79 @@ def mixed_stream_seed(
         ^ (operands[2:3] ^ _signed64(0xA4093822299F31D0))
     )
     return int(torch.remainder(mixed[0], torch.iinfo(torch.int64).max))
+
+
+def counter_uniforms(
+    source_identity: int,
+    sampling_seed: int,
+    stream_ordinal: int,
+    counters: torch.Tensor,
+) -> torch.Tensor:
+    """Return counter-keyed U(0,1) values without sequential RNG state.
+
+    The counter is already the complete coordinate identity.  This is the
+    source-neutral owner of the scalar-counter mixing law used by procedural
+    sampled fields; sources choose only their identity, seed, stream, and
+    explicit counters.
+    """
+
+    identity = counters.new_tensor(source_identity)
+    seed = counters.new_tensor(sampling_seed)
+    stream = counters.new_tensor(stream_ordinal)
+    mixed = mix_uint64(mix_uint64(counters ^ identity) ^ seed ^ stream)
+    mantissa_bits = 53
+    mantissa = torch.bitwise_and(
+        mixed,
+        mixed.new_tensor((1 << mantissa_bits) - 1),
+    )
+    return (mantissa.to(torch.float64) + 0.5) * (2.0 ** -mantissa_bits)
+
+
+def coordinate_uniforms(
+    source_identity: int,
+    sampling_seed: int,
+    stream_ordinal: int,
+    coordinates: torch.Tensor,
+) -> torch.Tensor:
+    """Return one float32 U(0,1) value per explicit coordinate row.
+
+    Coordinate rank is an operand, not a source case.  Axis positions are
+    folded in order, so the same coordinate row and immutable stream identity
+    always produce the same value independently of request order or batching.
+    """
+
+    key = coordinates.new_full(
+        (coordinates.shape[0],),
+        mixed_stream_seed(
+            source_identity,
+            sampling_seed,
+            stream_ordinal,
+        ),
+    )
+    for axis in range(coordinates.shape[1]):
+        key = mix_uint64(
+            key
+            ^ (
+                coordinates[:, axis]
+                + (axis + 1) * 0x1E35A7BD
+            )
+        )
+    mantissa = torch.bitwise_and(
+        mix_uint64(key),
+        (1 << 53) - 1,
+    ).to(torch.float64)
+    return ((mantissa + 0.5) / float(1 << 53)).to(torch.float32)
+
+
+def box_muller_normal(
+    radius_uniforms: torch.Tensor,
+    angle_uniforms: torch.Tensor,
+) -> torch.Tensor:
+    """Map two aligned open-interval uniforms to one standard normal."""
+
+    return torch.sqrt(-2.0 * torch.log(radius_uniforms)) * torch.cos(
+        2.0 * math.pi * angle_uniforms
+    )
 
 
 def unsigned_remainder(
@@ -130,6 +205,9 @@ def float_range(values):
 
 
 __all__ = [
+    "box_muller_normal",
+    "coordinate_uniforms",
+    "counter_uniforms",
     "exclusive_prefix_offsets",
     "float_range",
     "integer_range",

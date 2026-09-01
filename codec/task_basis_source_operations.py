@@ -14,13 +14,10 @@ from codec.haar_task_basis_evaluation import (
     interpret_haar_task_basis_output,
     publish_haar_task_basis_evaluation_artifacts,
 )
-from codec.motion_chirplet_evaluation import (
-    interpret_motion_chirplet_output,
-    publish_motion_chirplet_evaluation_artifacts,
-)
-from codec.pulse_echo_evaluation import (
-    interpret_pulse_echo_output,
-    publish_pulse_echo_evaluation_artifacts,
+from codec.finite_product_field_evaluation import (
+    finite_product_field_evaluation_context,
+    interpret_finite_product_field_output,
+    publish_finite_product_field_evaluation_artifacts,
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.audio_chirplet_autoencoding import (
@@ -69,9 +66,10 @@ from src.data.haar_task_basis import (
 from src.data.motion_chirplet_source_documents import (
     MotionChirpletConfig,
     PackedMotionFields,
-    analyze_motion_chirplet_source,
+    materialize_motion_chirplet_source,
     motion_chirplet_task_metric_relation,
     open_motion_chirplet_source,
+    plan_motion_chirplet_source,
 )
 from src.data.finite_product_chirplet_documents import (
     finite_product_chirplet_coefficient_row_boundary,
@@ -79,8 +77,9 @@ from src.data.finite_product_chirplet_documents import (
 from src.data.pulse_echo_source_documents import (
     PackedPulseEchoFields,
     PulseEchoConfig,
-    analyze_pulse_echo_source,
+    materialize_pulse_echo_source,
     open_pulse_echo_source,
+    plan_pulse_echo_source,
     pulse_echo_task_metric_relation,
 )
 from src.data.task_basis_source_case import (
@@ -198,9 +197,16 @@ def analyze_task_basis_source(
         case HaarTaskBasisConfig():
             return analyze_haar_task_basis_source(*operands)
         case MotionChirpletConfig():
-            return analyze_motion_chirplet_source(*operands, device)
+            return materialize_motion_chirplet_source(
+                plan_motion_chirplet_source(*operands, device),
+                device,
+            )
         case PulseEchoConfig():
-            return analyze_pulse_echo_source(*operands, device)
+            return materialize_pulse_echo_source(
+                source,
+                plan_pulse_echo_source(*operands, device),
+                device,
+            )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
@@ -428,25 +434,8 @@ def task_basis_evaluation_context(
                 ),
                 "transform": "haar",
             }
-        case MotionChirpletConfig():
-            return {
-                "secondary_interpretation": (
-                    "finite_product_motion_chirplet_exact_dual_"
-                    "chromatic_field"
-                ),
-                "presentation": "chromatic_motion_field",
-            }
-        case PulseEchoConfig():
-            return {
-                "secondary_interpretation": (
-                    "finite_product_pulse_echo_chirplet_exact_dual_"
-                    "receiver_field"
-                ),
-                "presentation": (
-                    "slow_time_range_beam_maximum_projection_phase_"
-                    "false_color"
-                ),
-            }
+        case MotionChirpletConfig() | PulseEchoConfig():
+            return finite_product_field_evaluation_context(source_case)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
@@ -468,10 +457,13 @@ def interpret_task_basis_output(
             )
         case HaarTaskBasisConfig():
             return interpret_haar_task_basis_output(prepared, rows, geometry)
-        case MotionChirpletConfig():
-            return interpret_motion_chirplet_output(prepared, rows, geometry)
-        case PulseEchoConfig():
-            return interpret_pulse_echo_output(prepared, rows, geometry)
+        case MotionChirpletConfig() | PulseEchoConfig():
+            return interpret_finite_product_field_output(
+                source_case,
+                prepared,
+                rows,
+                geometry,
+            )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
@@ -502,10 +494,11 @@ def publish_task_basis_evaluation_artifacts(
             return publish_audio_chirplet_evaluation_artifacts(*operands)
         case HaarTaskBasisConfig():
             return publish_haar_task_basis_evaluation_artifacts(*operands)
-        case MotionChirpletConfig():
-            return publish_motion_chirplet_evaluation_artifacts(*operands)
-        case PulseEchoConfig():
-            return publish_pulse_echo_evaluation_artifacts(*operands)
+        case MotionChirpletConfig() | PulseEchoConfig():
+            return publish_finite_product_field_evaluation_artifacts(
+                source_case,
+                *operands,
+            )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 

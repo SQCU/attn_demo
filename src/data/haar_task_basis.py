@@ -16,6 +16,7 @@ from .header import (
     PackedBasisRows,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
+    complete_task_basis_rows,
     haar_synthesis_geometry,
     primary_task_basis_document_metrics,
     task_basis_coordinate_metric_relation,
@@ -111,31 +112,24 @@ def haar_task_metric_relation(
         reconstruction,
         prepared.encoder.complete_layout,
     )
-    task_union = primary_metrics.task_union
-    normalized_coordinates = torch.stack(
+    complete_rows = complete_task_basis_rows(target.complete)
+    coordinate_scales = torch.stack(
         (
-            task_union.addresses[:, 0].to(torch.float32)
-            / source_geometry.levels.index_select(
-                0, task_union.document_ids
-            ).clamp_min(1),
-            task_union.addresses[:, 1].to(torch.float32)
-            / source_geometry.heights.index_select(
-                0, task_union.document_ids
-            ).clamp_min(1),
-            task_union.addresses[:, 2].to(torch.float32)
-            / source_geometry.widths.index_select(
-                0, task_union.document_ids
-            ).clamp_min(1),
-            task_union.addresses[:, 3].to(torch.float32) / 3.0,
+            source_geometry.levels.clamp_min(1),
+            source_geometry.heights.clamp_min(1),
+            source_geometry.widths.clamp_min(1),
+            torch.full_like(source_geometry.levels, 3),
         ),
         dim=1,
     )
     return task_basis_coordinate_metric_relation(
         primary_metrics,
+        complete_rows,
+        reconstruction,
         prepared.encoder.complete_layout,
         source_identities,
         source_geometry.channel_counts,
-        normalized_coordinates,
+        coordinate_scales,
         ("basis_round", "row", "column", "orientation"),
         basis_name="orthonormal_haar_2d_v1",
         scalar_axis_name="channel",

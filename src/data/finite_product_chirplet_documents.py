@@ -1,49 +1,56 @@
-"""Rank-generic complete finite-product chirplet document construction.
+"""Rank-generic finite-product task-basis planning and materialization.
 
-This source-side reduction is shared by every finite-product field.  It owns
-ragged block coordinates, temporal root availability, per-document product
-schedules, literal axis geometry, complete chirplet analysis, causal lowering,
-and the intrinsic occupied graph.  Source modules provide only sampled fields,
-axis spacings, analysis operands, and any additional exact-dual operand rows.
+The value-free compiler owns block coordinates, temporal root availability,
+product schedules, literal geometry, causal lowering, and occupied topology.
+The materializer attaches one explicit analyzed-value/support-statistic product
+to that immutable plan without rebuilding structure. Sources own acquisition;
+the shared finite-product transform owns coefficient analysis.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import NamedTuple
+from typing import Generic, NamedTuple, TypeVar
 
 import torch
 
-from .header import (
-    CHIRP_RATE_Q16_DENOMINATOR,
-    CompleteTaskBasisDocuments,
-    PackedBasisRows,
-    PackedCausalRootSpans,
+from .basis_geometry import stacked_axis_records
+from .basis_rows import PackedBasisRows
+from .coefficient_population_preconditioning import (
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
+)
+from .document_lowering import (
+    CompleteTaskBasisDocumentLayout,
+    CompleteTaskBasisDocuments,
+    PackedGeometryPayloadRows,
+    TaskBasisGeometryLayout,
+    complete_task_basis_document_layout,
+    complete_task_basis_documents,
+    concatenate_geometry_payload_rows,
+    lower_declared_document_layout,
+    materialize_prepared_source_documents,
+    support_rms_log2_q16,
+)
+from .finite_product_chirplet import (
+    CHIRP_RATE_Q16_DENOMINATOR,
     FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD,
     FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD,
     PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
+    FiniteProductChirpletAnalysisPlan,
+    FiniteProductChirpletDocumentAnalysis,
     PackedFiniteProductBlockCoordinates,
-    PackedSampledFieldGeometry,
-    PackedSampledFields,
-    PackedGeometryPayloadRows,
-    TaskBasisGeometryLayout,
-    analyze_finite_product_chirplets,
-    complete_task_basis_document_layout,
-    complete_task_basis_documents,
     compile_finite_product_chirplet_structure,
-    concatenate_geometry_payload_rows,
+)
+from .product_refinement import (
+    PackedCausalRootSpans,
     dyadic_product_schedule,
-    exclusive_prefix_offsets,
-    lower_declared_document_layout,
-    materialize_prepared_source_documents,
     mixed_radix_coordinates,
     mixed_radix_ordinals,
     refinement_schedule_event_rows,
-    stacked_axis_records,
-    support_rms_log2_q16,
 )
+from .sampled_fields import PackedSampledFieldGeometry
+from .source_sampling import exclusive_prefix_offsets
 
 
 class FiniteProductChirpletFunctional(NamedTuple):
@@ -53,6 +60,27 @@ class FiniteProductChirpletFunctional(NamedTuple):
     chirp_rates_cycles_per_block: tuple[float, ...]
     boundary_law: str
     support_rms_law: str
+
+
+class FiniteProductTaskBasisDocumentPlan(NamedTuple):
+    """Immutable value-free finite-product analysis and task-basis layout."""
+
+    analysis_plan: FiniteProductChirpletAnalysisPlan
+    complete_layout: CompleteTaskBasisDocumentLayout
+
+
+SourceSampleT = TypeVar("SourceSampleT")
+
+
+class FiniteProductSourceDocumentPlan(
+    NamedTuple,
+    Generic[SourceSampleT],
+):
+    """Source-owned immutable samples plus one value-free shared plan."""
+
+    source_samples: tuple[SourceSampleT, ...]
+    field_geometry: PackedSampledFieldGeometry
+    task_basis: FiniteProductTaskBasisDocumentPlan
 
 
 def finite_product_chirplet_functional_digest_operands(
@@ -427,8 +455,8 @@ def _axis_geometry(
     )
 
 
-def prepare_complete_finite_product_chirplet_documents(
-    fields: PackedSampledFields,
+def compile_finite_product_task_basis_document_plan(
+    field_geometry: PackedSampledFieldGeometry,
     functional: FiniteProductChirpletFunctional,
     temporal_axis_count: int,
     temporal_root_block_extents: tuple[int, ...],
@@ -437,22 +465,21 @@ def prepare_complete_finite_product_chirplet_documents(
     additional_synthesis_geometry: PackedGeometryPayloadRows,
     *,
     descriptor_width: int,
-) -> CompleteTaskBasisDocuments:
-    """Apply one support-RMS-bound finite-product analysis/lowering."""
+) -> FiniteProductTaskBasisDocumentPlan:
+    """Compile one complete task-basis structure without sampled values."""
 
     match functional:
         case FiniteProductChirpletFunctional(
             block_extents,
             chirp_rates_cycles_per_block,
             "periodic_block_zero_extended_terminal_v1",
-            support_rms_law,
+            "document_coefficient_row_l2_rms_v1",
         ):
             pass
         case unsupported:
             raise TypeError(
                 f"unsupported finite-product functional {unsupported!r}"
             )
-    field_geometry = fields.geometry
     geometry_device = field_geometry.domain_extents.device
     extents = torch.tensor(
         block_extents,
@@ -557,34 +584,38 @@ def prepare_complete_finite_product_chirplet_documents(
             device=geometry_device,
         ),
     )
-    match support_rms_law:
-        case "document_coefficient_row_l2_rms_v1":
-            analyzed = analyze_finite_product_chirplets(
-                fields,
-                structure,
-            )
-        case unsupported:
-            raise TypeError(
-                "unsupported finite-product support RMS law "
-                f"{unsupported!r}"
-            )
+    return FiniteProductTaskBasisDocumentPlan(
+        analysis_plan=structure,
+        complete_layout=complete_layout,
+    )
+
+
+def materialize_finite_product_task_basis_documents(
+    plan: FiniteProductTaskBasisDocumentPlan,
+    analyzed: FiniteProductChirpletDocumentAnalysis,
+) -> CompleteTaskBasisDocuments:
+    """Attach explicit analyzed values/support statistic without relowering."""
+
     support_rms = analyzed.support_rms
     prepared = materialize_prepared_source_documents(
-        prepared_layout,
+        plan.complete_layout.prepared,
         analyzed.document_values,
         support_rms_log2_q16(support_rms),
     )
     return complete_task_basis_documents(
         prepared,
-        complete_layout,
+        plan.complete_layout,
         support_rms,
     )
 
 
 __all__ = [
     "FiniteProductChirpletFunctional",
+    "FiniteProductSourceDocumentPlan",
+    "FiniteProductTaskBasisDocumentPlan",
+    "compile_finite_product_task_basis_document_plan",
     "finite_product_chirplet_functional_digest_operands",
     "finite_product_chirplet_functional_from_mapping",
     "finite_product_chirplet_coefficient_row_boundary",
-    "prepare_complete_finite_product_chirplet_documents",
+    "materialize_finite_product_task_basis_documents",
 ]

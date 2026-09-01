@@ -18,24 +18,28 @@ import torch
 
 from .header import (
     AnalyzedTaskBasisSource,
+    FiniteProductSourceDocumentPlan,
     PackedBasisRows,
-    PackedSampledFieldGeometry,
     PackedSampledFields,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
+    analyze_finite_product_chirplets,
+    box_muller_normal,
+    compile_finite_product_task_basis_document_plan,
+    coordinate_uniforms,
     empty_geometry_payload_rows,
-    exclusive_prefix_offsets,
+    finite_product_requested_source_block_relation,
     float_range,
     integer_range,
-    mix_uint64,
+    materialize_finite_product_task_basis_documents,
     mixed_stream_seed,
-    mixed_radix_coordinates,
+    packed_sampled_field_geometry,
+    restore_finite_product_requested_source_blocks,
 )
 from .finite_product_chirplet_documents import (
     FiniteProductChirpletFunctional,
     finite_product_chirplet_functional_digest_operands,
     finite_product_chirplet_functional_from_mapping,
-    prepare_complete_finite_product_chirplet_documents,
 )
 from .finite_product_chirplet_relation import (
     finite_product_chirplet_task_metric_relation,
@@ -98,14 +102,6 @@ class PackedPulseEchoFields(NamedTuple):
 
     samples: PackedSampledFields
     source_identities: torch.Tensor
-
-
-class _PulseEchoFieldPreparation(NamedTuple):
-    """Retained fields plus preparation-only physical axis spacings."""
-
-    fields: PackedPulseEchoFields
-    axis_spacing_numerators: torch.Tensor
-    axis_spacing_denominators: torch.Tensor
 
 
 def pulse_echo_config_from_mapping(
@@ -307,49 +303,6 @@ def _transmit_waveform(
     )
 
 
-def _pulse_coordinate_uniform(
-    sample: PulseEchoSample,
-    stream_ordinal: int,
-    coordinates: torch.Tensor,
-) -> torch.Tensor:
-    """One stateless uniform variate per explicit receiver coordinate."""
-
-    key = coordinates.new_full(
-        (coordinates.shape[0],),
-        mixed_stream_seed(
-            sample.scene.source_identity,
-            sample.scene.sampling_seed,
-            stream_ordinal,
-        ),
-    )
-    for axis in range(coordinates.shape[1]):
-        key = mix_uint64(
-            key
-            ^ (
-                coordinates[:, axis]
-                + (axis + 1) * 0x1E35A7BD
-            )
-        )
-    mantissa = torch.bitwise_and(
-        mix_uint64(key),
-        (1 << 53) - 1,
-    ).to(torch.float64)
-    return ((mantissa + 0.5) / float(1 << 53)).to(torch.float32)
-
-
-def _pulse_coordinate_normal(
-    sample: PulseEchoSample,
-    coordinates: torch.Tensor,
-) -> torch.Tensor:
-    """Coordinate-addressed standard normal for the declared pulse source."""
-
-    radius_uniform = _pulse_coordinate_uniform(sample, 130363, coordinates)
-    angle_uniform = _pulse_coordinate_uniform(sample, 130364, coordinates)
-    return torch.sqrt(-2.0 * torch.log(radius_uniform)) * torch.cos(
-        2.0 * math.pi * angle_uniform
-    )
-
-
 def _scan_pulse_coordinates(
     sample: PulseEchoSample,
     source: PulseEchoSource,
@@ -548,13 +501,24 @@ def _scan_pulse_coordinates(
         * required_input_live
     ).sum(-1)
     noise_coordinates = output_coordinates[:, (0, 2, 1)]
-    noise = _pulse_coordinate_normal(
-        sample,
-        noise_coordinates,
+    noise = box_muller_normal(
+        coordinate_uniforms(
+            sample.scene.source_identity,
+            sample.scene.sampling_seed,
+            130363,
+            noise_coordinates,
+        ),
+        coordinate_uniforms(
+            sample.scene.source_identity,
+            sample.scene.sampling_seed,
+            130364,
+            noise_coordinates,
+        ),
     ) * sample.scene.noise_standard_deviation
     dropout_coordinates = output_coordinates[:, (0, 2)]
-    receiver_live = _pulse_coordinate_uniform(
-        sample,
+    receiver_live = coordinate_uniforms(
+        sample.scene.source_identity,
+        sample.scene.sampling_seed,
         130365,
         dropout_coordinates,
     ) >= sample.scene.receiver_dropout_probability
@@ -605,143 +569,79 @@ def _scan_pulse_field(
 def _materialize_pulse_echo_sample_blocks(
     sample: PulseEchoSample,
     source: PulseEchoSource,
+    domain_extents: torch.Tensor,
     requested_block_ordinals: torch.Tensor,
-    block_extents: tuple[int, int, int, int],
+    block_extents: torch.Tensor,
     device: torch.device,
 ) -> torch.Tensor:
     """Acquire unique requested blocks and restore request order/duplicates."""
 
-    if requested_block_ordinals.shape[0] == 0:
-        return torch.empty(
-            (0, *block_extents, PULSE_ECHO_RUNTIME_SCALAR_COUNT),
-            dtype=torch.float32,
-            device=device,
-        )
-    domain_extents = torch.tensor(
-        sample.scene.support_extents,
-        dtype=torch.int64,
-        device=device,
-    )
-    extents = torch.tensor(
-        block_extents,
-        dtype=torch.int64,
-        device=device,
-    )
-    grid_extents = torch.div(
-        domain_extents + extents - 1,
-        extents,
-        rounding_mode="floor",
-    )
-    unique_blocks, request_inverse = torch.unique(
+    domain_extents = domain_extents.to(dtype=torch.int64, device=device)
+    extents = block_extents.to(dtype=torch.int64, device=device)
+    relation = finite_product_requested_source_block_relation(
         requested_block_ordinals,
-        sorted=True,
-        return_inverse=True,
+        domain_extents,
+        extents,
     )
-    block_coordinates = mixed_radix_coordinates(
-        unique_blocks,
-        grid_extents,
-    )
-    axis_positions = tuple(
-        block_coordinates[:, axis, None] * extents[axis]
-        + torch.arange(
-            block_extents[axis],
-            dtype=torch.int64,
-            device=device,
-        )[None]
-        for axis in range(PULSE_ECHO_AXIS_COUNT)
-    )
-    pulse_positions, fast_positions, elevation_positions, azimuth_positions = (
-        axis_positions
-    )
-    element_positions = (
-        elevation_positions[:, :, None] * domain_extents[3]
-        + azimuth_positions[:, None, :]
-    )
-    element_live = (
-        elevation_positions[:, :, None].lt(domain_extents[2])
-        & azimuth_positions[:, None, :].lt(domain_extents[3])
-    )
-    pulse_grid = pulse_positions[:, :, None, None, None].expand(
-        -1, -1, block_extents[1], block_extents[2], block_extents[3]
-    )
-    fast_grid = fast_positions[:, None, :, None, None].expand(
-        -1, block_extents[0], -1, block_extents[2], block_extents[3]
-    )
-    element_grid = element_positions[:, None, None].expand(
-        -1, block_extents[0], block_extents[1], -1, -1
-    )
-    live = (
-        pulse_grid.lt(domain_extents[0])
-        & fast_grid.lt(domain_extents[1])
-        & element_live[:, None, None]
-    )
-    coordinates = torch.stack(
+    coordinates = relation.unique_domain_coordinates
+    receiver_coordinates = torch.stack(
         (
-            pulse_grid.reshape(-1),
-            fast_grid.reshape(-1),
-            element_grid.reshape(-1),
+            coordinates[:, 0],
+            coordinates[:, 1],
+            coordinates[:, 2] * domain_extents[3] + coordinates[:, 3],
         ),
         dim=1,
-    )
-    live_coordinates, coordinate_inverse = torch.unique(
-        coordinates[live.reshape(-1)],
-        sorted=True,
-        return_inverse=True,
-        dim=0,
     )
     selected = _scan_pulse_coordinates(
         sample,
         source,
-        live_coordinates,
+        receiver_coordinates,
         device,
     )
-    flat_values = selected.new_zeros(coordinates.shape[0])
-    flat_values[live.reshape(-1)] = selected.index_select(
-        0, coordinate_inverse
+    return restore_finite_product_requested_source_blocks(
+        relation,
+        selected[:, None],
     )
-    unique_values = flat_values.reshape(
-        unique_blocks.shape[0],
-        *block_extents,
-        PULSE_ECHO_RUNTIME_SCALAR_COUNT,
-    )
-    return unique_values.index_select(0, request_inverse)
 
 
 def materialize_pulse_echo_finite_product_source_blocks(
     source: PulseEchoSource,
-    source_identities: Sequence[int],
+    planned: FiniteProductSourceDocumentPlan[PulseEchoSample],
     requested_document_block_ordinals: tuple[torch.Tensor, ...],
-    block_extents: tuple[int, int, int, int],
     device: torch.device,
 ) -> tuple[torch.Tensor, ...]:
     """Materialize only requested finite-product blocks in request order."""
 
-    samples = tuple(
-        _pulse_sample(source, int(source_identity), device)
-        for source_identity in source_identities
-    )
-    return tuple(
-        _materialize_pulse_echo_sample_blocks(
-            sample,
-            source,
-            requested_blocks,
-            block_extents,
-            device,
-        )
-        for sample, requested_blocks in zip(
-            samples,
+    block_extents = planned.task_basis.analysis_plan.block_extents
+    blocks: list[torch.Tensor] = []
+    for document, (sample, requested_blocks) in enumerate(
+        zip(
+            planned.source_samples,
             requested_document_block_ordinals,
             strict=True,
         )
-    )
+    ):
+        blocks.append(
+            _materialize_pulse_echo_sample_blocks(
+                sample,
+                source,
+                planned.field_geometry.domain_extents[document],
+                requested_blocks,
+                block_extents,
+                device,
+            )
+        )
+    return tuple(blocks)
 
 
-def _sample_pulse_echo_fields(
+def plan_pulse_echo_source(
     source: PulseEchoSource,
+    basis: PulseEchoConfig,
+    model_configuration: Mapping[str, object],
     sample_ids: Sequence[int],
     device: torch.device,
-) -> _PulseEchoFieldPreparation:
-    """Acquire independently sampled ragged receiver fields."""
+) -> FiniteProductSourceDocumentPlan[PulseEchoSample]:
+    """Sample deterministic pulse authority and compile structure only."""
 
     samples = tuple(
         _pulse_sample(source, int(value), device) for value in sample_ids
@@ -751,7 +651,6 @@ def _sample_pulse_echo_fields(
         dtype=torch.int64,
         device=device,
     )
-    counts = torch.prod(domain_extents, dim=1)
     axis_spacings = torch.tensor(
         tuple(
             (
@@ -764,77 +663,68 @@ def _sample_pulse_echo_fields(
         ),
         device=device,
     )
-    geometry = PackedSampledFieldGeometry(
-        document_offsets=exclusive_prefix_offsets(counts),
-        domain_extents=domain_extents,
-        runtime_scalar_counts=torch.full(
-            (len(samples),),
-            PULSE_ECHO_RUNTIME_SCALAR_COUNT,
-            dtype=torch.int64,
-            device=device,
-        ),
+    geometry = packed_sampled_field_geometry(
+        domain_extents,
+        PULSE_ECHO_RUNTIME_SCALAR_COUNT,
     )
-    value_parts: list[torch.Tensor] = []
-    for sample in samples:
-        value_parts.append(
-            _scan_pulse_field(
-                sample,
-                source,
-                device,
-            ).reshape(-1, 1)
-        )
-    return _PulseEchoFieldPreparation(
-        fields=PackedPulseEchoFields(
-            samples=PackedSampledFields(
-                values=torch.cat(value_parts),
-                geometry=geometry,
-            ),
-            source_identities=torch.tensor(
-                tuple(sample.scene.source_identity for sample in samples),
+    return FiniteProductSourceDocumentPlan(
+        source_samples=samples,
+        field_geometry=geometry,
+        task_basis=compile_finite_product_task_basis_document_plan(
+            geometry,
+            basis.functional,
+            PULSE_ECHO_TEMPORAL_AXIS_COUNT,
+            source.temporal_root_block_extents,
+            torch.round(axis_spacings * 1_000_000_000).to(torch.int64),
+            torch.full(
+                axis_spacings.shape,
+                1_000_000_000,
                 dtype=torch.int64,
                 device=device,
             ),
-        ),
-        axis_spacing_numerators=torch.round(
-            axis_spacings * 1_000_000_000
-        ).to(torch.int64),
-        axis_spacing_denominators=torch.full(
-            axis_spacings.shape,
-            1_000_000_000,
-            dtype=torch.int64,
-            device=device,
+            empty_geometry_payload_rows(
+                len(samples),
+                geometry.domain_extents.device,
+            ),
+            descriptor_width=int(
+                model_configuration["metadata_rvq"]["descriptor_width"]
+            ),
         ),
     )
 
 
-def analyze_pulse_echo_source(
+def materialize_pulse_echo_source(
     source: PulseEchoSource,
-    basis: PulseEchoConfig,
-    model_configuration: Mapping[str, object],
-    sample_ids: Sequence[int],
+    planned: FiniteProductSourceDocumentPlan[PulseEchoSample],
     device: torch.device,
 ) -> AnalyzedTaskBasisSource:
-    match _sample_pulse_echo_fields(source, sample_ids, device):
-        case _PulseEchoFieldPreparation(
-            fields,
-            axis_spacing_numerators,
-            axis_spacing_denominators,
-        ):
-            pass
-    samples = fields.samples
-    complete = prepare_complete_finite_product_chirplet_documents(
-        samples,
-        basis.functional,
-        PULSE_ECHO_TEMPORAL_AXIS_COUNT,
-        source.temporal_root_block_extents,
-        axis_spacing_numerators,
-        axis_spacing_denominators,
-        empty_geometry_payload_rows(
-            fields.source_identities.shape[0],
-            samples.values.device,
+    """Temporarily materialize the complete field and coefficient target."""
+
+    samples = PackedSampledFields(
+        values=torch.cat(
+            tuple(
+                _scan_pulse_field(sample, source, device).reshape(-1, 1)
+                for sample in planned.source_samples
+            )
         ),
-        descriptor_width=int(
-            model_configuration["metadata_rvq"]["descriptor_width"]
+        geometry=planned.field_geometry,
+    )
+    fields = PackedPulseEchoFields(
+        samples=samples,
+        source_identities=torch.tensor(
+            tuple(
+                sample.scene.source_identity
+                for sample in planned.source_samples
+            ),
+            dtype=torch.int64,
+            device=device,
+        ),
+    )
+    complete = materialize_finite_product_task_basis_documents(
+        planned.task_basis,
+        analyze_finite_product_chirplets(
+            samples,
+            planned.task_basis.analysis_plan,
         ),
     )
     return AnalyzedTaskBasisSource(
@@ -897,9 +787,10 @@ __all__ = [
     "PackedPulseEchoFields",
     "PulseEchoConfig",
     "PulseEchoSource",
-    "analyze_pulse_echo_source",
+    "materialize_pulse_echo_source",
     "materialize_pulse_echo_finite_product_source_blocks",
     "open_pulse_echo_source",
+    "plan_pulse_echo_source",
     "pulse_echo_config_from_mapping",
     "pulse_echo_document_digest_operands",
     "pulse_echo_task_metric_relation",

@@ -6,6 +6,8 @@ from typing import NamedTuple
 
 import torch
 
+from .source_sampling import exclusive_prefix_offsets
+
 
 class PackedSampledFieldGeometry(NamedTuple):
     """Value-free ragged sampled-field domain and codomain declaration."""
@@ -22,4 +24,29 @@ class PackedSampledFields(NamedTuple):
     geometry: PackedSampledFieldGeometry
 
 
-__all__ = ["PackedSampledFieldGeometry", "PackedSampledFields"]
+def packed_sampled_field_geometry(
+    domain_extents: torch.Tensor,
+    runtime_scalar_count: int,
+) -> PackedSampledFieldGeometry:
+    """Compile one ragged sampled-field geometry from explicit extents."""
+
+    document_count = domain_extents.shape[0]
+    return PackedSampledFieldGeometry(
+        document_offsets=exclusive_prefix_offsets(
+            torch.prod(domain_extents, dim=1)
+        ),
+        domain_extents=domain_extents,
+        runtime_scalar_counts=torch.full(
+            (document_count,),
+            runtime_scalar_count,
+            dtype=torch.int64,
+            device=domain_extents.device,
+        ),
+    )
+
+
+__all__ = [
+    "PackedSampledFieldGeometry",
+    "PackedSampledFields",
+    "packed_sampled_field_geometry",
+]

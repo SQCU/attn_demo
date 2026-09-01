@@ -12,7 +12,6 @@ from .audio_chirplet_types import (
 )
 from .audio_media import PackedAudioClips
 from .header import (
-    BasisCoefficientUnion,
     PackedBasisLayout,
     PackedBasisRows,
     RecoveredAudioChirpletFunctional,
@@ -20,16 +19,18 @@ from .header import (
     TaskMetricRelation,
     TaskMetricTable,
     accumulate_normalized_group_histogram_counts_,
+    accumulate_grouped_coordinate_covariance_,
+    allocate_grouped_coordinate_covariance_accumulator,
     allocate_normalized_group_histogram_counts,
-    basis_complete_row_storage_positions,
+    basis_coefficient_metric_covers,
     basis_scalar_histogram_kl,
-    coefficient_population_sigmas,
+    complete_task_basis_rows,
     exclusive_prefix_offsets,
     finalize_normalized_group_histogram_kl,
+    finalize_grouped_coordinate_covariance,
     packed_owner_ids,
     primary_task_basis_document_metrics,
     source_order_values,
-    weighted_grouped_coordinate_covariance,
 )
 
 
@@ -110,7 +111,7 @@ def _presentation_time_bins(
 def _compact_audio_time_bins(
     functional: RecoveredAudioChirpletFunctional,
     window_positions_by_ordinal: torch.Tensor,
-    union: BasisCoefficientUnion,
+    target: PackedBasisRows,
 ) -> _CompactAudioTimeBins:
     """Discover the compact per-document bin ranges in bounded row covers."""
 
@@ -120,30 +121,30 @@ def _compact_audio_time_bins(
         (document_count,),
         integer_range.max,
         dtype=torch.int64,
-        device=union.addresses.device,
+        device=target.values.device,
     )
     maximum_by_document = torch.full(
         (document_count,),
         integer_range.min,
         dtype=torch.int64,
-        device=union.addresses.device,
+        device=target.values.device,
     )
     for begin in range(
         0,
-        union.addresses.shape[0],
+        target.values.shape[0],
         _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
     ):
         length = min(
             _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
-            union.addresses.shape[0] - begin,
+            target.values.shape[0] - begin,
         )
         row_slice = slice(begin, begin + length)
-        document_ids = union.document_ids[row_slice]
+        document_ids = target.layout.document_ids[row_slice]
         time_bins = _presentation_time_bins(
             functional,
             window_positions_by_ordinal,
             document_ids,
-            union.addresses[row_slice],
+            target.layout.addresses[row_slice],
         )
         minimum_by_document = minimum_by_document.scatter_reduce(
             0,
@@ -180,7 +181,7 @@ def _compact_audio_time_bins(
     group_positions = torch.arange(
         document_ids.shape[0],
         dtype=torch.int64,
-        device=union.addresses.device,
+        device=target.values.device,
     )
     time_bins = (
         minimum_by_document.index_select(0, document_ids)
@@ -210,99 +211,74 @@ def _time_bin_groups(
 def _frame_relation(
     functional: RecoveredAudioChirpletFunctional,
     window_positions_by_ordinal: torch.Tensor,
-    union: BasisCoefficientUnion,
+    target: PackedBasisRows,
+    reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     compact = _compact_audio_time_bins(
         functional,
         window_positions_by_ordinal,
-        union,
+        target,
     )
     group_count = compact.document_ids.shape[0]
     target_rows = torch.zeros(
         group_count,
         dtype=torch.int64,
-        device=union.addresses.device,
+        device=target.values.device,
     )
     reconstruction_rows = torch.zeros_like(target_rows)
     matched = torch.zeros_like(target_rows)
     scalar_count = torch.zeros_like(target_rows)
     error = torch.zeros(
         group_count,
-        dtype=union.squared_error.dtype,
-        device=union.squared_error.device,
+        dtype=torch.float64,
+        device=target.values.device,
     )
     histogram_counts = allocate_normalized_group_histogram_counts(
-        union.target_values,
+        target.values,
         group_count,
     )
     scalar_lanes = torch.arange(
-        union.target_values.shape[1],
+        target.values.shape[1],
         dtype=torch.int64,
-        device=union.target_values.device,
+        device=target.values.device,
     )
-    for begin in range(
-        0,
-        union.addresses.shape[0],
-        _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
+    for cover in basis_coefficient_metric_covers(
+        target,
+        reconstruction,
+        complete_layout,
+        scalar_capacity=target.values.shape[1],
     ):
-        length = min(
-            _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
-            union.addresses.shape[0] - begin,
-        )
-        row_slice = slice(begin, begin + length)
-        document_ids = union.document_ids[row_slice]
+        document_ids = cover.document_ids
         time_bins = _presentation_time_bins(
             functional,
             window_positions_by_ordinal,
             document_ids,
-            union.addresses[row_slice],
+            cover.addresses,
         )
         groups = _time_bin_groups(compact, document_ids, time_bins)
-        target_present = union.target_present[row_slice].to(torch.int64)
-        reconstruction_present = union.reconstruction_present[row_slice].to(
-            torch.int64
+        target_rows.index_add_(0, groups, torch.ones_like(groups))
+        reconstruction_rows.index_add_(
+            0,
+            groups,
+            cover.reconstruction_present.to(torch.int64),
         )
-        target_rows.index_add_(0, groups, target_present)
-        reconstruction_rows.index_add_(0, groups, reconstruction_present)
         matched.index_add_(
             0,
             groups,
-            (
-                union.target_present[row_slice]
-                & union.reconstruction_present[row_slice]
-            ).to(torch.int64),
+            cover.reconstruction_present.to(torch.int64),
         )
-        scalar_count.index_add_(0, groups, union.scalar_counts[row_slice])
-        error.index_add_(0, groups, union.squared_error[row_slice])
+        scalar_count.index_add_(0, groups, cover.scalar_counts)
+        error.index_add_(0, groups, cover.squared_error)
 
-        live = (
-            scalar_lanes[None, :]
-            < union.scalar_counts[row_slice, None]
-        )
+        live = scalar_lanes[None, :] < cover.scalar_counts[:, None]
         scalar_groups = groups[:, None].expand_as(live)[live]
-        storage_positions = basis_complete_row_storage_positions(
-            complete_layout,
-            union.document_ids[row_slice],
-            union.complete_row_positions[row_slice],
-        )
-        sigma_positions = (
-            complete_layout.population_sigma_positions.index_select(
-                0,
-                storage_positions,
-            )
-        )
-        normalization = coefficient_population_sigmas(
-            complete_layout.population_sigma,
-            sigma_positions,
-            union.target_values[row_slice],
-        )[:, None]
         accumulate_normalized_group_histogram_counts_(
             histogram_counts,
-            union.target_values[row_slice][live],
-            union.reconstruction_values[row_slice][live],
+            cover.target_values[live],
+            cover.reconstruction_values[live],
             scalar_groups,
-            normalization.expand_as(live)[live],
+            cover.population_sigmas[:, None].expand_as(live)[live],
         )
     occupied = (target_rows + reconstruction_rows) > 0
     coordinates = torch.stack(
@@ -341,11 +317,13 @@ def _frame_relation(
 def _component_histogram_relation(
     functional: RecoveredAudioChirpletFunctional,
     scalar_capacity: int,
-    union: BasisCoefficientUnion,
+    target: PackedBasisRows,
+    reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     document_ids, scalar_lanes, divergence = basis_scalar_histogram_kl(
-        union,
+        target,
+        reconstruction,
         complete_layout,
         functional.channel_counts * 2,
         scalar_capacity=scalar_capacity,
@@ -362,16 +340,9 @@ def _normalized_error_coordinates(
     functional: RecoveredAudioChirpletFunctional,
     window_positions_by_ordinal: torch.Tensor,
     rate_positions_by_ordinal: torch.Tensor,
-    union: BasisCoefficientUnion,
-) -> tuple[tuple[str, ...], torch.Tensor]:
-    coordinate_names = (
-        "window_family",
-        "time",
-        "signed_frequency",
-        "chirp_rate",
-    )
-    addresses = union.addresses
-    document_ids = union.document_ids
+    document_ids: torch.Tensor,
+    addresses: torch.Tensor,
+) -> torch.Tensor:
     window_family = addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN]
     window_ordinal_positions = (
         functional.window_document_offsets.index_select(0, document_ids)
@@ -420,7 +391,7 @@ def _normalized_error_coordinates(
         ),
         dim=1,
     )
-    return coordinate_names, coordinates
+    return coordinates
 
 
 def measure_audio_chirplet_relation(
@@ -442,7 +413,7 @@ def measure_audio_chirplet_relation(
         reconstruction,
         complete_layout,
     )
-    task_union = primary.task_union
+    complete_rows = complete_task_basis_rows(target.complete)
     window_positions_by_ordinal = _positions_by_packed_ordinal(
         functional.window_document_offsets,
         functional.window_family_ordinals,
@@ -454,31 +425,53 @@ def measure_audio_chirplet_relation(
     frame_coordinates, frame_columns = _frame_relation(
         functional,
         window_positions_by_ordinal,
-        task_union,
+        complete_rows,
+        reconstruction,
         complete_layout,
     )
     component_documents, channels, complex_parts, histogram_kl = (
         _component_histogram_relation(
             functional,
             scalar_capacity,
-            task_union,
+            complete_rows,
+            reconstruction,
             complete_layout,
         )
     )
-    coordinate_names, normalized_coordinates = _normalized_error_coordinates(
-        functional,
-        window_positions_by_ordinal,
-        rate_positions_by_ordinal,
-        task_union,
+    coordinate_names = (
+        "window_family",
+        "time",
+        "signed_frequency",
+        "chirp_rate",
     )
-    covariance_names, covariance = weighted_grouped_coordinate_covariance(
-        task_union.squared_error,
-        task_union.document_ids,
-        normalized_coordinates,
+    covariance_accumulator = allocate_grouped_coordinate_covariance_accumulator(
+        complete_rows.values,
+        functional.sample_counts.shape[0],
+        len(coordinate_names),
+    )
+    for cover in basis_coefficient_metric_covers(
+        complete_rows,
+        reconstruction,
+        complete_layout,
+        scalar_capacity=scalar_capacity,
+    ):
+        normalized_coordinates = _normalized_error_coordinates(
+            functional,
+            window_positions_by_ordinal,
+            rate_positions_by_ordinal,
+            cover.document_ids,
+            cover.addresses,
+        )
+        accumulate_grouped_coordinate_covariance_(
+            covariance_accumulator,
+            cover.squared_error,
+            cover.document_ids,
+            normalized_coordinates,
+        )
+    covariance_names, covariance = finalize_grouped_coordinate_covariance(
+        covariance_accumulator,
         coordinate_names,
-        group_count=functional.sample_counts.shape[0],
         metric_name_prefix="coefficient_error_covariance_",
-        chunk_rows=_AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
     )
     duration_seconds = functional.sample_counts / functional.sample_rates
     audio_document_columns = torch.stack(

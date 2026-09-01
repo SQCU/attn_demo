@@ -1514,3 +1514,59 @@ duplicate, reduced to 13,824 requested PCM positions and 9,984 unique source
 rows; the service completed five coalesced ranges with no retry. This is
 source-request and linear-algebra equivalence evidence, not an integrated
 pre-read selector, training run, task evaluation, or four-source acceptance.
+
+## R44 — 2026-08-31 — shared request owners and bounded metric covers
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records deletion of the duplicated request, transform, evaluation, and
+metric carriers exposed by the preceding source-acquisition revision.
+
+`source_sampling.py` now owns the exact counter-keyed and coordinate-row-keyed
+uniform laws plus their shared Box–Muller map. Motion and pulse-echo consume
+those header exports; their private hash/random implementations are deleted.
+The rank-generic finite-product transform now owns one requested-source-block
+relation: C-order block lowering, block and live-coordinate deduplication,
+terminal zero extension, and restoration of caller order and duplicates.
+Motion and pulse-echo supply only source-coordinate acquisition.
+
+Finite-product document construction is now explicitly split. The value-free
+`FiniteProductTaskBasisDocumentPlan` compiles block/root structure, refinement
+schedule, literal geometry, serialization, topology, and complete layout from
+geometry/configuration operands. A separate materializer attaches an analyzed
+value/support-RMS product without relowering anything. Motion and pulse-echo
+also use one generic `FiniteProductSourceDocumentPlan`: their planners sample
+deterministic source authority and geometry and compile the task-basis plan
+before rendering, while explicit materializers temporarily produce the
+complete fields and coefficient target. The old combined field-sampling and
+complete-document preparation operations are deleted.
+
+Audio complete and requested analysis now share one PCM-window gather,
+windowing, chirp demodulation, orthonormal FFT, and finite-product pyramid
+reduction owner. Complete analysis retains its direct butterfly traversal and
+does not construct a population-sized requested-transform relation. The
+request path retains only its bounded root relation. The former complete and
+requested gather/FFT implementations are deleted.
+
+Primary metric reduction no longer constructs `BasisCoefficientUnion` or two
+population-sized zero-filled value tensors. Decoder rows are definitionally a
+selection of the source-authored complete layout, so one bounded cover aligns
+their immutable complete-row storage positions while retaining exact target,
+reconstruction, conditioning, valid-lane, support, error, and population-sigma
+semantics. Compact histogram and weighted covariance accumulators retain int64
+cardinalities and float64 moments. Haar, audio chirplet, generic finite-product
+chirplet, and field-temporal metrics consume those covers. The old union and
+its row-group/covariance helpers have no executable caller or compatibility
+path.
+
+Motion and pulse-echo exact-dual evaluation and video publication now live in
+one structurally matched finite-product field module. The two parallel
+evaluation modules are deleted; pulse-echo retains only its named chromatic
+range/beam presentation operation.
+
+Central source dispatch still calls each new plan and then immediately chooses
+complete value materialization. Complete target values also remain resident
+for loss and repeated bounded metric passes, and checkpoint evaluation still
+allocates a complete reconstruction receipt. Therefore this revision exposes
+the correct pre-read and bounded-reduction boundaries but does not yet claim
+integrated pre-read selection or bounded target/reconstruction lifetime. No
+persistent test or fixture was created and pytest was not invoked.

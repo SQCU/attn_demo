@@ -28,6 +28,7 @@ from .header import (
     AudioChirpletWindowSupport,
     CompleteTaskBasisDocuments,
     ExplicitCoefficientDocumentLayout,
+    FiniteProductPyramidStructure,
     FiniteProductPyramidRequestedValueRelation,
     ImmutableCoefficientDocumentAuthority,
     ImmutableSourceIntervalIdentity,
@@ -191,46 +192,85 @@ def _first_window_start(length: int, law: str) -> int:
             raise TypeError(f"unsupported chirplet window law {unsupported!r}")
 
 
-def _gather_packed_windows(
-    sample_values: torch.Tensor,
-    support: AudioChirpletWindowSupport,
-) -> torch.Tensor:
-    """Gather PCM only after the complete source-window support is compiled."""
-
-    return _gather_packed_window_positions(
-        sample_values,
-        support,
-        torch.arange(
-            support.window_documents.shape[0],
-            dtype=torch.int64,
-            device=support.window_documents.device,
-        ),
-    )
-
-
-def _gather_packed_window_positions(
-    sample_values: torch.Tensor,
+def _audio_chirplet_window_spectra(
+    source_values: torch.Tensor,
+    source_value_positions: torch.Tensor,
     support: AudioChirpletWindowSupport,
     window_positions: torch.Tensor,
+    window_live_positions: torch.Tensor,
+    configured_rates: torch.Tensor,
+    sample_rate: int,
 ) -> torch.Tensor:
-    """Gather selected windows from an already-materialized complete pack."""
+    """Gather selected PCM support and apply the one chirplet FFT law."""
 
-    gathered = sample_values.index_select(
+    gathered = source_values.new_zeros(
+        window_positions.shape[0] * support.length,
+        source_values.shape[1],
+    )
+    gathered.index_copy_(
         0,
-        support.source_positions.index_select(
-            0,
-            window_positions,
-        ).reshape(-1),
-    ).view(
+        window_live_positions,
+        source_values.index_select(0, source_value_positions),
+    )
+    gathered = gathered.view(
         window_positions.shape[0],
         support.length,
-        sample_values.shape[1],
+        source_values.shape[1],
     )
-    return torch.where(
-        support.source_live.index_select(0, window_positions)[..., None],
-        gathered,
-        torch.zeros_like(gathered),
+    window_values = audio_chirplet_window_values(
+        support.length,
+        support.window_law_identifier,
+        device=source_values.device,
     )
+    demodulations = audio_chirplet_demodulations(
+        support.length,
+        configured_rates.index_select(
+            0,
+            support.assigned_rate_indices.index_select(
+                0,
+                window_positions,
+            ),
+        ),
+        sample_rate,
+        device=source_values.device,
+    )
+    return torch.fft.fft(
+        gathered.to(torch.complex64)
+        * window_values[None, :, None]
+        * demodulations[:, :, None],
+        dim=1,
+        norm="ortho",
+    )
+
+
+def _audio_chirplet_pyramid_rows(
+    root_values: torch.Tensor,
+    reduction: (
+        FiniteProductPyramidStructure
+        | FiniteProductPyramidRequestedValueRelation
+    ),
+) -> torch.Tensor:
+    """Apply the complete or request-local view of one finite pyramid."""
+
+    match reduction:
+        case FiniteProductPyramidStructure():
+            return torch.cat(
+                tuple(
+                    torch.view_as_real(values).reshape(
+                        values.shape[0],
+                        root_values.shape[-1] * 2,
+                    )
+                    for values in apply_finite_product_pyramid_values(
+                        root_values,
+                        reduction,
+                    )
+                )
+            )
+        case FiniteProductPyramidRequestedValueRelation():
+            return apply_finite_product_pyramid_requested_values(
+                root_values,
+                reduction,
+            )
 
 
 def audio_chirplet_rate_assignment_phases(
@@ -547,29 +587,26 @@ def materialize_audio_complete_frame_values(
     )
     family_coefficients = []
     for structure in plan.window_structures:
-        window = structure.support
-        gathered = _gather_packed_windows(sample_values, window)
-        window_values = audio_chirplet_window_values(
-            window.length,
-            window.window_law_identifier,
-            device=sample_values.device,
+        support = structure.support
+        window_positions = torch.arange(
+            support.window_documents.shape[0],
+            dtype=torch.int64,
+            device=support.window_documents.device,
         )
-        demodulations = audio_chirplet_demodulations(
-            window.length,
-            configured_rates.index_select(
-                0,
-                window.assigned_rate_indices,
-            ),
-            sample_rate,
-            device=sample_values.device,
-        )
+        window_live = support.source_live.reshape(-1)
+        window_live_positions = torch.nonzero(window_live).flatten()
         family_coefficients.append(
-            torch.fft.fft(
-                gathered.to(torch.complex64)
-                * window_values[None, :, None]
-                * demodulations[:, :, None],
-                dim=1,
-                norm="ortho",
+            _audio_chirplet_window_spectra(
+                sample_values,
+                support.source_positions.reshape(-1).index_select(
+                    0,
+                    window_live_positions,
+                ),
+                support,
+                window_positions,
+                window_live_positions,
+                configured_rates,
+                sample_rate,
             )
         )
 
@@ -596,12 +633,8 @@ def materialize_audio_complete_frame_values(
                     0,
                     generator.coefficient_positions,
                 )
-                value_parts.extend(
-                    torch.view_as_real(values).reshape(
-                        values.shape[0],
-                        sample_values.shape[1] * 2,
-                    )
-                    for values in apply_finite_product_pyramid_values(
+                value_parts.append(
+                    _audio_chirplet_pyramid_rows(
                         grid,
                         generator.pyramid,
                     )
@@ -775,77 +808,6 @@ def compile_audio_chirplet_requested_analysis_plan(
     )
 
 
-def _materialize_audio_chirplet_generator_values(
-    packed_source_values: torch.Tensor,
-    source_value_alignment: torch.Tensor,
-    sample_rate: int,
-    config: AudioChirpletConfig,
-    plan: AudioCompleteFrameAnalysisPlan,
-    request: AudioChirpletRequestedGeneratorAnalysis,
-) -> torch.Tensor:
-    descriptor = plan.generators[request.generator_position]
-    structure = plan.window_structures[
-        descriptor.window_structure_position
-    ]
-    support = structure.support
-    gathered = packed_source_values.new_zeros(
-        request.window_positions.shape[0] * support.length,
-        packed_source_values.shape[1],
-    )
-    gathered.index_copy_(
-        0,
-        request.window_live_positions,
-        packed_source_values.index_select(
-            0,
-            source_value_alignment[
-                request.source_value_begin : request.source_value_end
-            ],
-        ),
-    )
-    gathered = gathered.view(
-        request.window_positions.shape[0],
-        support.length,
-        packed_source_values.shape[1],
-    )
-    configured_rates = torch.tensor(
-        config.chirp_rates_hz_per_second,
-        dtype=torch.float32,
-        device=packed_source_values.device,
-    )
-    window_values = audio_chirplet_window_values(
-        support.length,
-        support.window_law_identifier,
-        device=packed_source_values.device,
-    )
-    demodulations = audio_chirplet_demodulations(
-        support.length,
-        configured_rates.index_select(
-            0,
-            support.assigned_rate_indices.index_select(
-                0,
-                request.window_positions,
-            ),
-        ),
-        sample_rate,
-        device=packed_source_values.device,
-    )
-    window_spectra = torch.fft.fft(
-        gathered.to(torch.complex64)
-        * window_values[None, :, None]
-        * demodulations[:, :, None],
-        dim=1,
-        norm="ortho",
-    )
-    root_values = window_spectra[
-        request.root_window_positions,
-        request.root_frequencies,
-    ][:, None, :]
-    return apply_finite_product_pyramid_requested_values(
-        root_values,
-        request.pyramid_relation,
-    )
-
-
 def materialize_audio_chirplet_requested_generator_rows(
     packed_source_values: torch.Tensor,
     source_value_alignment: torch.Tensor,
@@ -873,17 +835,37 @@ def materialize_audio_chirplet_requested_generator_rows(
         request_plan.request_count,
         packed_source_values.shape[1] * 2,
     )
+    configured_rates = torch.tensor(
+        config.chirp_rates_hz_per_second,
+        dtype=torch.float32,
+        device=packed_source_values.device,
+    )
     for request in request_plan.generators:
+        descriptor = plan.generators[request.generator_position]
+        support = plan.window_structures[
+            descriptor.window_structure_position
+        ].support
+        window_spectra = _audio_chirplet_window_spectra(
+            packed_source_values,
+            source_value_alignment[
+                request.source_value_begin : request.source_value_end
+            ],
+            support,
+            request.window_positions,
+            request.window_live_positions,
+            configured_rates,
+            sample_rate,
+        )
+        root_values = window_spectra[
+            request.root_window_positions,
+            request.root_frequencies,
+        ][:, None, :]
         selected.index_copy_(
             0,
             request.output_request_positions,
-            _materialize_audio_chirplet_generator_values(
-                packed_source_values,
-                source_value_alignment,
-                sample_rate,
-                config,
-                plan,
-                request,
+            _audio_chirplet_pyramid_rows(
+                root_values,
+                request.pyramid_relation,
             ),
         )
     return selected

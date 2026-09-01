@@ -2,25 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Literal, NamedTuple
+from typing import Iterator, NamedTuple
 
 import torch
 
 from .basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
+    RealizedTaskBasisSelectionRateReceipt,
     basis_complete_row_storage_positions,
     basis_row_layout_document_scalar_counts,
 )
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
 )
-from .basis_rows import RealizedTaskBasisSelectionRateReceipt
 from .document_lowering import (
     SelectedTaskBasisDocuments,
     complete_task_basis_rows,
 )
-from .grouped_reductions import grouped_sum
 
 
 BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES = (
@@ -42,23 +41,30 @@ BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES = (
 )
 
 
-class BasisCoefficientUnion(NamedTuple):
+class BasisCoefficientMetricCover(NamedTuple):
+    """One bounded complete target cover aligned to its decoder-row selection.
+
+    Decoder rows are constructed only by selecting positions from the same
+    ``PackedBasisLayout``.  Their complete-row identities, valid scalar counts,
+    addresses, and population coordinates therefore cannot be invented here.
+    """
+
     document_ids: torch.Tensor
-    root_span_positions: torch.Tensor
     addresses: torch.Tensor
     complete_row_positions: torch.Tensor
+    complete_row_storage_positions: torch.Tensor
     target_values: torch.Tensor
     reconstruction_values: torch.Tensor
     scalar_counts: torch.Tensor
-    target_present: torch.Tensor
     reconstruction_present: torch.Tensor
+    reconstruction_scalar_counts: torch.Tensor
     squared_error: torch.Tensor
+    population_sigmas: torch.Tensor
 
 
 class PrimaryTaskBasisDocumentMetrics(NamedTuple):
     """Invariant task-space reduction shared by every coefficient source."""
 
-    task_union: BasisCoefficientUnion
     metric_names: tuple[str, ...]
     metric_columns: torch.Tensor
     autoencoding_squared_error: torch.Tensor
@@ -69,6 +75,14 @@ class PrimaryTaskBasisDocumentMetrics(NamedTuple):
 class NormalizedGroupHistogramCounts(NamedTuple):
     target: torch.Tensor
     reconstruction: torch.Tensor
+
+
+class GroupedCoordinateCovarianceAccumulator(NamedTuple):
+    """Compact mergeable state for weighted grouped coordinate covariance."""
+
+    total_weight: torch.Tensor
+    mean: torch.Tensor
+    centered_products: torch.Tensor
 
 
 _TASK_METRIC_REDUCTION_CHUNK_ROWS = 65536
@@ -196,94 +210,7 @@ def normalized_group_histogram_kl(
     return finalize_normalized_group_histogram_kl(counts)
 
 
-def _basis_histogram_kl(
-    union: BasisCoefficientUnion,
-    normalization: torch.Tensor,
-    row_groups: torch.Tensor,
-    *,
-    group_count: int,
-    grouping: Literal["row", "scalar_lane"],
-    bin_count: int = _COEFFICIENT_HISTOGRAM_BIN_COUNT,
-    minimum: float = _COEFFICIENT_HISTOGRAM_MINIMUM,
-    maximum: float = _COEFFICIENT_HISTOGRAM_MAXIMUM,
-) -> torch.Tensor:
-    """Accumulate the coefficient histogram law in bounded row spans."""
-
-    scalar_capacity = union.target_values.shape[1]
-    counts = allocate_normalized_group_histogram_counts(
-        union.target_values,
-        group_count,
-        bin_count=bin_count,
-    )
-    lanes = torch.arange(
-        scalar_capacity,
-        dtype=torch.int64,
-        device=union.target_values.device,
-    )
-    for begin in range(
-        0,
-        union.target_values.shape[0],
-        _TASK_METRIC_REDUCTION_CHUNK_ROWS,
-    ):
-        length = min(
-            _TASK_METRIC_REDUCTION_CHUNK_ROWS,
-            union.target_values.shape[0] - begin,
-        )
-        row_slice = slice(begin, begin + length)
-        live = lanes[None, :] < union.scalar_counts[row_slice, None]
-        match grouping:
-            case "row":
-                scalar_groups = row_groups[row_slice, None].expand_as(live)[
-                    live
-                ]
-            case "scalar_lane":
-                scalar_groups = (
-                    row_groups[row_slice, None] * scalar_capacity
-                    + lanes[None, :]
-                )[live]
-            case unsupported:
-                raise TypeError(
-                    f"unsupported coefficient histogram grouping {unsupported!r}"
-                )
-        scale = normalization[row_slice, None]
-        accumulate_normalized_group_histogram_counts_(
-            counts,
-            union.target_values[row_slice][live],
-            union.reconstruction_values[row_slice][live],
-            scalar_groups,
-            scale.expand_as(live)[live],
-            minimum=minimum,
-            maximum=maximum,
-        )
-    return finalize_normalized_group_histogram_kl(counts)
-
-
-def _basis_union_carrier_column(
-    target_values: torch.Tensor,
-    reconstruction_values: torch.Tensor,
-    target_destinations: torch.Tensor,
-    reconstruction_only_sources: torch.Tensor,
-    reconstruction_only_destinations: torch.Tensor,
-    union_row_count: int,
-) -> torch.Tensor:
-    """Materialize one compact column from the two support members."""
-
-    union_values = target_values.new_empty(
-        (union_row_count,) + target_values.shape[1:]
-    )
-    union_values.index_copy_(0, target_destinations, target_values)
-    union_values.index_copy_(
-        0,
-        reconstruction_only_destinations,
-        reconstruction_values.index_select(
-            0,
-            reconstruction_only_sources,
-        ),
-    )
-    return union_values
-
-
-def _basis_union_squared_error(
+def _basis_cover_squared_error(
     target_values: torch.Tensor,
     reconstruction_values: torch.Tensor,
     scalar_counts: torch.Tensor,
@@ -316,157 +243,159 @@ def _basis_union_squared_error(
                 (
                     target_values[row_slice]
                     - reconstruction_values[row_slice]
-                ).square()
+                ).to(torch.float64).square()
                 * live
             ).sum(1)
         )
     return torch.cat(tuple(chunks))
 
 
-def basis_coefficient_union(
-    target: PackedBasisRows,
-    reconstruction: PackedBasisRows,
-    *,
-    scalar_capacity: int,
-) -> BasisCoefficientUnion:
-    """Construct the true support union from compact complete-row identities.
-
-    ``(document_ids, complete_row_positions)`` names the source-authored
-    coordinate universe. Unioning that compact pair admits equal, nested,
-    disjoint, and partially overlapping supports without rebuilding or sorting
-    wide ``(document, root, address...)`` coordinate tensors.
-    """
-
-    target_row_count = target.layout.complete_row_positions.shape[0]
-    union_identities, member_destinations = torch.unique(
-        torch.cat(
-            (
-                torch.stack(
-                    (
-                        target.layout.document_ids,
-                        target.layout.complete_row_positions,
-                    ),
-                    dim=1,
-                ),
-                torch.stack(
-                    (
-                        reconstruction.layout.document_ids,
-                        reconstruction.layout.complete_row_positions,
-                    ),
-                    dim=1,
-                ),
-            )
-        ),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    target_destinations = member_destinations[:target_row_count]
-    reconstruction_destinations = member_destinations[target_row_count:]
-    target_present = torch.zeros(
-        union_identities.shape[0],
-        dtype=torch.bool,
-        device=target.values.device,
-    )
-    target_present.index_fill_(0, target_destinations, True)
-    reconstruction_present = torch.zeros_like(target_present)
-    reconstruction_present.index_fill_(
-        0,
-        reconstruction_destinations,
-        True,
-    )
-    reconstruction_only_sources = torch.nonzero(
-        ~target_present.index_select(0, reconstruction_destinations)
-    ).flatten()
-    reconstruction_only_destinations = (
-        reconstruction_destinations.index_select(
-            0,
-            reconstruction_only_sources,
-        )
-    )
-    union_row_count = union_identities.shape[0]
-    target_values = target.values.new_zeros(
-        union_row_count,
-        scalar_capacity,
-    )
-    target_values.index_copy_(
-        0,
-        target_destinations,
-        target.values[:, :scalar_capacity],
-    )
-    reconstruction_values = reconstruction.values.new_zeros(
-        union_row_count,
-        scalar_capacity,
-    )
-    reconstruction_values.index_copy_(
-        0,
-        reconstruction_destinations,
-        reconstruction.values[:, :scalar_capacity],
-    )
-    scalar_counts = _basis_union_carrier_column(
-        target.layout.valid_counts,
-        reconstruction.layout.valid_counts,
-        target_destinations,
-        reconstruction_only_sources,
-        reconstruction_only_destinations,
-        union_row_count,
-    )
-    return BasisCoefficientUnion(
-        document_ids=union_identities[:, 0],
-        root_span_positions=_basis_union_carrier_column(
-            target.layout.root_span_positions,
-            reconstruction.layout.root_span_positions,
-            target_destinations,
-            reconstruction_only_sources,
-            reconstruction_only_destinations,
-            union_row_count,
-        ),
-        addresses=_basis_union_carrier_column(
-            target.layout.addresses,
-            reconstruction.layout.addresses,
-            target_destinations,
-            reconstruction_only_sources,
-            reconstruction_only_destinations,
-            union_row_count,
-        ),
-        complete_row_positions=union_identities[:, 1],
-        target_values=target_values,
-        reconstruction_values=reconstruction_values,
-        scalar_counts=scalar_counts,
-        target_present=target_present,
-        reconstruction_present=reconstruction_present,
-        squared_error=_basis_union_squared_error(
-            target_values,
-            reconstruction_values,
-            scalar_counts,
-        ),
-    )
-
-
-def basis_coefficient_union_population_sigmas(
-    union: BasisCoefficientUnion,
+def _sorted_complete_storage_members(
+    rows: PackedBasisRows,
     complete_layout: PackedBasisLayout,
-) -> torch.Tensor:
-    """Gather the source-authored population sigma for every union row."""
-
+) -> tuple[torch.Tensor, torch.Tensor]:
     storage_positions = basis_complete_row_storage_positions(
         complete_layout,
-        union.document_ids,
-        union.complete_row_positions,
+        rows.layout.document_ids,
+        rows.layout.complete_row_positions,
     )
-    sigma_positions = complete_layout.population_sigma_positions.index_select(
+    order = torch.argsort(storage_positions, stable=True)
+    return storage_positions.index_select(0, order), order
+
+
+def _member_values_in_complete_cover(
+    member: PackedBasisRows,
+    sorted_storage_positions: torch.Tensor,
+    sorted_member_positions: torch.Tensor,
+    cover_storage_positions: torch.Tensor,
+    scalar_capacity: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    values = member.values.new_zeros(
+        cover_storage_positions.shape[0],
+        scalar_capacity,
+    )
+    present = torch.zeros(
+        cover_storage_positions.shape[0],
+        dtype=torch.bool,
+        device=cover_storage_positions.device,
+    )
+    scalar_counts = torch.zeros(
+        cover_storage_positions.shape[0],
+        dtype=torch.int64,
+        device=cover_storage_positions.device,
+    )
+    match sorted_storage_positions.shape[0]:
+        case 0:
+            return values, present, scalar_counts
+        case _:
+            pass
+    sources = torch.searchsorted(
+        sorted_storage_positions,
+        cover_storage_positions,
+    )
+    bounded_sources = sources.clamp_max(sorted_storage_positions.shape[0] - 1)
+    present = sources.lt(sorted_storage_positions.shape[0]) & (
+        sorted_storage_positions.index_select(0, bounded_sources)
+        == cover_storage_positions
+    )
+    destinations = torch.nonzero(present).flatten()
+    values.index_copy_(
         0,
-        storage_positions,
+        destinations,
+        member.values.index_select(
+            0,
+            sorted_member_positions.index_select(
+                0,
+                bounded_sources.index_select(0, destinations),
+            ),
+        )[:, :scalar_capacity],
     )
-    return coefficient_population_sigmas(
-        complete_layout.population_sigma,
-        sigma_positions,
-        union.target_values,
+    scalar_counts.index_copy_(
+        0,
+        destinations,
+        member.layout.valid_counts.index_select(
+            0,
+            sorted_member_positions.index_select(
+                0,
+                bounded_sources.index_select(0, destinations),
+            ),
+        ),
     )
+    return values, present, scalar_counts
+
+
+def basis_coefficient_metric_covers(
+    target: PackedBasisRows,
+    reconstruction: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
+    *,
+    scalar_capacity: int,
+) -> Iterator[BasisCoefficientMetricCover]:
+    """Stream complete rows aligned to decoder-selected rows.
+
+    The target is the complete source-authored relation.  Production decoder
+    rows come from ``select_basis_layout_positions(complete_layout, ...)``;
+    this reduction therefore streams the complete identity domain once and
+    never materializes target/reconstruction population tensors.
+    """
+
+    reconstruction_storage, reconstruction_order = (
+        _sorted_complete_storage_members(reconstruction, complete_layout)
+    )
+    row_count = target.values.shape[0]
+    for begin in range(0, row_count, _TASK_METRIC_REDUCTION_CHUNK_ROWS):
+        length = min(_TASK_METRIC_REDUCTION_CHUNK_ROWS, row_count - begin)
+        row_slice = slice(begin, begin + length)
+        storage_positions = basis_complete_row_storage_positions(
+            complete_layout,
+            target.layout.document_ids[row_slice],
+            target.layout.complete_row_positions[row_slice],
+        )
+        (
+            reconstruction_values,
+            reconstruction_present,
+            reconstruction_scalar_counts,
+        ) = (
+            _member_values_in_complete_cover(
+                reconstruction,
+                reconstruction_storage,
+                reconstruction_order,
+                storage_positions,
+                scalar_capacity,
+            )
+        )
+        target_values = target.values[row_slice, :scalar_capacity]
+        scalar_counts = target.layout.valid_counts[row_slice]
+        sigma_positions = complete_layout.population_sigma_positions.index_select(
+            0,
+            storage_positions,
+        )
+        yield BasisCoefficientMetricCover(
+            document_ids=target.layout.document_ids[row_slice],
+            addresses=target.layout.addresses[row_slice],
+            complete_row_positions=target.layout.complete_row_positions[row_slice],
+            complete_row_storage_positions=storage_positions,
+            target_values=target_values,
+            reconstruction_values=reconstruction_values,
+            scalar_counts=scalar_counts,
+            reconstruction_present=reconstruction_present,
+            reconstruction_scalar_counts=reconstruction_scalar_counts,
+            squared_error=_basis_cover_squared_error(
+                target_values,
+                reconstruction_values,
+                scalar_counts,
+            ),
+            population_sigmas=coefficient_population_sigmas(
+                complete_layout.population_sigma,
+                sigma_positions,
+                target_values,
+            ),
+        )
 
 
 def basis_scalar_histogram_kl(
-    union: BasisCoefficientUnion,
+    target: PackedBasisRows,
+    reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
     active_scalar_counts: torch.Tensor,
     *,
@@ -474,47 +403,44 @@ def basis_scalar_histogram_kl(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Measure one normalized histogram divergence per document/scalar lane."""
 
-    row_sigmas = basis_coefficient_union_population_sigmas(
-        union,
-        complete_layout,
-    )
     group_count = active_scalar_counts.shape[0] * scalar_capacity
-    divergence = _basis_histogram_kl(
-        union,
-        row_sigmas,
-        union.document_ids,
-        group_count=group_count,
-        grouping="scalar_lane",
+    counts = allocate_normalized_group_histogram_counts(
+        target.values,
+        group_count,
     )
-    group_ids = torch.arange(group_count, device=union.target_values.device)
+    lanes = torch.arange(
+        scalar_capacity,
+        dtype=torch.int64,
+        device=target.values.device,
+    )
+    for cover in basis_coefficient_metric_covers(
+        target,
+        reconstruction,
+        complete_layout,
+        scalar_capacity=scalar_capacity,
+    ):
+        live = lanes[None] < cover.scalar_counts[:, None]
+        scalar_groups = (
+            cover.document_ids[:, None] * scalar_capacity + lanes[None]
+        ).expand_as(live)[live]
+        normalization = cover.population_sigmas[:, None].expand_as(live)[live]
+        accumulate_normalized_group_histogram_counts_(
+            counts,
+            cover.target_values[live],
+            cover.reconstruction_values[live],
+            scalar_groups,
+            normalization,
+        )
+    divergence = finalize_normalized_group_histogram_kl(counts)
+    group_ids = torch.arange(group_count, device=target.values.device)
     document_ids = torch.div(group_ids, scalar_capacity, rounding_mode="floor")
     lane_ids = torch.remainder(group_ids, scalar_capacity)
     active = lane_ids < active_scalar_counts.index_select(0, document_ids)
     return document_ids[active], lane_ids[active], divergence[active]
 
 
-def basis_row_group_histogram_kl(
-    union: BasisCoefficientUnion,
-    complete_layout: PackedBasisLayout,
-    row_groups: torch.Tensor,
-    *,
-    group_count: int,
-) -> torch.Tensor:
-    """Measure normalized histogram divergence for a row grouping."""
-
-    return _basis_histogram_kl(
-        union,
-        basis_coefficient_union_population_sigmas(union, complete_layout),
-        row_groups,
-        group_count=group_count,
-        grouping="row",
-    )
-
-
 def basis_coefficient_document_metrics(
-    task_union: BasisCoefficientUnion,
     *,
-    document_count: int,
     complete_coefficient_rows: torch.Tensor,
     complete_scalar_counts: torch.Tensor,
     retained_coefficient_rows: torch.Tensor,
@@ -523,39 +449,21 @@ def basis_coefficient_document_metrics(
     selection_rejection_squared_error: torch.Tensor,
     total_squared_error: torch.Tensor,
     population_normalized_total_squared_error: torch.Tensor,
+    reconstruction_coefficient_rows: torch.Tensor,
+    matched_squared_error: torch.Tensor,
+    matched_scalar_counts: torch.Tensor,
 ) -> tuple[tuple[str, ...], torch.Tensor, torch.Tensor]:
-    """Measure complete-task quality and its conditioning decomposition."""
+    """Measure complete-task quality and its conditioning decomposition.
 
-    target_present = task_union.target_present.to(torch.int64)
-    reconstruction_present = task_union.reconstruction_present.to(torch.int64)
-    matched_present = (
-        task_union.target_present & task_union.reconstruction_present
-    ).to(torch.int64)
-    target_rows = grouped_sum(
-        target_present,
-        task_union.document_ids,
-        document_count,
-    )
-    reconstruction_rows = grouped_sum(
-        reconstruction_present,
-        task_union.document_ids,
-        document_count,
-    )
-    matched_rows = grouped_sum(
-        matched_present,
-        task_union.document_ids,
-        document_count,
-    )
-    matched_squared_error = grouped_sum(
-        task_union.squared_error * matched_present,
-        task_union.document_ids,
-        document_count,
-    )
-    matched_scalar_counts = grouped_sum(
-        task_union.scalar_counts * matched_present,
-        task_union.document_ids,
-        document_count,
-    )
+    ``reconstruction_coefficient_rows`` counts the decoder's explicit
+    selection from the source complete layout.  Every such row is therefore a
+    matched complete identity and the invented-row count is definitionally
+    zero, rather than inferred from coefficient coordinates or values.
+    """
+
+    target_rows = complete_coefficient_rows
+    reconstruction_rows = reconstruction_coefficient_rows
+    matched_rows = reconstruction_coefficient_rows
     target_rows_float = target_rows.to(torch.float64)
     reconstruction_rows_float = reconstruction_rows.to(torch.float64)
     matched_rows_float = matched_rows.to(torch.float64)
@@ -584,22 +492,8 @@ def basis_coefficient_document_metrics(
             retained_coefficient_rows.to(torch.float64),
             reconstruction_rows_float,
             matched_rows_float,
-            grouped_sum(
-                (
-                    task_union.target_present
-                    & ~task_union.reconstruction_present
-                ).to(torch.int64),
-                task_union.document_ids,
-                document_count,
-            ).to(torch.float64),
-            grouped_sum(
-                (
-                    ~task_union.target_present
-                    & task_union.reconstruction_present
-                ).to(torch.int64),
-                task_union.document_ids,
-                document_count,
-            ).to(torch.float64),
+            (target_rows - matched_rows).to(torch.float64),
+            torch.zeros_like(target_rows, dtype=torch.float64),
             support_recall,
             support_precision,
             torch.where(
@@ -636,7 +530,7 @@ def primary_task_basis_document_metrics(
 ) -> PrimaryTaskBasisDocumentMetrics:
     """Reduce the source-independent primary coefficient-document metric.
 
-    Complete-row identity and cardinality, support unions, coefficient error
+    Complete-row identity and cardinality, support algebra, coefficient error
     decomposition, population normalization, and retained rate all belong to
     this shared task-basis functional.
     """
@@ -647,35 +541,95 @@ def primary_task_basis_document_metrics(
     )
     document_count = complete_rows.layout.document_offsets.shape[0] - 1
     scalar_capacity = target.complete.values.shape[1]
-    conditioning_union = basis_coefficient_union(
-        conditioning_rows,
-        reconstruction,
-        scalar_capacity=scalar_capacity,
+    conditioning_storage, conditioning_order = (
+        _sorted_complete_storage_members(conditioning_rows, complete_layout)
     )
-    conditioning_reconstruction_squared_error = grouped_sum(
-        conditioning_union.squared_error,
-        conditioning_union.document_ids,
+    conditioning_reconstruction_squared_error = torch.zeros(
         document_count,
+        dtype=torch.float64,
+        device=complete_rows.values.device,
     )
-    task_union = basis_coefficient_union(
+    total_squared_error = torch.zeros_like(
+        conditioning_reconstruction_squared_error
+    )
+    population_normalized_total_squared_error = torch.zeros_like(
+        conditioning_reconstruction_squared_error
+    )
+    matched_squared_error = torch.zeros_like(
+        conditioning_reconstruction_squared_error
+    )
+    reconstruction_coefficient_rows = torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=complete_rows.values.device,
+    )
+    matched_scalar_counts = torch.zeros_like(
+        reconstruction_coefficient_rows
+    )
+    for cover in basis_coefficient_metric_covers(
         complete_rows,
         reconstruction,
-        scalar_capacity=scalar_capacity,
-    )
-    total_squared_error = grouped_sum(
-        task_union.squared_error,
-        task_union.document_ids,
-        document_count,
-    )
-    task_population_sigmas = basis_coefficient_union_population_sigmas(
-        task_union,
         complete_layout,
-    )
-    population_normalized_total_squared_error = grouped_sum(
-        task_union.squared_error / task_population_sigmas.square(),
-        task_union.document_ids,
-        document_count,
-    )
+        scalar_capacity=scalar_capacity,
+    ):
+        (
+            conditioning_values,
+            conditioning_present,
+            conditioning_scalar_counts,
+        ) = _member_values_in_complete_cover(
+            conditioning_rows,
+            conditioning_storage,
+            conditioning_order,
+            cover.complete_row_storage_positions,
+            scalar_capacity,
+        )
+        conditioning_union_scalar_counts = torch.where(
+            conditioning_present,
+            conditioning_scalar_counts,
+            torch.where(
+                cover.reconstruction_present,
+                cover.reconstruction_scalar_counts,
+                torch.zeros_like(cover.scalar_counts),
+            ),
+        )
+        conditioning_error = _basis_cover_squared_error(
+            conditioning_values,
+            cover.reconstruction_values,
+            conditioning_union_scalar_counts,
+        )
+        conditioning_reconstruction_squared_error.index_add_(
+            0,
+            cover.document_ids,
+            conditioning_error,
+        )
+        total_squared_error.index_add_(
+            0,
+            cover.document_ids,
+            cover.squared_error,
+        )
+        population_normalized_total_squared_error.index_add_(
+            0,
+            cover.document_ids,
+            cover.squared_error / cover.population_sigmas.to(
+                torch.float64
+            ).square(),
+        )
+        matched_squared_error.index_add_(
+            0,
+            cover.document_ids,
+            cover.squared_error
+            * cover.reconstruction_present.to(torch.float64),
+        )
+        reconstruction_coefficient_rows.index_add_(
+            0,
+            cover.document_ids,
+            cover.reconstruction_present.to(torch.int64),
+        )
+        matched_scalar_counts.index_add_(
+            0,
+            cover.document_ids,
+            cover.reconstruction_scalar_counts,
+        )
     retained_coefficient_rows = (
         conditioning_rows.layout.document_offsets.diff()
     )
@@ -684,11 +638,9 @@ def primary_task_basis_document_metrics(
     )
     selection_rejection_squared_error = (
         target.complete.coefficient_energy - conditioning_energy
-    )
+    ).to(torch.float64)
     metric_names, metric_columns, autoencoding_squared_error = (
         basis_coefficient_document_metrics(
-            task_union,
-            document_count=document_count,
             complete_coefficient_rows=(
                 complete_rows.layout.document_offsets.diff()
             ),
@@ -705,10 +657,14 @@ def primary_task_basis_document_metrics(
             population_normalized_total_squared_error=(
                 population_normalized_total_squared_error
             ),
+            reconstruction_coefficient_rows=(
+                reconstruction_coefficient_rows
+            ),
+            matched_squared_error=matched_squared_error,
+            matched_scalar_counts=matched_scalar_counts,
         )
     )
     return PrimaryTaskBasisDocumentMetrics(
-        task_union=task_union,
         metric_names=metric_names,
         metric_columns=metric_columns,
         autoencoding_squared_error=autoencoding_squared_error,
@@ -717,114 +673,119 @@ def primary_task_basis_document_metrics(
     )
 
 
-def weighted_grouped_coordinate_covariance(
+def allocate_grouped_coordinate_covariance_accumulator(
+    reference: torch.Tensor,
+    group_count: int,
+    coordinate_count: int,
+) -> GroupedCoordinateCovarianceAccumulator:
+    """Allocate compact float64 covariance state for every retained group."""
+
+    pair_count = coordinate_count * (coordinate_count + 1) // 2
+    return GroupedCoordinateCovarianceAccumulator(
+        total_weight=torch.zeros(
+            group_count,
+            dtype=torch.float64,
+            device=reference.device,
+        ),
+        mean=torch.zeros(
+            group_count,
+            coordinate_count,
+            dtype=torch.float64,
+            device=reference.device,
+        ),
+        centered_products=torch.zeros(
+            group_count,
+            pair_count,
+            dtype=torch.float64,
+            device=reference.device,
+        ),
+    )
+
+
+def accumulate_grouped_coordinate_covariance_(
+    accumulator: GroupedCoordinateCovarianceAccumulator,
     row_weights: torch.Tensor,
     group_ids: torch.Tensor,
     normalized_coordinates: torch.Tensor,
-    coordinate_names: tuple[str, ...],
-    *,
-    group_count: int,
-    metric_name_prefix: str,
-    chunk_rows: int = _TASK_METRIC_REDUCTION_CHUNK_ROWS,
-) -> tuple[tuple[str, ...], torch.Tensor]:
-    """Reduce grouped weighted covariance in bounded float64 row covers."""
+) -> None:
+    """Merge one bounded weighted coordinate cover into compact state."""
 
     coordinate_pairs = tuple(
         (left, right)
         for left in range(normalized_coordinates.shape[1])
         for right in range(left, normalized_coordinates.shape[1])
     )
+    match coordinate_pairs:
+        case ():
+            return
+        case _:
+            pass
+    total_weight, mean, centered_products = accumulator
+    float64_tiny = torch.finfo(torch.float64).tiny
+    chunk_weights = row_weights.to(torch.float64)
+    coordinates = normalized_coordinates.to(torch.float64)
+    chunk_weight = torch.zeros_like(total_weight).index_add(
+        0,
+        group_ids,
+        chunk_weights,
+    )
+    chunk_mean = torch.zeros_like(mean).index_add(
+        0,
+        group_ids,
+        chunk_weights[:, None] * coordinates,
+    ) / chunk_weight.clamp_min(float64_tiny)[:, None]
+    centered = coordinates - chunk_mean.index_select(0, group_ids)
+    chunk_centered_products = torch.stack(
+        tuple(
+            torch.zeros_like(chunk_weight).index_add(
+                0,
+                group_ids,
+                chunk_weights * centered[:, left] * centered[:, right],
+            )
+            for left, right in coordinate_pairs
+        ),
+        dim=1,
+    )
+    merged_weight = total_weight + chunk_weight
+    delta = chunk_mean - mean
+    chunk_share = chunk_weight / merged_weight.clamp_min(float64_tiny)
+    merge_weight = (
+        total_weight * chunk_weight / merged_weight.clamp_min(float64_tiny)
+    )
+    delta_products = torch.stack(
+        tuple(
+            delta[:, left] * delta[:, right]
+            for left, right in coordinate_pairs
+        ),
+        dim=1,
+    )
+    centered_products.add_(
+        chunk_centered_products + merge_weight[:, None] * delta_products
+    )
+    mean.add_(delta * chunk_share[:, None])
+    total_weight.copy_(merged_weight)
+
+
+def finalize_grouped_coordinate_covariance(
+    accumulator: GroupedCoordinateCovarianceAccumulator,
+    coordinate_names: tuple[str, ...],
+    *,
+    metric_name_prefix: str,
+) -> tuple[tuple[str, ...], torch.Tensor]:
+    """Finalize compact covariance state with its exact metric names."""
+
+    coordinate_pairs = tuple(
+        (left, right)
+        for left in range(len(coordinate_names))
+        for right in range(left, len(coordinate_names))
+    )
     metric_names = tuple(
         f"{metric_name_prefix}{coordinate_names[left]}_"
         f"{coordinate_names[right]}"
         for left, right in coordinate_pairs
     )
-    match coordinate_pairs:
-        case ():
-            return (
-                metric_names,
-                torch.zeros(
-                    group_count,
-                    0,
-                    dtype=torch.float64,
-                    device=row_weights.device,
-                ),
-            )
-        case _:
-            pass
-    total_weight = torch.zeros(
-        group_count,
-        dtype=torch.float64,
-        device=row_weights.device,
-    )
-    mean = torch.zeros(
-        group_count,
-        normalized_coordinates.shape[1],
-        dtype=torch.float64,
-        device=row_weights.device,
-    )
-    centered_products = torch.zeros(
-        group_count,
-        len(coordinate_pairs),
-        dtype=torch.float64,
-        device=row_weights.device,
-    )
+    total_weight, _, centered_products = accumulator
     float64_tiny = torch.finfo(torch.float64).tiny
-    for begin in range(0, row_weights.shape[0], chunk_rows):
-        length = min(chunk_rows, row_weights.shape[0] - begin)
-        row_slice = slice(begin, begin + length)
-        chunk_group_ids = group_ids[row_slice]
-        chunk_weights = row_weights[row_slice].to(torch.float64)
-        coordinates = normalized_coordinates[row_slice].to(torch.float64)
-        chunk_weight = torch.zeros_like(total_weight).index_add(
-            0,
-            chunk_group_ids,
-            chunk_weights,
-        )
-        chunk_mean = torch.zeros_like(mean).index_add(
-            0,
-            chunk_group_ids,
-            chunk_weights[:, None] * coordinates,
-        ) / chunk_weight.clamp_min(float64_tiny)[:, None]
-        centered = coordinates - chunk_mean.index_select(
-            0,
-            chunk_group_ids,
-        )
-        chunk_centered_products = torch.stack(
-            tuple(
-                torch.zeros_like(chunk_weight).index_add(
-                    0,
-                    chunk_group_ids,
-                    chunk_weights
-                    * centered[:, left]
-                    * centered[:, right],
-                )
-                for left, right in coordinate_pairs
-            ),
-            dim=1,
-        )
-        merged_weight = total_weight + chunk_weight
-        delta = chunk_mean - mean
-        chunk_share = chunk_weight / merged_weight.clamp_min(float64_tiny)
-        merge_weight = (
-            total_weight
-            * chunk_weight
-            / merged_weight.clamp_min(float64_tiny)
-        )
-        delta_products = torch.stack(
-            tuple(
-                delta[:, left] * delta[:, right]
-                for left, right in coordinate_pairs
-            ),
-            dim=1,
-        )
-        total_weight = merged_weight
-        mean = mean + delta * chunk_share[:, None]
-        centered_products = (
-            centered_products
-            + chunk_centered_products
-            + merge_weight[:, None] * delta_products
-        )
     return (
         metric_names,
         centered_products / total_weight.clamp_min(float64_tiny)[:, None],
@@ -851,10 +812,12 @@ class TaskMetricRelation(NamedTuple):
 
 def task_basis_coordinate_metric_relation(
     primary: PrimaryTaskBasisDocumentMetrics,
+    target: PackedBasisRows,
+    reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
     source_identities: torch.Tensor,
     active_scalar_counts: torch.Tensor,
-    normalized_coordinates: torch.Tensor,
+    coordinate_scales: torch.Tensor,
     coordinate_names: tuple[str, ...],
     *,
     basis_name: str,
@@ -864,27 +827,48 @@ def task_basis_coordinate_metric_relation(
 ) -> TaskMetricRelation:
     """Assemble shared document, coordinate, and scalar-lane measurements.
 
-    The source has already named and normalized its explicit task coordinates.
-    This operation owns their covariance reduction, the population-normalized
-    scalar histogram, and the retained metric-table grammar common to every
-    coefficient basis.
+    The source names its explicit task coordinates and supplies one compact
+    normalization scale per document/coordinate.  This operation owns their
+    bounded covariance reduction, the population-normalized scalar histogram,
+    and the retained metric-table grammar common to every coefficient basis.
     """
 
-    task_union = primary.task_union
-    covariance_names, covariance = weighted_grouped_coordinate_covariance(
-        task_union.squared_error,
-        task_union.document_ids,
-        normalized_coordinates,
+    scalar_capacity = target.values.shape[1]
+    covariance_accumulator = (
+        allocate_grouped_coordinate_covariance_accumulator(
+            target.values,
+            source_identities.shape[0],
+            len(coordinate_names),
+        )
+    )
+    for cover in basis_coefficient_metric_covers(
+        target,
+        reconstruction,
+        complete_layout,
+        scalar_capacity=scalar_capacity,
+    ):
+        accumulate_grouped_coordinate_covariance_(
+            covariance_accumulator,
+            cover.squared_error,
+            cover.document_ids,
+            cover.addresses.to(torch.float64)
+            / coordinate_scales.index_select(
+                0,
+                cover.document_ids,
+            ).to(torch.float64),
+        )
+    covariance_names, covariance = finalize_grouped_coordinate_covariance(
+        covariance_accumulator,
         coordinate_names,
-        group_count=source_identities.shape[0],
         metric_name_prefix="coefficient_error_covariance_",
     )
     histogram_documents, histogram_lanes, histogram_kl = (
         basis_scalar_histogram_kl(
-            task_union,
+            target,
+            reconstruction,
             complete_layout,
             active_scalar_counts,
-            scalar_capacity=task_union.target_values.shape[1],
+            scalar_capacity=scalar_capacity,
         )
     )
     return TaskMetricRelation(
@@ -1008,25 +992,26 @@ def task_metric_table(
 
 
 __all__ = [
-    "BasisCoefficientUnion",
+    "BasisCoefficientMetricCover",
     "BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES",
+    "GroupedCoordinateCovarianceAccumulator",
     "NormalizedGroupHistogramCounts",
     "PrimaryTaskBasisDocumentMetrics",
     "TaskMetricRelation",
     "TaskMetricTable",
     "accumulate_normalized_group_histogram_counts_",
+    "accumulate_grouped_coordinate_covariance_",
+    "allocate_grouped_coordinate_covariance_accumulator",
     "allocate_normalized_group_histogram_counts",
-    "basis_coefficient_union",
+    "basis_coefficient_metric_covers",
     "basis_coefficient_document_metrics",
-    "basis_coefficient_union_population_sigmas",
-    "basis_row_group_histogram_kl",
     "basis_scalar_histogram_kl",
     "epsilon_rate_observation_metric_table",
     "finalize_normalized_group_histogram_kl",
+    "finalize_grouped_coordinate_covariance",
     "normalized_group_histogram_kl",
     "primary_task_basis_document_metrics",
     "realized_coefficient_selection_metric_table",
     "task_basis_coordinate_metric_relation",
     "task_metric_table",
-    "weighted_grouped_coordinate_covariance",
 ]

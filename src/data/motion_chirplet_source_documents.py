@@ -10,22 +10,27 @@ import torch
 
 from .header import (
     AnalyzedTaskBasisSource,
+    FiniteProductSourceDocumentPlan,
     PackedBasisRows,
     PackedSampledFieldGeometry,
     PackedSampledFields,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
+    analyze_finite_product_chirplets,
+    box_muller_normal,
+    compile_finite_product_task_basis_document_plan,
+    counter_uniforms,
     empty_geometry_payload_rows,
-    exclusive_prefix_offsets,
+    finite_product_requested_source_block_relation,
     integer_range,
-    mixed_radix_coordinates,
-    mix_uint64,
+    materialize_finite_product_task_basis_documents,
+    packed_sampled_field_geometry,
+    restore_finite_product_requested_source_blocks,
 )
 from .finite_product_chirplet_documents import (
     FiniteProductChirpletFunctional,
     finite_product_chirplet_functional_digest_operands,
     finite_product_chirplet_functional_from_mapping,
-    prepare_complete_finite_product_chirplet_documents,
 )
 from .finite_product_chirplet_relation import (
     finite_product_chirplet_task_metric_relation,
@@ -153,25 +158,6 @@ def open_motion_chirplet_source(
             return _motion_source_from_mapping(source_configuration)
         case unsupported:
             raise TypeError(f"unsupported motion dataset {unsupported!r}")
-
-
-def _motion_counter_uniforms(
-    sample: ParametricSceneSample,
-    counters: torch.Tensor,
-    stream_ordinal: int,
-) -> torch.Tensor:
-    """Return coordinate-keyed U(0,1) values without sequential RNG state."""
-
-    seed = counters.new_tensor(sample.sampling_seed)
-    identity = counters.new_tensor(sample.source_identity)
-    stream = counters.new_tensor(stream_ordinal)
-    mixed = mix_uint64(mix_uint64(counters ^ identity) ^ seed ^ stream)
-    mantissa_bits = 53
-    mantissa = torch.bitwise_and(
-        mixed,
-        mixed.new_tensor((1 << mantissa_bits) - 1),
-    )
-    return (mantissa.to(torch.float64) + 0.5) * (2.0 ** -mantissa_bits)
 
 
 def _motion_clean_field_positions(
@@ -302,16 +288,27 @@ def _motion_field_positions(
             device=device,
         )[None]
     )
-    first_uniforms = _motion_counter_uniforms(sample, lane_counters, 7407)
-    second_uniforms = _motion_counter_uniforms(sample, lane_counters, 7408)
-    noise = (
-        torch.sqrt(-2.0 * torch.log(first_uniforms))
-        * torch.cos(2.0 * torch.pi * second_uniforms)
+    first_uniforms = counter_uniforms(
+        sample.source_identity,
+        sample.sampling_seed,
+        7407,
+        lane_counters,
+    )
+    second_uniforms = counter_uniforms(
+        sample.source_identity,
+        sample.sampling_seed,
+        7408,
+        lane_counters,
+    )
+    noise = box_muller_normal(
+        first_uniforms,
+        second_uniforms,
     ).to(field.dtype) * sample.noise_standard_deviation
-    receiver_live = _motion_counter_uniforms(
-        sample,
-        positions,
+    receiver_live = counter_uniforms(
+        sample.source_identity,
+        sample.sampling_seed,
         7409,
+        positions,
     ).ge(sample.receiver_dropout_probability)
     return (field + noise).clamp(0.0, 1.0) * receiver_live[:, None]
 
@@ -332,10 +329,8 @@ def _motion_field(
 
 
 def sample_requested_motion_source_blocks(
-    source: MotionChirpletSource,
-    source_identities: Sequence[int],
+    planned: FiniteProductSourceDocumentPlan[ParametricSceneSample],
     requested_document_block_ordinals: tuple[torch.Tensor, ...],
-    block_extents: torch.Tensor,
     device: torch.device,
 ) -> tuple[torch.Tensor, ...]:
     """Acquire only requested finite-product blocks in request order.
@@ -346,89 +341,47 @@ def sample_requested_motion_source_blocks(
     functional's ordinary zero extension.
     """
 
-    extents = block_extents.to(dtype=torch.int64, device=device)
-    block_shape = tuple(int(value) for value in extents)
-    block_value_count = int(torch.prod(extents))
-    local_coordinates = mixed_radix_coordinates(
-        torch.arange(block_value_count, dtype=torch.int64, device=device),
-        extents,
+    extents = planned.task_basis.analysis_plan.block_extents.to(
+        dtype=torch.int64,
+        device=device,
     )
     blocks: list[torch.Tensor] = []
-    for source_identity, requested_ordinals in zip(
-        source_identities,
-        requested_document_block_ordinals,
-        strict=True,
+    for document, (sample, requested_ordinals) in enumerate(
+        zip(
+            planned.source_samples,
+            requested_document_block_ordinals,
+            strict=True,
+        )
     ):
-        sample = sample_parametric_scene(
-            source.scene,
-            source.support_extent_ranges,
-            int(source_identity),
-            device,
-        )
-        domain_extents = extents.new_tensor(sample.support_extents)
-        grid_extents = torch.div(
-            domain_extents + extents - 1,
+        domain_extents = planned.field_geometry.domain_extents[document]
+        relation = finite_product_requested_source_block_relation(
+            requested_ordinals,
+            domain_extents,
             extents,
-            rounding_mode="floor",
-        )
-        requests = requested_ordinals.to(dtype=torch.int64, device=device)
-        unique_blocks, request_inverse = torch.unique(
-            requests,
-            sorted=True,
-            return_inverse=True,
-        )
-        block_coordinates = mixed_radix_coordinates(
-            unique_blocks,
-            grid_extents,
-        )
-        field_coordinates = (
-            block_coordinates[:, None, :] * extents[None, None, :]
-            + local_coordinates[None]
-        )
-        live = field_coordinates.lt(domain_extents[None, None]).all(2)
-        live_relation_positions = torch.nonzero(live.reshape(-1)).flatten()
-        flat_coordinates = field_coordinates.reshape(-1, MOTION_AXIS_COUNT)
-        live_coordinates = flat_coordinates.index_select(
-            0,
-            live_relation_positions,
-        )
-        field_positions = (
-            (
-                live_coordinates[:, 0] * domain_extents[1]
-                + live_coordinates[:, 1]
-            )
-            * domain_extents[2]
-            + live_coordinates[:, 2]
-        )
-        unique_field_positions, field_inverse = torch.unique(
-            field_positions,
-            sorted=True,
-            return_inverse=True,
         )
         selected_field = _motion_field_positions(
             sample,
-            unique_field_positions,
+            relation.unique_domain_ordinals,
             device,
-        ).index_select(0, field_inverse)
-        unique_values = torch.zeros(
-            unique_blocks.shape[0] * block_value_count,
-            MOTION_RUNTIME_SCALAR_COUNT,
-            dtype=selected_field.dtype,
-            device=device,
-        ).index_copy(0, live_relation_positions, selected_field).reshape(
-            unique_blocks.shape[0],
-            *block_shape,
-            MOTION_RUNTIME_SCALAR_COUNT,
         )
-        blocks.append(unique_values.index_select(0, request_inverse))
+        blocks.append(
+            restore_finite_product_requested_source_blocks(
+                relation,
+                selected_field,
+            )
+        )
     return tuple(blocks)
 
 
-def _sample_motion_chirplet_fields(
+def plan_motion_chirplet_source(
     source: MotionChirpletSource,
+    basis: MotionChirpletConfig,
+    model_configuration: Mapping[str, object],
     sample_ids: Sequence[int],
     device: torch.device,
-) -> PackedMotionFields:
+) -> FiniteProductSourceDocumentPlan[ParametricSceneSample]:
+    """Sample deterministic source authority and compile structure only."""
+
     samples = tuple(
         sample_parametric_scene(
             source.scene,
@@ -443,30 +396,31 @@ def _sample_motion_chirplet_fields(
         dtype=torch.int64,
         device=device,
     )
-    counts = torch.prod(extents, dim=1)
-    geometry = PackedSampledFieldGeometry(
-        document_offsets=exclusive_prefix_offsets(counts),
-        domain_extents=extents,
-        runtime_scalar_counts=torch.full(
-            (len(samples),),
-            MOTION_RUNTIME_SCALAR_COUNT,
-            dtype=torch.int64,
-            device=device,
-        ),
+    geometry = packed_sampled_field_geometry(
+        extents,
+        MOTION_RUNTIME_SCALAR_COUNT,
     )
-    values = tuple(
-        _motion_field(sample, device)
-        for sample in samples
+    spacing_numerators, spacing_denominators = _axis_spacings(
+        geometry,
+        source,
     )
-    return PackedMotionFields(
-        samples=PackedSampledFields(
-            values=torch.cat(values),
-            geometry=geometry,
-        ),
-        source_identities=torch.tensor(
-            tuple(sample.source_identity for sample in samples),
-            dtype=torch.int64,
-            device=device,
+    return FiniteProductSourceDocumentPlan(
+        source_samples=samples,
+        field_geometry=geometry,
+        task_basis=compile_finite_product_task_basis_document_plan(
+            geometry,
+            basis.functional,
+            MOTION_TEMPORAL_AXIS_COUNT,
+            source.temporal_root_block_extents,
+            spacing_numerators,
+            spacing_denominators,
+            empty_geometry_payload_rows(
+                len(samples),
+                geometry.domain_extents.device,
+            ),
+            descriptor_width=int(
+                model_configuration["metadata_rvq"]["descriptor_width"]
+            ),
         ),
     )
 
@@ -498,36 +452,35 @@ def _axis_spacings(
     return numerators, denominators
 
 
-def analyze_motion_chirplet_source(
-    source: MotionChirpletSource,
-    basis: MotionChirpletConfig,
-    model_configuration: Mapping[str, object],
-    sample_ids: Sequence[int],
+def materialize_motion_chirplet_source(
+    planned: FiniteProductSourceDocumentPlan[ParametricSceneSample],
     device: torch.device,
 ) -> AnalyzedTaskBasisSource:
-    fields = _sample_motion_chirplet_fields(
-        source,
-        sample_ids,
-        device,
+    """Temporarily materialize the complete field and coefficient target."""
+
+    values = tuple(
+        _motion_field(sample, device)
+        for sample in planned.source_samples
     )
-    samples = fields.samples
-    spacing_numerators, spacing_denominators = _axis_spacings(
-        samples.geometry,
-        source,
+    samples = PackedSampledFields(
+        values=torch.cat(values),
+        geometry=planned.field_geometry,
     )
-    complete = prepare_complete_finite_product_chirplet_documents(
-        samples,
-        basis.functional,
-        MOTION_TEMPORAL_AXIS_COUNT,
-        source.temporal_root_block_extents,
-        spacing_numerators,
-        spacing_denominators,
-        empty_geometry_payload_rows(
-            fields.source_identities.shape[0],
-            samples.values.device,
+    fields = PackedMotionFields(
+        samples=samples,
+        source_identities=torch.tensor(
+            tuple(
+                sample.source_identity for sample in planned.source_samples
+            ),
+            dtype=torch.int64,
+            device=device,
         ),
-        descriptor_width=int(
-            model_configuration["metadata_rvq"]["descriptor_width"]
+    )
+    complete = materialize_finite_product_task_basis_documents(
+        planned.task_basis,
+        analyze_finite_product_chirplets(
+            samples,
+            planned.task_basis.analysis_plan,
         ),
     )
     return AnalyzedTaskBasisSource(
@@ -586,10 +539,11 @@ __all__ = [
     "MotionChirpletConfig",
     "MotionChirpletSource",
     "PackedMotionFields",
-    "analyze_motion_chirplet_source",
+    "materialize_motion_chirplet_source",
     "motion_chirplet_config_from_mapping",
     "motion_chirplet_document_digest_operands",
     "motion_chirplet_task_metric_relation",
     "open_motion_chirplet_source",
+    "plan_motion_chirplet_source",
     "sample_requested_motion_source_blocks",
 ]

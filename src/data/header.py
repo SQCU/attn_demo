@@ -42,8 +42,8 @@ The one concept-per-definition map:
 - Bounded causal execution: `local_causal_reachable_rows` is the one exact
   present-row cone union; document continuation schedules and receipts consume
   that same relation without an alternate offsets-bearing reachability API.
-- Support/value measurement: `basis_coefficient_union` (a true union) and
-  `basis_coefficient_document_metrics`.
+- Support/value measurement: bounded `basis_coefficient_metric_covers` feed
+  compact `basis_coefficient_document_metrics` accumulators.
 """
 
 from __future__ import annotations
@@ -95,6 +95,9 @@ from .basis_rejection import (
     uniform_complete_coefficient_row_pdf,
 )
 from .source_sampling import (
+    box_muller_normal,
+    coordinate_uniforms,
+    counter_uniforms,
     exclusive_prefix_offsets,
     float_range,
     integer_range,
@@ -163,7 +166,11 @@ from .coefficient_population_preconditioning import (
     precondition_coefficient_values,
     restore_coefficient_values,
 )
-from .sampled_fields import PackedSampledFieldGeometry, PackedSampledFields
+from .sampled_fields import (
+    PackedSampledFieldGeometry,
+    PackedSampledFields,
+    packed_sampled_field_geometry,
+)
 from .finite_product_chirplet import (
     CHIRP_RATE_Q16_DENOMINATOR,
     FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD,
@@ -172,6 +179,7 @@ from .finite_product_chirplet import (
     FiniteProductChirpletAnalysisPlan,
     FiniteProductChirpletDocumentValueSelection,
     FiniteProductChirpletRequestedValuePlan,
+    FiniteProductRequestedSourceBlockRelation,
     FiniteProductChirpletValueGenerator,
     FiniteProductPyramidEmission,
     FiniteProductPyramidRequestedValueRelation,
@@ -188,7 +196,15 @@ from .finite_product_chirplet import (
     compile_finite_product_pyramid_requested_values,
     compile_finite_product_pyramid_structure,
     finite_product_block_coordinates,
+    finite_product_requested_source_block_relation,
+    restore_finite_product_requested_source_blocks,
     synthesize_finite_product_chirplets,
+)
+from .finite_product_chirplet_documents import (
+    FiniteProductSourceDocumentPlan,
+    FiniteProductTaskBasisDocumentPlan,
+    compile_finite_product_task_basis_document_plan,
+    materialize_finite_product_task_basis_documents,
 )
 from .audio_chirplet_frame import (
     AudioChirpletPyramidGenerator,
@@ -274,23 +290,24 @@ from .task_basis_microbatch_sampling import (
     uniform_task_basis_microbatch_selections,
 )
 from .task_metric_relation import (
-    BasisCoefficientUnion,
+    BasisCoefficientMetricCover,
+    GroupedCoordinateCovarianceAccumulator,
     PrimaryTaskBasisDocumentMetrics,
     TaskMetricRelation,
     TaskMetricTable,
+    accumulate_grouped_coordinate_covariance_,
     accumulate_normalized_group_histogram_counts_,
+    allocate_grouped_coordinate_covariance_accumulator,
     allocate_normalized_group_histogram_counts,
+    basis_coefficient_metric_covers,
     basis_coefficient_document_metrics,
-    basis_coefficient_union,
-    basis_coefficient_union_population_sigmas,
-    basis_row_group_histogram_kl,
     basis_scalar_histogram_kl,
     epsilon_rate_observation_metric_table,
     finalize_normalized_group_histogram_kl,
+    finalize_grouped_coordinate_covariance,
     normalized_group_histogram_kl,
     primary_task_basis_document_metrics,
     realized_coefficient_selection_metric_table,
-    weighted_grouped_coordinate_covariance,
     task_metric_table,
     task_basis_coordinate_metric_relation,
 )
@@ -402,6 +419,9 @@ def plane_morton_order(
 
 
 __all__ = [
+    "box_muller_normal",
+    "coordinate_uniforms",
+    "counter_uniforms",
     "stacked_axis_records",
     "source_order_values",
     "packed_owner_local_positions",
@@ -439,7 +459,8 @@ __all__ = [
     "AudioChirpletWindowPyramidStructure",
     "AudioChirpletWindowSupport",
     "BasisCompleteRowIdentityJoin",
-    "BasisCoefficientUnion",
+    "BasisCoefficientMetricCover",
+    "GroupedCoordinateCovarianceAccumulator",
     "PrimaryTaskBasisDocumentMetrics",
     "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
     "CompleteTaskBasisDocumentLayout",
@@ -523,11 +544,11 @@ __all__ = [
     "apply_finite_product_pyramid_requested_values",
     "apply_finite_product_pyramid_values",
     "basis_coefficient_document_metrics",
-    "basis_coefficient_union",
-    "basis_coefficient_union_population_sigmas",
-    "basis_row_group_histogram_kl",
+    "basis_coefficient_metric_covers",
     "basis_scalar_histogram_kl",
-    "weighted_grouped_coordinate_covariance",
+    "accumulate_grouped_coordinate_covariance_",
+    "allocate_grouped_coordinate_covariance_accumulator",
+    "finalize_grouped_coordinate_covariance",
     "epsilon_rate_observation_metric_table",
     "causal_product_order",
     "construct_product_refinement_index",
@@ -535,6 +556,7 @@ __all__ = [
     "coefficient_band_slices",
     "apply_finite_product_pyramid_inverse_values",
     "compile_finite_product_chirplet_structure",
+    "compile_finite_product_task_basis_document_plan",
     "compile_finite_product_chirplet_requested_values",
     "compile_finite_product_pyramid_structure",
     "compile_finite_product_pyramid_requested_values",
@@ -556,18 +578,25 @@ __all__ = [
     "mixed_radix_ordinals",
     "empty_geometry_payload_rows",
     "finite_product_block_coordinates",
+    "finite_product_requested_source_block_relation",
+    "FiniteProductRequestedSourceBlockRelation",
+    "FiniteProductSourceDocumentPlan",
+    "FiniteProductTaskBasisDocumentPlan",
     "lexicographic_relation_order",
     "lower_declared_document_layout",
     "materialize_prepared_source_documents",
+    "materialize_finite_product_task_basis_documents",
     "pack_explicit_coefficient_document_layouts",
     "pack_geometry_payload_row_documents",
     "pack_task_basis_geometry_layouts",
+    "packed_sampled_field_geometry",
     "support_rms_log2_q16",
     "join_basis_complete_row_identity_positions",
     "pack_basis_autoencoding_packets",
     "pack_basis_geometry",
     "pack_product_refinement_indices",
     "plane_morton_order",
+    "restore_finite_product_requested_source_blocks",
     "requested_haar_raster_support",
     "primary_task_basis_document_metrics",
     "realize_task_basis_documents",

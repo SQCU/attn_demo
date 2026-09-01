@@ -12,13 +12,15 @@ from src.data.header import (
     PackedSampledFields,
     TaskMetricRelation,
     TaskMetricTable,
+    accumulate_grouped_coordinate_covariance_,
+    allocate_grouped_coordinate_covariance_accumulator,
+    finalize_grouped_coordinate_covariance,
     grouped_sum,
     mixed_radix_coordinates,
     normalized_group_histogram_kl,
     packed_owner_ids,
     packed_owner_local_positions,
     task_metric_table,
-    weighted_grouped_coordinate_covariance,
 )
 
 
@@ -85,14 +87,14 @@ def undefined_packed_field_temporal_metric_relation(
     amplitude_metric = f"error_after_{functional_name}_mse"
     color_metric = f"channel_histogram_kl_after_{functional_name}"
     document_count = source_identities.shape[0]
-    covariance_names, _ = weighted_grouped_coordinate_covariance(
-        reference_values.new_empty(0),
-        source_identities.new_empty(0),
-        reference_values.new_empty((0, len(support_axis_names))),
+    covariance_names, _ = finalize_grouped_coordinate_covariance(
+        allocate_grouped_coordinate_covariance_accumulator(
+            reference_values,
+            document_count,
+            len(support_axis_names),
+        ),
         support_axis_names,
-        group_count=document_count,
         metric_name_prefix="spatial_error_covariance_",
-        chunk_rows=_FIELD_METRIC_REDUCTION_CHUNK_ROWS,
     )
     undefined = reference_values.new_full(
         (document_count, 1),
@@ -282,14 +284,33 @@ def packed_field_temporal_metric_relation(
     normalized_support = support_coordinates.to(torch.float64) / (
         support_extents - 1
     ).clamp_min(1).to(torch.float64)
-    covariance_names, covariance = weighted_grouped_coordinate_covariance(
+    covariance_accumulator = allocate_grouped_coordinate_covariance_accumulator(
         row_squared_error,
-        time_groups,
-        normalized_support,
+        time_count,
+        len(support_axis_names),
+    )
+    for begin in range(
+        0,
+        row_squared_error.shape[0],
+        _FIELD_METRIC_REDUCTION_CHUNK_ROWS,
+    ):
+        row_slice = slice(
+            begin,
+            min(
+                begin + _FIELD_METRIC_REDUCTION_CHUNK_ROWS,
+                row_squared_error.shape[0],
+            ),
+        )
+        accumulate_grouped_coordinate_covariance_(
+            covariance_accumulator,
+            row_squared_error[row_slice],
+            time_groups[row_slice],
+            normalized_support[row_slice],
+        )
+    covariance_names, covariance = finalize_grouped_coordinate_covariance(
+        covariance_accumulator,
         support_axis_names,
-        group_count=time_count,
         metric_name_prefix="spatial_error_covariance_",
-        chunk_rows=_FIELD_METRIC_REDUCTION_CHUNK_ROWS,
     )
 
     document_squared_error = grouped_sum(
