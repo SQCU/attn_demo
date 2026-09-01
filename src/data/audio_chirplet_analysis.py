@@ -28,14 +28,19 @@ from .header import (
     AudioChirpletWindowSupport,
     CompleteTaskBasisDocuments,
     ExplicitCoefficientDocumentLayout,
+    ImmutableCoefficientDocumentAuthority,
+    ImmutableSourceIntervalIdentity,
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
     PackedSampledFieldGeometry,
     TaskBasisGeometryLayout,
+    apply_finite_product_pyramid_requested_values,
     apply_finite_product_pyramid_values,
     audio_chirplet_root_time_extent,
+    canonical_immutable_tensor_product_sha256,
     compile_audio_chirplet_window_pyramid_structure,
     compile_audio_chirplet_window_support,
+    compile_finite_product_pyramid_requested_values,
     complete_task_basis_document_layout,
     complete_task_basis_documents,
     document_coefficient_row_l2_rms,
@@ -58,6 +63,9 @@ from .header import (
 ZERO_EXTENSION_BOUNDARY_IDENTIFIER = 1
 PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER = 2
 SAMPLE_IDENTITY_PHASE_WINDOW_ROUND_ROBIN_IDENTIFIER = 1
+AUDIO_CHIRPLET_FRAME_FUNCTIONAL_VERSION = (
+    "source_assigned_complex_chirplet_butterfly_pyramid_v1"
+)
 
 
 class _AudioCompleteFrameStructure(NamedTuple):
@@ -78,6 +86,18 @@ class AudioCompleteFrameAnalysisPlan(NamedTuple):
     coefficients: ExplicitCoefficientDocumentLayout
     root_spans: PackedCausalRootSpans
     window_structures: tuple[AudioChirpletWindowPyramidStructure, ...]
+    generators: tuple["AudioChirpletFrameGenerator", ...]
+    generator_document_offsets: torch.Tensor
+    generator_row_offsets: torch.Tensor
+    complete_layout_topology_sha256: str
+
+
+class AudioChirpletFrameGenerator(NamedTuple):
+    """One stable document-local generator in source-authored row order."""
+
+    document_position: int
+    window_structure_position: int
+    window_generator_position: int
 
 
 class AnalyzedAudioChirpletDocuments(NamedTuple):
@@ -85,6 +105,38 @@ class AnalyzedAudioChirpletDocuments(NamedTuple):
 
     complete: CompleteTaskBasisDocuments
     generator_to_serialized_row_positions: torch.Tensor
+    complete_layout_topology_sha256: str
+
+
+def audio_chirplet_coefficient_document_authority(
+    source_intervals: tuple[ImmutableSourceIntervalIdentity, ...],
+    config: AudioChirpletConfig,
+    complete_layout_topology_sha256: str,
+    *,
+    sample_rate: int,
+    channel_count: int,
+) -> ImmutableCoefficientDocumentAuthority:
+    """Bind immutable PCM intervals to the exact row-generating functional.
+
+    Tensor objects in ``AudioCompleteFrameAnalysisPlan`` are execution data,
+    never content identity. ``complete_layout_topology_sha256`` binds the
+    compact geometry, sample identities, selected functional operands, and
+    version which deterministically compile those values.
+    """
+
+    functional_sha256 = canonical_immutable_tensor_product_sha256(
+        (
+            AUDIO_CHIRPLET_FRAME_FUNCTIONAL_VERSION,
+            sample_rate,
+            channel_count,
+            config,
+        )
+    )
+    return ImmutableCoefficientDocumentAuthority(
+        source_intervals=source_intervals,
+        basis_functional_configuration_sha256=functional_sha256,
+        complete_layout_topology_sha256=complete_layout_topology_sha256,
+    )
 
 
 def _window_law_identifier(law: str) -> int:
@@ -122,16 +174,37 @@ def _gather_packed_windows(
 ) -> torch.Tensor:
     """Gather PCM only after the complete source-window support is compiled."""
 
+    return _gather_packed_window_positions(
+        sample_values,
+        support,
+        torch.arange(
+            support.window_documents.shape[0],
+            dtype=torch.int64,
+            device=support.window_documents.device,
+        ),
+    )
+
+
+def _gather_packed_window_positions(
+    sample_values: torch.Tensor,
+    support: AudioChirpletWindowSupport,
+    window_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Gather exactly one requested generator's source windows."""
+
     gathered = sample_values.index_select(
         0,
-        support.source_positions.reshape(-1),
+        support.source_positions.index_select(
+            0,
+            window_positions,
+        ).reshape(-1),
     ).view(
-        support.window_documents.shape[0],
+        window_positions.shape[0],
         support.length,
         sample_values.shape[1],
     )
     return torch.where(
-        support.source_live[..., None],
+        support.source_live.index_select(0, window_positions)[..., None],
         gathered,
         torch.zeros_like(gathered),
     )
@@ -229,9 +302,13 @@ def compile_audio_complete_frame_analysis_plan(
     epoch_parts: list[torch.Tensor] = []
     stage_parts: list[torch.Tensor] = []
     document_parts: list[torch.Tensor] = []
+    generators: list[AudioChirpletFrameGenerator] = []
+    generator_row_counts: list[int] = []
+    generator_document_counts: list[int] = []
     document_count = geometry.domain_extents.shape[0]
     for document in range(document_count):
-        for pyramid in window_structures:
+        document_generator_count = 0
+        for window_structure_position, pyramid in enumerate(window_structures):
             window = pyramid.support
             generator_begin = int(
                 pyramid.generator_document_offsets[document]
@@ -240,9 +317,25 @@ def compile_audio_complete_frame_analysis_plan(
                 pyramid.generator_document_offsets[document + 1]
             )
             slot_base = 0
-            for generator in pyramid.generators[
-                generator_begin:generator_end
-            ]:
+            for window_generator_position in range(
+                generator_begin,
+                generator_end,
+            ):
+                generator = pyramid.generators[window_generator_position]
+                generators.append(
+                    AudioChirpletFrameGenerator(
+                        document,
+                        window_structure_position,
+                        window_generator_position,
+                    )
+                )
+                generator_row_counts.append(
+                    sum(
+                        emission.coordinates.shape[0]
+                        for emission in generator.pyramid.emissions
+                    )
+                )
+                document_generator_count += 1
                 representative_rate = window.assigned_rate_indices.index_select(
                     0,
                     generator.coefficient_positions[:1],
@@ -317,6 +410,7 @@ def compile_audio_complete_frame_analysis_plan(
                         )
                     )
                     slot_base += node_count
+        generator_document_counts.append(document_generator_count)
 
     addresses = torch.cat(address_parts)
     refinement_coordinates = torch.cat(coordinate_parts)
@@ -360,31 +454,58 @@ def compile_audio_complete_frame_analysis_plan(
     document_offsets = exclusive_prefix_offsets(
         torch.bincount(document_ids, minlength=document_count)
     )
+    coefficients = ExplicitCoefficientDocumentLayout(
+        addresses=addresses,
+        refinement_coordinate_values=refinement_coordinates.reshape(-1),
+        refinement_coordinate_offsets=torch.arange(
+            0,
+            refinement_coordinates.numel() + 1,
+            refinement_coordinates.shape[1],
+            dtype=torch.int64,
+            device=refinement_coordinates.device,
+        ),
+        root_span_positions=old_to_new.index_select(0, inverse),
+        refinement_stages=refinement_stages,
+        document_offsets=document_offsets,
+        runtime_scalar_counts=structure.runtime_scalar_counts,
+        address_column_counts=torch.full(
+            (document_count,),
+            SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
+            dtype=torch.int64,
+            device=addresses.device,
+        ),
+    )
+    generator_document_offsets = exclusive_prefix_offsets(
+        torch.tensor(
+            generator_document_counts,
+            dtype=torch.int64,
+            device=addresses.device,
+        )
+    )
+    generator_row_offsets = exclusive_prefix_offsets(
+        torch.tensor(
+            generator_row_counts,
+            dtype=torch.int64,
+            device=addresses.device,
+        )
+    )
+    complete_layout_topology_sha256 = canonical_immutable_tensor_product_sha256(
+        (
+            AUDIO_CHIRPLET_FRAME_FUNCTIONAL_VERSION,
+            config,
+            geometry,
+            sample_ids,
+        )
+    )
     return AudioCompleteFrameAnalysisPlan(
         structure=structure,
-        coefficients=ExplicitCoefficientDocumentLayout(
-            addresses=addresses,
-            refinement_coordinate_values=refinement_coordinates.reshape(-1),
-            refinement_coordinate_offsets=torch.arange(
-                0,
-                refinement_coordinates.numel() + 1,
-                refinement_coordinates.shape[1],
-                dtype=torch.int64,
-                device=refinement_coordinates.device,
-            ),
-            root_span_positions=old_to_new.index_select(0, inverse),
-            refinement_stages=refinement_stages,
-            document_offsets=document_offsets,
-            runtime_scalar_counts=structure.runtime_scalar_counts,
-            address_column_counts=torch.full(
-                (document_count,),
-                SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
-                dtype=torch.int64,
-                device=addresses.device,
-            ),
-        ),
+        coefficients=coefficients,
         root_spans=root_spans,
         window_structures=window_structures,
+        generators=tuple(generators),
+        generator_document_offsets=generator_document_offsets,
+        generator_row_offsets=generator_row_offsets,
+        complete_layout_topology_sha256=complete_layout_topology_sha256,
     )
 
 
@@ -464,6 +585,204 @@ def materialize_audio_complete_frame_values(
                 )
         document_values.append(torch.cat(value_parts))
     return tuple(document_values)
+
+
+def audio_chirplet_generator_requests_from_complete_rows(
+    plan: AudioCompleteFrameAnalysisPlan,
+    serialized_input_row_positions: torch.Tensor,
+    serialized_document_offsets: torch.Tensor,
+    requested_document_positions: torch.Tensor,
+    requested_complete_row_positions: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Lower stable complete-row identities to source generator coordinates.
+
+    Inputs and both outputs are request-aligned.  Their order is unchanged and
+    repeated complete-row identities remain repeated requests.  This operation
+    consumes the value-free source swizzle; it neither reads PCM nor constructs
+    coefficient values.
+    """
+
+    serialized_positions = (
+        serialized_document_offsets.index_select(
+            0,
+            requested_document_positions,
+        )
+        + requested_complete_row_positions
+    )
+    source_positions = serialized_input_row_positions.index_select(
+        0,
+        serialized_positions,
+    )
+    generator_positions = torch.searchsorted(
+        plan.generator_row_offsets[1:],
+        source_positions,
+        right=True,
+    )
+    return (
+        generator_positions
+        - plan.generator_document_offsets.index_select(
+            0,
+            requested_document_positions,
+        ),
+        source_positions
+        - plan.generator_row_offsets.index_select(
+            0,
+            generator_positions,
+        ),
+    )
+
+
+def _materialize_audio_chirplet_generator_values(
+    sample_values: torch.Tensor,
+    sample_rate: int,
+    config: AudioChirpletConfig,
+    plan: AudioCompleteFrameAnalysisPlan,
+    generator_position: int,
+    generator_row_positions: torch.Tensor,
+) -> torch.Tensor:
+    descriptor = plan.generators[generator_position]
+    structure = plan.window_structures[
+        descriptor.window_structure_position
+    ]
+    support = structure.support
+    generator = structure.generators[
+        descriptor.window_generator_position
+    ]
+    request_relation = compile_finite_product_pyramid_requested_values(
+        generator.pyramid,
+        generator_row_positions,
+        1,
+    )
+    root_positions = request_relation.required_root_positions
+    local_window_positions = torch.div(
+        root_positions,
+        support.length,
+        rounding_mode="floor",
+    )
+    frequencies = torch.remainder(root_positions, support.length)
+    requested_local_windows = torch.unique(
+        local_window_positions,
+        sorted=True,
+    )
+    window_positions = generator.coefficient_positions.index_select(
+        0,
+        requested_local_windows,
+    )
+    gathered = _gather_packed_window_positions(
+        sample_values,
+        support,
+        window_positions,
+    )
+    configured_rates = torch.tensor(
+        config.chirp_rates_hz_per_second,
+        dtype=torch.float32,
+        device=sample_values.device,
+    )
+    window_values = audio_chirplet_window_values(
+        support.length,
+        support.window_law_identifier,
+        device=sample_values.device,
+    )
+    demodulations = audio_chirplet_demodulations(
+        support.length,
+        configured_rates.index_select(
+            0,
+            support.assigned_rate_indices.index_select(
+                0,
+                window_positions,
+            ),
+        ),
+        sample_rate,
+        device=sample_values.device,
+    )
+    window_spectra = torch.fft.fft(
+        gathered.to(torch.complex64)
+        * window_values[None, :, None]
+        * demodulations[:, :, None],
+        dim=1,
+        norm="ortho",
+    )
+    source_window_positions = torch.searchsorted(
+        requested_local_windows,
+        local_window_positions,
+    )
+    root_values = window_spectra[
+        source_window_positions,
+        frequencies,
+    ][:, None, :]
+    return apply_finite_product_pyramid_requested_values(
+        root_values,
+        request_relation,
+    )
+
+
+def materialize_audio_chirplet_requested_generator_rows(
+    sample_values: torch.Tensor,
+    sample_rate: int,
+    config: AudioChirpletConfig,
+    plan: AudioCompleteFrameAnalysisPlan,
+    requested_document_positions: torch.Tensor,
+    requested_document_generator_positions: torch.Tensor,
+    requested_generator_row_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Analyze only requested audio generators and return request-order rows.
+
+    Requests are document-local generator and generator-row coordinates from
+    the canonical value-free plan.  Repeated coordinates produce repeated
+    rows, and the caller's ordering is preserved exactly.  Only source windows
+    needed by a requested generator's sparse exact-dual rows are transformed;
+    the butterfly applies those requested rows directly from their required
+    root positions.  No unrequested generator, complete generator pyramid, or
+    complete-frame coefficient tensor is formed.
+
+    This primitive does not compute ``support_rms``: the current support law is
+    defined over the complete coefficient population and must arrive through a
+    separate compact source authority before central pre-read selection can
+    use it.  Likewise, the current target-relative Opus telescope still needs
+    complete analysis.  Uniform or frozen-external complete PDFs can use this
+    primitive once the shared request boundary supplies selected row identities.
+    ``sample_values`` is presently an already-read packed clip; source-range
+    omission is a separate integration step and is not claimed here.
+    """
+
+    generator_positions = (
+        plan.generator_document_offsets.index_select(
+            0,
+            requested_document_positions,
+        )
+        + requested_document_generator_positions
+    )
+    selected = sample_values.new_empty(
+        requested_generator_row_positions.shape[0],
+        sample_values.shape[1] * 2,
+    )
+    for generator_position in range(len(plan.generators)):
+        request_positions = torch.nonzero(
+            generator_positions.eq(generator_position)
+        ).flatten()
+        match request_positions.shape[0]:
+            case 0:
+                continue
+            case _:
+                pass
+        requested_rows = requested_generator_row_positions.index_select(
+            0,
+            request_positions,
+        )
+        requested_values = _materialize_audio_chirplet_generator_values(
+            sample_values,
+            sample_rate,
+            config,
+            plan,
+            generator_position,
+            requested_rows,
+        )
+        selected.index_copy_(
+            0,
+            request_positions,
+            requested_values,
+        )
+    return selected
 
 
 def _axis_geometry(
@@ -802,14 +1121,22 @@ def analyze_audio_chirplet_complete_frame(
                 prepared_layout.serialized_input_row_positions,
             )
         ),
+        complete_layout_topology_sha256=(
+            plan.complete_layout_topology_sha256
+        ),
     )
 
 
 __all__ = [
+    "AUDIO_CHIRPLET_FRAME_FUNCTIONAL_VERSION",
     "AnalyzedAudioChirpletDocuments",
+    "AudioChirpletFrameGenerator",
     "AudioCompleteFrameAnalysisPlan",
     "analyze_audio_chirplet_complete_frame",
+    "audio_chirplet_coefficient_document_authority",
+    "audio_chirplet_generator_requests_from_complete_rows",
     "audio_chirplet_rate_assignment_phases",
     "compile_audio_complete_frame_analysis_plan",
     "materialize_audio_complete_frame_values",
+    "materialize_audio_chirplet_requested_generator_rows",
 ]

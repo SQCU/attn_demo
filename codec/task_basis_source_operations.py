@@ -97,10 +97,9 @@ def open_task_basis_source(
     source_configuration: Mapping[str, object],
     device: torch.device,
 ) -> object:
-    operands = {
+    source_operands = {
         "dataset_configuration": dataset_configuration,
         "source_configuration": source_configuration,
-        "device": device,
     }
     match source_case:
         case AudioChirpletConfig():
@@ -109,11 +108,14 @@ def open_task_basis_source(
                 source_configuration=source_configuration,
             )
         case HaarTaskBasisConfig():
-            return open_haar_task_basis_source(**operands)
+            return open_haar_task_basis_source(
+                **source_operands,
+                device=device,
+            )
         case MotionChirpletConfig():
-            return open_motion_chirplet_source(**operands)
+            return open_motion_chirplet_source(**source_operands)
         case PulseEchoConfig():
-            return open_pulse_echo_source(**operands)
+            return open_pulse_echo_source(**source_operands)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
@@ -196,9 +198,9 @@ def analyze_task_basis_source(
         case HaarTaskBasisConfig():
             return analyze_haar_task_basis_source(*operands)
         case MotionChirpletConfig():
-            return analyze_motion_chirplet_source(*operands)
+            return analyze_motion_chirplet_source(*operands, device)
         case PulseEchoConfig():
-            return analyze_pulse_echo_source(*operands)
+            return analyze_pulse_echo_source(*operands, device)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 

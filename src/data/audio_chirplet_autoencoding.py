@@ -5,12 +5,16 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import torch
 
-from .audio_chirplet_analysis import analyze_audio_chirplet_complete_frame
+from .audio_chirplet_analysis import (
+    analyze_audio_chirplet_complete_frame,
+    audio_chirplet_coefficient_document_authority,
+)
 from .audio_chirplet_rate_authority import (
     AudioChirpletDonorPrior,
     AudioChirpletRateAuthorityPopulation,
     AudioChirpletSourceEvidence,
     audio_chirplet_donor_prior,
+    immutable_opus_source_intervals,
     open_audio_chirplet_rate_authority,
     sample_opus_packet_donor_observation,
     sample_opus_source_clips,
@@ -106,6 +110,7 @@ def analyze_audio_chirplet_source(
             )
         case values:
             raise TypeError(f"unsupported audio rate preparation {values!r}")
+    source_intervals = immutable_opus_source_intervals(selected)
     clips = sample_opus_source_clips(selected, device=device)
     observation = sample_opus_packet_donor_observation(
         selected,
@@ -128,6 +133,13 @@ def analyze_audio_chirplet_source(
         case AudioChirpletDonorPrior(complete_coefficient_pdf, metrics):
             source_reference = AudioChirpletSourceEvidence(
                 source_clips=clips,
+                coefficient_documents=audio_chirplet_coefficient_document_authority(
+                    source_intervals,
+                    chirplet,
+                    complete_analysis.complete_layout_topology_sha256,
+                    sample_rate=clips.sample_rate,
+                    channel_count=selected.population.media.channel_count,
+                ),
                 donor_receipt=metrics,
             )
     return AnalyzedTaskBasisSource(

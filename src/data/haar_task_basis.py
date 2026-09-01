@@ -9,6 +9,7 @@ import torch
 
 from .header import (
     AnalyzedTaskBasisSource,
+    CompleteTaskBasisDocumentLayout,
     HaarSynthesisGeometry,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
@@ -25,10 +26,15 @@ from .haar_coefficient_source import (
     prepare_haar_document_layouts,
 )
 from .sources.dragon import (
-    dragon_haar_document_recipes,
+    DragonHaarDocumentAuthority,
+    DragonSource,
+    analyze_requested_dragon_haar_rows,
+    dragon_haar_document_authorities,
     dragon_haar_subband_documents,
     open_source as open_dragon_source,
 )
+
+
 class HaarTaskBasisConfig(NamedTuple):
     levels: int
     support_rms_law: str
@@ -146,7 +152,7 @@ def open_haar_task_basis_source(
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
     device: torch.device,
-):
+) -> DragonSource:
     match dataset_configuration:
         case {
             "case": "procedural_source_v1",
@@ -170,23 +176,27 @@ def open_haar_task_basis_source(
 
 
 def analyze_haar_task_basis_source(
-    source,
+    source: DragonSource,
     task_basis: HaarTaskBasisConfig,
     model_configuration: Mapping[str, object],
     sample_ids: Sequence[int],
 ) -> AnalyzedTaskBasisSource:
     identities = tuple(int(value) for value in sample_ids)
     metadata = model_configuration["metadata_rvq"]
-    recipes = dragon_haar_document_recipes(source, identities)
+    documents = dragon_haar_document_authorities(
+        source,
+        identities,
+        levels=task_basis.levels,
+    )
     compilations = tuple(
         compile_haar_document_layout(
-            recipe.shape,
+            document.shape,
             task_basis.levels,
-            source.channels,
+            source.authority.channels,
             int(metadata["descriptor_width"]),
-            source.device,
+            source.execution.device,
         )
-        for recipe in recipes
+        for document in documents
     )
     prepared_layout, complete_layout, value_swizzles = (
         prepare_haar_document_layouts(compilations)
@@ -197,17 +207,52 @@ def analyze_haar_task_basis_source(
         value_swizzles,
         dragon_haar_subband_documents(
             source,
-            recipes,
-            levels=task_basis.levels,
+            documents,
         ),
         identities,
         support_rms_law=task_basis.support_rms_law,
     )
 
 
+def analyze_requested_haar_task_basis_values(
+    source: DragonSource,
+    documents: tuple[DragonHaarDocumentAuthority, ...],
+    complete_layout: CompleteTaskBasisDocumentLayout,
+    complete_row_positions: tuple[torch.Tensor, ...],
+) -> tuple[torch.Tensor, ...]:
+    """Read only requested stable rows from immutable Dragon/Haar authority.
+
+    Positions are document-local ordinals in the complete serialized layout.
+    Their order and duplicates are preserved. The operation returns values
+    only: it has no complete-document support-RMS fallback. Dragon currently
+    lacks the separate immutable scalar receipt required before a shared caller
+    may claim end-to-end pre-read skipping.
+    """
+
+    rows = complete_layout.prepared.rows
+    return tuple(
+        analyze_requested_dragon_haar_rows(
+            source,
+            document,
+            rows.addresses.index_select(
+                0,
+                requested_positions.to(
+                    dtype=torch.int64,
+                    device=rows.addresses.device,
+                )
+                + rows.document_offsets[document_position],
+            ),
+        )
+        for document_position, (document, requested_positions) in enumerate(
+            zip(documents, complete_row_positions, strict=True)
+        )
+    )
+
+
 __all__ = [
     "HaarTaskBasisConfig",
     "analyze_haar_task_basis_source",
+    "analyze_requested_haar_task_basis_values",
     "haar_task_basis_config_from_mapping",
     "haar_coefficient_row_boundary",
     "haar_task_metric_relation",

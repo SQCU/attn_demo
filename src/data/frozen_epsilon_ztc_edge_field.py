@@ -20,6 +20,7 @@ import torch
 
 from .basis_rows import PackedBasisGraphField
 from .product_refinement import ProductRefinementIndex
+from .source_authority import ImmutableCoefficientDocumentAuthority
 
 
 FROZEN_EPSILON_ZTC_EDGE_FIELD_PAYLOAD_VERSION = (
@@ -42,22 +43,11 @@ class FrozenEpsilonZTCModelIdentity(NamedTuple):
     coefficient_preconditioning_sha256: str
 
 
-class ImmutableSourceIntervalIdentity(NamedTuple):
-    """One source interval inside one content-addressed dataset revision."""
-
-    dataset_identity: str
-    dataset_digest: str
-    source_identity: int
-    interval_identity: str
-
-
 class FrozenEpsilonZTCEdgeFieldBinding(NamedTuple):
     """All immutable operands determining complete-edge field identity."""
 
     model: FrozenEpsilonZTCModelIdentity
-    source_intervals: tuple[ImmutableSourceIntervalIdentity, ...]
-    basis_functional_configuration_sha256: str
-    complete_layout_topology_sha256: str
+    coefficient_documents: ImmutableCoefficientDocumentAuthority
 
 
 class FrozenEpsilonZTCEdgeFieldRequest(NamedTuple):
@@ -110,6 +100,5 @@ __all__ = [
     "FrozenEpsilonZTCEdgeFieldRequest",
     "FrozenEpsilonZTCEdgeFieldResponse",
     "FrozenEpsilonZTCModelIdentity",
-    "ImmutableSourceIntervalIdentity",
     "bind_frozen_epsilon_ztc_edge_field",
 ]

@@ -62,7 +62,15 @@ def compile_haar_document_layout(
     for _ in range(level_count):
         low_height = (height + 1) // 2
         low_width = (width + 1) // 2
-        detail_shapes.append((low_height, width // 2))
+        high_height = height // 2
+        high_width = width // 2
+        detail_shapes.append(
+            (
+                (low_height, high_width),
+                (high_height, low_width),
+                (high_height, high_width),
+            )
+        )
         height, width = low_height, low_width
     detail_shapes.reverse()
     root_height, root_width = (
@@ -97,28 +105,30 @@ def compile_haar_document_layout(
     refinement_coordinates = [root_positions.new_zeros((root_count, 2))]
     refinement_stages = [torch.zeros_like(root_positions)]
 
-    for stage, detail_shape in enumerate(detail_shapes):
-        height, width = detail_shape
-        rows, columns = torch.meshgrid(
-            torch.arange(height, dtype=torch.int64, device=device),
-            torch.arange(width, dtype=torch.int64, device=device),
-            indexing="ij",
-        )
-        flat_rows = rows.reshape(-1)
-        flat_columns = columns.reshape(-1)
-        root_row = torch.bitwise_right_shift(flat_rows, stage)
-        root_column = torch.bitwise_right_shift(flat_columns, stage)
-        root_plane = root_row * root_width + root_column
-        root_rank = root_inverse.index_select(0, root_plane)
-        local_mask = (1 << stage) - 1
-        local_coordinates = torch.stack(
-            (
-                torch.bitwise_and(flat_rows, local_mask),
-                torch.bitwise_and(flat_columns, local_mask),
-            ),
-            dim=1,
-        )
-        for orientation in range(1, 4):
+    for stage, orientation_shapes in enumerate(detail_shapes):
+        for orientation, (height, width) in enumerate(
+            orientation_shapes,
+            start=1,
+        ):
+            rows, columns = torch.meshgrid(
+                torch.arange(height, dtype=torch.int64, device=device),
+                torch.arange(width, dtype=torch.int64, device=device),
+                indexing="ij",
+            )
+            flat_rows = rows.reshape(-1)
+            flat_columns = columns.reshape(-1)
+            root_row = torch.bitwise_right_shift(flat_rows, stage)
+            root_column = torch.bitwise_right_shift(flat_columns, stage)
+            root_plane = root_row * root_width + root_column
+            root_rank = root_inverse.index_select(0, root_plane)
+            local_mask = (1 << stage) - 1
+            local_coordinates = torch.stack(
+                (
+                    torch.bitwise_and(flat_rows, local_mask),
+                    torch.bitwise_and(flat_columns, local_mask),
+                ),
+                dim=1,
+            )
             addresses.append(
                 torch.stack(
                     (

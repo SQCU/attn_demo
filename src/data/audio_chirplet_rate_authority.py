@@ -17,14 +17,21 @@ from .audio_opus_donor import (
     AudioOpusDonorTransportTelemetry,
     PackedAudioOpusDonorSelection,
     PackedDecodedAudioOpusDonor,
+    audio_opus_source_schedule,
     decode_audio_opus_donor_selection,
     open_audio_opus_donor_population,
     sample_audio_opus_source_clips,
     select_audio_opus_donor_tiles,
 )
-from .audio_media import AudioMediaPopulation, PackedAudioClips
+from .audio_media import (
+    AudioMediaPopulation,
+    PackedAudioClips,
+    immutable_audio_source_intervals,
+)
 from .header import (
     CompleteTaskBasisDocuments,
+    ImmutableCoefficientDocumentAuthority,
+    ImmutableSourceIntervalIdentity,
     RateDistortionPriorRows,
     complete_task_basis_rows,
     complete_coefficient_rate_distortion_prior,
@@ -88,6 +95,7 @@ class AudioChirpletSourceEvidence(NamedTuple):
     """
 
     source_clips: PackedAudioClips
+    coefficient_documents: ImmutableCoefficientDocumentAuthority
     donor_receipt: PackedAudioChirpletDonorMetricReceipt
 
 
@@ -192,6 +200,27 @@ def sample_opus_source_clips(
                 population.donor,
                 donor_selection,
                 device=device,
+            )
+        case unsupported:
+            raise TypeError(f"unsupported audio rate selection {unsupported!r}")
+
+
+def immutable_opus_source_intervals(
+    selected: AudioChirpletRateAuthoritySelection,
+) -> tuple[ImmutableSourceIntervalIdentity, ...]:
+    """Bind selected original PCM ranges before their values are fetched."""
+
+    match selected:
+        case AudioChirpletRateAuthoritySelection(
+            population=population,
+            donor_selection=donor_selection,
+        ):
+            return immutable_audio_source_intervals(
+                population.media,
+                audio_opus_source_schedule(
+                    population.donor,
+                    donor_selection,
+                ),
             )
         case unsupported:
             raise TypeError(f"unsupported audio rate selection {unsupported!r}")
@@ -350,6 +379,7 @@ __all__ = [
     "PackedAudioChirpletDonorMetricReceipt",
     "audio_chirplet_donor_prior",
     "audio_chirplet_rate_authority_from_source_configuration",
+    "immutable_opus_source_intervals",
     "open_audio_chirplet_rate_authority",
     "sample_opus_packet_donor_observation",
     "sample_opus_source_clips",

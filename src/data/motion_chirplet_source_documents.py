@@ -22,6 +22,7 @@ from .header import (
 )
 from .finite_product_chirplet_documents import (
     FiniteProductChirpletFunctional,
+    finite_product_chirplet_functional_digest_operands,
     finite_product_chirplet_functional_from_mapping,
     prepare_complete_finite_product_chirplet_documents,
 )
@@ -45,11 +46,12 @@ class MotionChirpletConfig(NamedTuple):
 
 
 class MotionChirpletSource(NamedTuple):
+    """Pure device-free procedural source configuration."""
+
     scene: ParametricSceneConfig
     support_extent_ranges: tuple[tuple[int, int], ...]
     temporal_root_block_extents: tuple[int]
     frame_rate: int
-    device: torch.device
 
 
 class PackedMotionFields(NamedTuple):
@@ -71,9 +73,26 @@ def motion_chirplet_config_from_mapping(
     )
 
 
+def motion_chirplet_document_digest_operands(
+    source: MotionChirpletSource,
+    basis: MotionChirpletConfig,
+    source_identity: int,
+) -> tuple[object, ...]:
+    """Canonical pure operands for one procedural motion document."""
+
+    return (
+        "parametric_scene_motion_chirplet_document_v1",
+        int(source_identity),
+        tuple(source.scene),
+        source.support_extent_ranges,
+        source.temporal_root_block_extents,
+        source.frame_rate,
+        finite_product_chirplet_functional_digest_operands(basis.functional),
+    )
+
+
 def _motion_source_from_mapping(
     values: Mapping[str, object],
-    device: torch.device,
 ) -> MotionChirpletSource:
     match values:
         case {
@@ -106,7 +125,6 @@ def _motion_source_from_mapping(
                 support_extent_ranges=selected_ranges,
                 temporal_root_block_extents=(temporal_root_extent,),
                 frame_rate=frame_rate,
-                device=device,
             )
         case unsupported:
             raise TypeError(
@@ -118,14 +136,13 @@ def open_motion_chirplet_source(
     *,
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
-    device: torch.device,
 ) -> MotionChirpletSource:
     match dataset_configuration:
         case {
             "case": "procedural_source_v1",
             "identity": "parametric_scene_motion_v1",
         }:
-            return _motion_source_from_mapping(source_configuration, device)
+            return _motion_source_from_mapping(source_configuration)
         case unsupported:
             raise TypeError(f"unsupported motion dataset {unsupported!r}")
 
@@ -133,12 +150,13 @@ def open_motion_chirplet_source(
 def _motion_field(
     source: MotionChirpletSource,
     sample: ParametricSceneSample,
+    device: torch.device,
 ) -> torch.Tensor:
     time_count, height, width = sample.support_extents
     volume = render_parametric_volume_sequence(
         sample,
         time_count,
-        source.device,
+        device,
     )
     field = torch_functional.interpolate(
         volume.amax(1).permute(0, 3, 1, 2),
@@ -146,7 +164,7 @@ def _motion_field(
         mode="bilinear",
         align_corners=False,
     ).permute(0, 2, 3, 1).clamp(0.0, 1.0)
-    generator = torch.Generator(device=source.device)
+    generator = torch.Generator(device=device)
     generator.manual_seed(
         mixed_stream_seed(
             sample.source_identity,
@@ -171,20 +189,21 @@ def _motion_field(
 def _sample_motion_chirplet_fields(
     source: MotionChirpletSource,
     sample_ids: Sequence[int],
+    device: torch.device,
 ) -> PackedMotionFields:
     samples = tuple(
         sample_parametric_scene(
             source.scene,
             source.support_extent_ranges,
             int(source_identity),
-            source.device,
+            device,
         )
         for source_identity in sample_ids
     )
     extents = torch.tensor(
         tuple(sample.support_extents for sample in samples),
         dtype=torch.int64,
-        device=source.device,
+        device=device,
     )
     counts = torch.prod(extents, dim=1)
     geometry = PackedSampledFieldGeometry(
@@ -194,11 +213,11 @@ def _sample_motion_chirplet_fields(
             (len(samples),),
             MOTION_RUNTIME_SCALAR_COUNT,
             dtype=torch.int64,
-            device=source.device,
+            device=device,
         ),
     )
     values = tuple(
-        _motion_field(source, sample)
+        _motion_field(source, sample, device)
         for sample in samples
     )
     return PackedMotionFields(
@@ -209,7 +228,7 @@ def _sample_motion_chirplet_fields(
         source_identities=torch.tensor(
             tuple(sample.source_identity for sample in samples),
             dtype=torch.int64,
-            device=source.device,
+            device=device,
         ),
     )
 
@@ -246,10 +265,12 @@ def analyze_motion_chirplet_source(
     basis: MotionChirpletConfig,
     model_configuration: Mapping[str, object],
     sample_ids: Sequence[int],
+    device: torch.device,
 ) -> AnalyzedTaskBasisSource:
     fields = _sample_motion_chirplet_fields(
         source,
         sample_ids,
+        device,
     )
     samples = fields.samples
     spacing_numerators, spacing_denominators = _axis_spacings(
@@ -328,6 +349,7 @@ __all__ = [
     "PackedMotionFields",
     "analyze_motion_chirplet_source",
     "motion_chirplet_config_from_mapping",
+    "motion_chirplet_document_digest_operands",
     "motion_chirplet_task_metric_relation",
     "open_motion_chirplet_source",
 ]

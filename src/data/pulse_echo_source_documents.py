@@ -31,6 +31,7 @@ from .header import (
 )
 from .finite_product_chirplet_documents import (
     FiniteProductChirpletFunctional,
+    finite_product_chirplet_functional_digest_operands,
     finite_product_chirplet_functional_from_mapping,
     prepare_complete_finite_product_chirplet_documents,
 )
@@ -58,7 +59,7 @@ class PulseEchoConfig(NamedTuple):
 
 
 class PulseEchoSource(NamedTuple):
-    """Parametric scene and pulse acquisition operands fixed by config."""
+    """Pure device-free scene and pulse acquisition configuration."""
 
     scene: ParametricSceneConfig
     support_extent_ranges: tuple[
@@ -78,7 +79,6 @@ class PulseEchoSource(NamedTuple):
     transmit_chirp_cycles_per_window: float
     transmit_window_fraction: float
     sensor_rgb_response: tuple[float, float, float]
-    device: torch.device
 
 
 class PulseEchoSample(NamedTuple):
@@ -118,9 +118,45 @@ def pulse_echo_config_from_mapping(
     )
 
 
+def pulse_echo_document_digest_operands(
+    source: PulseEchoSource,
+    basis: PulseEchoConfig,
+    source_identity: int,
+) -> tuple[object, ...]:
+    """Canonical pure operands for one procedural pulse-echo document."""
+
+    return (
+        "procedural_amongus_pulse_echo_chirplet_document_v1",
+        int(source_identity),
+        tuple(source.scene),
+        source.support_extent_ranges,
+        source.temporal_root_block_extents,
+        tuple(
+            tuple(float(value).hex() for value in value_range)
+            for value_range in (
+                source.pulse_interval_seconds_range,
+                source.fast_time_sample_interval_seconds_range,
+                source.elevation_pitch_range,
+                source.azimuth_pitch_range,
+            )
+        ),
+        tuple(
+            float(value).hex()
+            for value in (
+                source.range_minimum,
+                source.range_maximum,
+                source.carrier_cycles_per_range_unit,
+                source.transmit_chirp_cycles_per_window,
+                source.transmit_window_fraction,
+                *source.sensor_rgb_response,
+            )
+        ),
+        finite_product_chirplet_functional_digest_operands(basis.functional),
+    )
+
+
 def _pulse_source_from_mapping(
     values: Mapping[str, object],
-    device: torch.device,
 ) -> PulseEchoSource:
     match values:
         case {
@@ -181,7 +217,6 @@ def _pulse_source_from_mapping(
         transmit_chirp_cycles_per_window=float(transmit_chirp),
         transmit_window_fraction=float(transmit_fraction),
         sensor_rgb_response=selected_response,
-        device=device,
     )
 
 
@@ -189,14 +224,13 @@ def open_pulse_echo_source(
     *,
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
-    device: torch.device,
 ) -> PulseEchoSource:
     match dataset_configuration:
         case {
             "case": "procedural_source_v1",
             "identity": "procedural_amongus_pulse_echo_v1",
         }:
-            return _pulse_source_from_mapping(source_configuration, device)
+            return _pulse_source_from_mapping(source_configuration)
         case unsupported:
             raise TypeError(f"unsupported pulse dataset {unsupported!r}")
 
@@ -204,14 +238,15 @@ def open_pulse_echo_source(
 def _pulse_sample(
     source: PulseEchoSource,
     source_identity: int,
+    device: torch.device,
 ) -> PulseEchoSample:
     scene = sample_parametric_scene(
         source.scene,
         source.support_extent_ranges,
         source_identity,
-        source.device,
+        device,
     )
-    generator = torch.Generator(device=source.device)
+    generator = torch.Generator(device=device)
     generator.manual_seed(
         mixed_stream_seed(
             scene.source_identity,
@@ -224,22 +259,22 @@ def _pulse_sample(
         pulse_interval_seconds=sample_float(
             source.pulse_interval_seconds_range,
             generator,
-            source.device,
+            device,
         ),
         fast_time_sample_interval_seconds=sample_float(
             source.fast_time_sample_interval_seconds_range,
             generator,
-            source.device,
+            device,
         ),
         elevation_pitch=sample_float(
             source.elevation_pitch_range,
             generator,
-            source.device,
+            device,
         ),
         azimuth_pitch=sample_float(
             source.azimuth_pitch_range,
             generator,
-            source.device,
+            device,
         ),
     )
 
@@ -247,16 +282,17 @@ def _pulse_sample(
 def _transmit_waveform(
     source: PulseEchoSource,
     fast_time_sample_count: int,
+    device: torch.device,
 ) -> torch.Tensor:
     window_count = max(
         2,
         round(fast_time_sample_count * source.transmit_window_fraction),
     )
-    coordinate = torch.linspace(-0.5, 0.5, window_count, device=source.device)
+    coordinate = torch.linspace(-0.5, 0.5, window_count, device=device)
     envelope = torch.hann_window(
         window_count,
         periodic=False,
-        device=source.device,
+        device=device,
     ).sqrt()
     waveform = envelope * torch.cos(
         2.0
@@ -273,21 +309,22 @@ def _scan_pulse_field(
     moving_scene: torch.Tensor,
     sample: PulseEchoSample,
     source: PulseEchoSource,
+    device: torch.device,
 ) -> torch.Tensor:
     pulse_count, depth, height, width, _ = moving_scene.shape
     _, fast_count, elevation_count, azimuth_count = sample.scene.support_extents
     z, y, x = torch.meshgrid(
-        0.25 + cell_centres(depth, source.device),
-        cell_centres(height, source.device) - 0.5,
-        cell_centres(width, source.device) - 0.5,
+        0.25 + cell_centres(depth, device),
+        cell_centres(height, device) - 0.5,
+        cell_centres(width, device) - 0.5,
         indexing="ij",
     )
     elevation = (
-        torch.arange(elevation_count, dtype=torch.float32, device=source.device)
+        torch.arange(elevation_count, dtype=torch.float32, device=device)
         - 0.5 * (elevation_count - 1)
     ) * sample.elevation_pitch
     azimuth = (
-        torch.arange(azimuth_count, dtype=torch.float32, device=source.device)
+        torch.arange(azimuth_count, dtype=torch.float32, device=device)
         - 0.5 * (azimuth_count - 1)
     ) * sample.azimuth_pitch
     element_y, element_x = torch.meshgrid(elevation, azimuth, indexing="ij")
@@ -327,7 +364,7 @@ def _scan_pulse_field(
     sensor_response = torch.tensor(
         source.sensor_rgb_response,
         dtype=moving_scene.dtype,
-        device=source.device,
+        device=device,
     )
     reflectivity = torch.einsum(
         "tdhwc,c->tdhw",
@@ -351,13 +388,13 @@ def _scan_pulse_field(
         contribution * upper_weight[None],
     )
     transform_count = fast_count * 2
-    waveform = _transmit_waveform(source, fast_count)
+    waveform = _transmit_waveform(source, fast_count, device)
     response = torch.fft.irfft(
         torch.fft.rfft(impulses, n=transform_count)
         * torch.fft.rfft(waveform, n=transform_count)[None, None],
         n=transform_count,
     )[..., :fast_count]
-    generator = torch.Generator(device=source.device)
+    generator = torch.Generator(device=device)
     generator.manual_seed(
         mixed_stream_seed(
             sample.scene.source_identity,
@@ -368,7 +405,7 @@ def _scan_pulse_field(
     noise = torch.randn(
         response.shape,
         generator=generator,
-        device=source.device,
+        device=device,
     ) * sample.scene.noise_standard_deviation
     receiver_live = (
         torch.rand(
@@ -376,7 +413,7 @@ def _scan_pulse_field(
             elevation_count * azimuth_count,
             1,
             generator=generator,
-            device=source.device,
+            device=device,
         )
         >= sample.scene.receiver_dropout_probability
     )
@@ -391,14 +428,17 @@ def _scan_pulse_field(
 def _sample_pulse_echo_fields(
     source: PulseEchoSource,
     sample_ids: Sequence[int],
+    device: torch.device,
 ) -> _PulseEchoFieldPreparation:
     """Acquire independently sampled ragged receiver fields."""
 
-    samples = tuple(_pulse_sample(source, int(value)) for value in sample_ids)
+    samples = tuple(
+        _pulse_sample(source, int(value), device) for value in sample_ids
+    )
     domain_extents = torch.tensor(
         tuple(sample.scene.support_extents for sample in samples),
         dtype=torch.int64,
-        device=source.device,
+        device=device,
     )
     counts = torch.prod(domain_extents, dim=1)
     axis_spacings = torch.tensor(
@@ -411,7 +451,7 @@ def _sample_pulse_echo_fields(
             )
             for sample in samples
         ),
-        device=source.device,
+        device=device,
     )
     geometry = PackedSampledFieldGeometry(
         document_offsets=exclusive_prefix_offsets(counts),
@@ -420,7 +460,7 @@ def _sample_pulse_echo_fields(
             (len(samples),),
             PULSE_ECHO_RUNTIME_SCALAR_COUNT,
             dtype=torch.int64,
-            device=source.device,
+            device=device,
         ),
     )
     value_parts: list[torch.Tensor] = []
@@ -431,10 +471,11 @@ def _sample_pulse_echo_fields(
                 render_parametric_volume_sequence(
                     sample.scene,
                     pulse_count,
-                    source.device,
+                    device,
                 ),
                 sample,
                 source,
+                device,
             ).reshape(-1, 1)
         )
     return _PulseEchoFieldPreparation(
@@ -446,7 +487,7 @@ def _sample_pulse_echo_fields(
             source_identities=torch.tensor(
                 tuple(sample.scene.source_identity for sample in samples),
                 dtype=torch.int64,
-                device=source.device,
+                device=device,
             ),
         ),
         axis_spacing_numerators=torch.round(
@@ -456,7 +497,7 @@ def _sample_pulse_echo_fields(
             axis_spacings.shape,
             1_000_000_000,
             dtype=torch.int64,
-            device=source.device,
+            device=device,
         ),
     )
 
@@ -466,8 +507,9 @@ def analyze_pulse_echo_source(
     basis: PulseEchoConfig,
     model_configuration: Mapping[str, object],
     sample_ids: Sequence[int],
+    device: torch.device,
 ) -> AnalyzedTaskBasisSource:
-    match _sample_pulse_echo_fields(source, sample_ids):
+    match _sample_pulse_echo_fields(source, sample_ids, device):
         case _PulseEchoFieldPreparation(
             fields,
             axis_spacing_numerators,
@@ -553,5 +595,6 @@ __all__ = [
     "analyze_pulse_echo_source",
     "open_pulse_echo_source",
     "pulse_echo_config_from_mapping",
+    "pulse_echo_document_digest_operands",
     "pulse_echo_task_metric_relation",
 ]
