@@ -1353,3 +1353,78 @@ The detached workstation worktree remained clean. This is compile/import
 integration evidence only, not source-data execution, donor-service
 evaluation, pre-read rejection measurement, training, or four-source
 acceptance.
+
+## R40 — 2026-08-31 — request-local coefficient analysis
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records the first value-analysis primitives that do not disguise a
+complete transform as a selected-row read.
+
+Haar analysis now owns one device-side requested-basis-support functional. It
+deduplicates requested addresses, constructs the exact ragged raster support
+and orthonormal weights, reads the union of those raster positions, reduces
+each unique coefficient once, and restores request order and duplicates. The
+same Haar owner now gives the complete forward, inverse, and requested paths
+one odd-extent law: an unpaired terminal sample propagates through the smooth
+branch. The compiled Haar layout records the distinct low/high extent product
+for each orientation instead of copying one detail shape across all three.
+
+Finite-product pyramid analysis now compiles an exact-dual support relation
+only for requested rows. The initially proposed complete slot-to-root CSR was
+rejected and deleted because it would materialize the sparse transform matrix
+for every coefficient. The retained request product contains only its unique
+required roots and request/root/frequency/weight alignment. Audio and generic
+finite-product analysis consume that same product; neither owns an alternate
+pyramid selector. Global and per-document generator copies were collapsed to
+one per-document generator relation and its row offsets.
+
+Audio additionally binds immutable PCM byte intervals, its declared chirplet
+functional, and its complete value-free layout/topology digest through the
+source-neutral `ImmutableCoefficientDocumentAuthority`. Complete-row requests
+lower through the one serialization swizzle into document-local generator
+rows, transform only the needed windows and FFT roots, and preserve request
+order and duplicates. The former audio-specific authority and independent
+audio/Dragon hashing implementations are deleted. `src/data/source_authority.py`
+owns the immutable interval/document products and canonical tensor-product
+digest; the frozen epsilon-ZTC binding contains that same document authority.
+
+Motion and pulse source configuration is now device-free, with device passed
+as an execution operand rather than retained in two duplicated runtime
+wrappers. Their shared finite-product requested-value primitive is real, but
+their current procedural renderers remain complete-field producers. Likewise,
+audio PCM transport is not yet range-minimal, exact per-document support RMS
+has no compact immutable receipt, and the current target-relative Opus
+telescope still performs complete analysis. None is described as completed
+pre-read skipping.
+
+No persistent test or fixture was created and pytest was not invoked.
+
+## R41 — 2026-08-31 — pushed request-local numerical receipt
+
+Commit `151199dd3248410f39ec8dd1cebc291ac73a9abe` (`Add request-local
+coefficient analysis`) was pushed to `origin/main` and workstation branch
+`runtime/shared-representation-collapse` before workstation execution. The
+committed Mac checkout compiled `codec`, `src`, and `tools` and imported the
+shared header plus every changed source integration module.
+
+A fresh detached ws-2 worktree at
+`/home/user/attn_demo-runtime-151199dd` resolved that exact pushed revision.
+Its frozen environment compiled the repository and imported the shared header,
+central source integration, checkpoint evaluator, ordinary trainer, and
+autoembedding trainer under Torch 2.13.0+cu130. Two non-persistent device
+comparisons then selected rows containing repeated identities and compared the
+request-local values with the complete transform values:
+
+> ```text
+> ODD_HAAR_REQUEST_MAX_ABS_ERROR 4.76837158203125e-07
+> FINITE_REQUEST_MAX_ABS_ERROR 1.7881393432617188e-07
+> FINITE_REQUEST_ROOTS 15
+> CANONICAL_BFLOAT_DEVICE_INVARIANT True
+> frozen source/trainer/checkpoint imports: ok
+> ```
+
+The Haar comparison used an odd `7 x 9` raster, three levels, and duplicate
+requests. The finite-product comparison used a ragged `3 x 5` root, two support
+axes, four frequency positions, and duplicate requests. These are bounded
+numerical integration receipts, not training, task evaluation, a donor-service
+experiment, end-to-end pre-read measurement, or four-source acceptance.
