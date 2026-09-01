@@ -97,7 +97,7 @@ def complete_coefficient_rate_distortion_prior(
         + reconstruction_target_row_positions
     )
     operating_point_row_distortion = target_values.new_full(
-        rate_count * target_row_count,
+        (rate_count * target_row_count,),
         float("inf"),
         dtype=torch.float32,
     ).scatter_reduce(
