@@ -2572,6 +2572,18 @@ commit rather than rewriting its evidence.
 No test or fixture was created, pytest was not invoked, and no training,
 checkpoint evaluation, or artifact publication was run.
 
+## R74 — 2026-09-01 — terminal representative-owner import correction
+
+Revision `bcafd1584eb818bc6ed5e7093b43c47a9e7fbc9f` was pushed to both
+configured repositories before execution. Its clean detached ws-2 import found
+that the reduced terminal sampled-field module still imported representative
+selection from the deleted metric-table owner. The surviving sole owner is
+`codec.task_basis_artifacts`; this following commit imports it directly. The
+correction creates no wrapper, source case, or per-document tensor path.
+
+No test or fixture was created, pytest was not invoked, and no training,
+checkpoint evaluation, or artifact publication was run.
+
 ## R71 — 2026-09-01 — remove post-selection coordinate forks
 
 Authority — User, 2026-09-01:

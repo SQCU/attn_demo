@@ -15,7 +15,7 @@ from src.data.header import (
     sampled_field_domains_equal,
     task_metric_table,
 )
-from codec.task_basis_evaluation import representative_document_indices
+from codec.task_basis_artifacts import representative_document_indices
 
 
 def _source_form_mse_relation(
