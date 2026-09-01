@@ -51,7 +51,7 @@ def _source_draw_score(
     )
 
 
-def task_basis_source_identity_for_visit(
+def _task_basis_source_identity_for_visit(
     population: Mapping[str, object],
     member_name: str,
     visit_ordinal: int,
@@ -83,7 +83,7 @@ def task_basis_source_identity_for_visit(
             )
 
 
-def uniform_task_basis_microbatch(
+def _uniform_task_basis_microbatch(
     population: Mapping[str, object],
     members: tuple[TaskBasisSourceMember, ...],
     presented_documents_by_source: Mapping[str, int],
@@ -133,7 +133,7 @@ def uniform_task_basis_microbatch(
             return TaskBasisMicrobatchSelection(
                 microbatch_ordinal=microbatch_ordinal,
                 member_name=selected.name,
-                source_identity=task_basis_source_identity_for_visit(
+                source_identity=_task_basis_source_identity_for_visit(
                     population,
                     selected.name,
                     visit_ordinal,
@@ -157,7 +157,7 @@ def uniform_task_basis_microbatch_selections(
     sampled_counts = dict(presented_documents_by_source)
     selections = []
     for local_ordinal in range(document_count):
-        selection = uniform_task_basis_microbatch(
+        selection = _uniform_task_basis_microbatch(
             population,
             members,
             sampled_counts,
@@ -204,7 +204,5 @@ __all__ = [
     "TaskBasisMicrobatchSelection",
     "TaskBasisSourceDocumentGroup",
     "task_basis_microbatch_source_groups",
-    "task_basis_source_identity_for_visit",
-    "uniform_task_basis_microbatch",
     "uniform_task_basis_microbatch_selections",
 ]

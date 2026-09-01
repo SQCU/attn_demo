@@ -36,16 +36,6 @@ _HAAR_PRESENTATION_FUNCTIONAL = (
 )
 
 
-def haar_task_basis_evaluation_context() -> Mapping[str, object]:
-    """Publish the source-owned interpretation and presentation identities."""
-
-    return {
-        "secondary_interpretation": _HAAR_SOURCE_FORM_FUNCTIONAL,
-        "presentation": _HAAR_PRESENTATION_FUNCTIONAL,
-        "transform": "haar",
-    }
-
-
 def interpret_haar_task_basis_output(
     prepared,
     rows: PackedBasisRows,
@@ -159,7 +149,6 @@ def publish_haar_task_basis_evaluation_artifacts(
 
 
 __all__ = [
-    "haar_task_basis_evaluation_context",
     "interpret_haar_task_basis_output",
     "publish_haar_task_basis_evaluation_artifacts",
 ]

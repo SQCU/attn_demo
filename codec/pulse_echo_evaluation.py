@@ -38,15 +38,6 @@ _PULSE_ECHO_PRESENTATION_FUNCTIONAL = (
 )
 
 
-def pulse_echo_evaluation_context() -> Mapping[str, object]:
-    """Publish the source-owned interpretation and presentation identities."""
-
-    return {
-        "secondary_interpretation": _PULSE_ECHO_SOURCE_FORM_FUNCTIONAL,
-        "presentation": _PULSE_ECHO_PRESENTATION_FUNCTIONAL,
-    }
-
-
 def chromatic_range_beam_projection(values: torch.Tensor) -> torch.Tensor:
     """Apply the pulse-selected chromatic range/beam projection."""
 
@@ -146,7 +137,6 @@ def publish_pulse_echo_evaluation_artifacts(
 
 
 __all__ = [
-    "pulse_echo_evaluation_context",
     "interpret_pulse_echo_output",
     "publish_pulse_echo_evaluation_artifacts",
 ]

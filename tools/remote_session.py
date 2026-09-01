@@ -13,7 +13,6 @@ with the expected machine identity.
 
 from __future__ import annotations
 
-import json
 import shlex
 import subprocess
 from typing import NamedTuple, Sequence, TypeAlias
@@ -57,15 +56,6 @@ class RemoteJob(NamedTuple):
     @property
     def manifest_path(self) -> str:
         return f"{self.directory}/artifact_manifest.json"
-
-
-class ReadOnlyInputArtifact(NamedTuple):
-    """One digest-bound repository-relative input declared to an island."""
-
-    label: str
-    path: str
-    size: int
-    sha256: str
 
 
 class RemoteRepositoryState(NamedTuple):
@@ -180,28 +170,14 @@ def resolve_transport(
     )
 
 
-def _input_artifact_argument(artifact: ReadOnlyInputArtifact) -> str:
-    return json.dumps(
-        artifact._asdict(),
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-
-
 def _producer_command(
     job: RemoteJob,
     command: Sequence[str],
-    input_artifacts: Sequence[ReadOnlyInputArtifact] = (),
 ) -> tuple[str, ...]:
     retained_arguments = tuple(
         argument
         for root in job.retained_roots
         for argument in ("--retained-root", root)
-    )
-    input_arguments = tuple(
-        argument
-        for artifact in input_artifacts
-        for argument in ("--input-artifact", _input_artifact_argument(artifact))
     )
     return (
         "uv",
@@ -219,7 +195,6 @@ def _producer_command(
         "--lease-timeout-seconds",
         str(job.lease_timeout_seconds),
         *retained_arguments,
-        *input_arguments,
         "--",
         *command,
     )
@@ -228,7 +203,6 @@ def _producer_command(
 def _launch_script(
     job: RemoteJob,
     command: Sequence[str],
-    input_artifacts: Sequence[ReadOnlyInputArtifact] = (),
 ) -> str:
     """Start the receipt-blocked producer under its own session leader."""
 
@@ -238,7 +212,7 @@ def _launch_script(
     retained_directories = " ".join(
         shlex.quote(root) for root in job.retained_roots
     )
-    producer = shlex.join(_producer_command(job, command, input_artifacts))
+    producer = shlex.join(_producer_command(job, command))
     stale_state = shlex.join(
         (
             f"{job.directory}/exit",
@@ -267,13 +241,12 @@ def start_detached(
     transport: str,
     job: RemoteJob,
     command: Sequence[str],
-    input_artifacts: Sequence[ReadOnlyInputArtifact] = (),
 ) -> None:
     """Start work that cannot terminate before its retention acknowledgement."""
 
     completed = _ssh(
         transport,
-        _launch_script(job, command, input_artifacts),
+        _launch_script(job, command),
     )
     match completed.returncode:
         case 0:
@@ -283,66 +256,6 @@ def start_detached(
                 f"island {job.island}: could not start {job.name}: "
                 f"{completed.stderr.strip()}"
             )
-
-
-def _input_content_predicate(
-    path: str,
-    artifact: ReadOnlyInputArtifact,
-) -> str:
-    quoted_path = shlex.quote(path)
-    expected_size = shlex.quote(str(artifact.size))
-    expected_sha256 = shlex.quote(artifact.sha256)
-    return (
-        f"test -f {quoted_path} && "
-        f"test ! -L {quoted_path} && "
-        f"test \"$(wc -c < {quoted_path})\" = {expected_size} && "
-        f"test \"$(sha256sum {quoted_path} | cut -d' ' -f1)\" = "
-        f"{expected_sha256}"
-    )
-
-
-def _read_only_input_predicate(
-    path: str,
-    artifact: ReadOnlyInputArtifact,
-) -> str:
-    quoted_path = shlex.quote(path)
-    return (
-        f"{_input_content_predicate(path, artifact)} && "
-        f"test \"$(stat -c '%a' {quoted_path})\" = 444"
-    )
-
-
-def _verify_read_only_input_script(
-    remote_root: str,
-    artifact: ReadOnlyInputArtifact,
-) -> str:
-    return (
-        f"cd {shlex.quote(remote_root)} && "
-        f"{_read_only_input_predicate(artifact.path, artifact)}"
-    )
-
-
-def verify_read_only_input_artifacts(
-    transport: str,
-    remote_root: str,
-    artifacts: Sequence[ReadOnlyInputArtifact],
-) -> None:
-    """Refuse a missing, mutable, byte-shifted, or digest-shifted input."""
-
-    for artifact in artifacts:
-        completed = _ssh(
-            transport,
-            _verify_read_only_input_script(remote_root, artifact),
-        )
-        match completed.returncode:
-            case 0:
-                pass
-            case _:
-                raise RuntimeError(
-                    "remote read-only input is not digest-bound: "
-                    f"{artifact.label!r} {artifact.path!r}: "
-                    f"{completed.stderr.strip()}"
-                )
 
 
 def job_state(transport: str, job: RemoteJob) -> RemoteJobState:
@@ -490,60 +403,20 @@ def remote_retained_files(
             )
 
 
-def remote_retained_entries(
-    transport: str,
-    remote_root: str,
-    retained_roots: Sequence[str],
-) -> tuple[str, ...]:
-    """Return every entry, including hidden entries and invalid root objects."""
-
-    scans = " ".join(
-        (
-            "case \"$("
-            f"test -e {shlex.quote(root)} && "
-            f"test ! -d {shlex.quote(root)} && echo invalid; "
-            f"test -L {shlex.quote(root)} && echo invalid"
-            ")\" in ?*) "
-            f"printf '%s\\n' {shlex.quote(root)} ;; *) "
-            f"find {shlex.quote(root)} -mindepth 1 -print "
-            "2>/dev/null || : ;; esac;"
-        )
-        for root in retained_roots
-    )
-    completed = _ssh(
-        transport,
-        f"cd {shlex.quote(remote_root)} && {{ {scans} }}",
-    )
-    match completed.returncode:
-        case 0:
-            return tuple(completed.stdout.splitlines())
-        case _:
-            raise RuntimeError(
-                "could not inspect exact remote retained roots: "
-                f"{completed.stderr.strip()}"
-            )
-
-
 __all__ = [
-    "IslandUnreachable",
     "AbsentJob",
     "AwaitingRetentionJob",
     "ExitedJob",
     "LostJob",
-    "ReadOnlyInputArtifact",
     "RemoteJob",
     "RemoteRepositoryState",
-    "RemoteJobState",
     "RunningJob",
     "UnknownJob",
     "acknowledge_retention",
     "job_state",
-    "machine_identity",
     "resolve_transport",
     "remote_repository_state",
-    "remote_retained_entries",
     "remote_retained_files",
     "renew_retention_lease",
     "start_detached",
-    "verify_read_only_input_artifacts",
 ]

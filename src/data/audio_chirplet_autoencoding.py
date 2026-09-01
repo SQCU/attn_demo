@@ -18,13 +18,13 @@ from .audio_chirplet_rate_authority import (
 from .audio_chirplet_types import WINDOW_FAMILY_ADDRESS_COLUMN
 from .audio_media import load_audio_media_population
 from .header import (
+    AnalyzedTaskBasisSource,
     CoefficientRowPopulationCoordinateLaw,
     PackedBasisRows,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
 )
 from .dataset_service import dataset_client_metrics
-from .task_basis_types import AnalyzedTaskBasisSource
 
 
 AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW: CoefficientRowPopulationCoordinateLaw = (

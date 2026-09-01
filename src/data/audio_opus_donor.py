@@ -25,7 +25,12 @@ from .audio_media import (
     PackedAudioClips,
     pack_audio_clips,
 )
-from .header import PackedSampledFields
+from .header import (
+    PackedSampledFields,
+    exclusive_prefix_offsets,
+    mix_uint64,
+    unsigned_remainder,
+)
 from .dataset_service import (
     DatasetByteRange,
     DatasetClient,
@@ -36,11 +41,6 @@ from .dataset_service import (
     open_dataset_client,
     read_dataset_blob,
     read_dataset_ranges,
-)
-from .source_sampling import (
-    exclusive_prefix_offsets,
-    mix_uint64,
-    unsigned_remainder,
 )
 
 

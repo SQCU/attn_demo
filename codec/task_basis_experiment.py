@@ -1,15 +1,33 @@
 """Construction and configuration authority for the literal task-basis SiT."""
 
 from collections.abc import Mapping
+from pathlib import Path
+from typing import NamedTuple
 
 import torch
 
-from codec.sit_configuration_io import load_configuration
+from codec.sit_configuration_io import load_configuration as _load_configuration
 from codec.task_basis_configuration import (
-    DTYPES,
+    DTYPES as _DTYPES,
     task_basis_sit_config_from_mapping,
 )
+from codec.task_basis_source_operations import open_task_basis_source
+from src.data.task_basis_source_case import (
+    TaskBasisSourceMember,
+    task_basis_source_members_from_mapping,
+)
 from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
+
+
+class OpenTaskBasisTrainingExperiment(NamedTuple):
+    configuration_file: Path
+    configuration_reference: str
+    configuration: Mapping[str, object]
+    device: torch.device
+    dtype: torch.dtype
+    model: TaskBasisSpectralTokenizer
+    source_members: tuple[TaskBasisSourceMember, ...]
+    sources: Mapping[str, object]
 
 
 def _bind_projection_backend(
@@ -58,8 +76,65 @@ def build_task_basis_codec(
     )
 
 
+def open_task_basis_training_experiment(
+    configuration_path: str | Path,
+    *,
+    repository_root: Path,
+) -> OpenTaskBasisTrainingExperiment:
+    """Load, lower, and open the common task-basis training operands once."""
+
+    configuration_file = Path(configuration_path).resolve()
+    configuration = _load_configuration(configuration_file)
+    match configuration:
+        case {
+            "model": Mapping() as model_configuration,
+            "training": Mapping(),
+            "population": {"training": Mapping()},
+        }:
+            pass
+        case malformed:
+            raise TypeError(
+                f"unsupported task-basis training configuration {malformed!r}"
+            )
+    device = torch.device("cuda", torch.cuda.current_device())
+    dtype = _DTYPES[str(model_configuration["dtype"])]
+    model = build_task_basis_codec(
+        model_configuration,
+        device=device,
+        dtype=dtype,
+    )
+    source_members = task_basis_source_members_from_mapping(configuration)
+    sources: dict[str, object] = {}
+    for member in source_members:
+        match member:
+            case TaskBasisSourceMember(
+                name=name,
+                source_case=source_case,
+                dataset_configuration=dataset_configuration,
+                source_configuration=source_configuration,
+            ):
+                sources[name] = open_task_basis_source(
+                    source_case,
+                    dataset_configuration=dataset_configuration,
+                    source_configuration=source_configuration,
+                    device=device,
+                )
+    return OpenTaskBasisTrainingExperiment(
+        configuration_file=configuration_file,
+        configuration_reference=str(
+            configuration_file.relative_to(repository_root)
+        ),
+        configuration=configuration,
+        device=device,
+        dtype=dtype,
+        model=model,
+        source_members=source_members,
+        sources=sources,
+    )
+
+
 __all__ = [
-    "DTYPES",
+    "OpenTaskBasisTrainingExperiment",
     "build_task_basis_codec",
-    "load_configuration",
+    "open_task_basis_training_experiment",
 ]

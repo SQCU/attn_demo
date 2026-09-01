@@ -8,8 +8,8 @@ from typing import NamedTuple
 
 import torch
 
-from .header import PackedSampledFields
-from .source_sampling import (
+from .header import (
+    PackedSampledFields,
     exclusive_prefix_offsets,
     mix_uint64,
     unsigned_remainder,

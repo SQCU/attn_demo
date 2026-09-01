@@ -244,21 +244,9 @@ class CoefficientBatch(NamedTuple):
     geometry: CoefficientGeometry
     source_parameters: tuple[object, ...]
 
-    @property
-    def document_count(self) -> int:
-        return self.geometry.document_count
-
-    @property
-    def document_offsets(self) -> torch.Tensor:
-        return self.geometry.document_offsets
-
-    @property
-    def layouts(self) -> tuple[CoefficientLayout, ...]:
-        return self.geometry.layouts
-
     def document(self, index: int) -> CoefficientDocument:
         start = sum(self.geometry.document_block_counts[:index])
-        layout = self.layouts[index]
+        layout = self.geometry.layouts[index]
         stop = start + self.geometry.document_block_counts[index]
         return CoefficientDocument(
             bricks=self.bricks[start:stop, : layout.brick_width],

@@ -75,10 +75,6 @@ def task_basis_selection_descriptor(
     )
 
 
-def artifact_prefix(representative_name: str, selection_descriptor: str) -> str:
-    return f"{representative_name}_{selection_descriptor}"
-
-
 def signed_difference_false_color(difference: torch.Tensor) -> torch.Tensor:
     """Positive red, absolute magnitude green, and negative blue."""
 
@@ -767,7 +763,7 @@ def consume_source_form_artifacts(
         layout.representative_source_identities
     ):
         name = f"source_identity_{source_identity}"
-        prefix = artifact_prefix(name, selection_descriptor)
+        prefix = f"{name}_{selection_descriptor}"
         match layout.presentation_case:
             case "source_form_image_v1":
                 media_record = _consume_image_representative(

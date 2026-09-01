@@ -28,26 +28,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.task_basis_experiment import (
-    DTYPES,
-    build_task_basis_codec,
-    load_configuration,
+    open_task_basis_training_experiment,
 )
 from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_source_operations import (
-    open_task_basis_source,
     prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.header import (
     coefficient_population_sigmas,
     precondition_coefficient_values,
     restore_coefficient_values,
-)
-from src.data.task_basis_microbatch_sampling import (
     uniform_task_basis_microbatch_selections,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
-    task_basis_source_members_from_mapping,
 )
 from src.dnn.modules.task_basis_operations import (
     autoembed_normalized_task_basis_row_span,
@@ -392,31 +386,23 @@ def _loss_derivative(
 
 def train(configuration_path: str | Path) -> Path:
     retention = require_retention_invocation()
-    configuration_file = Path(configuration_path).resolve()
-    configuration = load_configuration(configuration_file)
-    configuration_reference = str(configuration_file.relative_to(ROOT))
+    experiment = open_task_basis_training_experiment(
+        configuration_path,
+        repository_root=ROOT,
+    )
+    configuration_file = experiment.configuration_file
+    configuration_reference = experiment.configuration_reference
+    configuration = experiment.configuration
     model_values = configuration["model"]
     training = configuration["training"]
     population = configuration["population"]["training"]
     shape = _training_shape(training, configuration["execution"])
-    device = torch.device("cuda", torch.cuda.current_device())
-    model = build_task_basis_codec(
-        model_values,
-        device=device,
-        dtype=DTYPES[str(model_values["dtype"])],
-    )
+    device = experiment.device
+    model = experiment.model
     trainable_modules = _production_autoembedding_modules(model)
     model.train()
-    members = task_basis_source_members_from_mapping(configuration)
-    sources = {
-        member.name: open_task_basis_source(
-            member.source_case,
-            dataset_configuration=member.dataset_configuration,
-            source_configuration=member.source_configuration,
-            device=device,
-        )
-        for member in members
-    }
+    members = experiment.source_members
+    sources = experiment.sources
     optimizer_values = training["optimizer"]
     gradient_accumulator = OverlappedGradientAccumulator(
         trainable_modules.parameters(),

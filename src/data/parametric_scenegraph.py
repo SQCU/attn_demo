@@ -18,7 +18,7 @@ import torch
 import torch.nn.functional as torch_functional
 
 from data.amongus_volumes import opus_a_volume, opus_b_volume
-from .source_sampling import float_range, integer_range, mixed_stream_seed
+from .header import float_range, integer_range, mixed_stream_seed
 
 
 class ParametricSceneConfig(NamedTuple):

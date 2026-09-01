@@ -8,6 +8,7 @@ from typing import NamedTuple
 import torch
 
 from .header import (
+    AnalyzedTaskBasisSource,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
     PackedBasisRows,
@@ -24,7 +25,6 @@ from .sources.dragon import (
     open_source as open_dragon_source,
 )
 from .task_basis_types import (
-    AnalyzedTaskBasisSource,
     PreparedTaskBasisAutoencoding,
 )
 

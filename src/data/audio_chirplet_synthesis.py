@@ -60,10 +60,6 @@ class PackedAudioChirpletSynthesis(NamedTuple):
     sample_rates: torch.Tensor
 
 
-def _record_documents(records: PackedIntegerDescriptorRows) -> torch.Tensor:
-    return packed_document_ids(records.document_row_offsets)
-
-
 def recovered_audio_chirplet_functional(
     geometry: PackedIntegerDescriptorRows,
 ) -> RecoveredAudioChirpletFunctional:
@@ -73,7 +69,7 @@ def recovered_audio_chirplet_functional(
         geometry,
         geometry_schema.BASIS_GEOMETRY_SOURCE_RECORD,
     )
-    documents = _record_documents(sources)
+    documents = packed_document_ids(sources.document_row_offsets)
     tags = sources.values[
         :,
         geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN,

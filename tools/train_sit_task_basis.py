@@ -21,9 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.task_basis_experiment import (
-    DTYPES,
-    build_task_basis_codec,
-    load_configuration,
+    open_task_basis_training_experiment,
 )
 from codec.task_basis_training_contract import (
     task_basis_training_contract,
@@ -35,7 +33,6 @@ from codec.task_basis_formats import (
 )
 from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_source_operations import (
-    open_task_basis_source,
     prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.header import (
@@ -43,12 +40,7 @@ from src.data.header import (
     task_basis_complete_population_normalized_span_error,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
-)
-from src.data.task_basis_microbatch_sampling import (
     uniform_task_basis_microbatch_selections,
-)
-from src.data.task_basis_source_case import (
-    task_basis_source_members_from_mapping,
 )
 from src.dnn.modules.task_basis_operations import (
     TaskBasisOptimizerRouterLoadCounts,
@@ -668,26 +660,22 @@ def _gradient_accumulation_update(
 
 def train(configuration_path: str | Path) -> Path:
     require_retention_invocation()
-    configuration_file = Path(configuration_path).resolve()
-    configuration = load_configuration(configuration_file)
-    configuration_reference = str(configuration_file.relative_to(ROOT))
+    experiment = open_task_basis_training_experiment(
+        configuration_path,
+        repository_root=ROOT,
+    )
+    configuration_file = experiment.configuration_file
+    configuration_reference = experiment.configuration_reference
+    configuration = experiment.configuration
     model_values = configuration["model"]
     training = configuration["training"]
     training_population = configuration["population"]["training"]
-    device = torch.device("cuda", torch.cuda.current_device())
-    dtype = DTYPES[str(model_values["dtype"])]
-    model = build_task_basis_codec(model_values, device=device, dtype=dtype)
+    device = experiment.device
+    dtype = experiment.dtype
+    model = experiment.model
     model.train()
-    source_members = task_basis_source_members_from_mapping(configuration)
-    sources = {
-        member.name: open_task_basis_source(
-            member.source_case,
-            dataset_configuration=member.dataset_configuration,
-            source_configuration=member.source_configuration,
-            device=device,
-        )
-        for member in source_members
-    }
+    source_members = experiment.source_members
+    sources = experiment.sources
     document_execution = configuration["execution"][
         "task_basis_document_continuation"
     ]

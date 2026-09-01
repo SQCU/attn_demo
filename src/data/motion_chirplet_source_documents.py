@@ -10,11 +10,15 @@ import torch.nn.functional as torch_functional
 
 from . import basis_geometry as geometry_schema
 from .header import (
+    AnalyzedTaskBasisSource,
     CHIRP_RATE_Q16_DENOMINATOR,
     PackedBasisRows,
     PackedSampledFields,
     TaskMetricRelation,
     empty_geometry_payload_rows,
+    exclusive_prefix_offsets,
+    integer_range,
+    mixed_stream_seed,
 )
 from .finite_product_chirplet_documents import (
     AnalyzedFiniteProductChirpletDocuments,
@@ -33,13 +37,7 @@ from .parametric_scenegraph import (
     render_parametric_volume_sequence,
     sample_parametric_scene,
 )
-from .source_sampling import (
-    exclusive_prefix_offsets,
-    integer_range,
-    mixed_stream_seed,
-)
 from .task_basis_types import (
-    AnalyzedTaskBasisSource,
     PreparedTaskBasisAutoencoding,
 )
 

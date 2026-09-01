@@ -36,7 +36,6 @@ from tools.remote_session import (
     AwaitingRetentionJob,
     ExitedJob,
     LostJob,
-    ReadOnlyInputArtifact,
     RemoteJob,
     RemoteRepositoryState,
     RunningJob,
@@ -44,7 +43,6 @@ from tools.remote_session import (
     acknowledge_retention,
     job_state,
     remote_repository_state,
-    remote_retained_entries,
     remote_retained_files,
     renew_retention_lease,
     resolve_transport,
@@ -295,7 +293,6 @@ def _manifest_mapping(
     command: tuple[str, ...],
     returncode: int,
     invocation_sha256: str,
-    input_artifacts: tuple[ReadOnlyInputArtifact, ...] = (),
 ) -> dict[str, object]:
     repository = _repository_state()
     machine_identity = Path("/etc/machine-id").read_text().strip()
@@ -315,7 +312,7 @@ def _manifest_mapping(
             for path in job_artifacts
         ),
     )
-    mapping = {
+    return {
         "schema": MANIFEST_SCHEMA,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "job_directory": job_directory.as_posix(),
@@ -328,16 +325,6 @@ def _manifest_mapping(
         "retained_roots": [root.as_posix() for root in roots],
         "artifacts": [artifact._asdict() for artifact in artifacts],
     }
-    match input_artifacts:
-        case ():
-            return mapping
-        case retained_inputs:
-            return mapping | {
-                "input_artifacts": [
-                    artifact._asdict()
-                    for artifact in retained_inputs
-                ]
-            }
 
 
 def _lease_is_current(
@@ -434,118 +421,18 @@ def _producer_command(arguments: Sequence[str]) -> tuple[str, ...]:
             return tuple(command)
 
 
-def _input_artifact(argument: str) -> ReadOnlyInputArtifact:
-    values = json.loads(argument)
-    match values:
-        case {
-            "label": str() as label,
-            "path": str() as reference,
-            "size": int() as size,
-            "sha256": str() as sha256,
-        }:
-            pass
-        case malformed:
-            raise TypeError(
-                f"read-only input descriptor is malformed: {malformed!r}"
-            )
-    match (
-        set(values) == {"label", "path", "size", "sha256"},
-        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", label) is not None,
-        size > 0,
-        re.fullmatch(r"[0-9a-f]{64}", sha256) is not None,
-    ):
-        case (True, True, True, True):
-            path = _require_prefix(
-                _repository_relative_path(reference),
-                ("runs", "remote_experiment_inputs"),
-            )
-            return ReadOnlyInputArtifact(
-                label,
-                path.as_posix(),
-                size,
-                sha256,
-            )
-        case malformed:
-            raise ValueError(
-                f"read-only input descriptor is not finite: {malformed!r}"
-            )
-
-
-def _input_artifacts(
-    arguments: Sequence[str],
-) -> tuple[ReadOnlyInputArtifact, ...]:
-    retained = tuple(_input_artifact(argument) for argument in arguments)
-    match (
-        len({artifact.label for artifact in retained}) == len(retained),
-        len({artifact.path for artifact in retained}) == len(retained),
-    ):
-        case (True, True):
-            return retained
-        case uniqueness:
-            raise ValueError(
-                "read-only input labels and paths must be unique: "
-                f"{uniqueness!r}"
-            )
-
-
-def _input_artifact_problems(
-    job_directory: Path,
-    roots: Sequence[Path],
-    artifacts: Sequence[ReadOnlyInputArtifact],
-) -> tuple[tuple[str, object], ...]:
-    problems = []
-    for artifact in artifacts:
-        reference = _repository_relative_path(artifact.path)
-        match (
-            reference.is_relative_to(job_directory),
-            any(reference.is_relative_to(root) for root in roots),
-        ):
-            case (False, False):
-                pass
-            case overlap:
-                problems.append((artifact.label, ("output_overlap", overlap)))
-                continue
-        path = ROOT / reference
-        match (path.is_file(), path.is_symlink()):
-            case (True, False):
-                received = (
-                    path.stat().st_mode & 0o777,
-                    path.stat().st_size,
-                    _sha256_path(path),
-                )
-                match received == (0o444, artifact.size, artifact.sha256):
-                    case True:
-                        pass
-                    case False:
-                        problems.append((artifact.label, received))
-            case state:
-                problems.append((artifact.label, state))
-    return tuple(problems)
-
-
 def _retention_contract_mapping(
     arguments: argparse.Namespace,
     job_directory: Path,
     lease_timeout_seconds: float,
-    input_artifacts: tuple[ReadOnlyInputArtifact, ...],
 ) -> dict[str, object]:
-    mapping = {
+    return {
         "schema": RETENTION_CONTRACT_SCHEMA,
         "invocation_sha256": arguments.invocation_sha256,
         "job_directory": job_directory.as_posix(),
         "source_revision": arguments.source_revision,
         "lease_timeout_seconds": lease_timeout_seconds,
     }
-    match input_artifacts:
-        case ():
-            return mapping
-        case retained_inputs:
-            return mapping | {
-                "input_artifacts": [
-                    artifact._asdict()
-                    for artifact in retained_inputs
-                ]
-            }
 
 
 def _produce(arguments: argparse.Namespace) -> int:
@@ -554,7 +441,6 @@ def _produce(arguments: argparse.Namespace) -> int:
         _repository_relative_path(reference)
         for reference in arguments.retained_root
     )
-    input_artifacts = _input_artifacts(arguments.input_artifact)
     job_path = ROOT / job_directory
     job_path.mkdir(parents=True, exist_ok=True)
     lease_timeout_seconds = float(arguments.lease_timeout_seconds)
@@ -574,11 +460,6 @@ def _produce(arguments: argparse.Namespace) -> int:
         for root in roots
         for path in _artifact_paths(ROOT / root)
     )
-    input_problems = _input_artifact_problems(
-        job_directory,
-        roots,
-        input_artifacts,
-    )
     repository = _repository_state()
     write_json_atomic(
         job_path / "retention_contract.json",
@@ -586,7 +467,6 @@ def _produce(arguments: argparse.Namespace) -> int:
             arguments,
             job_directory,
             lease_timeout_seconds,
-            input_artifacts,
         ),
         indent=2,
     )
@@ -594,9 +474,8 @@ def _produce(arguments: argparse.Namespace) -> int:
         repository.revision == arguments.source_revision,
         repository.status,
         preexisting,
-        input_problems,
     ):
-        case (True, "", (), ()):
+        case (True, "", ()):
             environment = dict(os.environ)
             environment["ATTN_DEMO_RETENTION_INVOCATION"] = (
                 arguments.invocation_sha256
@@ -611,34 +490,27 @@ def _produce(arguments: argparse.Namespace) -> int:
                 arguments.invocation_sha256,
                 lease_timeout_seconds,
             )
-        case (False, _, (), ()):
+        case (False, _, ()):
             print(
                 "remote workload refused because its source revision is not "
                 f"{arguments.source_revision}",
                 flush=True,
             )
             returncode = 126
-        case (True, status, (), ()):
+        case (True, status, ()):
             print(
                 "remote workload refused because source is uncommitted:\n"
                 f"{status}",
                 flush=True,
             )
             returncode = 125
-        case (_, _, retained, ()):
+        case (_, _, retained):
             print(
                 "remote workload refused because its output mapping is not "
                 f"empty: {retained!r}",
                 flush=True,
             )
             returncode = 124
-        case (_, _, _, problems):
-            print(
-                "remote workload refused because its read-only input binding "
-                f"is invalid: {problems!r}",
-                flush=True,
-            )
-            returncode = 122
     write_text_atomic(job_path / "producer_exit", f"{returncode}\n")
     manifest = _manifest_mapping(
         job_directory,
@@ -646,7 +518,6 @@ def _produce(arguments: argparse.Namespace) -> int:
         command,
         returncode,
         arguments.invocation_sha256,
-        input_artifacts,
     )
     manifest_payload = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     manifest_path = job_path / "artifact_manifest.json"
@@ -1604,7 +1475,6 @@ def _run_controller(
                 transport,
                 job,
                 command,
-                (),
             )
             lease_started = False
         case RunningJob():
@@ -1928,7 +1798,6 @@ def _parser() -> argparse.ArgumentParser:
     produce.add_argument("--source-revision", required=True)
     produce.add_argument("--lease-timeout-seconds", type=float, required=True)
     produce.add_argument("--retained-root", action="append", required=True)
-    produce.add_argument("--input-artifact", action="append", default=[])
     produce.add_argument("command", nargs=argparse.REMAINDER)
     return parser
 

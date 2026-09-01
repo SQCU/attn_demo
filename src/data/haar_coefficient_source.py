@@ -8,7 +8,9 @@ from typing import NamedTuple
 import torch
 
 from .header import (
+    AnalyzedTaskBasisSource,
     CompleteTaskBasisDocuments,
+    CoefficientBatch,
     ExplicitCoefficientDocuments,
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
@@ -22,11 +24,10 @@ from .header import (
     plane_morton_order,
     refinement_schedule_event_rows,
     stacked_axis_records,
+    unpack_subbands,
 )
-from .coefficients import CoefficientBatch, unpack_subbands
 from .haar_coefficient_types import HaarTaskBasisSourceEvidence
 from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
-from .task_basis_types import AnalyzedTaskBasisSource
 
 
 # CONSOLIDATION (2026-08-28): root ordering comes from the one header-owned
@@ -433,17 +434,20 @@ def coefficient_batch_haar_relation(
     return _haar_document_reductions_relation(
         tuple(
             _archive_document_reduction(coefficients, document, support_rms_law)
-            for document in range(coefficients.document_count)
+            for document in range(coefficients.geometry.document_count)
         ),
         sample_ids,
-        tuple((layout.height, layout.width) for layout in coefficients.layouts),
+        tuple(
+            (layout.height, layout.width)
+            for layout in coefficients.geometry.layouts
+        ),
         torch.tensor(
-            tuple(layout.channels for layout in coefficients.layouts),
+            tuple(layout.channels for layout in coefficients.geometry.layouts),
             dtype=torch.int64,
             device=coefficients.bricks.device,
         ),
         torch.tensor(
-            tuple(layout.levels for layout in coefficients.layouts),
+            tuple(layout.levels for layout in coefficients.geometry.layouts),
             dtype=torch.int64,
             device=coefficients.bricks.device,
         ),

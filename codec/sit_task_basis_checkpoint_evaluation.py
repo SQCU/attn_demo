@@ -10,8 +10,8 @@ from typing import NamedTuple
 import torch
 
 from codec.document_presentation import consume_source_form_artifacts
+from codec.task_basis_configuration import DTYPES
 from codec.task_basis_experiment import (
-    DTYPES,
     build_task_basis_codec,
 )
 from codec.task_basis_training_contract import (

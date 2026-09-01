@@ -35,15 +35,6 @@ _MOTION_SOURCE_FORM_FUNCTIONAL = (
 _MOTION_PRESENTATION_FUNCTIONAL = "chromatic_motion_field"
 
 
-def motion_chirplet_evaluation_context() -> Mapping[str, object]:
-    """Publish the source-owned interpretation and presentation identities."""
-
-    return {
-        "secondary_interpretation": _MOTION_SOURCE_FORM_FUNCTIONAL,
-        "presentation": _MOTION_PRESENTATION_FUNCTIONAL,
-    }
-
-
 def interpret_motion_chirplet_output(
     prepared,
     rows: PackedBasisRows,
@@ -110,7 +101,6 @@ def publish_motion_chirplet_evaluation_artifacts(
 
 
 __all__ = [
-    "motion_chirplet_evaluation_context",
     "interpret_motion_chirplet_output",
     "publish_motion_chirplet_evaluation_artifacts",
 ]

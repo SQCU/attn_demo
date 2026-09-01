@@ -7,22 +7,18 @@ from collections.abc import Mapping, Sequence
 import torch
 
 from codec.audio_chirplet_evaluation import (
-    audio_chirplet_evaluation_context,
     interpret_audio_chirplet_output,
     publish_audio_chirplet_evaluation_artifacts,
 )
 from codec.haar_task_basis_evaluation import (
-    haar_task_basis_evaluation_context,
     interpret_haar_task_basis_output,
     publish_haar_task_basis_evaluation_artifacts,
 )
 from codec.motion_chirplet_evaluation import (
-    motion_chirplet_evaluation_context,
     interpret_motion_chirplet_output,
     publish_motion_chirplet_evaluation_artifacts,
 )
 from codec.pulse_echo_evaluation import (
-    pulse_echo_evaluation_context,
     interpret_pulse_echo_output,
     publish_pulse_echo_evaluation_artifacts,
 )
@@ -46,6 +42,7 @@ from src.data.header import (
     CoefficientRowPDFSelection,
     PackedBasisAutoencoding,
     PackedBasisRows,
+    TaskBasisMicrobatchSelection,
     TaskMetricRelation,
     bind_configured_coefficient_preconditioning,
     document_coefficient_row_budgets,
@@ -54,6 +51,7 @@ from src.data.header import (
     realized_coefficient_selection_metric_table,
     realize_task_basis_documents,
     task_basis_encoder_packet,
+    task_basis_microbatch_source_groups,
     uniform_complete_coefficient_row_pdf,
 )
 from src.data.haar_task_basis import (
@@ -85,10 +83,6 @@ from src.data.pulse_echo_source_documents import (
 from src.data.task_basis_source_case import (
     TaskBasisSourceCase,
     TaskBasisSourceMember,
-)
-from src.data.task_basis_microbatch_sampling import (
-    TaskBasisMicrobatchSelection,
-    task_basis_microbatch_source_groups,
 )
 from src.data.task_basis_types import (
     CoefficientRowSelectionPreparation,
@@ -464,13 +458,46 @@ def task_basis_evaluation_context(
 ) -> Mapping[str, object]:
     match source_case:
         case AudioChirpletConfig():
-            return audio_chirplet_evaluation_context()
+            return {
+                "secondary_interpretation": (
+                    "source_assigned_canonical_dual_audio_chirplet_"
+                    "synthesis_v2"
+                ),
+                "presentation": (
+                    "sampled_waveform_amplitude_after_source_assigned_"
+                    "chirplet_canonical_dual"
+                ),
+            }
         case HaarTaskBasisConfig():
-            return haar_task_basis_evaluation_context()
+            return {
+                "secondary_interpretation": (
+                    "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
+                ),
+                "presentation": (
+                    "raster_amplitude_after_orthonormal_haar_2d_"
+                    "inverse_synthesis"
+                ),
+                "transform": "haar",
+            }
         case MotionChirpletConfig():
-            return motion_chirplet_evaluation_context()
+            return {
+                "secondary_interpretation": (
+                    "finite_product_motion_chirplet_exact_dual_"
+                    "chromatic_field"
+                ),
+                "presentation": "chromatic_motion_field",
+            }
         case PulseEchoConfig():
-            return pulse_echo_evaluation_context()
+            return {
+                "secondary_interpretation": (
+                    "finite_product_pulse_echo_chirplet_exact_dual_"
+                    "receiver_field"
+                ),
+                "presentation": (
+                    "slow_time_range_beam_maximum_projection_phase_"
+                    "false_color"
+                ),
+            }
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
