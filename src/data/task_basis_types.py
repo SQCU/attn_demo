@@ -45,13 +45,6 @@ class PreparedTaskBasisAutoencoding(NamedTuple):
     encoder: BasisEncoderTensorPacket
 
 
-class PreparedTaskBasisSourceGroup(NamedTuple):
-    """One vectorized source-analysis result inside a sampled microbatch."""
-
-    member_name: str
-    prepared: PreparedTaskBasisAutoencoding
-
-
 class PreparedTaskBasisMicrobatch(NamedTuple):
     """One packed ragged relation plus its external sampling receipt."""
 
@@ -63,7 +56,6 @@ __all__ = [
     "AnalyzedTaskBasisSource",
     "PreparedTaskBasisAutoencoding",
     "PreparedTaskBasisMicrobatch",
-    "PreparedTaskBasisSourceGroup",
     "CoefficientRowSelectionPreparation",
     "UniformIntegerCoefficientRowBudgetDistribution",
 ]

@@ -35,6 +35,7 @@ from codec.task_basis_source_operations import (
     prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.header import (
+    basis_row_layout_document_scalar_counts,
     coefficient_population_sigmas,
     precondition_coefficient_values,
     restore_coefficient_values,
@@ -191,18 +192,6 @@ def _save_checkpoint(
     os.replace(pending, path)
 
 
-def _document_scalar_counts(
-    document_ids: torch.Tensor,
-    valid_counts: torch.Tensor,
-    document_count: int,
-) -> torch.Tensor:
-    return torch.zeros(
-        document_count,
-        dtype=torch.int64,
-        device=valid_counts.device,
-    ).index_add(0, document_ids, valid_counts.to(torch.int64))
-
-
 def _document_squared_error_sums(
     squared_error: torch.Tensor,
     live: torch.Tensor,
@@ -230,10 +219,8 @@ def _train_prepared_microbatch(
     packet = prepared.encoder
     rows = packet.rows
     document_count = rows.layout.document_offsets.shape[0] - 1
-    scalar_counts = _document_scalar_counts(
-        rows.layout.document_ids,
-        rows.layout.valid_counts,
-        document_count,
+    scalar_counts = basis_row_layout_document_scalar_counts(
+        rows.layout
     )
     defined_documents = scalar_counts.gt(0)
     safe_scalar_counts = scalar_counts.clamp_min(1).to(torch.float32)

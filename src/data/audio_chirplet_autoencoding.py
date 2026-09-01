@@ -24,7 +24,6 @@ from .header import (
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
 )
-from .dataset_service import dataset_client_metrics
 
 
 AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW: CoefficientRowPopulationCoordinateLaw = (
@@ -134,35 +133,10 @@ def analyze_audio_chirplet_source(
     )
 
 
-def audio_chirplet_source_metrics(source) -> Mapping[str, float | int]:
-    """Report this source's dataset transport counters."""
-
-    match source:
-        case AudioChirpletRateAuthorityPopulation(media=media, donor=donor):
-            return {
-                "reachable_replica_count": len(media.dataset.replicas),
-                "desired_replica_count": media.dataset.desired_replica_count,
-                **dataset_client_metrics(media.dataset),
-                "donor_reachable_replica_count": len(donor.dataset.replicas),
-                "donor_desired_replica_count": (
-                    donor.dataset.desired_replica_count
-                ),
-                **{
-                    f"donor_{name}": value
-                    for name, value in dataset_client_metrics(
-                        donor.dataset
-                    ).items()
-                },
-            }
-        case unsupported:
-            raise TypeError(f"unsupported audio source metrics {unsupported!r}")
-
-
 __all__ = [
     "AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW",
     "analyze_audio_chirplet_source",
     "audio_chirplet_coefficient_row_boundary",
     "audio_chirplet_row_statistical_coordinates",
-    "audio_chirplet_source_metrics",
     "open_audio_chirplet_source",
 ]

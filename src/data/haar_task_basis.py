@@ -94,17 +94,12 @@ def haar_task_metric_relation(
             raise TypeError(
                 f"Haar metric has no source evidence {unsupported!r}"
             )
-    complete_scalars = (
-        target.complete.layout.coefficient_counts
-        * source_evidence.channel_counts
-    )
     primary_metrics = primary_task_basis_document_metrics(
         target,
         conditioning_rows,
         conditioning_energy,
         reconstruction,
         prepared.encoder.complete_layout,
-        complete_scalars,
     )
     task_union = primary_metrics.task_union
     normalized_coordinates = torch.stack(

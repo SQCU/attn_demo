@@ -26,7 +26,6 @@ from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.audio_chirplet_autoencoding import (
     analyze_audio_chirplet_source,
     audio_chirplet_coefficient_row_boundary,
-    audio_chirplet_source_metrics,
     open_audio_chirplet_source,
 )
 from src.data.audio_chirplet_rate_authority import AudioChirpletSourceEvidence
@@ -91,7 +90,6 @@ from src.data.task_basis_types import (
     CoefficientRowSelectionPreparation,
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisMicrobatch,
-    PreparedTaskBasisSourceGroup,
 )
 
 
@@ -123,67 +121,6 @@ def open_task_basis_source(
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
 
-def prepare_task_basis_source_autoencoding(
-    source_case: TaskBasisSourceCase,
-    source: object,
-    model_configuration: Mapping[str, object],
-    source_configuration: Mapping[str, object],
-    device: torch.device,
-    sample_ids: Sequence[int],
-    selection_preparation: CoefficientRowSelectionPreparation,
-    selection_replay_seed: int,
-    coefficient_preconditioning: CoefficientPopulationPreconditioning,
-) -> PreparedTaskBasisAutoencoding:
-    analyzed = analyze_task_basis_source(
-        source_case,
-        source,
-        model_configuration,
-        source_configuration,
-        device,
-        sample_ids,
-    )
-    return prepare_analyzed_task_basis_source_autoencoding(
-        source_case,
-        analyzed,
-        selection_preparation,
-        selection_replay_seed,
-        coefficient_preconditioning,
-    )
-
-
-def _prepare_task_basis_microbatch_source_groups(
-    source_members: tuple[TaskBasisSourceMember, ...],
-    sources: Mapping[str, object],
-    model_configuration: Mapping[str, object],
-    device: torch.device,
-    selections: tuple[TaskBasisMicrobatchSelection, ...],
-    selection_preparation: CoefficientRowSelectionPreparation,
-    selection_replay_seed: int,
-) -> tuple[PreparedTaskBasisSourceGroup, ...]:
-    """Prepare each sampled source subset once inside one physical microbatch."""
-
-    return tuple(
-        PreparedTaskBasisSourceGroup(
-            member_name=group.member.name,
-            prepared=prepare_task_basis_source_autoencoding(
-                group.member.source_case,
-                sources[group.member.name],
-                model_configuration,
-                group.member.source_configuration,
-                device,
-                group.source_identities,
-                selection_preparation,
-                selection_replay_seed,
-                group.member.coefficient_preconditioning,
-            ),
-        )
-        for group in task_basis_microbatch_source_groups(
-            source_members,
-            selections,
-        )
-    )
-
-
 def prepare_task_basis_autoencoding_microbatch(
     source_members: tuple[TaskBasisSourceMember, ...],
     sources: Mapping[str, object],
@@ -195,35 +132,43 @@ def prepare_task_basis_autoencoding_microbatch(
 ) -> PreparedTaskBasisMicrobatch:
     """Lower one heterogeneous ragged physical microbatch in one data call."""
 
-    prepared_groups = _prepare_task_basis_microbatch_source_groups(
+    autoencoding_packets = []
+    document_member_names = []
+    for group in task_basis_microbatch_source_groups(
         source_members,
-        sources,
-        model_configuration,
-        device,
         selections,
-        selection_preparation,
-        selection_replay_seed,
-    )
-    return PreparedTaskBasisMicrobatch(
-        autoencoding=pack_basis_autoencoding_packets(
-            tuple(
-                PackedBasisAutoencoding(
-                    complete_rows=complete_task_basis_rows(
-                        group.prepared.target.complete
-                    ),
-                    encoder=group.prepared.encoder,
-                )
-                for group in prepared_groups
+    ):
+        member = group.member
+        analyzed = analyze_task_basis_source(
+            member.source_case,
+            sources[member.name],
+            model_configuration,
+            member.source_configuration,
+            device,
+            group.source_identities,
+        )
+        prepared = prepare_analyzed_task_basis_source_autoencoding(
+            member.source_case,
+            analyzed,
+            selection_preparation,
+            selection_replay_seed,
+            member.coefficient_preconditioning,
+        )
+        autoencoding_packets.append(
+            PackedBasisAutoencoding(
+                complete_task_basis_rows(prepared.target.complete),
+                prepared.encoder,
             )
-        ),
-        document_member_names=tuple(
-            group.member_name
-            for group in prepared_groups
+        )
+        document_member_names.extend(
+            member.name
             for _ in range(
-                group.prepared.encoder.rows.layout.document_offsets.shape[0]
-                - 1
+                prepared.encoder.rows.layout.document_offsets.shape[0] - 1
             )
-        ),
+        )
+    return PreparedTaskBasisMicrobatch(
+        pack_basis_autoencoding_packets(tuple(autoencoding_packets)),
+        tuple(document_member_names),
     )
 
 
@@ -360,19 +305,6 @@ def prepare_analyzed_task_basis_source_autoencoding(
             ),
         ),
     )
-
-
-def task_basis_source_metrics(
-    source_case: TaskBasisSourceCase,
-    source: object,
-) -> Mapping[str, float | int]:
-    match source_case:
-        case AudioChirpletConfig():
-            return audio_chirplet_source_metrics(source)
-        case HaarTaskBasisConfig() | MotionChirpletConfig() | PulseEchoConfig():
-            return {}
-        case unsupported:
-            raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
 
 def _task_basis_source_identities(
@@ -582,5 +514,4 @@ __all__ = [
     "publish_task_basis_evaluation_artifacts",
     "conditioned_task_basis_metric_relation",
     "task_basis_evaluation_context",
-    "task_basis_source_metrics",
 ]

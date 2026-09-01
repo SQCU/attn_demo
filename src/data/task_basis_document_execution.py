@@ -19,6 +19,7 @@ from .local_causal_cones import (
 from .basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
+    basis_row_layout_document_scalar_counts,
     basis_rows_with_values,
     join_basis_complete_row_identity_positions,
     live_scalar_mask,
@@ -141,8 +142,6 @@ def task_basis_population_normalized_row_error_at_positions(
     target_layout: PackedBasisLayout,
     target_positions: torch.Tensor,
     reconstruction_positions: torch.Tensor,
-    target_row_counts: torch.Tensor,
-    target_scalar_counts: torch.Tensor,
 ) -> TaskBasisNormalizedRowError:
     """Reduce one already-aligned bounded row relation."""
 
@@ -198,9 +197,8 @@ def task_basis_population_normalized_row_error_at_positions(
         target_positions,
     )
     document_count = target.layout.document_offsets.shape[0] - 1
-    reconstruction_row_counts = torch.bincount(
-        normalized_reconstruction.layout.document_ids,
-        minlength=document_count,
+    reconstruction_row_counts = (
+        normalized_reconstruction.layout.document_offsets.diff()
     )
     return TaskBasisNormalizedRowError(
         normalized_target_squared_sum=grouped_sum(
@@ -232,13 +230,13 @@ def task_basis_population_normalized_row_error_at_positions(
             matched_documents,
             document_count,
         ),
-        target_row_counts=target_row_counts,
-        target_scalar_counts=target_scalar_counts,
+        target_row_counts=target.layout.document_offsets.diff(),
+        target_scalar_counts=basis_row_layout_document_scalar_counts(
+            target.layout
+        ),
         reconstruction_row_counts=reconstruction_row_counts,
-        reconstruction_scalar_counts=grouped_sum(
-            normalized_reconstruction.layout.valid_counts,
-            normalized_reconstruction.layout.document_ids,
-            document_count,
+        reconstruction_scalar_counts=basis_row_layout_document_scalar_counts(
+            normalized_reconstruction.layout
         ),
     )
 
@@ -247,8 +245,6 @@ def task_basis_complete_population_normalized_span_error(
     complete_target: PackedBasisRows,
     normalized_span: PackedBasisRows,
     complete_layout: PackedBasisLayout,
-    complete_document_row_counts: torch.Tensor,
-    complete_document_scalar_counts: torch.Tensor,
 ) -> TaskBasisNormalizedRowError:
     """Measure a decoder span by its canonical complete-row ordinals.
 
@@ -270,8 +266,6 @@ def task_basis_complete_population_normalized_span_error(
         complete_layout,
         identity_join.matched_target_positions,
         identity_join.matched_source_positions,
-        complete_document_row_counts,
-        complete_document_scalar_counts,
     )
 
 

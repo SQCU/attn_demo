@@ -10,6 +10,7 @@ from .basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
     basis_complete_row_storage_positions,
+    basis_row_layout_document_scalar_counts,
 )
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
@@ -632,18 +633,19 @@ def primary_task_basis_document_metrics(
     conditioning_energy: torch.Tensor,
     reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
-    complete_scalar_counts: torch.Tensor,
 ) -> PrimaryTaskBasisDocumentMetrics:
     """Reduce the source-independent primary coefficient-document metric.
 
-    Sources supply only their document-aligned complete scalar cardinality.
-    Complete-row identity, support unions, coefficient error decomposition,
-    population normalization, and retained rate all belong to this shared
-    task-basis functional.
+    Complete-row identity and cardinality, support unions, coefficient error
+    decomposition, population normalization, and retained rate all belong to
+    this shared task-basis functional.
     """
 
-    document_count = complete_scalar_counts.shape[0]
     complete_rows = complete_task_basis_rows(target.complete)
+    complete_scalar_counts = basis_row_layout_document_scalar_counts(
+        complete_rows.layout
+    )
+    document_count = complete_rows.layout.document_offsets.shape[0] - 1
     scalar_capacity = target.complete.values.shape[1]
     conditioning_union = basis_coefficient_union(
         conditioning_rows,
@@ -674,14 +676,11 @@ def primary_task_basis_document_metrics(
         task_union.document_ids,
         document_count,
     )
-    retained_coefficient_rows = torch.bincount(
-        conditioning_rows.layout.document_ids,
-        minlength=document_count,
+    retained_coefficient_rows = (
+        conditioning_rows.layout.document_offsets.diff()
     )
-    retained_scalar_counts = grouped_sum(
-        conditioning_rows.layout.valid_counts,
-        conditioning_rows.layout.document_ids,
-        document_count,
+    retained_scalar_counts = basis_row_layout_document_scalar_counts(
+        conditioning_rows.layout
     )
     selection_rejection_squared_error = (
         target.complete.coefficient_energy - conditioning_energy
@@ -690,7 +689,9 @@ def primary_task_basis_document_metrics(
         basis_coefficient_document_metrics(
             task_union,
             document_count=document_count,
-            complete_coefficient_rows=target.complete.layout.coefficient_counts,
+            complete_coefficient_rows=(
+                complete_rows.layout.document_offsets.diff()
+            ),
             complete_scalar_counts=complete_scalar_counts,
             retained_coefficient_rows=retained_coefficient_rows,
             retained_scalar_counts=retained_scalar_counts,

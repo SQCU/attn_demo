@@ -416,7 +416,6 @@ def measure_audio_chirplet_relation(
         conditioning_energy,
         reconstruction,
         complete_layout,
-        target.complete.layout.coefficient_counts * source.channel_counts * 2,
     )
     task_union = primary.task_union
     frame_coordinates, frame_columns = _frame_relation(

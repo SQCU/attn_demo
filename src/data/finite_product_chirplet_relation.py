@@ -168,16 +168,12 @@ def finite_product_chirplet_task_metric_relation(
     active_scalar_counts = (
         source_evidence.field_geometry.runtime_scalar_counts * 2
     )
-    complete_scalar_counts = (
-        target.complete.layout.coefficient_counts * active_scalar_counts
-    )
     match primary_task_basis_document_metrics(
         target,
         conditioning_rows,
         conditioning_energy,
         reconstruction,
         complete_layout,
-        complete_scalar_counts,
     ):
         case PrimaryTaskBasisDocumentMetrics(
             task_union=task_union,

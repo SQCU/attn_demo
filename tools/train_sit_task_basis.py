@@ -442,18 +442,6 @@ def _packed_training_cover_round(
         local_window=model.decoder.backbone.config.context_length,
     )
     decoder_span_count = schedule.owned_body_starts.shape[0]
-    complete_document_row_counts = (
-        full.complete_rows.layout.document_offsets.diff()
-    )
-    complete_document_scalar_counts = (
-        complete_document_row_counts.new_zeros(
-            complete_document_row_counts.shape
-        ).index_add(
-            0,
-            full.complete_rows.layout.document_ids,
-            full.complete_rows.layout.valid_counts,
-        )
-    )
     for span_ordinal in range(decoder_span_count):
         continuation = task_basis_document_continuation_span(
             decoder_layout.document_ids,
@@ -528,8 +516,6 @@ def _packed_training_cover_round(
                 decoder_output.normalized_values,
             ),
             prepared_decoding.metadata.complete_layout,
-            complete_document_row_counts,
-            complete_document_scalar_counts,
         )
         coefficient_objective = (
             coefficient_error.differentiable_normalized_squared_error

@@ -1097,3 +1097,46 @@ import, and configuration-integration evidence only. It is not a source-data
 round trip, donor-service experiment, pre-read rejection measurement, training
 run, task evaluation, or heterogeneous four-source acceptance result. No test
 file was created and pytest was not invoked.
+
+## R32 — 2026-08-31 — cardinality and preparation-wrapper deletion
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records static code evidence under the same authority.
+
+Code — `src/data/basis_rows.py` now owns the sole whole-layout scalar
+cardinality reduction:
+
+> ```python
+> def basis_row_layout_document_scalar_counts(
+>     layout: PackedBasisRowLayout,
+> ) -> torch.Tensor:
+>     return torch.zeros(
+>         layout.document_offsets.shape[0] - 1,
+>         dtype=torch.int64,
+>         device=layout.valid_counts.device,
+>     ).index_add(0, layout.document_ids, layout.valid_counts)
+> ```
+
+Training, autoembedding, epsilon-ZTC preparation, bounded document execution,
+and task metrics consume that operation. Source-specific Haar, audio, and
+finite-product complete-scalar formulas are deleted, and
+`primary_task_basis_document_metrics` no longer accepts caller-authored
+complete cardinality. `CompleteTaskBasisDocumentLayout` no longer stores a
+copy of `prepared.rows.document_offsets.diff()`.
+
+`prepare_task_basis_autoencoding_microbatch` now directly performs the grouped
+source analysis/preparation and returns the existing microbatch product. The
+one-caller `PreparedTaskBasisSourceGroup`,
+`prepare_task_basis_source_autoencoding`, and
+`_prepare_task_basis_microbatch_source_groups` transcription layers are
+deleted. The vectorized `TaskBasisSourceDocumentGroup` remains the execution
+schedule and is not a semantic batch type.
+
+The unreachable `task_basis_source_metrics` dispatcher and its unreachable
+audio leaf are also deleted; they never published their counters. No trainer
+telemetry or evaluation schema was expanded. Dataset service/client counters
+remain an open deployment-metric-path obligation rather than being inserted
+into the contractually fixed three-column training telemetry.
+
+Static reference sweeps and `git diff --check` are clean. No source or
+configuration was executed, no test was created, and pytest was not invoked.

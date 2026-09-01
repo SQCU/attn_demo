@@ -46,7 +46,6 @@ from codec.task_basis_source_operations import (
     publish_task_basis_evaluation_artifacts,
     conditioned_task_basis_metric_relation,
     task_basis_evaluation_context,
-    task_basis_source_metrics,
 )
 from src.data.task_basis_types import CoefficientRowSelectionPreparation
 from src.data.header import (

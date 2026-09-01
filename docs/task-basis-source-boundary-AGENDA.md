@@ -53,7 +53,7 @@
 - [x] Complete-row energy/counts, support significance, source-order graph
   operands, and `CompleteTaskBasisDocuments` construction are realized once by
   the header-exported shared lowering operation rather than repeated in each
-  source producer. (R22)
+  source producer. (R22, R32)
 - [x] The selected product owns one reference to the complete product instead
   of flattening and recopying its rows, graph, counts, energy, address widths,
   and support field. (R10)
@@ -94,7 +94,8 @@
   packed-field extraction each have one source-neutral owner. (R26)
 - [x] Exact-schema product updates and serialization retain the product through
   `_replace`, `_asdict`, or intact argument passing; schema projections and
-  source-evidence discrimination each have one named structural owner. (R26)
+  source-evidence discrimination each have one named structural owner. (R26,
+  R32)
 
 ## Bounded materialization
 

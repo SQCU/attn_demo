@@ -296,7 +296,6 @@ class CompleteTaskBasisDocumentLayout(NamedTuple):
 
     prepared: PreparedSourceDocumentLayout
     topology: PackedBasisRefinementTopology
-    coefficient_counts: torch.Tensor
 
 
 class CompleteTaskBasisDocuments(NamedTuple):
@@ -348,7 +347,6 @@ def complete_task_basis_document_layout(
                 source_positions,
             ),
         ),
-        prepared.rows.document_offsets.diff(),
     )
 
 
@@ -363,10 +361,10 @@ def complete_task_basis_documents(
         case CompleteTaskBasisDocumentLayout(
             prepared=prepared_layout,
             topology=topology,
-            coefficient_counts=coefficient_counts,
         ):
             pass
     rows = prepared_layout.rows
+    coefficient_counts = rows.document_offsets.diff()
     document_count = rows.document_offsets.shape[0] - 1
     row_energy = live_row_energy(prepared.values, rows.valid_counts)
     coefficient_energy = torch.zeros(

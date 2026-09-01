@@ -58,6 +58,23 @@ class PackedBasisRows(NamedTuple):
     layout: PackedBasisRowLayout
 
 
+def basis_row_layout_document_scalar_counts(
+    layout: PackedBasisRowLayout,
+) -> torch.Tensor:
+    """Sum each document's runtime scalar cardinality from its owned rows."""
+
+    document_count = layout.document_offsets.shape[0] - 1
+    return torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=layout.valid_counts.device,
+    ).index_add(
+        0,
+        layout.document_ids,
+        layout.valid_counts.to(torch.int64),
+    )
+
+
 def select_basis_row_layout_positions(
     layout: PackedBasisRowLayout,
     row_positions: torch.Tensor,
@@ -439,6 +456,7 @@ __all__ = [
     "live_scalar_mask",
     "basis_graph_field_document_relation",
     "basis_complete_row_storage_positions",
+    "basis_row_layout_document_scalar_counts",
     "basis_rows_with_values",
     "coefficient_row_projection_family_ids",
     "join_basis_complete_row_identity_positions",
