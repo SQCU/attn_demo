@@ -824,50 +824,6 @@ def apply_finite_product_pyramid_inverse_values(
     return current
 
 
-def finite_product_block_coordinates(
-    block_ordinals: torch.Tensor,
-    document_ids: torch.Tensor,
-    domain_extents: torch.Tensor,
-    block_extents: torch.Tensor,
-) -> torch.Tensor:
-    """Recover global block coordinates from the explicit task ordinal."""
-
-    match block_extents.ndim:
-        case 1:
-            document_block_extents = block_extents[None].expand_as(
-                domain_extents
-            )
-        case 2:
-            document_block_extents = block_extents
-        case unsupported:
-            raise TypeError(
-                "finite-product block extents must be shared or "
-                f"document-batched, got rank {unsupported!r}"
-            )
-    grid_extents = torch.div(
-        domain_extents + document_block_extents - 1,
-        document_block_extents,
-        rounding_mode="floor",
-    )
-    coordinates = torch.empty(
-        block_ordinals.shape[0],
-        domain_extents.shape[1],
-        dtype=torch.int64,
-        device=block_ordinals.device,
-    )
-    for document in range(domain_extents.shape[0]):
-        positions = torch.nonzero(document_ids.eq(document)).flatten()
-        coordinates.index_copy_(
-            0,
-            positions,
-            mixed_radix_coordinates(
-                block_ordinals.index_select(0, positions),
-                grid_extents[document],
-            ),
-        )
-    return coordinates
-
-
 def finite_product_requested_source_block_relation(
     requested_block_ordinals: torch.Tensor,
     domain_extents: torch.Tensor,
@@ -1745,7 +1701,6 @@ __all__ = [
     "compile_finite_product_chirplet_requested_values",
     "compile_finite_product_pyramid_structure",
     "compile_finite_product_pyramid_requested_values",
-    "finite_product_block_coordinates",
     "finite_product_requested_source_block_relation",
     "recovered_finite_product_chirplet_functional",
     "restore_finite_product_requested_source_blocks",

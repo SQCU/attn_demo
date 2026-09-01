@@ -21,35 +21,24 @@ from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
     CoefficientRowSelectionPreparation,
     FiniteProductChirpletEvaluationSummary,
-    FiniteProductSourceDocumentPlan,
-    PreparedTaskBasisAutoencoding,
+    PackedSampledFields,
     TaskMetricRelation,
 )
-from src.data.motion_chirplet_source_documents import (
-    MotionChirpletConfig,
-    MotionChirpletSource,
-    materialize_motion_evaluation_sampled_fields,
-)
-from src.data.pulse_echo_source_documents import (
-    PulseEchoConfig,
-    PulseEchoSource,
-    materialize_pulse_echo_evaluation_sampled_fields,
-)
 
 
-_MOTION_SOURCE_FORM_FUNCTIONAL = (
+MOTION_FIELD_SOURCE_FORM_FUNCTIONAL = (
     "finite_product_motion_chirplet_exact_dual_chromatic_field"
 )
-_MOTION_PRESENTATION_FUNCTIONAL = "chromatic_motion_field"
-_PULSE_ECHO_SOURCE_FORM_FUNCTIONAL = (
+MOTION_FIELD_PRESENTATION_FUNCTIONAL = "chromatic_motion_field"
+PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL = (
     "finite_product_pulse_echo_chirplet_exact_dual_receiver_field"
 )
-_PULSE_ECHO_PRESENTATION_FUNCTIONAL = (
+PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL = (
     "slow_time_range_beam_maximum_projection_phase_false_color"
 )
 
 
-def pulse_echo_chromatic_range_beam_projection(
+def _pulse_echo_chromatic_range_beam_projection(
     values: torch.Tensor,
 ) -> torch.Tensor:
     """Apply the pulse-owned chromatic range/beam presentation."""
@@ -77,82 +66,23 @@ def pulse_echo_chromatic_range_beam_projection(
     )
 
 
-def finite_product_field_evaluation_context(
-    source_case: MotionChirpletConfig | PulseEchoConfig,
-) -> Mapping[str, object]:
-    """Name the selected exact-dual and source presentation functionals."""
-
-    match source_case:
-        case MotionChirpletConfig():
-            return {
-                "secondary_interpretation": _MOTION_SOURCE_FORM_FUNCTIONAL,
-                "presentation": _MOTION_PRESENTATION_FUNCTIONAL,
-            }
-        case PulseEchoConfig():
-            return {
-                "secondary_interpretation": _PULSE_ECHO_SOURCE_FORM_FUNCTIONAL,
-                "presentation": _PULSE_ECHO_PRESENTATION_FUNCTIONAL,
-            }
-        case unsupported:
-            raise TypeError(
-                f"unsupported finite-product evaluation case {unsupported!r}"
-            )
-
-
 def interpret_finite_product_field_output(
-    source_case: MotionChirpletConfig | PulseEchoConfig,
-    prepared: PreparedTaskBasisAutoencoding,
+    source_identities: torch.Tensor,
+    target: PackedSampledFields,
     summary: FiniteProductChirpletEvaluationSummary,
+    *,
+    functional_name: str,
+    temporal_axis_names: tuple[str, ...],
+    temporal_axis_ordinals: tuple[int, ...],
+    support_axis_names: tuple[str, ...],
+    support_axis_ordinals: tuple[int, ...],
 ) -> TaskBasisInterpretation:
     """Interpret the field already folded by the decoder-span exact dual."""
 
-    reconstruction = summary.reconstruction
-    match (
-        source_case,
-        prepared.source_authority.source,
-        prepared.source_authority.source_plan,
-    ):
-        case (
-            MotionChirpletConfig(),
-            MotionChirpletSource(),
-            FiniteProductSourceDocumentPlan() as plan,
-        ):
-            fields = materialize_motion_evaluation_sampled_fields(
-                plan,
-                reconstruction.values.device,
-            )
-            functional_name = _MOTION_SOURCE_FORM_FUNCTIONAL
-            temporal_axis_names = ("time_frame",)
-            temporal_axis_ordinals = (0,)
-            support_axis_names = ("vertical", "horizontal")
-            support_axis_ordinals = (1, 2)
-        case (
-            PulseEchoConfig(),
-            PulseEchoSource() as source,
-            FiniteProductSourceDocumentPlan() as plan,
-        ):
-            fields = materialize_pulse_echo_evaluation_sampled_fields(
-                source,
-                plan,
-                reconstruction.values.device,
-            )
-            functional_name = _PULSE_ECHO_SOURCE_FORM_FUNCTIONAL
-            temporal_axis_names = (
-                "slow_time_sample",
-                "fast_time_sample",
-            )
-            temporal_axis_ordinals = (0, 1)
-            support_axis_names = ("elevation", "azimuth")
-            support_axis_ordinals = (2, 3)
-        case unsupported:
-            raise TypeError(
-                "finite-product interpretation has no matching source plan "
-                f"{unsupported!r}"
-            )
     return packed_field_task_basis_interpretation(
-        plan.source_identities,
-        fields,
-        reconstruction,
+        source_identities,
+        target,
+        summary.reconstruction,
         functional_name=functional_name,
         temporal_axis_names=temporal_axis_names,
         temporal_axis_ordinals=temporal_axis_ordinals,
@@ -161,52 +91,22 @@ def interpret_finite_product_field_output(
     )
 
 
-def publish_finite_product_field_evaluation_artifacts(
-    source_case: MotionChirpletConfig | PulseEchoConfig,
+def _publish_finite_product_field_evaluation_artifacts(
     device: torch.device,
-    interpretation: TaskBasisInterpretation,
-    relation: TaskMetricRelation,
+    selected: torch.Tensor,
+    presented_targets: tuple[torch.Tensor, ...],
+    presented_reconstructions: tuple[torch.Tensor, ...],
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     source_case_identity: str,
     configuration: Mapping[str, object],
+    *,
+    source_form_functional: str,
+    presentation_functional: str,
 ) -> SourceFormArtifactArrival | None:
-    """Select and publish either finite-product field presentation."""
+    """Publish one explicitly presented finite-product field pair."""
 
-    match interpretation.target, interpretation.reconstruction:
-        case (None, _) | (_, None):
-            return None
-        case target, reconstruction:
-            selected, target_fields, reconstruction_fields = (
-                selected_representative_packed_field_pairs(
-                    relation,
-                    target,
-                    reconstruction,
-                    representative_source_identities,
-                )
-            )
-    match source_case:
-        case MotionChirpletConfig():
-            presented_targets = target_fields
-            presented_reconstructions = reconstruction_fields
-            source_form_functional = _MOTION_SOURCE_FORM_FUNCTIONAL
-            presentation_functional = _MOTION_PRESENTATION_FUNCTIONAL
-        case PulseEchoConfig():
-            presented_targets = tuple(
-                pulse_echo_chromatic_range_beam_projection(field)
-                for field in target_fields
-            )
-            presented_reconstructions = tuple(
-                pulse_echo_chromatic_range_beam_projection(field)
-                for field in reconstruction_fields
-            )
-            source_form_functional = _PULSE_ECHO_SOURCE_FORM_FUNCTIONAL
-            presentation_functional = _PULSE_ECHO_PRESENTATION_FUNCTIONAL
-        case unsupported:
-            raise TypeError(
-                f"unsupported finite-product publication case {unsupported!r}"
-            )
     return publish_source_form_video_artifacts(
         device,
         selected,
@@ -228,9 +128,122 @@ def publish_finite_product_field_evaluation_artifacts(
     )
 
 
+def _selected_finite_product_field_pairs(
+    interpretation: TaskBasisInterpretation,
+    relation: TaskMetricRelation,
+    representative_source_identities: tuple[int, ...],
+) -> tuple[
+    torch.Tensor,
+    tuple[torch.Tensor, ...],
+    tuple[torch.Tensor, ...],
+] | None:
+    """Select one source-neutral finite-product field presentation population."""
+
+    match interpretation.target, interpretation.reconstruction:
+        case (None, _) | (_, None):
+            return None
+        case (
+            PackedSampledFields() as target,
+            PackedSampledFields() as reconstruction,
+        ):
+            return selected_representative_packed_field_pairs(
+                relation,
+                target,
+                reconstruction,
+                representative_source_identities,
+            )
+        case malformed:
+            raise TypeError(
+                "finite-product publication requires packed sampled fields, "
+                f"not {malformed!r}"
+            )
+
+
+def publish_motion_field_evaluation_artifacts(
+    device: torch.device,
+    interpretation: TaskBasisInterpretation,
+    relation: TaskMetricRelation,
+    selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
+    representative_source_identities: tuple[int, ...],
+    source_case_identity: str,
+    configuration: Mapping[str, object],
+) -> SourceFormArtifactArrival | None:
+    """Publish selected motion fields in their source-owned presentation."""
+
+    selected_fields = _selected_finite_product_field_pairs(
+        interpretation,
+        relation,
+        representative_source_identities,
+    )
+    match selected_fields:
+        case None:
+            return None
+        case selected, target_fields, reconstruction_fields:
+            return _publish_finite_product_field_evaluation_artifacts(
+                device,
+                selected,
+                target_fields,
+                reconstruction_fields,
+                selection_preparation,
+                selection_replay_seed,
+                representative_source_identities,
+                source_case_identity,
+                configuration,
+                source_form_functional=MOTION_FIELD_SOURCE_FORM_FUNCTIONAL,
+                presentation_functional=MOTION_FIELD_PRESENTATION_FUNCTIONAL,
+            )
+
+
+def publish_pulse_echo_projected_evaluation_artifacts(
+    device: torch.device,
+    interpretation: TaskBasisInterpretation,
+    relation: TaskMetricRelation,
+    selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
+    representative_source_identities: tuple[int, ...],
+    source_case_identity: str,
+    configuration: Mapping[str, object],
+) -> SourceFormArtifactArrival | None:
+    """Publish selected pulse-echo fields through its named projection."""
+
+    selected_fields = _selected_finite_product_field_pairs(
+        interpretation,
+        relation,
+        representative_source_identities,
+    )
+    match selected_fields:
+        case None:
+            return None
+        case selected, target_fields, reconstruction_fields:
+            pass
+    return _publish_finite_product_field_evaluation_artifacts(
+        device,
+        selected,
+        tuple(
+            _pulse_echo_chromatic_range_beam_projection(field)
+            for field in target_fields
+        ),
+        tuple(
+            _pulse_echo_chromatic_range_beam_projection(field)
+            for field in reconstruction_fields
+        ),
+        selection_preparation,
+        selection_replay_seed,
+        representative_source_identities,
+        source_case_identity,
+        configuration,
+        source_form_functional=PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL,
+        presentation_functional=PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL,
+    )
+
+
 __all__ = [
-    "finite_product_field_evaluation_context",
+    "MOTION_FIELD_PRESENTATION_FUNCTIONAL",
+    "MOTION_FIELD_SOURCE_FORM_FUNCTIONAL",
+    "PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL",
+    "PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL",
     "interpret_finite_product_field_output",
-    "publish_finite_product_field_evaluation_artifacts",
-    "pulse_echo_chromatic_range_beam_projection",
+    "publish_motion_field_evaluation_artifacts",
+    "publish_pulse_echo_projected_evaluation_artifacts",
 ]

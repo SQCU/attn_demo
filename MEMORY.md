@@ -39,10 +39,10 @@ amplitude-raster error, pure FM support, or waveform error.
 ## Current coefficient and sampled-field seams
 
 All four source cases lower to `PackedBasisRows` before model execution.
-`CoefficientBatch` is only an ingress for the archived packed-Haar storage
-format; the procedural Haar source analyzes flat values directly and enters
-the same declared-document lowering as archive ingress. It is not a model or
-training interface.
+There is no public `CoefficientBatch` ingress or dense archive decoder. Only
+the private `_format_v1_*` archival cell-order definitions remain in
+`src/data/coefficients.py`, and no consumer imports them. Haar enters the same
+declared-document lowering as the other source cases.
 
 `PackedSampledFields` is the one ragged sampled-field carrier on analysis and
 synthesis boundaries. Source evidence composes it with source-owned operands;

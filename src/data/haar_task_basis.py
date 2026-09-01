@@ -9,14 +9,11 @@ import torch
 
 from .header import (
     CompleteTaskBasisDocumentLayout,
-    HaarSynthesisGeometry,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
     PackedBasisRowLayout,
-    PreparedTaskBasisAutoencoding,
     TaskBasisCoefficientMetricSummary,
     TaskMetricRelation,
-    haar_synthesis_geometry,
     task_basis_coordinate_metric_relation,
 )
 from .haar_coefficient_source import (
@@ -60,7 +57,6 @@ def haar_coefficient_row_boundary(
     basis_rounds = rows.addresses[:, 0].to(torch.int64)
     refined = basis_rounds.ne(0)
     return PackedCoefficientRowBoundary(
-        coordinate_law="basis_round_address_column_0",
         statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
             statistical_class_ids=refined.to(torch.int64),
             resolution_band_ids=basis_rounds,
@@ -96,24 +92,9 @@ def haar_task_basis_config_from_mapping(
 
 
 def haar_task_metric_relation(
-    prepared: PreparedTaskBasisAutoencoding,
+    source_identities: torch.Tensor,
     summary: TaskBasisCoefficientMetricSummary,
 ) -> TaskMetricRelation:
-    target = prepared.target
-    match prepared.source_authority.source_plan:
-        case HaarTaskBasisSourcePlan(source_identities=source_identities):
-            pass
-        case unsupported:
-            raise TypeError(
-                f"Haar metric has no source evidence {unsupported!r}"
-            )
-    match haar_synthesis_geometry(target.geometry):
-        case HaarSynthesisGeometry():
-            pass
-        case unsupported:
-            raise TypeError(
-                f"Haar metric has no synthesis geometry {unsupported!r}"
-            )
     return task_basis_coordinate_metric_relation(
         summary,
         source_identities,
@@ -158,13 +139,12 @@ def open_haar_task_basis_source(
 def plan_haar_task_basis_source(
     source: DragonSource,
     task_basis: HaarTaskBasisConfig,
-    model_configuration: Mapping[str, object],
+    descriptor_width: int,
     sample_ids: Sequence[int],
 ) -> HaarTaskBasisSourcePlan:
     """Compile complete structure before any coefficient analysis."""
 
     identities = tuple(int(value) for value in sample_ids)
-    metadata = model_configuration["metadata_rvq"]
     documents = dragon_haar_document_authorities(
         source,
         identities,
@@ -175,7 +155,7 @@ def plan_haar_task_basis_source(
             document.shape,
             task_basis.levels,
             source.authority.channels,
-            int(metadata["descriptor_width"]),
+            descriptor_width,
             source.execution.device,
         )
         for document in documents

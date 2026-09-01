@@ -32,12 +32,10 @@ from .audio_media import (
     AudioMediaPopulation,
     PackedAudioClips,
     PackedAudioSampleRows,
-    immutable_audio_source_intervals,
     pack_audio_clips,
 )
 from .header import (
     CompleteTaskBasisDocumentLayout,
-    ImmutableSourceIntervalIdentity,
     RateDistortionPriorRows,
     accumulate_rate_distortion_prior_cover_,
     allocate_rate_distortion_prior_accumulator,
@@ -121,12 +119,28 @@ def audio_chirplet_rate_authority_from_source_configuration(
         }:
             match tuple(remaining_rate_authority):
                 case ():
+                    configured_bitrates = tuple(int(value) for value in bitrates)
+                    if (
+                        not configured_bitrates
+                        or configured_bitrates[0] <= 0
+                        or any(
+                            right <= left
+                            for left, right in zip(
+                                configured_bitrates,
+                                configured_bitrates[1:],
+                            )
+                        )
+                    ):
+                        raise TypeError(
+                            "configured Opus bitrates must be positive and "
+                            "strictly increasing"
+                        )
                     return OpusPacketReanalysisRateAuthorityConfig(
                         packet_manifest_blob,
                         packet_blob,
                         dataset_discovery_config_from_mapping(donor_discovery),
                         tuple(int(value) for value in duration_classes),
-                        tuple(int(value) for value in bitrates),
+                        configured_bitrates,
                         sampling_seed,
                         float(decoder_timeout_seconds),
                     )
@@ -210,24 +224,6 @@ def sample_audio_chirplet_source_clips(
                 media,
                 source_schedule,
                 device=device,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported audio rate selection {unsupported!r}")
-
-
-def immutable_audio_chirplet_source_intervals(
-    selected: AudioChirpletRateAuthoritySelection,
-) -> tuple[ImmutableSourceIntervalIdentity, ...]:
-    """Bind selected original PCM ranges before their values are fetched."""
-
-    match selected:
-        case AudioChirpletRateAuthoritySelection(
-            media=media,
-            source_schedule=source_schedule,
-        ):
-            return immutable_audio_source_intervals(
-                media,
-                source_schedule,
             )
         case unsupported:
             raise TypeError(f"unsupported audio rate selection {unsupported!r}")
@@ -448,7 +444,6 @@ __all__ = [
     "PackedAudioChirpletDonorMetricReceipt",
     "audio_chirplet_donor_prior",
     "audio_chirplet_rate_authority_from_source_configuration",
-    "immutable_audio_chirplet_source_intervals",
     "open_audio_chirplet_rate_authority",
     "sample_audio_chirplet_source_clips",
     "select_audio_chirplet_donor_prior",

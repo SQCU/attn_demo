@@ -349,7 +349,7 @@ def _packed_training_cover_round(
 ) -> tuple[torch.Tensor, int]:
     """Run one heterogeneous ragged physical document microbatch."""
 
-    packet = prepared_microbatch.encoder
+    packet = prepared_microbatch.packed.encoder
     prepared_encoding = prepare_task_basis_document_encoding(model, packet)
     workspace = task_basis_document_execution_workspace(
         model,

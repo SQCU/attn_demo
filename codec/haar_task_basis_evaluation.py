@@ -30,8 +30,8 @@ from src.data.header import (
     allocate_haar_raster_synthesis_accumulator,
     finalize_haar_raster_synthesis_accumulator,
     haar_synthesis_geometry,
+    sampled_field_domains_equal,
 )
-from src.data.haar_task_basis import HaarTaskBasisSourcePlan
 
 
 _HAAR_SOURCE_FORM_FUNCTIONAL = (
@@ -50,13 +50,13 @@ class HaarTaskBasisInterpretationAccumulator(NamedTuple):
 
 
 def allocate_haar_task_basis_interpretation_accumulator(
-    prepared,
+    target_metadata,
     decoded_geometry,
 ) -> HaarTaskBasisInterpretationAccumulator:
     """Allocate secondary synthesis after one literal geometry comparison."""
 
     target_geometry = haar_synthesis_geometry(
-        prepared.target.geometry,
+        target_metadata,
     )
     reconstruction_geometry = haar_synthesis_geometry(
         decoded_geometry,
@@ -67,19 +67,11 @@ def allocate_haar_task_basis_interpretation_accumulator(
             HaarSynthesisGeometry() as reconstructed_domain,
         ):
             domains_match = (
-                torch.equal(
-                    target_domain.sampled_field.document_offsets,
-                    reconstructed_domain.sampled_field.document_offsets,
-                )
-                and torch.equal(
-                    target_domain.sampled_field.domain_extents,
-                    reconstructed_domain.sampled_field.domain_extents,
+                sampled_field_domains_equal(
+                    target_domain.sampled_field,
+                    reconstructed_domain.sampled_field,
                 )
                 and torch.equal(target_domain.levels, reconstructed_domain.levels)
-                and torch.equal(
-                    target_domain.sampled_field.runtime_scalar_counts,
-                    reconstructed_domain.sampled_field.runtime_scalar_counts,
-                )
             )
         case _:
             domains_match = False
@@ -135,18 +127,12 @@ def accumulate_haar_task_basis_interpretation_span_(
 
 
 def finalize_haar_task_basis_interpretation(
-    prepared,
     accumulator: HaarTaskBasisInterpretationAccumulator,
+    source_identities: torch.Tensor,
+    support_rms: torch.Tensor,
 ) -> TaskBasisInterpretation:
     """Finalize the existing secondary metric and presentation operands."""
 
-    match prepared.source_authority.source_plan:
-        case HaarTaskBasisSourcePlan(source_identities=source_identities):
-            pass
-        case unsupported:
-            raise TypeError(
-                f"Haar interpretation has no source evidence {unsupported!r}"
-            )
     match accumulator:
         case HaarTaskBasisInterpretationAccumulator(
             target=HaarRasterSynthesisAccumulator() as target_state,
@@ -171,7 +157,7 @@ def finalize_haar_task_basis_interpretation(
             source_form_reconstruction = None
             relation = undefined_packed_field_temporal_metric_relation(
                 source_identities,
-                prepared.complete_statistics.support_rms,
+                support_rms,
                 functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
                 temporal_axis_names=(),
                 support_axis_names=("vertical", "horizontal"),

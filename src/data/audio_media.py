@@ -8,14 +8,14 @@ from typing import NamedTuple
 
 import torch
 
-from .header import (
-    ImmutableSourceIntervalIdentity,
+from .sampled_fields import (
     PackedSampledFieldGeometry,
     PackedSampledFields,
-    canonical_immutable_tensor_product_sha256,
+    packed_sampled_field_geometry,
+)
+from .source_sampling import (
     exclusive_prefix_offsets,
     mix_uint64,
-    packed_sampled_field_geometry,
     unsigned_remainder,
 )
 from .dataset_service import (
@@ -31,7 +31,6 @@ from .dataset_service import (
 
 class AudioMediaRecord(NamedTuple):
     artifact_id: int
-    source_path: str
     stream_index: int
     corpus_sample_offset: int
     sample_count: int
@@ -44,7 +43,6 @@ class AudioMediaPopulation(NamedTuple):
     corpus_blob: str
     sample_rate: int
     channel_count: int
-    corpus_sample_count: int
     media_sample_offsets: torch.Tensor
     media_sample_counts: torch.Tensor
     artifact_ids: torch.Tensor
@@ -96,74 +94,6 @@ def audio_clip_schedule_geometry(
     )
 
 
-def immutable_audio_source_intervals(
-    population: AudioMediaPopulation,
-    schedule: AudioClipSchedule,
-) -> tuple[ImmutableSourceIntervalIdentity, ...]:
-    """Bind scheduled PCM intervals to the existing immutable identity type.
-
-    The interval digest covers the content-addressed blob and exact byte range,
-    plus the authored-media coordinates that selected it.  It deliberately
-    carries no live ``DatasetClient`` or tensor-object identity.  The same
-    product can therefore bind a later value-free coefficient plan before any
-    PCM range is read.
-    """
-
-    corpus = next(
-        blob
-        for blob in population.dataset.descriptor.blobs
-        if blob.name == population.corpus_blob
-    )
-    scalar_bytes = population.channel_count * torch.float32.itemsize
-    return tuple(
-        ImmutableSourceIntervalIdentity(
-            dataset_identity=population.dataset.descriptor.identity,
-            dataset_digest=population.dataset.descriptor.digest,
-            source_identity=int(schedule.sample_ids[document]),
-            interval_identity=canonical_immutable_tensor_product_sha256(
-                (
-                    "audio_pcm_interval_v1",
-                    (
-                        "artifact_id",
-                        int(
-                            population.artifact_ids[
-                                schedule.media_indices[document]
-                            ]
-                        ),
-                    ),
-                    ("blob", population.corpus_blob),
-                    ("blob_sha256", corpus.sha256),
-                    (
-                        "byte_length",
-                        int(schedule.duration_samples[document])
-                        * scalar_bytes,
-                    ),
-                    (
-                        "byte_offset",
-                        int(schedule.corpus_start_samples[document])
-                        * scalar_bytes,
-                    ),
-                    ("channel_count", population.channel_count),
-                    (
-                        "media_index",
-                        int(schedule.media_indices[document]),
-                    ),
-                    (
-                        "media_start_sample",
-                        int(schedule.media_start_samples[document]),
-                    ),
-                    (
-                        "sample_count",
-                        int(schedule.duration_samples[document]),
-                    ),
-                    ("sample_rate", population.sample_rate),
-                )
-            ),
-        )
-        for document in range(schedule.sample_ids.shape[0])
-    )
-
-
 def load_audio_media_population(
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
@@ -202,7 +132,6 @@ def load_audio_media_population(
     records = tuple(
         AudioMediaRecord(
             artifact_id=int(item["artifact_id"]),
-            source_path=str(item["source_path"]),
             stream_index=int(item["stream_index"]),
             corpus_sample_offset=int(item["corpus_sample_offset"]),
             sample_count=int(item["sample_count"]),
@@ -216,7 +145,6 @@ def load_audio_media_population(
         corpus_blob=str(manifest["corpus"]),
         sample_rate=int(manifest["sample_rate"]),
         channel_count=int(manifest["channel_count"]),
-        corpus_sample_count=int(manifest["corpus_sample_count"]),
         media_sample_offsets=torch.tensor(
             tuple(item.corpus_sample_offset for item in records),
             dtype=torch.int64,
@@ -444,7 +372,6 @@ __all__ = [
     "PackedAudioSampleRows",
     "audio_clip_schedule_geometry",
     "compile_uniform_audio_clip_schedule",
-    "immutable_audio_source_intervals",
     "load_audio_media_population",
     "pack_audio_clips",
     "read_audio_sample_rows",

@@ -165,7 +165,7 @@ def union_rows(
     run_lengths = run_stops - run_starts + 1
     run_offsets = exclusive_prefix_offsets(run_lengths)
     run_ids = packed_owner_ids(run_offsets)
-    within = packed_owner_local_positions(run_offsets)
+    within = packed_owner_local_positions(run_offsets, run_ids)
     return run_starts.index_select(0, run_ids) + within
 
 

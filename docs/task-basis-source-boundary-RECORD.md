@@ -444,7 +444,8 @@ directly, while a root `surface_chroma.py` and
 `tools/render_dragon_icosa.py` still depended on the already-deleted and
 forbidden root `mortcoder` module.
 
-Current code assigns each surviving telic operation once:
+At the revision recorded by R13, code assigned each then-surviving telic
+operation once. This revision-local inventory is superseded by R61 below:
 
 - `src/data/cdf97.py` owns CDF 9/7 lifting and its inverse;
 - `src/data/coefficients.py` owns `CoefficientSubbands`, Mallat slices, and
@@ -2150,3 +2151,122 @@ donor-service execution, numerical rate/distortion comparison, pre-read
 acquisition measurement, task evaluation, training run, or four-source
 acceptance. No persistent test or fixture was created, and pytest was not
 invoked.
+
+## R59 — 2026-09-01 — selected-value overlay before lazy source reads
+
+Authority — the user-authored refactoring requirements are quoted in R26.
+This entry records an unexecuted structural revision and makes no runtime,
+numerical, acquisition, evaluation, training, or acceptance claim.
+
+`BasisCompleteRowValueOverlay` is the one source-neutral requested-row join.
+It matches the packet-owned selected relation against requested packed
+complete-row storage positions, scatters selected values directly into
+request order, and emits only unmatched request positions for source
+acquisition. The match is a sorted storage-position lookup; it does not
+concatenate document/address columns, globally unique a coefficient relation,
+or retain a complete per-coefficient comparison table. Encoder metadata
+alignment now uses this same overlay; the former concatenated
+`(document_id, complete_row_position)` global-unique join is deleted.
+
+Backbone decoder target materialization, checkpoint complete-target baseline
+folding, and checkpoint decoder-span metrics now use this overlay. The
+heterogeneous microbatch applies its packing-owned source route only to absent
+positions, preserving each source's local complete-row positions and runtime
+value width. Checkpoint source metrics likewise ask their sole source authority
+only for absent rows. The former unconditional direct reads in those paths are
+deleted rather than retained as a fallback.
+
+Complete-statistics sweeps still read every coefficient because intrinsic
+epsilon/ZTC and support RMS depend on the full value relation before selection.
+Rows absent from the selected packet may also be acquired once for the bounded
+checkpoint baseline and again when a later decoder span owns them; retaining
+all baseline values to suppress that reread would recreate the prohibited full
+complete-target tensor. No persistent test or fixture was added, and pytest
+was not invoked.
+
+## R60 — 2026-09-01 — sole Dragon packed point renderer
+
+Authority — the user-authored refactoring requirements are quoted in R26.
+This entry records an unexecuted structural revision and makes no runtime,
+numerical, rendering, training, evaluation, or acceptance claim.
+
+The Dragon source now owns exactly one packed point-rendering implementation:
+`src.data.dragon_field_triton.sample_at_packed`. `sample_dragon_points`
+imports that device implementation lazily so importing source configuration on
+a non-accelerator does not create a second renderer or a fallback. The
+`packed_renderer` choice is removed from `DragonExecutionContext`, strict
+source configuration parsing, and the retained Haar Dragon configuration.
+
+The duplicate Torch `dragonviews.sample_at_packed` implementation and its
+private quaternion `_rotation` helper are deleted. Dragon sheet-pool creation,
+parameter generation, crinkle construction, and the other source-generation
+utilities remain. Old renderer names are rejected as unconsumed configuration
+instead of being accepted through an alias. No persistent test or fixture was
+added, and pytest was not invoked.
+
+## R61 — 2026-09-01 — correction: no public packed-Haar archive API
+
+Authority — User, 2026-08-31:
+
+> "the old x still does y" then make it use the new contract and modules or
+> subsume it into the current code by replacing all callers with the current
+> caller then get rid o the old one. refactoring means recovering capabilities
+> then *getting rid of old shit*. we *have to refactor* or our code becomes
+> unusable
+
+R13 is retained as revision-local history, including its attribution of the
+mixed transform move to commit `6cf42a6b` and Claude Fable 5. Its description
+of `CoefficientSubbands`, Mallat slices, archive packing/unpacking, dense Haar
+inverse, and their header surface does not describe the current tree.
+
+Current code evidence — `src/data/coefficients.py` contains only these private
+archival-order definitions:
+
+> ```python
+> def _format_v1_bounded_extent(...):
+> def _format_v1_rectangular_ranks(...):
+> def _format_v1_plane_inverse(...):
+> ```
+
+The public `CoefficientLayout`, `CoefficientSubbands`, `CoefficientDocument`,
+`CoefficientGeometry`, and `CoefficientBatch` carriers, Mallat band slicing,
+archive unpacking, dense packed Haar DWT/IDWT, and flat-value analyzer are
+deleted rather than wrapped. The coefficient header no longer imports or
+exports that archive API. Haar retains only its shared butterfly pair and the
+live requested-support analysis path. Static exact-name searches find no
+executable consumer of the deleted names.
+
+This is static working-tree evidence only. No source or configuration was
+executed, and no runtime, archive-decoding, evaluation, training, or acceptance
+claim is made.
+
+## R62 — 2026-09-01 — correction: frozen epsilon-ZTC transport is absent
+
+Authority — User, 2026-08-31:
+
+> "the old x still does y" then make it use the new contract and modules or
+> subsume it into the current code by replacing all callers with the current
+> caller then get rid o the old one. refactoring means recovering capabilities
+> then *getting rid of old shit*. we *have to refactor* or our code becomes
+> unusable
+
+The source-neutral linear algebra remains real and unchanged:
+`PackedDocumentLogEpsilonProbabilityMeasure` represents a packed document-wise
+measure over log epsilon, and `epsilon_ztc_complete_coefficient_row_pdf`
+integrates a complete present-edge threshold/positive-precision field into one
+complete coefficient-row PDF. That result is an ordinary PDF operand of the
+single PDF-plus-scalar-budget selector.
+
+The former `frozen_epsilon_ztc_edge_field.py` did not load an artifact, resolve
+a replica, parse a manifest, verify model/source/basis/topology identity, verify
+payload bytes or digest, or construct the log-epsilon measure. Its binder merely
+attached an already-instantiated tensor to caller-owned topology. That facade,
+its header exports, and its audio-only immutable-authority carrier chain are
+deleted rather than retained as an implied implementation.
+
+A content-addressed catalog and publisher, bounded payload decoder and digest
+verification, configured-budget-distribution pushforward, and immutable source
+authority covering every admitted source remain missing. No epsilon-ZTC prior
+producer is connected to training or evaluation. This correction makes no
+transport, numerical, runtime, evaluation, training, or acceptance claim. No
+source or configuration was executed.

@@ -23,14 +23,12 @@ from .header import (
     FiniteProductRequestedSourceBlockRelation,
     FiniteProductTaskBasisValueRequest,
     PackedSampledFields,
-    PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
     TaskBasisCoefficientMetricSummary,
     box_muller_normal,
     compile_finite_product_task_basis_document_plan,
     coordinate_uniforms,
     empty_geometry_payload_rows,
-    finite_product_chirplet_functional_digest_operands,
     finite_product_chirplet_functional_from_mapping,
     finite_product_chirplet_task_metric_relation,
     float_range,
@@ -103,43 +101,6 @@ def pulse_echo_config_from_mapping(
             rank=PULSE_ECHO_AXIS_COUNT,
             scope="pulse chirplet",
         )
-    )
-
-
-def pulse_echo_document_digest_operands(
-    source: PulseEchoSource,
-    basis: PulseEchoConfig,
-    source_identity: int,
-) -> tuple[object, ...]:
-    """Canonical pure operands for one procedural pulse-echo document."""
-
-    return (
-        "procedural_amongus_pulse_echo_chirplet_document_v2",
-        int(source_identity),
-        tuple(source.scene),
-        source.support_extent_ranges,
-        source.temporal_root_block_extents,
-        tuple(
-            tuple(float(value).hex() for value in value_range)
-            for value_range in (
-                source.pulse_interval_seconds_range,
-                source.fast_time_sample_interval_seconds_range,
-                source.elevation_pitch_range,
-                source.azimuth_pitch_range,
-            )
-        ),
-        tuple(
-            float(value).hex()
-            for value in (
-                source.range_minimum,
-                source.range_maximum,
-                source.carrier_cycles_per_range_unit,
-                source.transmit_chirp_cycles_per_window,
-                source.transmit_window_fraction,
-                *source.sensor_rgb_response,
-            )
-        ),
-        finite_product_chirplet_functional_digest_operands(basis.functional),
     )
 
 
@@ -611,7 +572,7 @@ def materialize_pulse_echo_evaluation_sampled_fields(
 def plan_pulse_echo_source(
     source: PulseEchoSource,
     basis: PulseEchoConfig,
-    model_configuration: Mapping[str, object],
+    descriptor_width: int,
     sample_ids: Sequence[int],
     device: torch.device,
 ) -> FiniteProductSourceDocumentPlan[PulseEchoSample]:
@@ -663,9 +624,7 @@ def plan_pulse_echo_source(
                 len(samples),
                 geometry.domain_extents.device,
             ),
-            descriptor_width=int(
-                model_configuration["metadata_rvq"]["descriptor_width"]
-            ),
+            descriptor_width=descriptor_width,
         ),
         source_identities=torch.as_tensor(
             tuple(int(value) for value in sample_ids),
@@ -676,19 +635,12 @@ def plan_pulse_echo_source(
 
 
 def pulse_echo_task_metric_relation(
-    prepared: PreparedTaskBasisAutoencoding,
+    source_identities: torch.Tensor,
     summary: TaskBasisCoefficientMetricSummary,
     evaluation_summary: FiniteProductChirpletEvaluationSummary,
 ) -> TaskMetricRelation:
-    match prepared.source_authority.source_plan:
-        case FiniteProductSourceDocumentPlan() as plan:
-            pass
-        case unsupported:
-            raise TypeError(
-                f"pulse-echo metric has no source evidence {unsupported!r}"
-            )
     return finite_product_chirplet_task_metric_relation(
-        plan.source_identities,
+        source_identities,
         summary,
         evaluation_summary,
         basis_name="finite_product_pulse_echo_chirplet_v1",
@@ -709,6 +661,5 @@ __all__ = [
     "open_pulse_echo_source",
     "plan_pulse_echo_source",
     "pulse_echo_config_from_mapping",
-    "pulse_echo_document_digest_operands",
     "pulse_echo_task_metric_relation",
 ]

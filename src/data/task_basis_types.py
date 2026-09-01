@@ -14,7 +14,7 @@ from .document_lowering import (
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
-    PackedBasisCompleteRowRoute,
+    PackedBasisEncoderPackets,
 )
 
 
@@ -64,8 +64,7 @@ class PreparedTaskBasisMicrobatch(NamedTuple):
     """One packed ragged relation plus its external sampling receipt."""
 
     source_authorities: tuple[TaskBasisSourceValueAuthority, ...]
-    encoder: BasisEncoderTensorPacket
-    complete_row_route: PackedBasisCompleteRowRoute
+    packed: PackedBasisEncoderPackets
     document_member_names: tuple[str, ...]
 
 

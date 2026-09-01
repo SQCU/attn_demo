@@ -4,6 +4,7 @@ import torch
 
 from src.data.header import (
     TaskMetricTable,
+    task_metric_coordinate_column,
 )
 
 
@@ -15,11 +16,15 @@ def representative_document_indices(
 
     requested = torch.tensor(
         source_identities,
-        dtype=document_relation.axis_coordinates.dtype,
-        device=document_relation.axis_coordinates.device,
+        dtype=document_relation.axis_coordinates.values.dtype,
+        device=document_relation.axis_coordinates.values.device,
+    )
+    document_source_identities = task_metric_coordinate_column(
+        document_relation.axis_coordinates,
+        0,
     )
     matches = (
-        document_relation.axis_coordinates[:, 0, None]
+        document_source_identities[:, None]
         == requested[None, :]
     )
     match bool(matches.sum(0).eq(1).all().to("cpu")):

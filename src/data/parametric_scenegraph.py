@@ -46,7 +46,6 @@ class ParametricSceneConfig(NamedTuple):
 class ParametricSceneSample(NamedTuple):
     source_identity: int
     support_extents: tuple[int, ...]
-    volume_identity_ordinal: int
     volume_identity: str
     volume_extents: tuple[int, int, int]
     target_translation: torch.Tensor
@@ -273,7 +272,6 @@ def sample_parametric_scene(
             _sample_integer(value_range, generator, device)
             for value_range in support_extent_ranges
         ),
-        volume_identity_ordinal=volume_ordinal,
         volume_identity=config.volume_identities[volume_ordinal],
         volume_extents=tuple(
             _sample_integer(value_range, generator, device)

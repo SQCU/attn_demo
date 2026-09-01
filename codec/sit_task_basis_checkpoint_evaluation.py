@@ -192,7 +192,7 @@ def _evaluate_complete_document(
     physical_row_capacity: int,
     device: torch.device,
 ) -> ConditionedTaskBasisEvaluationSummary:
-    packet = prepared.encoder
+    packet = prepared.packed.encoder
     encoding = prepare_task_basis_document_encoding(model, packet)
     workspace = task_basis_document_execution_workspace(
         model,
@@ -449,7 +449,7 @@ def _evaluate_identity_selection(
     interpretation = interpret_task_basis_output(
         source_case,
         evaluation_configuration,
-        prepared,
+        prepared.source_authority,
         summary,
     )
     match publish_artifact:

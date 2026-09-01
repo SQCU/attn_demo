@@ -27,7 +27,7 @@ from .task_metric_relation import (
     accumulate_grouped_coefficient_cover_metric_,
     allocate_grouped_coefficient_cover_metric_accumulator,
     finalize_grouped_coefficient_cover_metric_accumulator,
-    merge_grouped_coefficient_cover_metric_accumulator_,
+    packed_task_metric_coordinate_rows,
 )
 
 
@@ -273,18 +273,6 @@ def accumulate_audio_chirplet_time_metric_cover_(
     )
 
 
-def merge_audio_chirplet_time_metric_accumulator_(
-    destination: AudioChirpletTimeMetricAccumulator,
-    source: AudioChirpletTimeMetricAccumulator,
-) -> None:
-    """Merge disjoint cover states without reconstructing their row inputs."""
-
-    merge_grouped_coefficient_cover_metric_accumulator_(
-        destination.metric,
-        source.metric,
-    )
-
-
 def finalize_audio_chirplet_time_metric_accumulator(
     accumulator: AudioChirpletTimeMetricAccumulator,
 ) -> AudioChirpletTimeMetricSummary:
@@ -378,7 +366,7 @@ def measure_audio_chirplet_relation(
     frame_coordinates = time_summary.coordinates
     frame_columns = torch.stack(time_summary.metric[1:], dim=1)
     schedule = source.source_schedule
-    population = source.population.media
+    population = source.media
     primary = summary.primary
     component_documents = summary.histogram_document_ids
     channels = torch.div(
@@ -427,17 +415,19 @@ def measure_audio_chirplet_relation(
                     "artifact_id",
                     "media_start_sample",
                 ),
-                axis_coordinates=torch.stack(
-                    (
-                        sample_ids,
-                        schedule.duration_indices.to(device=sample_ids.device),
-                        population.artifact_ids.index_select(
-                            0,
-                            schedule.media_indices,
-                        ).to(device=sample_ids.device),
-                        schedule.media_start_samples.to(device=sample_ids.device),
-                    ),
-                    dim=1,
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    torch.stack(
+                        (
+                            sample_ids,
+                            schedule.duration_indices.to(device=sample_ids.device),
+                            population.artifact_ids.index_select(
+                                0,
+                                schedule.media_indices,
+                            ).to(device=sample_ids.device),
+                            schedule.media_start_samples.to(device=sample_ids.device),
+                        ),
+                        dim=1,
+                    )
                 ),
                 metric_names=document_names,
                 metric_columns=document_columns,
@@ -445,9 +435,11 @@ def measure_audio_chirplet_relation(
             TaskMetricTable(
                 name="coefficient_time",
                 axis_names=("source_identity", "time_bin_24hz"),
-                axis_coordinates=torch.cat(
-                    (frame_sample_ids[:, None], frame_coordinates[:, 1:]),
-                    dim=1,
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    torch.cat(
+                        (frame_sample_ids[:, None], frame_coordinates[:, 1:]),
+                        dim=1,
+                    )
                 ),
                 metric_names=(
                     "decoder_present_coefficient_mse",
@@ -459,13 +451,15 @@ def measure_audio_chirplet_relation(
             TaskMetricTable(
                 name="coefficient_component_histogram",
                 axis_names=("source_identity", "channel", "complex_part"),
-                axis_coordinates=torch.stack(
-                    (
-                        component_sample_ids,
-                        channels,
-                        complex_parts,
-                    ),
-                    dim=1,
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    torch.stack(
+                        (
+                            component_sample_ids,
+                            channels,
+                            complex_parts,
+                        ),
+                        dim=1,
+                    )
                 ),
                 metric_names=("coefficient_histogram_kl",),
                 metric_columns=summary.histogram_kl[:, None],
@@ -473,7 +467,9 @@ def measure_audio_chirplet_relation(
             TaskMetricTable(
                 name="coefficient_error_covariance",
                 axis_names=("source_identity",),
-                axis_coordinates=sample_ids[:, None],
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    sample_ids[:, None]
+                ),
                 metric_names=summary.covariance_metric_names,
                 metric_columns=summary.covariance,
             ),
@@ -489,6 +485,5 @@ __all__ = [
     "allocate_audio_chirplet_time_metric_accumulator",
     "finalize_audio_chirplet_time_metric_accumulator",
     "measure_audio_chirplet_relation",
-    "merge_audio_chirplet_time_metric_accumulator_",
     "normalized_audio_chirplet_metric_coordinates",
 ]

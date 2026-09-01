@@ -158,7 +158,10 @@ def pack_basis_geometry(
     axis_positions = (
         document_row_offsets.index_select(0, axis_documents)
         + axis_begins.index_select(0, axis_documents)
-        + packed_owner_local_positions(axis_document_offsets)
+        + packed_owner_local_positions(
+            axis_document_offsets,
+            axis_documents,
+        )
     )
     output[axis_positions, BASIS_GEOMETRY_RECORD_TAG_COLUMN] = (
         BASIS_GEOMETRY_AXIS_RECORD
@@ -174,7 +177,10 @@ def pack_basis_geometry(
     event_positions = (
         document_row_offsets.index_select(0, event_documents)
         + event_begins.index_select(0, event_documents)
-        + packed_owner_local_positions(refinement_stage_event_document_offsets)
+        + packed_owner_local_positions(
+            refinement_stage_event_document_offsets,
+            event_documents,
+        )
     )
     output[event_positions, BASIS_GEOMETRY_RECORD_TAG_COLUMN] = (
         BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD
@@ -189,7 +195,10 @@ def pack_basis_geometry(
     source_positions = (
         document_row_offsets.index_select(0, source_documents)
         + source_begins.index_select(0, source_documents)
-        + packed_owner_local_positions(source_document_offsets)
+        + packed_owner_local_positions(
+            source_document_offsets,
+            source_documents,
+        )
     )
     output[source_positions, BASIS_GEOMETRY_RECORD_TAG_COLUMN] = (
         BASIS_GEOMETRY_SOURCE_RECORD

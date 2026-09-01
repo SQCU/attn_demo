@@ -355,9 +355,11 @@ structural pattern matching where source-case or evidence-type discrimination
 is part of the operation. Variadic forwarding may not blur distinct schemas,
 bypass literal configuration validation, or hide genuinely computed operands.
 
-`src.data.CoefficientBatch` is source-side storage for the Haar basis, not an
-alternate model API. Audio chirplets, motion chirplets, pulse-echo chirplets,
-and Haar all lower to the one `PackedBasisRows` relation before model execution. Each row names one explicit
+There is no public `CoefficientBatch` archive ingress or dense archive-decoding
+API. Only the private `_format_v1_*` archival cell-order definitions remain in
+`src/data/coefficients.py`, and no consumer may import them. Audio chirplets,
+motion chirplets, pulse-echo chirplets, and Haar all lower to the one
+`PackedBasisRows` relation before model execution. Each row names one explicit
 basis coordinate and carries one H-rank value vector through the shared
 embedding/unembedding. Cells, orientations, basis kinds, and scales may not be
 inferred, packed together, or promoted into alternate model paths. Runtime

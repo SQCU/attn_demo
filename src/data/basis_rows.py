@@ -9,7 +9,7 @@ import torch
 from typing import TYPE_CHECKING
 
 from .product_refinement import ProductRefinementIndex
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .source_sampling import exclusive_prefix_offsets
 
 match TYPE_CHECKING:
     case True:
@@ -164,29 +164,6 @@ def live_row_energy(
     ).sum(1)
 
 
-def document_coefficient_value_l2_rms(
-    values: torch.Tensor,
-    valid_counts: torch.Tensor,
-    document_row_counts: torch.Tensor,
-) -> torch.Tensor:
-    """THE document coefficient-row L2 RMS over live value lanes."""
-
-    document_offsets = exclusive_prefix_offsets(document_row_counts)
-    document_ids = packed_owner_ids(document_offsets)
-    document_count = document_row_counts.shape[0]
-    energy = values.new_zeros(
-        document_count,
-        dtype=torch.float32,
-    ).index_add(
-        0,
-        document_ids,
-        live_row_energy(values, valid_counts),
-    )
-    return torch.sqrt(
-        energy / document_row_counts.to(torch.float32).clamp_min(1.0)
-    ).clamp_min(torch.finfo(torch.float32).tiny)
-
-
 class PackedBasisGraphField(NamedTuple):
     """One ragged field evaluated on source-authored refinement coordinates.
 
@@ -300,12 +277,128 @@ def select_basis_layout_rows(
     )
 
 
-class BasisCompleteRowIdentityJoin(NamedTuple):
-    """Matched positions for the ``(document, local ordinal)`` identity."""
+class BasisCompleteRowMembershipIndex(NamedTuple):
+    """Stable complete-row storage keys and their original member positions."""
 
-    matched_source_positions: torch.Tensor
-    matched_target_positions: torch.Tensor
-    unmatched_source_positions: torch.Tensor
+    storage_positions: torch.Tensor
+    member_positions: torch.Tensor
+
+
+class BasisCompleteRowMembership(NamedTuple):
+    """Matched request/member positions plus requests absent from the index."""
+
+    request_positions: torch.Tensor
+    member_positions: torch.Tensor
+    absent_request_positions: torch.Tensor
+
+
+def index_basis_complete_row_members(
+    complete_row_storage_positions: torch.Tensor,
+) -> BasisCompleteRowMembershipIndex:
+    """Index one member relation by its stable complete-row storage identity."""
+
+    member_positions = torch.argsort(
+        complete_row_storage_positions,
+        stable=True,
+    )
+    return BasisCompleteRowMembershipIndex(
+        storage_positions=complete_row_storage_positions.index_select(
+            0,
+            member_positions,
+        ),
+        member_positions=member_positions,
+    )
+
+
+def basis_complete_row_membership(
+    index: BasisCompleteRowMembershipIndex,
+    requested_complete_row_storage_positions: torch.Tensor,
+) -> BasisCompleteRowMembership:
+    """Locate requested stable storage identities in one indexed row relation."""
+
+    insertion = torch.searchsorted(
+        index.storage_positions,
+        requested_complete_row_storage_positions,
+    )
+    searchable = torch.cat(
+        (
+            index.storage_positions,
+            index.storage_positions.new_full((1,), -1),
+        )
+    )
+    matched = insertion.lt(index.storage_positions.shape[0]) & (
+        searchable.index_select(
+            0,
+            insertion.clamp_max(index.storage_positions.shape[0]),
+        ).eq(requested_complete_row_storage_positions)
+    )
+    request_positions = torch.nonzero(matched).flatten()
+    return BasisCompleteRowMembership(
+        request_positions=request_positions,
+        member_positions=index.member_positions.index_select(
+            0,
+            insertion.index_select(0, request_positions),
+        ),
+        absent_request_positions=torch.nonzero(~matched).flatten(),
+    )
+
+
+class BasisCompleteRowValueOverlay(NamedTuple):
+    """Requested values plus the exact request positions absent from selection."""
+
+    values: torch.Tensor
+    absent_request_positions: torch.Tensor
+    absent_complete_row_storage_positions: torch.Tensor
+
+
+def prepare_basis_complete_row_value_overlay(
+    selected: PackedBasisRows,
+    selected_layout: PackedBasisLayout,
+    requested_complete_row_storage_positions: torch.Tensor,
+) -> BasisCompleteRowValueOverlay:
+    """Overlay selected values by packed complete-row identity in request order."""
+
+    membership = basis_complete_row_membership(
+        index_basis_complete_row_members(
+            selected_layout.complete_row_storage_positions,
+        ),
+        requested_complete_row_storage_positions,
+    )
+    values = selected.values.new_zeros(
+        requested_complete_row_storage_positions.shape[0],
+        selected.values.shape[1],
+    )
+    values.index_copy_(
+        0,
+        membership.request_positions,
+        selected.values.index_select(
+            0,
+            membership.member_positions,
+        ),
+    )
+    return BasisCompleteRowValueOverlay(
+        values=values,
+        absent_request_positions=membership.absent_request_positions,
+        absent_complete_row_storage_positions=(
+            requested_complete_row_storage_positions.index_select(
+                0,
+                membership.absent_request_positions,
+            )
+        ),
+    )
+
+
+def materialize_basis_complete_row_value_overlay_(
+    overlay: BasisCompleteRowValueOverlay,
+    absent_values: torch.Tensor,
+) -> torch.Tensor:
+    """Fill only absent request rows and return the overlay-owned values."""
+
+    overlay.values[
+        overlay.absent_request_positions,
+        : absent_values.shape[1],
+    ] = absent_values
+    return overlay.values
 
 
 def basis_complete_row_storage_positions(
@@ -325,104 +418,26 @@ def basis_complete_row_storage_positions(
     )
 
 
-def join_basis_complete_row_identity_positions(
-    source_document_ids: torch.Tensor,
-    source_complete_row_positions: torch.Tensor,
-    target_document_ids: torch.Tensor,
-    target_complete_row_positions: torch.Tensor,
-) -> BasisCompleteRowIdentityJoin:
-    """Join compact rows without globalizing their document-local ordinals."""
-
-    target_count = target_document_ids.shape[0]
-    identities = torch.cat(
-        (
-            torch.stack(
-                (target_document_ids, target_complete_row_positions),
-                dim=1,
-            ),
-            torch.stack(
-                (source_document_ids, source_complete_row_positions),
-                dim=1,
-            ),
-        )
-    )
-    unique_identities, inverse = torch.unique(
-        identities,
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    target_identity_positions = inverse[:target_count]
-    source_identity_positions = inverse[target_count:]
-    target_positions_by_identity = target_document_ids.new_full(
-        (unique_identities.shape[0],),
-        -1,
-    )
-    target_positions_by_identity.index_copy_(
-        0,
-        target_identity_positions,
-        torch.arange(
-            target_count,
-            dtype=torch.int64,
-            device=target_document_ids.device,
-        ),
-    )
-    source_target_positions = target_positions_by_identity.index_select(
-        0,
-        source_identity_positions,
-    )
-    matched = source_target_positions.ge(0)
-    return BasisCompleteRowIdentityJoin(
-        matched_source_positions=torch.nonzero(matched).flatten(),
-        matched_target_positions=source_target_positions[matched],
-        unmatched_source_positions=torch.nonzero(~matched).flatten(),
-    )
-
-
 def align_basis_rows(
     source: PackedBasisRows,
+    source_layout: PackedBasisLayout,
     layout: PackedBasisLayout,
 ) -> PackedBasisRows:
-    """Join coefficient values to recovered basis coordinates by exact relation."""
+    """Overlay selected rows onto recovered coordinates by stable storage key."""
 
-    values = source.values.new_zeros(
-        layout.rows.complete_row_positions.shape[0],
-        source.values.shape[1],
+    overlay = prepare_basis_complete_row_value_overlay(
+        source,
+        source_layout,
+        layout.complete_row_storage_positions,
     )
-    identity_join = join_basis_complete_row_identity_positions(
-        source.layout.document_ids,
-        source.layout.complete_row_positions,
-        layout.rows.document_ids,
-        layout.rows.complete_row_positions,
-    )
-    values.index_copy_(
-        0,
-        identity_join.matched_target_positions,
-        source.values.index_select(
-            0,
-            identity_join.matched_source_positions,
-        ),
-    )
-    return basis_rows_with_values(layout, values)
+    return basis_rows_with_values(layout, overlay.values)
 
 
 class BasisRefinementSelection(NamedTuple):
-    """One accepted frontier and its downstream subtree suppression relation.
-
-    Descendant node and coefficient intervals are entrywise aligned and share
-    ``rejected_descendant_frontier_offsets`` as the rejected-edge framing.
-    """
+    """The retained refinement nodes and their coefficient rows."""
 
     node_positions: torch.Tensor
     coefficient_positions: torch.Tensor
-    accepted_edge_positions: torch.Tensor
-    rejected_edge_positions: torch.Tensor
-    rejected_descendant_frontier_stages: torch.Tensor
-    rejected_descendant_frontier_starts: torch.Tensor
-    rejected_descendant_frontier_stops: torch.Tensor
-    rejected_descendant_frontier_offsets: torch.Tensor
-    rejected_descendant_coefficient_starts: torch.Tensor
-    rejected_descendant_coefficient_stops: torch.Tensor
 
 
 class PackedBasisRefinementTopology(NamedTuple):
@@ -468,7 +483,9 @@ class RealizedTaskBasisSelectionRateReceipt(NamedTuple):
 
 
 __all__ = [
-    "BasisCompleteRowIdentityJoin",
+    "BasisCompleteRowMembership",
+    "BasisCompleteRowMembershipIndex",
+    "BasisCompleteRowValueOverlay",
     "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
     "PackedBasisGraphField",
     "PackedBasisLayout",
@@ -481,15 +498,17 @@ __all__ = [
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "RealizedTaskBasisSelectionRateReceipt",
     "align_basis_rows",
-    "document_coefficient_value_l2_rms",
     "live_row_energy",
     "live_scalar_mask",
+    "materialize_basis_complete_row_value_overlay_",
     "basis_graph_field_document_relation",
+    "basis_complete_row_membership",
     "basis_complete_row_storage_positions",
     "basis_row_layout_document_runtime_scalar_counts",
     "basis_row_layout_document_scalar_counts",
     "basis_rows_with_values",
-    "join_basis_complete_row_identity_positions",
+    "index_basis_complete_row_members",
+    "prepare_basis_complete_row_value_overlay",
     "select_basis_layout_positions",
     "select_basis_row_layout_positions",
     "select_basis_layout_rows",

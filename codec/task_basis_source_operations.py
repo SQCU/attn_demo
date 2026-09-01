@@ -25,9 +25,13 @@ from codec.haar_task_basis_evaluation import (
     publish_haar_task_basis_evaluation_artifacts,
 )
 from codec.finite_product_field_evaluation import (
-    finite_product_field_evaluation_context,
+    MOTION_FIELD_PRESENTATION_FUNCTIONAL,
+    MOTION_FIELD_SOURCE_FORM_FUNCTIONAL,
+    PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL,
+    PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL,
     interpret_finite_product_field_output,
-    publish_finite_product_field_evaluation_artifacts,
+    publish_motion_field_evaluation_artifacts,
+    publish_pulse_echo_projected_evaluation_artifacts,
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.audio_chirplet_autoencoding import (
@@ -44,6 +48,7 @@ from src.data.audio_chirplet_task_relation import (
 )
 from src.data.audio_chirplet_rate_authority import (
     AudioChirpletRateAuthorityPopulation,
+    sample_audio_chirplet_source_clips,
 )
 from src.data.audio_chirplet_types import (
     AudioChirpletConfig,
@@ -88,9 +93,11 @@ from src.data.header import (
     realized_coefficient_selection_metric_table,
     recovered_audio_chirplet_functional,
     materialize_selected_task_basis_documents,
+    materialize_basis_complete_row_value_overlay_,
     materialize_requested_finite_product_task_basis_values,
     normalized_audio_chirplet_metric_coordinates,
     pack_basis_encoder_packets,
+    prepare_basis_complete_row_value_overlay,
     select_basis_layout_positions,
     select_coefficient_row_pdf_budget,
     task_basis_encoder_packet,
@@ -110,13 +117,16 @@ from src.data.haar_task_basis import (
 from src.data.motion_chirplet_source_documents import (
     MotionChirpletConfig,
     acquire_requested_motion_source_values,
+    materialize_motion_evaluation_sampled_fields,
     motion_chirplet_task_metric_relation,
     open_motion_chirplet_source,
     plan_motion_chirplet_source,
 )
 from src.data.pulse_echo_source_documents import (
     PulseEchoConfig,
+    PulseEchoSource,
     acquire_requested_pulse_echo_source_values,
+    materialize_pulse_echo_evaluation_sampled_fields,
     open_pulse_echo_source,
     plan_pulse_echo_source,
     pulse_echo_task_metric_relation,
@@ -215,8 +225,7 @@ def prepare_task_basis_autoencoding_microbatch(
         source_authorities=tuple(
             prepared.source_authority for prepared in group_preparations
         ),
-        encoder=packed.encoder,
-        complete_row_route=packed.complete_row_route,
+        packed=packed,
         document_member_names=tuple(document_member_names),
     )
 
@@ -229,10 +238,13 @@ def plan_task_basis_source(
     device: torch.device,
     sample_ids: Sequence[int],
 ) -> object:
+    descriptor_width = int(
+        model_configuration["metadata_rvq"]["descriptor_width"]
+    )
     operands = (
         source,
         source_case,
-        model_configuration,
+        descriptor_width,
         sample_ids,
     )
     match source_case:
@@ -240,7 +252,7 @@ def plan_task_basis_source(
             return plan_audio_chirplet_source(
                 source,
                 source_case,
-                model_configuration,
+                descriptor_width,
                 source_configuration,
                 device,
                 sample_ids,
@@ -569,16 +581,24 @@ def materialize_task_basis_microbatch_values(
 ) -> torch.Tensor:
     """Read one packed decoder span from its source-owned planned relations."""
 
+    packet = prepared.packed.encoder
+    route = prepared.packed.complete_row_route
     positions = complete_row_storage_positions.to(
         dtype=torch.int64,
-        device=prepared.encoder.rows.values.device,
+        device=packet.rows.values.device,
     )
-    values = prepared.encoder.rows.values.new_zeros(
-        (positions.shape[0], prepared.encoder.rows.values.shape[1])
+    overlay = prepare_basis_complete_row_value_overlay(
+        packet.rows,
+        packet.content_layout,
+        positions,
+    )
+    absent_positions = overlay.absent_complete_row_storage_positions
+    absent_values = packet.rows.values.new_zeros(
+        (absent_positions.shape[0], packet.rows.values.shape[1])
     )
     source_positions = torch.searchsorted(
-        prepared.complete_row_route.source_complete_row_offsets[1:],
-        positions,
+        route.source_complete_row_offsets[1:],
+        absent_positions,
         right=True,
     )
     for source_position, authority in enumerate(
@@ -602,17 +622,57 @@ def materialize_task_basis_microbatch_values(
                     source_case,
                     source,
                     source_plan,
-                    positions.index_select(0, member_positions)
-                    - prepared.complete_row_route.source_complete_row_offsets[
-                        source_position
-                    ],
+                    absent_positions.index_select(0, member_positions)
+                    - route.source_complete_row_offsets[source_position],
                     device,
                 )
-                values[
+                absent_values[
                     member_positions,
                     : member_values.shape[1],
                 ] = member_values
-    return values
+    return materialize_basis_complete_row_value_overlay_(
+        overlay,
+        absent_values,
+    )
+
+
+def _materialize_prepared_task_basis_values(
+    prepared: PreparedTaskBasisAutoencoding,
+    complete_row_storage_positions: torch.Tensor,
+    device: torch.device,
+) -> torch.Tensor:
+    """Overlay selected values and acquire only absent source rows."""
+
+    positions = complete_row_storage_positions.to(
+        dtype=torch.int64,
+        device=prepared.encoder.rows.values.device,
+    )
+    overlay = prepare_basis_complete_row_value_overlay(
+        prepared.encoder.rows,
+        prepared.encoder.content_layout,
+        positions,
+    )
+    match prepared.source_authority, overlay.absent_request_positions.shape[0]:
+        case _, 0:
+            absent_values = prepared.encoder.rows.values.new_empty(
+                (0, prepared.encoder.rows.values.shape[1])
+            )
+        case TaskBasisSourceValueAuthority(
+            source_case,
+            source,
+            source_plan,
+        ), _:
+            absent_values = materialize_task_basis_source_values(
+                source_case,
+                source,
+                source_plan,
+                overlay.absent_complete_row_storage_positions,
+                device,
+            )
+    return materialize_basis_complete_row_value_overlay_(
+        overlay,
+        absent_values,
+    )
 
 
 class ConditionedTaskBasisMetricAccumulator(NamedTuple):
@@ -621,6 +681,7 @@ class ConditionedTaskBasisMetricAccumulator(NamedTuple):
     coefficient: TaskBasisCoefficientMetricAccumulator
     coordinate_names: tuple[str, ...]
     coordinate_operands: object
+    source_identities: torch.Tensor
     source_evaluation: object
 
 
@@ -645,12 +706,16 @@ def allocate_conditioned_task_basis_metric_accumulator(
     match prepared.source_authority:
         case TaskBasisSourceValueAuthority(
             _,
-            source,
+            _,
             source_plan,
         ):
             pass
     match source_case, source_plan:
-        case AudioChirpletConfig(), PlannedAudioChirpletSource():
+        case (
+            AudioChirpletConfig(),
+            PlannedAudioChirpletSource(selection=selection),
+        ):
+            source_identities = selection.source_schedule.sample_ids
             functional = recovered_audio_chirplet_functional(target.geometry)
             coordinate_names = (
                 "window_family",
@@ -673,7 +738,10 @@ def allocate_conditioned_task_basis_metric_accumulator(
                 decoded_geometry,
                 prepared.encoder.complete_layout,
             )
-        case HaarTaskBasisConfig(), HaarTaskBasisSourcePlan():
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisSourcePlan(source_identities=source_identities),
+        ):
             geometry = haar_synthesis_geometry(target.geometry)
             field = geometry.sampled_field
             coordinate_names = (
@@ -693,11 +761,12 @@ def allocate_conditioned_task_basis_metric_accumulator(
             )
             source_evaluation = (
                 allocate_haar_task_basis_interpretation_accumulator(
-                    prepared,
+                    target.geometry,
                     decoded_geometry,
                 )
             )
         case MotionChirpletConfig(), FiniteProductSourceDocumentPlan() as fields:
+            source_identities = fields.source_identities
             coordinate_names = (
                 "block_ordinal",
                 "time_frequency",
@@ -714,13 +783,19 @@ def allocate_conditioned_task_basis_metric_accumulator(
             )
             source_evaluation = (
                 allocate_finite_product_chirplet_evaluation_accumulator(
-                    fields,
+                    fields.source_identities,
                     prepared.encoder.complete_layout,
                     decoded_geometry,
+                    support_axis_names=(
+                        "time_frame",
+                        "vertical",
+                        "horizontal",
+                    ),
                     temporal_axis_names=("time_frame",),
                 )
             )
         case PulseEchoConfig(), FiniteProductSourceDocumentPlan() as fields:
+            source_identities = fields.source_identities
             coordinate_names = (
                 "block_ordinal",
                 "slow_frequency",
@@ -739,9 +814,15 @@ def allocate_conditioned_task_basis_metric_accumulator(
             )
             source_evaluation = (
                 allocate_finite_product_chirplet_evaluation_accumulator(
-                    fields,
+                    fields.source_identities,
                     prepared.encoder.complete_layout,
                     decoded_geometry,
+                    support_axis_names=(
+                        "slow_time_sample",
+                        "fast_time_sample",
+                        "elevation",
+                        "azimuth",
+                    ),
                     temporal_axis_names=(
                         "slow_time_sample",
                         "fast_time_sample",
@@ -762,6 +843,7 @@ def allocate_conditioned_task_basis_metric_accumulator(
         ),
         coordinate_names,
         coordinate_operands,
+        source_identities,
         source_evaluation,
     )
     complete_layout = prepared.encoder.complete_layout
@@ -773,10 +855,8 @@ def allocate_conditioned_task_basis_metric_accumulator(
             dtype=torch.int64,
             device=complete_layout.rows.addresses.device,
         )
-        target_values = materialize_task_basis_source_values(
-            source_case,
-            source,
-            source_plan,
+        target_values = _materialize_prepared_task_basis_values(
+            prepared,
             positions,
             device,
         )
@@ -849,13 +929,8 @@ def accumulate_conditioned_task_basis_metric_span_(
 ) -> None:
     """Fold one decoder-owned row span into the common task metric state."""
 
-    match prepared.source_authority:
-        case TaskBasisSourceValueAuthority(_, source, source_plan):
-            pass
-    target_values = materialize_task_basis_source_values(
-        source_case,
-        source,
-        source_plan,
+    target_values = _materialize_prepared_task_basis_values(
+        prepared,
         reconstruction_layout.complete_row_storage_positions,
         reconstruction_values.device,
     )
@@ -917,8 +992,9 @@ def finalize_conditioned_task_basis_metric_accumulator(
             )
         case HaarTaskBasisConfig(), HaarTaskBasisInterpretationAccumulator() as state:
             source_evaluation = finalize_haar_task_basis_interpretation(
-                prepared,
                 state,
+                accumulator.source_identities,
+                prepared.complete_statistics.support_rms,
             )
         case (
             MotionChirpletConfig() | PulseEchoConfig(),
@@ -948,38 +1024,56 @@ def conditioned_task_basis_metric_relation(
     target = prepared.target
     conditioning_energy = target.retained_coefficient_energy
     summary = evaluation.coefficient
-    match source_case, evaluation.source_evaluation:
-        case AudioChirpletConfig(), AudioChirpletEvaluationSummary() as source:
+    source_plan = prepared.source_authority.source_plan
+    match source_case, source_plan, evaluation.source_evaluation:
+        case (
+            AudioChirpletConfig(),
+            PlannedAudioChirpletSource(selection=selection),
+            AudioChirpletEvaluationSummary() as source,
+        ):
+            source_identities = selection.source_schedule.sample_ids
             measured = audio_chirplet_task_metric_relation(
                 prepared,
+                selection,
                 conditioning_energy,
                 summary,
                 source.time_metric,
             )
-        case HaarTaskBasisConfig(), TaskBasisInterpretation():
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisSourcePlan(source_identities=source_identities),
+            TaskBasisInterpretation(),
+        ):
             measured = haar_task_metric_relation(
-                prepared,
+                source_identities,
                 summary,
             )
-        case MotionChirpletConfig(), FiniteProductChirpletEvaluationSummary() as source:
+        case (
+            MotionChirpletConfig(),
+            FiniteProductSourceDocumentPlan(
+                source_identities=source_identities,
+            ),
+            FiniteProductChirpletEvaluationSummary() as source,
+        ):
             measured = motion_chirplet_task_metric_relation(
-                prepared,
+                source_identities,
                 summary,
                 source,
             )
-        case PulseEchoConfig(), FiniteProductChirpletEvaluationSummary() as source:
+        case (
+            PulseEchoConfig(),
+            FiniteProductSourceDocumentPlan(
+                source_identities=source_identities,
+            ),
+            FiniteProductChirpletEvaluationSummary() as source,
+        ):
             measured = pulse_echo_task_metric_relation(
-                prepared,
+                source_identities,
                 summary,
                 source,
             )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
-
-    source_identities = _task_basis_source_identities(
-        source_case,
-        prepared.source_authority.source_plan,
-    )
     selection_rate = prepared.selection_rate
     return measured._replace(
         tables=(
@@ -1022,8 +1116,22 @@ def task_basis_evaluation_context(
                 ),
                 "transform": "haar",
             }
-        case MotionChirpletConfig() | PulseEchoConfig():
-            return finite_product_field_evaluation_context(source_case)
+        case MotionChirpletConfig():
+            return {
+                "secondary_interpretation": (
+                    MOTION_FIELD_SOURCE_FORM_FUNCTIONAL
+                ),
+                "presentation": MOTION_FIELD_PRESENTATION_FUNCTIONAL,
+            }
+        case PulseEchoConfig():
+            return {
+                "secondary_interpretation": (
+                    PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL
+                ),
+                "presentation": (
+                    PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL
+                ),
+            }
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
@@ -1031,26 +1139,88 @@ def task_basis_evaluation_context(
 def interpret_task_basis_output(
     source_case: TaskBasisSourceCase,
     evaluation_configuration: Mapping[str, object],
-    prepared: PreparedTaskBasisAutoencoding,
+    source_authority: TaskBasisSourceValueAuthority,
     evaluation: ConditionedTaskBasisEvaluationSummary,
 ) -> TaskBasisInterpretation:
     match source_case, evaluation.source_evaluation:
         case AudioChirpletConfig(), AudioChirpletEvaluationSummary() as source:
+            match source_authority.source_plan:
+                case PlannedAudioChirpletSource(selection=selection):
+                    target = sample_audio_chirplet_source_clips(
+                        selection,
+                        device=source.reconstruction.samples.values.device,
+                    )
+                case unsupported:
+                    raise TypeError(
+                        "audio interpretation has no planned source "
+                        f"{unsupported!r}"
+                    )
             return interpret_audio_chirplet_output(
                 evaluation_configuration,
-                prepared,
+                target,
                 source,
             )
         case HaarTaskBasisConfig(), TaskBasisInterpretation() as interpretation:
             return interpretation
         case (
-            MotionChirpletConfig() | PulseEchoConfig(),
+            MotionChirpletConfig(),
             FiniteProductChirpletEvaluationSummary() as source,
         ):
+            match source_authority.source_plan:
+                case FiniteProductSourceDocumentPlan() as plan:
+                    target = materialize_motion_evaluation_sampled_fields(
+                        plan,
+                        source.reconstruction.values.device,
+                    )
+                case unsupported:
+                    raise TypeError(
+                        "motion interpretation has no planned source "
+                        f"{unsupported!r}"
+                    )
             return interpret_finite_product_field_output(
-                source_case,
-                prepared,
+                plan.source_identities,
+                target,
                 source,
+                functional_name=MOTION_FIELD_SOURCE_FORM_FUNCTIONAL,
+                temporal_axis_names=("time_frame",),
+                temporal_axis_ordinals=(0,),
+                support_axis_names=("vertical", "horizontal"),
+                support_axis_ordinals=(1, 2),
+            )
+        case (
+            PulseEchoConfig(),
+            FiniteProductChirpletEvaluationSummary() as source,
+        ):
+            match (
+                source_authority.source,
+                source_authority.source_plan,
+            ):
+                case (
+                    PulseEchoSource() as pulse_source,
+                    FiniteProductSourceDocumentPlan() as plan,
+                ):
+                    target = materialize_pulse_echo_evaluation_sampled_fields(
+                        pulse_source,
+                        plan,
+                        source.reconstruction.values.device,
+                    )
+                case unsupported:
+                    raise TypeError(
+                        "pulse-echo interpretation has no planned source "
+                        f"{unsupported!r}"
+                    )
+            return interpret_finite_product_field_output(
+                plan.source_identities,
+                target,
+                source,
+                functional_name=PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL,
+                temporal_axis_names=(
+                    "slow_time_sample",
+                    "fast_time_sample",
+                ),
+                temporal_axis_ordinals=(0, 1),
+                support_axis_names=("elevation", "azimuth"),
+                support_axis_ordinals=(2, 3),
             )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
@@ -1082,11 +1252,10 @@ def publish_task_basis_evaluation_artifacts(
             return publish_audio_chirplet_evaluation_artifacts(*operands)
         case HaarTaskBasisConfig():
             return publish_haar_task_basis_evaluation_artifacts(*operands)
-        case MotionChirpletConfig() | PulseEchoConfig():
-            return publish_finite_product_field_evaluation_artifacts(
-                source_case,
-                *operands,
-            )
+        case MotionChirpletConfig():
+            return publish_motion_field_evaluation_artifacts(*operands)
+        case PulseEchoConfig():
+            return publish_pulse_echo_projected_evaluation_artifacts(*operands)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 

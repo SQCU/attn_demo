@@ -170,12 +170,14 @@ def packed_owner_ids(owner_offsets: torch.Tensor) -> torch.Tensor:
     )
 
 
-def packed_owner_local_positions(owner_offsets: torch.Tensor) -> torch.Tensor:
-    """Row-aligned owner-local ordinals from one offset relation."""
+def packed_owner_local_positions(
+    owner_offsets: torch.Tensor,
+    owners: torch.Tensor,
+) -> torch.Tensor:
+    """Owner-local ordinals aligned with an existing device row relation."""
 
-    owners = packed_owner_ids(owner_offsets)
     return torch.arange(
-        int(owner_offsets[-1]),
+        owners.shape[0],
         dtype=torch.int64,
         device=owner_offsets.device,
     ) - owner_offsets.index_select(0, owners)

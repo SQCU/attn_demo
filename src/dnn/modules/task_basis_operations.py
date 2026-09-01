@@ -22,11 +22,13 @@ from src.data.header import (
     SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
     SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
     align_basis_rows,
+    basis_complete_row_membership,
     basis_rows_with_values,
     basis_graph_field_document_relation,
     coefficient_population_sigmas,
     exclusive_prefix_offsets,
     grouped_sum,
+    index_basis_complete_row_members,
     live_scalar_mask,
     local_causal_cone_starts,
     maximal_capacity_partition,
@@ -174,8 +176,8 @@ def _task_basis_geometry_target(
 ) -> PackedIntegerDescriptorRows:
     """Form the exact integer header transmitted by this packet."""
 
-    geometry_values = packet.metadata_img_values.clone()
-    summary_positions = packet.metadata_img_document_row_offsets[:-1]
+    geometry_values = packet.metadata_img.values.clone()
+    summary_positions = packet.metadata_img.document_row_offsets[:-1]
     geometry_values[
         summary_positions,
         SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
@@ -184,9 +186,8 @@ def _task_basis_geometry_target(
         summary_positions,
         SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
     ] = sparsity_token_counts[:, 1]
-    return PackedIntegerDescriptorRows(
+    return packet.metadata_img._replace(
         values=geometry_values,
-        document_row_offsets=packet.metadata_img_document_row_offsets,
     )
 
 
@@ -512,9 +513,8 @@ def decode_task_basis_metadata(
         geometry_tokens.token_ids,
         geometry_tokens.document_offsets,
     )
-    geometry = PackedIntegerDescriptorRows(
+    geometry = decoded_geometry._replace(
         values=torch.round(decoded_geometry.values).to(torch.int64),
-        document_row_offsets=decoded_geometry.document_row_offsets,
     )
     geometry_lengths = geometry_tokens.document_offsets.diff()
     summary_positions = geometry.document_row_offsets[:-1]
@@ -771,7 +771,11 @@ def prepare_task_basis_document_encoding(
         packet.content_layout,
         packet.complete_layout,
     )
-    aligned = align_basis_rows(packet.rows, decoded.layout)
+    aligned = align_basis_rows(
+        packet.rows,
+        packet.content_layout,
+        decoded.layout,
+    )
     literal_layout = prepare_packed_literal_prefix_layout(
         metadata.document_token_offsets,
         aligned.document_offsets,
@@ -1661,25 +1665,12 @@ def task_basis_decoder_encoder_dependency_spans(
     selected_storage_positions = (
         prepared_decoding.selected_content_layout.complete_row_storage_positions
     )
-    insertion = torch.searchsorted(
-        selected_storage_positions,
+    membership = basis_complete_row_membership(
+        index_basis_complete_row_members(selected_storage_positions),
         target_storage_positions,
     )
-    searchable = torch.cat(
-        (
-            selected_storage_positions,
-            selected_storage_positions.new_full((1,), -1),
-        )
-    )
-    matched = searchable.index_select(
-        0,
-        insertion.clamp_max(selected_storage_positions.shape[0]),
-    ).eq(target_storage_positions)
-    decoder_body_positions = torch.nonzero(matched).flatten()
-    selected_positions = insertion.index_select(
-        0,
-        decoder_body_positions,
-    )
+    decoder_body_positions = membership.request_positions
+    selected_positions = membership.member_positions
     encoder_body_positions = (
         prepared_decoding.selected_encoder_body_positions.index_select(
             0,

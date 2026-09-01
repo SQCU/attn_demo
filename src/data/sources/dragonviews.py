@@ -321,16 +321,6 @@ def sheet_pool(
     return DragonSheetPool(out)
 
 
-def _rotation(q):
-    q = q / q.norm(dim=-1, keepdim=True)
-    w, x, y, z = q.unbind(-1)
-    return torch.stack([
-        torch.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], -1),
-        torch.stack([2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], -1),
-        torch.stack([2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], -1),
-    ], -2)
-
-
 def draw_params(n, n_sheets, seed):
     """[n, 28] every scalar that defines a view. The drawn parameters ARE the latent
     description; the eval regresses token representations against them."""
@@ -353,79 +343,3 @@ def draw_params(n, n_sheets, seed):
 PARAM_NAMES = (["sheet"] + [f"quat{i}" for i in range(4)] + ["off", "theta", "sx", "sy",
                "shear", "tx", "ty"] + [f"c{i}" for i in range(12)]
                + ["gphase", "gfx", "gfy"])
-
-
-def sample_at_packed(sheets, params, xy, document_ids, device):
-    """Evaluate a flat point stream addressed by ragged document IDs."""
-
-    params = params.to(device=device)
-    document_ids = document_ids.to(device=device, dtype=torch.long)
-    si = params[:, 0].long()
-    quat, off = params[:, 1:5], params[:, 5]
-    th = params[:, 6]
-    sc = params[:, 7:9]
-    sh = params[:, 9]
-    tr = params[:, 10:12]
-    cols = params[:, 12:24].reshape(params.shape[0], 4, 3)
-    gph = params[:, 24]
-    gfx = params[:, 25]
-    gfy = params[:, 26]
-    rot = _rotation(quat)
-    a2 = torch.stack(
-        [
-            torch.stack(
-                [
-                    torch.cos(th) * sc[:, 0],
-                    -torch.sin(th) * sc[:, 0] + sh,
-                ],
-                -1,
-            ),
-            torch.stack(
-                [
-                    torch.sin(th) * sc[:, 1],
-                    torch.cos(th) * sc[:, 1],
-                ],
-                -1,
-            ),
-        ],
-        -2,
-    )
-    selected_a2 = a2.index_select(0, document_ids)
-    selected_translation = tr.index_select(0, document_ids)
-    plane_x = (
-        xy[:, 0] * selected_a2[:, 0, 0]
-        + xy[:, 1] * selected_a2[:, 0, 1]
-        + selected_translation[:, 0]
-    )
-    plane_y = (
-        xy[:, 0] * selected_a2[:, 1, 0]
-        + xy[:, 1] * selected_a2[:, 1, 1]
-        + selected_translation[:, 1]
-    )
-    selected_rotation = rot.index_select(0, document_ids)
-    selected_offset = off.index_select(0, document_ids)
-    points = (
-        plane_x[:, None] * selected_rotation[:, :, 0]
-        + plane_y[:, None] * selected_rotation[:, :, 1]
-        + selected_offset[:, None] * selected_rotation[:, :, 2]
-    )
-    selected_sheets = si.index_select(0, document_ids)
-    field = sheets.texture_selected_packed(points, selected_sheets)
-    selected_xy_phase = (
-        gph.index_select(0, document_ids)
-        + xy[:, 0] * gfx.index_select(0, document_ids)
-        + xy[:, 1] * gfy.index_select(0, document_ids)
-    )
-    blend = 0.5 + 0.5 * torch.sin(selected_xy_phase)
-    selected_colors = cols.index_select(0, document_ids)
-    background = (
-        selected_colors[:, 2] * (1.0 - blend[:, None])
-        + selected_colors[:, 3] * blend[:, None]
-    )
-    alpha = field.abs().clamp(0.0, 1.0)[:, None]
-    foreground = torch.where(
-        field[:, None] > 0.0,
-        selected_colors[:, 0],
-        selected_colors[:, 1],
-    )
-    return background * (1.0 - alpha) + foreground * alpha

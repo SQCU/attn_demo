@@ -79,14 +79,12 @@ class ProductRefinementIndex(NamedTuple):
 
     Present children are CSR edges with one packed incoming digit tuple per
     child. A node's path is the transitive parent/edge relation, never a second
-    materialized copy of every ancestor digit. Descendant-frontier entries are
-    framed by node and stage
-    half-open intervals in the causally ordered node relation.  Each input
-    coefficient's source position and graph node are retained in causal row
-    order.  ``node_coefficient_offsets`` maps any contiguous node interval
-    directly to its contiguous serialized coefficient-row interval; connector
-    nodes therefore need not invent coefficient rows.  Stable input order is
-    the source-declared non-refinable-address order within one graph node.
+    materialized copy of every ancestor digit. Each input coefficient's source
+    position and graph node are retained in causal row order.
+    ``node_coefficient_offsets`` maps any contiguous node interval directly to
+    its contiguous serialized coefficient-row interval; connector nodes
+    therefore need not invent coefficient rows. Stable input order is the
+    source-declared non-refinable-address order within one graph node.
     """
 
     root_spans: PackedCausalRootSpans
@@ -104,10 +102,6 @@ class ProductRefinementIndex(NamedTuple):
     coefficient_row_positions: torch.Tensor
     coefficient_node_positions: torch.Tensor
     node_coefficient_offsets: torch.Tensor
-    descendant_frontier_stages: torch.Tensor
-    descendant_frontier_starts: torch.Tensor
-    descendant_frontier_stops: torch.Tensor
-    descendant_frontier_offsets: torch.Tensor
 
 
 class _OccupiedStageRuns(NamedTuple):
@@ -450,7 +444,10 @@ def _ragged_row_positions(
     output_offsets = exclusive_prefix_offsets(lengths)
     output_rows = packed_owner_ids(output_offsets)
     source_rows = rows.index_select(0, output_rows)
-    local_positions = packed_owner_local_positions(output_offsets)
+    local_positions = packed_owner_local_positions(
+        output_offsets,
+        output_rows,
+    )
     source_positions = offsets.index_select(0, source_rows) + local_positions
     return source_positions, output_offsets
 
@@ -514,64 +511,6 @@ def _edge_digits_for_old_children(
     )
 
 
-def _descendant_frontier_intervals(
-    parent_positions: torch.Tensor,
-    node_stages: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    owner_parts = [node_stages.new_empty(0)]
-    stage_parts = [node_stages.new_empty(0)]
-    start_parts = [node_stages.new_empty(0)]
-    stop_parts = [node_stages.new_empty(0)]
-    maximum_stage = bounded_maximum_stage(node_stages)
-    for frontier_stage in range(maximum_stage + 1):
-        frontier_positions = torch.nonzero(
-            node_stages.eq(frontier_stage)
-        ).flatten()
-        match frontier_positions.shape[0]:
-            case 0:
-                continue
-            case _:
-                pass
-        ancestors = frontier_positions
-        for _ in reversed(range(frontier_stage + 1)):
-            changed = torch.cat(
-                (
-                    torch.ones_like(ancestors[:1], dtype=torch.bool),
-                    ancestors[1:].ne(ancestors[:-1]),
-                )
-            )
-            group_starts = torch.nonzero(changed).flatten()
-            group_stops = torch.cat(
-                (
-                    group_starts[1:],
-                    group_starts.new_tensor((frontier_positions.shape[0],)),
-                )
-            )
-            owner_parts.append(ancestors.index_select(0, group_starts))
-            stage_parts.append(torch.full_like(group_starts, frontier_stage))
-            start_parts.append(
-                frontier_positions.index_select(0, group_starts)
-            )
-            stop_parts.append(
-                frontier_positions.index_select(0, group_stops - 1) + 1
-            )
-            ancestors = parent_positions.index_select(0, ancestors).clamp_min(0)
-
-    owners = torch.cat(owner_parts)
-    stages = torch.cat(stage_parts)
-    starts = torch.cat(start_parts)
-    stops = torch.cat(stop_parts)
-    order = lexicographic_relation_order(torch.stack((owners, stages), dim=1))
-    owners = owners.index_select(0, order)
-    stages = stages.index_select(0, order)
-    starts = starts.index_select(0, order)
-    stops = stops.index_select(0, order)
-    offsets = exclusive_prefix_offsets(
-        torch.bincount(owners, minlength=node_stages.shape[0])
-    )
-    return stages, starts, stops, offsets
-
-
 def _causal_product_order(
     root_spans: PackedCausalRootSpans,
     node_root_span_positions: torch.Tensor,
@@ -598,48 +537,6 @@ def _causal_product_order(
         order,
     )
     return _stable_lexicographic_order(leading_coordinates, order)
-
-
-def causal_product_order(
-    index: ProductRefinementIndex,
-) -> torch.Tensor:
-    """Order nodes by document, causal key, stage, root, then Morton prefix.
-
-    Roots with one temporal precedence key become available together.  Stage
-    therefore precedes stable root ordinal inside that availability class, so
-    its complete coarse frontier precedes every finer frontier.  A later key
-    remains outside all stages of every earlier key.
-    """
-
-    return _causal_product_order(
-        index.root_spans,
-        index.node_root_span_positions,
-        index.node_source_root_ordinals,
-        index.node_stages,
-        index.node_morton_ordinals,
-        index.root_spans.document_ids.index_select(
-            0,
-            index.node_root_span_positions,
-        )[:, None],
-    )
-
-
-def descendant_frontiers_for_nodes(
-    index: ProductRefinementIndex,
-    node_positions: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Gather precomputed per-stage descendant intervals for selected nodes."""
-
-    source_positions, output_offsets = _ragged_row_positions(
-        index.descendant_frontier_offsets,
-        node_positions,
-    )
-    return (
-        index.descendant_frontier_stages.index_select(0, source_positions),
-        index.descendant_frontier_starts.index_select(0, source_positions),
-        index.descendant_frontier_stops.index_select(0, source_positions),
-        output_offsets,
-    )
 
 
 def reindex_product_refinement(
@@ -730,12 +627,6 @@ def reindex_product_refinement(
             minlength=node_stages.shape[0],
         )
     )
-    (
-        descendant_stages,
-        descendant_starts,
-        descendant_stops,
-        descendant_offsets,
-    ) = _descendant_frontier_intervals(parent_positions, node_stages)
     return ProductRefinementIndex(
         root_spans=index.root_spans,
         schedules=index.schedules,
@@ -755,10 +646,6 @@ def reindex_product_refinement(
         coefficient_row_positions=coefficient_row_positions,
         coefficient_node_positions=coefficient_node_positions,
         node_coefficient_offsets=node_coefficient_offsets,
-        descendant_frontier_stages=descendant_stages,
-        descendant_frontier_starts=descendant_starts,
-        descendant_frontier_stops=descendant_stops,
-        descendant_frontier_offsets=descendant_offsets,
     )
 
 
@@ -777,8 +664,7 @@ def pack_product_refinement_indices(
     their source identities. Stable ``coefficient_row_positions`` likewise use
     the explicit complete coefficient namespace sizes rather than the number
     of retained rows. Root, document, local node, original node,
-    coefficient-row, ragged digit, and descendant-frontier relations are
-    translated together.
+    coefficient-row, and ragged digit relations are translated together.
     """
 
     root_sizes = tuple(
@@ -906,24 +792,6 @@ def pack_product_refinement_indices(
         ),
         node_coefficient_offsets=concatenate_offsets(
             tuple(index.node_coefficient_offsets for index in indices)
-        ),
-        descendant_frontier_stages=torch.cat(
-            tuple(index.descendant_frontier_stages for index in indices)
-        ),
-        descendant_frontier_starts=torch.cat(
-            tuple(
-                index.descendant_frontier_starts + node_base
-                for index, node_base in zip(indices, node_bases)
-            )
-        ),
-        descendant_frontier_stops=torch.cat(
-            tuple(
-                index.descendant_frontier_stops + node_base
-                for index, node_base in zip(indices, node_bases)
-            )
-        ),
-        descendant_frontier_offsets=concatenate_offsets(
-            tuple(index.descendant_frontier_offsets for index in indices)
         ),
     )
 
@@ -1259,12 +1127,6 @@ def construct_product_refinement_index(
                     event_radices,
                 ),
             )
-    (
-        descendant_stages,
-        descendant_starts,
-        descendant_stops,
-        descendant_offsets,
-    ) = _descendant_frontier_intervals(parent_positions, node_stages)
     return ProductRefinementIndex(
         root_spans=packed_root_spans,
         schedules=schedules,
@@ -1285,10 +1147,6 @@ def construct_product_refinement_index(
         coefficient_row_positions=coefficient_row_positions,
         coefficient_node_positions=coefficient_node_positions,
         node_coefficient_offsets=node_coefficient_offsets,
-        descendant_frontier_stages=descendant_stages,
-        descendant_frontier_starts=descendant_starts,
-        descendant_frontier_stops=descendant_stops,
-        descendant_frontier_offsets=descendant_offsets,
     )
 
 
@@ -1303,9 +1161,7 @@ __all__ = [
     "PackedProductRefinementSchedules",
     "ProductRefinementIndex",
     "ProductRefinementSchedule",
-    "causal_product_order",
     "construct_product_refinement_index",
-    "descendant_frontiers_for_nodes",
     "dyadic_product_schedule",
     "lexicographic_relation_order",
     "pack_product_refinement_indices",

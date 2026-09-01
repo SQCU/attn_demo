@@ -96,27 +96,6 @@ class FiniteProductTaskBasisValueRequest(NamedTuple):
     document_request_positions: tuple[torch.Tensor, ...]
 
 
-def finite_product_chirplet_functional_digest_operands(
-    functional: FiniteProductChirpletFunctional,
-) -> tuple[object, ...]:
-    """Canonical device-free identity of one declared analysis functional."""
-
-    match functional:
-        case FiniteProductChirpletFunctional(
-            block_extents,
-            chirp_rates_cycles_per_block,
-            boundary_law,
-            support_rms_law,
-        ):
-            return (
-                "finite_product_chirplet_functional_v1",
-                tuple(block_extents),
-                tuple(float(rate).hex() for rate in chirp_rates_cycles_per_block),
-                boundary_law,
-                support_rms_law,
-            )
-
-
 def finite_product_chirplet_functional_from_mapping(
     values: Mapping[str, object],
     *,
@@ -179,7 +158,6 @@ def finite_product_chirplet_coefficient_row_boundary(
 
     zeros = rows.addresses.new_zeros(rows.addresses.shape[0])
     return PackedCoefficientRowBoundary(
-        coordinate_law="declared_finite_product_analysis_band",
         statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
             statistical_class_ids=zeros,
             resolution_band_ids=zeros,
@@ -726,7 +704,6 @@ __all__ = [
     "FiniteProductTaskBasisDocumentPlan",
     "compile_requested_finite_product_task_basis_values",
     "compile_finite_product_task_basis_document_plan",
-    "finite_product_chirplet_functional_digest_operands",
     "finite_product_chirplet_functional_from_mapping",
     "finite_product_chirplet_coefficient_row_boundary",
     "materialize_requested_finite_product_task_basis_values",

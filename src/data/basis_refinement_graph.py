@@ -1,11 +1,11 @@
 """Causal epsilon-ZTC reduction over one occupied product-refinement forest.
 
 The source supplies explicit root spans, product paths, present CSR edges, and
-coefficient alignment.  This module applies document-local causal ordering,
-constructs one target per present edge, and converts every rejected frontier
-edge into its precomputed later-stage node intervals. Selection consumes the
-already-analyzed complete coefficient relation; rejected rows do not enter the
-selected transfer, embedding, sequence allocation, or attention relation.
+coefficient alignment. This module constructs one target per present edge and
+realizes an ancestor-closed retained node/coefficient relation. Selection
+consumes the already-analyzed complete coefficient relation; rejected rows do
+not enter the selected transfer, embedding, sequence allocation, or attention
+relation.
 
 There are no modality cases, scalar path codes, fixed arities, successor
 bitmasks, or independent sparsification orderings.
@@ -26,10 +26,9 @@ from .basis_rows import (
 from .product_refinement import (
     bounded_maximum_stage,
     ProductRefinementIndex,
-    descendant_frontiers_for_nodes,
     reindex_product_refinement,
 )
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .source_sampling import exclusive_prefix_offsets
 
 
 class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
@@ -43,12 +42,6 @@ class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
     observed: torch.Tensor
     sampled_log_epsilon: torch.Tensor
     achieved_coefficient_rows: torch.Tensor
-
-
-def edge_parent_positions(index: ProductRefinementIndex) -> torch.Tensor:
-    """THE per-edge parent-position relation over the present CSR children."""
-
-    return packed_owner_ids(index.child_offsets)
 
 
 def critical_refinement_field(
@@ -138,31 +131,6 @@ def _realize_refinement_node_mask(
     """Realize one closed node mask over the present CSR frontier."""
 
     index = topology.index
-    edge_parents = edge_parent_positions(index)
-    children = index.child_positions
-    parent_retained = retained.index_select(0, edge_parents)
-    child_retained = retained.index_select(0, children)
-    accepted_edge_positions = torch.nonzero(
-        parent_retained & child_retained
-    ).flatten()
-    rejected_edge_positions = torch.nonzero(
-        parent_retained & ~child_retained
-    ).flatten()
-    rejected_children = children.index_select(0, rejected_edge_positions)
-    (
-        rejected_frontier_stages,
-        rejected_frontier_starts,
-        rejected_frontier_stops,
-        rejected_frontier_offsets,
-    ) = descendant_frontiers_for_nodes(index, rejected_children)
-    rejected_coefficient_starts = index.node_coefficient_offsets.index_select(
-        0,
-        rejected_frontier_starts,
-    )
-    rejected_coefficient_stops = index.node_coefficient_offsets.index_select(
-        0,
-        rejected_frontier_stops,
-    )
     node_positions = torch.nonzero(retained).flatten()
     coefficient_positions = torch.nonzero(
         retained.index_select(0, index.coefficient_node_positions)
@@ -170,14 +138,6 @@ def _realize_refinement_node_mask(
     return BasisRefinementSelection(
         node_positions=node_positions,
         coefficient_positions=coefficient_positions,
-        accepted_edge_positions=accepted_edge_positions,
-        rejected_edge_positions=rejected_edge_positions,
-        rejected_descendant_frontier_stages=rejected_frontier_stages,
-        rejected_descendant_frontier_starts=rejected_frontier_starts,
-        rejected_descendant_frontier_stops=rejected_frontier_stops,
-        rejected_descendant_frontier_offsets=rejected_frontier_offsets,
-        rejected_descendant_coefficient_starts=rejected_coefficient_starts,
-        rejected_descendant_coefficient_stops=rejected_coefficient_stops,
     )
 
 
@@ -507,7 +467,6 @@ __all__ = [
     "PackedRefinementLogEpsilonRateCoordinates",
     "close_refinement_node_mask",
     "critical_refinement_field",
-    "edge_parent_positions",
     "induced_refinement_topology",
     "intrinsic_refinement_field",
     "minimum_refinement_coefficient_row_floor",

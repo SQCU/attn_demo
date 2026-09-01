@@ -50,8 +50,6 @@ class AudioOpusDonorBuildConfig(NamedTuple):
 
 class BuiltAudioOpusDonorArtifact(NamedTuple):
     directory: Path
-    manifest_path: Path
-    packet_path: Path
     descriptor_path: Path
     descriptor: DatasetDescriptor
 
@@ -362,8 +360,6 @@ def build_audio_opus_donor_population(
         destination.write("\n")
     return BuiltAudioOpusDonorArtifact(
         directory,
-        manifest_path,
-        packet_path,
         descriptor_path,
         descriptor,
     )

@@ -14,14 +14,12 @@ from .header import (
     FiniteProductTaskBasisValueRequest,
     PackedSampledFieldGeometry,
     PackedSampledFields,
-    PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
     TaskBasisCoefficientMetricSummary,
     box_muller_normal,
     compile_finite_product_task_basis_document_plan,
     counter_uniforms,
     empty_geometry_payload_rows,
-    finite_product_chirplet_functional_digest_operands,
     finite_product_chirplet_functional_from_mapping,
     finite_product_chirplet_task_metric_relation,
     integer_range,
@@ -41,11 +39,6 @@ from .parametric_scenegraph import (
 MOTION_AXIS_COUNT = 3
 MOTION_TEMPORAL_AXIS_COUNT = 1
 MOTION_RUNTIME_SCALAR_COUNT = 3
-MOTION_SOURCE_FUNCTIONAL_VERSION = (
-    "coordinate_addressable_parametric_scene_motion_v2"
-)
-
-
 class MotionChirpletConfig(NamedTuple):
     functional: FiniteProductChirpletFunctional
 
@@ -68,26 +61,6 @@ def motion_chirplet_config_from_mapping(
             rank=MOTION_AXIS_COUNT,
             scope="motion chirplet",
         )
-    )
-
-
-def motion_chirplet_document_digest_operands(
-    source: MotionChirpletSource,
-    basis: MotionChirpletConfig,
-    source_identity: int,
-) -> tuple[object, ...]:
-    """Canonical pure operands for one procedural motion document."""
-
-    return (
-        MOTION_SOURCE_FUNCTIONAL_VERSION,
-        int(source_identity),
-        tuple(source.scene),
-        source.support_extent_ranges,
-        source.temporal_root_block_extents,
-        source.frame_rate,
-        "native_volume_depth_max_then_align_corners_false_bilinear_v1",
-        "mixed_uint64_box_muller_coordinate_noise_and_dropout_v1",
-        finite_product_chirplet_functional_digest_operands(basis.functional),
     )
 
 
@@ -343,7 +316,7 @@ def materialize_motion_evaluation_sampled_fields(
 def plan_motion_chirplet_source(
     source: MotionChirpletSource,
     basis: MotionChirpletConfig,
-    model_configuration: Mapping[str, object],
+    descriptor_width: int,
     sample_ids: Sequence[int],
     device: torch.device,
 ) -> FiniteProductSourceDocumentPlan[ParametricSceneSample]:
@@ -388,9 +361,7 @@ def plan_motion_chirplet_source(
                 len(samples),
                 geometry.domain_extents.device,
             ),
-            descriptor_width=int(
-                model_configuration["metadata_rvq"]["descriptor_width"]
-            ),
+            descriptor_width=descriptor_width,
         ),
         source_identities=torch.as_tensor(
             tuple(int(value) for value in sample_ids),
@@ -428,19 +399,12 @@ def _axis_spacings(
 
 
 def motion_chirplet_task_metric_relation(
-    prepared: PreparedTaskBasisAutoencoding,
+    source_identities: torch.Tensor,
     summary: TaskBasisCoefficientMetricSummary,
     evaluation_summary: FiniteProductChirpletEvaluationSummary,
 ) -> TaskMetricRelation:
-    match prepared.source_authority.source_plan:
-        case FiniteProductSourceDocumentPlan() as plan:
-            pass
-        case unsupported:
-            raise TypeError(
-                f"motion metric has no source evidence {unsupported!r}"
-            )
     return finite_product_chirplet_task_metric_relation(
-        plan.source_identities,
+        source_identities,
         summary,
         evaluation_summary,
         basis_name="finite_product_motion_chirplet_r3_t1_v1",
@@ -454,13 +418,11 @@ def motion_chirplet_task_metric_relation(
 
 
 __all__ = [
-    "MOTION_SOURCE_FUNCTIONAL_VERSION",
     "MotionChirpletConfig",
     "MotionChirpletSource",
     "acquire_requested_motion_source_values",
     "materialize_motion_evaluation_sampled_fields",
     "motion_chirplet_config_from_mapping",
-    "motion_chirplet_document_digest_operands",
     "motion_chirplet_task_metric_relation",
     "open_motion_chirplet_source",
     "plan_motion_chirplet_source",

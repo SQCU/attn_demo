@@ -9,7 +9,6 @@ import torch
 from .audio_chirplet_analysis import (
     AudioChirpletRequestedAnalysisPlan,
     AudioCompleteFrameAnalysisPlan,
-    audio_chirplet_coefficient_document_authority,
     audio_chirplet_generator_requests_from_complete_rows,
     compile_audio_chirplet_requested_analysis_plan,
     compile_audio_complete_frame_analysis_plan,
@@ -21,7 +20,6 @@ from .audio_chirplet_rate_authority import (
     AudioChirpletRateAuthorityPopulation,
     PackedAudioChirpletDonorMetricReceipt,
     audio_chirplet_donor_prior,
-    immutable_audio_chirplet_source_intervals,
     open_audio_chirplet_rate_authority,
     select_audio_chirplet_donor_prior,
     select_audio_chirplet_rate_authority,
@@ -36,27 +34,19 @@ from .audio_media import (
     read_audio_sample_rows,
 )
 from .header import (
-    CoefficientRowPopulationCoordinateLaw,
     CompleteTaskBasisDocumentLayout,
-    ImmutableCoefficientDocumentAuthority,
     PackedBasisRowLayout,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
 )
 
 
-AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW: CoefficientRowPopulationCoordinateLaw = (
-    "window_family_address_column_0"
-)
-
-
 class PlannedAudioChirpletSource(NamedTuple):
-    """Value-free source selection, row plan, and immutable authority."""
+    """Value-free source selection and coefficient-row plan."""
 
     selection: AudioChirpletRateAuthoritySelection
     analysis: AudioCompleteFrameAnalysisPlan
     complete_layout: CompleteTaskBasisDocumentLayout
-    coefficient_documents: ImmutableCoefficientDocumentAuthority
 
 
 def audio_chirplet_row_statistical_coordinates(
@@ -79,7 +69,6 @@ def audio_chirplet_coefficient_row_boundary(
         torch.int64
     )
     return PackedCoefficientRowBoundary(
-        coordinate_law=AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW,
         statistical_coordinates=audio_chirplet_row_statistical_coordinates(
             window_families
         ),
@@ -117,7 +106,7 @@ def open_audio_chirplet_source(
 def plan_audio_chirplet_source(
     population,
     chirplet: AudioChirpletConfig,
-    model_configuration: Mapping[str, object],
+    descriptor_width: int,
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
@@ -135,7 +124,6 @@ def plan_audio_chirplet_source(
             )
         case values:
             raise TypeError(f"unsupported audio rate preparation {values!r}")
-    source_intervals = immutable_audio_chirplet_source_intervals(selected)
     schedule = selected.source_schedule
     analysis_plan = compile_audio_complete_frame_analysis_plan(
         audio_clip_schedule_geometry(
@@ -146,25 +134,16 @@ def plan_audio_chirplet_source(
         schedule.sample_ids.to(device=device),
         chirplet,
     )
-    coefficient_documents = audio_chirplet_coefficient_document_authority(
-        source_intervals,
-        chirplet,
-        analysis_plan.complete_layout_topology_sha256,
-        sample_rate=selected.media.sample_rate,
-        channel_count=selected.media.channel_count,
-    )
-    metadata = model_configuration["metadata_rvq"]
     complete_layout = compile_audio_complete_frame_document_layout(
         chirplet,
         analysis_plan,
         sample_rate=selected.media.sample_rate,
-        descriptor_width=int(metadata["descriptor_width"]),
+        descriptor_width=descriptor_width,
     )
     return PlannedAudioChirpletSource(
         selection=selected,
         analysis=analysis_plan,
         complete_layout=complete_layout,
-        coefficient_documents=coefficient_documents,
     )
 
 

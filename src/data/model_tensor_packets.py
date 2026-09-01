@@ -3,6 +3,7 @@
 from typing import NamedTuple
 
 import torch
+from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from .basis_refinement_graph import (
     intrinsic_refinement_field,
@@ -228,8 +229,7 @@ def _pack_graph_field_values(
 
 def _complete_basis_layout(
     rows: PackedBasisRowLayout,
-    population_sigma_positions: torch.Tensor,
-    population_sigma: PackedCoefficientPopulationSigma,
+    coefficient_preconditioning: PackedCoefficientPreconditioning,
 ) -> PackedBasisLayout:
     """Bind source rows to shared graph-stage and population operands."""
 
@@ -251,8 +251,10 @@ def _complete_basis_layout(
                 REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
             ),
         ),
-        population_sigma_positions=population_sigma_positions,
-        population_sigma=population_sigma,
+        population_sigma_positions=(
+            coefficient_preconditioning.complete_row_sigma_positions
+        ),
+        population_sigma=coefficient_preconditioning.population,
     )
 
 
@@ -285,8 +287,7 @@ def task_basis_encoder_packet(
     )
     complete_layout = _complete_basis_layout(
         complete.layout.prepared.rows,
-        coefficient_preconditioning.complete_row_sigma_positions,
-        coefficient_preconditioning.population,
+        coefficient_preconditioning,
     )
     return BasisEncoderTensorPacket(
         rows=rows,
@@ -295,10 +296,7 @@ def task_basis_encoder_packet(
             rows,
         ),
         complete_layout=complete_layout,
-        metadata_img_values=documents.geometry.values,
-        metadata_img_document_row_offsets=(
-            documents.geometry.document_row_offsets
-        ),
+        metadata_img=documents.geometry,
         intrinsic_sparsity=intrinsic,
         realized_sparsity=realized,
         rate_observations=rate_observations,
@@ -320,8 +318,7 @@ class BasisEncoderTensorPacket(NamedTuple):
     rows: PackedBasisRows
     content_layout: PackedBasisLayout
     complete_layout: PackedBasisLayout
-    metadata_img_values: torch.Tensor
-    metadata_img_document_row_offsets: torch.Tensor
+    metadata_img: PackedIntegerDescriptorRows
     intrinsic_sparsity: PackedBasisGraphField
     realized_sparsity: PackedBasisGraphField
     rate_observations: PackedBasisRateObservations
@@ -377,7 +374,7 @@ def pack_basis_encoder_packets(
     document_bases = leading_bases(document_sizes)
     population, population_bases = _pack_population_sigma(complete_layouts)
     metadata_width = max(
-        packet.metadata_img_values.shape[1] for packet in packets
+        packet.metadata_img.values.shape[1] for packet in packets
     )
     packed_rows = _pack_basis_rows(
         tuple(packet.rows for packet in packets),
@@ -406,20 +403,22 @@ def pack_basis_encoder_packets(
             packed_rows,
         ),
         complete_layout=packed_complete_layout,
-        metadata_img_values=torch.cat(
-            tuple(
-                _right_zero_extend(
-                    packet.metadata_img_values,
-                    metadata_width,
+        metadata_img=packets[0].metadata_img._replace(
+            values=torch.cat(
+                tuple(
+                    _right_zero_extend(
+                        packet.metadata_img.values,
+                        metadata_width,
+                    )
+                    for packet in packets
                 )
-                for packet in packets
-            )
-        ),
-        metadata_img_document_row_offsets=concatenate_offsets(
-            tuple(
-                packet.metadata_img_document_row_offsets
-                for packet in packets
-            )
+            ),
+            document_row_offsets=concatenate_offsets(
+                tuple(
+                    packet.metadata_img.document_row_offsets
+                    for packet in packets
+                )
+            ),
         ),
         intrinsic_sparsity=_pack_graph_field_values(
             intrinsic_fields,

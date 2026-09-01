@@ -4,23 +4,23 @@ from __future__ import annotations
 
 import torch
 
-from .audio_chirplet_autoencoding import PlannedAudioChirpletSource
 from .audio_chirplet_rate_authority import (
+    AudioChirpletRateAuthoritySelection,
     PackedAudioChirpletDonorMetricReceipt,
 )
 from .header import (
     AudioChirpletTimeMetricSummary,
-    PreparedTaskBasisAutoencoding,
     TaskBasisCoefficientMetricSummary,
     TaskMetricRelation,
     TaskMetricTable,
     measure_audio_chirplet_relation,
+    packed_task_metric_coordinate_rows,
     recovered_audio_chirplet_functional,
 )
 
 
 def _audio_codec_donor_rate_table(
-    planned: PlannedAudioChirpletSource,
+    selection: AudioChirpletRateAuthoritySelection,
     evidence: PackedAudioChirpletDonorMetricReceipt,
 ) -> TaskMetricTable:
     """Retain only source-owned Opus evidence, without selection receipts."""
@@ -30,7 +30,7 @@ def _audio_codec_donor_rate_table(
     )
     bitrate_count, document_count = distortion.shape
     rate_evidence = evidence.rate_evidence
-    source_identities = planned.selection.source_schedule.sample_ids[
+    source_identities = selection.source_schedule.sample_ids[
         None
     ].to(device=distortion.device).expand(
         bitrate_count,
@@ -56,13 +56,15 @@ def _audio_codec_donor_rate_table(
             "source_identity",
             "opus_configured_bits_per_second",
         ),
-        axis_coordinates=torch.stack(
-            (
-                source_identities,
-                rate_evidence.configured_bitrate_bits_per_second,
-            ),
-            dim=2,
-        ).reshape(-1, 2),
+        axis_coordinates=packed_task_metric_coordinate_rows(
+            torch.stack(
+                (
+                    source_identities,
+                    rate_evidence.configured_bitrate_bits_per_second,
+                ),
+                dim=2,
+            ).reshape(-1, 2)
+        ),
         metric_names=(
             "terminal_reference_comparator_coefficient_rows",
             "opus_encoded_bytes",
@@ -99,27 +101,22 @@ def _audio_codec_donor_rate_table(
 
 def audio_chirplet_task_metric_relation(
     prepared: PreparedTaskBasisAutoencoding,
+    selection: AudioChirpletRateAuthoritySelection,
     conditioning_energy: torch.Tensor,
     summary: TaskBasisCoefficientMetricSummary,
     time_summary: AudioChirpletTimeMetricSummary,
 ) -> TaskMetricRelation:
     """Measure the exact source-assigned chirplet task representation."""
 
-    match prepared.source_authority.source_plan:
-        case PlannedAudioChirpletSource() as planned:
-            measured = measure_audio_chirplet_relation(
-                planned.selection,
-                recovered_audio_chirplet_functional(
-                    prepared.target.geometry,
-                ),
-                conditioning_energy,
-                summary,
-                time_summary,
-            )
-        case unsupported:
-            raise TypeError(
-                f"audio task relation has no planned source {unsupported!r}"
-            )
+    measured = measure_audio_chirplet_relation(
+        selection,
+        recovered_audio_chirplet_functional(
+            prepared.target.geometry,
+        ),
+        conditioning_energy,
+        summary,
+        time_summary,
+    )
     match prepared.prior_evidence:
         case ():
             return measured
@@ -128,7 +125,7 @@ def audio_chirplet_task_metric_relation(
                 tables=(
                     *measured.tables,
                     _audio_codec_donor_rate_table(
-                        planned,
+                        selection,
                         donor_receipt,
                     ),
                 ),
@@ -141,3 +138,4 @@ def audio_chirplet_task_metric_relation(
 
 
 __all__ = ["audio_chirplet_task_metric_relation"]
+    PreparedTaskBasisAutoencoding,

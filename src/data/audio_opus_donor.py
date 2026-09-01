@@ -156,7 +156,7 @@ def _named_product_json_mapping(
 ) -> dict[str, object]:
     """Serialize a product only at the manifest's JSON publication boundary."""
 
-    return dict(zip(getattr(type(product), "_fields"), product, strict=True))
+    return dict(product._asdict())
 
 
 def _file_sha256(path: str | Path) -> str:

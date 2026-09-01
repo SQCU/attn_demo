@@ -18,9 +18,11 @@ from src.data.header import (
     grouped_sum,
     mixed_radix_coordinates,
     normalized_group_histogram_kl,
+    packed_task_metric_coordinate_rows,
     packed_owner_ids,
     packed_owner_local_positions,
     sampled_field_domains_equal,
+    sampled_field_live_row_squared_error,
     task_metric_table,
 )
 
@@ -35,7 +37,10 @@ def _packed_field_coordinates(
     """Apply the shared mixed-radix lowering to each ragged document."""
 
     document_ids = packed_owner_ids(document_offsets)
-    local_positions = packed_owner_local_positions(document_offsets)
+    local_positions = packed_owner_local_positions(
+        document_offsets,
+        document_ids,
+    )
     coordinates = mixed_radix_coordinates(
         local_positions,
         domain_extents.index_select(0, document_ids),
@@ -68,7 +73,7 @@ def undefined_packed_field_temporal_metric_relation(
     undefined = reference_values.new_full(
         (document_count, 1),
         torch.nan,
-        dtype=torch.float32,
+        dtype=torch.float64,
     )
     match temporal_axis_names:
         case ():
@@ -94,14 +99,18 @@ def undefined_packed_field_temporal_metric_relation(
             TaskMetricTable(
                 name="secondary_document",
                 axis_names=("source_identity",),
-                axis_coordinates=source_identities[:, None],
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    source_identities[:, None]
+                ),
                 metric_names=(amplitude_metric,),
                 metric_columns=undefined,
             ),
             TaskMetricTable(
                 name="secondary_field_time",
                 axis_names=("source_identity",) + temporal_axis_names,
-                axis_coordinates=time_coordinates,
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    time_coordinates
+                ),
                 metric_names=(amplitude_metric, color_metric)
                 + covariance_names,
                 metric_columns=time_columns,
@@ -111,8 +120,10 @@ def undefined_packed_field_temporal_metric_relation(
                 axis_names=("source_identity",)
                 + temporal_axis_names
                 + ("channel",),
-                axis_coordinates=source_identities.new_empty(
-                    (0, 2 + len(temporal_axis_names))
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    source_identities.new_empty(
+                        (0, 2 + len(temporal_axis_names))
+                    )
                 ),
                 metric_names=(color_metric,),
                 metric_columns=undefined.new_empty((0, 1)),
@@ -139,8 +150,10 @@ def _matched_packed_field_temporal_metric_relation(
         target.geometry.document_offsets,
         target.geometry.domain_extents,
     )
-    target_values = target.values.to(torch.float32)
-    reconstruction_values = reconstruction.values.to(torch.float32)
+    target_values = target.values[:, :scalar_capacity].to(torch.float64)
+    reconstruction_values = reconstruction.values[:, :scalar_capacity].to(
+        torch.float64
+    )
     scalar_lanes = torch.arange(
         scalar_capacity,
         dtype=torch.int64,
@@ -151,8 +164,10 @@ def _matched_packed_field_temporal_metric_relation(
         document_ids,
     )
     live = scalar_lanes[None, :] < row_scalar_counts[:, None]
-    squared_error = (target_values - reconstruction_values).square() * live
-    row_squared_error = squared_error.sum(1)
+    row_squared_error = sampled_field_live_row_squared_error(
+        target,
+        reconstruction,
+    )
 
     temporal_ordinals = torch.tensor(
         temporal_axis_ordinals,
@@ -180,7 +195,7 @@ def _matched_packed_field_temporal_metric_relation(
         time_count,
     )
     time_scalar_counts = grouped_sum(
-        row_scalar_counts.to(torch.float32),
+        row_scalar_counts.to(torch.float64),
         time_groups,
         time_count,
     )
@@ -202,7 +217,7 @@ def _matched_packed_field_temporal_metric_relation(
     )
     normalization = torch.sqrt(
         normalization_energy / normalization_counts.clamp_min(1.0)
-    ).clamp_min(torch.finfo(torch.float32).tiny)
+    ).clamp_min(torch.finfo(torch.float64).tiny)
     histogram_groups = (
         time_groups[:, None] * scalar_capacity + scalar_lanes[None, :]
     ).expand_as(live)[live]
@@ -273,7 +288,7 @@ def _matched_packed_field_temporal_metric_relation(
         document_count,
     )
     document_scalar_counts = grouped_sum(
-        row_scalar_counts.to(torch.float32),
+        row_scalar_counts.to(torch.float64),
         document_ids,
         document_count,
     )
@@ -315,7 +330,9 @@ def _matched_packed_field_temporal_metric_relation(
             TaskMetricTable(
                 name="secondary_document",
                 axis_names=("source_identity",),
-                axis_coordinates=source_identities[:, None],
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    source_identities[:, None]
+                ),
                 metric_names=(amplitude_metric,),
                 metric_columns=(
                     document_squared_error
@@ -325,7 +342,9 @@ def _matched_packed_field_temporal_metric_relation(
             TaskMetricTable(
                 name="secondary_field_time",
                 axis_names=("source_identity",) + temporal_axis_names,
-                axis_coordinates=time_axis_coordinates,
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    time_axis_coordinates
+                ),
                 metric_names=(amplitude_metric, color_metric) + covariance_names,
                 metric_columns=torch.cat(
                     (
@@ -341,7 +360,9 @@ def _matched_packed_field_temporal_metric_relation(
                 axis_names=("source_identity",)
                 + temporal_axis_names
                 + ("channel",),
-                axis_coordinates=channel_axis_coordinates,
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    channel_axis_coordinates
+                ),
                 metric_names=(color_metric,),
                 metric_columns=histogram_kl[
                     active_time_positions,

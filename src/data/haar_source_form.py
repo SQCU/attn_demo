@@ -248,15 +248,6 @@ def accumulate_haar_raster_synthesis_span_(
                 )
 
 
-def merge_haar_raster_synthesis_accumulator_(
-    destination: HaarRasterSynthesisAccumulator,
-    source: HaarRasterSynthesisAccumulator,
-) -> None:
-    """Merge disjoint span states by the linear inverse-Haar sum law."""
-
-    destination.samples.values.add_(source.samples.values)
-
-
 def finalize_haar_raster_synthesis_accumulator(
     accumulator: HaarRasterSynthesisAccumulator,
 ) -> PackedSampledFields:
@@ -272,5 +263,4 @@ __all__ = [
     "allocate_haar_raster_synthesis_accumulator",
     "finalize_haar_raster_synthesis_accumulator",
     "haar_synthesis_geometry",
-    "merge_haar_raster_synthesis_accumulator_",
 ]

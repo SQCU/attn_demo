@@ -17,32 +17,24 @@ from codec.field_temporal_metric_relation import (
     selected_representative_packed_field_pairs,
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
-from src.data.audio_chirplet_autoencoding import PlannedAudioChirpletSource
-from src.data.audio_chirplet_rate_authority import (
-    sample_audio_chirplet_source_clips,
-)
 from src.data.header import (
+    AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
     AudioChirpletSynthesisAccumulator,
     AudioChirpletTimeMetricAccumulator,
     AudioChirpletTimeMetricSummary,
     BasisCoefficientMetricCover,
     CoefficientRowSelectionPreparation,
+    PackedAudioClips,
     PackedBasisLayout,
     PackedAudioChirpletSynthesis,
     TaskMetricRelation,
     accumulate_audio_chirplet_time_metric_cover_,
     allocate_audio_chirplet_time_metric_accumulator,
     finalize_audio_chirplet_time_metric_accumulator,
-    merge_audio_chirplet_time_metric_accumulator_,
     accumulate_audio_chirplet_synthesis_span_,
     allocate_audio_chirplet_synthesis_accumulator,
     finalize_audio_chirplet_synthesis_accumulator,
-    merge_audio_chirplet_synthesis_accumulator_,
-)
-from src.data.audio_waveform_relation import (
-    AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
     audio_mel_relation_config_from_mapping,
-    audio_waveform_domains_equal,
     measure_audio_waveform_synthesis_relation,
 )
 
@@ -102,22 +94,6 @@ def accumulate_audio_chirplet_evaluation_span_(
     )
 
 
-def merge_audio_chirplet_evaluation_accumulator_(
-    destination: AudioChirpletEvaluationAccumulator,
-    source: AudioChirpletEvaluationAccumulator,
-) -> None:
-    """Merge independently folded disjoint decoder spans."""
-
-    merge_audio_chirplet_time_metric_accumulator_(
-        destination.time_metric,
-        source.time_metric,
-    )
-    merge_audio_chirplet_synthesis_accumulator_(
-        destination.synthesis,
-        source.synthesis,
-    )
-
-
 def finalize_audio_chirplet_evaluation_accumulator(
     accumulator: AudioChirpletEvaluationAccumulator,
 ) -> AudioChirpletEvaluationSummary:
@@ -135,34 +111,19 @@ def finalize_audio_chirplet_evaluation_accumulator(
 
 def interpret_audio_chirplet_output(
     evaluation_configuration: Mapping[str, object],
-    prepared,
+    target: PackedAudioClips,
     summary: AudioChirpletEvaluationSummary,
 ) -> TaskBasisInterpretation:
     """Measure one already-finalized streamed canonical-dual source form."""
 
     reconstruction = summary.reconstruction
-    match prepared.source_authority.source_plan:
-        case PlannedAudioChirpletSource(selection=selection):
-            target = sample_audio_chirplet_source_clips(
-                selection,
-                device=reconstruction.samples.values.device,
-            )
-        case unsupported:
-            raise TypeError(
-                f"audio interpretation has no planned source {unsupported!r}"
-            )
-    relation = measure_audio_waveform_synthesis_relation(
+    relation, source_form_reconstruction = measure_audio_waveform_synthesis_relation(
         target,
         reconstruction,
         audio_mel_relation_config_from_mapping(
             evaluation_configuration["secondary_metrics"]["audio_synthesis"]
         ),
     )
-    match audio_waveform_domains_equal(target, reconstruction):
-        case True:
-            source_form_reconstruction = reconstruction
-        case False:
-            source_form_reconstruction = None
     return TaskBasisInterpretation(
         relation=relation,
         target=target,
@@ -227,6 +188,5 @@ __all__ = [
     "allocate_audio_chirplet_evaluation_accumulator",
     "finalize_audio_chirplet_evaluation_accumulator",
     "interpret_audio_chirplet_output",
-    "merge_audio_chirplet_evaluation_accumulator_",
     "publish_audio_chirplet_evaluation_artifacts",
 ]

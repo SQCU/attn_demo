@@ -137,7 +137,10 @@ def _transpose_packed_block_relation(
     )
     pair_offsets = exclusive_prefix_offsets(counts)
     pair_queries = packed_owner_ids(pair_offsets)
-    pair_ordinals = packed_owner_local_positions(pair_offsets)
+    pair_ordinals = packed_owner_local_positions(
+        pair_offsets,
+        pair_queries,
+    )
     pair_keys = indices[pair_queries, pair_ordinals]
     order = torch.argsort(pair_keys, stable=True)
     ordered_keys = pair_keys.index_select(0, order)

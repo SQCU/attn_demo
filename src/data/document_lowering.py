@@ -120,7 +120,10 @@ def concatenate_geometry_payload_rows(
         )
         values[destinations, : relation.values.shape[1]] = relation.values
         preceding = preceding + counts
-    return PackedGeometryPayloadRows(values, document_offsets)
+    return relations[0]._replace(
+        values=values,
+        document_offsets=document_offsets,
+    )
 
 
 def pack_geometry_payload_row_documents(
@@ -128,7 +131,7 @@ def pack_geometry_payload_row_documents(
 ) -> PackedGeometryPayloadRows:
     """Pack independent document relations without mixing their payload rows."""
 
-    return PackedGeometryPayloadRows(
+    return relations[0]._replace(
         values=torch.cat(tuple(relation.values for relation in relations)),
         document_offsets=concatenate_offsets(
             tuple(relation.document_offsets for relation in relations)
@@ -173,7 +176,7 @@ def pack_explicit_coefficient_document_layouts(
     )
     address_width = max(layout.addresses.shape[1] for layout in layouts)
     return (
-        ExplicitCoefficientDocumentLayout(
+        layouts[0]._replace(
             addresses=torch.cat(
                 tuple(
                     torch.nn.functional.pad(
@@ -216,7 +219,7 @@ def pack_explicit_coefficient_document_layouts(
                 tuple(layout.address_column_counts for layout in layouts)
             ),
         ),
-        PackedCausalRootSpans(
+        roots[0]._replace(
             temporal_precedence_key_values=torch.cat(
                 tuple(root.temporal_precedence_key_values for root in roots)
             ),
@@ -261,7 +264,7 @@ def pack_task_basis_geometry_layouts(
 ) -> TaskBasisGeometryLayout:
     """Pack independent source-declared geometry layout documents."""
 
-    return TaskBasisGeometryLayout(
+    return layouts[0]._replace(
         temporal_axis_counts=torch.cat(
             tuple(layout.temporal_axis_counts for layout in layouts)
         ),
@@ -377,9 +380,8 @@ def materialize_selected_task_basis_documents(
 
     match selected:
         case SelectedTaskBasisDocumentLayout(
-            complete_row_storage_positions,
-            selected_rows,
-            realized_topology,
+            rows=selected_rows,
+            realized_topology=realized_topology,
         ):
             pass
     rows = PackedBasisRows(selected_values, selected_rows)
@@ -567,7 +569,7 @@ def _document_root_spans(
         root_spans.temporal_precedence_key_offsets[root_end].to("cpu")
     )
     root_count = root_end - root_begin
-    return PackedCausalRootSpans(
+    return root_spans._replace(
         temporal_precedence_key_values=(
             root_spans.temporal_precedence_key_values[key_begin:key_end]
         ),
@@ -611,12 +613,10 @@ def lower_declared_document_layout(
 
     match geometry:
         case TaskBasisGeometryLayout(
-            temporal_axis_counts,
-            axis_geometry,
-            refinement_stage_counts,
-            refinement_schedule,
-            _,
-            _,
+            temporal_axis_counts=temporal_axis_counts,
+            axis_geometry=axis_geometry,
+            refinement_stage_counts=refinement_stage_counts,
+            refinement_schedule=refinement_schedule,
         ):
             pass
     document_count = coefficients.document_offsets.shape[0] - 1
@@ -753,14 +753,12 @@ def lower_declared_document_layout(
         rows=rows,
         geometry=geometry._replace(
             temporal_axis_counts=temporal_counts,
-            axis_geometry=PackedGeometryPayloadRows(
-                torch.cat(canonical_axis_parts),
-                axis_geometry.document_offsets,
+            axis_geometry=axis_geometry._replace(
+                values=torch.cat(canonical_axis_parts),
             ),
             refinement_stage_counts=declared_stage_counts,
-            refinement_schedule=PackedGeometryPayloadRows(
-                torch.cat(event_parts),
-                refinement_schedule.document_offsets,
+            refinement_schedule=refinement_schedule._replace(
+                values=torch.cat(event_parts),
             ),
         ),
         refinement_index=packed_index,

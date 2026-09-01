@@ -1,30 +1,9 @@
 """Packed separable Haar analysis for spectral-tokenizer data sources."""
 
-from typing import NamedTuple
-
 import torch
 
 
 INVERSE_SQRT2 = 2.0 ** -0.5
-
-
-class PackedPlane(NamedTuple):
-    """Document-major flat values and their unrelated two-dimensional shapes."""
-
-    values: torch.Tensor
-    shapes: tuple[tuple[int, int], ...]
-
-
-class PackedSubbands(NamedTuple):
-    """A packed ragged orthonormal Haar coefficient hierarchy."""
-
-    levels: int
-    shapes: tuple[tuple[int, int], ...]
-    approx: PackedPlane
-    details: tuple[
-        tuple[PackedPlane, PackedPlane, PackedPlane],
-        ...,
-    ]
 
 
 def butterfly_fold(
@@ -46,169 +25,6 @@ def butterfly_unfold(
         (smooth + detail) * INVERSE_SQRT2,
         (smooth - detail) * INVERSE_SQRT2,
     )
-
-
-def _haar_dwt1(values: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-    """Fold pairs and propagate an unpaired terminal value as smooth."""
-
-    pair_count = values.shape[-1] // 2
-    smooth, detail = butterfly_fold(
-        values[..., : 2 * pair_count : 2],
-        values[..., 1 : 2 * pair_count : 2],
-    )
-    return (
-        torch.cat((smooth, values[..., 2 * pair_count :]), dim=-1),
-        detail,
-    )
-
-
-def haar_dwt2_sequence_tile(
-    values: torch.Tensor,
-    height: int,
-    width: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Apply the paper's separable orthonormal Haar analysis to flat fields."""
-
-    channels = values.shape[-1]
-    rows = torch.as_strided(
-        values,
-        size=(height, channels, width),
-        stride=(width * channels, 1, channels),
-    )
-    horizontal_low, horizontal_high = _haar_dwt1(rows)
-
-    low_rows = horizontal_low.permute(2, 1, 0)
-    high_rows = horizontal_high.permute(2, 1, 0)
-    ll, hl = _haar_dwt1(low_rows)
-    lh, hh = _haar_dwt1(high_rows)
-
-    def flatten_rows(sequences: torch.Tensor) -> torch.Tensor:
-        return (
-            sequences.permute(2, 0, 1)
-            .contiguous()
-            .view(-1, channels)
-        )
-
-    return tuple(
-        flatten_rows(sequences)
-        for sequences in (ll, lh, hl, hh)
-    )
-
-
-def _concatenate_documents(
-    values: tuple[torch.Tensor, ...],
-) -> torch.Tensor:
-    return values[0] if len(values) == 1 else torch.cat(values)
-
-
-def _haar_dwt2_packed(
-    plane: PackedPlane,
-) -> tuple[PackedPlane, PackedPlane, PackedPlane, PackedPlane]:
-    """Analyze unrelated document shapes without point-routing tensors."""
-
-    document_values = []
-    offset = 0
-    for height, width in plane.shapes:
-        count = height * width
-        document_values.append(
-            haar_dwt2_sequence_tile(
-                plane.values[offset : offset + count],
-                height,
-                width,
-            )
-        )
-        offset += count
-
-    low_heights = tuple((height + 1) // 2 for height, _ in plane.shapes)
-    high_heights = tuple(height // 2 for height, _ in plane.shapes)
-    low_widths = tuple((width + 1) // 2 for _, width in plane.shapes)
-    high_widths = tuple(width // 2 for _, width in plane.shapes)
-    band_shapes = (
-        tuple(zip(low_heights, low_widths)),
-        tuple(zip(low_heights, high_widths)),
-        tuple(zip(high_heights, low_widths)),
-        tuple(zip(high_heights, high_widths)),
-    )
-    return tuple(
-        PackedPlane(
-            _concatenate_documents(
-                tuple(values[band] for values in document_values)
-            ),
-            band_shapes[band],
-        )
-        for band in range(4)
-    )
-
-
-def _analyze_packed_plane(
-    plane: PackedPlane,
-    levels: int,
-) -> PackedSubbands:
-    """Apply the one multilevel Haar scanline traversal."""
-
-    current = plane
-    details = []
-    for _ in range(levels):
-        current, lh, hl, hh = _haar_dwt2_packed(current)
-        details.append((lh, hl, hh))
-    details.reverse()
-    return PackedSubbands(
-        levels=levels,
-        shapes=plane.shapes,
-        approx=current,
-        details=tuple(details),
-    )
-
-
-def haar_idwt1(
-    low: torch.Tensor,
-    high: torch.Tensor,
-) -> torch.Tensor:
-    """Invert one orthonormal Haar split along the final dimension."""
-
-    pair_count = high.shape[-1]
-    output = low.new_empty(*low.shape[:-1], low.shape[-1] + pair_count)
-    even, odd = butterfly_unfold(low[..., :pair_count], high)
-    output[..., : 2 * pair_count : 2] = even
-    output[..., 1 : 2 * pair_count : 2] = odd
-    output[..., 2 * pair_count :] = low[..., pair_count:]
-    return output
-
-
-def haar_idwt2(
-    ll: torch.Tensor,
-    lh: torch.Tensor,
-    hl: torch.Tensor,
-    hh: torch.Tensor,
-) -> torch.Tensor:
-    """Invert one separable orthonormal Haar level."""
-
-    horizontal_low = haar_idwt1(
-        ll.transpose(-1, -2),
-        hl.transpose(-1, -2),
-    ).transpose(-1, -2)
-    horizontal_high = haar_idwt1(
-        lh.transpose(-1, -2),
-        hh.transpose(-1, -2),
-    ).transpose(-1, -2)
-    return haar_idwt1(horizontal_low, horizontal_high)
-
-
-def analyze_flat_values(
-    values: torch.Tensor,
-    *,
-    shape: tuple[int, int],
-    levels: int,
-) -> PackedSubbands:
-    """Analyze one already sampled flat field without a source callback.
-
-    This is the procedural-source boundary: source sampling finishes first,
-    then the ordinary orthonormal Haar operation consumes the literal flat
-    value relation.  No function-valued source record or captured sampling
-    closure enters coefficient analysis.
-    """
-
-    return _analyze_packed_plane(PackedPlane(values, (shape,)), levels)
 
 
 def requested_haar_raster_support(
@@ -390,14 +206,8 @@ def _requested_haar_axis_weights(
 
 __all__ = [
     "INVERSE_SQRT2",
-    "PackedPlane",
-    "PackedSubbands",
-    "analyze_flat_values",
     "analyze_requested_haar_support",
     "butterfly_fold",
     "butterfly_unfold",
-    "haar_dwt2_sequence_tile",
-    "haar_idwt1",
-    "haar_idwt2",
     "requested_haar_raster_support",
 ]

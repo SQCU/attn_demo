@@ -30,13 +30,6 @@ COEFFICIENT_POPULATION_PRECONDITIONING_LAW = (
     "edm_population_root_mean_square_by_"
     "statistical_class_and_resolution_band_v1"
 )
-CoefficientRowPopulationCoordinateLaw = Literal[
-    "basis_round_address_column_0",
-    "window_family_address_column_0",
-    "declared_finite_product_analysis_band",
-]
-
-
 class CoefficientPopulationSigmaEntry(NamedTuple):
     """One observed statistical class and resolution-band population."""
 
@@ -70,7 +63,6 @@ class PackedCoefficientRowStatisticalCoordinates(NamedTuple):
 class PackedCoefficientRowBoundary(NamedTuple):
     """Source-declared population coordinates for complete coefficient rows."""
 
-    coordinate_law: CoefficientRowPopulationCoordinateLaw
     statistical_coordinates: PackedCoefficientRowStatisticalCoordinates
 
 
@@ -379,7 +371,6 @@ __all__: Sequence[str] = (
     "CoefficientPopulationPreconditioning",
     "CoefficientPopulationPreconditioningLaw",
     "CoefficientPopulationSigmaEntry",
-    "CoefficientRowPopulationCoordinateLaw",
     "PackedCoefficientPopulationSigma",
     "PackedCoefficientPreconditioning",
     "PackedCoefficientRowBoundary",

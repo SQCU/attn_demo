@@ -436,7 +436,10 @@ def epsilon_ztc_complete_coefficient_row_pdf(
     )
     edge_atom_offsets = exclusive_prefix_offsets(atom_counts)
     edge_positions = packed_owner_ids(edge_atom_offsets)
-    local_atom_positions = packed_owner_local_positions(edge_atom_offsets)
+    local_atom_positions = packed_owner_local_positions(
+        edge_atom_offsets,
+        edge_positions,
+    )
     paired_documents = edge_documents.index_select(0, edge_positions)
     atom_positions = rate_document_offsets.index_select(
         0,

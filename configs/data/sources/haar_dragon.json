@@ -48,7 +48,6 @@
           "channels": 3,
           "sampling_seed": 20260826,
           "dtype": "float32",
-          "packed_renderer": "triton_cuda",
           "geometry": {
             "sampling": "bounded_log_area_v1",
             "shapes": [],

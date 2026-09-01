@@ -538,6 +538,12 @@ fixture was created and pytest was not invoked.
 
 ## R15 — 2026-08-31 — immutable frozen edge-field contract and topology binding
 
+Superseded on 2026-09-01 by
+`docs/task-basis-source-boundary-RECORD.md` R62. The declarations described
+below were revision-local scaffolding, not an implemented or verified artifact
+transport, and have been deleted. The source-neutral edge-field-to-PDF
+functional remains.
+
 Code — `src/data/frozen_epsilon_ztc_edge_field.py` defines an immutable
 source-neutral request whose binding names the exact frozen model and source
 operands, and a response whose payload is the versioned, content-addressed

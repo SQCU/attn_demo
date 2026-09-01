@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import math
 import time
 from typing import NamedTuple
 
@@ -15,8 +16,10 @@ from de_fault_transformer.cuda_arrival import (
 from codec.task_basis_quality import quality_metric_case
 
 from src.data.header import (
+    PackedTaskMetricCoordinateRows,
     TaskMetricRelation,
     TaskMetricTable,
+    concatenate_packed_task_metric_coordinate_rows,
 )
 
 
@@ -40,7 +43,7 @@ class TaskMetricTableHostReceipt(NamedTuple):
 
     schema: _TaskMetricTableSchema
     population_row_count: int
-    axis_coordinates: torch.Tensor
+    axis_coordinates: PackedTaskMetricCoordinateRows
     metric_columns: torch.Tensor
     finite_counts: torch.Tensor
     undefined_counts: torch.Tensor
@@ -57,13 +60,27 @@ class TaskMetricRelationHostReceipt(NamedTuple):
     tables: tuple[TaskMetricTableHostReceipt, ...]
 
 
+class _ArrivalTensorLayout(NamedTuple):
+    """Shape and typed-buffer span for one intact tensor operand."""
+
+    shape: tuple[int, ...]
+    span: tuple[int, int]
+
+
+class _PackedTaskMetricCoordinateRowsArrivalLayout(NamedTuple):
+    """Arrival layout aligned field-for-field with metric coordinates."""
+
+    values: _ArrivalTensorLayout
+    row_offsets: _ArrivalTensorLayout
+    axis_positions: _ArrivalTensorLayout
+
+
 class TaskMetricTableArrivalLayout(NamedTuple):
     """Host-independent offsets for one table in two typed arrivals."""
 
     schema: _TaskMetricTableSchema
     population_row_count: int
-    axis_coordinate_shape: tuple[int, int]
-    axis_coordinate_span: tuple[int, int]
+    axis_coordinates: _PackedTaskMetricCoordinateRowsArrivalLayout
     metric_column_shape: tuple[int, int]
     metric_column_span: tuple[int, int]
     count_span: tuple[int, int]
@@ -102,6 +119,38 @@ class TaskMetricRelationArrivalQueueStatistics(NamedTuple):
 _TASK_METRIC_SUMMARY_CHUNK_ROWS = 65536
 
 
+def _retained_task_metric_coordinates(
+    coordinates: PackedTaskMetricCoordinateRows,
+    retain_population: bool,
+) -> PackedTaskMetricCoordinateRows:
+    """Select the exact coordinate payload retained by one arrival."""
+
+    match retain_population:
+        case True:
+            return coordinates
+        case False:
+            return coordinates._replace(
+                values=coordinates.values[:0],
+                row_offsets=coordinates.row_offsets[:1],
+                axis_positions=coordinates.axis_positions[:0],
+            )
+
+
+def _coordinate_rows_arrival_layout(
+    coordinates: PackedTaskMetricCoordinateRows,
+    integer_offset: int,
+) -> tuple[_PackedTaskMetricCoordinateRowsArrivalLayout, int]:
+    """Lay out one coordinate product without transcribing its fields."""
+
+    fields = []
+    for values in coordinates:
+        shape = tuple(values.shape)
+        span = (integer_offset, integer_offset + math.prod(shape))
+        fields.append(_ArrivalTensorLayout(shape=shape, span=span))
+        integer_offset = span[1]
+    return _PackedTaskMetricCoordinateRowsArrivalLayout(*fields), integer_offset
+
+
 def _task_metric_relation_arrival_layout(
     relation: TaskMetricRelation,
 ) -> TaskMetricRelationArrivalLayout:
@@ -109,22 +158,23 @@ def _task_metric_relation_arrival_layout(
     floating_offset = 0
     tables = []
     for table in relation.tables:
-        population_row_count = table.axis_coordinates.shape[0]
-        axis_width = table.axis_coordinates.shape[1]
+        coordinates = table.axis_coordinates
+        population_row_count = coordinates.row_offsets.shape[0] - 1
         metric_count = table.metric_columns.shape[1]
-        match table.name in relation.retained_population_tables:
+        retain_population = table.name in relation.retained_population_tables
+        arrival_coordinates = _retained_task_metric_coordinates(
+            coordinates,
+            retain_population,
+        )
+        axis_coordinates, integer_offset = _coordinate_rows_arrival_layout(
+            arrival_coordinates,
+            integer_offset,
+        )
+        match retain_population:
             case True:
-                axis_coordinate_shape = (population_row_count, axis_width)
                 metric_column_shape = (population_row_count, metric_count)
             case False:
-                axis_coordinate_shape = (0, axis_width)
                 metric_column_shape = (0, metric_count)
-        axis_coordinate_span = (
-            integer_offset,
-            integer_offset
-            + axis_coordinate_shape[0] * axis_coordinate_shape[1],
-        )
-        integer_offset = axis_coordinate_span[1]
         count_span = (integer_offset, integer_offset + metric_count * 2)
         integer_offset = count_span[1]
         metric_column_span = (
@@ -146,8 +196,7 @@ def _task_metric_relation_arrival_layout(
                     metric_names=table.metric_names,
                 ),
                 population_row_count=population_row_count,
-                axis_coordinate_shape=axis_coordinate_shape,
-                axis_coordinate_span=axis_coordinate_span,
+                axis_coordinates=axis_coordinates,
                 metric_column_shape=metric_column_shape,
                 metric_column_span=metric_column_span,
                 count_span=count_span,
@@ -264,7 +313,7 @@ def _copy_tensor_into_arrival_span(
 def _tensor_from_arrival_span(
     values: torch.Tensor,
     span: tuple[int, int],
-    shape: tuple[int, int],
+    shape: tuple[int, ...],
 ) -> torch.Tensor:
     """View one typed arrival span through its retained table shape."""
 
@@ -373,13 +422,25 @@ class TaskMetricRelationArrivalPublisher:
                 layout.tables,
                 strict=True,
             ):
-                match table.name in relation.retained_population_tables:
+                retain_population = (
+                    table.name in relation.retained_population_tables
+                )
+                arrival_coordinates = _retained_task_metric_coordinates(
+                    table.axis_coordinates,
+                    retain_population,
+                )
+                for tensor_layout, values in zip(
+                    table_layout.axis_coordinates,
+                    arrival_coordinates,
+                    strict=True,
+                ):
+                    _copy_tensor_into_arrival_span(
+                        integer_write.tensor,
+                        tensor_layout.span,
+                        values,
+                    )
+                match retain_population:
                     case True:
-                        _copy_tensor_into_arrival_span(
-                            integer_write.tensor,
-                            table_layout.axis_coordinate_span,
-                            table.axis_coordinates,
-                        )
                         _copy_tensor_into_arrival_span(
                             floating_write.tensor,
                             table_layout.metric_column_span,
@@ -433,10 +494,15 @@ def consume_task_metric_relation_arrival(
             TaskMetricTableHostReceipt(
                 schema=layout.schema,
                 population_row_count=layout.population_row_count,
-                axis_coordinates=_tensor_from_arrival_span(
-                    integers,
-                    layout.axis_coordinate_span,
-                    layout.axis_coordinate_shape,
+                axis_coordinates=PackedTaskMetricCoordinateRows(
+                    *(
+                        _tensor_from_arrival_span(
+                            integers,
+                            tensor_layout.span,
+                            tensor_layout.shape,
+                        )
+                        for tensor_layout in layout.axis_coordinates
+                    )
                 ),
                 metric_columns=_tensor_from_arrival_span(
                     floating,
@@ -577,7 +643,7 @@ def concatenate_task_metric_relation_receipts(
                     relation.tables[table_index].population_row_count
                     for relation in relations
                 ),
-                axis_coordinates=torch.cat(
+                axis_coordinates=concatenate_packed_task_metric_coordinate_rows(
                     tuple(
                         relation.tables[table_index].axis_coordinates
                         for relation in relations
@@ -649,6 +715,29 @@ def _metric_distribution_from_receipt(
             }
 
 
+def _serialized_task_metric_coordinate_rows(
+    table: TaskMetricTableHostReceipt,
+) -> list[dict[str, int]]:
+    """Serialize each ragged coordinate row by its declared axis identity."""
+
+    coordinates = table.axis_coordinates
+    return [
+        {
+            table.schema.axis_names[int(axis_position)]: int(value)
+            for axis_position, value in zip(
+                coordinates.axis_positions[begin:end],
+                coordinates.values[begin:end],
+                strict=True,
+            )
+        }
+        for begin, end in zip(
+            coordinates.row_offsets[:-1],
+            coordinates.row_offsets[1:],
+            strict=True,
+        )
+    ]
+
+
 def serialize_task_basis_quality_relation(
     relation: TaskMetricRelationHostReceipt,
 ) -> dict[str, object]:
@@ -689,7 +778,9 @@ def serialize_task_basis_quality_relation(
                 match retain_population:
                     case True:
                         retained_table_names.append(table.schema.name)
-                        coordinates = table.axis_coordinates.tolist()
+                        coordinates = _serialized_task_metric_coordinate_rows(
+                            table
+                        )
                         columns = {
                             table.schema.metric_names[position]: (
                                 table.metric_columns[:, position].tolist()

@@ -30,8 +30,6 @@ from .header import (
     ExplicitCoefficientDocumentLayout,
     FiniteProductPyramidStructure,
     FiniteProductPyramidRequestedValueRelation,
-    ImmutableCoefficientDocumentAuthority,
-    ImmutableSourceIntervalIdentity,
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
     PackedSampledFieldGeometry,
@@ -39,7 +37,6 @@ from .header import (
     apply_finite_product_pyramid_requested_values,
     apply_finite_product_pyramid_values,
     audio_chirplet_root_time_extent,
-    canonical_immutable_tensor_product_sha256,
     compile_audio_chirplet_window_pyramid_structure,
     compile_audio_chirplet_window_support,
     compile_finite_product_pyramid_requested_values,
@@ -60,9 +57,6 @@ from .header import (
 ZERO_EXTENSION_BOUNDARY_IDENTIFIER = 1
 PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER = 2
 SAMPLE_IDENTITY_PHASE_WINDOW_ROUND_ROBIN_IDENTIFIER = 1
-AUDIO_CHIRPLET_FRAME_FUNCTIONAL_VERSION = (
-    "source_assigned_complex_chirplet_butterfly_pyramid_v1"
-)
 
 
 class _AudioCompleteFrameStructure(NamedTuple):
@@ -86,7 +80,6 @@ class AudioCompleteFrameAnalysisPlan(NamedTuple):
     generators: tuple["AudioChirpletFrameGenerator", ...]
     generator_document_offsets: torch.Tensor
     generator_row_offsets: torch.Tensor
-    complete_layout_topology_sha256: str
 
 
 class AudioChirpletFrameGenerator(NamedTuple):
@@ -117,37 +110,6 @@ class AudioChirpletRequestedAnalysisPlan(NamedTuple):
     source_sample_positions: torch.Tensor
     generators: tuple[AudioChirpletRequestedGeneratorAnalysis, ...]
     request_count: int
-
-
-def audio_chirplet_coefficient_document_authority(
-    source_intervals: tuple[ImmutableSourceIntervalIdentity, ...],
-    config: AudioChirpletConfig,
-    complete_layout_topology_sha256: str,
-    *,
-    sample_rate: int,
-    channel_count: int,
-) -> ImmutableCoefficientDocumentAuthority:
-    """Bind immutable PCM intervals to the exact row-generating functional.
-
-    Tensor objects in ``AudioCompleteFrameAnalysisPlan`` are execution data,
-    never content identity. ``complete_layout_topology_sha256`` binds the
-    compact geometry, sample identities, selected functional operands, and
-    version which deterministically compile those values.
-    """
-
-    functional_sha256 = canonical_immutable_tensor_product_sha256(
-        (
-            AUDIO_CHIRPLET_FRAME_FUNCTIONAL_VERSION,
-            sample_rate,
-            channel_count,
-            config,
-        )
-    )
-    return ImmutableCoefficientDocumentAuthority(
-        source_intervals=source_intervals,
-        basis_functional_configuration_sha256=functional_sha256,
-        complete_layout_topology_sha256=complete_layout_topology_sha256,
-    )
 
 
 def _window_law_identifier(law: str) -> int:
@@ -539,14 +501,6 @@ def compile_audio_complete_frame_analysis_plan(
             device=addresses.device,
         )
     )
-    complete_layout_topology_sha256 = canonical_immutable_tensor_product_sha256(
-        (
-            AUDIO_CHIRPLET_FRAME_FUNCTIONAL_VERSION,
-            config,
-            geometry,
-            sample_ids,
-        )
-    )
     return AudioCompleteFrameAnalysisPlan(
         structure=structure,
         coefficients=coefficients,
@@ -555,7 +509,6 @@ def compile_audio_complete_frame_analysis_plan(
         generators=tuple(generators),
         generator_document_offsets=generator_document_offsets,
         generator_row_offsets=generator_row_offsets,
-        complete_layout_topology_sha256=complete_layout_topology_sha256,
     )
 
 
@@ -1068,12 +1021,10 @@ def compile_audio_complete_frame_document_layout(
 
 
 __all__ = [
-    "AUDIO_CHIRPLET_FRAME_FUNCTIONAL_VERSION",
     "AudioChirpletFrameGenerator",
     "AudioChirpletRequestedAnalysisPlan",
     "AudioChirpletRequestedGeneratorAnalysis",
     "AudioCompleteFrameAnalysisPlan",
-    "audio_chirplet_coefficient_document_authority",
     "audio_chirplet_generator_requests_from_complete_rows",
     "audio_chirplet_rate_assignment_phases",
     "compile_audio_chirplet_requested_analysis_plan",

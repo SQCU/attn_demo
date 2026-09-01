@@ -47,19 +47,12 @@ class TaskBasisDocumentContinuationSpan(NamedTuple):
 
 
 class TaskBasisNormalizedRowError(NamedTuple):
-    """Population-coordinate moments plus the model-dtype backward operand."""
+    """The consumed task/normalized errors and backward operand."""
 
-    normalized_target_squared_sum: torch.Tensor
-    normalized_reconstruction_squared_sum: torch.Tensor
     normalized_squared_error: torch.Tensor
     task_squared_error: torch.Tensor
     differentiable_normalized_squared_error: torch.Tensor
-    matched_row_counts: torch.Tensor
-    matched_scalar_counts: torch.Tensor
-    target_row_counts: torch.Tensor
     target_scalar_counts: torch.Tensor
-    reconstruction_row_counts: torch.Tensor
-    reconstruction_scalar_counts: torch.Tensor
 
 
 def task_basis_document_continuation_schedule(
@@ -162,16 +155,6 @@ def task_basis_population_normalized_span_error(
     normalized_target_energy = normalized_target.detach().to(torch.float64)
     normalized_output_energy = normalized_output.detach().to(torch.float64)
     zero_energy = torch.zeros_like(normalized_target_energy)
-    target_squared = torch.where(
-        live,
-        normalized_target_energy.square(),
-        zero_energy,
-    ).sum(1)
-    reconstruction_squared = torch.where(
-        live,
-        normalized_output_energy.square(),
-        zero_energy,
-    ).sum(1)
     squared_error_energy = torch.where(
         live,
         (normalized_target_energy - normalized_output_energy).square(),
@@ -184,22 +167,7 @@ def task_basis_population_normalized_span_error(
     ).sum(1)
     matched_documents = span_layout.rows.document_ids
     document_count = target_layout.rows.document_offsets.shape[0] - 1
-    matched_row_counts = grouped_sum(
-        row_validity.to(torch.int64),
-        matched_documents,
-        document_count,
-    )
     return TaskBasisNormalizedRowError(
-        normalized_target_squared_sum=grouped_sum(
-            target_squared,
-            matched_documents,
-            document_count,
-        ),
-        normalized_reconstruction_squared_sum=grouped_sum(
-            reconstruction_squared,
-            matched_documents,
-            document_count,
-        ),
         normalized_squared_error=grouped_sum(
             squared_error_energy,
             matched_documents,
@@ -215,21 +183,8 @@ def task_basis_population_normalized_span_error(
             matched_documents,
             document_count,
         ),
-        matched_row_counts=matched_row_counts,
-        matched_scalar_counts=grouped_sum(
-            valid_counts * row_validity,
-            matched_documents,
-            document_count,
-        ),
-        target_row_counts=target_layout.rows.document_offsets.diff(),
         target_scalar_counts=basis_row_layout_document_scalar_counts(
             target_layout.rows
-        ),
-        reconstruction_row_counts=matched_row_counts,
-        reconstruction_scalar_counts=grouped_sum(
-            valid_counts * row_validity,
-            matched_documents,
-            document_count,
         ),
     )
 __all__ = [

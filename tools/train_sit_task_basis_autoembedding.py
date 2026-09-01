@@ -452,7 +452,7 @@ def train(configuration_path: str | Path) -> Path:
                 )
                 receipt = _train_prepared_microbatch(
                     model,
-                    prepared_microbatch.encoder,
+                    prepared_microbatch.packed.encoder,
                     gradient_accumulator,
                     optimizer_batch_size=shape.batch_size,
                     row_capacity=shape.row_capacity,

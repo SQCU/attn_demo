@@ -2,7 +2,6 @@
 
 import math
 from collections.abc import Mapping
-from importlib import import_module
 from typing import NamedTuple
 
 import torch
@@ -10,7 +9,6 @@ import torch
 from src.data.sources import dragonviews
 from src.data.header import (
     analyze_requested_haar_support,
-    canonical_immutable_tensor_product_sha256,
     requested_haar_raster_support,
 )
 
@@ -46,7 +44,6 @@ class DragonExecutionContext(NamedTuple):
     maximum_sampling_points_per_call: int
     device: torch.device
     dtype: torch.dtype
-    packed_renderer: str
 
 
 class DragonSource(NamedTuple):
@@ -57,12 +54,11 @@ class DragonSource(NamedTuple):
 
 
 class DragonHaarDocumentAuthority(NamedTuple):
-    """Immutable identity of one Dragon field under one Haar functional."""
+    """Source identity and geometry of one Dragon Haar document."""
 
     source_identity: int
     shape: tuple[int, int]
     levels: int
-    functional_digest: str
 
 
 def open_source(
@@ -81,7 +77,6 @@ def open_source(
             "channels": int() as channels,
             "sampling_seed": int() as sampling_seed,
             "dtype": "float32",
-            "packed_renderer": ("torch" | "triton_cuda") as packed_renderer,
             "geometry": {
                 "sampling": "bounded_log_area_v1",
                 "shapes": list() as shape_values,
@@ -143,7 +138,6 @@ def open_source(
             maximum_sampling_points_per_call=maximum_points,
             device=device,
             dtype=torch.float32,
-            packed_renderer=packed_renderer,
         ),
     )
 
@@ -154,7 +148,7 @@ def dragon_haar_document_authorities(
     *,
     levels: int,
 ) -> tuple[DragonHaarDocumentAuthority, ...]:
-    """Bind source identity and Haar analysis into canonical immutable IDs."""
+    """Resolve source identity and shape for each Haar document."""
 
     return tuple(
         _dragon_haar_document_authority(source, source_identity, levels)
@@ -333,28 +327,16 @@ def sample_dragon_points(
     xy: torch.Tensor,
     document_ids: torch.Tensor,
 ) -> torch.Tensor:
-    """Evaluate packed points through one explicit renderer case."""
+    """Evaluate packed points through the sole Triton device renderer."""
 
-    match source.execution.packed_renderer:
-        case "torch":
-            return dragonviews.sample_at_packed(
-                source.execution.sheets,
-                parameters,
-                xy,
-                document_ids,
-                source.execution.device,
-            )
-        case "triton_cuda":
-            return import_module(
-                "src.data.dragon_field_triton"
-            ).sample_at_packed(
-                source.execution.sheets,
-                parameters,
-                xy,
-                document_ids,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported dragon renderer {unsupported!r}")
+    from src.data.dragon_field_triton import sample_at_packed
+
+    return sample_at_packed(
+        source.execution.sheets,
+        parameters,
+        xy,
+        document_ids,
+    )
 
 
 def _quantize_dimension(value: float, quantum: int) -> int:
@@ -390,63 +372,6 @@ def _dragon_haar_document_authority(
         source_identity=source_identity,
         shape=shape,
         levels=levels,
-        functional_digest=_dragon_haar_functional_digest(
-            source.authority,
-            source_identity,
-            shape,
-            levels,
-        ),
-    )
-
-
-def _dragon_haar_functional_digest(
-    authority: DragonAcquisitionAuthority,
-    source_identity: int,
-    shape: tuple[int, int],
-    levels: int,
-) -> str:
-    """Canonical content identity for acquisition followed by Haar analysis."""
-
-    match authority.geometry:
-        case BoundedLogAreaDragonGeometry() as geometry:
-            geometry_product = (
-                "bounded_log_area_v1",
-                ("explicit_shapes", geometry.explicit_shapes),
-                ("minimum_coefficients", geometry.minimum_coefficients),
-                ("maximum_coefficients", geometry.maximum_coefficients),
-                ("minimum_aspect_ratio", geometry.minimum_aspect_ratio),
-                ("maximum_aspect_ratio", geometry.maximum_aspect_ratio),
-                ("dimension_quantum", geometry.dimension_quantum),
-            )
-    return canonical_immutable_tensor_product_sha256(
-        (
-            "dragon_haar_analysis_authority_v1",
-            (
-                "source",
-                ("dataset_identity", authority.dataset_identity),
-                ("functional", "procedural_dragon_sampled_raster_v1"),
-                ("mesh_pool_size", authority.mesh_pool_size),
-                ("mesh_seed", authority.mesh_seed),
-                ("crinkle_resolution", authority.crinkle_resolution),
-                ("channels", authority.channels),
-                ("sampling_seed", authority.sampling_seed),
-                ("scalar_dtype", authority.scalar_dtype),
-                ("geometry", geometry_product),
-            ),
-            (
-                "document",
-                ("source_identity", source_identity),
-                ("shape", shape),
-            ),
-            (
-                "analysis",
-                ("functional", "orthonormal_haar_2d_v1"),
-                ("levels", levels),
-                ("normalization", "unitary_sqrt2_butterfly_v1"),
-                ("address", "basis_round_row_column_orientation_v1"),
-                ("boundary", "unpaired_terminal_sample_to_smooth_v1"),
-            ),
-        )
     )
 
 

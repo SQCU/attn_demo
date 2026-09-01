@@ -7,11 +7,14 @@ from typing import NamedTuple
 import torch
 
 from .basis_rows import (
+    BasisCompleteRowMembershipIndex,
     PackedBasisLayout,
     PackedBasisRows,
     RealizedTaskBasisSelectionRateReceipt,
+    basis_complete_row_membership,
     basis_row_layout_document_runtime_scalar_counts,
     basis_row_layout_document_scalar_counts,
+    index_basis_complete_row_members,
 )
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
@@ -19,6 +22,12 @@ from .coefficient_population_preconditioning import (
 from .document_lowering import (
     CompleteTaskBasisCoefficientStatistics,
     SelectedTaskBasisDocuments,
+)
+from .product_refinement import concatenate_offsets
+from .source_sampling import (
+    exclusive_prefix_offsets,
+    packed_owner_ids,
+    packed_owner_local_positions,
 )
 
 
@@ -110,8 +119,7 @@ class TaskBasisCoefficientMetricAccumulator(NamedTuple):
     """Mergeable compact state for one complete coefficient-row sweep."""
 
     conditioning_rows: PackedBasisRows
-    conditioning_storage_positions: torch.Tensor
-    conditioning_order: torch.Tensor
+    conditioning_membership_index: BasisCompleteRowMembershipIndex
     scalar_capacity: int
     runtime_scalar_counts: torch.Tensor
     baseline: TaskBasisCoefficientMetricBaseline
@@ -354,20 +362,6 @@ def accumulate_grouped_coefficient_cover_metric_(
     )
 
 
-def merge_grouped_coefficient_cover_metric_accumulator_(
-    destination: GroupedCoefficientCoverMetricAccumulator,
-    source: GroupedCoefficientCoverMetricAccumulator,
-) -> None:
-    """Merge independently accumulated decoder-present coefficient covers."""
-
-    destination.scalar_counts.add_(source.scalar_counts)
-    destination.squared_error.add_(source.squared_error)
-    destination.histogram_counts.target.add_(source.histogram_counts.target)
-    destination.histogram_counts.reconstruction.add_(
-        source.histogram_counts.reconstruction
-    )
-
-
 def finalize_grouped_coefficient_cover_metric_accumulator(
     accumulator: GroupedCoefficientCoverMetricAccumulator,
 ) -> GroupedCoefficientCoverMetricSummary:
@@ -429,67 +423,6 @@ def _basis_cover_squared_error(
             ).sum(1)
         )
     return torch.cat(tuple(chunks))
-
-
-def _member_values_in_complete_cover(
-    member: PackedBasisRows,
-    sorted_storage_positions: torch.Tensor,
-    sorted_member_positions: torch.Tensor,
-    cover_storage_positions: torch.Tensor,
-    scalar_capacity: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    values = member.values.new_zeros(
-        cover_storage_positions.shape[0],
-        scalar_capacity,
-    )
-    present = torch.zeros(
-        cover_storage_positions.shape[0],
-        dtype=torch.bool,
-        device=cover_storage_positions.device,
-    )
-    scalar_counts = torch.zeros(
-        cover_storage_positions.shape[0],
-        dtype=torch.int64,
-        device=cover_storage_positions.device,
-    )
-    match sorted_storage_positions.shape[0]:
-        case 0:
-            return values, present, scalar_counts
-        case _:
-            pass
-    sources = torch.searchsorted(
-        sorted_storage_positions,
-        cover_storage_positions,
-    )
-    bounded_sources = sources.clamp_max(sorted_storage_positions.shape[0] - 1)
-    present = sources.lt(sorted_storage_positions.shape[0]) & (
-        sorted_storage_positions.index_select(0, bounded_sources)
-        == cover_storage_positions
-    )
-    destinations = torch.nonzero(present).flatten()
-    values.index_copy_(
-        0,
-        destinations,
-        member.values.index_select(
-            0,
-            sorted_member_positions.index_select(
-                0,
-                bounded_sources.index_select(0, destinations),
-            ),
-        )[:, :scalar_capacity],
-    )
-    scalar_counts.index_copy_(
-        0,
-        destinations,
-        member.layout.valid_counts.index_select(
-            0,
-            sorted_member_positions.index_select(
-                0,
-                bounded_sources.index_select(0, destinations),
-            ),
-        ),
-    )
-    return values, present, scalar_counts
 
 
 def basis_coefficient_metric_cover(
@@ -716,20 +649,6 @@ def finalize_grouped_coordinate_covariance(
     )
 
 
-def merge_grouped_coordinate_covariance_accumulator_(
-    destination: GroupedCoordinateCovarianceAccumulator,
-    source: GroupedCoordinateCovarianceAccumulator,
-) -> None:
-    """Merge two compact covariance states without replaying their rows."""
-
-    for destination_field, source_field in zip(
-        destination,
-        source,
-        strict=True,
-    ):
-        destination_field.add_(source_field)
-
-
 def allocate_task_basis_coefficient_metric_accumulator(
     target: SelectedTaskBasisDocuments,
     complete_statistics: CompleteTaskBasisCoefficientStatistics,
@@ -744,16 +663,6 @@ def allocate_task_basis_coefficient_metric_accumulator(
     complete_row_layout = complete_layout.rows
     document_count = complete_row_layout.document_offsets.shape[0] - 1
     scalar_capacity = conditioning_rows.values.shape[1]
-    conditioning_order = torch.argsort(
-        conditioning_layout.complete_row_storage_positions,
-        stable=True,
-    )
-    conditioning_storage = (
-        conditioning_layout.complete_row_storage_positions.index_select(
-            0,
-            conditioning_order,
-        )
-    )
     float64_zeros = torch.zeros(
         document_count,
         dtype=torch.float64,
@@ -766,8 +675,9 @@ def allocate_task_basis_coefficient_metric_accumulator(
     )
     return TaskBasisCoefficientMetricAccumulator(
         conditioning_rows=conditioning_rows,
-        conditioning_storage_positions=conditioning_storage,
-        conditioning_order=conditioning_order,
+        conditioning_membership_index=index_basis_complete_row_members(
+            conditioning_layout.complete_row_storage_positions,
+        ),
         scalar_capacity=scalar_capacity,
         runtime_scalar_counts=(
             basis_row_layout_document_runtime_scalar_counts(
@@ -888,16 +798,43 @@ def accumulate_task_basis_coefficient_metric_cover_(
     rows = cover.layout.rows
     scalar_counts = rows.valid_counts
     scalar_capacity = accumulator.scalar_capacity
-    (
-        conditioning_values,
-        conditioning_present,
-        conditioning_scalar_counts,
-    ) = _member_values_in_complete_cover(
-        accumulator.conditioning_rows,
-        accumulator.conditioning_storage_positions,
-        accumulator.conditioning_order,
+    conditioning_membership = basis_complete_row_membership(
+        accumulator.conditioning_membership_index,
         cover.layout.complete_row_storage_positions,
+    )
+    conditioning_values = accumulator.conditioning_rows.values.new_zeros(
+        scalar_counts.shape[0],
         scalar_capacity,
+    )
+    conditioning_values.index_copy_(
+        0,
+        conditioning_membership.request_positions,
+        accumulator.conditioning_rows.values.index_select(
+            0,
+            conditioning_membership.member_positions,
+        )[:, :scalar_capacity],
+    )
+    conditioning_present = torch.zeros(
+        scalar_counts.shape[0],
+        dtype=torch.bool,
+        device=scalar_counts.device,
+    )
+    conditioning_present.index_fill_(
+        0,
+        conditioning_membership.request_positions,
+        True,
+    )
+    conditioning_scalar_counts = torch.zeros_like(
+        scalar_counts,
+        dtype=torch.int64,
+    )
+    conditioning_scalar_counts.index_copy_(
+        0,
+        conditioning_membership.request_positions,
+        accumulator.conditioning_rows.layout.valid_counts.index_select(
+            0,
+            conditioning_membership.member_positions,
+        ),
     )
     conditioning_union_scalar_counts = torch.where(
         conditioning_present,
@@ -974,36 +911,6 @@ def accumulate_task_basis_coefficient_metric_cover_(
     )
 
 
-def merge_task_basis_coefficient_metric_accumulator_(
-    destination: TaskBasisCoefficientMetricAccumulator,
-    source: TaskBasisCoefficientMetricAccumulator,
-) -> None:
-    """Merge disjoint cover states without materializing their row population."""
-
-    destination.conditioning_squared_error_delta.add_(
-        source.conditioning_squared_error_delta
-    )
-    destination.total_squared_error_delta.add_(source.total_squared_error_delta)
-    destination.population_normalized_total_squared_error_delta.add_(
-        source.population_normalized_total_squared_error_delta
-    )
-    destination.reconstruction_coefficient_rows.add_(
-        source.reconstruction_coefficient_rows
-    )
-    destination.matched_squared_error.add_(source.matched_squared_error)
-    destination.matched_scalar_counts.add_(source.matched_scalar_counts)
-    merge_grouped_coordinate_covariance_accumulator_(
-        destination.coordinate_covariance_delta,
-        source.coordinate_covariance_delta,
-    )
-    destination.scalar_histogram_delta.target.add_(
-        source.scalar_histogram_delta.target
-    )
-    destination.scalar_histogram_delta.reconstruction.add_(
-        source.scalar_histogram_delta.reconstruction
-    )
-
-
 def finalize_task_basis_coefficient_metric_accumulator(
     accumulator: TaskBasisCoefficientMetricAccumulator,
     coordinate_names: tuple[str, ...],
@@ -1072,12 +979,243 @@ def finalize_task_basis_coefficient_metric_accumulator(
     )
 
 
+class PackedTaskMetricCoordinateRows(NamedTuple):
+    """Ragged named coordinates aligned with metric population rows."""
+
+    values: torch.Tensor
+    row_offsets: torch.Tensor
+    axis_positions: torch.Tensor
+
+
+def task_metric_coordinate_rows_from_mixed_radix_ordinals(
+    ordinals: torch.Tensor,
+    document_ids: torch.Tensor,
+    extent_values: torch.Tensor,
+    axis_document_offsets: torch.Tensor,
+    decomposition_axis_counts: torch.Tensor,
+    output_axis_counts: torch.Tensor,
+    axis_catalog_count: int,
+) -> PackedTaskMetricCoordinateRows:
+    """Decompose document-local ordinals into ragged mixed-radix rows."""
+
+    row_output_counts = output_axis_counts.index_select(0, document_ids)
+    row_offsets = exclusive_prefix_offsets(row_output_counts)
+    coordinate_rows = packed_owner_ids(row_offsets)
+    coordinate_values = packed_owner_local_positions(
+        row_offsets,
+        coordinate_rows,
+    )
+    axis_positions = coordinate_values.clone()
+    remaining = ordinals.clone()
+    row_decomposition_counts = decomposition_axis_counts.index_select(
+        0,
+        document_ids,
+    )
+    for axis_position in reversed(range(axis_catalog_count)):
+        active_rows = torch.nonzero(
+            row_decomposition_counts > axis_position
+        ).flatten()
+        active_documents = document_ids.index_select(0, active_rows)
+        extents = extent_values.index_select(
+            0,
+            axis_document_offsets.index_select(0, active_documents)
+            + axis_position,
+        )
+        active_remaining = remaining.index_select(0, active_rows)
+        axis_coordinates = torch.remainder(active_remaining, extents)
+        remaining.index_copy_(
+            0,
+            active_rows,
+            torch.div(active_remaining, extents, rounding_mode="floor"),
+        )
+        emitted = output_axis_counts.index_select(0, active_documents) > (
+            axis_position
+        )
+        emitted_rows = active_rows[emitted]
+        coordinate_values.index_copy_(
+            0,
+            row_offsets.index_select(0, emitted_rows) + axis_position,
+            axis_coordinates[emitted],
+        )
+    return PackedTaskMetricCoordinateRows(
+        coordinate_values,
+        row_offsets,
+        axis_positions,
+    )
+
+
+def mixed_radix_ordinals_from_task_metric_coordinate_rows(
+    coordinates: PackedTaskMetricCoordinateRows,
+    document_ids: torch.Tensor,
+    extent_values: torch.Tensor,
+    axis_document_offsets: torch.Tensor,
+    axis_catalog_count: int,
+) -> torch.Tensor:
+    """Compose ragged mixed-radix coordinate rows into document-local ordinals."""
+
+    match coordinates:
+        case PackedTaskMetricCoordinateRows(
+            values=coordinate_values,
+            row_offsets=row_offsets,
+            axis_positions=axis_positions,
+        ):
+            pass
+    coordinate_rows = packed_owner_ids(row_offsets)
+    ordinals = document_ids.new_zeros(document_ids.shape[0])
+    for axis_position in range(axis_catalog_count):
+        entries = torch.nonzero(axis_positions.eq(axis_position)).flatten()
+        rows = coordinate_rows.index_select(0, entries)
+        documents = document_ids.index_select(0, rows)
+        extents = extent_values.index_select(
+            0,
+            axis_document_offsets.index_select(0, documents)
+            + axis_position,
+        )
+        ordinals.index_copy_(
+            0,
+            rows,
+            ordinals.index_select(0, rows) * extents
+            + coordinate_values.index_select(0, entries),
+        )
+    return ordinals
+
+
+def packed_task_metric_coordinate_rows(
+    coordinates: torch.Tensor,
+) -> PackedTaskMetricCoordinateRows:
+    """Lower one dense coordinate matrix to the sole ragged row grammar."""
+
+    row_count, axis_count = coordinates.shape
+    return PackedTaskMetricCoordinateRows(
+        values=coordinates.to(torch.int64).reshape(-1),
+        row_offsets=torch.arange(
+            row_count + 1,
+            dtype=torch.int64,
+            device=coordinates.device,
+        )
+        * axis_count,
+        axis_positions=torch.arange(
+            axis_count,
+            dtype=torch.int64,
+            device=coordinates.device,
+        ).repeat(row_count),
+    )
+
+
+def concatenate_packed_task_metric_coordinate_rows(
+    relations: tuple[PackedTaskMetricCoordinateRows, ...],
+) -> PackedTaskMetricCoordinateRows:
+    """Concatenate ragged coordinate rows without rebuilding their axes."""
+
+    return PackedTaskMetricCoordinateRows(
+        values=torch.cat(
+            tuple(relation.values.to(torch.int64) for relation in relations)
+        ),
+        row_offsets=concatenate_offsets(
+            tuple(relation.row_offsets for relation in relations)
+        ),
+        axis_positions=torch.cat(
+            tuple(relation.axis_positions for relation in relations)
+        ),
+    )
+
+
+def task_metric_coordinate_column(
+    coordinates: PackedTaskMetricCoordinateRows,
+    axis_position: int,
+) -> torch.Tensor:
+    """Select one uniquely present named coordinate from every row."""
+
+    row_ids = torch.repeat_interleave(
+        torch.arange(
+            coordinates.row_offsets.shape[0] - 1,
+            dtype=torch.int64,
+            device=coordinates.values.device,
+        ),
+        coordinates.row_offsets.diff(),
+    )
+    present = coordinates.axis_positions.eq(axis_position)
+    return coordinates.values[present].index_select(
+        0,
+        torch.argsort(row_ids[present], stable=True),
+    )
+
+
+def select_packed_task_metric_coordinate_rows(
+    coordinates: PackedTaskMetricCoordinateRows,
+    row_positions: torch.Tensor,
+) -> PackedTaskMetricCoordinateRows:
+    """Select ragged coordinate rows in caller order without padding."""
+
+    counts = coordinates.row_offsets.diff().index_select(0, row_positions)
+    row_offsets = exclusive_prefix_offsets(counts)
+    output_rows = packed_owner_ids(row_offsets)
+    source_positions = (
+        coordinates.row_offsets.index_select(
+            0,
+            row_positions.index_select(0, output_rows),
+        )
+        + packed_owner_local_positions(row_offsets, output_rows)
+    )
+    return PackedTaskMetricCoordinateRows(
+        values=coordinates.values.to(torch.int64).index_select(
+            0,
+            source_positions,
+        ),
+        row_offsets=row_offsets,
+        axis_positions=coordinates.axis_positions.index_select(
+            0,
+            source_positions,
+        ),
+    )
+
+
+def prepend_packed_task_metric_coordinate_column(
+    values: torch.Tensor,
+    coordinates: PackedTaskMetricCoordinateRows,
+) -> PackedTaskMetricCoordinateRows:
+    """Prepend one present coordinate to every ragged population row."""
+
+    counts = coordinates.row_offsets.diff() + 1
+    row_offsets = exclusive_prefix_offsets(counts)
+    rows = packed_owner_ids(row_offsets)
+    local_positions = packed_owner_local_positions(row_offsets, rows)
+    prepended = local_positions.eq(0)
+    output_values = local_positions.clone()
+    axis_positions = local_positions.clone()
+    output_values[prepended] = values.index_select(0, rows[prepended])
+    retained_entries = torch.nonzero(~prepended).flatten()
+    source_positions = (
+        coordinates.row_offsets.index_select(
+            0,
+            rows.index_select(0, retained_entries),
+        )
+        + local_positions.index_select(0, retained_entries)
+        - 1
+    )
+    output_values.index_copy_(
+        0,
+        retained_entries,
+        coordinates.values.index_select(0, source_positions),
+    )
+    axis_positions.index_copy_(
+        0,
+        retained_entries,
+        coordinates.axis_positions.index_select(0, source_positions) + 1,
+    )
+    return PackedTaskMetricCoordinateRows(
+        output_values,
+        row_offsets,
+        axis_positions,
+    )
+
+
 class TaskMetricTable(NamedTuple):
-    """A retained device relation with explicit row coordinates."""
+    """A retained device relation with explicit ragged row coordinates."""
 
     name: str
     axis_names: tuple[str, ...]
-    axis_coordinates: torch.Tensor
+    axis_coordinates: PackedTaskMetricCoordinateRows
     metric_names: tuple[str, ...]
     metric_columns: torch.Tensor
 
@@ -1108,29 +1246,35 @@ def task_basis_coordinate_metric_relation(
             TaskMetricTable(
                 name="document",
                 axis_names=("source_identity",),
-                axis_coordinates=source_identities[:, None],
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    source_identities[:, None]
+                ),
                 metric_names=primary.metric_names,
                 metric_columns=primary.metric_columns,
             ),
             TaskMetricTable(
                 name="coefficient_error_covariance",
                 axis_names=("source_identity",),
-                axis_coordinates=source_identities[:, None],
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    source_identities[:, None]
+                ),
                 metric_names=summary.covariance_metric_names,
                 metric_columns=summary.covariance,
             ),
             TaskMetricTable(
                 name="coefficient_component_histogram",
                 axis_names=("source_identity", scalar_axis_name),
-                axis_coordinates=torch.stack(
-                    (
-                        source_identities.index_select(
-                            0,
-                            summary.histogram_document_ids,
+                axis_coordinates=packed_task_metric_coordinate_rows(
+                    torch.stack(
+                        (
+                            source_identities.index_select(
+                                0,
+                                summary.histogram_document_ids,
+                            ),
+                            summary.histogram_scalar_lanes,
                         ),
-                        summary.histogram_scalar_lanes,
-                    ),
-                    dim=1,
+                        dim=1,
+                    )
                 ),
                 metric_names=("coefficient_histogram_kl",),
                 metric_columns=summary.histogram_kl[:, None],
@@ -1149,7 +1293,9 @@ def realized_coefficient_selection_metric_table(
     return TaskMetricTable(
         name="coefficient_selection",
         axis_names=("source_identity",),
-        axis_coordinates=source_identities[:, None],
+        axis_coordinates=packed_task_metric_coordinate_rows(
+            source_identities[:, None]
+        ),
         metric_names=(
             "coefficient_row_budget",
             "achieved_conditioning_coefficient_rows",
@@ -1177,10 +1323,12 @@ def epsilon_rate_observation_metric_table(
     return TaskMetricTable(
         name="epsilon_rate_observation",
         axis_names=("source_identity",),
-        axis_coordinates=source_identities.index_select(
-            0,
-            observed_documents,
-        )[:, None],
+        axis_coordinates=packed_task_metric_coordinate_rows(
+            source_identities.index_select(
+                0,
+                observed_documents,
+            )[:, None]
+        ),
         metric_names=(
             "observed_log_critical_epsilon",
             "achieved_intrinsic_coefficient_rows",
@@ -1229,6 +1377,7 @@ __all__ = [
     "GroupedCoordinateCovarianceAccumulator",
     "NormalizedGroupHistogramCounts",
     "PrimaryTaskBasisDocumentMetrics",
+    "PackedTaskMetricCoordinateRows",
     "TaskBasisCoefficientMetricAccumulator",
     "TaskBasisCoefficientMetricBaseline",
     "TaskBasisCoefficientMetricSummary",
@@ -1249,11 +1398,15 @@ __all__ = [
     "finalize_grouped_coefficient_cover_metric_accumulator",
     "finalize_normalized_group_histogram_kl",
     "finalize_grouped_coordinate_covariance",
-    "merge_grouped_coordinate_covariance_accumulator_",
-    "merge_grouped_coefficient_cover_metric_accumulator_",
-    "merge_task_basis_coefficient_metric_accumulator_",
+    "mixed_radix_ordinals_from_task_metric_coordinate_rows",
     "normalized_group_histogram_kl",
+    "packed_task_metric_coordinate_rows",
+    "prepend_packed_task_metric_coordinate_column",
+    "concatenate_packed_task_metric_coordinate_rows",
     "realized_coefficient_selection_metric_table",
+    "select_packed_task_metric_coordinate_rows",
     "task_basis_coordinate_metric_relation",
+    "task_metric_coordinate_column",
+    "task_metric_coordinate_rows_from_mixed_radix_ordinals",
     "task_metric_table",
 ]

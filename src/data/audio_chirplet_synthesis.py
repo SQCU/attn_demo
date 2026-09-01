@@ -408,15 +408,6 @@ def accumulate_audio_chirplet_synthesis_span_(
             )
 
 
-def merge_audio_chirplet_synthesis_accumulator_(
-    destination: AudioChirpletSynthesisAccumulator,
-    source: AudioChirpletSynthesisAccumulator,
-) -> None:
-    """Merge disjoint decoder-span contributions without replaying rows."""
-
-    destination.numerator.add_(source.numerator)
-
-
 def finalize_audio_chirplet_synthesis_accumulator(
     accumulator: AudioChirpletSynthesisAccumulator,
 ) -> PackedAudioChirpletSynthesis:
@@ -440,6 +431,5 @@ __all__ = [
     "accumulate_audio_chirplet_synthesis_span_",
     "allocate_audio_chirplet_synthesis_accumulator",
     "finalize_audio_chirplet_synthesis_accumulator",
-    "merge_audio_chirplet_synthesis_accumulator_",
     "recovered_audio_chirplet_functional",
 ]
