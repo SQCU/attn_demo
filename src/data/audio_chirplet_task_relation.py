@@ -10,6 +10,7 @@ from .audio_chirplet_rate_authority import (
 )
 from .header import (
     AudioChirpletTimeMetricSummary,
+    PreparedTaskBasisAutoencoding,
     TaskBasisCoefficientMetricSummary,
     TaskMetricRelation,
     TaskMetricTable,
@@ -138,4 +139,3 @@ def audio_chirplet_task_metric_relation(
 
 
 __all__ = ["audio_chirplet_task_metric_relation"]
-    PreparedTaskBasisAutoencoding,
