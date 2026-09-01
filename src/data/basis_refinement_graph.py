@@ -445,9 +445,9 @@ def induced_refinement_topology(
         topology.index,
         selection.node_positions,
     )
-    return PackedBasisRefinementTopology(
-        index,
-        topology.node_mandatory.index_select(
+    return topology._replace(
+        index=index,
+        node_mandatory=topology.node_mandatory.index_select(
             0,
             selection.node_positions,
         ),

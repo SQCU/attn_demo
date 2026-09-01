@@ -47,8 +47,8 @@ from codec.task_basis_source_operations import (
     conditioned_task_basis_metric_relation,
     task_basis_evaluation_context,
 )
-from src.data.task_basis_types import CoefficientRowSelectionPreparation
 from src.data.header import (
+    CoefficientRowSelectionPreparation,
     accumulate_task_basis_document_span_receipt_relation,
     allocate_task_basis_document_receipt_relation,
     basis_rows_with_values,

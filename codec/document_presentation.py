@@ -31,7 +31,7 @@ from codec.task_basis_selection_serialization import (
     coefficient_row_budget_descriptor,
     task_basis_selection_coordinate_mapping,
 )
-from src.data.task_basis_types import (
+from src.data.header import (
     CoefficientRowSelectionPreparation,
 )
 from src.data.video_export import write_rgb_video

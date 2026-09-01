@@ -38,9 +38,12 @@ from src.data.audio_chirplet_types import (
 from src.data.header import (
     AnalyzedTaskBasisSource,
     CoefficientPopulationPreconditioning,
+    CoefficientRowSelectionPreparation,
     CoefficientRowPDFSelection,
     PackedBasisAutoencoding,
     PackedBasisRows,
+    PreparedTaskBasisAutoencoding,
+    PreparedTaskBasisMicrobatch,
     TaskMetricRelation,
     complete_task_basis_rows,
     bind_configured_coefficient_preconditioning,
@@ -63,7 +66,6 @@ from src.data.haar_task_basis import (
     haar_task_metric_relation,
     open_haar_task_basis_source,
 )
-from src.data.haar_coefficient_types import HaarTaskBasisSourceEvidence
 from src.data.motion_chirplet_source_documents import (
     MotionChirpletConfig,
     PackedMotionFields,
@@ -72,7 +74,6 @@ from src.data.motion_chirplet_source_documents import (
     open_motion_chirplet_source,
 )
 from src.data.finite_product_chirplet_documents import (
-    FiniteProductChirpletTaskSourceEvidence,
     finite_product_chirplet_coefficient_row_boundary,
 )
 from src.data.pulse_echo_source_documents import (
@@ -85,11 +86,6 @@ from src.data.pulse_echo_source_documents import (
 from src.data.task_basis_source_case import (
     TaskBasisSourceCase,
     TaskBasisSourceMember,
-)
-from src.data.task_basis_types import (
-    CoefficientRowSelectionPreparation,
-    PreparedTaskBasisAutoencoding,
-    PreparedTaskBasisMicrobatch,
 )
 
 
@@ -229,17 +225,13 @@ def prepare_analyzed_task_basis_source_autoencoding(
             boundary = audio_chirplet_coefficient_row_boundary(
                 complete_rows
             )
-        case HaarTaskBasisConfig(), HaarTaskBasisSourceEvidence():
+        case HaarTaskBasisConfig(), torch.Tensor():
             boundary = haar_coefficient_row_boundary(complete_rows)
-        case MotionChirpletConfig(), FiniteProductChirpletTaskSourceEvidence(
-                fields=PackedMotionFields()
-        ):
+        case MotionChirpletConfig(), PackedMotionFields():
             boundary = finite_product_chirplet_coefficient_row_boundary(
                 complete_rows
             )
-        case PulseEchoConfig(), FiniteProductChirpletTaskSourceEvidence(
-                fields=PackedPulseEchoFields()
-        ):
+        case PulseEchoConfig(), PackedPulseEchoFields():
             boundary = finite_product_chirplet_coefficient_row_boundary(
                 complete_rows
             )
@@ -315,19 +307,17 @@ def _task_basis_source_identities(
 
     match source_case, source_reference:
         case AudioChirpletConfig(), AudioChirpletSourceEvidence(
-            analysis=analysis
+            source_clips=source_clips
         ):
-            return analysis.sample_ids
-        case HaarTaskBasisConfig(), HaarTaskBasisSourceEvidence(
-            sample_ids=sample_ids
-        ):
-            return sample_ids
-        case MotionChirpletConfig(), FiniteProductChirpletTaskSourceEvidence(
-            fields=PackedMotionFields(source_identities=source_identities)
+            return source_clips.sample_ids
+        case HaarTaskBasisConfig(), torch.Tensor() as source_identities:
+            return source_identities
+        case MotionChirpletConfig(), PackedMotionFields(
+            source_identities=source_identities
         ):
             return source_identities
-        case PulseEchoConfig(), FiniteProductChirpletTaskSourceEvidence(
-            fields=PackedPulseEchoFields(source_identities=source_identities)
+        case PulseEchoConfig(), PackedPulseEchoFields(
+            source_identities=source_identities
         ):
             return source_identities
         case unsupported:

@@ -16,13 +16,10 @@ from codec.field_temporal_metric_relation import (
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
+    CoefficientRowSelectionPreparation,
     PackedBasisRows,
     TaskMetricRelation,
     synthesize_finite_product_chirplets,
-)
-from src.data.task_basis_types import CoefficientRowSelectionPreparation
-from src.data.finite_product_chirplet_documents import (
-    FiniteProductChirpletTaskSourceEvidence,
 )
 from src.data.motion_chirplet_source_documents import (
     PackedMotionFields,
@@ -41,9 +38,7 @@ def interpret_motion_chirplet_output(
     geometry,
 ) -> TaskBasisInterpretation:
     match prepared.source_reference:
-        case FiniteProductChirpletTaskSourceEvidence(
-            fields=PackedMotionFields() as fields,
-        ):
+        case PackedMotionFields() as fields:
             pass
         case unsupported:
             raise TypeError(

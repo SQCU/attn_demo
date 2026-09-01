@@ -30,7 +30,6 @@ from .header import (
     support_rms_log2_q16,
     unpack_subbands,
 )
-from .haar_coefficient_types import HaarTaskBasisSourceEvidence
 from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
 
 
@@ -369,15 +368,13 @@ def _haar_document_reductions_relation(
     prepared_layout: PreparedSourceDocumentLayout,
     complete_layout: CompleteTaskBasisDocumentLayout,
     sample_ids: Sequence[int] | torch.Tensor,
-    source_shapes: tuple[tuple[int, int], ...],
-    channel_counts: torch.Tensor,
-    level_counts: torch.Tensor,
 ) -> AnalyzedTaskBasisSource:
     """Attach analyzed Haar values to the already complete generic layout."""
 
     document_values, document_support_rms = zip(*documents, strict=True)
     device = document_values[0].device
     support_rms = torch.stack(document_support_rms)
+    channel_counts = prepared_layout.runtime_scalar_counts
     channel_capacity = int(channel_counts.max())
     prepared = materialize_prepared_source_documents(
         prepared_layout,
@@ -395,24 +392,10 @@ def _haar_document_reductions_relation(
             complete_layout,
             support_rms,
         ),
-        source_reference=HaarTaskBasisSourceEvidence(
-            sample_ids=torch.as_tensor(
-                sample_ids,
-                dtype=torch.int64,
-                device=device,
-            ),
-            heights=torch.tensor(
-                tuple(shape[0] for shape in source_shapes),
-                dtype=torch.int64,
-                device=device,
-            ),
-            widths=torch.tensor(
-                tuple(shape[1] for shape in source_shapes),
-                dtype=torch.int64,
-                device=device,
-            ),
-            channel_counts=channel_counts,
-            levels=level_counts,
+        source_reference=torch.as_tensor(
+            sample_ids,
+            dtype=torch.int64,
+            device=device,
         ),
     )
 
@@ -453,20 +436,6 @@ def coefficient_batch_haar_relation(
         prepared_layout,
         complete_layout,
         sample_ids,
-        tuple(
-            (archive_layout.height, archive_layout.width)
-            for archive_layout in archive_layouts
-        ),
-        torch.tensor(
-            tuple(archive_layout.channels for archive_layout in archive_layouts),
-            dtype=torch.int64,
-            device=coefficients.bricks.device,
-        ),
-        torch.tensor(
-            tuple(archive_layout.levels for archive_layout in archive_layouts),
-            dtype=torch.int64,
-            device=coefficients.bricks.device,
-        ),
     )
 
 
@@ -481,7 +450,6 @@ def packed_subbands_haar_relation(
 ) -> AnalyzedTaskBasisSource:
     """Attach procedural Haar analysis to its precompiled shared layout."""
 
-    device = documents[0].approx.values.device
     return _haar_document_reductions_relation(
         tuple(
             _packed_subbands_document_reduction(
@@ -494,17 +462,6 @@ def packed_subbands_haar_relation(
         prepared_layout,
         complete_layout,
         sample_ids,
-        tuple(document.shapes[0] for document in documents),
-        torch.tensor(
-            tuple(document.approx.values.shape[1] for document in documents),
-            dtype=torch.int64,
-            device=device,
-        ),
-        torch.tensor(
-            tuple(document.levels for document in documents),
-            dtype=torch.int64,
-            device=device,
-        ),
     )
 
 

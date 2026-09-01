@@ -9,7 +9,7 @@ from codec.task_basis_selection_serialization import (
     complete_coefficient_row_pdf_producer_from_value,
     coefficient_row_budget_from_value,
 )
-from src.data.task_basis_types import (
+from src.data.header import (
     CoefficientRowSelectionPreparation,
 )
 

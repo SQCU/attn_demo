@@ -11,10 +11,7 @@ from .audio_chirplet_analysis import (
     compile_audio_complete_frame_analysis_plan,
     materialize_audio_complete_frame_values,
 )
-from .audio_chirplet_types import (
-    AudioChirpletAnalysisEvidence,
-    AudioChirpletConfig,
-)
+from .audio_chirplet_types import AudioChirpletConfig
 from .audio_opus_donor import (
     AudioOpusDonorPopulation,
     AudioOpusDonorTransportTelemetry,
@@ -77,15 +74,15 @@ class PackedAudioChirpletDonorEvidence(NamedTuple):
 
 
 class AudioChirpletSourceEvidence(NamedTuple):
-    """Source-owned PCM, codec, and task-metric coordinates.
+    """Intact source PCM/identity relation plus compact codec receipts.
 
     Complete coefficient analysis lives in ``CompleteTaskBasisDocuments``;
+    analysis and synthesis operands live in its self-describing geometry;
     realized selection and its receipts live in the shared selected product.
     """
 
     source_clips: PackedAudioClips
     donor_evidence: PackedAudioChirpletDonorEvidence
-    analysis: AudioChirpletAnalysisEvidence
 
 
 def audio_chirplet_rate_authority_from_source_configuration(

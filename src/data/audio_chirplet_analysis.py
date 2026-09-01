@@ -9,7 +9,6 @@ from typing import NamedTuple
 import torch
 
 from .audio_chirplet_types import (
-    AudioChirpletAnalysisEvidence,
     AudioChirpletConfig,
     CHIRPLET_BOUNDARY_RECORD,
     CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD,
@@ -47,6 +46,7 @@ from .header import (
     mix_uint64,
     packed_owner_ids,
     refinement_schedule_event_rows,
+    source_order_values,
     stacked_axis_records,
     support_rms_log2_q16,
     unsigned_remainder,
@@ -106,7 +106,6 @@ class _AudioWindowPyramidStructure(NamedTuple):
 class _AudioWindowValuePlan(NamedTuple):
     """Audio-owned window, demodulation assignment, and pyramid operands."""
 
-    window_family: int
     window: _AudioWindowStructure
     pyramid: _AudioWindowPyramidStructure
 
@@ -121,10 +120,9 @@ class AudioCompleteFrameAnalysisPlan(NamedTuple):
 
 
 class AnalyzedAudioChirpletDocuments(NamedTuple):
-    """Shared complete documents plus audio evidence and row swizzle."""
+    """Shared complete documents plus the donor-analysis row swizzle."""
 
     complete: CompleteTaskBasisDocuments
-    evidence: AudioChirpletAnalysisEvidence
     generator_to_serialized_row_positions: torch.Tensor
 
 
@@ -397,7 +395,6 @@ def compile_audio_complete_frame_analysis_plan(
     structure = _compile_complete_frame_structure(geometry, sample_ids, config)
     window_values = tuple(
         _AudioWindowValuePlan(
-            window_family=window_family,
             window=window,
             pyramid=_compile_window_pyramid_structure(structure, window),
         )
@@ -469,7 +466,7 @@ def compile_audio_complete_frame_analysis_plan(
                             (
                                 torch.full(
                                     (node_count,),
-                                    value_plan.window_family,
+                                    window.window_family,
                                     dtype=torch.int64,
                                     device=device,
                                 ),
@@ -521,11 +518,13 @@ def compile_audio_complete_frame_analysis_plan(
         return_inverse=True,
     )
     root_order = lexicographic_relation_order(unique_roots)
-    old_to_new = torch.empty_like(root_order)
-    old_to_new.scatter_(
-        0,
+    old_to_new = source_order_values(
+        torch.arange(
+            root_order.shape[0],
+            dtype=torch.int64,
+            device=root_order.device,
+        ),
         root_order,
-        torch.arange(root_order.shape[0], device=root_order.device),
     )
     ordered_roots = unique_roots.index_select(0, root_order)
     root_documents = ordered_roots[:, 0]
@@ -653,24 +652,6 @@ def materialize_audio_complete_frame_values(
     return torch.cat(value_parts)
 
 
-def _generator_to_serialized_row_swizzle(
-    serialized_input_row_positions: torch.Tensor,
-) -> torch.Tensor:
-    """Compile the inverse of the shared lowerer's structural row order."""
-
-    generator_to_serialized = torch.empty_like(serialized_input_row_positions)
-    generator_to_serialized.scatter_(
-        0,
-        serialized_input_row_positions,
-        torch.arange(
-            serialized_input_row_positions.shape[0],
-            dtype=torch.int64,
-            device=serialized_input_row_positions.device,
-        ),
-    )
-    return generator_to_serialized
-
-
 def _axis_geometry(
     sample_counts: torch.Tensor,
     sample_rate: int,
@@ -729,7 +710,7 @@ def _axis_geometry(
 
 def _source_geometry(
     sample_counts: torch.Tensor,
-    sample_ids: torch.Tensor,
+    assignment_phases: torch.Tensor,
     sample_rate: int,
     root_epoch_samples: int,
     common_time_quantum: int,
@@ -738,10 +719,6 @@ def _source_geometry(
 ) -> PackedGeometryPayloadRows:
     document_count = sample_counts.shape[0]
     rate_count = len(config.chirp_rates_hz_per_second)
-    assignment_phases = audio_chirplet_rate_assignment_phases(
-        sample_ids,
-        rate_count,
-    )
     row_width = 8
     header = torch.zeros(row_width, dtype=torch.int64, device=device)
     header[:] = header.new_tensor(
@@ -939,7 +916,7 @@ def analyze_audio_chirplet_complete_frame(
         refinement_schedule=refinement_schedule,
         source_geometry=_source_geometry(
             sample_counts,
-            clips.sample_ids,
+            structure.assignment_phases,
             clips.sample_rate,
             root_epoch_samples,
             common_time_quantum,
@@ -994,34 +971,17 @@ def analyze_audio_chirplet_complete_frame(
         complete_layout,
         support_rms,
     )
-    evidence = AudioChirpletAnalysisEvidence(
-        sample_counts=sample_counts,
-        channel_counts=(
-            clips.samples.geometry.runtime_scalar_counts.to(torch.int64)
-        ),
-        sample_rate=clips.sample_rate,
-        window_lengths=config.window_lengths,
-        hop_lengths=config.hop_lengths,
-        window_start_samples=tuple(
-            _first_window_start(length, config.window_law)
-            for length in config.window_lengths
-        ),
-        chirp_rates_hz_per_second=config.chirp_rates_hz_per_second,
-        window_law=config.window_law,
-        boundary_law=config.boundary_law,
-        root_epoch_samples=root_epoch_samples,
-        common_time_quantum_samples=common_time_quantum,
-        sample_ids=clips.sample_ids,
-        duration_indices=clips.duration_indices,
-        media_indices=clips.media_indices,
-        media_start_samples=clips.media_start_samples,
-        artifact_ids=clips.artifact_ids,
-    )
     return AnalyzedAudioChirpletDocuments(
         complete=complete,
-        evidence=evidence,
         generator_to_serialized_row_positions=(
-            _generator_to_serialized_row_swizzle(
+            source_order_values(
+                torch.arange(
+                    prepared_layout.serialized_input_row_positions.shape[0],
+                    dtype=torch.int64,
+                    device=(
+                        prepared_layout.serialized_input_row_positions.device
+                    ),
+                ),
                 prepared_layout.serialized_input_row_positions,
             )
         ),
@@ -1032,8 +992,6 @@ __all__ = [
     "AnalyzedAudioChirpletDocuments",
     "AudioCompleteFrameAnalysisPlan",
     "analyze_audio_chirplet_complete_frame",
-    "audio_chirplet_assigned_rate_indices",
-    "audio_chirplet_demodulations",
     "audio_chirplet_rate_assignment_phases",
     "compile_audio_complete_frame_analysis_plan",
     "materialize_audio_complete_frame_values",

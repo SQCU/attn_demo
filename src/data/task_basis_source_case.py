@@ -10,9 +10,9 @@ from .audio_chirplet_types import (
     audio_chirplet_config_from_mapping,
 )
 from .coefficient_population_preconditioning import (
+    CoefficientPopulationPreconditioning,
     coefficient_population_preconditioning_from_mapping,
 )
-from .header import CoefficientPopulationPreconditioning
 from .haar_task_basis import (
     HaarTaskBasisConfig,
     haar_task_basis_config_from_mapping,

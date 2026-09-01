@@ -5,16 +5,17 @@ from typing import NamedTuple
 import torch
 
 from .audio_chirplet_types import (
-    AudioChirpletAnalysisEvidence,
     CHIRP_RATE_ADDRESS_COLUMN,
     SIGNED_FREQUENCY_ADDRESS_COLUMN,
     WINDOW_FAMILY_ADDRESS_COLUMN,
     WINDOW_ORDINAL_ADDRESS_COLUMN,
 )
+from .audio_media import PackedAudioClips
 from .header import (
     BasisCoefficientUnion,
     PackedBasisLayout,
     PackedBasisRows,
+    RecoveredAudioChirpletFunctional,
     SelectedTaskBasisDocuments,
     TaskMetricRelation,
     TaskMetricTable,
@@ -27,19 +28,13 @@ from .header import (
     finalize_normalized_group_histogram_kl,
     packed_owner_ids,
     primary_task_basis_document_metrics,
+    source_order_values,
     weighted_grouped_coordinate_covariance,
 )
 
 
 _AUDIO_METRIC_REDUCTION_CHUNK_ROWS = 65536
 _AUDIO_PRESENTATION_BINS_PER_SECOND = 24
-
-
-class _AudioPresentationOperands(NamedTuple):
-    window_lengths: torch.Tensor
-    hop_lengths: torch.Tensor
-    window_start_samples: torch.Tensor
-    chirp_rates_hz_per_second: torch.Tensor
 
 
 class _CompactAudioTimeBins(NamedTuple):
@@ -49,44 +44,42 @@ class _CompactAudioTimeBins(NamedTuple):
     time_bins: torch.Tensor
 
 
-def _audio_presentation_operands(
-    target: AudioChirpletAnalysisEvidence,
-    device: torch.device,
-) -> _AudioPresentationOperands:
-    return _AudioPresentationOperands(
-        window_lengths=torch.tensor(
-            target.window_lengths,
-            dtype=torch.int64,
-            device=device,
-        ),
-        hop_lengths=torch.tensor(
-            target.hop_lengths,
-            dtype=torch.int64,
-            device=device,
-        ),
-        window_start_samples=torch.tensor(
-            target.window_start_samples,
-            dtype=torch.int64,
-            device=device,
-        ),
-        chirp_rates_hz_per_second=torch.tensor(
-            target.chirp_rates_hz_per_second,
-            dtype=torch.float64,
-            device=device,
-        ),
+def _positions_by_packed_ordinal(
+    document_offsets: torch.Tensor,
+    ordinals: torch.Tensor,
+) -> torch.Tensor:
+    documents = packed_owner_ids(document_offsets)
+    positions = torch.arange(
+        ordinals.shape[0],
+        dtype=torch.int64,
+        device=ordinals.device,
+    )
+    return source_order_values(
+        positions,
+        document_offsets.index_select(0, documents) + ordinals,
     )
 
 
 def _presentation_time_samples(
-    operands: _AudioPresentationOperands,
+    functional: RecoveredAudioChirpletFunctional,
+    window_positions_by_ordinal: torch.Tensor,
+    document_ids: torch.Tensor,
     addresses: torch.Tensor,
 ) -> torch.Tensor:
     window_families = addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN]
-    window_lengths = operands.window_lengths.index_select(0, window_families)
-    hop_lengths = operands.hop_lengths.index_select(0, window_families)
-    window_starts = operands.window_start_samples.index_select(
+    window_ordinal_positions = (
+        functional.window_document_offsets.index_select(0, document_ids)
+        + window_families
+    )
+    window_positions = window_positions_by_ordinal.index_select(
         0,
-        window_families,
+        window_ordinal_positions,
+    )
+    window_lengths = functional.window_lengths.index_select(0, window_positions)
+    hop_lengths = functional.hop_lengths.index_select(0, window_positions)
+    window_starts = functional.first_window_start_samples.index_select(
+        0,
+        window_positions,
     )
     return (
         window_starts
@@ -96,26 +89,32 @@ def _presentation_time_samples(
 
 
 def _presentation_time_bins(
-    target: AudioChirpletAnalysisEvidence,
-    operands: _AudioPresentationOperands,
+    functional: RecoveredAudioChirpletFunctional,
+    window_positions_by_ordinal: torch.Tensor,
+    document_ids: torch.Tensor,
     addresses: torch.Tensor,
 ) -> torch.Tensor:
     return torch.div(
-        _presentation_time_samples(operands, addresses)
+        _presentation_time_samples(
+            functional,
+            window_positions_by_ordinal,
+            document_ids,
+            addresses,
+        )
         * _AUDIO_PRESENTATION_BINS_PER_SECOND,
-        target.sample_rate,
+        functional.sample_rates.index_select(0, document_ids),
         rounding_mode="floor",
     )
 
 
 def _compact_audio_time_bins(
-    target: AudioChirpletAnalysisEvidence,
+    functional: RecoveredAudioChirpletFunctional,
+    window_positions_by_ordinal: torch.Tensor,
     union: BasisCoefficientUnion,
-    operands: _AudioPresentationOperands,
 ) -> _CompactAudioTimeBins:
     """Discover the compact per-document bin ranges in bounded row covers."""
 
-    document_count = target.sample_counts.shape[0]
+    document_count = functional.sample_counts.shape[0]
     integer_range = torch.iinfo(torch.int64)
     minimum_by_document = torch.full(
         (document_count,),
@@ -141,8 +140,9 @@ def _compact_audio_time_bins(
         row_slice = slice(begin, begin + length)
         document_ids = union.document_ids[row_slice]
         time_bins = _presentation_time_bins(
-            target,
-            operands,
+            functional,
+            window_positions_by_ordinal,
+            document_ids,
             union.addresses[row_slice],
         )
         minimum_by_document = minimum_by_document.scatter_reduce(
@@ -208,15 +208,16 @@ def _time_bin_groups(
 
 
 def _frame_relation(
-    target: AudioChirpletAnalysisEvidence,
+    functional: RecoveredAudioChirpletFunctional,
+    window_positions_by_ordinal: torch.Tensor,
     union: BasisCoefficientUnion,
     complete_layout: PackedBasisLayout,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    operands = _audio_presentation_operands(
-        target,
-        union.addresses.device,
+    compact = _compact_audio_time_bins(
+        functional,
+        window_positions_by_ordinal,
+        union,
     )
-    compact = _compact_audio_time_bins(target, union, operands)
     group_count = compact.document_ids.shape[0]
     target_rows = torch.zeros(
         group_count,
@@ -252,8 +253,9 @@ def _frame_relation(
         row_slice = slice(begin, begin + length)
         document_ids = union.document_ids[row_slice]
         time_bins = _presentation_time_bins(
-            target,
-            operands,
+            functional,
+            window_positions_by_ordinal,
+            document_ids,
             union.addresses[row_slice],
         )
         groups = _time_bin_groups(compact, document_ids, time_bins)
@@ -337,7 +339,7 @@ def _frame_relation(
 
 
 def _component_histogram_relation(
-    target: AudioChirpletAnalysisEvidence,
+    functional: RecoveredAudioChirpletFunctional,
     scalar_capacity: int,
     union: BasisCoefficientUnion,
     complete_layout: PackedBasisLayout,
@@ -345,7 +347,7 @@ def _component_histogram_relation(
     document_ids, scalar_lanes, divergence = basis_scalar_histogram_kl(
         union,
         complete_layout,
-        target.channel_counts * 2,
+        functional.channel_counts * 2,
         scalar_capacity=scalar_capacity,
     )
     return (
@@ -357,7 +359,9 @@ def _component_histogram_relation(
 
 
 def _normalized_error_coordinates(
-    target: AudioChirpletAnalysisEvidence,
+    functional: RecoveredAudioChirpletFunctional,
+    window_positions_by_ordinal: torch.Tensor,
+    rate_positions_by_ordinal: torch.Tensor,
     union: BasisCoefficientUnion,
 ) -> tuple[tuple[str, ...], torch.Tensor]:
     coordinate_names = (
@@ -366,33 +370,53 @@ def _normalized_error_coordinates(
         "signed_frequency",
         "chirp_rate",
     )
-    operands = _audio_presentation_operands(
-        target,
-        union.addresses.device,
-    )
     addresses = union.addresses
     document_ids = union.document_ids
     window_family = addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN]
-    window_lengths = operands.window_lengths.index_select(
+    window_ordinal_positions = (
+        functional.window_document_offsets.index_select(0, document_ids)
+        + window_family
+    )
+    window_positions = window_positions_by_ordinal.index_select(
         0,
-        window_family,
+        window_ordinal_positions,
+    )
+    window_lengths = functional.window_lengths.index_select(
+        0,
+        window_positions,
     ).to(torch.float64)
+    rate_ordinal_positions = (
+        functional.chirp_rate_document_offsets.index_select(0, document_ids)
+        + addresses[:, CHIRP_RATE_ADDRESS_COLUMN]
+    )
+    rate_positions = rate_positions_by_ordinal.index_select(
+        0,
+        rate_ordinal_positions,
+    )
+    window_family_counts = functional.window_document_offsets.diff()
     coordinates = torch.stack(
         (
             window_family.to(torch.float64)
-            / max(len(target.window_lengths) - 1, 1),
-            _presentation_time_samples(operands, addresses).to(torch.float64)
-            / target.sample_counts.index_select(
+            / (window_family_counts.index_select(0, document_ids) - 1).clamp_min(
+                1
+            ),
+            _presentation_time_samples(
+                functional,
+                window_positions_by_ordinal,
+                document_ids,
+                addresses,
+            ).to(torch.float64)
+            / functional.sample_counts.index_select(
                 0,
                 document_ids,
             ).clamp_min(1),
             addresses[:, SIGNED_FREQUENCY_ADDRESS_COLUMN].to(torch.float64)
             / (0.5 * window_lengths),
-            operands.chirp_rates_hz_per_second.index_select(
+            functional.chirp_rates_q16.to(torch.float64).index_select(
                 0,
-                addresses[:, CHIRP_RATE_ADDRESS_COLUMN],
+                rate_positions,
             )
-            / operands.chirp_rates_hz_per_second.abs().amax().clamp_min(1.0),
+            / functional.chirp_rates_q16.abs().amax().clamp_min(1),
         ),
         dim=1,
     )
@@ -400,7 +424,8 @@ def _normalized_error_coordinates(
 
 
 def measure_audio_chirplet_relation(
-    source: AudioChirpletAnalysisEvidence,
+    source: PackedAudioClips,
+    functional: RecoveredAudioChirpletFunctional,
     target: SelectedTaskBasisDocuments,
     conditioning_rows: PackedBasisRows,
     conditioning_energy: torch.Tensor,
@@ -418,21 +443,32 @@ def measure_audio_chirplet_relation(
         complete_layout,
     )
     task_union = primary.task_union
+    window_positions_by_ordinal = _positions_by_packed_ordinal(
+        functional.window_document_offsets,
+        functional.window_family_ordinals,
+    )
+    rate_positions_by_ordinal = _positions_by_packed_ordinal(
+        functional.chirp_rate_document_offsets,
+        functional.chirp_rate_ordinals,
+    )
     frame_coordinates, frame_columns = _frame_relation(
-        source,
+        functional,
+        window_positions_by_ordinal,
         task_union,
         complete_layout,
     )
     component_documents, channels, complex_parts, histogram_kl = (
         _component_histogram_relation(
-            source,
+            functional,
             scalar_capacity,
             task_union,
             complete_layout,
         )
     )
     coordinate_names, normalized_coordinates = _normalized_error_coordinates(
-        source,
+        functional,
+        window_positions_by_ordinal,
+        rate_positions_by_ordinal,
         task_union,
     )
     covariance_names, covariance = weighted_grouped_coordinate_covariance(
@@ -440,11 +476,11 @@ def measure_audio_chirplet_relation(
         task_union.document_ids,
         normalized_coordinates,
         coordinate_names,
-        group_count=source.sample_counts.shape[0],
+        group_count=functional.sample_counts.shape[0],
         metric_name_prefix="coefficient_error_covariance_",
         chunk_rows=_AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
     )
-    duration_seconds = source.sample_counts / source.sample_rate
+    duration_seconds = functional.sample_counts / functional.sample_rates
     audio_document_columns = torch.stack(
         (
             primary.autoencoding_squared_error

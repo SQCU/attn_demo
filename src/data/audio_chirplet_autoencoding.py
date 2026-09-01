@@ -126,9 +126,8 @@ def analyze_audio_chirplet_source(
     return AnalyzedTaskBasisSource(
         complete=complete,
         source_reference=AudioChirpletSourceEvidence(
-            source_clips=clips,
-            donor_evidence=donor,
-            analysis=complete_analysis.evidence,
+            clips,
+            donor,
         ),
     )
 

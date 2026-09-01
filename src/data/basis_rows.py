@@ -87,15 +87,27 @@ def select_basis_row_layout_positions(
         document_ids,
         minlength=document_count,
     )
-    return PackedBasisRowLayout(
-        layout.addresses.index_select(0, row_positions),
-        layout.root_span_positions.index_select(0, row_positions),
-        layout.refinement_stages.index_select(0, row_positions),
-        layout.refinement_node_positions.index_select(0, row_positions),
-        layout.complete_row_positions.index_select(0, row_positions),
-        layout.valid_counts.index_select(0, row_positions),
-        document_ids,
-        exclusive_prefix_offsets(document_counts),
+    return layout._replace(
+        addresses=layout.addresses.index_select(0, row_positions),
+        root_span_positions=layout.root_span_positions.index_select(
+            0,
+            row_positions,
+        ),
+        refinement_stages=layout.refinement_stages.index_select(
+            0,
+            row_positions,
+        ),
+        refinement_node_positions=layout.refinement_node_positions.index_select(
+            0,
+            row_positions,
+        ),
+        complete_row_positions=layout.complete_row_positions.index_select(
+            0,
+            row_positions,
+        ),
+        valid_counts=layout.valid_counts.index_select(0, row_positions),
+        document_ids=document_ids,
+        document_offsets=exclusive_prefix_offsets(document_counts),
     )
 
 
@@ -199,12 +211,19 @@ def select_basis_layout_positions(
 ) -> PackedBasisLayout:
     """Select every enriched row-layout operand through one row relation."""
 
-    return PackedBasisLayout(
-        select_basis_row_layout_positions(layout.rows, row_positions),
-        layout.complete_row_storage_positions.index_select(0, row_positions),
-        layout.projection_family_ids.index_select(0, row_positions),
-        layout.population_sigma_positions.index_select(0, row_positions),
-        layout.population_sigma,
+    return layout._replace(
+        rows=select_basis_row_layout_positions(layout.rows, row_positions),
+        complete_row_storage_positions=(
+            layout.complete_row_storage_positions.index_select(0, row_positions)
+        ),
+        projection_family_ids=layout.projection_family_ids.index_select(
+            0,
+            row_positions,
+        ),
+        population_sigma_positions=layout.population_sigma_positions.index_select(
+            0,
+            row_positions,
+        ),
     )
 
 
@@ -254,7 +273,7 @@ def select_basis_layout_rows(
         rows.layout.document_ids,
         rows.layout.complete_row_positions,
     )
-    return PackedBasisLayout(
+    return complete_layout._replace(
         rows=rows.layout,
         complete_row_storage_positions=positions,
         projection_family_ids=(
@@ -266,7 +285,6 @@ def select_basis_layout_rows(
                 positions,
             )
         ),
-        population_sigma=complete_layout.population_sigma,
     )
 
 

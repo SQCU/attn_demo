@@ -9,10 +9,13 @@ import torch
 
 from .header import (
     AnalyzedTaskBasisSource,
+    HaarSynthesisGeometry,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
     PackedBasisRows,
+    PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
+    haar_synthesis_geometry,
     primary_task_basis_document_metrics,
     task_basis_coordinate_metric_relation,
 )
@@ -21,17 +24,11 @@ from .haar_coefficient_source import (
     packed_subbands_haar_relation,
     prepare_haar_document_layouts,
 )
-from .haar_coefficient_types import HaarTaskBasisSourceEvidence
 from .sources.dragon import (
     dragon_haar_document_recipes,
     dragon_haar_subband_documents,
     open_source as open_dragon_source,
 )
-from .task_basis_types import (
-    PreparedTaskBasisAutoencoding,
-)
-
-
 class HaarTaskBasisConfig(NamedTuple):
     levels: int
     support_rms_law: str
@@ -88,11 +85,18 @@ def haar_task_metric_relation(
 ) -> TaskMetricRelation:
     target = prepared.target
     match prepared.source_reference:
-        case HaarTaskBasisSourceEvidence() as source_evidence:
+        case torch.Tensor() as source_identities:
             pass
         case unsupported:
             raise TypeError(
                 f"Haar metric has no source evidence {unsupported!r}"
+            )
+    match haar_synthesis_geometry(target.geometry):
+        case HaarSynthesisGeometry() as source_geometry:
+            pass
+        case unsupported:
+            raise TypeError(
+                f"Haar metric has no synthesis geometry {unsupported!r}"
             )
     primary_metrics = primary_task_basis_document_metrics(
         target,
@@ -105,15 +109,15 @@ def haar_task_metric_relation(
     normalized_coordinates = torch.stack(
         (
             task_union.addresses[:, 0].to(torch.float32)
-            / source_evidence.levels.index_select(
+            / source_geometry.levels.index_select(
                 0, task_union.document_ids
             ).clamp_min(1),
             task_union.addresses[:, 1].to(torch.float32)
-            / source_evidence.heights.index_select(
+            / source_geometry.heights.index_select(
                 0, task_union.document_ids
             ).clamp_min(1),
             task_union.addresses[:, 2].to(torch.float32)
-            / source_evidence.widths.index_select(
+            / source_geometry.widths.index_select(
                 0, task_union.document_ids
             ).clamp_min(1),
             task_union.addresses[:, 3].to(torch.float32) / 3.0,
@@ -123,8 +127,8 @@ def haar_task_metric_relation(
     return task_basis_coordinate_metric_relation(
         primary_metrics,
         prepared.encoder.complete_layout,
-        source_evidence.sample_ids,
-        source_evidence.channel_counts,
+        source_identities,
+        source_geometry.channel_counts,
         normalized_coordinates,
         ("basis_round", "row", "column", "orientation"),
         basis_name="orthonormal_haar_2d_v1",

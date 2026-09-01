@@ -9,11 +9,13 @@ axis spacings, analysis operands, and any additional exact-dual operand rows.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import NamedTuple
 
 import torch
 
 from .header import (
+    CHIRP_RATE_Q16_DENOMINATOR,
     CompleteTaskBasisDocuments,
     PackedBasisRows,
     PackedCausalRootSpans,
@@ -44,27 +46,63 @@ from .header import (
 )
 
 
-class FiniteProductChirpletSourceEvidence(NamedTuple):
-    """Rank-generic finite-product synthesis and metric operands."""
+class FiniteProductChirpletFunctional(NamedTuple):
+    """Shared finite-product analysis operands inside a distinct source case."""
 
-    blocks: PackedFiniteProductBlockCoordinates
-    block_extents: torch.Tensor
-    field_geometry: PackedSampledFieldGeometry
-    padded_domain_extents: torch.Tensor
-
-
-class AnalyzedFiniteProductChirpletDocuments(NamedTuple):
-    """Shared complete task documents plus finite-product source evidence."""
-
-    complete: CompleteTaskBasisDocuments
-    source_evidence: FiniteProductChirpletSourceEvidence
+    block_extents: tuple[int, ...]
+    chirp_rates_cycles_per_block: tuple[float, ...]
+    boundary_law: str
+    support_rms_law: str
 
 
-class FiniteProductChirpletTaskSourceEvidence(NamedTuple):
-    """Source-owned fields paired with shared synthesis and metric operands."""
+def finite_product_chirplet_functional_from_mapping(
+    values: Mapping[str, object],
+    *,
+    rank: int,
+    scope: str,
+) -> FiniteProductChirpletFunctional:
+    """Resolve the one admitted finite-product functional configuration."""
 
-    fields: object
-    chirplet: FiniteProductChirpletSourceEvidence
+    match values:
+        case {
+            "block_extents": list() as block_extents,
+            "chirp_rates_cycles_per_block": list() as chirp_rates,
+            "boundary_law": (
+                "periodic_block_zero_extended_terminal_v1" as boundary_law
+            ),
+            "support_rms_law": (
+                "document_coefficient_row_l2_rms_v1" as support_rms_law
+            ),
+            **remaining,
+        }:
+            match tuple(remaining):
+                case ():
+                    pass
+                case unsupported:
+                    raise TypeError(
+                        f"unsupported {scope} operands {unsupported!r}"
+                    )
+        case unsupported:
+            raise TypeError(
+                f"unsupported {scope} configuration {unsupported!r}"
+            )
+    extents = tuple(int(value) for value in block_extents)
+    rates = tuple(float(value) for value in chirp_rates)
+    match len(extents), len(rates):
+        case retained_extent_rank, retained_rate_rank if (
+            retained_extent_rank == rank and retained_rate_rank == rank
+        ):
+            return FiniteProductChirpletFunctional(
+                extents,
+                rates,
+                boundary_law,
+                support_rms_law,
+            )
+        case malformed:
+            raise TypeError(
+                f"{scope} block extents and chirp rates must both have "
+                f"rank {rank}: {malformed!r}"
+            )
 
 
 def finite_product_chirplet_coefficient_row_boundary(
@@ -370,33 +408,48 @@ def _axis_geometry(
 
 def prepare_complete_finite_product_chirplet_documents(
     fields: PackedSampledFields,
-    block_extents: torch.Tensor,
-    chirp_rates_q16: torch.Tensor,
+    functional: FiniteProductChirpletFunctional,
     temporal_axis_count: int,
-    temporal_root_block_extents: torch.Tensor,
-    address_column_count: int,
+    temporal_root_block_extents: tuple[int, ...],
     axis_spacing_numerators: torch.Tensor,
     axis_spacing_denominators: torch.Tensor,
     additional_synthesis_geometry: PackedGeometryPayloadRows,
     *,
-    support_rms_law: str,
     descriptor_width: int,
-) -> AnalyzedFiniteProductChirpletDocuments:
+) -> CompleteTaskBasisDocuments:
     """Apply one support-RMS-bound finite-product analysis/lowering."""
 
-    field_geometry = fields.geometry
-    geometry_device = field_geometry.domain_extents.device
-    extents = block_extents.to(dtype=torch.int64, device=geometry_device)
-    rates = chirp_rates_q16.to(dtype=torch.int64, device=geometry_device)
-    document_count = field_geometry.document_offsets.shape[0] - 1
-    match rates.ndim:
-        case 1:
-            rates = rates[None].expand(document_count, -1)
-        case 2:
+    match functional:
+        case FiniteProductChirpletFunctional(
+            block_extents,
+            chirp_rates_cycles_per_block,
+            "periodic_block_zero_extended_terminal_v1",
+            support_rms_law,
+        ):
             pass
         case unsupported:
-            raise TypeError(f"chirp-rate relation must have rank one or two, got {unsupported}")
-    root_block_extents = temporal_root_block_extents.to(
+            raise TypeError(
+                f"unsupported finite-product functional {unsupported!r}"
+            )
+    field_geometry = fields.geometry
+    geometry_device = field_geometry.domain_extents.device
+    extents = torch.tensor(
+        block_extents,
+        dtype=torch.int64,
+        device=geometry_device,
+    )
+    rates = torch.round(
+        torch.tensor(
+            chirp_rates_cycles_per_block,
+            dtype=torch.float32,
+            device=geometry_device,
+        )
+        * CHIRP_RATE_Q16_DENOMINATOR
+    ).to(torch.int64)
+    document_count = field_geometry.document_offsets.shape[0] - 1
+    rates = rates[None].expand(document_count, -1)
+    root_block_extents = torch.tensor(
+        temporal_root_block_extents,
         dtype=torch.int64,
         device=geometry_device,
     )
@@ -434,7 +487,6 @@ def prepare_complete_finite_product_chirplet_documents(
         extents,
         tuple(schedules),
         temporal_axis_count,
-        address_column_count,
     )
     prepared_layout = lower_declared_document_layout(
         structure.layout,
@@ -501,25 +553,16 @@ def prepare_complete_finite_product_chirplet_documents(
         analyzed.values,
         support_rms_log2_q16(support_rms),
     )
-    return AnalyzedFiniteProductChirpletDocuments(
-        complete=complete_task_basis_documents(
-            prepared,
-            complete_layout,
-            support_rms,
-        ),
-        source_evidence=FiniteProductChirpletSourceEvidence(
-            blocks=blocks,
-            block_extents=extents,
-            field_geometry=field_geometry,
-            padded_domain_extents=analyzed.plan.padded_domain_extents,
-        ),
+    return complete_task_basis_documents(
+        prepared,
+        complete_layout,
+        support_rms,
     )
 
 
 __all__ = [
-    "AnalyzedFiniteProductChirpletDocuments",
-    "FiniteProductChirpletSourceEvidence",
-    "FiniteProductChirpletTaskSourceEvidence",
+    "FiniteProductChirpletFunctional",
+    "finite_product_chirplet_functional_from_mapping",
     "finite_product_chirplet_coefficient_row_boundary",
     "prepare_complete_finite_product_chirplet_documents",
 ]

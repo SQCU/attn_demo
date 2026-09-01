@@ -125,7 +125,7 @@ class FiniteProductChirpletAnalysisPlan(NamedTuple):
 
 
 class PackedFiniteProductChirpletRows(NamedTuple):
-    """Values attached to one compiled complete coefficient relation.
+    """Analyzed values and their source-owned support statistic.
 
     ``support_rms`` is the exact
     ``document_coefficient_row_l2_rms_v1`` tensor over the live interleaved
@@ -134,7 +134,6 @@ class PackedFiniteProductChirpletRows(NamedTuple):
     """
 
     values: torch.Tensor
-    plan: FiniteProductChirpletAnalysisPlan
     support_rms: torch.Tensor
 
 
@@ -812,7 +811,6 @@ def compile_finite_product_chirplet_structure(
     block_extents: torch.Tensor,
     schedules: tuple[ProductRefinementSchedule, ...],
     temporal_axis_count: int,
-    address_column_count: int,
 ) -> FiniteProductChirpletAnalysisPlan:
     """Compile the complete row schedule without reading sampled values."""
 
@@ -960,7 +958,7 @@ def compile_finite_product_chirplet_structure(
             runtime_scalar_counts=geometry.runtime_scalar_counts * 2,
             address_column_counts=torch.full(
                 (document_count,),
-                address_column_count,
+                1 + 2 * rank,
                 dtype=torch.int64,
                 device=geometry.domain_extents.device,
             ),
@@ -1042,7 +1040,6 @@ def analyze_finite_product_chirplets(
         )
     return PackedFiniteProductChirpletRows(
         values=torch.cat(value_parts),
-        plan=plan,
         support_rms=torch.stack(support_rms_parts),
     )
 

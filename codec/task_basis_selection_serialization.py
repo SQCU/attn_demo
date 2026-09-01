@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from codec.literal_numeric import literal_integer
-from src.data.task_basis_types import (
+from src.data.header import (
     CoefficientRowSelectionPreparation,
     UniformIntegerCoefficientRowBudgetDistribution,
 )

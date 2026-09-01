@@ -35,7 +35,7 @@ from codec.task_basis_training_contract import (
     task_basis_training_contract_sha256,
 )
 from codec.repository_paths import repository_reference
-from src.data.task_basis_types import (
+from src.data.header import (
     UniformIntegerCoefficientRowBudgetDistribution,
 )
 from tools.direct_style import write_json_atomic

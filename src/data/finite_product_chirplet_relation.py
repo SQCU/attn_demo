@@ -5,12 +5,13 @@ from __future__ import annotations
 import torch
 
 from .finite_product_chirplet_documents import (
-    FiniteProductChirpletSourceEvidence,
+    FiniteProductChirpletFunctional,
 )
 from .header import (
     BasisCoefficientUnion,
     PackedBasisLayout,
     PackedBasisRows,
+    PackedSampledFieldGeometry,
     PrimaryTaskBasisDocumentMetrics,
     SelectedTaskBasisDocuments,
     TaskMetricRelation,
@@ -44,7 +45,8 @@ def _document_coordinate_scales(
 
 
 def _finite_product_chirplet_temporal_metric_table(
-    source_evidence: FiniteProductChirpletSourceEvidence,
+    field_geometry: PackedSampledFieldGeometry,
+    block_extents: torch.Tensor,
     source_identities: torch.Tensor,
     union: BasisCoefficientUnion,
     complete_layout: PackedBasisLayout,
@@ -63,12 +65,12 @@ def _finite_product_chirplet_temporal_metric_table(
     temporal_blocks = finite_product_block_coordinates(
         union.addresses[:, 0],
         union.document_ids,
-        source_evidence.field_geometry.domain_extents,
-        source_evidence.block_extents,
+        field_geometry.domain_extents,
+        block_extents,
     )[:, :temporal_axis_count]
     temporal_samples = (
         temporal_blocks
-        * source_evidence.block_extents[None, :temporal_axis_count]
+        * block_extents[None, :temporal_axis_count]
     )
     group_coordinates, groups = torch.unique(
         torch.cat((union.document_ids[:, None], temporal_samples), dim=1),
@@ -139,7 +141,8 @@ def _finite_product_chirplet_temporal_metric_table(
 
 
 def finite_product_chirplet_task_metric_relation(
-    source_evidence: FiniteProductChirpletSourceEvidence,
+    field_geometry: PackedSampledFieldGeometry,
+    functional: FiniteProductChirpletFunctional,
     source_identities: torch.Tensor,
     target: SelectedTaskBasisDocuments,
     conditioning_rows: PackedBasisRows,
@@ -166,7 +169,7 @@ def finite_product_chirplet_task_metric_relation(
 
     document_count = source_identities.shape[0]
     active_scalar_counts = (
-        source_evidence.field_geometry.runtime_scalar_counts * 2
+        field_geometry.runtime_scalar_counts * 2
     )
     match primary_task_basis_document_metrics(
         target,
@@ -184,6 +187,11 @@ def finite_product_chirplet_task_metric_relation(
         task_union.document_ids,
         document_count,
     )
+    metric_block_extents = torch.tensor(
+        functional.block_extents,
+        dtype=torch.int64,
+        device=task_union.addresses.device,
+    )
     return task_basis_coordinate_metric_relation(
         primary_metrics,
         complete_layout,
@@ -197,7 +205,8 @@ def finite_product_chirplet_task_metric_relation(
         retained_population_tables=retained_population_tables,
         additional_tables=(
             _finite_product_chirplet_temporal_metric_table(
-                source_evidence,
+                field_geometry,
+                metric_block_extents,
                 source_identities,
                 task_union,
                 complete_layout,

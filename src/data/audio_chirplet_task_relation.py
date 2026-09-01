@@ -7,8 +7,13 @@ import torch
 from .audio_chirplet_rate_authority import AudioChirpletSourceEvidence
 from .audio_chirplet_relation import measure_audio_chirplet_relation
 from .audio_chirplet_types import AudioChirpletConfig
-from .header import PackedBasisRows, TaskMetricRelation, TaskMetricTable
-from .task_basis_types import PreparedTaskBasisAutoencoding
+from .header import (
+    PackedBasisRows,
+    PreparedTaskBasisAutoencoding,
+    TaskMetricRelation,
+    TaskMetricTable,
+    recovered_audio_chirplet_functional,
+)
 
 
 def _audio_codec_donor_rate_table(
@@ -19,7 +24,7 @@ def _audio_codec_donor_rate_table(
 
     evidence = source_evidence.donor_evidence
     bitrate_count, document_count = evidence.coefficient_distortion.shape
-    source_identities = source_evidence.analysis.sample_ids[None].expand(
+    source_identities = source_evidence.source_clips.sample_ids[None].expand(
         bitrate_count,
         document_count,
     )
@@ -80,7 +85,10 @@ def audio_chirplet_task_metric_relation(
     match prepared.source_reference:
         case AudioChirpletSourceEvidence() as source_evidence:
             measured = measure_audio_chirplet_relation(
-                source_evidence.analysis,
+                source_evidence.source_clips,
+                recovered_audio_chirplet_functional(
+                    prepared.target.geometry,
+                ),
                 prepared.target,
                 conditioning_rows,
                 conditioning_energy,

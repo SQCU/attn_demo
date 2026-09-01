@@ -252,9 +252,8 @@ def task_basis_encoder_packet(
 ) -> "BasisEncoderTensorPacket":
     """Apply graph-stage projection scatter in the one packet construction."""
 
-    rows = PackedBasisRows(
-        documents.rows.values,
-        documents.rows.layout._replace(
+    rows = documents.rows._replace(
+        layout=documents.rows.layout._replace(
             refinement_node_positions=(
                 documents.realized_topology.index.original_node_positions.index_select(
                     0,

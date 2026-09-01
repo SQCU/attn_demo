@@ -145,29 +145,7 @@ def audio_chirplet_config_from_mapping(
             )
 
 
-class AudioChirpletAnalysisEvidence(NamedTuple):
-    """Source-owned audio coordinates accompanying one complete analysis."""
-
-    sample_counts: torch.Tensor
-    channel_counts: torch.Tensor
-    sample_rate: int
-    window_lengths: tuple[int, ...]
-    hop_lengths: tuple[int, ...]
-    window_start_samples: tuple[int, ...]
-    chirp_rates_hz_per_second: tuple[float, ...]
-    window_law: str
-    boundary_law: str
-    root_epoch_samples: int
-    common_time_quantum_samples: int
-    sample_ids: torch.Tensor
-    duration_indices: torch.Tensor
-    media_indices: torch.Tensor
-    media_start_samples: torch.Tensor
-    artifact_ids: torch.Tensor
-
-
 __all__ = [
-    "AudioChirpletAnalysisEvidence",
     "AudioChirpletConfig",
     "CHIRPLET_BOUNDARY_RECORD",
     "CHIRPLET_CAUSAL_EPOCH_BUFFER_RECORD",

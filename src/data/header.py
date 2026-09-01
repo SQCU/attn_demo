@@ -187,7 +187,13 @@ from .model_tensor_packets import (
     pack_basis_autoencoding_packets,
     task_basis_encoder_packet,
 )
-from .task_basis_types import AnalyzedTaskBasisSource
+from .task_basis_types import (
+    AnalyzedTaskBasisSource,
+    CoefficientRowSelectionPreparation,
+    PreparedTaskBasisAutoencoding,
+    PreparedTaskBasisMicrobatch,
+    UniformIntegerCoefficientRowBudgetDistribution,
+)
 from .epsilon_ztc_estimator_relation import (
     PackedEpsilonZTCCandidateEdges,
     PackedEpsilonZTCCensoredSequenceLayout,
@@ -407,6 +413,7 @@ __all__ = [
     "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
     "CompleteTaskBasisDocumentLayout",
     "CompleteTaskBasisDocuments",
+    "CoefficientRowSelectionPreparation",
     "CoefficientRowPDFSelection",
     "PackedDocumentLogEpsilonProbabilityMeasure",
     "PackedEpsilonZTCCandidateEdges",
@@ -461,6 +468,8 @@ __all__ = [
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "ProductRefinementSchedule",
     "PreparedEpsilonZTCRelation",
+    "PreparedTaskBasisAutoencoding",
+    "PreparedTaskBasisMicrobatch",
     "PreparedSourceDocumentLayout",
     "PreparedSourceDocumentValues",
     "RecoveredAudioChirpletFunctional",
@@ -523,6 +532,7 @@ __all__ = [
     "refinement_schedule_event_rows",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "RateDistortionPriorRows",
+    "UniformIntegerCoefficientRowBudgetDistribution",
     "complete_coefficient_rate_distortion_prior",
     "precondition_coefficient_values",
     "prepare_epsilon_ztc_relation",

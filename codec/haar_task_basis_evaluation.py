@@ -17,6 +17,7 @@ from codec.field_temporal_metric_relation import (
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
+    CoefficientRowSelectionPreparation,
     HaarSynthesisGeometry,
     PackedBasisRows,
     PackedSampledFields,
@@ -25,8 +26,6 @@ from src.data.header import (
     haar_synthesis_geometry,
     synthesize_haar_raster_amplitudes,
 )
-from src.data.task_basis_types import CoefficientRowSelectionPreparation
-from src.data.haar_coefficient_types import HaarTaskBasisSourceEvidence
 
 
 _HAAR_SOURCE_FORM_FUNCTIONAL = (
@@ -43,7 +42,7 @@ def interpret_haar_task_basis_output(
     geometry,
 ) -> TaskBasisInterpretation:
     match prepared.source_reference:
-        case HaarTaskBasisSourceEvidence() as source_evidence:
+        case torch.Tensor() as source_identities:
             pass
         case unsupported:
             raise TypeError(
@@ -82,7 +81,7 @@ def interpret_haar_task_basis_output(
                 reconstructed_domain,
             )
             relation = packed_field_temporal_metric_relation(
-                source_evidence.sample_ids,
+                source_identities,
                 target,
                 reconstruction,
                 functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
@@ -95,7 +94,7 @@ def interpret_haar_task_basis_output(
             target = None
             reconstruction = None
             relation = undefined_packed_field_temporal_metric_relation(
-                source_evidence.sample_ids,
+                source_identities,
                 prepared.target.complete.values,
                 functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
                 temporal_axis_names=(),

@@ -19,6 +19,7 @@ from src.data.audio_chirplet_rate_authority import (
     AudioChirpletSourceEvidence,
 )
 from src.data.header import (
+    CoefficientRowSelectionPreparation,
     PackedBasisRows,
     PackedAudioChirpletSynthesis,
     TaskMetricRelation,
@@ -29,7 +30,6 @@ from src.data.audio_waveform_relation import (
     audio_mel_relation_config_from_mapping,
     measure_audio_waveform_synthesis_relation,
 )
-from src.data.task_basis_types import CoefficientRowSelectionPreparation
 
 
 _AUDIO_PRESENTATION_FUNCTIONAL = (

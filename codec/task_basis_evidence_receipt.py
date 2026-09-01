@@ -20,7 +20,7 @@ from codec.task_basis_selection_serialization import (
     coefficient_row_budget_mapping,
 )
 from codec.task_basis_quality import quality_metric_case
-from src.data.task_basis_types import (
+from src.data.header import (
     UniformIntegerCoefficientRowBudgetDistribution,
 )
 
