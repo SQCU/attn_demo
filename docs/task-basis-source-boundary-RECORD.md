@@ -2125,3 +2125,28 @@ former audio, Haar, motion, and pulse-echo width reconstructions are deleted;
 neither a source tag nor the physical high-water tensor width supplies metric
 semantics. No compatibility alias, persistent test, or fixture was added.
 Pytest was not invoked.
+
+## R58 — 2026-09-01 — pushed codec-prior and shared-loss import receipt
+
+Commit `954167dcb0e9ae9c23c316b0b2359fcbb74226a5` compiled and its shared
+header and source-integration modules imported under the repository virtual
+environment on the MacBook. It was then pushed to `origin/main` and workstation
+branch `runtime/shared-representation-collapse` before workstation execution.
+
+A clean detached ws-2 worktree at
+`/home/user/attn_demo-runtime-954167dc` resolved that exact revision. Its
+frozen environment compiled `src`, `codec`, and `tools` and imported the shared
+header, central source integration, checkpoint evaluator, ordinary trainer,
+and autoembedding trainer:
+
+> ```text
+> REMOTE_REVISION 954167dcb0e9ae9c23c316b0b2359fcbb74226a5
+> REMOTE_TORCH 2.13.0+cu130
+> REMOTE_IMPORTS ok
+> ```
+
+This receipt claims compilation and importability only. It is not an Opus
+donor-service execution, numerical rate/distortion comparison, pre-read
+acquisition measurement, task evaluation, training run, or four-source
+acceptance. No persistent test or fixture was created, and pytest was not
+invoked.
