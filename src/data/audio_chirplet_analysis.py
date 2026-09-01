@@ -28,6 +28,7 @@ from .header import (
     AudioChirpletWindowSupport,
     CompleteTaskBasisDocuments,
     ExplicitCoefficientDocumentLayout,
+    FiniteProductPyramidRequestedValueRelation,
     ImmutableCoefficientDocumentAuthority,
     ImmutableSourceIntervalIdentity,
     PackedCausalRootSpans,
@@ -98,6 +99,28 @@ class AudioChirpletFrameGenerator(NamedTuple):
     document_position: int
     window_structure_position: int
     window_generator_position: int
+
+
+class AudioChirpletRequestedGeneratorAnalysis(NamedTuple):
+    """One request-local generator projection and its exact PCM support."""
+
+    generator_position: int
+    output_request_positions: torch.Tensor
+    pyramid_relation: FiniteProductPyramidRequestedValueRelation
+    window_positions: torch.Tensor
+    window_live_positions: torch.Tensor
+    root_window_positions: torch.Tensor
+    root_frequencies: torch.Tensor
+    source_value_begin: int
+    source_value_end: int
+
+
+class AudioChirpletRequestedAnalysisPlan(NamedTuple):
+    """Exact requested coefficient projection before PCM acquisition."""
+
+    source_sample_positions: torch.Tensor
+    generators: tuple[AudioChirpletRequestedGeneratorAnalysis, ...]
+    request_count: int
 
 
 class AnalyzedAudioChirpletDocuments(NamedTuple):
@@ -190,7 +213,7 @@ def _gather_packed_window_positions(
     support: AudioChirpletWindowSupport,
     window_positions: torch.Tensor,
 ) -> torch.Tensor:
-    """Gather exactly one requested generator's source windows."""
+    """Gather selected windows from an already-materialized complete pack."""
 
     gathered = sample_values.index_select(
         0,
@@ -632,56 +655,167 @@ def audio_chirplet_generator_requests_from_complete_rows(
     )
 
 
+def compile_audio_chirplet_requested_analysis_plan(
+    plan: AudioCompleteFrameAnalysisPlan,
+    document_source_sample_starts: torch.Tensor,
+    requested_document_positions: torch.Tensor,
+    requested_document_generator_positions: torch.Tensor,
+    requested_generator_row_positions: torch.Tensor,
+) -> AudioChirpletRequestedAnalysisPlan:
+    """Compile exact coefficient requests into source PCM positions.
+
+    Requests are document-local generator and generator-row coordinates from
+    the canonical value-free plan.  Repeated coordinates produce repeated
+    coefficient requests. The returned source positions name rows of the
+    immutable PCM corpus blob, not positions in an already-materialized clip.
+    Zero-extension positions are absent from the acquisition request.
+
+    The finite-product exact-dual relation is compiled once here and carried
+    intact into value materialization. No complete pyramid support matrix,
+    complete coefficient tensor, or PCM value is formed.
+    """
+
+    requested_generator_positions = (
+        plan.generator_document_offsets.index_select(
+            0,
+            requested_document_positions,
+        )
+        + requested_document_generator_positions
+    )
+    generator_requests: list[AudioChirpletRequestedGeneratorAnalysis] = []
+    source_position_parts: list[torch.Tensor] = []
+    source_value_cursor = 0
+    for generator_position in range(len(plan.generators)):
+        output_request_positions = torch.nonzero(
+            requested_generator_positions.eq(generator_position)
+        ).flatten()
+        match output_request_positions.shape[0]:
+            case 0:
+                continue
+            case _:
+                pass
+        descriptor = plan.generators[generator_position]
+        structure = plan.window_structures[
+            descriptor.window_structure_position
+        ]
+        support = structure.support
+        generator = structure.generators[
+            descriptor.window_generator_position
+        ]
+        generator_row_positions = requested_generator_row_positions.index_select(
+            0,
+            output_request_positions,
+        )
+        pyramid_relation = compile_finite_product_pyramid_requested_values(
+            generator.pyramid,
+            generator_row_positions,
+            1,
+        )
+        local_window_positions = torch.div(
+            pyramid_relation.required_root_positions,
+            support.length,
+            rounding_mode="floor",
+        )
+        requested_local_windows = torch.unique(
+            local_window_positions,
+            sorted=True,
+        )
+        window_positions = generator.coefficient_positions.index_select(
+            0,
+            requested_local_windows,
+        )
+        window_live = support.source_live.index_select(
+            0,
+            window_positions,
+        ).reshape(-1)
+        window_live_positions = torch.nonzero(window_live).flatten()
+        local_samples = support.local_samples.index_select(
+            0,
+            window_positions,
+        ).reshape(-1)
+        source_sample_positions = (
+            document_source_sample_starts[descriptor.document_position]
+            + local_samples.index_select(0, window_live_positions)
+        )
+        source_value_end = (
+            source_value_cursor + source_sample_positions.shape[0]
+        )
+        source_position_parts.append(source_sample_positions)
+        generator_requests.append(
+            AudioChirpletRequestedGeneratorAnalysis(
+                generator_position=generator_position,
+                output_request_positions=output_request_positions,
+                pyramid_relation=pyramid_relation,
+                window_positions=window_positions,
+                window_live_positions=window_live_positions,
+                root_window_positions=torch.searchsorted(
+                    requested_local_windows,
+                    local_window_positions,
+                ),
+                root_frequencies=torch.remainder(
+                    pyramid_relation.required_root_positions,
+                    support.length,
+                ),
+                source_value_begin=source_value_cursor,
+                source_value_end=source_value_end,
+            )
+        )
+        source_value_cursor = source_value_end
+    match source_position_parts:
+        case []:
+            source_sample_positions = requested_generator_row_positions.new_empty(
+                0
+            )
+        case _:
+            source_sample_positions = torch.cat(source_position_parts)
+    return AudioChirpletRequestedAnalysisPlan(
+        source_sample_positions=source_sample_positions,
+        generators=tuple(generator_requests),
+        request_count=requested_generator_row_positions.shape[0],
+    )
+
+
 def _materialize_audio_chirplet_generator_values(
-    sample_values: torch.Tensor,
+    packed_source_values: torch.Tensor,
+    source_value_alignment: torch.Tensor,
     sample_rate: int,
     config: AudioChirpletConfig,
     plan: AudioCompleteFrameAnalysisPlan,
-    generator_position: int,
-    generator_row_positions: torch.Tensor,
+    request: AudioChirpletRequestedGeneratorAnalysis,
 ) -> torch.Tensor:
-    descriptor = plan.generators[generator_position]
+    descriptor = plan.generators[request.generator_position]
     structure = plan.window_structures[
         descriptor.window_structure_position
     ]
     support = structure.support
-    generator = structure.generators[
-        descriptor.window_generator_position
-    ]
-    request_relation = compile_finite_product_pyramid_requested_values(
-        generator.pyramid,
-        generator_row_positions,
-        1,
+    gathered = packed_source_values.new_zeros(
+        request.window_positions.shape[0] * support.length,
+        packed_source_values.shape[1],
     )
-    root_positions = request_relation.required_root_positions
-    local_window_positions = torch.div(
-        root_positions,
-        support.length,
-        rounding_mode="floor",
-    )
-    frequencies = torch.remainder(root_positions, support.length)
-    requested_local_windows = torch.unique(
-        local_window_positions,
-        sorted=True,
-    )
-    window_positions = generator.coefficient_positions.index_select(
+    gathered.index_copy_(
         0,
-        requested_local_windows,
+        request.window_live_positions,
+        packed_source_values.index_select(
+            0,
+            source_value_alignment[
+                request.source_value_begin : request.source_value_end
+            ],
+        ),
     )
-    gathered = _gather_packed_window_positions(
-        sample_values,
-        support,
-        window_positions,
+    gathered = gathered.view(
+        request.window_positions.shape[0],
+        support.length,
+        packed_source_values.shape[1],
     )
     configured_rates = torch.tensor(
         config.chirp_rates_hz_per_second,
         dtype=torch.float32,
-        device=sample_values.device,
+        device=packed_source_values.device,
     )
     window_values = audio_chirplet_window_values(
         support.length,
         support.window_law_identifier,
-        device=sample_values.device,
+        device=packed_source_values.device,
     )
     demodulations = audio_chirplet_demodulations(
         support.length,
@@ -689,11 +823,11 @@ def _materialize_audio_chirplet_generator_values(
             0,
             support.assigned_rate_indices.index_select(
                 0,
-                window_positions,
+                request.window_positions,
             ),
         ),
         sample_rate,
-        device=sample_values.device,
+        device=packed_source_values.device,
     )
     window_spectra = torch.fft.fft(
         gathered.to(torch.complex64)
@@ -702,85 +836,55 @@ def _materialize_audio_chirplet_generator_values(
         dim=1,
         norm="ortho",
     )
-    source_window_positions = torch.searchsorted(
-        requested_local_windows,
-        local_window_positions,
-    )
     root_values = window_spectra[
-        source_window_positions,
-        frequencies,
+        request.root_window_positions,
+        request.root_frequencies,
     ][:, None, :]
     return apply_finite_product_pyramid_requested_values(
         root_values,
-        request_relation,
+        request.pyramid_relation,
     )
 
 
 def materialize_audio_chirplet_requested_generator_rows(
-    sample_values: torch.Tensor,
+    packed_source_values: torch.Tensor,
+    source_value_alignment: torch.Tensor,
     sample_rate: int,
     config: AudioChirpletConfig,
     plan: AudioCompleteFrameAnalysisPlan,
-    requested_document_positions: torch.Tensor,
-    requested_document_generator_positions: torch.Tensor,
-    requested_generator_row_positions: torch.Tensor,
+    request_plan: AudioChirpletRequestedAnalysisPlan,
 ) -> torch.Tensor:
-    """Analyze only requested audio generators and return request-order rows.
+    """Analyze only the pre-read request plan and return request-order rows.
 
-    Requests are document-local generator and generator-row coordinates from
-    the canonical value-free plan.  Repeated coordinates produce repeated
-    rows, and the caller's ordering is preserved exactly.  Only source windows
-    needed by a requested generator's sparse exact-dual rows are transformed;
-    the butterfly applies those requested rows directly from their required
-    root positions.  No unrequested generator, complete generator pyramid, or
-    complete-frame coefficient tensor is formed.
+    ``packed_source_values`` and ``source_value_alignment`` are the direct
+    result of the dataset service's position-row acquisition over
+    ``request_plan.source_sample_positions``. Only requested source windows
+    are transformed and only the request-local finite-product exact dual is
+    reduced. Duplicate coefficient requests and caller order are preserved.
 
     This primitive does not compute ``support_rms``: the current support law is
     defined over the complete coefficient population and must arrive through a
     separate compact source authority before central pre-read selection can
-    use it.  Likewise, the current target-relative Opus telescope still needs
-    complete analysis.  Uniform or frozen-external complete PDFs can use this
-    primitive once the shared request boundary supplies selected row identities.
-    ``sample_values`` is presently an already-read packed clip; source-range
-    omission is a separate integration step and is not claimed here.
+    use it. Likewise, the target-relative Opus telescope still needs complete
+    analysis. Uniform or frozen-external PDFs can use this selective path.
     """
 
-    generator_positions = (
-        plan.generator_document_offsets.index_select(
-            0,
-            requested_document_positions,
-        )
-        + requested_document_generator_positions
+    selected = packed_source_values.new_empty(
+        request_plan.request_count,
+        packed_source_values.shape[1] * 2,
     )
-    selected = sample_values.new_empty(
-        requested_generator_row_positions.shape[0],
-        sample_values.shape[1] * 2,
-    )
-    for generator_position in range(len(plan.generators)):
-        request_positions = torch.nonzero(
-            generator_positions.eq(generator_position)
-        ).flatten()
-        match request_positions.shape[0]:
-            case 0:
-                continue
-            case _:
-                pass
-        requested_rows = requested_generator_row_positions.index_select(
-            0,
-            request_positions,
-        )
-        requested_values = _materialize_audio_chirplet_generator_values(
-            sample_values,
-            sample_rate,
-            config,
-            plan,
-            generator_position,
-            requested_rows,
-        )
+    for request in request_plan.generators:
         selected.index_copy_(
             0,
-            request_positions,
-            requested_values,
+            request.output_request_positions,
+            _materialize_audio_chirplet_generator_values(
+                packed_source_values,
+                source_value_alignment,
+                sample_rate,
+                config,
+                plan,
+                request,
+            ),
         )
     return selected
 
@@ -964,10 +1068,11 @@ def _source_geometry(
 def analyze_audio_chirplet_complete_frame(
     clips: PackedAudioClips,
     config: AudioChirpletConfig,
+    plan: AudioCompleteFrameAnalysisPlan,
     *,
     descriptor_width: int,
 ) -> AnalyzedAudioChirpletDocuments:
-    """Emit the exact assigned frame, causal forest, and analysis row swizzle."""
+    """Materialize one already-compiled exact complete-frame plan."""
 
     match (
         config.window_law,
@@ -987,11 +1092,6 @@ def analyze_audio_chirplet_complete_frame(
                 f"unsupported complete chirplet-frame functional {unsupported!r}"
             )
 
-    plan = compile_audio_complete_frame_analysis_plan(
-        clips.samples.geometry,
-        clips.sample_ids,
-        config,
-    )
     structure = plan.structure
     sample_counts = structure.geometry.domain_extents[:, 0]
     document_count = sample_counts.shape[0]
@@ -1131,11 +1231,14 @@ __all__ = [
     "AUDIO_CHIRPLET_FRAME_FUNCTIONAL_VERSION",
     "AnalyzedAudioChirpletDocuments",
     "AudioChirpletFrameGenerator",
+    "AudioChirpletRequestedAnalysisPlan",
+    "AudioChirpletRequestedGeneratorAnalysis",
     "AudioCompleteFrameAnalysisPlan",
     "analyze_audio_chirplet_complete_frame",
     "audio_chirplet_coefficient_document_authority",
     "audio_chirplet_generator_requests_from_complete_rows",
     "audio_chirplet_rate_assignment_phases",
+    "compile_audio_chirplet_requested_analysis_plan",
     "compile_audio_complete_frame_analysis_plan",
     "materialize_audio_complete_frame_values",
     "materialize_audio_chirplet_requested_generator_rows",

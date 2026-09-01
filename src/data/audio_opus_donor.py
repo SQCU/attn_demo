@@ -23,7 +23,6 @@ from .audio_media import (
     AudioClipSchedule,
     AudioMediaPopulation,
     PackedAudioClips,
-    pack_audio_clips,
 )
 from .header import (
     PackedSampledFieldGeometry,
@@ -817,22 +816,6 @@ def audio_opus_source_schedule(
     )
 
 
-def sample_audio_opus_source_clips(
-    media: AudioMediaPopulation,
-    donor: AudioOpusDonorPopulation,
-    selection: PackedAudioOpusDonorSelection,
-    *,
-    device: torch.device | str,
-) -> PackedAudioClips:
-    """Stream each selected interval's original PCM exactly once."""
-
-    return pack_audio_clips(
-        media,
-        audio_opus_source_schedule(donor, selection),
-        device=device,
-    )
-
-
 def _counter_delta(
     before: Mapping[str, float | int],
     after: Mapping[str, float | int],
@@ -1070,6 +1053,5 @@ __all__ = [
     "ffmpeg_opus_decoder_command",
     "inspect_ffmpeg_libopus_runtime",
     "open_audio_opus_donor_population",
-    "sample_audio_opus_source_clips",
     "select_audio_opus_donor_tiles",
 ]

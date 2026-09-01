@@ -68,6 +68,27 @@ class PackedAudioClips(NamedTuple):
     artifact_ids: torch.Tensor
 
 
+def audio_clip_schedule_geometry(
+    population: AudioMediaPopulation,
+    schedule: AudioClipSchedule,
+    *,
+    device: torch.device | str,
+) -> PackedSampledFieldGeometry:
+    """Materialize value-free ragged geometry from one immutable schedule."""
+
+    counts = schedule.duration_samples
+    return PackedSampledFieldGeometry(
+        document_offsets=exclusive_prefix_offsets(counts).to(device=device),
+        domain_extents=counts.to(device=device)[:, None],
+        runtime_scalar_counts=torch.full(
+            (counts.shape[0],),
+            population.channel_count,
+            dtype=torch.int64,
+            device=device,
+        ),
+    )
+
+
 def immutable_audio_source_intervals(
     population: AudioMediaPopulation,
     schedule: AudioClipSchedule,
@@ -320,15 +341,10 @@ def pack_audio_clips(
     return PackedAudioClips(
         samples=PackedSampledFields(
             values=values,
-            geometry=PackedSampledFieldGeometry(
-                document_offsets=offsets.to(device=device),
-                domain_extents=counts.to(device=device)[:, None],
-                runtime_scalar_counts=torch.full(
-                    (counts.shape[0],),
-                    population.channel_count,
-                    dtype=torch.int64,
-                    device=device,
-                ),
+            geometry=audio_clip_schedule_geometry(
+                population,
+                schedule,
+                device=device,
             ),
         ),
         sample_rate=population.sample_rate,
@@ -347,6 +363,7 @@ __all__ = [
     "AudioMediaPopulation",
     "AudioMediaRecord",
     "PackedAudioClips",
+    "audio_clip_schedule_geometry",
     "compile_uniform_audio_clip_schedule",
     "immutable_audio_source_intervals",
     "load_audio_media_population",

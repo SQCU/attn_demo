@@ -20,13 +20,14 @@ from .audio_opus_donor import (
     audio_opus_source_schedule,
     decode_audio_opus_donor_selection,
     open_audio_opus_donor_population,
-    sample_audio_opus_source_clips,
     select_audio_opus_donor_tiles,
 )
 from .audio_media import (
+    AudioClipSchedule,
     AudioMediaPopulation,
     PackedAudioClips,
     immutable_audio_source_intervals,
+    pack_audio_clips,
 )
 from .header import (
     CompleteTaskBasisDocuments,
@@ -65,6 +66,7 @@ class AudioChirpletRateAuthoritySelection(NamedTuple):
 
     population: AudioChirpletRateAuthorityPopulation
     donor_selection: PackedAudioOpusDonorSelection
+    source_schedule: AudioClipSchedule
 
 
 class PackedAudioChirpletDonorMetricReceipt(NamedTuple):
@@ -171,14 +173,19 @@ def select_audio_chirplet_rate_authority(
     """Realize one donor-tile relation for both source and rate observations."""
 
     authority = population.authority
+    donor_selection = select_audio_opus_donor_tiles(
+        population.donor,
+        sample_ids,
+        duration_classes_seconds=authority.duration_classes_seconds,
+        configured_bitrates=authority.configured_bitrates,
+        sampling_seed=authority.sampling_seed,
+    )
     return AudioChirpletRateAuthoritySelection(
         population=population,
-        donor_selection=select_audio_opus_donor_tiles(
+        donor_selection=donor_selection,
+        source_schedule=audio_opus_source_schedule(
             population.donor,
-            sample_ids,
-            duration_classes_seconds=authority.duration_classes_seconds,
-            configured_bitrates=authority.configured_bitrates,
-            sampling_seed=authority.sampling_seed,
+            donor_selection,
         ),
     )
 
@@ -193,12 +200,11 @@ def sample_opus_source_clips(
     match selected:
         case AudioChirpletRateAuthoritySelection(
             population=population,
-            donor_selection=donor_selection,
+            source_schedule=source_schedule,
         ):
-            return sample_audio_opus_source_clips(
+            return pack_audio_clips(
                 population.media,
-                population.donor,
-                donor_selection,
+                source_schedule,
                 device=device,
             )
         case unsupported:
@@ -213,14 +219,11 @@ def immutable_opus_source_intervals(
     match selected:
         case AudioChirpletRateAuthoritySelection(
             population=population,
-            donor_selection=donor_selection,
+            source_schedule=source_schedule,
         ):
             return immutable_audio_source_intervals(
                 population.media,
-                audio_opus_source_schedule(
-                    population.donor,
-                    donor_selection,
-                ),
+                source_schedule,
             )
         case unsupported:
             raise TypeError(f"unsupported audio rate selection {unsupported!r}")

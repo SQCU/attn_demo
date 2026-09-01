@@ -611,22 +611,105 @@ def _rotation_matrix(angles: torch.Tensor) -> torch.Tensor:
     return rz @ ry @ rx
 
 
-def _background_volume(
+def _background_values(
     sample: ParametricSceneSample,
     coordinates: torch.Tensor,
 ) -> torch.Tensor:
     difference = (
         coordinates[..., None, :]
-        - sample.background_positions[None, None, None, :, :]
-    ) / sample.background_scales[None, None, None, :, :]
+        - sample.background_positions
+    ) / sample.background_scales
     weights = (
         torch.exp(-0.5 * difference.square().sum(-1))
-        * sample.background_reflectivities[None, None, None, :]
+        * sample.background_reflectivities
     )
     return (
         weights[..., None]
-        * sample.background_rgb[None, None, None, :, :]
+        * sample.background_rgb
     ).sum(-2)
+
+
+def render_parametric_volume_positions(
+    sample: ParametricSceneSample,
+    time_positions: torch.Tensor,
+    volume_positions: torch.Tensor,
+    device: torch.device,
+) -> torch.Tensor:
+    """Render aligned time/native-volume positions of one procedural scene.
+
+    ``volume_positions`` are C-order ordinals in ``sample.volume_extents``.
+    This is the one coordinate-addressable renderer used by complete and sparse
+    acquisition; request order and repeated coordinates are preserved.
+    """
+
+    positions = volume_positions.to(dtype=torch.int64, device=device)
+    times = time_positions.to(dtype=torch.int64, device=device)
+    match positions.shape[0]:
+        case 0:
+            return torch.empty((0, 3), dtype=torch.float32, device=device)
+        case _:
+            pass
+
+    volume = _reflectivity_volume(sample, device)
+    depth, height, width = sample.volume_extents
+    plane_extent = height * width
+    z_ordinals = torch.div(positions, plane_extent, rounding_mode="floor")
+    plane_positions = torch.remainder(positions, plane_extent)
+    y_ordinals = torch.div(plane_positions, width, rounding_mode="floor")
+    x_ordinals = torch.remainder(plane_positions, width)
+    coordinates = torch.stack(
+        (
+            (x_ordinals.to(torch.float32) + 0.5) / width,
+            (y_ordinals.to(torch.float32) + 0.5) / height,
+            (z_ordinals.to(torch.float32) + 0.5) / depth,
+        ),
+        dim=1,
+    )
+    time = times.to(torch.float32)
+    angle = (
+        2.0 * math.pi * time[:, None] / sample.trajectory_periods[None]
+        + sample.trajectory_phases[None]
+    )
+    displacement = sample.trajectory_amplitudes[None] * angle.sin()
+    displacement[:, 1] = sample.trajectory_amplitudes[1] * angle[:, 1].sin().abs()
+    world = coordinates - 0.5 - sample.target_translation[None] - displacement
+    centred_y = world[..., 1] - sample.pivot_y
+    world[..., 0] = world[..., 0] - sample.trajectory_amplitudes[0] * angle[:, 0].sin() * centred_y
+    world[..., 2] = world[..., 2] - sample.trajectory_amplitudes[2] * angle[:, 2].sin() * centred_y
+    inverse_rotation = _rotation_matrix(sample.target_rotation).transpose(0, 1)
+    source_coordinates = torch.einsum("ij,nj->ni", inverse_rotation, world)
+    source_coordinates = source_coordinates / sample.target_scale[None] + 0.5
+    grid = source_coordinates[..., (0, 1, 2)] * 2.0 - 1.0
+    target_reflectivity = torch_functional.grid_sample(
+        volume[None, None],
+        grid[None, None, None],
+        mode="bilinear",
+        padding_mode="zeros",
+        align_corners=False,
+    )[0, 0, 0, 0] * sample.target_gain
+    target = target_reflectivity[:, None] * sample.target_rgb
+    return (target + _background_values(sample, coordinates)).clamp_min(0.0)
+
+
+def render_parametric_volume_at_times(
+    sample: ParametricSceneSample,
+    time_positions: torch.Tensor,
+    device: torch.device,
+) -> torch.Tensor:
+    """Project requested times through the one coordinate renderer."""
+
+    times = time_positions.to(dtype=torch.int64, device=device)
+    volume_count = math.prod(sample.volume_extents)
+    return render_parametric_volume_positions(
+        sample,
+        times.repeat_interleave(volume_count),
+        torch.arange(
+            volume_count,
+            dtype=torch.int64,
+            device=device,
+        ).repeat(times.shape[0]),
+        device,
+    ).reshape(times.shape[0], *sample.volume_extents, 3)
 
 
 def render_parametric_volume_sequence(
@@ -634,48 +717,25 @@ def render_parametric_volume_sequence(
     time_sample_count: int,
     device: torch.device,
 ) -> torch.Tensor:
-    """Render the moving target plus stationary noisy scene on the device."""
+    """Render the complete source-time sequence through the same functional."""
 
-    volume = _reflectivity_volume(sample, device)
-    depth, height, width = sample.volume_extents
-    z, y, x = torch.meshgrid(
-        cell_centres(depth, device),
-        cell_centres(height, device),
-        cell_centres(width, device),
-        indexing="ij",
+    return render_parametric_volume_at_times(
+        sample,
+        torch.arange(
+            time_sample_count,
+            dtype=torch.int64,
+            device=device,
+        ),
+        device,
     )
-    coordinates = torch.stack((x, y, z), dim=-1)
-    time = torch.arange(time_sample_count, dtype=torch.float32, device=device)
-    angle = (
-        2.0 * math.pi * time[:, None] / sample.trajectory_periods[None]
-        + sample.trajectory_phases[None]
-    )
-    displacement = sample.trajectory_amplitudes[None] * angle.sin()
-    displacement[:, 1] = sample.trajectory_amplitudes[1] * angle[:, 1].sin().abs()
-    world = coordinates[None] - 0.5 - sample.target_translation[None, None, None, None] - displacement[:, None, None, None]
-    centred_y = world[..., 1] - sample.pivot_y
-    world[..., 0] = world[..., 0] - sample.trajectory_amplitudes[0] * angle[:, 0, None, None, None].sin() * centred_y
-    world[..., 2] = world[..., 2] - sample.trajectory_amplitudes[2] * angle[:, 2, None, None, None].sin() * centred_y
-    inverse_rotation = _rotation_matrix(sample.target_rotation).transpose(0, 1)
-    source_coordinates = torch.einsum("ij,tdhwj->tdhwi", inverse_rotation, world)
-    source_coordinates = source_coordinates / sample.target_scale[None, None, None, None] + 0.5
-    grid = source_coordinates[..., (0, 1, 2)] * 2.0 - 1.0
-    target_reflectivity = torch_functional.grid_sample(
-        volume[None, None].expand(time_sample_count, -1, -1, -1, -1),
-        grid,
-        mode="bilinear",
-        padding_mode="zeros",
-        align_corners=False,
-    )[:, 0] * sample.target_gain
-    target = target_reflectivity[..., None] * sample.target_rgb
-    background = _background_volume(sample, coordinates)
-    return (target + background[None]).clamp_min(0.0)
 
 
 __all__ = [
     "ParametricSceneConfig",
     "ParametricSceneSample",
     "parametric_scene_config_from_mapping",
+    "render_parametric_volume_at_times",
+    "render_parametric_volume_positions",
     "render_parametric_volume_sequence",
     "sample_parametric_scene",
 ]

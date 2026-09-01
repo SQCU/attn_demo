@@ -8,6 +8,7 @@ import torch
 from .audio_chirplet_analysis import (
     analyze_audio_chirplet_complete_frame,
     audio_chirplet_coefficient_document_authority,
+    compile_audio_complete_frame_analysis_plan,
 )
 from .audio_chirplet_rate_authority import (
     AudioChirpletDonorPrior,
@@ -21,7 +22,10 @@ from .audio_chirplet_rate_authority import (
     select_audio_chirplet_rate_authority,
 )
 from .audio_chirplet_types import WINDOW_FAMILY_ADDRESS_COLUMN
-from .audio_media import load_audio_media_population
+from .audio_media import (
+    audio_clip_schedule_geometry,
+    load_audio_media_population,
+)
 from .header import (
     AnalyzedTaskBasisSource,
     CoefficientRowPopulationCoordinateLaw,
@@ -111,6 +115,23 @@ def analyze_audio_chirplet_source(
         case values:
             raise TypeError(f"unsupported audio rate preparation {values!r}")
     source_intervals = immutable_opus_source_intervals(selected)
+    schedule = selected.source_schedule
+    analysis_plan = compile_audio_complete_frame_analysis_plan(
+        audio_clip_schedule_geometry(
+            selected.population.media,
+            schedule,
+            device=device,
+        ),
+        schedule.sample_ids.to(device=device),
+        chirplet,
+    )
+    coefficient_documents = audio_chirplet_coefficient_document_authority(
+        source_intervals,
+        chirplet,
+        analysis_plan.complete_layout_topology_sha256,
+        sample_rate=selected.population.media.sample_rate,
+        channel_count=selected.population.media.channel_count,
+    )
     clips = sample_opus_source_clips(selected, device=device)
     observation = sample_opus_packet_donor_observation(
         selected,
@@ -120,6 +141,7 @@ def analyze_audio_chirplet_source(
     complete_analysis = analyze_audio_chirplet_complete_frame(
         clips,
         chirplet,
+        analysis_plan,
         descriptor_width=int(metadata["descriptor_width"]),
     )
     complete = complete_analysis.complete
@@ -133,13 +155,7 @@ def analyze_audio_chirplet_source(
         case AudioChirpletDonorPrior(complete_coefficient_pdf, metrics):
             source_reference = AudioChirpletSourceEvidence(
                 source_clips=clips,
-                coefficient_documents=audio_chirplet_coefficient_document_authority(
-                    source_intervals,
-                    chirplet,
-                    complete_analysis.complete_layout_topology_sha256,
-                    sample_rate=clips.sample_rate,
-                    channel_count=selected.population.media.channel_count,
-                ),
+                coefficient_documents=coefficient_documents,
                 donor_receipt=metrics,
             )
     return AnalyzedTaskBasisSource(

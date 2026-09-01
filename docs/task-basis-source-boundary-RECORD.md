@@ -1428,3 +1428,49 @@ requests. The finite-product comparison used a ragged `3 x 5` root, two support
 axes, four frequency positions, and duplicate requests. These are bounded
 numerical integration receipts, not training, task evaluation, a donor-service
 experiment, end-to-end pre-read measurement, or four-source acceptance.
+
+## R42 — 2026-08-31 — coordinate-addressable source acquisition
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records source acquisition primitives needed by the one pre-read
+PDF-and-budget selection reduction. It does not claim that the central
+training/evaluation integration has switched to that reduction yet.
+
+The dataset service now owns one source-neutral fixed-width position-row read.
+It deduplicates and orders requested row positions on the device, coalesces
+contiguous positions into bounded service ranges, transfers only the compact
+range descriptors to the host transport, fills bounded pinned destinations,
+and returns device values plus the request-order inverse. Audio compiles its
+complete value-free frame structure before PCM acquisition, then compiles one
+requested-analysis plan containing the exact finite-product root projection
+and its live immutable corpus sample positions. Requested materialization reads
+and transforms only those positions and restores duplicate coefficient
+requests in caller order. The complete target-relative Opus donor operation
+still deliberately reads the complete clip and coefficient population for its
+support RMS and donor PDF; it is not represented as pre-read skipping.
+
+The procedural motion and pulse-echo sources now expose coordinate-addressed
+source-block acquisition. Their complete source-form operations are the
+all-coordinate projection of the same owner rather than alternate renderers.
+Motion evaluates only the native scene positions needed by the requested
+bilinear depth-maximum projection. Pulse-echo evaluates only requested
+`(pulse, fast-time, receiver-element)` coordinates and the exact causal
+transmit-waveform halo of each coordinate. Both restore repeated block requests
+and zero-extend terminal cells through their declared finite-product layout.
+
+Shape-sequential random generation could not define a stable request-local
+projection. Motion and pulse-echo therefore each declare a new canonical
+document functional whose noise and receiver dropout are stateless functions
+of source identity, sampling seed, stream, and explicit source coordinate. The
+motion functional digest is
+`coordinate_addressable_parametric_scene_motion_v2`; the pulse-echo document
+digest is `procedural_amongus_pulse_echo_chirplet_document_v2`. Their complete
+and requested acquisitions consequently name exactly the same stochastic
+field. Configuration-schema and configured population labels remain unchanged;
+canonical document content identity carries the functional revision.
+
+The next integration must still consolidate the duplicated coordinate-hash and
+finite-product block-request lowering into shared owners, construct selection
+before value acquisition, provide compact support-RMS authority, and remove the
+complete target/reconstruction and metric-union carriers. No persistent test or
+fixture was created and pytest was not invoked.

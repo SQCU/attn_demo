@@ -618,6 +618,116 @@ def read_dataset_ranges(
         ) + (time.process_time() - cpu_started)
 
 
+def read_dataset_position_rows(
+    client: DatasetClient,
+    blob_name: str,
+    row_positions: torch.Tensor,
+    *,
+    row_scalar_count: int,
+    scalar_dtype: torch.dtype,
+    device: torch.device | str,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Read only requested fixed-width blob rows through coalesced ranges.
+
+    ``row_positions`` may be device-resident, arbitrarily ordered, and
+    repeated. The first result contains each requested source row once in
+    sorted source order. The second result is request-aligned and indexes that
+    packed value tensor, so order and duplicates survive without repeated I/O.
+
+    Contiguous requested rows become one service byte range and one slice of a
+    bounded pinned destination. Only the compact coalesced range descriptors
+    cross to CPU for service I/O; the request relation and returned alignment
+    remain device tensors. This is a source-neutral transport operation: row
+    meaning, coefficient meaning, and source scheduling stay with its caller.
+    """
+
+    target = torch.device(device)
+    requested = row_positions.reshape(-1).to(dtype=torch.int64)
+    packed_positions, requested_to_packed = torch.unique(
+        requested,
+        sorted=True,
+        return_inverse=True,
+    )
+    packed = torch.empty(
+        (packed_positions.shape[0], row_scalar_count),
+        dtype=scalar_dtype,
+        pin_memory=target.type == "cuda",
+    )
+    match packed_positions.shape[0]:
+        case 0:
+            return (
+                packed.to(device=target, non_blocking=target.type == "cuda"),
+                requested_to_packed.to(
+                    device=target,
+                    non_blocking=target.type == "cuda",
+                ),
+            )
+        case _:
+            pass
+
+    discontinuities = packed_positions[1:].ne(
+        packed_positions[:-1] + 1
+    )
+    discontinuity_positions = torch.nonzero(discontinuities).flatten() + 1
+    range_starts = torch.cat(
+        (
+            torch.zeros(
+                1,
+                dtype=torch.int64,
+                device=packed_positions.device,
+            ),
+            discontinuity_positions,
+        )
+    )
+    range_stops = torch.cat(
+        (
+            discontinuity_positions,
+            torch.full(
+                (1,),
+                packed_positions.shape[0],
+                dtype=torch.int64,
+                device=packed_positions.device,
+            ),
+        )
+    )
+    source_starts = packed_positions.index_select(0, range_starts)
+    range_counts = range_stops - range_starts
+    descriptor_values = torch.stack(
+        (source_starts, range_counts, range_starts)
+    ).to(device="cpu")
+    row_bytes = row_scalar_count * torch.empty(
+        (),
+        dtype=scalar_dtype,
+    ).element_size()
+    ranges = tuple(
+        DatasetByteRange(
+            blob_name=blob_name,
+            byte_offset=int(descriptor_values[0, position]) * row_bytes,
+            byte_length=int(descriptor_values[1, position]) * row_bytes,
+        )
+        for position in range(descriptor_values.shape[1])
+    )
+    destinations = tuple(
+        packed[
+            int(descriptor_values[2, position]) : (
+                int(descriptor_values[2, position])
+                + int(descriptor_values[1, position])
+            )
+        ]
+        .view(torch.uint8)
+        .reshape(-1)
+        for position in range(descriptor_values.shape[1])
+    )
+    read_dataset_ranges(client, ranges, destinations)
+    return (
+        packed.to(device=target, non_blocking=target.type == "cuda"),
+        requested_to_packed.to(
+            device=target,
+            non_blocking=target.type == "cuda",
+        ),
+    )
+
+
 def read_dataset_blob(client: DatasetClient, name: str) -> bytes:
     blob = next(item for item in client.descriptor.blobs if item.name == name)
     destination = torch.empty(blob.byte_length, dtype=torch.uint8)
@@ -666,6 +776,7 @@ __all__ = [
     "open_dataset_client",
     "open_local_dataset_replica",
     "read_dataset_blob",
+    "read_dataset_position_rows",
     "read_dataset_ranges",
     "serve_dataset_replicas",
 ]

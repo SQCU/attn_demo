@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 import torch
-import torch.nn.functional as torch_functional
 
 from .header import (
     AnalyzedTaskBasisSource,
@@ -18,7 +18,8 @@ from .header import (
     empty_geometry_payload_rows,
     exclusive_prefix_offsets,
     integer_range,
-    mixed_stream_seed,
+    mixed_radix_coordinates,
+    mix_uint64,
 )
 from .finite_product_chirplet_documents import (
     FiniteProductChirpletFunctional,
@@ -33,12 +34,17 @@ from .parametric_scenegraph import (
     ParametricSceneConfig,
     ParametricSceneSample,
     parametric_scene_config_from_mapping,
-    render_parametric_volume_sequence,
+    render_parametric_volume_positions,
     sample_parametric_scene,
 )
+
+
 MOTION_AXIS_COUNT = 3
 MOTION_TEMPORAL_AXIS_COUNT = 1
 MOTION_RUNTIME_SCALAR_COUNT = 3
+MOTION_SOURCE_FUNCTIONAL_VERSION = (
+    "coordinate_addressable_parametric_scene_motion_v2"
+)
 
 
 class MotionChirpletConfig(NamedTuple):
@@ -81,12 +87,14 @@ def motion_chirplet_document_digest_operands(
     """Canonical pure operands for one procedural motion document."""
 
     return (
-        "parametric_scene_motion_chirplet_document_v1",
+        MOTION_SOURCE_FUNCTIONAL_VERSION,
         int(source_identity),
         tuple(source.scene),
         source.support_extent_ranges,
         source.temporal_root_block_extents,
         source.frame_rate,
+        "native_volume_depth_max_then_align_corners_false_bilinear_v1",
+        "mixed_uint64_box_muller_coordinate_noise_and_dropout_v1",
         finite_product_chirplet_functional_digest_operands(basis.functional),
     )
 
@@ -147,43 +155,273 @@ def open_motion_chirplet_source(
             raise TypeError(f"unsupported motion dataset {unsupported!r}")
 
 
+def _motion_counter_uniforms(
+    sample: ParametricSceneSample,
+    counters: torch.Tensor,
+    stream_ordinal: int,
+) -> torch.Tensor:
+    """Return coordinate-keyed U(0,1) values without sequential RNG state."""
+
+    seed = counters.new_tensor(sample.sampling_seed)
+    identity = counters.new_tensor(sample.source_identity)
+    stream = counters.new_tensor(stream_ordinal)
+    mixed = mix_uint64(mix_uint64(counters ^ identity) ^ seed ^ stream)
+    mantissa_bits = 53
+    mantissa = torch.bitwise_and(
+        mixed,
+        mixed.new_tensor((1 << mantissa_bits) - 1),
+    )
+    return (mantissa.to(torch.float64) + 0.5) * (2.0 ** -mantissa_bits)
+
+
+def _motion_clean_field_positions(
+    sample: ParametricSceneSample,
+    field_positions: torch.Tensor,
+    device: torch.device,
+) -> torch.Tensor:
+    """Evaluate the exact depth-max/bilinear field at selected coordinates."""
+
+    positions = field_positions.to(dtype=torch.int64, device=device)
+    match positions.shape[0]:
+        case 0:
+            return torch.empty(
+                (0, MOTION_RUNTIME_SCALAR_COUNT),
+                dtype=torch.float32,
+                device=device,
+            )
+        case _:
+            pass
+    _, field_height, field_width = sample.support_extents
+    volume_depth, volume_height, volume_width = sample.volume_extents
+    field_plane_extent = field_height * field_width
+    time_positions = torch.div(
+        positions,
+        field_plane_extent,
+        rounding_mode="floor",
+    )
+    field_plane_positions = torch.remainder(positions, field_plane_extent)
+    field_rows = torch.div(
+        field_plane_positions,
+        field_width,
+        rounding_mode="floor",
+    )
+    field_columns = torch.remainder(field_plane_positions, field_width)
+    source_rows = (
+        (field_rows.to(torch.float32) + 0.5)
+        * (float(volume_height) / float(field_height))
+        - 0.5
+    )
+    source_columns = (
+        (field_columns.to(torch.float32) + 0.5)
+        * (float(volume_width) / float(field_width))
+        - 0.5
+    )
+    upper_rows = torch.floor(source_rows).to(torch.int64)
+    left_columns = torch.floor(source_columns).to(torch.int64)
+    lower_rows = upper_rows + 1
+    right_columns = left_columns + 1
+    lower_weights = source_rows - upper_rows.to(source_rows.dtype)
+    right_weights = source_columns - left_columns.to(source_columns.dtype)
+    upper_weights = 1.0 - lower_weights
+    left_weights = 1.0 - right_weights
+    support_rows = torch.stack(
+        (upper_rows, upper_rows, lower_rows, lower_rows),
+        dim=1,
+    ).clamp(0, volume_height - 1)
+    support_columns = torch.stack(
+        (left_columns, right_columns, left_columns, right_columns),
+        dim=1,
+    ).clamp(0, volume_width - 1)
+    support_weights = torch.stack(
+        (
+            upper_weights * left_weights,
+            upper_weights * right_weights,
+            lower_weights * left_weights,
+            lower_weights * right_weights,
+        ),
+        dim=1,
+    )
+    native_plane_extent = volume_height * volume_width
+    support_keys = (
+        time_positions[:, None] * native_plane_extent
+        + support_rows * volume_width
+        + support_columns
+    )
+    unique_support_keys, support_inverse = torch.unique(
+        support_keys.reshape(-1),
+        sorted=True,
+        return_inverse=True,
+    )
+    support_times = torch.div(
+        unique_support_keys,
+        native_plane_extent,
+        rounding_mode="floor",
+    )
+    native_positions = torch.remainder(
+        unique_support_keys,
+        native_plane_extent,
+    )
+    depth_positions = torch.arange(
+        volume_depth,
+        dtype=torch.int64,
+        device=device,
+    )
+    rendered = render_parametric_volume_positions(
+        sample,
+        support_times.repeat_interleave(volume_depth),
+        (
+            native_positions.repeat_interleave(volume_depth)
+            + depth_positions.repeat(unique_support_keys.shape[0])
+            * native_plane_extent
+        ),
+        device,
+    ).reshape(unique_support_keys.shape[0], volume_depth, 3).amax(1)
+    support_values = rendered.index_select(
+        0,
+        support_inverse,
+    ).reshape(positions.shape[0], 4, MOTION_RUNTIME_SCALAR_COUNT)
+    return (
+        support_values * support_weights[:, :, None]
+    ).sum(1).clamp(0.0, 1.0)
+
+
+def _motion_field_positions(
+    sample: ParametricSceneSample,
+    field_positions: torch.Tensor,
+    device: torch.device,
+) -> torch.Tensor:
+    """Apply the one coordinate-addressable motion acquisition functional."""
+
+    positions = field_positions.to(dtype=torch.int64, device=device)
+    field = _motion_clean_field_positions(sample, positions, device)
+    lane_counters = (
+        positions[:, None] * MOTION_RUNTIME_SCALAR_COUNT
+        + torch.arange(
+            MOTION_RUNTIME_SCALAR_COUNT,
+            dtype=torch.int64,
+            device=device,
+        )[None]
+    )
+    first_uniforms = _motion_counter_uniforms(sample, lane_counters, 7407)
+    second_uniforms = _motion_counter_uniforms(sample, lane_counters, 7408)
+    noise = (
+        torch.sqrt(-2.0 * torch.log(first_uniforms))
+        * torch.cos(2.0 * torch.pi * second_uniforms)
+    ).to(field.dtype) * sample.noise_standard_deviation
+    receiver_live = _motion_counter_uniforms(
+        sample,
+        positions,
+        7409,
+    ).ge(sample.receiver_dropout_probability)
+    return (field + noise).clamp(0.0, 1.0) * receiver_live[:, None]
+
+
 def _motion_field(
-    source: MotionChirpletSource,
     sample: ParametricSceneSample,
     device: torch.device,
 ) -> torch.Tensor:
-    time_count, height, width = sample.support_extents
-    volume = render_parametric_volume_sequence(
+    return _motion_field_positions(
         sample,
-        time_count,
+        torch.arange(
+            math.prod(sample.support_extents),
+            dtype=torch.int64,
+            device=device,
+        ),
         device,
     )
-    field = torch_functional.interpolate(
-        volume.amax(1).permute(0, 3, 1, 2),
-        size=(height, width),
-        mode="bilinear",
-        align_corners=False,
-    ).permute(0, 2, 3, 1).clamp(0.0, 1.0)
-    generator = torch.Generator(device=device)
-    generator.manual_seed(
-        mixed_stream_seed(
-            sample.source_identity,
-            sample.sampling_seed,
-            7407,
-        )
+
+
+def sample_requested_motion_source_blocks(
+    source: MotionChirpletSource,
+    source_identities: Sequence[int],
+    requested_document_block_ordinals: tuple[torch.Tensor, ...],
+    block_extents: torch.Tensor,
+    device: torch.device,
+) -> tuple[torch.Tensor, ...]:
+    """Acquire only requested finite-product blocks in request order.
+
+    Block ordinals are document-local C-order identities. Duplicate block
+    requests share scene rendering and randomness, then reappear in their
+    supplied positions. Terminal partial blocks use the finite-product
+    functional's ordinary zero extension.
+    """
+
+    extents = block_extents.to(dtype=torch.int64, device=device)
+    block_shape = tuple(int(value) for value in extents)
+    block_value_count = int(torch.prod(extents))
+    local_coordinates = mixed_radix_coordinates(
+        torch.arange(block_value_count, dtype=torch.int64, device=device),
+        extents,
     )
-    noise = torch.randn(
-        field.shape,
-        dtype=field.dtype,
-        device=field.device,
-        generator=generator,
-    ) * sample.noise_standard_deviation
-    receiver_live = torch.rand(
-        (time_count, height, width, 1),
-        device=field.device,
-        generator=generator,
-    ) >= sample.receiver_dropout_probability
-    return ((field + noise).clamp(0.0, 1.0) * receiver_live).reshape(-1, 3)
+    blocks: list[torch.Tensor] = []
+    for source_identity, requested_ordinals in zip(
+        source_identities,
+        requested_document_block_ordinals,
+        strict=True,
+    ):
+        sample = sample_parametric_scene(
+            source.scene,
+            source.support_extent_ranges,
+            int(source_identity),
+            device,
+        )
+        domain_extents = extents.new_tensor(sample.support_extents)
+        grid_extents = torch.div(
+            domain_extents + extents - 1,
+            extents,
+            rounding_mode="floor",
+        )
+        requests = requested_ordinals.to(dtype=torch.int64, device=device)
+        unique_blocks, request_inverse = torch.unique(
+            requests,
+            sorted=True,
+            return_inverse=True,
+        )
+        block_coordinates = mixed_radix_coordinates(
+            unique_blocks,
+            grid_extents,
+        )
+        field_coordinates = (
+            block_coordinates[:, None, :] * extents[None, None, :]
+            + local_coordinates[None]
+        )
+        live = field_coordinates.lt(domain_extents[None, None]).all(2)
+        live_relation_positions = torch.nonzero(live.reshape(-1)).flatten()
+        flat_coordinates = field_coordinates.reshape(-1, MOTION_AXIS_COUNT)
+        live_coordinates = flat_coordinates.index_select(
+            0,
+            live_relation_positions,
+        )
+        field_positions = (
+            (
+                live_coordinates[:, 0] * domain_extents[1]
+                + live_coordinates[:, 1]
+            )
+            * domain_extents[2]
+            + live_coordinates[:, 2]
+        )
+        unique_field_positions, field_inverse = torch.unique(
+            field_positions,
+            sorted=True,
+            return_inverse=True,
+        )
+        selected_field = _motion_field_positions(
+            sample,
+            unique_field_positions,
+            device,
+        ).index_select(0, field_inverse)
+        unique_values = torch.zeros(
+            unique_blocks.shape[0] * block_value_count,
+            MOTION_RUNTIME_SCALAR_COUNT,
+            dtype=selected_field.dtype,
+            device=device,
+        ).index_copy(0, live_relation_positions, selected_field).reshape(
+            unique_blocks.shape[0],
+            *block_shape,
+            MOTION_RUNTIME_SCALAR_COUNT,
+        )
+        blocks.append(unique_values.index_select(0, request_inverse))
+    return tuple(blocks)
 
 
 def _sample_motion_chirplet_fields(
@@ -217,7 +455,7 @@ def _sample_motion_chirplet_fields(
         ),
     )
     values = tuple(
-        _motion_field(source, sample, device)
+        _motion_field(sample, device)
         for sample in samples
     )
     return PackedMotionFields(
@@ -344,6 +582,7 @@ def motion_chirplet_task_metric_relation(
 
 
 __all__ = [
+    "MOTION_SOURCE_FUNCTIONAL_VERSION",
     "MotionChirpletConfig",
     "MotionChirpletSource",
     "PackedMotionFields",
@@ -352,4 +591,5 @@ __all__ = [
     "motion_chirplet_document_digest_operands",
     "motion_chirplet_task_metric_relation",
     "open_motion_chirplet_source",
+    "sample_requested_motion_source_blocks",
 ]
