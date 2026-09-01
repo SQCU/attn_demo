@@ -9,6 +9,7 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 
 from . import basis_geometry as geometry_schema
 from .audio_chirplet_frame import (
+    AudioChirpletWindowSupport,
     compile_audio_chirplet_window_pyramid_structure,
     compile_audio_chirplet_window_support,
 )
@@ -20,12 +21,10 @@ from .audio_chirplet_types import (
     SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
     audio_chirplet_demodulations,
     audio_chirplet_window_values,
-    CHIRP_RATE_ADDRESS_COLUMN,
-    SIGNED_FREQUENCY_ADDRESS_COLUMN,
     WINDOW_FAMILY_ADDRESS_COLUMN,
     WINDOW_ORDINAL_ADDRESS_COLUMN,
 )
-from .basis_rows import PackedBasisRows
+from .basis_rows import PackedBasisLayout
 from .finite_product_chirplet import (
     apply_finite_product_pyramid_inverse_values,
 )
@@ -61,6 +60,29 @@ class PackedAudioChirpletSynthesis(NamedTuple):
 
     samples: PackedSampledFields
     sample_rates: torch.Tensor
+
+
+class AudioChirpletSynthesisAccumulator(NamedTuple):
+    """Mergeable exact-dual state for disjoint decoder-owned row spans.
+
+    The numerator is the only value-dependent population.  The denominator
+    and sampled-field geometry are fixed by the recovered source functional,
+    so a decoder span contributes linearly without retaining a reconstructed
+    coefficient population.
+    """
+
+    functional: RecoveredAudioChirpletFunctional
+    sample_geometry: PackedSampledFieldGeometry
+    numerator: torch.Tensor
+    denominator: torch.Tensor
+
+
+class _AudioChirpletWindowSynthesisOperands(NamedTuple):
+    window_family: int
+    length: int
+    support: AudioChirpletWindowSupport
+    window: torch.Tensor
+    output_positions: torch.Tensor
 
 
 def recovered_audio_chirplet_functional(
@@ -129,31 +151,87 @@ def recovered_audio_chirplet_functional(
     )
 
 
-def synthesize_audio_chirplets(
-    coefficient_rows: PackedBasisRows,
-    recovered_geometry: PackedIntegerDescriptorRows,
-) -> PackedAudioChirpletSynthesis:
-    """Apply the canonical dual using only decoded synthesis operands."""
+def _audio_chirplet_window_synthesis_operands(
+    functional: RecoveredAudioChirpletFunctional,
+    output_offsets: torch.Tensor,
+    document: int,
+    window_position: int,
+    device: torch.device,
+) -> _AudioChirpletWindowSynthesisOperands:
+    """Realize the one shared analysis/dual window support construction."""
 
-    rows = coefficient_rows
+    window_family = int(functional.window_family_ordinals[window_position])
+    length = int(functional.window_lengths[window_position])
+    rate_count = int(
+        functional.chirp_rate_document_offsets[document + 1]
+        - functional.chirp_rate_document_offsets[document]
+    )
+    support = compile_audio_chirplet_window_support(
+        PackedSampledFieldGeometry(
+            document_offsets=functional.sample_counts.new_tensor(
+                (0, int(functional.sample_counts[document]))
+            ),
+            domain_extents=functional.sample_counts[
+                document : document + 1,
+                None,
+            ],
+            runtime_scalar_counts=functional.channel_counts[
+                document : document + 1
+            ],
+        ),
+        functional.chirp_rate_assignment_phases[document : document + 1],
+        window_family=window_family,
+        length=length,
+        hop=int(functional.hop_lengths[window_position]),
+        first_window_start=int(
+            functional.first_window_start_samples[window_position]
+        ),
+        window_law_identifier=int(
+            functional.window_law_identifiers[window_position]
+        ),
+        rate_count=rate_count,
+        root_epoch_samples=int(functional.root_epoch_samples[document]),
+        common_time_quantum=int(
+            functional.common_time_quantum_samples[document]
+        ),
+    )
+    return _AudioChirpletWindowSynthesisOperands(
+        window_family=window_family,
+        length=length,
+        support=support,
+        window=audio_chirplet_window_values(
+            length,
+            support.window_law_identifier,
+            device=device,
+        ),
+        output_positions=(
+            output_offsets[document]
+            + support.local_samples.clamp_min(0).minimum(
+                functional.sample_counts[document] - 1
+            )
+        ),
+    )
+
+
+def allocate_audio_chirplet_synthesis_accumulator(
+    recovered_geometry: PackedIntegerDescriptorRows,
+) -> AudioChirpletSynthesisAccumulator:
+    """Allocate geometry-owned dual state before decoder span consumption."""
+
     functional = recovered_audio_chirplet_functional(recovered_geometry)
     output_offsets = exclusive_prefix_offsets(functional.sample_counts)
     channel_capacity = int(functional.channel_counts.max())
-    output = torch.zeros(
+    numerator = torch.zeros(
         int(output_offsets[-1]),
         channel_capacity,
         dtype=torch.float32,
-        device=rows.values.device,
+        device=recovered_geometry.values.device,
     )
     denominator = torch.zeros(
         int(output_offsets[-1]),
         dtype=torch.float32,
-        device=rows.values.device,
+        device=recovered_geometry.values.device,
     )
-    scalar_values = rows.values[:, : 2 * channel_capacity].to(
-        torch.float32
-    ).view(rows.values.shape[0], channel_capacity, 2)
-    complex_values = torch.view_as_complex(scalar_values.contiguous())
     document_count = functional.sample_counts.shape[0]
 
     for document in range(document_count):
@@ -170,9 +248,58 @@ def synthesize_audio_chirplets(
                 raise TypeError(
                     f"unsupported recovered chirplet boundary {unsupported!r}"
                 )
-        row_begin = int(rows.layout.document_offsets[document])
-        row_end = int(rows.layout.document_offsets[document + 1])
-        local_addresses = rows.layout.addresses[row_begin:row_end]
+        window_begin = int(functional.window_document_offsets[document])
+        window_end = int(functional.window_document_offsets[document + 1])
+        for window_position in range(window_begin, window_end):
+            operands = _audio_chirplet_window_synthesis_operands(
+                functional,
+                output_offsets,
+                document,
+                window_position,
+                numerator.device,
+            )
+            denominator.index_add_(
+                0,
+                operands.output_positions[operands.support.source_live],
+                operands.window.square()[None, :].expand_as(
+                    operands.support.source_live
+                )[operands.support.source_live],
+            )
+
+    return AudioChirpletSynthesisAccumulator(
+        functional=functional,
+        sample_geometry=PackedSampledFieldGeometry(
+            document_offsets=output_offsets,
+            domain_extents=functional.sample_counts[:, None],
+            runtime_scalar_counts=functional.channel_counts,
+        ),
+        numerator=numerator,
+        denominator=denominator,
+    )
+
+
+def accumulate_audio_chirplet_synthesis_span_(
+    accumulator: AudioChirpletSynthesisAccumulator,
+    values: torch.Tensor,
+    layout: PackedBasisLayout,
+) -> None:
+    """Add one disjoint decoder span to the canonical-dual waveform state."""
+
+    functional = accumulator.functional
+    rows = layout.rows
+    channel_capacity = accumulator.numerator.shape[1]
+    scalar_values = values[:, : 2 * channel_capacity].to(torch.float32).view(
+        values.shape[0],
+        channel_capacity,
+        2,
+    )
+    complex_values = torch.view_as_complex(scalar_values.contiguous())
+    document_count = functional.sample_counts.shape[0]
+
+    for document in range(document_count):
+        row_begin = int(rows.document_offsets[document])
+        row_end = int(rows.document_offsets[document + 1])
+        local_addresses = rows.addresses[row_begin:row_end]
         local_coefficients = complex_values[row_begin:row_end]
         window_begin = int(functional.window_document_offsets[document])
         window_end = int(functional.window_document_offsets[document + 1])
@@ -181,46 +308,25 @@ def synthesize_audio_chirplets(
         rate_count = rate_end - rate_begin
 
         for window_position in range(window_begin, window_end):
-            window_family = int(
-                functional.window_family_ordinals[window_position]
+            operands = _audio_chirplet_window_synthesis_operands(
+                functional,
+                accumulator.sample_geometry.document_offsets,
+                document,
+                window_position,
+                values.device,
             )
-            length = int(functional.window_lengths[window_position])
-            hop = int(functional.hop_lengths[window_position])
-            first_window_start = int(
-                functional.first_window_start_samples[window_position]
-            )
-            document_geometry = PackedSampledFieldGeometry(
-                document_offsets=functional.sample_counts.new_tensor(
-                    (0, int(functional.sample_counts[document]))
-                ),
-                domain_extents=functional.sample_counts[
-                    document : document + 1,
-                    None,
-                ],
-                runtime_scalar_counts=functional.channel_counts[
-                    document : document + 1
-                ],
-            )
-            support = compile_audio_chirplet_window_support(
-                document_geometry,
-                functional.chirp_rate_assignment_phases[
-                    document : document + 1
-                ],
-                window_family=window_family,
-                length=length,
-                hop=hop,
-                first_window_start=first_window_start,
-                window_law_identifier=int(
-                    functional.window_law_identifiers[window_position]
-                ),
-                rate_count=rate_count,
-                root_epoch_samples=int(
-                    functional.root_epoch_samples[document]
-                ),
-                common_time_quantum=int(
-                    functional.common_time_quantum_samples[document]
-                ),
-            )
+            selected = torch.nonzero(
+                local_addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].eq(
+                    operands.window_family
+                )
+            ).flatten()
+            match selected.shape[0]:
+                case 0:
+                    continue
+                case _:
+                    pass
+            support = operands.support
+            length = operands.length
             pyramid = compile_audio_chirplet_window_pyramid_structure(
                 support,
                 root_epoch_samples=int(
@@ -230,31 +336,13 @@ def synthesize_audio_chirplets(
                     functional.common_time_quantum_samples[document]
                 ),
             )
-            window = audio_chirplet_window_values(
-                length,
-                support.window_law_identifier,
-                device=rows.values.device,
-            )
-            output_positions = (
-                output_offsets[document]
-                + support.local_samples.clamp_min(0).minimum(
-                    functional.sample_counts[document] - 1
-                )
-            )
-            denominator.index_add_(
-                0,
-                output_positions[support.source_live],
-                window.square()[None, :].expand_as(
-                    support.source_live
-                )[support.source_live],
-            )
             rate_ordinals = functional.chirp_rate_ordinals[
                 rate_begin:rate_end
             ]
             rate_values = torch.zeros(
                 rate_count,
                 dtype=torch.float32,
-                device=rows.values.device,
+                device=values.device,
             ).scatter(
                 0,
                 rate_ordinals,
@@ -268,11 +356,6 @@ def synthesize_audio_chirplets(
             # order; the layout replays from the recovered functional alone
             # and inverts through the one shared fold, recovering per-window
             # leaf spectra for the unchanged remodulation/overlap-add dual.
-            selected = torch.nonzero(
-                local_addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].eq(
-                    window_family
-                )
-            ).flatten()
             selected_addresses = local_addresses.index_select(0, selected)
             slot_ordinals = selected_addresses[
                 :, WINDOW_ORDINAL_ADDRESS_COLUMN
@@ -282,7 +365,7 @@ def synthesize_audio_chirplets(
                 slot_total,
                 channel_capacity,
                 dtype=torch.complex64,
-                device=rows.values.device,
+                device=values.device,
             )
             dense_slots.index_add_(
                 0,
@@ -294,7 +377,7 @@ def synthesize_audio_chirplets(
                 length,
                 channel_capacity,
                 dtype=torch.complex64,
-                device=rows.values.device,
+                device=values.device,
             )
             slot_cursor = 0
             for generator in pyramid.generators:
@@ -316,36 +399,52 @@ def synthesize_audio_chirplets(
                 length,
                 rate_values.index_select(0, support.assigned_rate_indices),
                 int(functional.sample_rates[document]),
-                device=rows.values.device,
+                device=values.device,
             ).conj()
             synthesized = (
                 torch.fft.ifft(dense, dim=1, norm="ortho")
                 * remodulations[:, :, None]
-                * window[None, :, None]
+                * operands.window[None, :, None]
             ).real
-            output.index_add_(
+            accumulator.numerator.index_add_(
                 0,
-                output_positions[support.source_live],
+                operands.output_positions[support.source_live],
                 synthesized[support.source_live],
             )
 
-    output = output / denominator[:, None]
+
+def merge_audio_chirplet_synthesis_accumulator_(
+    destination: AudioChirpletSynthesisAccumulator,
+    source: AudioChirpletSynthesisAccumulator,
+) -> None:
+    """Merge disjoint decoder-span contributions without replaying rows."""
+
+    destination.numerator.add_(source.numerator)
+
+
+def finalize_audio_chirplet_synthesis_accumulator(
+    accumulator: AudioChirpletSynthesisAccumulator,
+) -> PackedAudioChirpletSynthesis:
+    """Finalize the exact source form after all decoder spans are consumed."""
+
     return PackedAudioChirpletSynthesis(
         samples=PackedSampledFields(
-            values=output,
-            geometry=PackedSampledFieldGeometry(
-                document_offsets=output_offsets,
-                domain_extents=functional.sample_counts[:, None],
-                runtime_scalar_counts=functional.channel_counts,
+            values=(
+                accumulator.numerator / accumulator.denominator[:, None]
             ),
+            geometry=accumulator.sample_geometry,
         ),
-        sample_rates=functional.sample_rates,
+        sample_rates=accumulator.functional.sample_rates,
     )
 
 
 __all__ = [
+    "AudioChirpletSynthesisAccumulator",
     "PackedAudioChirpletSynthesis",
     "RecoveredAudioChirpletFunctional",
+    "accumulate_audio_chirplet_synthesis_span_",
+    "allocate_audio_chirplet_synthesis_accumulator",
+    "finalize_audio_chirplet_synthesis_accumulator",
+    "merge_audio_chirplet_synthesis_accumulator_",
     "recovered_audio_chirplet_functional",
-    "synthesize_audio_chirplets",
 ]

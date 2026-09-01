@@ -9,8 +9,6 @@ import torch
 
 from src.data.sources import dragonviews
 from src.data.header import (
-    PackedSubbands,
-    analyze_haar_flat_values,
     analyze_requested_haar_support,
     canonical_immutable_tensor_product_sha256,
     requested_haar_raster_support,
@@ -150,22 +148,6 @@ def open_source(
     )
 
 
-def dragon_haar_subband_documents(
-    source: DragonSource,
-    documents: tuple[DragonHaarDocumentAuthority, ...],
-) -> tuple[PackedSubbands, ...]:
-    """Render and completely analyze each immutable document authority."""
-
-    return tuple(
-        analyze_haar_flat_values(
-            sample_dragon_document(source, document),
-            shape=document.shape,
-            levels=document.levels,
-        )
-        for document in documents
-    )
-
-
 def dragon_haar_document_authorities(
     source: DragonSource,
     source_identities: tuple[int, ...],
@@ -221,24 +203,6 @@ def dragon_document_shape(
             )
         case BoundedLogAreaDragonGeometry(explicit_shapes=shapes):
             return shapes[int(source_identity) % len(shapes)]
-
-
-def sample_dragon_document(
-    source: DragonSource,
-    document: DragonHaarDocumentAuthority,
-) -> torch.Tensor:
-    """Sample one flat field through the explicitly configured renderer."""
-
-    height, width = document.shape
-    return sample_dragon_raster_positions(
-        source,
-        document,
-        torch.arange(
-            height * width,
-            dtype=torch.int64,
-            device=source.execution.device,
-        ),
-    )
 
 
 def sample_dragon_raster_positions(
@@ -312,12 +276,9 @@ def analyze_requested_dragon_haar_rows(
     supports share one source evaluation through the unique raster-position
     relation. Duplicate requested addresses remain duplicate result rows.
 
-    This value-only primitive intentionally does not compute or return
-    ``document_coefficient_row_l2_rms_v1``. The exact statistic covers the
-    complete coefficient population, and this procedural source currently has
-    no immutable per-document scalar receipt or analytic equivalent. A caller
-    must not claim end-to-end pre-read skipping until that distinct compact
-    authority exists; complete raster evaluation is not a fallback here.
+    Support RMS is a separate compact source authority.  This operation reads
+    only the raster positions in the requested basis-support union and cannot
+    trigger complete coefficient analysis as a fallback.
     """
 
     request_rows = addresses.to(

@@ -60,10 +60,10 @@
 - [x] The selection/rate receipt and encoder packet share one
   `PackedBasisRateObservations` product instead of copying its two fields.
   (R10)
-- [x] Analysis for every source returns one `AnalyzedTaskBasisSource` containing
-  the complete coefficient document and one intact source-evidence product;
-  source-specific analyzed wrappers and central evidence repacking are absent.
-  (R26)
+- [x] Planning for every source returns one source-owned value-free plan.
+  `RealizedTaskBasisSource` retains that plan intact with the one compact
+  complete-statistics product and PDF; budget preparation references the
+  realized product instead of repacking source evidence. (R26, R50)
 
 ## Source-owned evidence
 
@@ -78,10 +78,9 @@
   decomposition, population-normalized error, and retained row/scalar counts
   are one header-owned primary metric reduction used by Haar, audio chirplet,
   motion chirplet, and pulse-echo metrics. (R24)
-- [x] Audio evidence retained beside the shared target contains only PCM,
-  Opus-donor evidence, and source metric coordinates; it does not retain a
-  second copy of shared rows, geometry, graph, counts, energy, or support RMS.
-  (R6)
+- [x] Audio planning owns PCM selection, immutable coefficient authority, and
+  compact Opus-donor receipts once. No second audio evidence product recopies
+  those plan fields beside the shared target. (R6, R50)
 - [x] Audio and finite-product chirplets use the same public header-exported
   coarse-to-fine pyramid compiler, value application, and inverse functional;
   the obsolete compile-and-apply wrapper is absent. (R7, R30)
@@ -100,17 +99,25 @@
 ## Bounded materialization
 
 - [~] Complete logical target identity has value-free row-layout, geometry, and
-  topology products. Haar, audio, and finite-product sources compile and lower
-  those products before their coefficient analysis; audio also compiles each
-  window/pyramid value plan before PCM gather. Active integration still
-  materializes every complete coefficient value before the shared selection
-  caller. (R29, R30, R31)
-- [~] The complete-row PDF plus scalar-budget reduction can select the closed
-  refinement graph from layout and topology alone. Active callers still invoke
-  it through a value-bearing complete document, so rejected descendant
-  intervals are not yet removed before source read, coefficient
-  materialization, transfer, embedding, sequence allocation, and attention.
-  (R29, R30, R31)
+  topology products. Haar, audio, and finite-product sources compile those
+  products before coefficient analysis, and the shared PDF/budget selector
+  runs without coefficient values. Active realization still requests every
+  complete row once before budget selection to derive row energy, support RMS,
+  and intrinsic critical epsilon. (R29, R30, R31, R50)
+- [~] The complete-row PDF plus scalar-budget reduction selects the closed
+  refinement graph from layout and topology alone, and only selected rows enter
+  conditioning value storage, embedding, sequence allocation, and attention.
+  The preceding complete-statistics sweep still reads and analyzes descendants
+  that the later budget rejects, so literal pre-read skipping remains open.
+  (R29, R30, R31, R50)
+- [ ] One request authority reuses source acquisition across conditioning,
+  decoder-target spans, complete metric baselines, and selected presentation
+  without retaining a full coefficient tensor. Current request-local
+  deduplication does not cross those consumers. (R50)
+- [~] External PDF producers do not read target coefficient payloads. Audio's
+  Opus producer is target-value-clean, but the PDF-producer name still
+  participates in selecting the planned source schedule and its donor ladder
+  is realized eagerly rather than through a bounded PDF fold. (R50)
 - [ ] One retained four-source run demonstrates the shared boundary without a
   source-analysis allocation failure.
 

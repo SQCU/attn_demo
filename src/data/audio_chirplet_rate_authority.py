@@ -8,8 +8,11 @@ from typing import NamedTuple
 import torch
 
 from .audio_chirplet_analysis import (
+    audio_chirplet_generator_requests_from_complete_rows,
+    compile_audio_chirplet_requested_analysis_plan,
     compile_audio_complete_frame_analysis_plan,
-    materialize_audio_complete_frame_values,
+    compile_audio_complete_frame_document_layout,
+    materialize_audio_chirplet_requested_generator_rows,
 )
 from .audio_chirplet_types import AudioChirpletConfig
 from .audio_opus_donor import (
@@ -26,19 +29,16 @@ from .audio_media import (
     AudioClipSchedule,
     AudioMediaPopulation,
     PackedAudioClips,
+    PackedAudioSampleRows,
     compile_uniform_audio_clip_schedule,
     immutable_audio_source_intervals,
     pack_audio_clips,
 )
 from .header import (
-    CompleteTaskBasisDocuments,
-    ImmutableCoefficientDocumentAuthority,
+    CompleteTaskBasisDocumentLayout,
     ImmutableSourceIntervalIdentity,
     RateDistortionPriorRows,
-    complete_task_basis_rows,
     complete_coefficient_rate_distortion_prior,
-    packed_owner_ids,
-    packed_owner_local_positions,
 )
 from .dataset_service import (
     DatasetDiscoveryConfig,
@@ -78,11 +78,12 @@ class AudioChirpletRateAuthoritySelection(NamedTuple):
 
 
 class PackedAudioChirpletDonorMetricReceipt(NamedTuple):
-    """Compact rate/document reductions retained after policy realization."""
+    """Compact highest-rate-donor-reference telescope reductions."""
 
-    comparator_coefficient_counts: torch.Tensor
-    coefficient_distortion: torch.Tensor
-    positive_distortion_reduction: torch.Tensor
+    terminal_reference_comparator_coefficient_counts: torch.Tensor
+    terminal_reference_zero_reconstruction_coefficient_distortion: torch.Tensor
+    operating_point_to_terminal_reference_coefficient_distortion: torch.Tensor
+    positive_terminal_reference_distortion_reduction: torch.Tensor
     rate_evidence: PackedAudioOpusRateEvidence
 
 
@@ -91,27 +92,6 @@ class AudioChirpletDonorPrior(NamedTuple):
 
     complete_coefficient_pdf: torch.Tensor
     metrics: PackedAudioChirpletDonorMetricReceipt
-
-
-class AudioChirpletDonorPriorOperands(NamedTuple):
-    """Transient donor operands retained only until PDF realization."""
-
-    donor: AudioChirpletDonorSelection
-    generator_to_serialized_row_positions: torch.Tensor
-
-
-class AudioChirpletSourceEvidence(NamedTuple):
-    """Intact source PCM/identity relation plus compact codec receipts.
-
-    Complete coefficient analysis lives in ``CompleteTaskBasisDocuments``;
-    analysis and synthesis operands live in its self-describing geometry;
-    realized selection and its receipts live in the shared selected product.
-    """
-
-    source_clips: PackedAudioClips
-    coefficient_documents: ImmutableCoefficientDocumentAuthority
-    donor_prior_operands: tuple[AudioChirpletDonorPriorOperands, ...]
-    donor_receipts: tuple[PackedAudioChirpletDonorMetricReceipt, ...]
 
 
 def audio_chirplet_rate_authority_from_source_configuration(
@@ -284,26 +264,27 @@ def sample_opus_packet_donor_observation(
 
 
 def audio_chirplet_donor_prior(
-    complete: CompleteTaskBasisDocuments,
-    generator_to_serialized_row_positions: torch.Tensor,
+    complete_layout: CompleteTaskBasisDocumentLayout,
     chirplet: AudioChirpletConfig,
     observation: PackedDecodedAudioOpusDonor,
 ) -> AudioChirpletDonorPrior:
-    """Reduce the complete Opus rate telescope to one row-aligned PDF.
+    """Reduce an immutable Opus rate telescope to one row-aligned PDF.
 
     The decoded ladder is rate-major: document ``k * D + d`` reanalyzes the
-    same source interval as complete document ``d`` at configured rate ``k``.
+    same source interval as planned document ``d`` at configured rate ``k``.
     The value-free refit plan maps every packed reconstructed row directly to
-    its target complete-row identity and bitrate coordinate. The
-    cumulative-minimum distortion envelope absorbs codec non-monotonicity; its
-    nonnegative incremental improvements are divided by configured bitrate
-    increments and summed over rates. This produces exactly one exogenous
-    weight per complete coefficient row. No ancestor closure or donor-local
-    selection occurs here; the shared PDF/budget reduction owns that operation.
+    its planned complete-row identity and bitrate coordinate. The highest-rate
+    donor row is the telescope's terminal reference, so no target PCM or target
+    coefficient is read. The cumulative-minimum distortion envelope absorbs
+    codec non-monotonicity; its nonnegative incremental improvements are
+    divided by configured bitrate increments and summed over rates. This
+    produces exactly one exogenous weight per complete coefficient row. No
+    ancestor closure or donor-local selection occurs here; the shared
+    PDF/budget reduction owns that operation.
     """
 
-    target_rows = complete_task_basis_rows(complete)
-    document_count = target_rows.layout.document_offsets.shape[0] - 1
+    target_rows = complete_layout.prepared.rows
+    document_count = target_rows.document_offsets.shape[0] - 1
     bitrate_count = (
         observation.rate_evidence.configured_bitrate_bits_per_second.shape[0]
     )
@@ -312,66 +293,102 @@ def audio_chirplet_donor_prior(
         observation.refit_clips.sample_ids,
         chirplet,
     )
-    refit_document_values = materialize_audio_complete_frame_values(
-        observation.refit_clips.samples.values,
+    refit_layout = compile_audio_complete_frame_document_layout(
+        chirplet,
+        refit_plan,
+        sample_rate=observation.refit_clips.sample_rate,
+        descriptor_width=complete_layout.prepared.geometry.descriptor_width,
+    )
+    refit_rows = refit_layout.prepared.rows
+    document_generators, generator_rows = (
+        audio_chirplet_generator_requests_from_complete_rows(
+            refit_plan,
+            refit_layout.prepared.serialized_input_row_positions,
+            refit_rows.document_offsets,
+            refit_rows.document_ids,
+            refit_rows.complete_row_positions,
+        )
+    )
+    request = compile_audio_chirplet_requested_analysis_plan(
+        refit_plan,
+        observation.refit_clips.samples.geometry.document_offsets,
+        refit_rows.document_ids,
+        document_generators,
+        generator_rows,
+    )
+    unique_source_positions, source_request_positions = torch.unique(
+        request.source_sample_positions,
+        sorted=True,
+        return_inverse=True,
+    )
+    refit_values = materialize_audio_chirplet_requested_generator_rows(
+        PackedAudioSampleRows(
+            observation.refit_clips.samples.values.index_select(
+                0,
+                unique_source_positions,
+            ),
+            source_request_positions,
+        ),
         observation.refit_clips.sample_rate,
         chirplet,
         refit_plan,
+        request,
     )
-    refit_values = torch.cat(refit_document_values)
-    refit_documents = packed_owner_ids(
-        refit_plan.coefficients.document_offsets
-    )
-    refit_local_rows = packed_owner_local_positions(
-        refit_plan.coefficients.document_offsets
-    )
+    refit_documents = refit_rows.document_ids
     target_documents = observation.document_indices.index_select(
         0,
         refit_documents,
     )
-    target_generator_positions = (
-        target_rows.layout.document_offsets.index_select(
+    target_positions = (
+        target_rows.document_offsets.index_select(
             0,
             target_documents,
         )
-        + refit_local_rows
-    )
-    target_positions = generator_to_serialized_row_positions.index_select(
-        0,
-        target_generator_positions,
+        + refit_rows.complete_row_positions
     )
     rate_positions = observation.configured_bitrate_indices.index_select(
         0,
         refit_documents,
     )
+    terminal_positions = torch.nonzero(
+        rate_positions.eq(bitrate_count - 1)
+    ).flatten()
+    terminal_reference_values = refit_values.new_zeros(
+        target_rows.addresses.shape[0],
+        refit_values.shape[1],
+    ).index_copy(
+        0,
+        target_positions.index_select(0, terminal_positions),
+        refit_values.index_select(0, terminal_positions),
+    )
     match complete_coefficient_rate_distortion_prior(
-        target_rows.values,
-        target_rows.layout.valid_counts,
+        terminal_reference_values,
+        target_rows.valid_counts,
         refit_values,
         target_positions,
         rate_positions,
         observation.rate_evidence.configured_bitrate_bits_per_second,
-        target_rows.layout.document_ids,
+        target_rows.document_ids,
     ):
         case RateDistortionPriorRows(
             operating_point_row_distortion,
             positive_row_distortion_reduction_rows,
             complete_coefficient_pdf,
         ):
-            coefficient_distortion = torch.zeros(
+            operating_point_to_terminal_reference_distortion = torch.zeros(
                 (bitrate_count, document_count),
                 dtype=torch.float32,
-                device=target_rows.values.device,
+                device=terminal_reference_values.device,
             ).index_add(
                 1,
-                target_rows.layout.document_ids,
+                target_rows.document_ids,
                 operating_point_row_distortion,
             )
-            positive_distortion_reduction = torch.zeros_like(
-                coefficient_distortion
+            positive_terminal_reference_distortion_reduction = torch.zeros_like(
+                operating_point_to_terminal_reference_distortion
             ).index_add(
                 1,
-                target_rows.layout.document_ids,
+                target_rows.document_ids,
                 positive_row_distortion_reduction_rows,
             )
 
@@ -380,11 +397,29 @@ def audio_chirplet_donor_prior(
         complete_coefficient_pdf=complete_coefficient_pdf,
         metrics=PackedAudioChirpletDonorMetricReceipt(
             torch.bincount(
-                target_rows.layout.document_ids[positive_telescope_rows],
+                target_rows.document_ids[positive_telescope_rows],
                 minlength=document_count,
             ),
-            coefficient_distortion,
-            positive_distortion_reduction,
+            torch.zeros(
+                document_count,
+                dtype=torch.float32,
+                device=terminal_reference_values.device,
+            ).index_add(
+                0,
+                target_rows.document_ids,
+                (
+                    terminal_reference_values.to(torch.float32).square()
+                    * (
+                        torch.arange(
+                            terminal_reference_values.shape[1],
+                            device=terminal_reference_values.device,
+                        )[None]
+                        < target_rows.valid_counts[:, None]
+                    )
+                ).sum(1),
+            ),
+            operating_point_to_terminal_reference_distortion,
+            positive_terminal_reference_distortion_reduction,
             observation.rate_evidence,
         ),
     )
@@ -392,9 +427,7 @@ def audio_chirplet_donor_prior(
 
 __all__ = [
     "AudioChirpletDonorPrior",
-    "AudioChirpletDonorPriorOperands",
     "AudioChirpletDonorSelection",
-    "AudioChirpletSourceEvidence",
     "AudioChirpletRateAuthorityPopulation",
     "AudioChirpletRateAuthoritySelection",
     "OpusPacketReanalysisRateAuthorityConfig",

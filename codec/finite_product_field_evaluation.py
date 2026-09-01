@@ -20,17 +20,20 @@ from codec.field_temporal_metric_relation import (
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
     CoefficientRowSelectionPreparation,
-    PackedBasisRows,
-    PackedSampledFieldSourceEvidence,
+    FiniteProductChirpletEvaluationSummary,
+    FiniteProductSourceDocumentPlan,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
-    synthesize_finite_product_chirplets,
 )
 from src.data.motion_chirplet_source_documents import (
     MotionChirpletConfig,
+    MotionChirpletSource,
+    materialize_motion_evaluation_sampled_fields,
 )
 from src.data.pulse_echo_source_documents import (
     PulseEchoConfig,
+    PulseEchoSource,
+    materialize_pulse_echo_evaluation_sampled_fields,
 )
 
 
@@ -99,16 +102,25 @@ def finite_product_field_evaluation_context(
 def interpret_finite_product_field_output(
     source_case: MotionChirpletConfig | PulseEchoConfig,
     prepared: PreparedTaskBasisAutoencoding,
-    rows: PackedBasisRows,
-    geometry: object,
+    summary: FiniteProductChirpletEvaluationSummary,
 ) -> TaskBasisInterpretation:
-    """Interpret either finite-product source through the one exact dual."""
+    """Interpret the field already folded by the decoder-span exact dual."""
 
-    match source_case, prepared.source_reference:
+    reconstruction = summary.reconstruction
+    match (
+        source_case,
+        prepared.realized.source,
+        prepared.realized.source_plan,
+    ):
         case (
             MotionChirpletConfig(),
-            PackedSampledFieldSourceEvidence() as fields,
+            MotionChirpletSource(),
+            FiniteProductSourceDocumentPlan() as plan,
         ):
+            fields = materialize_motion_evaluation_sampled_fields(
+                plan,
+                reconstruction.values.device,
+            )
             functional_name = _MOTION_SOURCE_FORM_FUNCTIONAL
             temporal_axis_names = ("time_frame",)
             temporal_axis_ordinals = (0,)
@@ -116,8 +128,14 @@ def interpret_finite_product_field_output(
             support_axis_ordinals = (1, 2)
         case (
             PulseEchoConfig(),
-            PackedSampledFieldSourceEvidence() as fields,
+            PulseEchoSource() as source,
+            FiniteProductSourceDocumentPlan() as plan,
         ):
+            fields = materialize_pulse_echo_evaluation_sampled_fields(
+                source,
+                plan,
+                reconstruction.values.device,
+            )
             functional_name = _PULSE_ECHO_SOURCE_FORM_FUNCTIONAL
             temporal_axis_names = (
                 "slow_time_sample",
@@ -128,13 +146,13 @@ def interpret_finite_product_field_output(
             support_axis_ordinals = (2, 3)
         case unsupported:
             raise TypeError(
-                "finite-product interpretation has no matching source "
-                f"evidence {unsupported!r}"
+                "finite-product interpretation has no matching source plan "
+                f"{unsupported!r}"
             )
     return packed_field_task_basis_interpretation(
-        fields.source_identities,
-        fields.samples,
-        synthesize_finite_product_chirplets(geometry, rows),
+        plan.source_identities,
+        fields,
+        reconstruction,
         functional_name=functional_name,
         temporal_axis_names=temporal_axis_names,
         temporal_axis_ordinals=temporal_axis_ordinals,

@@ -15,7 +15,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
 import torch
 
@@ -96,8 +96,6 @@ class AudioOpusDonorManifest(NamedTuple):
 class AudioOpusDonorPopulation(NamedTuple):
     dataset: DatasetClient
     manifest: AudioOpusDonorManifest
-    duration_class_samples: torch.Tensor
-    configured_bitrates: torch.Tensor
     decoder_timeout_seconds: float
 
 
@@ -138,6 +136,27 @@ class PackedDecodedAudioOpusDonor(NamedTuple):
 class FFmpegRuntime(NamedTuple):
     executable: str
     encoder_law: FFmpegLibopusEncoderLaw
+
+
+_NamedProduct = TypeVar("_NamedProduct")
+
+
+def _named_product_from_exact_mapping(
+    product_type: type[_NamedProduct],
+    values: Mapping[str, object],
+) -> _NamedProduct:
+    """Construct one validated immutable product without field transcription."""
+
+    fields = getattr(product_type, "_fields")
+    return product_type(*(values[field] for field in fields))
+
+
+def _named_product_json_mapping(
+    product: tuple[object, ...],
+) -> dict[str, object]:
+    """Serialize a product only at the manifest's JSON publication boundary."""
+
+    return dict(zip(getattr(type(product), "_fields"), product, strict=True))
 
 
 def _file_sha256(path: str | Path) -> str:
@@ -295,11 +314,9 @@ def _encoder_law_from_mapping(
             "frame_duration_milliseconds": int(),
             "compression_level": int(),
         }:
-            return FFmpegLibopusEncoderLaw(
-                **{
-                    field: values[field]
-                    for field in FFmpegLibopusEncoderLaw._fields
-                }
+            return _named_product_from_exact_mapping(
+                FFmpegLibopusEncoderLaw,
+                values,
             )
         case unsupported:
             raise TypeError(f"unsupported Opus encoder law {unsupported!r}")
@@ -314,11 +331,9 @@ def _decoder_law_from_mapping(
             "output_scalar_format": "float32_le_interleaved",
             "channel_order": "source_order",
         }:
-            return FFmpegOpusDecoderLaw(
-                **{
-                    field: values[field]
-                    for field in FFmpegOpusDecoderLaw._fields
-                }
+            return _named_product_from_exact_mapping(
+                FFmpegOpusDecoderLaw,
+                values,
             )
         case unsupported:
             raise TypeError(f"unsupported Opus decoder law {unsupported!r}")
@@ -341,11 +356,9 @@ def _tile_from_mapping(values: Mapping[str, object]) -> AudioOpusDonorTile:
             "decoded_sample_count": int(),
             "decoded_f32le_sha256": str(),
         }:
-            return AudioOpusDonorTile(
-                **{
-                    field: values[field]
-                    for field in AudioOpusDonorTile._fields
-                }
+            return _named_product_from_exact_mapping(
+                AudioOpusDonorTile,
+                values,
             )
         case unsupported:
             raise TypeError(f"unsupported Opus donor tile {unsupported!r}")
@@ -399,8 +412,6 @@ def audio_opus_donor_manifest_mapping(
 ) -> dict[str, object]:
     """Publish the sole JSON schema accepted by the donor loader."""
 
-    encoder = manifest.encoder_law
-    decoder = manifest.decoder_law
     return {
         "format": AUDIO_OPUS_DONOR_MANIFEST_FORMAT,
         "source_dataset": {
@@ -418,13 +429,15 @@ def audio_opus_donor_manifest_mapping(
         "channel_count": manifest.channel_count,
         "encoder_law": {
             "case": "ffmpeg_libopus_ogg_v1",
-            **encoder._asdict(),
+            **_named_product_json_mapping(manifest.encoder_law),
         },
         "decoder_law": {
             "case": "ffmpeg_ogg_opus_to_f32le_v1",
-            **decoder._asdict(),
+            **_named_product_json_mapping(manifest.decoder_law),
         },
-        "tiles": [tile._asdict() for tile in manifest.tiles],
+        "tiles": [
+            _named_product_json_mapping(tile) for tile in manifest.tiles
+        ],
     }
 
 
@@ -611,17 +624,6 @@ def open_audio_opus_donor_population(
     return AudioOpusDonorPopulation(
         dataset=dataset,
         manifest=manifest,
-        duration_class_samples=torch.tensor(
-            tuple(tile.duration_class_samples for tile in manifest.tiles),
-            dtype=torch.int64,
-        ),
-        configured_bitrates=torch.tensor(
-            tuple(
-                tile.configured_bitrate_bits_per_second
-                for tile in manifest.tiles
-            ),
-            dtype=torch.int64,
-        ),
         decoder_timeout_seconds=decoder_timeout_seconds,
     )
 
@@ -688,13 +690,27 @@ def select_audio_opus_donor_tiles(
         tuple(tile.tile_identity for tile in population.manifest.tiles),
         dtype=torch.int64,
     )
+    tile_duration_classes = torch.tensor(
+        tuple(
+            tile.duration_class_samples
+            for tile in population.manifest.tiles
+        ),
+        dtype=torch.int64,
+    )
+    tile_configured_bitrates = torch.tensor(
+        tuple(
+            tile.configured_bitrate_bits_per_second
+            for tile in population.manifest.tiles
+        ),
+        dtype=torch.int64,
+    )
     # Preserve the historical interval replay stream. The removed +1 stream
     # selected one bitrate; +2 has always selected the immutable source tile.
     tile_stream = mix_uint64(identities ^ (sampling_seed + 2))
     for document in range(identities.shape[0]):
         candidates = torch.nonzero(
-            population.duration_class_samples.eq(selected_durations[document])
-            & population.configured_bitrates.eq(bitrates[0])
+            tile_duration_classes.eq(selected_durations[document])
+            & tile_configured_bitrates.eq(bitrates[0])
         ).flatten()
         match candidates.shape[0]:
             case 0:
@@ -715,10 +731,10 @@ def select_audio_opus_donor_tiles(
     for bitrate_index, bitrate in enumerate(bitrates):
         for document in range(document_count):
             candidates = torch.nonzero(
-                population.duration_class_samples.eq(
+                tile_duration_classes.eq(
                     selected_durations[document]
                 )
-                & population.configured_bitrates.eq(bitrate)
+                & tile_configured_bitrates.eq(bitrate)
                 & tile_identities.eq(selected_tile_identities[document])
             ).flatten()
             match candidates.shape[0]:

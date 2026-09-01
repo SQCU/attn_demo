@@ -17,34 +17,29 @@ from typing import NamedTuple
 import torch
 
 from .header import (
-    AnalyzedTaskBasisSource,
     FiniteProductSourceDocumentPlan,
-    PackedBasisRows,
-    PackedSampledFieldSourceEvidence,
+    FiniteProductChirpletEvaluationSummary,
+    FiniteProductChirpletFunctional,
+    FiniteProductRequestedSourceBlockRelation,
+    FiniteProductTaskBasisValueRequest,
     PackedSampledFields,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
     TaskBasisCoefficientMetricSummary,
-    analyze_finite_product_chirplets,
     box_muller_normal,
     compile_finite_product_task_basis_document_plan,
     coordinate_uniforms,
     empty_geometry_payload_rows,
-    finite_product_requested_source_block_relation,
-    float_range,
-    integer_range,
-    materialize_finite_product_task_basis_documents,
-    mixed_stream_seed,
-    packed_sampled_field_geometry,
-    restore_finite_product_requested_source_blocks,
-)
-from .finite_product_chirplet_documents import (
-    FiniteProductChirpletFunctional,
     finite_product_chirplet_functional_digest_operands,
     finite_product_chirplet_functional_from_mapping,
-)
-from .finite_product_chirplet_relation import (
     finite_product_chirplet_task_metric_relation,
+    float_range,
+    integer_range,
+    mixed_stream_seed,
+    mixed_radix_coordinates,
+    pack_sampled_field_document_values,
+    packed_sampled_field_geometry,
+    sampled_field_document_ordinals,
 )
 from .parametric_scenegraph import (
     ParametricSceneConfig,
@@ -520,66 +515,38 @@ def _scan_pulse_coordinates(
     return (response + noise) * receiver_live
 
 
-def _scan_pulse_field(
+def _acquire_requested_pulse_echo_source_values(
     sample: PulseEchoSample,
     source: PulseEchoSource,
+    relation: FiniteProductRequestedSourceBlockRelation,
     device: torch.device,
 ) -> torch.Tensor:
-    """Acquire the complete receiver field through the selected-position law."""
+    """Acquire one generic request's deduplicated receiver coordinates."""
 
-    pulse_count, fast_count, elevation_count, azimuth_count = (
-        sample.scene.support_extents
+    domain_extents = torch.tensor(
+        sample.scene.support_extents,
+        dtype=torch.int64,
+        device=device,
     )
-    pulse_grid, fast_grid, element_grid = torch.meshgrid(
-        torch.arange(pulse_count, dtype=torch.int64, device=device),
-        torch.arange(fast_count, dtype=torch.int64, device=device),
-        torch.arange(
-            elevation_count * azimuth_count,
-            dtype=torch.int64,
-            device=device,
-        ),
-        indexing="ij",
+    coordinates = relation.unique_domain_coordinates.to(
+        dtype=torch.int64,
+        device=device,
     )
-    response = _scan_pulse_coordinates(
+    return _scan_pulse_coordinates(
         sample,
         source,
-        torch.stack(
-            (
-                pulse_grid.reshape(-1),
-                fast_grid.reshape(-1),
-                element_grid.reshape(-1),
-            ),
-            dim=1,
-        ),
+        _pulse_echo_receiver_coordinates(domain_extents, coordinates),
         device,
-    )
-    return response.reshape(
-        pulse_count,
-        fast_count,
-        elevation_count,
-        azimuth_count,
-    )[..., None]
+    )[:, None]
 
 
-def _materialize_pulse_echo_sample_blocks(
-    sample: PulseEchoSample,
-    source: PulseEchoSource,
+def _pulse_echo_receiver_coordinates(
     domain_extents: torch.Tensor,
-    requested_block_ordinals: torch.Tensor,
-    block_extents: torch.Tensor,
-    device: torch.device,
+    coordinates: torch.Tensor,
 ) -> torch.Tensor:
-    """Acquire unique requested blocks and restore request order/duplicates."""
+    """Lower rank-four field coordinates to the acquisition trace domain."""
 
-    domain_extents = domain_extents.to(dtype=torch.int64, device=device)
-    extents = block_extents.to(dtype=torch.int64, device=device)
-    relation = finite_product_requested_source_block_relation(
-        requested_block_ordinals,
-        domain_extents,
-        extents,
-    )
-    coordinates = relation.unique_domain_coordinates
-    receiver_coordinates = torch.stack(
+    return torch.stack(
         (
             coordinates[:, 0],
             coordinates[:, 1],
@@ -587,46 +554,58 @@ def _materialize_pulse_echo_sample_blocks(
         ),
         dim=1,
     )
-    selected = _scan_pulse_coordinates(
-        sample,
-        source,
-        receiver_coordinates,
-        device,
-    )
-    return restore_finite_product_requested_source_blocks(
-        relation,
-        selected[:, None],
-    )
 
 
-def materialize_pulse_echo_finite_product_source_blocks(
+def acquire_requested_pulse_echo_source_values(
     source: PulseEchoSource,
     planned: FiniteProductSourceDocumentPlan[PulseEchoSample],
-    requested_document_block_ordinals: tuple[torch.Tensor, ...],
+    request: FiniteProductTaskBasisValueRequest,
     device: torch.device,
 ) -> tuple[torch.Tensor, ...]:
-    """Materialize only requested finite-product blocks in request order."""
+    """Scan only the generic request's deduplicated pulse coordinates."""
 
-    block_extents = planned.task_basis.analysis_plan.block_extents
-    blocks: list[torch.Tensor] = []
-    for document, (sample, requested_blocks) in enumerate(
-        zip(
+    return tuple(
+        _acquire_requested_pulse_echo_source_values(
+            sample,
+            source,
+            relation,
+            device,
+        )
+        for sample, relation in zip(
             planned.source_samples,
-            requested_document_block_ordinals,
+            request.source_blocks,
             strict=True,
         )
-    ):
-        blocks.append(
-            _materialize_pulse_echo_sample_blocks(
+    )
+
+
+def materialize_pulse_echo_evaluation_sampled_fields(
+    source: PulseEchoSource,
+    planned: FiniteProductSourceDocumentPlan[PulseEchoSample],
+    device: torch.device,
+) -> PackedSampledFields:
+    """Acquire the complete pulse field at an explicit interpretation boundary."""
+
+    return pack_sampled_field_document_values(
+        tuple(
+            _scan_pulse_coordinates(
                 sample,
                 source,
-                planned.field_geometry.domain_extents[document],
-                requested_blocks,
-                block_extents,
+                _pulse_echo_receiver_coordinates(
+                    extents,
+                    mixed_radix_coordinates(ordinals, extents),
+                ),
                 device,
+            )[:, None]
+            for sample, ordinals, extents in zip(
+                planned.source_samples,
+                sampled_field_document_ordinals(planned.field_geometry),
+                planned.field_geometry.domain_extents,
+                strict=True,
             )
-        )
-    return tuple(blocks)
+        ),
+        planned.field_geometry,
+    )
 
 
 def plan_pulse_echo_source(
@@ -685,76 +664,31 @@ def plan_pulse_echo_source(
                 model_configuration["metadata_rvq"]["descriptor_width"]
             ),
         ),
-    )
-
-
-def materialize_pulse_echo_source(
-    source: PulseEchoSource,
-    planned: FiniteProductSourceDocumentPlan[PulseEchoSample],
-    device: torch.device,
-) -> AnalyzedTaskBasisSource:
-    """Temporarily materialize the complete field and coefficient target."""
-
-    samples = PackedSampledFields(
-        values=torch.cat(
-            tuple(
-                _scan_pulse_field(sample, source, device).reshape(-1, 1)
-                for sample in planned.source_samples
-            )
-        ),
-        geometry=planned.field_geometry,
-    )
-    fields = PackedSampledFieldSourceEvidence(
-        samples=samples,
-        source_identities=torch.tensor(
-            tuple(
-                sample.scene.source_identity
-                for sample in planned.source_samples
-            ),
+        source_identities=torch.as_tensor(
+            tuple(int(value) for value in sample_ids),
             dtype=torch.int64,
             device=device,
         ),
     )
-    complete = materialize_finite_product_task_basis_documents(
-        planned.task_basis,
-        analyze_finite_product_chirplets(
-            samples,
-            planned.task_basis.analysis_plan,
-        ),
-    )
-    return AnalyzedTaskBasisSource(
-        complete=complete,
-        source_reference=fields,
-    )
 
 
 def pulse_echo_task_metric_relation(
-    basis: PulseEchoConfig,
     prepared: PreparedTaskBasisAutoencoding,
     summary: TaskBasisCoefficientMetricSummary,
-    reconstruction: PackedBasisRows,
+    evaluation_summary: FiniteProductChirpletEvaluationSummary,
 ) -> TaskMetricRelation:
-    target = prepared.target
-    match prepared.source_reference:
-        case PackedSampledFieldSourceEvidence() as fields:
+    match prepared.realized.source_plan:
+        case FiniteProductSourceDocumentPlan() as plan:
             pass
         case unsupported:
             raise TypeError(
                 f"pulse-echo metric has no source evidence {unsupported!r}"
             )
     return finite_product_chirplet_task_metric_relation(
-        fields.samples.geometry,
-        basis.functional,
-        fields.source_identities,
-        target,
+        plan.source_identities,
         summary,
-        reconstruction,
-        prepared.encoder.complete_layout,
+        evaluation_summary,
         basis_name="finite_product_pulse_echo_chirplet_v1",
-        temporal_axis_names=(
-            "slow_time_sample",
-            "fast_time_sample",
-        ),
         retained_population_tables=(
             "document",
             "coefficient_time",
@@ -767,8 +701,8 @@ def pulse_echo_task_metric_relation(
 __all__ = [
     "PulseEchoConfig",
     "PulseEchoSource",
-    "materialize_pulse_echo_source",
-    "materialize_pulse_echo_finite_product_source_blocks",
+    "acquire_requested_pulse_echo_source_values",
+    "materialize_pulse_echo_evaluation_sampled_fields",
     "open_pulse_echo_source",
     "plan_pulse_echo_source",
     "pulse_echo_config_from_mapping",

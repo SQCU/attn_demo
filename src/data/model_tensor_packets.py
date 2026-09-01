@@ -51,7 +51,7 @@ def _pack_basis_row_layouts(
     """Pack and rebase the one value-free coefficient-row relation."""
 
     address_width = max(layout.addresses.shape[1] for layout in layouts)
-    return PackedBasisRowLayout(
+    return layouts[0]._replace(
         addresses=torch.cat(
             tuple(
                 _right_zero_extend(layout.addresses, address_width)
@@ -110,14 +110,14 @@ def _pack_basis_rows(
     document_bases: tuple[int, ...],
 ) -> PackedBasisRows:
     value_width = max(relation.values.shape[1] for relation in relations)
-    return PackedBasisRows(
-        torch.cat(
+    return relations[0]._replace(
+        values=torch.cat(
             tuple(
                 _right_zero_extend(relation.values, value_width)
                 for relation in relations
             )
         ),
-        _pack_basis_row_layouts(
+        layout=_pack_basis_row_layouts(
             tuple(relation.layout for relation in relations),
             root_bases,
             node_bases,
@@ -135,7 +135,7 @@ def _pack_population_sigma(
         for population in populations
     )
     return (
-        PackedCoefficientPopulationSigma(
+        populations[0]._replace(
             statistical_class_ids=torch.cat(
                 tuple(
                     population.statistical_class_ids
@@ -168,7 +168,7 @@ def _pack_basis_layouts(
     population: PackedCoefficientPopulationSigma,
     population_bases: tuple[int, ...],
 ) -> PackedBasisLayout:
-    return PackedBasisLayout(
+    return layouts[0]._replace(
         rows=_pack_basis_row_layouts(
             tuple(layout.rows for layout in layouts),
             root_bases,
@@ -209,7 +209,7 @@ def _pack_graph_field_values(
 ) -> PackedBasisGraphField:
     """Pack one scalar column on an already-packed shared graph index."""
 
-    return PackedBasisGraphField(
+    return fields[0]._replace(
         values=torch.cat(tuple(field.values for field in fields)),
         index=packed_index,
         field_node_positions=torch.cat(
@@ -325,16 +325,9 @@ class BasisEncoderTensorPacket(NamedTuple):
     rate_observations: PackedBasisRateObservations
 
 
-class PackedBasisAutoencoding(NamedTuple):
-    """One or more ragged documents at the shared autoencoding boundary."""
-
-    complete_values: torch.Tensor
-    encoder: BasisEncoderTensorPacket
-
-
-def pack_basis_autoencoding_packets(
-    relations: tuple[PackedBasisAutoencoding, ...],
-) -> PackedBasisAutoencoding:
+def pack_basis_encoder_packets(
+    packets: tuple[BasisEncoderTensorPacket, ...],
+) -> BasisEncoderTensorPacket:
     """Compose independently prepared document relations without reanalysis.
 
     Source-owned preparation may use different runtime coefficient widths and
@@ -346,8 +339,6 @@ def pack_basis_autoencoding_packets(
     ``complete_row_storage_positions`` carries the distinct packed namespace.
     """
 
-    complete_values = tuple(relation.complete_values for relation in relations)
-    packets = tuple(relation.encoder for relation in relations)
     complete_layouts = tuple(packet.complete_layout for packet in packets)
     intrinsic_fields = tuple(packet.intrinsic_sparsity for packet in packets)
     realized_fields = tuple(packet.realized_sparsity for packet in packets)
@@ -358,7 +349,9 @@ def pack_basis_autoencoding_packets(
     original_node_namespace_sizes = tuple(
         field.index.node_stages.shape[0] for field in intrinsic_fields
     )
-    complete_row_sizes = tuple(values.shape[0] for values in complete_values)
+    complete_row_sizes = tuple(
+        layout.rows.addresses.shape[0] for layout in complete_layouts
+    )
     document_sizes = tuple(
         layout.rows.document_offsets.shape[0] - 1
         for layout in complete_layouts
@@ -370,13 +363,6 @@ def pack_basis_autoencoding_packets(
     population, population_bases = _pack_population_sigma(complete_layouts)
     metadata_width = max(
         packet.metadata_img_values.shape[1] for packet in packets
-    )
-    complete_value_width = max(values.shape[1] for values in complete_values)
-    packed_complete_values = torch.cat(
-        tuple(
-            _right_zero_extend(values, complete_value_width)
-            for values in complete_values
-        )
     )
     packed_rows = _pack_basis_rows(
         tuple(packet.rows for packet in packets),
@@ -398,51 +384,50 @@ def pack_basis_autoencoding_packets(
         original_node_namespace_sizes=original_node_namespace_sizes,
         original_coefficient_namespace_sizes=complete_row_sizes,
     )
-    return PackedBasisAutoencoding(
-        complete_values=packed_complete_values,
-        encoder=BasisEncoderTensorPacket(
-            rows=packed_rows,
-            content_layout=select_basis_layout_rows(
-                packed_complete_layout,
-                packed_rows,
-            ),
-            complete_layout=packed_complete_layout,
-            metadata_img_values=torch.cat(
+    return packets[0]._replace(
+        rows=packed_rows,
+        content_layout=select_basis_layout_rows(
+            packed_complete_layout,
+            packed_rows,
+        ),
+        complete_layout=packed_complete_layout,
+        metadata_img_values=torch.cat(
+            tuple(
+                _right_zero_extend(
+                    packet.metadata_img_values,
+                    metadata_width,
+                )
+                for packet in packets
+            )
+        ),
+        metadata_img_document_row_offsets=concatenate_offsets(
+            tuple(
+                packet.metadata_img_document_row_offsets
+                for packet in packets
+            )
+        ),
+        intrinsic_sparsity=_pack_graph_field_values(
+            intrinsic_fields,
+            packed_refinement_index,
+            node_bases,
+        ),
+        realized_sparsity=_pack_graph_field_values(
+            realized_fields,
+            packed_refinement_index,
+            node_bases,
+        ),
+        rate_observations=packets[0].rate_observations._replace(
+            observed=torch.cat(
                 tuple(
-                    _right_zero_extend(
-                        packet.metadata_img_values,
-                        metadata_width,
-                    )
+                    packet.rate_observations.observed
                     for packet in packets
                 )
             ),
-            metadata_img_document_row_offsets=concatenate_offsets(tuple(
-                    packet.metadata_img_document_row_offsets
+            sampled_log_epsilon=torch.cat(
+                tuple(
+                    packet.rate_observations.sampled_log_epsilon
                     for packet in packets
-                )),
-            intrinsic_sparsity=_pack_graph_field_values(
-                intrinsic_fields,
-                packed_refinement_index,
-                node_bases,
-            ),
-            realized_sparsity=_pack_graph_field_values(
-                realized_fields,
-                packed_refinement_index,
-                node_bases,
-            ),
-            rate_observations=PackedBasisRateObservations(
-                observed=torch.cat(
-                    tuple(
-                        packet.rate_observations.observed
-                        for packet in packets
-                    )
-                ),
-                sampled_log_epsilon=torch.cat(
-                    tuple(
-                        packet.rate_observations.sampled_log_epsilon
-                        for packet in packets
-                    )
-                ),
+                )
             ),
         ),
     )
@@ -450,8 +435,7 @@ def pack_basis_autoencoding_packets(
 
 __all__ = [
     "BasisEncoderTensorPacket",
-    "PackedBasisAutoencoding",
     "PackedBasisRateObservations",
-    "pack_basis_autoencoding_packets",
+    "pack_basis_encoder_packets",
     "task_basis_encoder_packet",
 ]

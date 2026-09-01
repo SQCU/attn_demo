@@ -362,18 +362,27 @@ and decoder through the shared exact-continuation reduction. The former cover
 execution modules that rebuilt header-bearing fragments are deleted and are
 not compatibility APIs.
 
-The same capacity bounds materialization, not merely transformer invocation.
-For an active dependency cone, literal IDs are embedded and coefficient
-`C`-lane rows are normalized/projected to `H` only after their exact physical
-positions have been selected. No preparation step may first construct a whole
-body `N x H` tensor, no continuation reducer may concatenate all owned hidden
-spans back into one `N x H` tensor, and no estimator may project a complete
-censored stream to `N x 3H` before selecting its candidate/K/V span. The
+The same capacity bounds source acquisition and materialization, not merely
+transformer invocation. The source first constructs the value-free complete
+row layout and refinement topology, then realizes the complete row PDF and one
+scalar budget per document. The one selection reduction resolves stable
+complete-row positions and rejected descendant intervals without reading a
+coefficient payload. Only the accepted positions may request conditioning
+coefficient values from the source. For an active dependency cone, those
+requested `C`-lane rows are normalized/projected to `H` only after their exact
+physical positions have been selected. No preparation step may first construct
+a whole coefficient-value body or a whole body `N x H` tensor, no continuation
+reducer may concatenate all owned hidden spans back into one `N x H` tensor,
+and no estimator may project a complete censored stream to `N x 3H` before
+selecting its candidate/K/V span. The
 epsilon-ZTC execution unit owns a bounded set of candidate edges plus the union
 of their parent-bounded K/V positions; parent positions are remapped only
 inside that physical carrier. A decoder span requests only the selected
-encoder latents present in its exact dependency cone. Training immediately
-folds each span's loss and cotangent before releasing that span's H-rank graph.
+encoder latents present in its exact dependency cone and requests its target
+coefficient values later by the stable complete-row positions owned by that
+span. Conditioning rejection never removes those positions from the complete
+decoder layout. Training immediately folds each span's loss and cotangent
+before releasing that span's H-rank graph.
 The separate trunk-free autoembedding policy uses the same bounded
 `C -> H -> C` materialization over the production coefficient embedding and
 unembedding, but it has its own optimizer step and never adds an objective or
@@ -392,9 +401,10 @@ evaluation, not a
 serial proposal process, repeated estimator fields, or independently sampled
 prefixes.
 
-Complete source analysis first produces the complete coefficient tensor `C`
-and its source-authored refinement relation. Source preparation realizes one
-scalar coefficient-row budget `B_d` for every document `d` from
+Source planning first produces the value-free complete coefficient-row layout
+`L` and its source-authored refinement relation. It does not acquire the
+coefficient-value payload. Source preparation realizes one scalar
+coefficient-row budget `B_d` for every document `d` from
 the declared budget distribution. A literal integer is its point-mass case;
 the admitted non-degenerate case is an inclusive discrete uniform distribution
 with explicit minimum and maximum. This distribution and the operational draw
@@ -403,12 +413,16 @@ policy.
 
 Selection then consumes exactly two realized operands: the document-aligned
 vector of scalar budgets `B_d` and one complete PDF `pi` aligned with every row
-of `C`. The logical selection for document `d` observes only its scalar `B_d`
-and its complete-row PDF slice. Uniform, epsilon-ZTC-derived, donor-derived,
-and other source/configuration-selected PDFs are ordinary instances of this
-same input relation; the shared selector does not enumerate or infer a PDF
-family. PDF replay uniforms and budget-draw replay state are execution state,
-not policy coordinates.
+of `L`. The value-free layout and topology define row identity, ancestry,
+indivisible row cost, and causal gather order; they are selection structure,
+not additional policy fields. The logical selection for document `d` observes
+only its scalar `B_d` and its complete-row PDF slice. Uniform,
+epsilon-ZTC-derived, donor-derived, and other source/configuration-selected PDFs
+are ordinary instances of this same input relation; the shared selector does
+not enumerate or infer a PDF family. A PDF which depends on an external prior
+is realized by that named producer against `L`, before payload acquisition. PDF
+replay uniforms and budget-draw replay state are execution state, not policy
+coordinates.
 
 The one selection reduction forms one weighted-without-replacement row proposal
 order from the positive-mass rows of `pi` and the replay uniforms. Zero-mass
@@ -425,9 +439,12 @@ that the mandatory/root closure remains the unavoidable floor when it already
 exceeds `B_d`. There is no independent Bernoulli mask and no post-hoc density
 trim. The accepted rows are finally gathered without changing their
 temporal-key, stage-major, generalized-Morton order. Only after that reduction
+may the source acquire accepted coefficient values, and only after that request
 may `c_in`, `C -> H` projection, coefficient embedding, selected-body sequence
-allocation, or encoder attention begin. The complete tensor `C` remains the
-decoder target; selection changes only the conditioning relation `C_R`.
+allocation, or encoder attention begin. The complete layout `L` remains the
+decoder target coordinate relation. Decoder target values are acquired later
+in bounded spans by stable complete-row position; selection changes only the
+conditioning relation `C_R`, never the target domain.
 
 The equivalent packed device reduction assigns every non-floor graph node its
 activation rank: the minimum proposal position of any coefficient row on that
@@ -453,10 +470,13 @@ end(p, l)   = begin(p, l) + suffix_count(q, l).
 For bounded or ragged domains the source publishes the corresponding
 per-prefix valid descendant counts, preserving the same interval relation
 without enumerating out-of-domain cells. Rejecting a prefix therefore skips
-one interval at every remaining stage. Those descendant rows do not enter
-`c_in`, H-rank projection or embedding, selected-body sequence allocation, or
-encoder attention. No source-container byte omission follows from this law:
-the complete coefficient tensor and its complete PDF exist before selection.
+one interval at every remaining stage. Those descendant rows are omitted
+before source read, source-to-device transfer, coefficient-value
+materialization, `c_in`, H-rank projection or embedding, selected-body sequence
+allocation, and encoder attention. The complete value-free layout and complete
+PDF exist before selection; the complete coefficient-value tensor does not.
+This omission applies to the conditioning path. A later decoder or metric span
+may independently request target values for its stable complete-row positions.
 
 That interval law, causal order, weighted PDF proposal order, ancestor-closure
 cost admission under the scalar budget, and subtree omission are one reduction.
@@ -505,14 +525,24 @@ prediction head may not read the edge label it is scored against.
 
 For every prefix rejected by the budget-consuming closure admission, its
 precomputed occupied descendant interval at every later refinement stage is
-omitted from conditioning materialization. Only accepted coefficient-bearing
-nodes produce body rows. Connector nodes preserve ancestry but never invent a
-coefficient row. The surviving rows remain in the same temporal-key,
+omitted before conditioning source read, transfer, value materialization,
+embedding, allocation, and attention. Only accepted coefficient-bearing nodes
+produce encoder body rows. Connector nodes preserve ancestry but never invent
+a coefficient row. The surviving rows remain in the same temporal-key,
 stage-major, root, generalized-Morton order, so the lower triangular mask
 remains a linear extension. This is the complete causal product-refinement
 selection reduction; Morton order, weighted PDF proposal, ancestor-closure
 cost accounting, and subtree omission have no independent implementation
 authority.
+
+### Current implementation gap
+
+The current Python preparation path still performs a complete-coefficient
+statistics sweep before selection. That sweep reads coefficient values which
+the contract above requires to remain unread until stable row positions are
+requested, so it is nonconforming. It must be replaced by compact
+source-authored planning/statistics operands or another value-free prior at the
+PDF boundary. This document does not claim that replacement has landed.
 
 ## Sparsity headers
 
@@ -1031,7 +1061,7 @@ the realized document-aligned scalar vector above, not that distribution, is
 the selector operand. A literal integer configuration is the point-mass
 distribution. Replay state used to draw budgets or weighted proposal order is
 operational and does not add policy fields. The PDF is complete over the
-already analyzed coefficient tensor. Uniform, epsilon-ZTC-derived,
+value-free complete coefficient-row layout. Uniform, epsilon-ZTC-derived,
 donor-derived, and composed PDFs are all valid; naming one does not create
 another selector. The one shared
 weighted-without-replacement proposal-prefix/closure-cost admission/causal-
@@ -1043,14 +1073,17 @@ type or evaluator branch.
 ## Loss and metric relation
 
 Every loss-bearing coefficient output passes through the same task-basis
-metric functional. Let `C` be the complete source coefficient document, `C_R`
-the zero-extended conditioning document retained by the supplied rejection
-policy, and `C_hat` the decoder reconstruction. `C_R` is not the task target or
-an output mask. Task-coefficient MSE aligns `C` and `C_hat` through the stable
-source-authored `complete_row_positions` relation and zero-extends only the
-absent value side. Its bounded device reductions may use compact sufficient
-statistics, but they do not retain a per-coefficient comparison table or
-publish support, covariance, rate, or policy-response columns.
+metric functional. Let `L` be the complete source-authored coefficient-row
+layout, `C|P` be coefficient values requested at stable complete-row positions
+`P`, `C_R` the conditioning values requested at the selected positions, and
+`C_hat` the decoder reconstruction. `C_R` is not the task target or an output
+mask. Task-coefficient MSE aligns bounded target requests and `C_hat` through
+the stable source-authored `complete_row_positions` relation and zero-extends
+only the absent value side. A decoder span requests `C|P` only for the stable
+positions it owns; no full target-value tensor has to precede selection. Its
+bounded device reductions may use compact sufficient statistics, but they do
+not retain a per-coefficient comparison table or publish support, covariance,
+rate, or policy-response columns.
 
 Autoembedding is a separate selected-to-selected training and evaluation
 policy. It applies the production `c_in`, coefficient embedding, coefficient

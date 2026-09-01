@@ -292,13 +292,6 @@ class PreparedSourceDocumentLayout(NamedTuple):
     runtime_scalar_counts: torch.Tensor
 
 
-class PreparedSourceDocumentValues(NamedTuple):
-    """Values and support statistic serialized by one prepared layout."""
-
-    values: torch.Tensor
-    support_rms_log2_q16: torch.Tensor
-
-
 class CompleteTaskBasisDocumentLayout(NamedTuple):
     """Value-free complete-document relation used by selection and packets."""
 
@@ -306,22 +299,50 @@ class CompleteTaskBasisDocumentLayout(NamedTuple):
     topology: PackedBasisRefinementTopology
 
 
-class CompleteTaskBasisDocuments(NamedTuple):
-    """Value-bearing analysis attached to one complete-document layout."""
+class CompleteTaskBasisCoefficientStatistics(NamedTuple):
+    """Compact value authority shared by every coefficient source.
 
-    values: torch.Tensor
+    ``row_energy`` contains one live-lane squared L2 norm per complete row.
+    ``support_rms`` contains the declared row-L2 RMS per document. Geometry
+    Q16, document energy, and intrinsic critical epsilon are deterministic
+    shared reductions of this product and the complete layout.
+    """
+
+    row_energy: torch.Tensor
+    support_rms: torch.Tensor
+
+
+def complete_task_basis_coefficient_statistics(
+    row_energy: torch.Tensor,
+    layout: CompleteTaskBasisDocumentLayout,
+) -> CompleteTaskBasisCoefficientStatistics:
+    """Reduce complete live-row energy through the one support-RMS law."""
+
+    rows = layout.prepared.rows
+    document_energy = torch.zeros(
+        rows.document_offsets.shape[0] - 1,
+        dtype=row_energy.dtype,
+        device=row_energy.device,
+    ).index_add(0, rows.document_ids, row_energy)
+    return CompleteTaskBasisCoefficientStatistics(
+        row_energy=row_energy,
+        support_rms=(
+            document_energy
+            / rows.document_offsets.diff().to(row_energy.dtype).clamp_min(1.0)
+        )
+        .sqrt()
+        .clamp_min(torch.finfo(row_energy.dtype).tiny),
+    )
+
+
+class CompleteTaskBasisDocuments(NamedTuple):
+    """Compact complete-target authority without coefficient value storage."""
+
+    statistics: CompleteTaskBasisCoefficientStatistics
     layout: CompleteTaskBasisDocumentLayout
     geometry: PackedIntegerDescriptorRows
     intrinsic_critical_epsilon: PackedBasisCriticalEpsilonField
     coefficient_energy: torch.Tensor
-
-
-def complete_task_basis_rows(
-    documents: CompleteTaskBasisDocuments,
-) -> PackedBasisRows:
-    """Attach complete coefficient values to their sole structural layout."""
-
-    return PackedBasisRows(documents.values, documents.layout.prepared.rows)
 
 
 class SelectedTaskBasisDocumentLayout(NamedTuple):
@@ -345,6 +366,7 @@ class SelectedTaskBasisDocuments(NamedTuple):
 def materialize_selected_task_basis_documents(
     complete: CompleteTaskBasisDocuments,
     selected: SelectedTaskBasisDocumentLayout,
+    selected_values: torch.Tensor,
     coefficient_row_budgets: torch.Tensor,
 ) -> tuple[
     SelectedTaskBasisDocuments,
@@ -359,10 +381,7 @@ def materialize_selected_task_basis_documents(
             realized_topology,
         ):
             pass
-    rows = PackedBasisRows(
-        complete.values.index_select(0, complete_row_storage_positions),
-        selected_rows,
-    )
+    rows = PackedBasisRows(selected_values, selected_rows)
     retained_energy = complete.coefficient_energy.new_zeros(
         selected_rows.document_offsets.shape[0] - 1
     ).index_add(
@@ -431,12 +450,11 @@ def complete_task_basis_document_layout(
     )
 
 
-def complete_task_basis_documents(
-    prepared: PreparedSourceDocumentValues,
+def complete_task_basis_documents_from_statistics(
     layout: CompleteTaskBasisDocumentLayout,
-    support_rms: torch.Tensor,
+    statistics: CompleteTaskBasisCoefficientStatistics,
 ) -> CompleteTaskBasisDocuments:
-    """Materialize values, support field, and metadata on one exact layout."""
+    """Build metadata and intrinsic fields from compact complete statistics."""
 
     match layout:
         case CompleteTaskBasisDocumentLayout(
@@ -447,7 +465,7 @@ def complete_task_basis_documents(
     rows = prepared_layout.rows
     coefficient_counts = rows.document_offsets.diff()
     document_count = rows.document_offsets.shape[0] - 1
-    row_energy = live_row_energy(prepared.values, rows.valid_counts)
+    row_energy = statistics.row_energy
     coefficient_energy = torch.zeros(
         document_count,
         dtype=row_energy.dtype,
@@ -456,7 +474,7 @@ def complete_task_basis_documents(
     serialized_log_epsilon = torch.log(
         (
             row_energy.sqrt()
-            / support_rms.index_select(0, rows.document_ids)
+            / statistics.support_rms.index_select(0, rows.document_ids)
         ).clamp_min(torch.finfo(row_energy.dtype).tiny)
     )
     source_positions = topology.index.coefficient_row_positions
@@ -468,14 +486,14 @@ def complete_task_basis_documents(
             coefficient_counts,
             prepared_layout.runtime_scalar_counts,
             root_counts,
-            prepared.support_rms_log2_q16,
+            support_rms_log2_q16(statistics.support_rms),
             torch.zeros_like(coefficient_counts),
             torch.zeros_like(coefficient_counts),
         ),
         dim=1,
     )
     return CompleteTaskBasisDocuments(
-        values=prepared.values,
+        statistics=statistics,
         layout=layout,
         geometry=geometry_schema.pack_basis_geometry(
             summary,
@@ -761,49 +779,22 @@ def lower_declared_document_layout(
     )
 
 
-def materialize_prepared_source_documents(
-    layout: PreparedSourceDocumentLayout,
-    source_document_values: tuple[torch.Tensor, ...],
-    support_rms_log2_q16: torch.Tensor,
-) -> PreparedSourceDocumentValues:
-    """Pack heterogeneous value lanes and apply the sole row swizzle."""
-
-    scalar_capacity = max(
-        values.shape[1] for values in source_document_values
-    )
-    source_values = torch.cat(
-        tuple(
-            torch.nn.functional.pad(
-                values,
-                (0, scalar_capacity - values.shape[1]),
-            )
-            for values in source_document_values
-        )
-    )
-
-    return PreparedSourceDocumentValues(
-        source_values.index_select(0, layout.serialized_input_row_positions),
-        support_rms_log2_q16,
-    )
-
-
 __all__ = [
+    "CompleteTaskBasisCoefficientStatistics",
     "CompleteTaskBasisDocumentLayout",
     "CompleteTaskBasisDocuments",
     "ExplicitCoefficientDocumentLayout",
     "PackedCausalRootSpans",
     "PackedGeometryPayloadRows",
     "PreparedSourceDocumentLayout",
-    "PreparedSourceDocumentValues",
     "SelectedTaskBasisDocumentLayout",
     "SelectedTaskBasisDocuments",
     "TaskBasisGeometryLayout",
     "complete_task_basis_document_layout",
-    "complete_task_basis_documents",
-    "complete_task_basis_rows",
+    "complete_task_basis_coefficient_statistics",
+    "complete_task_basis_documents_from_statistics",
     "concatenate_geometry_payload_rows",
     "lower_declared_document_layout",
-    "materialize_prepared_source_documents",
     "materialize_selected_task_basis_documents",
     "pack_geometry_payload_row_documents",
     "pack_explicit_coefficient_document_layouts",

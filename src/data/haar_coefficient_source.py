@@ -2,35 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 import torch
 
 from .header import (
-    AnalyzedTaskBasisSource,
     CompleteTaskBasisDocumentLayout,
-    CoefficientBatch,
     ExplicitCoefficientDocumentLayout,
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
-    PackedSubbands,
     PreparedSourceDocumentLayout,
     TaskBasisGeometryLayout,
+    HAAR_SYNTHESIS_LEVEL_COUNT_RECORD,
     complete_task_basis_document_layout,
-    complete_task_basis_documents,
-    document_coefficient_value_l2_rms,
     dyadic_product_schedule,
     lower_declared_document_layout,
-    materialize_prepared_source_documents,
     pack_explicit_coefficient_document_layouts,
     pack_task_basis_geometry_layouts,
     plane_morton_order,
     refinement_schedule_event_rows,
     stacked_axis_records,
-    support_rms_log2_q16,
-    unpack_subbands,
 )
-from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
 
 
 # CONSOLIDATION (2026-08-28): root ordering comes from the one header-owned
@@ -243,82 +233,6 @@ def compile_haar_document_layout(
     )
 
 
-def _document_reduction(
-    approximation_order: torch.Tensor,
-    approximation: torch.Tensor,
-    details: tuple[tuple[torch.Tensor, torch.Tensor, torch.Tensor], ...],
-    support_rms_law: str,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    packed_values = torch.cat(
-        (approximation.index_select(0, approximation_order),)
-        + tuple(tensor for detail in details for tensor in detail)
-    )
-    match support_rms_law:
-        case "document_coefficient_row_l2_rms_v1":
-            support_rms = document_coefficient_value_l2_rms(
-                packed_values,
-                torch.full(
-                    (packed_values.shape[0],),
-                    packed_values.shape[1],
-                    dtype=torch.int64,
-                    device=packed_values.device,
-                ),
-                torch.tensor(
-                    (packed_values.shape[0],),
-                    dtype=torch.int64,
-                    device=packed_values.device,
-                ),
-            )[0]
-        case unsupported:
-            raise TypeError(
-                f"unsupported Haar support RMS law {unsupported!r}"
-            )
-    return packed_values, support_rms
-
-
-def _packed_subbands_document_reduction(
-    approximation_order: torch.Tensor,
-    bands: PackedSubbands,
-    support_rms_law: str,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Lower one already analyzed procedural document without archive packing."""
-
-    return _document_reduction(
-        approximation_order,
-        bands.approx.values,
-        tuple(
-            tuple(plane.values for plane in detail)
-            for detail in bands.details
-        ),
-        support_rms_law,
-    )
-
-
-def _archive_document_reduction(
-    approximation_order: torch.Tensor,
-    coefficients: CoefficientBatch,
-    document: int,
-    support_rms_law: str,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Decode one true packed-brick archive before the shared Haar reduction."""
-
-    source = coefficients.document(document)
-    bands = unpack_subbands(source.bricks, source.layout)
-    channels = source.layout.channels
-    return _document_reduction(
-        approximation_order,
-        bands.approx.movedim(-3, -1).reshape(-1, channels),
-        tuple(
-            tuple(
-                tensor.movedim(-3, -1).reshape(-1, channels)
-                for tensor in detail
-            )
-            for detail in bands.details
-        ),
-        support_rms_law,
-    )
-
-
 def prepare_haar_document_layouts(
     compilations: tuple[
         tuple[
@@ -364,104 +278,7 @@ def prepare_haar_document_layouts(
     return prepared, complete, value_swizzles
 
 
-def _haar_document_reductions_relation(
-    documents: tuple[tuple[torch.Tensor, torch.Tensor], ...],
-    prepared_layout: PreparedSourceDocumentLayout,
-    complete_layout: CompleteTaskBasisDocumentLayout,
-    sample_ids: Sequence[int] | torch.Tensor,
-) -> AnalyzedTaskBasisSource:
-    """Attach analyzed Haar values to the already complete generic layout."""
-
-    document_values, document_support_rms = zip(*documents, strict=True)
-    device = document_values[0].device
-    support_rms = torch.stack(document_support_rms)
-    prepared = materialize_prepared_source_documents(
-        prepared_layout,
-        document_values,
-        support_rms_log2_q16(support_rms),
-    )
-    return AnalyzedTaskBasisSource(
-        complete=complete_task_basis_documents(
-            prepared,
-            complete_layout,
-            support_rms,
-        ),
-        source_reference=torch.as_tensor(
-            sample_ids,
-            dtype=torch.int64,
-            device=device,
-        ),
-    )
-
-
-def coefficient_batch_haar_relation(
-    coefficients: CoefficientBatch,
-    sample_ids: Sequence[int] | torch.Tensor,
-    *,
-    descriptor_width: int,
-    support_rms_law: str,
-) -> AnalyzedTaskBasisSource:
-    """Decode true archive storage and enter the shared Haar relation."""
-
-    archive_layouts = coefficients.geometry.layouts
-    compilations = tuple(
-        compile_haar_document_layout(
-            (archive_layout.height, archive_layout.width),
-            archive_layout.levels,
-            archive_layout.channels,
-            descriptor_width,
-            coefficients.bricks.device,
-        )
-        for archive_layout in archive_layouts
-    )
-    prepared_layout, complete_layout, value_swizzles = (
-        prepare_haar_document_layouts(compilations)
-    )
-    return _haar_document_reductions_relation(
-        tuple(
-            _archive_document_reduction(
-                value_swizzle,
-                coefficients,
-                document,
-                support_rms_law,
-            )
-            for document, value_swizzle in enumerate(value_swizzles)
-        ),
-        prepared_layout,
-        complete_layout,
-        sample_ids,
-    )
-
-
-def packed_subbands_haar_relation(
-    prepared_layout: PreparedSourceDocumentLayout,
-    complete_layout: CompleteTaskBasisDocumentLayout,
-    value_swizzles: tuple[torch.Tensor, ...],
-    documents: tuple[PackedSubbands, ...],
-    sample_ids: Sequence[int] | torch.Tensor,
-    *,
-    support_rms_law: str,
-) -> AnalyzedTaskBasisSource:
-    """Attach procedural Haar analysis to its precompiled shared layout."""
-
-    return _haar_document_reductions_relation(
-        tuple(
-            _packed_subbands_document_reduction(
-                value_swizzle,
-                document,
-                support_rms_law,
-            )
-            for value_swizzle, document in zip(value_swizzles, documents)
-        ),
-        prepared_layout,
-        complete_layout,
-        sample_ids,
-    )
-
-
 __all__ = [
-    "coefficient_batch_haar_relation",
     "compile_haar_document_layout",
-    "packed_subbands_haar_relation",
     "prepare_haar_document_layouts",
 ]

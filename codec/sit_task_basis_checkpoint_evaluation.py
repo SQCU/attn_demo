@@ -39,24 +39,21 @@ from codec.task_basis_selection_serialization import (
     task_basis_selection_coordinate_mapping,
 )
 from codec.task_basis_source_operations import (
+    ConditionedTaskBasisEvaluationSummary,
     accumulate_conditioned_task_basis_metric_span_,
-    analyze_task_basis_source,
     allocate_conditioned_task_basis_metric_accumulator,
     interpret_task_basis_output,
     open_task_basis_source,
-    prepare_analyzed_task_basis_source_autoencoding,
+    plan_task_basis_source,
+    prepare_realized_task_basis_source_autoencoding,
     publish_task_basis_evaluation_artifacts,
+    realize_task_basis_source,
     conditioned_task_basis_metric_relation,
     finalize_conditioned_task_basis_metric_accumulator,
     task_basis_evaluation_context,
 )
 from src.data.header import (
     CoefficientRowSelectionPreparation,
-    TaskBasisCoefficientMetricSummary,
-    accumulate_task_basis_document_span_receipt_relation,
-    allocate_task_basis_document_receipt_relation,
-    basis_rows_with_values,
-    materialize_task_basis_document_rows,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
 )
@@ -90,6 +87,14 @@ class CheckpointModelStateFiniteness(NamedTuple):
     floating_element_count: int
     nonfinite_tensor_count: int
     nonfinite_element_count: int
+
+
+def checkpoint_model_state_finiteness_mapping(
+    receipt: CheckpointModelStateFiniteness,
+) -> dict[str, int]:
+    """Serialize the one retained checkpoint-finiteness receipt."""
+
+    return dict(receipt._asdict())
 
 
 def finite_checkpoint_model_state(
@@ -180,18 +185,13 @@ def bound_checkpoint_training_contract(
             )
 
 
-class ExhaustiveTaskBasisDocumentEvaluation(NamedTuple):
-    reconstruction_rows: object
-    decoded_geometry: object
-    coefficient_metric_summary: TaskBasisCoefficientMetricSummary
-
-
 def _evaluate_complete_document(
     model,
     source_case,
     prepared,
     physical_row_capacity: int,
-) -> ExhaustiveTaskBasisDocumentEvaluation:
+    device: torch.device,
+) -> ConditionedTaskBasisEvaluationSummary:
     packet = prepared.encoder
     encoding = prepare_task_basis_document_encoding(model, packet)
     workspace = task_basis_document_execution_workspace(
@@ -243,14 +243,12 @@ def _evaluate_complete_document(
         local_window=model.decoder.backbone.config.attention.context_length,
     )
     decoder_span_count = schedule.owned_body_starts.shape[0]
-    receipts = allocate_task_basis_document_receipt_relation(
-        prepared.target.complete.values,
-        decoding.metadata.complete_layout,
-        decoder_span_count,
-    )
     coefficient_metrics = allocate_conditioned_task_basis_metric_accumulator(
         source_case,
         prepared,
+        decoding.metadata.geometry,
+        maximum_rows_per_cover=physical_row_capacity,
+        device=device,
     )
     for span_ordinal in range(decoder_span_count):
         document_span = task_basis_document_continuation_span(
@@ -321,28 +319,14 @@ def _evaluate_complete_document(
             span_output.values,
             span_output.layout,
         )
-        accumulate_task_basis_document_span_receipt_relation(
-            receipts,
-            span_ordinal,
-            document_span.owned_body_row_positions,
-            basis_rows_with_values(span_output.layout, span_output.values),
-        )
         del span_output, recompute_span, document_span
         del dependency_spans, dependency_latent_parts
         del dependency_body_position_parts, selected_content_latents
         del selected_decoder_body_positions
-    reconstruction_rows = materialize_task_basis_document_rows(
-        receipts,
-        decoding.metadata.complete_layout,
-    )
-    return ExhaustiveTaskBasisDocumentEvaluation(
-        reconstruction_rows=reconstruction_rows,
-        decoded_geometry=decoding.metadata.geometry,
-        coefficient_metric_summary=(
-            finalize_conditioned_task_basis_metric_accumulator(
-                coefficient_metrics
-            )
-        ),
+    return finalize_conditioned_task_basis_metric_accumulator(
+        source_case,
+        prepared,
+        coefficient_metrics,
     )
 
 
@@ -431,7 +415,7 @@ def _evaluate_identity_selection(
     model,
     source_case,
     source_case_identity: str,
-    analyzed,
+    realized_source,
     evaluation_configuration: Mapping[str, object],
     device: torch.device,
     source_identity: int,
@@ -443,32 +427,30 @@ def _evaluate_identity_selection(
     presentation_configuration: Mapping[str, object],
     physical_row_capacity: int,
 ) -> IdentitySelectionEvaluation:
-    prepared = prepare_analyzed_task_basis_source_autoencoding(
-        source_case,
-        analyzed,
+    prepared = prepare_realized_task_basis_source_autoencoding(
+        realized_source,
         selection_preparation,
         selection_replay_seed,
         coefficient_preconditioning,
+        device=device,
     )
-    document = _evaluate_complete_document(
+    summary = _evaluate_complete_document(
         model,
         source_case,
         prepared,
         physical_row_capacity,
+        device,
     )
-    reconstruction_rows = document.reconstruction_rows
     task_relation = conditioned_task_basis_metric_relation(
         source_case,
         prepared,
-        document.coefficient_metric_summary,
-        reconstruction_rows,
+        summary,
     )
     interpretation = interpret_task_basis_output(
         source_case,
         evaluation_configuration,
         prepared,
-        reconstruction_rows,
-        document.decoded_geometry,
+        summary,
     )
     match publish_artifact:
         case True:
@@ -723,7 +705,7 @@ def _evaluate_member(
     )
     for source_identity in evaluation_source_identities:
         for pdf_producer in pdf_producers:
-            analyzed = analyze_task_basis_source(
+            source_plan = plan_task_basis_source(
                 member.source_case,
                 source,
                 model_values,
@@ -731,6 +713,14 @@ def _evaluate_member(
                 pdf_producer,
                 device,
                 (source_identity,),
+            )
+            realized_source = realize_task_basis_source(
+                member.source_case,
+                source,
+                source_plan,
+                pdf_producer,
+                device,
+                maximum_rows_per_cover=physical_row_capacity,
             )
             for accumulator, accumulator_pdf_producer in zip(
                 accumulators,
@@ -757,7 +747,7 @@ def _evaluate_member(
                         model,
                         member.source_case,
                         source_case_identity,
-                        analyzed,
+                        realized_source,
                         evaluation,
                         device,
                         source_identity,
@@ -770,7 +760,7 @@ def _evaluate_member(
                         physical_row_capacity,
                     ),
                 )
-            del analyzed
+            del realized_source, source_plan
     reports = [
         _complete_selection_evaluation(
             accumulator,
@@ -894,7 +884,9 @@ def evaluate_checkpoint_envelope(
                 "training_contract": retained_training_contract["training"],
                 "resolved_training_contract": retained_training_contract,
                 "checkpoint_model_state_finiteness": (
-                    checkpoint_finiteness._asdict()
+                    checkpoint_model_state_finiteness_mapping(
+                        checkpoint_finiteness
+                    )
                 ),
                 "member_reports": {
                     name: repository_reference(member_report)

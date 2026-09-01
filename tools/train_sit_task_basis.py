@@ -33,6 +33,7 @@ from codec.task_basis_formats import (
 )
 from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_source_operations import (
+    materialize_task_basis_microbatch_values,
     prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.header import (
@@ -335,7 +336,7 @@ def _train_bounded_epsilon_ztc(
 
 def _packed_training_cover_round(
     model,
-    prepared,
+    prepared_microbatch,
     gradient_accumulator,
     optimizer_batch_size: int,
     physical_row_capacity: int,
@@ -348,8 +349,7 @@ def _packed_training_cover_round(
 ) -> tuple[torch.Tensor, int]:
     """Run one heterogeneous ragged physical document microbatch."""
 
-    full = prepared
-    packet = full.encoder
+    packet = prepared_microbatch.encoder
     prepared_encoding = prepare_task_basis_document_encoding(model, packet)
     workspace = task_basis_document_execution_workspace(
         model,
@@ -506,8 +506,13 @@ def _packed_training_cover_round(
             decoder_content_leaf,
             selected_decoder_body_positions,
         )
+        target_values = materialize_task_basis_microbatch_values(
+            prepared_microbatch,
+            decoder_output.layout.complete_row_storage_positions,
+            decoder_output.normalized_values.device,
+        )
         coefficient_error = task_basis_complete_population_normalized_span_error(
-            full.complete_values,
+            target_values,
             decoder_output.normalized_values,
             decoder_output.layout,
             prepared_decoding.metadata.complete_layout,
@@ -554,7 +559,8 @@ def _packed_training_cover_round(
             physical_backbone_call_count += 1
             dependency_start = dependency_stop
             del encoded_dependency
-        del continuation, causal_span, decoder_output, coefficient_error
+        del continuation, causal_span, decoder_output, target_values
+        del coefficient_error
         del coefficient_objective, scaled_coefficient_objective
         del dependency_spans, dependency_latent_parts
         del dependency_body_position_parts, selected_content_latents
@@ -617,11 +623,12 @@ def _gradient_accumulation_update(
             cover,
             selection_preparation,
             selection_replay_seed,
+            maximum_rows_per_cover=physical_row_capacity,
         )
         preparation_seconds += time.perf_counter() - preparation_started
         objective_part, model_call_count = _packed_training_cover_round(
             model,
-            packed_cover.autoencoding,
+            packed_cover,
             gradient_accumulator,
             optimizer_batch_size,
             physical_row_capacity,

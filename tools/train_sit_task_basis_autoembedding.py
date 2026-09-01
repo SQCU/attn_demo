@@ -206,7 +206,7 @@ def _document_squared_error_sums(
 
 def _train_prepared_microbatch(
     model,
-    prepared,
+    packet,
     gradient_accumulator: OverlappedGradientAccumulator,
     *,
     optimizer_batch_size: int,
@@ -214,7 +214,6 @@ def _train_prepared_microbatch(
 ) -> _MicrobatchTrainingReceipt:
     """Backpropagate the exact production affine pair over bounded row spans."""
 
-    packet = prepared.encoder
     rows = packet.rows
     document_count = rows.layout.document_offsets.shape[0] - 1
     scalar_counts = basis_row_layout_document_scalar_counts(
@@ -496,10 +495,11 @@ def train(configuration_path: str | Path) -> Path:
                     selections,
                     selection_preparation,
                     selection_replay_seed,
+                    maximum_rows_per_cover=shape.row_capacity,
                 )
                 receipt = _train_prepared_microbatch(
                     model,
-                    prepared_microbatch.autoencoding,
+                    prepared_microbatch.encoder,
                     gradient_accumulator,
                     optimizer_batch_size=shape.batch_size,
                     row_capacity=shape.row_capacity,

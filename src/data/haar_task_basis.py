@@ -8,12 +8,11 @@ from typing import NamedTuple
 import torch
 
 from .header import (
-    AnalyzedTaskBasisSource,
     CompleteTaskBasisDocumentLayout,
     HaarSynthesisGeometry,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
-    PackedBasisRows,
+    PackedBasisRowLayout,
     PreparedTaskBasisAutoencoding,
     TaskBasisCoefficientMetricSummary,
     TaskMetricRelation,
@@ -22,7 +21,6 @@ from .header import (
 )
 from .haar_coefficient_source import (
     compile_haar_document_layout,
-    packed_subbands_haar_relation,
     prepare_haar_document_layouts,
 )
 from .sources.dragon import (
@@ -30,7 +28,6 @@ from .sources.dragon import (
     DragonSource,
     analyze_requested_dragon_haar_rows,
     dragon_haar_document_authorities,
-    dragon_haar_subband_documents,
     open_source as open_dragon_source,
 )
 
@@ -40,12 +37,27 @@ class HaarTaskBasisConfig(NamedTuple):
     support_rms_law: str
 
 
+class HaarTaskBasisSourcePlan(NamedTuple):
+    """Coefficient-value-free structure and immutable source identities."""
+
+    documents: tuple[DragonHaarDocumentAuthority, ...]
+    complete_layout: CompleteTaskBasisDocumentLayout
+    source_identities: torch.Tensor
+
+
+class HaarTaskBasisValueRequest(NamedTuple):
+    """Requested source-authored addresses in caller row order."""
+
+    addresses: torch.Tensor
+    document_ids: torch.Tensor
+
+
 def haar_coefficient_row_boundary(
-    rows: PackedBasisRows,
+    rows: PackedBasisRowLayout,
 ) -> PackedCoefficientRowBoundary:
     """Declare Haar population statistical class and octave."""
 
-    basis_rounds = rows.layout.addresses[:, 0].to(torch.int64)
+    basis_rounds = rows.addresses[:, 0].to(torch.int64)
     refined = basis_rounds.ne(0)
     return PackedCoefficientRowBoundary(
         coordinate_law="basis_round_address_column_0",
@@ -88,8 +100,8 @@ def haar_task_metric_relation(
     summary: TaskBasisCoefficientMetricSummary,
 ) -> TaskMetricRelation:
     target = prepared.target
-    match prepared.source_reference:
-        case torch.Tensor() as source_identities:
+    match prepared.realized.source_plan:
+        case HaarTaskBasisSourcePlan(source_identities=source_identities):
             pass
         case unsupported:
             raise TypeError(
@@ -143,12 +155,14 @@ def open_haar_task_basis_source(
     return source
 
 
-def analyze_haar_task_basis_source(
+def plan_haar_task_basis_source(
     source: DragonSource,
     task_basis: HaarTaskBasisConfig,
     model_configuration: Mapping[str, object],
     sample_ids: Sequence[int],
-) -> AnalyzedTaskBasisSource:
+) -> HaarTaskBasisSourcePlan:
+    """Compile complete structure before any coefficient analysis."""
+
     identities = tuple(int(value) for value in sample_ids)
     metadata = model_configuration["metadata_rvq"]
     documents = dragon_haar_document_authorities(
@@ -166,63 +180,86 @@ def analyze_haar_task_basis_source(
         )
         for document in documents
     )
-    prepared_layout, complete_layout, value_swizzles = (
+    prepared_layout, complete_layout, _ = (
         prepare_haar_document_layouts(compilations)
     )
-    return packed_subbands_haar_relation(
-        prepared_layout,
-        complete_layout,
-        value_swizzles,
-        dragon_haar_subband_documents(
-            source,
-            documents,
+    return HaarTaskBasisSourcePlan(
+        documents=documents,
+        complete_layout=complete_layout,
+        source_identities=torch.as_tensor(
+            identities,
+            dtype=torch.int64,
+            device=source.execution.device,
         ),
-        identities,
-        support_rms_law=task_basis.support_rms_law,
     )
 
 
-def analyze_requested_haar_task_basis_values(
+def compile_requested_haar_task_basis_values(
+    plan: HaarTaskBasisSourcePlan,
+    complete_row_storage_positions: torch.Tensor,
+) -> HaarTaskBasisValueRequest:
+    """Project stable complete storage positions to one pure source request."""
+
+    rows = plan.complete_layout.prepared.rows
+    positions = complete_row_storage_positions.to(
+        dtype=torch.int64,
+        device=rows.addresses.device,
+    )
+    return HaarTaskBasisValueRequest(
+        addresses=rows.addresses.index_select(0, positions),
+        document_ids=rows.document_ids.index_select(0, positions),
+    )
+
+
+def materialize_requested_haar_task_basis_values(
     source: DragonSource,
-    documents: tuple[DragonHaarDocumentAuthority, ...],
-    complete_layout: CompleteTaskBasisDocumentLayout,
-    complete_row_positions: tuple[torch.Tensor, ...],
-) -> tuple[torch.Tensor, ...]:
-    """Read only requested stable rows from immutable Dragon/Haar authority.
+    plan: HaarTaskBasisSourcePlan,
+    request: HaarTaskBasisValueRequest,
+) -> torch.Tensor:
+    """Read and analyze only the compiled Haar support union."""
 
-    Positions are document-local ordinals in the complete serialized layout.
-    Their order and duplicates are preserved. The operation returns values
-    only: it has no complete-document support-RMS fallback. Dragon currently
-    lacks the separate immutable scalar receipt required before a shared caller
-    may claim end-to-end pre-read skipping.
-    """
-
-    rows = complete_layout.prepared.rows
-    return tuple(
-        analyze_requested_dragon_haar_rows(
-            source,
-            document,
-            rows.addresses.index_select(
-                0,
-                requested_positions.to(
-                    dtype=torch.int64,
-                    device=rows.addresses.device,
-                )
-                + rows.document_offsets[document_position],
-            ),
-        )
-        for document_position, (document, requested_positions) in enumerate(
-            zip(documents, complete_row_positions, strict=True)
-        )
+    match request:
+        case HaarTaskBasisValueRequest(addresses, document_ids):
+            pass
+    values = torch.empty(
+        addresses.shape[0],
+        source.authority.channels,
+        dtype=source.execution.dtype,
+        device=source.execution.device,
     )
+    for document_position, document in enumerate(plan.documents):
+        requested_positions = torch.nonzero(
+            document_ids.eq(document_position)
+        ).flatten()
+        match requested_positions.shape[0]:
+            case 0:
+                continue
+            case _:
+                requested_values = analyze_requested_dragon_haar_rows(
+                    source,
+                    document,
+                    addresses.index_select(
+                        0,
+                        requested_positions,
+                    ),
+                )
+                values.index_copy_(
+                    0,
+                    requested_positions,
+                    requested_values,
+                )
+    return values
 
 
 __all__ = [
     "HaarTaskBasisConfig",
-    "analyze_haar_task_basis_source",
-    "analyze_requested_haar_task_basis_values",
+    "HaarTaskBasisSourcePlan",
+    "HaarTaskBasisValueRequest",
+    "compile_requested_haar_task_basis_values",
     "haar_task_basis_config_from_mapping",
     "haar_coefficient_row_boundary",
     "haar_task_metric_relation",
+    "materialize_requested_haar_task_basis_values",
     "open_haar_task_basis_source",
+    "plan_haar_task_basis_source",
 ]

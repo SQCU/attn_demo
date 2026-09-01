@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterator, NamedTuple
+from typing import NamedTuple
 
 import torch
 
@@ -10,7 +10,6 @@ from .basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
     RealizedTaskBasisSelectionRateReceipt,
-    basis_complete_row_storage_positions,
     basis_row_layout_document_scalar_counts,
 )
 from .coefficient_population_preconditioning import (
@@ -18,7 +17,6 @@ from .coefficient_population_preconditioning import (
 )
 from .document_lowering import (
     SelectedTaskBasisDocuments,
-    complete_task_basis_rows,
 )
 
 
@@ -49,15 +47,9 @@ class BasisCoefficientMetricCover(NamedTuple):
     addresses, and population coordinates therefore cannot be invented here.
     """
 
-    document_ids: torch.Tensor
-    addresses: torch.Tensor
-    complete_row_positions: torch.Tensor
-    complete_row_storage_positions: torch.Tensor
+    layout: PackedBasisLayout
     target_values: torch.Tensor
     reconstruction_values: torch.Tensor
-    scalar_counts: torch.Tensor
-    reconstruction_present: torch.Tensor
-    reconstruction_scalar_counts: torch.Tensor
     squared_error: torch.Tensor
     population_sigmas: torch.Tensor
 
@@ -81,8 +73,18 @@ class GroupedCoordinateCovarianceAccumulator(NamedTuple):
     """Compact mergeable state for weighted grouped coordinate covariance."""
 
     total_weight: torch.Tensor
-    mean: torch.Tensor
-    centered_products: torch.Tensor
+    weighted_coordinate_sums: torch.Tensor
+    weighted_coordinate_products: torch.Tensor
+
+
+class TaskBasisCoefficientMetricBaseline(NamedTuple):
+    """Zero-reconstruction authority retained apart from mergeable deltas."""
+
+    conditioning_squared_error: torch.Tensor
+    total_squared_error: torch.Tensor
+    population_normalized_total_squared_error: torch.Tensor
+    coordinate_covariance: GroupedCoordinateCovarianceAccumulator
+    scalar_histogram: NormalizedGroupHistogramCounts
 
 
 class TaskBasisCoefficientMetricAccumulator(NamedTuple):
@@ -93,19 +95,20 @@ class TaskBasisCoefficientMetricAccumulator(NamedTuple):
     conditioning_order: torch.Tensor
     scalar_capacity: int
     active_scalar_counts: torch.Tensor
+    baseline: TaskBasisCoefficientMetricBaseline
     complete_coefficient_rows: torch.Tensor
     complete_scalar_counts: torch.Tensor
     retained_coefficient_rows: torch.Tensor
     retained_scalar_counts: torch.Tensor
     selection_rejection_squared_error: torch.Tensor
-    conditioning_reconstruction_squared_error: torch.Tensor
-    total_squared_error: torch.Tensor
-    population_normalized_total_squared_error: torch.Tensor
+    conditioning_squared_error_delta: torch.Tensor
+    total_squared_error_delta: torch.Tensor
+    population_normalized_total_squared_error_delta: torch.Tensor
     reconstruction_coefficient_rows: torch.Tensor
     matched_squared_error: torch.Tensor
     matched_scalar_counts: torch.Tensor
-    coordinate_covariance: GroupedCoordinateCovarianceAccumulator
-    scalar_histogram: NormalizedGroupHistogramCounts
+    coordinate_covariance_delta: GroupedCoordinateCovarianceAccumulator
+    scalar_histogram_delta: NormalizedGroupHistogramCounts
 
 
 class TaskBasisCoefficientMetricSummary(NamedTuple):
@@ -157,40 +160,78 @@ def accumulate_normalized_group_histogram_counts_(
 ) -> None:
     """Fold one bounded scalar relation into exact shared histogram counts."""
 
-    bin_count = counts.target.shape[1]
-    bin_scale = bin_count / (maximum - minimum)
-    target_bins = torch.floor(
-        (
-            (target / normalization).clamp(
-                minimum,
-                maximum - 1.0e-6,
-            )
-            - minimum
-        )
-        * bin_scale
-    ).to(torch.int64)
-    reconstruction_bins = torch.floor(
-        (
-            (reconstruction / normalization).clamp(
-                minimum,
-                maximum - 1.0e-6,
-            )
-            - minimum
-        )
-        * bin_scale
-    ).to(torch.int64)
-    histogram_length = counts.target.numel()
-    counts.target.view(-1).add_(
-        torch.bincount(
-            groups * bin_count + target_bins,
-            minlength=histogram_length,
-        )
+    _accumulate_normalized_group_histogram_column_(
+        counts.target,
+        target,
+        groups,
+        normalization,
+        minimum=minimum,
+        maximum=maximum,
     )
-    counts.reconstruction.view(-1).add_(
-        torch.bincount(
-            groups * bin_count + reconstruction_bins,
-            minlength=histogram_length,
+    _accumulate_normalized_group_histogram_column_(
+        counts.reconstruction,
+        reconstruction,
+        groups,
+        normalization,
+        minimum=minimum,
+        maximum=maximum,
+    )
+
+
+def _accumulate_normalized_group_histogram_column_(
+    counts: torch.Tensor,
+    values: torch.Tensor,
+    groups: torch.Tensor,
+    normalization: torch.Tensor,
+    *,
+    minimum: float,
+    maximum: float,
+    multiplier: int = 1,
+) -> None:
+    """Add one signed scalar population to one histogram column."""
+
+    bin_count = counts.shape[1]
+    bins = torch.floor(
+        (
+            (values / normalization).clamp(
+                minimum,
+                maximum - 1.0e-6,
+            )
+            - minimum
         )
+        * (bin_count / (maximum - minimum))
+    ).to(torch.int64)
+    delta = torch.bincount(
+        groups * bin_count + bins,
+        minlength=counts.numel(),
+    )
+    counts.view(-1).add_(delta, alpha=multiplier)
+
+
+def _replace_zero_reconstruction_histogram_counts_(
+    counts: NormalizedGroupHistogramCounts,
+    reconstruction: torch.Tensor,
+    groups: torch.Tensor,
+    normalization: torch.Tensor,
+) -> None:
+    """Replace baseline zero bins for one present reconstruction span."""
+
+    _accumulate_normalized_group_histogram_column_(
+        counts.reconstruction,
+        torch.zeros_like(reconstruction),
+        groups,
+        normalization,
+        minimum=_COEFFICIENT_HISTOGRAM_MINIMUM,
+        maximum=_COEFFICIENT_HISTOGRAM_MAXIMUM,
+        multiplier=-1,
+    )
+    _accumulate_normalized_group_histogram_column_(
+        counts.reconstruction,
+        reconstruction,
+        groups,
+        normalization,
+        minimum=_COEFFICIENT_HISTOGRAM_MINIMUM,
+        maximum=_COEFFICIENT_HISTOGRAM_MAXIMUM,
     )
 
 
@@ -284,19 +325,6 @@ def _basis_cover_squared_error(
     return torch.cat(tuple(chunks))
 
 
-def _sorted_complete_storage_members(
-    rows: PackedBasisRows,
-    complete_layout: PackedBasisLayout,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    storage_positions = basis_complete_row_storage_positions(
-        complete_layout,
-        rows.layout.document_ids,
-        rows.layout.complete_row_positions,
-    )
-    order = torch.argsort(storage_positions, stable=True)
-    return storage_positions.index_select(0, order), order
-
-
 def _member_values_in_complete_cover(
     member: PackedBasisRows,
     sorted_storage_positions: torch.Tensor,
@@ -358,105 +386,19 @@ def _member_values_in_complete_cover(
     return values, present, scalar_counts
 
 
-def basis_coefficient_metric_covers(
-    target: PackedBasisRows,
-    reconstruction: PackedBasisRows,
-    complete_layout: PackedBasisLayout,
-    *,
-    scalar_capacity: int,
-) -> Iterator[BasisCoefficientMetricCover]:
-    """Stream complete rows aligned to decoder-selected rows.
-
-    The target is the complete source-authored relation.  Production decoder
-    rows come from ``select_basis_layout_positions(complete_layout, ...)``;
-    this reduction therefore streams the complete identity domain once and
-    never materializes target/reconstruction population tensors.
-    """
-
-    reconstruction_storage, reconstruction_order = (
-        _sorted_complete_storage_members(reconstruction, complete_layout)
-    )
-    row_count = target.values.shape[0]
-    for begin in range(0, row_count, _TASK_METRIC_REDUCTION_CHUNK_ROWS):
-        length = min(_TASK_METRIC_REDUCTION_CHUNK_ROWS, row_count - begin)
-        row_slice = slice(begin, begin + length)
-        storage_positions = basis_complete_row_storage_positions(
-            complete_layout,
-            target.layout.document_ids[row_slice],
-            target.layout.complete_row_positions[row_slice],
-        )
-        (
-            reconstruction_values,
-            reconstruction_present,
-            reconstruction_scalar_counts,
-        ) = (
-            _member_values_in_complete_cover(
-                reconstruction,
-                reconstruction_storage,
-                reconstruction_order,
-                storage_positions,
-                scalar_capacity,
-            )
-        )
-        target_values = target.values[row_slice, :scalar_capacity]
-        scalar_counts = target.layout.valid_counts[row_slice]
-        sigma_positions = complete_layout.population_sigma_positions.index_select(
-            0,
-            storage_positions,
-        )
-        yield BasisCoefficientMetricCover(
-            document_ids=target.layout.document_ids[row_slice],
-            addresses=target.layout.addresses[row_slice],
-            complete_row_positions=target.layout.complete_row_positions[row_slice],
-            complete_row_storage_positions=storage_positions,
-            target_values=target_values,
-            reconstruction_values=reconstruction_values,
-            scalar_counts=scalar_counts,
-            reconstruction_present=reconstruction_present,
-            reconstruction_scalar_counts=reconstruction_scalar_counts,
-            squared_error=_basis_cover_squared_error(
-                target_values,
-                reconstruction_values,
-                scalar_counts,
-            ),
-            population_sigmas=coefficient_population_sigmas(
-                complete_layout.population_sigma,
-                sigma_positions,
-                target_values,
-            ),
-        )
-
-
 def basis_coefficient_metric_cover_from_layout(
-    target: PackedBasisRows,
+    target_values: torch.Tensor,
     reconstruction_values: torch.Tensor,
     reconstruction_layout: PackedBasisLayout,
 ) -> BasisCoefficientMetricCover:
-    """Align one decoder-owned layout directly to complete target storage."""
+    """Measure one decoder span against row-aligned requested target values."""
 
-    storage_positions = reconstruction_layout.complete_row_storage_positions
-    rows = reconstruction_layout.rows
-    target_values = target.values.index_select(0, storage_positions)[
-        :, : reconstruction_values.shape[1]
-    ]
-    scalar_counts = target.layout.valid_counts.index_select(
-        0,
-        storage_positions,
-    )
+    target_values = target_values[:, : reconstruction_values.shape[1]]
+    scalar_counts = reconstruction_layout.rows.valid_counts
     return BasisCoefficientMetricCover(
-        document_ids=rows.document_ids,
-        addresses=rows.addresses,
-        complete_row_positions=rows.complete_row_positions,
-        complete_row_storage_positions=storage_positions,
+        layout=reconstruction_layout,
         target_values=target_values,
         reconstruction_values=reconstruction_values,
-        scalar_counts=scalar_counts,
-        reconstruction_present=torch.ones(
-            storage_positions.shape[0],
-            dtype=torch.bool,
-            device=storage_positions.device,
-        ),
-        reconstruction_scalar_counts=rows.valid_counts,
         squared_error=_basis_cover_squared_error(
             target_values,
             reconstruction_values,
@@ -500,10 +442,22 @@ def _basis_coefficient_document_metrics(
     complete_scalars = accumulator.complete_scalar_counts.to(torch.float64)
     retained_scalars = accumulator.retained_scalar_counts.to(torch.float64)
     matched_scalars = accumulator.matched_scalar_counts.to(torch.float64)
+    conditioning_squared_error = (
+        accumulator.baseline.conditioning_squared_error
+        + accumulator.conditioning_squared_error_delta
+    )
+    total_squared_error = (
+        accumulator.baseline.total_squared_error
+        + accumulator.total_squared_error_delta
+    )
+    population_normalized_total_squared_error = (
+        accumulator.baseline.population_normalized_total_squared_error
+        + accumulator.population_normalized_total_squared_error_delta
+    )
     cross_term = (
-        accumulator.total_squared_error
+        total_squared_error
         - accumulator.selection_rejection_squared_error
-        - accumulator.conditioning_reconstruction_squared_error
+        - conditioning_squared_error
     )
     names = BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES
     columns = torch.stack(
@@ -525,18 +479,16 @@ def _basis_coefficient_document_metrics(
             accumulator.selection_rejection_squared_error / complete_scalars,
             torch.where(
                 accumulator.retained_scalar_counts > 0,
-                accumulator.conditioning_reconstruction_squared_error
+                conditioning_squared_error
                 / retained_scalars.clamp_min(1.0),
                 torch.full_like(
-                    accumulator.conditioning_reconstruction_squared_error,
+                    conditioning_squared_error,
                     torch.nan,
                 ),
             ),
-            accumulator.conditioning_reconstruction_squared_error
-            / complete_scalars,
-            accumulator.total_squared_error / complete_scalars,
-            accumulator.population_normalized_total_squared_error
-            / complete_scalars,
+            conditioning_squared_error / complete_scalars,
+            total_squared_error / complete_scalars,
+            population_normalized_total_squared_error / complete_scalars,
             cross_term / complete_scalars,
         ),
         dim=1,
@@ -544,7 +496,7 @@ def _basis_coefficient_document_metrics(
     return (
         names,
         columns,
-        accumulator.conditioning_reconstruction_squared_error,
+        conditioning_squared_error,
     )
 
 
@@ -562,13 +514,13 @@ def allocate_grouped_coordinate_covariance_accumulator(
             dtype=torch.float64,
             device=reference.device,
         ),
-        mean=torch.zeros(
+        weighted_coordinate_sums=torch.zeros(
             group_count,
             coordinate_count,
             dtype=torch.float64,
             device=reference.device,
         ),
-        centered_products=torch.zeros(
+        weighted_coordinate_products=torch.zeros(
             group_count,
             pair_count,
             dtype=torch.float64,
@@ -595,50 +547,30 @@ def accumulate_grouped_coordinate_covariance_(
             return
         case _:
             pass
-    total_weight, mean, centered_products = accumulator
-    float64_tiny = torch.finfo(torch.float64).tiny
+    total_weight, coordinate_sums, coordinate_products = accumulator
     chunk_weights = row_weights.to(torch.float64)
     coordinates = normalized_coordinates.to(torch.float64)
-    chunk_weight = torch.zeros_like(total_weight).index_add(
+    total_weight.index_add_(
         0,
         group_ids,
         chunk_weights,
     )
-    chunk_mean = torch.zeros_like(mean).index_add(
+    coordinate_sums.index_add_(
         0,
         group_ids,
         chunk_weights[:, None] * coordinates,
-    ) / chunk_weight.clamp_min(float64_tiny)[:, None]
-    centered = coordinates - chunk_mean.index_select(0, group_ids)
-    chunk_centered_products = torch.stack(
-        tuple(
-            torch.zeros_like(chunk_weight).index_add(
-                0,
-                group_ids,
-                chunk_weights * centered[:, left] * centered[:, right],
-            )
-            for left, right in coordinate_pairs
+    )
+    coordinate_products.index_add_(
+        0,
+        group_ids,
+        torch.stack(
+            tuple(
+                chunk_weights * coordinates[:, left] * coordinates[:, right]
+                for left, right in coordinate_pairs
+            ),
+            dim=1,
         ),
-        dim=1,
     )
-    merged_weight = total_weight + chunk_weight
-    delta = chunk_mean - mean
-    chunk_share = chunk_weight / merged_weight.clamp_min(float64_tiny)
-    merge_weight = (
-        total_weight * chunk_weight / merged_weight.clamp_min(float64_tiny)
-    )
-    delta_products = torch.stack(
-        tuple(
-            delta[:, left] * delta[:, right]
-            for left, right in coordinate_pairs
-        ),
-        dim=1,
-    )
-    centered_products.add_(
-        chunk_centered_products + merge_weight[:, None] * delta_products
-    )
-    mean.add_(delta * chunk_share[:, None])
-    total_weight.copy_(merged_weight)
 
 
 def finalize_grouped_coordinate_covariance(
@@ -659,11 +591,25 @@ def finalize_grouped_coordinate_covariance(
         f"{coordinate_names[right]}"
         for left, right in coordinate_pairs
     )
-    total_weight, _, centered_products = accumulator
+    total_weight, coordinate_sums, coordinate_products = accumulator
+    match coordinate_pairs:
+        case ():
+            return metric_names, coordinate_products
+        case _:
+            pass
     float64_tiny = torch.finfo(torch.float64).tiny
+    normalization = total_weight.clamp_min(float64_tiny)
+    mean = coordinate_sums / normalization[:, None]
+    mean_products = torch.stack(
+        tuple(
+            mean[:, left] * mean[:, right]
+            for left, right in coordinate_pairs
+        ),
+        dim=1,
+    )
     return (
         metric_names,
-        centered_products / total_weight.clamp_min(float64_tiny)[:, None],
+        coordinate_products / normalization[:, None] - mean_products,
     )
 
 
@@ -673,67 +619,47 @@ def merge_grouped_coordinate_covariance_accumulator_(
 ) -> None:
     """Merge two compact covariance states without replaying their rows."""
 
-    destination_weight, destination_mean, destination_products = destination
-    source_weight, source_mean, source_products = source
-    merged_weight = destination_weight + source_weight
-    tiny = torch.finfo(torch.float64).tiny
-    delta = source_mean - destination_mean
-    coordinate_pairs = tuple(
-        (left, right)
-        for left in range(destination_mean.shape[1])
-        for right in range(left, destination_mean.shape[1])
-    )
-    match coordinate_pairs:
-        case ():
-            destination_weight.copy_(merged_weight)
-            return
-        case _:
-            pass
-    merge_weight = (
-        destination_weight * source_weight / merged_weight.clamp_min(tiny)
-    )
-    delta_products = torch.stack(
-        tuple(
-            delta[:, left] * delta[:, right]
-            for left, right in coordinate_pairs
-        ),
-        dim=1,
-    )
-    destination_products.add_(
-        source_products + merge_weight[:, None] * delta_products
-    )
-    destination_mean.add_(
-        delta * (source_weight / merged_weight.clamp_min(tiny))[:, None]
-    )
-    destination_weight.copy_(merged_weight)
+    for destination_field, source_field in zip(
+        destination,
+        source,
+        strict=True,
+    ):
+        destination_field.add_(source_field)
 
 
 def allocate_task_basis_coefficient_metric_accumulator(
     target: SelectedTaskBasisDocuments,
-    conditioning_rows: PackedBasisRows,
-    conditioning_energy: torch.Tensor,
-    complete_layout: PackedBasisLayout,
+    conditioning_layout: PackedBasisLayout,
     active_scalar_counts: torch.Tensor,
     *,
     coordinate_count: int,
 ) -> TaskBasisCoefficientMetricAccumulator:
     """Allocate compact state shared by every coefficient metric column."""
 
-    complete_rows = complete_task_basis_rows(target.complete)
-    document_count = complete_rows.layout.document_offsets.shape[0] - 1
-    scalar_capacity = complete_rows.values.shape[1]
-    conditioning_storage, conditioning_order = (
-        _sorted_complete_storage_members(conditioning_rows, complete_layout)
+    conditioning_rows = target.rows
+    complete_row_layout = target.complete.layout.prepared.rows
+    complete_statistics = target.complete.statistics
+    document_count = complete_row_layout.document_offsets.shape[0] - 1
+    scalar_capacity = conditioning_rows.values.shape[1]
+    conditioning_order = torch.argsort(
+        conditioning_layout.complete_row_storage_positions,
+        stable=True,
+    )
+    conditioning_storage = (
+        conditioning_layout.complete_row_storage_positions.index_select(
+            0,
+            conditioning_order,
+        )
     )
     float64_zeros = torch.zeros(
         document_count,
         dtype=torch.float64,
-        device=complete_rows.values.device,
+        device=complete_statistics.row_energy.device,
     )
     int64_zeros = torch.zeros(
         document_count,
         dtype=torch.int64,
-        device=complete_rows.values.device,
+        device=complete_statistics.row_energy.device,
     )
     return TaskBasisCoefficientMetricAccumulator(
         conditioning_rows=conditioning_rows,
@@ -741,11 +667,29 @@ def allocate_task_basis_coefficient_metric_accumulator(
         conditioning_order=conditioning_order,
         scalar_capacity=scalar_capacity,
         active_scalar_counts=active_scalar_counts,
-        complete_coefficient_rows=(
-            complete_rows.layout.document_offsets.diff()
+        baseline=TaskBasisCoefficientMetricBaseline(
+            conditioning_squared_error=target.retained_coefficient_energy.to(
+                torch.float64
+            ).clone(),
+            total_squared_error=target.complete.coefficient_energy.to(
+                torch.float64
+            ).clone(),
+            population_normalized_total_squared_error=float64_zeros.clone(),
+            coordinate_covariance=(
+                allocate_grouped_coordinate_covariance_accumulator(
+                    complete_statistics.row_energy,
+                    document_count,
+                    coordinate_count,
+                )
+            ),
+            scalar_histogram=allocate_normalized_group_histogram_counts(
+                complete_statistics.row_energy,
+                document_count * scalar_capacity,
+            ),
         ),
+        complete_coefficient_rows=complete_row_layout.document_offsets.diff(),
         complete_scalar_counts=basis_row_layout_document_scalar_counts(
-            complete_rows.layout
+            complete_row_layout
         ),
         retained_coefficient_rows=(
             conditioning_rows.layout.document_offsets.diff()
@@ -754,25 +698,76 @@ def allocate_task_basis_coefficient_metric_accumulator(
             conditioning_rows.layout
         ),
         selection_rejection_squared_error=(
-            target.complete.coefficient_energy - conditioning_energy
+            target.complete.coefficient_energy
+            - target.retained_coefficient_energy
         ).to(torch.float64),
-        conditioning_reconstruction_squared_error=float64_zeros.clone(),
-        total_squared_error=float64_zeros.clone(),
-        population_normalized_total_squared_error=float64_zeros.clone(),
+        conditioning_squared_error_delta=float64_zeros.clone(),
+        total_squared_error_delta=float64_zeros.clone(),
+        population_normalized_total_squared_error_delta=float64_zeros.clone(),
         reconstruction_coefficient_rows=int64_zeros.clone(),
         matched_squared_error=float64_zeros.clone(),
         matched_scalar_counts=int64_zeros.clone(),
-        coordinate_covariance=(
+        coordinate_covariance_delta=(
             allocate_grouped_coordinate_covariance_accumulator(
-                complete_rows.values,
+                complete_statistics.row_energy,
                 document_count,
                 coordinate_count,
             )
         ),
-        scalar_histogram=allocate_normalized_group_histogram_counts(
-            complete_rows.values,
+        scalar_histogram_delta=allocate_normalized_group_histogram_counts(
+            complete_statistics.row_energy,
             document_count * scalar_capacity,
         ),
+    )
+
+
+def accumulate_task_basis_coefficient_metric_baseline_cover_(
+    accumulator: TaskBasisCoefficientMetricAccumulator,
+    target_values: torch.Tensor,
+    target_layout: PackedBasisLayout,
+    normalized_coordinates: torch.Tensor,
+) -> None:
+    """Fold one bounded complete-row zero-reconstruction baseline cover."""
+
+    rows = target_layout.rows
+    scalar_counts = rows.valid_counts
+    squared_magnitude = _basis_cover_squared_error(
+        target_values,
+        torch.zeros_like(target_values),
+        scalar_counts,
+    )
+    population_sigmas = coefficient_population_sigmas(
+        target_layout.population_sigma,
+        target_layout.population_sigma_positions,
+        target_values,
+    )
+    accumulator.baseline.population_normalized_total_squared_error.index_add_(
+        0,
+        rows.document_ids,
+        squared_magnitude / population_sigmas.to(torch.float64).square(),
+    )
+    accumulate_grouped_coordinate_covariance_(
+        accumulator.baseline.coordinate_covariance,
+        squared_magnitude,
+        rows.document_ids,
+        normalized_coordinates,
+    )
+    scalar_capacity = accumulator.scalar_capacity
+    lanes = torch.arange(
+        scalar_capacity,
+        dtype=torch.int64,
+        device=target_values.device,
+    )
+    live = lanes[None, :] < scalar_counts[:, None]
+    scalar_groups = (
+        rows.document_ids[:, None] * scalar_capacity + lanes[None]
+    ).expand_as(live)[live]
+    accumulate_normalized_group_histogram_counts_(
+        accumulator.baseline.scalar_histogram,
+        target_values[live],
+        torch.zeros_like(target_values[live]),
+        scalar_groups,
+        population_sigmas[:, None].expand_as(live)[live],
     )
 
 
@@ -781,8 +776,10 @@ def accumulate_task_basis_coefficient_metric_cover_(
     cover: BasisCoefficientMetricCover,
     normalized_coordinates: torch.Tensor,
 ) -> None:
-    """Fold one bounded target/reconstruction cover into every shared metric."""
+    """Replace baseline zeros with one bounded decoder-owned row span."""
 
+    rows = cover.layout.rows
+    scalar_counts = rows.valid_counts
     scalar_capacity = accumulator.scalar_capacity
     (
         conditioning_values,
@@ -792,57 +789,65 @@ def accumulate_task_basis_coefficient_metric_cover_(
         accumulator.conditioning_rows,
         accumulator.conditioning_storage_positions,
         accumulator.conditioning_order,
-        cover.complete_row_storage_positions,
+        cover.layout.complete_row_storage_positions,
         scalar_capacity,
     )
     conditioning_union_scalar_counts = torch.where(
         conditioning_present,
         conditioning_scalar_counts,
-        torch.where(
-            cover.reconstruction_present,
-            cover.reconstruction_scalar_counts,
-            torch.zeros_like(cover.scalar_counts),
-        ),
+        scalar_counts,
     )
-    accumulator.conditioning_reconstruction_squared_error.index_add_(
-        0,
-        cover.document_ids,
-        _basis_cover_squared_error(
-            conditioning_values,
-            cover.reconstruction_values,
-            conditioning_union_scalar_counts,
-        ),
+    conditioning_reconstruction_error = _basis_cover_squared_error(
+        conditioning_values,
+        cover.reconstruction_values,
+        conditioning_union_scalar_counts,
     )
-    accumulator.total_squared_error.index_add_(
-        0,
-        cover.document_ids,
-        cover.squared_error,
+    conditioning_zero_error = _basis_cover_squared_error(
+        conditioning_values,
+        torch.zeros_like(conditioning_values),
+        conditioning_scalar_counts,
     )
-    accumulator.population_normalized_total_squared_error.index_add_(
+    target_zero_error = _basis_cover_squared_error(
+        cover.target_values,
+        torch.zeros_like(cover.target_values),
+        scalar_counts,
+    )
+    accumulator.conditioning_squared_error_delta.index_add_(
         0,
-        cover.document_ids,
-        cover.squared_error
+        rows.document_ids,
+        conditioning_reconstruction_error - conditioning_zero_error,
+    )
+    total_error_delta = cover.squared_error - target_zero_error
+    accumulator.total_squared_error_delta.index_add_(
+        0,
+        rows.document_ids,
+        total_error_delta,
+    )
+    accumulator.population_normalized_total_squared_error_delta.index_add_(
+        0,
+        rows.document_ids,
+        total_error_delta
         / cover.population_sigmas.to(torch.float64).square(),
     )
     accumulator.matched_squared_error.index_add_(
         0,
-        cover.document_ids,
-        cover.squared_error * cover.reconstruction_present.to(torch.float64),
+        rows.document_ids,
+        cover.squared_error,
     )
     accumulator.reconstruction_coefficient_rows.index_add_(
         0,
-        cover.document_ids,
-        cover.reconstruction_present.to(torch.int64),
+        rows.document_ids,
+        torch.ones_like(rows.document_ids),
     )
     accumulator.matched_scalar_counts.index_add_(
         0,
-        cover.document_ids,
-        cover.reconstruction_scalar_counts,
+        rows.document_ids,
+        scalar_counts,
     )
     accumulate_grouped_coordinate_covariance_(
-        accumulator.coordinate_covariance,
-        cover.squared_error,
-        cover.document_ids,
+        accumulator.coordinate_covariance_delta,
+        total_error_delta,
+        rows.document_ids,
         normalized_coordinates,
     )
     lanes = torch.arange(
@@ -850,13 +855,12 @@ def accumulate_task_basis_coefficient_metric_cover_(
         dtype=torch.int64,
         device=cover.target_values.device,
     )
-    live = lanes[None, :] < cover.scalar_counts[:, None]
+    live = lanes[None, :] < scalar_counts[:, None]
     scalar_groups = (
-        cover.document_ids[:, None] * scalar_capacity + lanes[None]
+        rows.document_ids[:, None] * scalar_capacity + lanes[None]
     ).expand_as(live)[live]
-    accumulate_normalized_group_histogram_counts_(
-        accumulator.scalar_histogram,
-        cover.target_values[live],
+    _replace_zero_reconstruction_histogram_counts_(
+        accumulator.scalar_histogram_delta,
         cover.reconstruction_values[live],
         scalar_groups,
         cover.population_sigmas[:, None].expand_as(live)[live],
@@ -869,12 +873,12 @@ def merge_task_basis_coefficient_metric_accumulator_(
 ) -> None:
     """Merge disjoint cover states without materializing their row population."""
 
-    destination.conditioning_reconstruction_squared_error.add_(
-        source.conditioning_reconstruction_squared_error
+    destination.conditioning_squared_error_delta.add_(
+        source.conditioning_squared_error_delta
     )
-    destination.total_squared_error.add_(source.total_squared_error)
-    destination.population_normalized_total_squared_error.add_(
-        source.population_normalized_total_squared_error
+    destination.total_squared_error_delta.add_(source.total_squared_error_delta)
+    destination.population_normalized_total_squared_error_delta.add_(
+        source.population_normalized_total_squared_error_delta
     )
     destination.reconstruction_coefficient_rows.add_(
         source.reconstruction_coefficient_rows
@@ -882,12 +886,14 @@ def merge_task_basis_coefficient_metric_accumulator_(
     destination.matched_squared_error.add_(source.matched_squared_error)
     destination.matched_scalar_counts.add_(source.matched_scalar_counts)
     merge_grouped_coordinate_covariance_accumulator_(
-        destination.coordinate_covariance,
-        source.coordinate_covariance,
+        destination.coordinate_covariance_delta,
+        source.coordinate_covariance_delta,
     )
-    destination.scalar_histogram.target.add_(source.scalar_histogram.target)
-    destination.scalar_histogram.reconstruction.add_(
-        source.scalar_histogram.reconstruction
+    destination.scalar_histogram_delta.target.add_(
+        source.scalar_histogram_delta.target
+    )
+    destination.scalar_histogram_delta.reconstruction.add_(
+        source.scalar_histogram_delta.reconstruction
     )
 
 
@@ -908,15 +914,34 @@ def finalize_task_basis_coefficient_metric_accumulator(
         retained_scalar_counts=accumulator.retained_scalar_counts,
     )
     covariance_names, covariance = finalize_grouped_coordinate_covariance(
-        accumulator.coordinate_covariance,
+        GroupedCoordinateCovarianceAccumulator(
+            *(
+                baseline + delta
+                for baseline, delta in zip(
+                    accumulator.baseline.coordinate_covariance,
+                    accumulator.coordinate_covariance_delta,
+                    strict=True,
+                )
+            )
+        ),
         coordinate_names,
         metric_name_prefix="coefficient_error_covariance_",
     )
     scalar_capacity = accumulator.scalar_capacity
-    group_count = accumulator.scalar_histogram.target.shape[0]
+    scalar_histogram = NormalizedGroupHistogramCounts(
+        target=(
+            accumulator.baseline.scalar_histogram.target
+            + accumulator.scalar_histogram_delta.target
+        ),
+        reconstruction=(
+            accumulator.baseline.scalar_histogram.reconstruction
+            + accumulator.scalar_histogram_delta.reconstruction
+        ),
+    )
+    group_count = scalar_histogram.target.shape[0]
     group_ids = torch.arange(
         group_count,
-        device=accumulator.scalar_histogram.target.device,
+        device=scalar_histogram.target.device,
     )
     document_ids = torch.div(
         group_ids,
@@ -935,7 +960,7 @@ def finalize_task_basis_coefficient_metric_accumulator(
         histogram_document_ids=document_ids[active],
         histogram_scalar_lanes=scalar_lanes[active],
         histogram_kl=finalize_normalized_group_histogram_kl(
-            accumulator.scalar_histogram
+            scalar_histogram
         )[active],
     )
 
@@ -1096,16 +1121,17 @@ __all__ = [
     "NormalizedGroupHistogramCounts",
     "PrimaryTaskBasisDocumentMetrics",
     "TaskBasisCoefficientMetricAccumulator",
+    "TaskBasisCoefficientMetricBaseline",
     "TaskBasisCoefficientMetricSummary",
     "TaskMetricRelation",
     "TaskMetricTable",
     "accumulate_task_basis_coefficient_metric_cover_",
+    "accumulate_task_basis_coefficient_metric_baseline_cover_",
     "accumulate_normalized_group_histogram_counts_",
     "accumulate_grouped_coordinate_covariance_",
     "allocate_task_basis_coefficient_metric_accumulator",
     "allocate_grouped_coordinate_covariance_accumulator",
     "allocate_normalized_group_histogram_counts",
-    "basis_coefficient_metric_covers",
     "basis_coefficient_metric_cover_from_layout",
     "epsilon_rate_observation_metric_table",
     "finalize_task_basis_coefficient_metric_accumulator",

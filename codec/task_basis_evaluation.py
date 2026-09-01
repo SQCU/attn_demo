@@ -20,14 +20,27 @@ from src.data.header import (
 )
 
 
-class TaskMetricTableHostReceipt(NamedTuple):
-    """Compact host arrival for one device metric table."""
+class _TaskMetricTableSchema(NamedTuple):
+    """Table identity shared intact by device layout and host receipt."""
 
     name: str
     axis_names: tuple[str, ...]
+    metric_names: tuple[str, ...]
+
+
+class _TaskMetricRelationSchema(NamedTuple):
+    """Relation identity shared intact by device layout and host receipt."""
+
+    basis_name: str
+    retained_population_tables: tuple[str, ...]
+
+
+class TaskMetricTableHostReceipt(NamedTuple):
+    """Compact host arrival for one device metric table."""
+
+    schema: _TaskMetricTableSchema
     population_row_count: int
     axis_coordinates: torch.Tensor
-    metric_names: tuple[str, ...]
     metric_columns: torch.Tensor
     finite_counts: torch.Tensor
     undefined_counts: torch.Tensor
@@ -40,20 +53,17 @@ class TaskMetricTableHostReceipt(NamedTuple):
 class TaskMetricRelationHostReceipt(NamedTuple):
     """Retained rows plus sufficient statistics for suppressed populations."""
 
-    basis_name: str
-    retained_population_tables: tuple[str, ...]
+    schema: _TaskMetricRelationSchema
     tables: tuple[TaskMetricTableHostReceipt, ...]
 
 
 class TaskMetricTableArrivalLayout(NamedTuple):
     """Host-independent offsets for one table in two typed arrivals."""
 
-    name: str
-    axis_names: tuple[str, ...]
+    schema: _TaskMetricTableSchema
     population_row_count: int
     axis_coordinate_shape: tuple[int, int]
     axis_coordinate_span: tuple[int, int]
-    metric_names: tuple[str, ...]
     metric_column_shape: tuple[int, int]
     metric_column_span: tuple[int, int]
     count_span: tuple[int, int]
@@ -63,8 +73,7 @@ class TaskMetricTableArrivalLayout(NamedTuple):
 class TaskMetricRelationArrivalLayout(NamedTuple):
     """Literal packing layout for one task-metric relation arrival."""
 
-    basis_name: str
-    retained_population_tables: tuple[str, ...]
+    schema: _TaskMetricRelationSchema
     tables: tuple[TaskMetricTableArrivalLayout, ...]
     integer_length: int
     floating_length: int
@@ -88,15 +97,6 @@ class TaskMetricRelationArrivalQueueStatistics(NamedTuple):
     terminal_drain_seconds: float
     pending_arrival_count: int
     ready_receipt_count: int
-
-
-class _TaskMetricColumnDeviceSummary(NamedTuple):
-    finite_count: torch.Tensor
-    undefined_count: torch.Tensor
-    finite_sum: torch.Tensor
-    finite_square_sum: torch.Tensor
-    minimum: torch.Tensor
-    maximum: torch.Tensor
 
 
 _TASK_METRIC_SUMMARY_CHUNK_ROWS = 65536
@@ -140,28 +140,34 @@ def _task_metric_relation_arrival_layout(
         floating_offset = statistic_span[1]
         tables.append(
             TaskMetricTableArrivalLayout(
-                *table[:2],
-                population_row_count,
-                axis_coordinate_shape,
-                axis_coordinate_span,
-                table.metric_names,
-                metric_column_shape,
-                metric_column_span,
-                count_span,
-                statistic_span,
+                schema=_TaskMetricTableSchema(
+                    name=table.name,
+                    axis_names=table.axis_names,
+                    metric_names=table.metric_names,
+                ),
+                population_row_count=population_row_count,
+                axis_coordinate_shape=axis_coordinate_shape,
+                axis_coordinate_span=axis_coordinate_span,
+                metric_column_shape=metric_column_shape,
+                metric_column_span=metric_column_span,
+                count_span=count_span,
+                statistic_span=statistic_span,
             )
         )
     return TaskMetricRelationArrivalLayout(
-        *relation[:2],
-        tuple(tables),
-        integer_offset,
-        floating_offset,
+        schema=_TaskMetricRelationSchema(
+            basis_name=relation.basis_name,
+            retained_population_tables=relation.retained_population_tables,
+        ),
+        tables=tuple(tables),
+        integer_length=integer_offset,
+        floating_length=floating_offset,
     )
 
 
 def _bounded_metric_column_device_summary(
     column: torch.Tensor,
-) -> _TaskMetricColumnDeviceSummary:
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Reduce one column without a population-sized float64 widening."""
 
     finite_count = torch.zeros((), dtype=torch.int64, device=column.device)
@@ -201,15 +207,16 @@ def _bounded_metric_column_device_summary(
             maximum,
             finite_with_maximum_sentinel.amax(),
         )
-    return _TaskMetricColumnDeviceSummary(
-        finite_count=finite_count,
-        undefined_count=(
-            finite_count.new_tensor(column.shape[0]) - finite_count
+    return (
+        torch.stack(
+            (
+                finite_count,
+                finite_count.new_tensor(column.shape[0]) - finite_count,
+            )
         ),
-        finite_sum=finite_sum,
-        finite_square_sum=finite_square_sum,
-        minimum=minimum,
-        maximum=maximum,
+        torch.stack(
+            (finite_sum, finite_square_sum, minimum, maximum)
+        ),
     )
 
 
@@ -236,10 +243,10 @@ def _task_metric_table_device_statistics(
             )
         case _:
             counts = torch.stack(
-                tuple(torch.stack(summary[:2]) for summary in summaries)
+                tuple(summary_counts for summary_counts, _ in summaries)
             ).transpose(0, 1).reshape(-1)
             statistics = torch.stack(
-                tuple(torch.stack(summary[2:]) for summary in summaries)
+                tuple(summary_statistics for _, summary_statistics in summaries)
             ).transpose(0, 1).reshape(-1)
     return counts, statistics
 
@@ -411,7 +418,7 @@ def consume_task_metric_relation_arrival(
     floating = arrival.floating.wait_consume(_retain_arrived_metric_tensor)
     tables = []
     for layout in arrival.layout.tables:
-        metric_count = len(layout.metric_names)
+        metric_count = len(layout.schema.metric_names)
         counts = integers.narrow(
             0,
             layout.count_span[0],
@@ -424,31 +431,31 @@ def consume_task_metric_relation_arrival(
         )
         tables.append(
             TaskMetricTableHostReceipt(
-                *layout[:3],
-                _tensor_from_arrival_span(
+                schema=layout.schema,
+                population_row_count=layout.population_row_count,
+                axis_coordinates=_tensor_from_arrival_span(
                     integers,
                     layout.axis_coordinate_span,
                     layout.axis_coordinate_shape,
                 ),
-                layout.metric_names,
-                _tensor_from_arrival_span(
+                metric_columns=_tensor_from_arrival_span(
                     floating,
                     layout.metric_column_span,
                     layout.metric_column_shape,
                 ),
-                counts[:metric_count],
-                counts[metric_count:],
-                statistics[:metric_count],
-                statistics[
+                finite_counts=counts[:metric_count],
+                undefined_counts=counts[metric_count:],
+                finite_sums=statistics[:metric_count],
+                finite_square_sums=statistics[
                     metric_count : metric_count * 2
                 ],
-                statistics[metric_count * 2 : metric_count * 3],
-                statistics[metric_count * 3 :],
+                minimums=statistics[metric_count * 2 : metric_count * 3],
+                maximums=statistics[metric_count * 3 :],
             )
         )
     return TaskMetricRelationHostReceipt(
-        *arrival.layout[:2],
-        tuple(tables),
+        schema=arrival.layout.schema,
+        tables=tuple(tables),
     )
 
 
@@ -648,7 +655,13 @@ def serialize_task_basis_quality_relation(
     """Retain only MSE and channel-histogram KL populations."""
 
     match relation:
-        case TaskMetricRelationHostReceipt() as receipt:
+        case TaskMetricRelationHostReceipt(
+            schema=_TaskMetricRelationSchema(
+                basis_name=basis_name,
+                retained_population_tables=retained_population_tables,
+            ),
+            tables=tables,
+        ):
             pass
         case malformed:
             raise TypeError(
@@ -657,9 +670,9 @@ def serialize_task_basis_quality_relation(
             )
     output = []
     retained_table_names = []
-    for table in receipt.tables:
+    for table in tables:
         selected_positions = []
-        for position, name in enumerate(table.metric_names):
+        for position, name in enumerate(table.schema.metric_names):
             match quality_metric_case(name, required=False):
                 case "mse" | "channel_histogram_kl":
                     selected_positions.append(position)
@@ -671,14 +684,14 @@ def serialize_task_basis_quality_relation(
                 pass
             case positions:
                 retain_population = (
-                    table.name in receipt.retained_population_tables
+                    table.schema.name in retained_population_tables
                 )
                 match retain_population:
                     case True:
-                        retained_table_names.append(table.name)
+                        retained_table_names.append(table.schema.name)
                         coordinates = table.axis_coordinates.tolist()
                         columns = {
-                            table.metric_names[position]: (
+                            table.schema.metric_names[position]: (
                                 table.metric_columns[:, position].tolist()
                             )
                             for position in positions
@@ -688,14 +701,14 @@ def serialize_task_basis_quality_relation(
                         columns = {}
                 output.append(
                     {
-                        "name": table.name,
-                        "axes": list(table.axis_names),
+                        "name": table.schema.name,
+                        "axes": list(table.schema.axis_names),
                         "population_retained": retain_population,
                         "population_row_count": table.population_row_count,
                         "coordinates": coordinates,
                         "columns": columns,
                         "distributions": {
-                            table.metric_names[position]: (
+                            table.schema.metric_names[position]: (
                                 _metric_distribution_from_receipt(
                                     table,
                                     position,
@@ -707,7 +720,7 @@ def serialize_task_basis_quality_relation(
                     }
                 )
     return {
-        "basis": receipt.basis_name,
+        "basis": basis_name,
         "retained_population_tables": retained_table_names,
         "tables": output,
     }

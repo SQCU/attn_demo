@@ -2,47 +2,87 @@
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import torch
 
-from .finite_product_chirplet_documents import (
-    FiniteProductChirpletFunctional,
+from .finite_product_chirplet import (
+    FiniteProductChirpletSynthesisAccumulator,
+    accumulate_finite_product_chirplet_synthesis_span_,
+    allocate_finite_product_chirplet_synthesis_accumulator,
+    finite_product_block_coordinates,
 )
-from .header import (
+from .finite_product_chirplet_documents import (
+    FiniteProductSourceDocumentPlan,
+)
+from .basis_rows import (
     PackedBasisLayout,
-    PackedBasisRows,
+)
+from .product_refinement import (
+    mixed_radix_coordinates,
+    mixed_radix_ordinals,
+)
+from .sampled_fields import (
     PackedSampledFieldGeometry,
-    SelectedTaskBasisDocuments,
+    PackedSampledFields,
+)
+from .source_sampling import (
+    exclusive_prefix_offsets,
+    packed_owner_ids,
+)
+from .task_metric_relation import (
+    BasisCoefficientMetricCover,
+    NormalizedGroupHistogramCounts,
     TaskBasisCoefficientMetricSummary,
     TaskMetricRelation,
     TaskMetricTable,
     accumulate_normalized_group_histogram_counts_,
     allocate_normalized_group_histogram_counts,
-    basis_coefficient_metric_covers,
-    complete_task_basis_rows,
-    exclusive_prefix_offsets,
-    finite_product_block_coordinates,
     finalize_normalized_group_histogram_kl,
-    mixed_radix_coordinates,
-    mixed_radix_ordinals,
-    packed_owner_ids,
     task_basis_coordinate_metric_relation,
 )
 
 
+class FiniteProductChirpletEvaluationAccumulator(NamedTuple):
+    """One source-neutral decoder-span consumer for every finite product."""
+
+    source_plan: FiniteProductSourceDocumentPlan
+    block_extents: torch.Tensor
+    temporal_axis_names: tuple[str, ...]
+    temporal_extents: torch.Tensor
+    group_offsets: torch.Tensor
+    group_documents: torch.Tensor
+    group_temporal_blocks: torch.Tensor
+    scalar_counts: torch.Tensor
+    squared_error: torch.Tensor
+    histogram_counts: NormalizedGroupHistogramCounts
+    synthesis: FiniteProductChirpletSynthesisAccumulator
+
+
+class FiniteProductChirpletEvaluationSummary(NamedTuple):
+    """Final source-local products of one decoder span sweep."""
+
+    coefficient_time: TaskMetricTable
+    reconstruction: PackedSampledFields
+
+
 def finite_product_chirplet_metric_coordinate_scales(
-    rows: PackedBasisRows,
-    document_count: int,
+    layout: PackedBasisLayout,
 ) -> torch.Tensor:
+    document_count = layout.rows.document_offsets.shape[0] - 1
     scales = torch.zeros(
         document_count,
-        rows.layout.addresses.shape[1],
+        layout.rows.addresses.shape[1],
         dtype=torch.float64,
-        device=rows.values.device,
+        device=layout.rows.addresses.device,
     )
-    for begin in range(0, rows.values.shape[0], 65536):
-        row_slice = slice(begin, min(begin + 65536, rows.values.shape[0]))
-        coordinates = rows.layout.addresses[row_slice].to(torch.float64)
-        document_ids = rows.layout.document_ids[row_slice]
+    for begin in range(0, layout.rows.addresses.shape[0], 65536):
+        row_slice = slice(
+            begin,
+            min(begin + 65536, layout.rows.addresses.shape[0]),
+        )
+        coordinates = layout.rows.addresses[row_slice].to(torch.float64)
+        document_ids = layout.rows.document_ids[row_slice]
         scales = scales.scatter_reduce(
             0,
             document_ids[:, None].expand_as(coordinates),
@@ -62,9 +102,9 @@ def _temporal_group_relation(
 
     temporal_extents = torch.div(
         field_geometry.domain_extents[:, :temporal_axis_count]
-        + block_extents[None, :temporal_axis_count]
+        + block_extents[:, :temporal_axis_count]
         - 1,
-        block_extents[None, :temporal_axis_count],
+        block_extents[:, :temporal_axis_count],
         rounding_mode="floor",
     )
     match temporal_axis_count:
@@ -106,24 +146,38 @@ def _temporal_groups_for_rows(
     return group_offsets.index_select(0, document_ids) + local_ordinals
 
 
-def _finite_product_chirplet_temporal_metric_table(
-    field_geometry: PackedSampledFieldGeometry,
-    block_extents: torch.Tensor,
-    source_identities: torch.Tensor,
-    target: PackedBasisRows,
-    reconstruction: PackedBasisRows,
+def allocate_finite_product_chirplet_evaluation_accumulator(
+    source_plan: FiniteProductSourceDocumentPlan,
     complete_layout: PackedBasisLayout,
+    decoded_geometry: object,
     *,
     temporal_axis_names: tuple[str, ...],
-) -> TaskMetricTable:
-    """Measure coefficient quality over every declared temporal coordinate.
+) -> FiniteProductChirpletEvaluationAccumulator:
+    """Allocate compact temporal metrics and the required sampled-field state.
 
     Block ordinals are resolved through the source-declared finite-product
     support relation.  Consequently ``T=1`` and ``T=2`` differ only in the
-    number of retained temporal coordinate columns; channel lanes never enter
-    this grouping relation.
+    number of temporal coordinate columns.  No motion or pulse branch enters
+    either accumulation law.
     """
 
+    synthesis = allocate_finite_product_chirplet_synthesis_accumulator(
+        decoded_geometry,
+        complete_layout,
+    )
+    functional = synthesis.functional
+    block_extents = torch.stack(
+        tuple(
+            functional.block_extent_values[
+                int(functional.axis_document_offsets[document]) : int(
+                    functional.axis_document_offsets[document + 1]
+                )
+            ]
+            for document in range(
+                functional.axis_document_offsets.shape[0] - 1
+            )
+        )
+    )
     temporal_axis_count = len(temporal_axis_names)
     (
         temporal_extents,
@@ -131,126 +185,157 @@ def _finite_product_chirplet_temporal_metric_table(
         group_documents,
         group_temporal_blocks,
     ) = _temporal_group_relation(
-        field_geometry,
+        source_plan.field_geometry,
         block_extents,
         temporal_axis_count,
     )
     group_count = group_documents.shape[0]
-    target_rows = torch.zeros(
+    scalar_counts = torch.zeros(
         group_count,
         dtype=torch.int64,
-        device=target.values.device,
+        device=complete_layout.rows.addresses.device,
     )
-    reconstruction_rows = torch.zeros_like(target_rows)
-    scalar_counts = torch.zeros_like(target_rows)
-    squared_error = torch.zeros(
-        group_count,
-        dtype=torch.float64,
-        device=target.values.device,
+    return FiniteProductChirpletEvaluationAccumulator(
+        source_plan=source_plan,
+        block_extents=block_extents,
+        temporal_axis_names=temporal_axis_names,
+        temporal_extents=temporal_extents,
+        group_offsets=group_offsets,
+        group_documents=group_documents,
+        group_temporal_blocks=group_temporal_blocks,
+        scalar_counts=scalar_counts,
+        squared_error=torch.zeros(
+            group_count,
+            dtype=torch.float64,
+            device=complete_layout.rows.addresses.device,
+        ),
+        histogram_counts=allocate_normalized_group_histogram_counts(
+            complete_layout.rows.addresses,
+            group_count,
+        ),
+        synthesis=synthesis,
     )
-    histogram_counts = allocate_normalized_group_histogram_counts(
-        target.values,
-        group_count,
+
+
+def accumulate_finite_product_chirplet_evaluation_span_(
+    accumulator: FiniteProductChirpletEvaluationAccumulator,
+    cover: BasisCoefficientMetricCover,
+) -> None:
+    """Consume one decoder-owned coefficient span exactly once."""
+
+    match cover.layout:
+        case PackedBasisLayout(rows=rows):
+            pass
+    temporal_axis_count = len(accumulator.temporal_axis_names)
+    temporal_blocks = finite_product_block_coordinates(
+        rows.addresses[:, 0],
+        rows.document_ids,
+        accumulator.source_plan.field_geometry.domain_extents,
+        accumulator.block_extents,
+    )[:, :temporal_axis_count]
+    groups = _temporal_groups_for_rows(
+        temporal_blocks,
+        rows.document_ids,
+        accumulator.temporal_extents,
+        accumulator.group_offsets,
     )
+    accumulator.scalar_counts.index_add_(0, groups, rows.valid_counts)
+    accumulator.squared_error.index_add_(0, groups, cover.squared_error)
     lanes = torch.arange(
-        target.values.shape[1],
+        cover.target_values.shape[1],
         dtype=torch.int64,
-        device=target.values.device,
+        device=cover.target_values.device,
     )
-    for cover in basis_coefficient_metric_covers(
-        target,
-        reconstruction,
-        complete_layout,
-        scalar_capacity=target.values.shape[1],
-    ):
-        temporal_blocks = finite_product_block_coordinates(
-            cover.addresses[:, 0],
-            cover.document_ids,
-            field_geometry.domain_extents,
-            block_extents,
-        )[:, :temporal_axis_count]
-        groups = _temporal_groups_for_rows(
-            temporal_blocks,
-            cover.document_ids,
-            temporal_extents,
-            group_offsets,
-        )
-        target_rows.index_add_(0, groups, torch.ones_like(groups))
-        reconstruction_rows.index_add_(
-            0,
-            groups,
-            cover.reconstruction_present.to(torch.int64),
-        )
-        scalar_counts.index_add_(0, groups, cover.scalar_counts)
-        squared_error.index_add_(0, groups, cover.squared_error)
-        live = lanes[None] < cover.scalar_counts[:, None]
-        accumulate_normalized_group_histogram_counts_(
-            histogram_counts,
-            cover.target_values[live],
-            cover.reconstruction_values[live],
-            groups[:, None].expand_as(live)[live],
-            cover.population_sigmas[:, None].expand_as(live)[live],
-        )
-    occupied = target_rows > 0
-    target_rows = target_rows[occupied]
-    reconstruction_rows = reconstruction_rows[occupied]
+    live = lanes[None] < rows.valid_counts[:, None]
+    accumulate_normalized_group_histogram_counts_(
+        accumulator.histogram_counts,
+        cover.target_values[live],
+        cover.reconstruction_values[live],
+        groups[:, None].expand_as(live)[live],
+        cover.population_sigmas[:, None].expand_as(live)[live],
+    )
+    accumulate_finite_product_chirplet_synthesis_span_(
+        accumulator.synthesis,
+        cover.reconstruction_values,
+        cover.layout,
+    )
+
+
+def merge_finite_product_chirplet_evaluation_accumulator_(
+    destination: FiniteProductChirpletEvaluationAccumulator,
+    source: FiniteProductChirpletEvaluationAccumulator,
+) -> None:
+    """Merge two disjoint decoder-span folds without replaying their rows."""
+
+    destination.scalar_counts.add_(source.scalar_counts)
+    destination.squared_error.add_(source.squared_error)
+    destination.histogram_counts.target.add_(source.histogram_counts.target)
+    destination.histogram_counts.reconstruction.add_(
+        source.histogram_counts.reconstruction
+    )
+    destination.synthesis.reconstructed.values.add_(
+        source.synthesis.reconstructed.values
+    )
+
+
+def finalize_finite_product_chirplet_evaluation_accumulator(
+    accumulator: FiniteProductChirpletEvaluationAccumulator,
+) -> FiniteProductChirpletEvaluationSummary:
+    """Finalize coefficient-time state and return the synthesized field."""
+
+    scalar_counts = accumulator.scalar_counts
+    squared_error = accumulator.squared_error
+    occupied = scalar_counts > 0
     scalar_counts = scalar_counts[occupied]
     squared_error = squared_error[occupied]
     histogram_kl = finalize_normalized_group_histogram_kl(
-        histogram_counts
+        accumulator.histogram_counts
     )[occupied]
-    target_rows_float = target_rows.to(torch.float64)
-    reconstruction_rows_float = reconstruction_rows.to(torch.float64)
-    matched_rows_float = reconstruction_rows_float
     scalar_counts_float = scalar_counts.to(torch.float64)
-    group_documents = group_documents[occupied]
+    group_documents = accumulator.group_documents[occupied]
     temporal_samples = (
-        group_temporal_blocks[occupied]
-        * block_extents[None, :temporal_axis_count]
+        accumulator.group_temporal_blocks[occupied]
+        * accumulator.block_extents.index_select(
+            0,
+            group_documents,
+        )[:, : len(accumulator.temporal_axis_names)]
     )
-    return TaskMetricTable(
-        name="coefficient_time",
-        axis_names=("source_identity",) + temporal_axis_names,
-        axis_coordinates=torch.cat(
-            (
-                source_identities.index_select(
-                    0,
-                    group_documents,
-                )[:, None],
-                temporal_samples,
+    return FiniteProductChirpletEvaluationSummary(
+        coefficient_time=TaskMetricTable(
+            name="coefficient_time",
+            axis_names=("source_identity",) + accumulator.temporal_axis_names,
+            axis_coordinates=torch.cat(
+                (
+                    accumulator.source_plan.source_identities.index_select(
+                        0,
+                        group_documents,
+                    )[:, None],
+                    temporal_samples,
+                ),
+                dim=1,
             ),
-            dim=1,
-        ),
-        metric_names=(
-            "autoencoding_coefficient_mse",
-            "support_recall",
-            "support_precision",
-            "coefficient_histogram_kl",
-        ),
-        metric_columns=torch.stack(
-            (
-                squared_error / scalar_counts_float.clamp_min(1.0),
-                matched_rows_float / target_rows_float.clamp_min(1.0),
-                matched_rows_float
-                / reconstruction_rows_float.clamp_min(1.0),
-                histogram_kl,
+            metric_names=(
+                "decoder_present_coefficient_mse",
+                "decoder_present_coefficient_histogram_kl",
             ),
-            dim=1,
+            metric_columns=torch.stack(
+                (
+                    squared_error / scalar_counts_float.clamp_min(1.0),
+                    histogram_kl,
+                ),
+                dim=1,
+            ),
         ),
+        reconstruction=accumulator.synthesis.reconstructed,
     )
 
 
 def finite_product_chirplet_task_metric_relation(
-    field_geometry: PackedSampledFieldGeometry,
-    functional: FiniteProductChirpletFunctional,
     source_identities: torch.Tensor,
-    target: SelectedTaskBasisDocuments,
-    summary: TaskBasisCoefficientMetricSummary,
-    reconstruction: PackedBasisRows,
-    complete_layout: PackedBasisLayout,
+    coefficient_summary: TaskBasisCoefficientMetricSummary,
+    evaluation_summary: FiniteProductChirpletEvaluationSummary,
     *,
     basis_name: str,
-    temporal_axis_names: tuple[str, ...],
     retained_population_tables: tuple[str, ...] = (
         "document",
         "coefficient_error_covariance",
@@ -265,33 +350,23 @@ def finite_product_chirplet_task_metric_relation(
     rank and every temporal-axis count.
     """
 
-    complete_rows = complete_task_basis_rows(target.complete)
-    metric_block_extents = torch.tensor(
-        functional.block_extents,
-        dtype=torch.int64,
-        device=complete_rows.values.device,
-    )
     return task_basis_coordinate_metric_relation(
-        summary,
+        coefficient_summary,
         source_identities,
         basis_name=basis_name,
         scalar_axis_name="scalar_lane",
         retained_population_tables=retained_population_tables,
-        additional_tables=(
-            _finite_product_chirplet_temporal_metric_table(
-                field_geometry,
-                metric_block_extents,
-                source_identities,
-                complete_rows,
-                reconstruction,
-                complete_layout,
-                temporal_axis_names=temporal_axis_names,
-            ),
-        ),
+        additional_tables=(evaluation_summary.coefficient_time,),
     )
 
 
 __all__ = [
+    "FiniteProductChirpletEvaluationAccumulator",
+    "FiniteProductChirpletEvaluationSummary",
+    "accumulate_finite_product_chirplet_evaluation_span_",
+    "allocate_finite_product_chirplet_evaluation_accumulator",
+    "finalize_finite_product_chirplet_evaluation_accumulator",
     "finite_product_chirplet_metric_coordinate_scales",
     "finite_product_chirplet_task_metric_relation",
+    "merge_finite_product_chirplet_evaluation_accumulator_",
 ]

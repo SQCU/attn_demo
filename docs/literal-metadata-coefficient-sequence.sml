@@ -246,7 +246,8 @@ val twoHundredThirtyOneAxisBranchCount =
   branchCount (synchronizedDyadicStage 231 0)
 
 (** Three refinable time coordinates plus 24 refinable space coordinates are
- * exactly 27 axes.  Fourteen channels remain the width of coefficient.values.
+ * exactly 27 axes.  Fourteen channels remain the width of a coefficient's
+ * value vector.
  * The synchronized branch count is 2^27, never 41 axes or 2^41. *)
 val threeTimeTwentyFourSpaceAxisCount = 3 + 24
 val fourteenChannelValueWidth = 14
@@ -360,7 +361,7 @@ datatype coefficientProjectionFamily = CoarsestProjection | RefinedProjection
 fun coefficientProjectionFamilyForStage 0 = CoarsestProjection
   | coefficientProjectionFamilyForStage _ = RefinedProjection
 
-type coefficient =
+type coefficientRowLayout =
   { address : address
   , refinementStage : int
   , mortonPath : mortonPath
@@ -368,17 +369,48 @@ type coefficient =
   , statisticalClass : int
   , resolutionBand : int
   , validCount : int
-  , values : scalar vector
   }
 
-(** The complete coefficient tensor already exists when selection begins.
- * This is the logical per-document projection of the two-field realized
+type coefficient = coefficientRowLayout * scalar vector
+
+fun coefficientLayout ((layout, _) : coefficient) = layout
+fun coefficientValues ((_, values) : coefficient) = values
+
+(** Stable complete-row positions are the only value-request coordinate.
+ * Source planning constructs completeCoefficientLayout without reading the
+ * coefficient payload.  After selection, the source-selected named
+ * materializer returns values aligned with precisely the requested positions.
+ * Decoder and metric spans may issue the same request later for the stable
+ * complete-row positions they own. *)
+type coefficientValueRequest =
+  { completeCoefficientRowPositions : int vector }
+
+type requestedCoefficientValues =
+  { completeCoefficientRowPositions : int vector
+  , values : scalar vector vector
+  }
+
+fun materializeRequestedCoefficientRows
+      completeCoefficientLayout
+      ({completeCoefficientRowPositions, values} : requestedCoefficientValues) =
+  Vector.mapi
+    (fn (requestPosition, rowValues) =>
+      ( Vector.sub
+          ( completeCoefficientLayout
+          , Vector.sub (completeCoefficientRowPositions, requestPosition)
+          )
+      , rowValues
+      ))
+    values
+
+(** This is the logical per-document projection of the two-field realized
  * policy: coefficientRowBudget is one scalar for this document and
- * completeCoefficientPDF is aligned with every complete row of this
- * document. The packed implementation stores those scalar budgets in one
+ * completeCoefficientPDF is aligned with every row of the value-free complete
+ * layout. The packed implementation stores those scalar budgets in one
  * document-aligned int64 vector and the PDFs in one complete-row-aligned
  * tensor. Uniform, epsilon/ZTC-derived, donor-derived, and composed PDFs are
- * ordinary values of the same type. *)
+ * ordinary values of the same type. Neither field contains coefficient
+ * values. *)
 type coefficientSelectionInput =
   { coefficientRowBudget : int
   , completeCoefficientPDF : scalar vector
@@ -417,7 +449,7 @@ type completeCoefficientPDFProposalOrder =
 val float32Tiny = Math.pow (2.0, ~126.0)
 
 fun coefficientRowSquaredL2
-      ({validCount, values, ...} : coefficient) =
+      (({validCount, ...}, values) : coefficient) =
   List.foldl
     op+
     0.0
@@ -457,7 +489,7 @@ fun supportRMSLog2Q16 scale =
 
 fun coefficientPopulationSigmaForRow
       populationSigmas
-      ({statisticalClass, resolutionBand, ...} : coefficient) =
+      (({statisticalClass, resolutionBand, ...}, _) : coefficient) =
   let
     val [entry] =
       List.filter
@@ -662,9 +694,18 @@ type realizedCoefficientSelection =
   , rejectedDescendantIntervals : occupiedDescendantInterval list
   }
 
+fun conditioningCoefficientValueRequest
+      ({selectedCoefficientRowPositions, ...} : realizedCoefficientSelection) =
+  { completeCoefficientRowPositions =
+      Vector.fromList selectedCoefficientRowPositions
+  }
+
+fun decoderTargetCoefficientValueRequest completeCoefficientRowPositions =
+  { completeCoefficientRowPositions = completeCoefficientRowPositions }
+
 type coefficientSelectionReduction =
   { graph : refinementGraph
-  , completeCoefficients : coefficient vector
+  , completeCoefficientLayout : coefficientRowLayout vector
   , mandatoryNodePositions : int list
   , selection : coefficientSelectionInput
   , proposalOrder : int vector
@@ -701,24 +742,29 @@ fun occupiedDescendantIntervals
          end)
   end
 
-(** Complete coefficient analysis and PDF construction precede selection.
- * These intervals suppress conditioning c_in, H projection/embedding,
- * selected-body sequence allocation, and encoder attention. They imply no
- * source-container byte omission. *)
+(** Value-free layout/topology and complete PDF construction precede
+ * selection. These intervals suppress conditioning source read, transfer,
+ * coefficient-value materialization, c_in, H projection/embedding,
+ * selected-body sequence allocation, and encoder attention. Decoder or metric
+ * target values may still be requested later by stable complete-row position.
+ *)
 fun rejectedDescendantIntervals graph rejectedPrefixPositions =
   List.concat
     (List.map
       (occupiedDescendantIntervals graph)
       rejectedPrefixPositions)
 
-fun coefficientRowsOwnedByNodes completeCoefficients nodePositions =
+fun coefficientRowsOwnedByNodes completeCoefficientLayout nodePositions =
   List.filter
     (fn rowPosition =>
       containsInt
-        (#graphNodePosition (Vector.sub (completeCoefficients, rowPosition)))
+        (#graphNodePosition
+          (Vector.sub (completeCoefficientLayout, rowPosition)))
         nodePositions)
     (List.tabulate
-      (Vector.length completeCoefficients, fn rowPosition => rowPosition))
+      ( Vector.length completeCoefficientLayout
+      , fn rowPosition => rowPosition
+      ))
 
 fun rejectedFrontierNodePositions
       ({parentPositions, ...} : refinementGraph)
@@ -741,12 +787,12 @@ fun rejectedFrontierNodePositions
  * at its first unaffordable proposal; it never skips ahead. *)
 fun realizeCoefficientSelectionFromProposalOrder
       ({ graph
-       , completeCoefficients
+       , completeCoefficientLayout
        , mandatoryNodePositions
        , selection = {coefficientRowBudget, ...}
        , proposalOrder
        } : { graph : refinementGraph
-           , completeCoefficients : coefficient vector
+           , completeCoefficientLayout : coefficientRowLayout vector
            , mandatoryNodePositions : int list
            , selection : coefficientSelectionInput
            , proposalOrder : int vector
@@ -758,7 +804,7 @@ fun realizeCoefficientSelectionFromProposalOrder
         (rootNodePositions graph @ mandatoryNodePositions)
     val floorCost =
       List.length
-        (coefficientRowsOwnedByNodes completeCoefficients floorNodes)
+        (coefficientRowsOwnedByNodes completeCoefficientLayout floorNodes)
     val effectiveBudget = Int.max (coefficientRowBudget, floorCost)
     fun consume (proposalPosition, acceptedNodes) =
       case Int.compare (proposalPosition, Vector.length proposalOrder) of
@@ -767,13 +813,13 @@ fun realizeCoefficientSelectionFromProposalOrder
               val rowPosition = Vector.sub (proposalOrder, proposalPosition)
               val proposedNode =
                 #graphNodePosition
-                  (Vector.sub (completeCoefficients, rowPosition))
+                  (Vector.sub (completeCoefficientLayout, rowPosition))
               val candidateNodes =
                 ancestorClosure graph (proposedNode :: acceptedNodes)
               val candidateCost =
                 List.length
                   (coefficientRowsOwnedByNodes
-                    completeCoefficients
+                    completeCoefficientLayout
                     candidateNodes)
             in
               case candidateCost <= effectiveBudget of
@@ -783,7 +829,7 @@ fun realizeCoefficientSelectionFromProposalOrder
         | _ => acceptedNodes
     val acceptedNodes = consume (0, floorNodes)
     val selectedRows =
-      coefficientRowsOwnedByNodes completeCoefficients acceptedNodes
+      coefficientRowsOwnedByNodes completeCoefficientLayout acceptedNodes
     val rejectedPrefixes =
       rejectedFrontierNodePositions graph acceptedNodes
   in
@@ -1161,20 +1207,20 @@ fun compareRootedCoefficients
       ({ temporalPrecedenceKey = leftKey
        , sourceRootOrdinal = leftOrdinal
        , coefficient =
-           { refinementStage = leftStage
-           , mortonPath = leftPath
-           , address = leftAddress
-           , ...
-           }
+           ({ refinementStage = leftStage
+            , mortonPath = leftPath
+            , address = leftAddress
+            , ...
+            }, _)
        } : rootedCoefficient,
        { temporalPrecedenceKey = rightKey
        , sourceRootOrdinal = rightOrdinal
        , coefficient =
-           { refinementStage = rightStage
-           , mortonPath = rightPath
-           , address = rightAddress
-           , ...
-           }
+           ({ refinementStage = rightStage
+            , mortonPath = rightPath
+            , address = rightAddress
+            , ...
+            }, _)
        } : rootedCoefficient) =
   case compareOrdinalLists (leftKey, rightKey) of
       EQUAL =>
@@ -1241,7 +1287,7 @@ fun coefficientAffinePairForFamily
     | RefinedProjection => refined
 
 fun coefficientAffinePairForRow affines
-      ({refinementStage, ...} : coefficient) =
+      (({refinementStage, ...}, _) : coefficient) =
   coefficientAffinePairForFamily
     affines
     (coefficientProjectionFamilyForStage refinementStage)
@@ -1250,7 +1296,7 @@ fun applyCoefficientCIn populationSigmas (coefficient : coefficient) =
   let
     val sigma = coefficientPopulationSigmaForRow populationSigmas coefficient
   in
-    Vector.map (fn value => value / sigma) (#values coefficient)
+    Vector.map (fn value => value / sigma) (coefficientValues coefficient)
   end
 
 fun applyCoefficientCOut populationSigmas coefficient normalizedValues =
@@ -1270,24 +1316,10 @@ fun embedCoefficient
 
 fun unembedNormalizedCoefficient
       affines
-      ({ address
-       , refinementStage
-       , mortonPath
-       , graphNodePosition
-       , statisticalClass
-       , resolutionBand
-       , validCount
-       , ...
-       } : coefficient)
+      ((layout as {refinementStage, validCount, ...}, _) : coefficient)
       hidden =
-  { address = address
-  , refinementStage = refinementStage
-  , mortonPath = mortonPath
-  , graphNodePosition = graphNodePosition
-  , statisticalClass = statisticalClass
-  , resolutionBand = resolutionBand
-  , validCount = validCount
-  , values =
+  ( layout
+  ,
       prefix
         validCount
         (dense
@@ -1296,19 +1328,15 @@ fun unembedNormalizedCoefficient
               affines
               (coefficientProjectionFamilyForStage refinementStage)))
           hidden)
-  }
+  )
 
 fun restoreCoefficient populationSigmas (coefficient : coefficient) =
-  { address = #address coefficient
-  , refinementStage = #refinementStage coefficient
-  , mortonPath = #mortonPath coefficient
-  , graphNodePosition = #graphNodePosition coefficient
-  , statisticalClass = #statisticalClass coefficient
-  , resolutionBand = #resolutionBand coefficient
-  , validCount = #validCount coefficient
-  , values =
-      applyCoefficientCOut populationSigmas coefficient (#values coefficient)
-  }
+  ( coefficientLayout coefficient
+  , applyCoefficientCOut
+      populationSigmas
+      coefficient
+      (coefficientValues coefficient)
+  )
 
 fun unembedCoefficient affines populationSigmas coefficient hidden =
   restoreCoefficient
@@ -1507,7 +1535,7 @@ val autoembeddingDensityBinCount = 64
 
 fun selectedScalarCount coefficients =
   List.foldl
-    (fn ({validCount, ...} : coefficient, count) => count + validCount)
+    (fn (({validCount, ...}, _) : coefficient, count) => count + validCount)
     0
     coefficients
 
@@ -1519,7 +1547,7 @@ fun selectedSquaredEnergy coefficients =
 
 fun selectedScalarsAreFinite coefficients =
   List.all
-    (fn ({validCount, values, ...} : coefficient) =>
+    (fn (({validCount, ...}, values) : coefficient) =>
       List.all
         Real.isFinite
         (List.tabulate
@@ -1530,7 +1558,9 @@ fun pairedSquaredError (targets, outputs) =
   List.foldl
     (fn ((target : coefficient, output : coefficient), energy) =>
       let
-        val live = #validCount target
+        val {validCount = live, ...} = coefficientLayout target
+        val targetValues = coefficientValues target
+        val outputValues = coefficientValues output
         val rowError =
           List.foldl
             op+
@@ -1540,8 +1570,8 @@ fun pairedSquaredError (targets, outputs) =
                fn lane =>
                  let
                    val difference =
-                     Vector.sub (#values target, lane)
-                     - Vector.sub (#values output, lane)
+                     Vector.sub (targetValues, lane)
+                     - Vector.sub (outputValues, lane)
                  in
                    difference * difference
                  end))
@@ -1561,17 +1591,20 @@ fun normalizedCoefficientSquaredErrorBeforeCOut
     (fn ((target : coefficient, normalizedOutput : coefficient), energy) =>
       let
         val sigma = coefficientPopulationSigmaForRow populationSigmas target
+        val {validCount, ...} = coefficientLayout target
+        val targetValues = coefficientValues target
+        val normalizedOutputValues = coefficientValues normalizedOutput
         val rowError =
           List.foldl
             op+
             0.0
             (List.tabulate
-              (#validCount target,
+              (validCount,
                fn lane =>
                  let
                    val difference =
-                     Vector.sub (#values target, lane) / sigma
-                     - Vector.sub (#values normalizedOutput, lane)
+                     Vector.sub (targetValues, lane) / sigma
+                     - Vector.sub (normalizedOutputValues, lane)
                  in
                    difference * difference
                  end))
@@ -1587,20 +1620,28 @@ fun normalizedCoefficientPairs populationSigmas (targets, outputs) =
       (fn (target : coefficient, output : coefficient) =>
         let
           val sigma = coefficientPopulationSigmaForRow populationSigmas target
+          val { validCount
+              , refinementStage
+              , statisticalClass
+              , resolutionBand
+              , ...
+              } = coefficientLayout target
+          val targetValues = coefficientValues target
+          val outputValues = coefficientValues output
         in
           List.tabulate
-            (#validCount target,
+            (validCount,
              fn lane =>
                { family =
                    coefficientProjectionFamilyForStage
-                     (#refinementStage target)
-               , statisticalClass = #statisticalClass target
-               , resolutionBand = #resolutionBand target
+                     refinementStage
+               , statisticalClass = statisticalClass
+               , resolutionBand = resolutionBand
                , populationSigma = sigma
-               , rawTarget = Vector.sub (#values target, lane)
-               , rawOutput = Vector.sub (#values output, lane)
-               , target = Vector.sub (#values target, lane) / sigma
-               , output = Vector.sub (#values output, lane) / sigma
+               , rawTarget = Vector.sub (targetValues, lane)
+               , rawOutput = Vector.sub (outputValues, lane)
+               , target = Vector.sub (targetValues, lane) / sigma
+               , output = Vector.sub (outputValues, lane) / sigma
                })
         end)
       (targets, outputs))
@@ -1630,7 +1671,7 @@ fun autoembeddingProjectionEvidence family targets pairs =
       List.filter
         (fn (coefficient : coefficient) =>
           coefficientProjectionFamilyForStage
-            (#refinementStage coefficient) = family)
+            (#refinementStage (coefficientLayout coefficient)) = family)
         targets
     val selectedPairs =
       List.filter
@@ -1683,8 +1724,8 @@ fun autoembeddingProjectionEvidence family targets pairs =
 fun coefficientHasPopulationCoordinate
       ({statisticalClass, resolutionBand, ...} : coefficientPopulationSigma)
       (coefficient : coefficient) =
-  #statisticalClass coefficient = statisticalClass
-  andalso #resolutionBand coefficient = resolutionBand
+  #statisticalClass (coefficientLayout coefficient) = statisticalClass
+  andalso #resolutionBand (coefficientLayout coefficient) = resolutionBand
 
 fun pairHasPopulationCoordinate
       ({statisticalClass, resolutionBand, ...} : coefficientPopulationSigma)

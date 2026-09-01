@@ -10,23 +10,22 @@ from .audio_chirplet_types import (
     WINDOW_FAMILY_ADDRESS_COLUMN,
     WINDOW_ORDINAL_ADDRESS_COLUMN,
 )
-from .audio_media import PackedAudioClips
-from .header import (
+from .audio_chirplet_rate_authority import AudioChirpletRateAuthoritySelection
+from .audio_chirplet_synthesis import RecoveredAudioChirpletFunctional
+from .basis_rows import (
     PackedBasisLayout,
-    PackedBasisRows,
-    RecoveredAudioChirpletFunctional,
-    SelectedTaskBasisDocuments,
+)
+from .product_refinement import source_order_values
+from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .task_metric_relation import (
+    BasisCoefficientMetricCover,
+    NormalizedGroupHistogramCounts,
     TaskMetricRelation,
     TaskMetricTable,
     TaskBasisCoefficientMetricSummary,
     accumulate_normalized_group_histogram_counts_,
     allocate_normalized_group_histogram_counts,
-    basis_coefficient_metric_covers,
-    complete_task_basis_rows,
-    exclusive_prefix_offsets,
     finalize_normalized_group_histogram_kl,
-    packed_owner_ids,
-    source_order_values,
 )
 
 
@@ -39,6 +38,25 @@ class _CompactAudioTimeBins(NamedTuple):
     group_offsets: torch.Tensor
     document_ids: torch.Tensor
     time_bins: torch.Tensor
+
+
+class AudioChirpletTimeMetricAccumulator(NamedTuple):
+    """Compact mergeable coefficient-time state for decoder row spans."""
+
+    window_positions_by_ordinal: torch.Tensor
+    compact: _CompactAudioTimeBins
+    scalar_counts: torch.Tensor
+    squared_error: torch.Tensor
+    histogram_counts: NormalizedGroupHistogramCounts
+
+
+class AudioChirpletTimeMetricSummary(NamedTuple):
+    """Conditional value metrics over decoder-present coefficient rows."""
+
+    coordinates: torch.Tensor
+    decoder_present_coefficient_mse: torch.Tensor
+    decoder_present_coefficient_histogram_kl: torch.Tensor
+    decoder_present_coefficient_error_energy: torch.Tensor
 
 
 def audio_chirplet_positions_by_packed_ordinal(
@@ -107,40 +125,41 @@ def _presentation_time_bins(
 def _compact_audio_time_bins(
     functional: RecoveredAudioChirpletFunctional,
     window_positions_by_ordinal: torch.Tensor,
-    target: PackedBasisRows,
+    complete_layout: PackedBasisLayout,
 ) -> _CompactAudioTimeBins:
     """Discover the compact per-document bin ranges in bounded row covers."""
 
+    rows = complete_layout.rows
     document_count = functional.sample_counts.shape[0]
     integer_range = torch.iinfo(torch.int64)
     minimum_by_document = torch.full(
         (document_count,),
         integer_range.max,
         dtype=torch.int64,
-        device=target.values.device,
+        device=rows.addresses.device,
     )
     maximum_by_document = torch.full(
         (document_count,),
         integer_range.min,
         dtype=torch.int64,
-        device=target.values.device,
+        device=rows.addresses.device,
     )
     for begin in range(
         0,
-        target.values.shape[0],
+        rows.addresses.shape[0],
         _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
     ):
         length = min(
             _AUDIO_METRIC_REDUCTION_CHUNK_ROWS,
-            target.values.shape[0] - begin,
+            rows.addresses.shape[0] - begin,
         )
         row_slice = slice(begin, begin + length)
-        document_ids = target.layout.document_ids[row_slice]
+        document_ids = rows.document_ids[row_slice]
         time_bins = _presentation_time_bins(
             functional,
             window_positions_by_ordinal,
             document_ids,
-            target.layout.addresses[row_slice],
+            rows.addresses[row_slice],
         )
         minimum_by_document = minimum_by_document.scatter_reduce(
             0,
@@ -177,7 +196,7 @@ def _compact_audio_time_bins(
     group_positions = torch.arange(
         document_ids.shape[0],
         dtype=torch.int64,
-        device=target.values.device,
+        device=rows.addresses.device,
     )
     time_bins = (
         minimum_by_document.index_select(0, document_ids)
@@ -204,79 +223,112 @@ def _time_bin_groups(
     )
 
 
-def _frame_relation(
+def allocate_audio_chirplet_time_metric_accumulator(
     functional: RecoveredAudioChirpletFunctional,
-    window_positions_by_ordinal: torch.Tensor,
-    target: PackedBasisRows,
-    reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
-) -> tuple[torch.Tensor, torch.Tensor]:
+) -> AudioChirpletTimeMetricAccumulator:
+    """Allocate one compact time-bin reduction before decoder span folding."""
+
+    window_positions_by_ordinal = audio_chirplet_positions_by_packed_ordinal(
+        functional.window_document_offsets,
+        functional.window_family_ordinals,
+    )
     compact = _compact_audio_time_bins(
         functional,
         window_positions_by_ordinal,
-        target,
+        complete_layout,
     )
     group_count = compact.document_ids.shape[0]
-    target_rows = torch.zeros(
-        group_count,
-        dtype=torch.int64,
-        device=target.values.device,
-    )
-    reconstruction_rows = torch.zeros_like(target_rows)
-    matched = torch.zeros_like(target_rows)
-    scalar_count = torch.zeros_like(target_rows)
-    error = torch.zeros(
-        group_count,
-        dtype=torch.float64,
-        device=target.values.device,
-    )
     histogram_counts = allocate_normalized_group_histogram_counts(
-        target.values,
+        complete_layout.rows.addresses,
         group_count,
+    )
+    accumulator = AudioChirpletTimeMetricAccumulator(
+        window_positions_by_ordinal=window_positions_by_ordinal,
+        compact=compact,
+        scalar_counts=torch.zeros(
+            group_count,
+            dtype=torch.int64,
+            device=complete_layout.rows.addresses.device,
+        ),
+        squared_error=torch.zeros(
+            group_count,
+            dtype=torch.float64,
+            device=complete_layout.rows.addresses.device,
+        ),
+        histogram_counts=histogram_counts,
+    )
+    return accumulator
+
+
+def accumulate_audio_chirplet_time_metric_cover_(
+    accumulator: AudioChirpletTimeMetricAccumulator,
+    functional: RecoveredAudioChirpletFunctional,
+    cover: BasisCoefficientMetricCover,
+) -> None:
+    """Fold one shared bounded coefficient cover into audio time metrics."""
+
+    rows = cover.layout.rows
+    document_ids = rows.document_ids
+    groups = _time_bin_groups(
+        accumulator.compact,
+        document_ids,
+        _presentation_time_bins(
+            functional,
+            accumulator.window_positions_by_ordinal,
+            document_ids,
+            rows.addresses,
+        ),
     )
     scalar_lanes = torch.arange(
-        target.values.shape[1],
+        cover.target_values.shape[1],
         dtype=torch.int64,
-        device=target.values.device,
+        device=cover.target_values.device,
     )
-    for cover in basis_coefficient_metric_covers(
-        target,
-        reconstruction,
-        complete_layout,
-        scalar_capacity=target.values.shape[1],
-    ):
-        document_ids = cover.document_ids
-        time_bins = _presentation_time_bins(
-            functional,
-            window_positions_by_ordinal,
-            document_ids,
-            cover.addresses,
-        )
-        groups = _time_bin_groups(compact, document_ids, time_bins)
-        target_rows.index_add_(0, groups, torch.ones_like(groups))
-        reconstruction_rows.index_add_(
-            0,
-            groups,
-            cover.reconstruction_present.to(torch.int64),
-        )
-        matched.index_add_(
-            0,
-            groups,
-            cover.reconstruction_present.to(torch.int64),
-        )
-        scalar_count.index_add_(0, groups, cover.scalar_counts)
-        error.index_add_(0, groups, cover.squared_error)
+    target_values = cover.target_values
+    reconstruction_values = cover.reconstruction_values
+    scalar_counts = rows.valid_counts
+    population_sigmas = cover.population_sigmas
+    live = scalar_lanes[None, :] < scalar_counts[:, None]
+    scalar_groups = groups[:, None].expand_as(live)[live]
+    accumulator.scalar_counts.index_add_(0, groups, scalar_counts)
+    accumulator.squared_error.index_add_(
+        0,
+        groups,
+        cover.squared_error,
+    )
+    accumulate_normalized_group_histogram_counts_(
+        accumulator.histogram_counts,
+        target_values[live],
+        reconstruction_values[live],
+        scalar_groups,
+        population_sigmas[:, None].expand_as(live)[live],
+    )
 
-        live = scalar_lanes[None, :] < cover.scalar_counts[:, None]
-        scalar_groups = groups[:, None].expand_as(live)[live]
-        accumulate_normalized_group_histogram_counts_(
-            histogram_counts,
-            cover.target_values[live],
-            cover.reconstruction_values[live],
-            scalar_groups,
-            cover.population_sigmas[:, None].expand_as(live)[live],
-        )
-    occupied = (target_rows + reconstruction_rows) > 0
+
+def merge_audio_chirplet_time_metric_accumulator_(
+    destination: AudioChirpletTimeMetricAccumulator,
+    source: AudioChirpletTimeMetricAccumulator,
+) -> None:
+    """Merge disjoint cover states without reconstructing their row inputs."""
+
+    destination.scalar_counts.add_(source.scalar_counts)
+    destination.squared_error.add_(source.squared_error)
+    destination.histogram_counts.target.add_(source.histogram_counts.target)
+    destination.histogram_counts.reconstruction.add_(
+        source.histogram_counts.reconstruction
+    )
+
+
+def finalize_audio_chirplet_time_metric_accumulator(
+    accumulator: AudioChirpletTimeMetricAccumulator,
+) -> AudioChirpletTimeMetricSummary:
+    """Finalize decoder-present value metrics after all row covers."""
+
+    scalar_count = accumulator.scalar_counts
+    error = accumulator.squared_error
+    compact = accumulator.compact
+    occupied = scalar_count > 0
     coordinates = torch.stack(
         (
             compact.document_ids[occupied],
@@ -284,29 +336,19 @@ def _frame_relation(
         ),
         dim=1,
     )
-    target_rows = target_rows[occupied]
-    reconstruction_rows = reconstruction_rows[occupied]
-    matched = matched[occupied]
     scalar_count = scalar_count[occupied]
     error = error[occupied]
     histogram_kl = finalize_normalized_group_histogram_kl(
-        histogram_counts
+        accumulator.histogram_counts
     )[occupied]
-    target_rows_float = target_rows.to(torch.float64)
-    reconstruction_rows_float = reconstruction_rows.to(torch.float64)
-    matched_float = matched.to(torch.float64)
     scalar_count_float = scalar_count.to(torch.float64)
-    return coordinates, torch.stack(
-        (
-            error / scalar_count_float.clamp_min(1.0),
-            histogram_kl,
-            error,
-            matched_float / target_rows_float.clamp_min(1.0),
-            matched_float / reconstruction_rows_float.clamp_min(1.0),
-            target_rows_float,
-            reconstruction_rows_float,
+    return AudioChirpletTimeMetricSummary(
+        coordinates=coordinates,
+        decoder_present_coefficient_mse=(
+            error / scalar_count_float.clamp_min(1.0)
         ),
-        dim=1,
+        decoder_present_coefficient_histogram_kl=histogram_kl,
+        decoder_present_coefficient_error_energy=error,
     )
 
 
@@ -369,32 +411,25 @@ def normalized_audio_chirplet_metric_coordinates(
 
 
 def measure_audio_chirplet_relation(
-    source: PackedAudioClips,
+    source: AudioChirpletRateAuthoritySelection,
     functional: RecoveredAudioChirpletFunctional,
-    target: SelectedTaskBasisDocuments,
     conditioning_energy: torch.Tensor,
     summary: TaskBasisCoefficientMetricSummary,
-    reconstruction: PackedBasisRows,
-    complete_layout: PackedBasisLayout,
+    time_summary: AudioChirpletTimeMetricSummary,
 ) -> TaskMetricRelation:
     """Measure support, values, and rate in the declared chirplet frame."""
 
-    complete_rows = complete_task_basis_rows(target.complete)
-    window_positions_by_ordinal = audio_chirplet_positions_by_packed_ordinal(
-        functional.window_document_offsets,
-        functional.window_family_ordinals,
+    frame_coordinates = time_summary.coordinates
+    frame_columns = torch.stack(
+        (
+            time_summary.decoder_present_coefficient_mse,
+            time_summary.decoder_present_coefficient_histogram_kl,
+            time_summary.decoder_present_coefficient_error_energy,
+        ),
+        dim=1,
     )
-    rate_positions_by_ordinal = audio_chirplet_positions_by_packed_ordinal(
-        functional.chirp_rate_document_offsets,
-        functional.chirp_rate_ordinals,
-    )
-    frame_coordinates, frame_columns = _frame_relation(
-        functional,
-        window_positions_by_ordinal,
-        complete_rows,
-        reconstruction,
-        complete_layout,
-    )
+    schedule = source.source_schedule
+    population = source.population.media
     primary = summary.primary
     component_documents = summary.histogram_document_ids
     channels = torch.div(
@@ -424,8 +459,9 @@ def measure_audio_chirplet_relation(
         (primary.metric_columns, audio_document_columns),
         dim=1,
     )
-    frame_sample_ids = source.sample_ids[frame_coordinates[:, 0]]
-    component_sample_ids = source.sample_ids[component_documents]
+    sample_ids = schedule.sample_ids.to(device=frame_coordinates.device)
+    frame_sample_ids = sample_ids[frame_coordinates[:, 0]]
+    component_sample_ids = sample_ids[component_documents]
     return TaskMetricRelation(
         basis_name="source_assigned_complex_audio_chirplet_frame_v2",
         retained_population_tables=(
@@ -444,10 +480,13 @@ def measure_audio_chirplet_relation(
                 ),
                 axis_coordinates=torch.stack(
                     (
-                        source.sample_ids,
-                        source.duration_indices,
-                        source.artifact_ids,
-                        source.media_start_samples,
+                        sample_ids,
+                        schedule.duration_indices.to(device=sample_ids.device),
+                        population.artifact_ids.index_select(
+                            0,
+                            schedule.media_indices,
+                        ).to(device=sample_ids.device),
+                        schedule.media_start_samples.to(device=sample_ids.device),
                     ),
                     dim=1,
                 ),
@@ -462,13 +501,9 @@ def measure_audio_chirplet_relation(
                     dim=1,
                 ),
                 metric_names=(
-                    "autoencoding_coefficient_mse",
-                    "coefficient_histogram_kl",
-                    "coefficient_error_energy",
-                    "support_recall",
-                    "support_precision",
-                    "target_rows",
-                    "reconstruction_rows",
+                    "decoder_present_coefficient_mse",
+                    "decoder_present_coefficient_histogram_kl",
+                    "decoder_present_coefficient_error_energy",
                 ),
                 metric_columns=frame_columns,
             ),
@@ -489,7 +524,7 @@ def measure_audio_chirplet_relation(
             TaskMetricTable(
                 name="coefficient_error_covariance",
                 axis_names=("source_identity",),
-                axis_coordinates=source.sample_ids[:, None],
+                axis_coordinates=sample_ids[:, None],
                 metric_names=summary.covariance_metric_names,
                 metric_columns=summary.covariance,
             ),
@@ -498,7 +533,13 @@ def measure_audio_chirplet_relation(
 
 
 __all__ = [
+    "AudioChirpletTimeMetricAccumulator",
+    "AudioChirpletTimeMetricSummary",
+    "accumulate_audio_chirplet_time_metric_cover_",
     "audio_chirplet_positions_by_packed_ordinal",
+    "allocate_audio_chirplet_time_metric_accumulator",
+    "finalize_audio_chirplet_time_metric_accumulator",
     "measure_audio_chirplet_relation",
+    "merge_audio_chirplet_time_metric_accumulator_",
     "normalized_audio_chirplet_metric_coordinates",
 ]

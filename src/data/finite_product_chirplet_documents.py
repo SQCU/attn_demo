@@ -1,10 +1,11 @@
-"""Rank-generic finite-product task-basis planning and materialization.
+"""Rank-generic finite-product task-basis planning and requested values.
 
 The value-free compiler owns block coordinates, temporal root availability,
 product schedules, literal geometry, causal lowering, and occupied topology.
-The materializer attaches one explicit analyzed-value/support-statistic product
-to that immutable plan without rebuilding structure. Sources own acquisition;
-the shared finite-product transform owns coefficient analysis.
+After PDF-and-budget selection, one request lowering owns the selected pyramid
+rows, deduplicated source support, terminal padding, and value attachment.
+Sources own only evaluation of the request's unique domain coordinates; the
+shared finite-product transform owns block restoration and coefficient analysis.
 """
 
 from __future__ import annotations
@@ -15,22 +16,18 @@ from typing import Generic, NamedTuple, TypeVar
 import torch
 
 from .basis_geometry import stacked_axis_records
-from .basis_rows import PackedBasisRows
+from .basis_rows import PackedBasisRowLayout
 from .coefficient_population_preconditioning import (
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
 )
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
-    CompleteTaskBasisDocuments,
     PackedGeometryPayloadRows,
     TaskBasisGeometryLayout,
     complete_task_basis_document_layout,
-    complete_task_basis_documents,
     concatenate_geometry_payload_rows,
     lower_declared_document_layout,
-    materialize_prepared_source_documents,
-    support_rms_log2_q16,
 )
 from .finite_product_chirplet import (
     CHIRP_RATE_Q16_DENOMINATOR,
@@ -38,9 +35,15 @@ from .finite_product_chirplet import (
     FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD,
     PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
     FiniteProductChirpletAnalysisPlan,
-    FiniteProductChirpletDocumentAnalysis,
+    FiniteProductChirpletDocumentValueSelection,
+    FiniteProductChirpletRequestedValuePlan,
+    FiniteProductRequestedSourceBlockRelation,
     PackedFiniteProductBlockCoordinates,
+    analyze_selected_finite_product_chirplets,
+    compile_finite_product_chirplet_requested_values,
     compile_finite_product_chirplet_structure,
+    finite_product_requested_source_block_relation,
+    restore_finite_product_requested_source_blocks,
 )
 from .product_refinement import (
     PackedCausalRootSpans,
@@ -81,6 +84,16 @@ class FiniteProductSourceDocumentPlan(
     source_samples: tuple[SourceSampleT, ...]
     field_geometry: PackedSampledFieldGeometry
     task_basis: FiniteProductTaskBasisDocumentPlan
+    source_identities: torch.Tensor
+
+
+class FiniteProductTaskBasisValueRequest(NamedTuple):
+    """One complete-row request and its sole source-support lowering."""
+
+    complete_row_storage_positions: torch.Tensor
+    coefficient_values: FiniteProductChirpletRequestedValuePlan
+    source_blocks: tuple[FiniteProductRequestedSourceBlockRelation, ...]
+    document_request_positions: tuple[torch.Tensor, ...]
 
 
 def finite_product_chirplet_functional_digest_operands(
@@ -155,7 +168,7 @@ def finite_product_chirplet_functional_from_mapping(
 
 
 def finite_product_chirplet_coefficient_row_boundary(
-    rows: PackedBasisRows,
+    rows: PackedBasisRowLayout,
 ) -> PackedCoefficientRowBoundary:
     """Declare the source-owned single finite-product population coordinate.
 
@@ -164,7 +177,7 @@ def finite_product_chirplet_coefficient_row_boundary(
     does not merge their populations or infer a source from graph stage.
     """
 
-    zeros = rows.layout.addresses.new_zeros(rows.values.shape[0])
+    zeros = rows.addresses.new_zeros(rows.addresses.shape[0])
     return PackedCoefficientRowBoundary(
         coordinate_law="declared_finite_product_analysis_band",
         statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
@@ -244,7 +257,6 @@ def _analysis_blocks_and_roots(
         rounding_mode="floor",
     )
     refinement_parts: list[torch.Tensor] = []
-    rate_parts: list[torch.Tensor] = []
     block_root_parts: list[torch.Tensor] = []
     block_counts: list[int] = []
     key_parts: list[torch.Tensor] = []
@@ -337,9 +349,6 @@ def _analysis_blocks_and_roots(
             device=geometry.domain_extents.device,
         )
         refinement_parts.append(refinement_coordinates)
-        rate_parts.append(
-            chirp_rates_q16[document][None].expand(block_count, -1)
-        )
         block_root_parts.append(local_roots + root_base)
         block_counts.append(block_count)
         key_parts.append(root_keys.reshape(-1))
@@ -390,7 +399,7 @@ def _analysis_blocks_and_roots(
         PackedFiniteProductBlockCoordinates(
             root_span_positions=torch.cat(block_root_parts),
             refinement_coordinates=torch.cat(refinement_parts),
-            chirp_rates_q16=torch.cat(rate_parts),
+            document_chirp_rates_q16=chirp_rates_q16,
             document_offsets=exclusive_prefix_offsets(
                 torch.tensor(
                     block_counts,
@@ -585,37 +594,140 @@ def compile_finite_product_task_basis_document_plan(
         ),
     )
     return FiniteProductTaskBasisDocumentPlan(
-        analysis_plan=structure,
+        analysis_plan=structure.analysis_plan,
         complete_layout=complete_layout,
     )
 
 
-def materialize_finite_product_task_basis_documents(
-    plan: FiniteProductTaskBasisDocumentPlan,
-    analyzed: FiniteProductChirpletDocumentAnalysis,
-) -> CompleteTaskBasisDocuments:
-    """Attach explicit analyzed values/support statistic without relowering."""
+def compile_requested_finite_product_task_basis_values(
+    plan: FiniteProductSourceDocumentPlan[SourceSampleT],
+    complete_row_storage_positions: torch.Tensor,
+) -> FiniteProductTaskBasisValueRequest:
+    """Lower arbitrary complete-row positions before source acquisition.
 
-    support_rms = analyzed.support_rms
-    prepared = materialize_prepared_source_documents(
-        plan.complete_layout.prepared,
-        analyzed.document_values,
-        support_rms_log2_q16(support_rms),
+    Stable complete storage positions cross the plan's sole serialization
+    permutation exactly once.  The resulting request owns both the selected
+    pyramid rows and their deduplicated source-domain support; neither motion
+    nor pulse acquisition recomputes block coordinates or terminal padding.
+    Conditioning selections and decoder-owned target spans use this same
+    request without manufacturing one another's carrier products.
+    """
+
+    analysis = plan.task_basis.analysis_plan
+    prepared = plan.task_basis.complete_layout.prepared
+    storage_positions = complete_row_storage_positions.to(
+        dtype=torch.int64,
+        device=prepared.rows.addresses.device,
     )
-    return complete_task_basis_documents(
-        prepared,
-        plan.complete_layout,
-        support_rms,
+    source_positions = prepared.serialized_input_row_positions.index_select(
+        0,
+        storage_positions,
     )
+    request_document_ids = prepared.rows.document_ids.index_select(
+        0,
+        storage_positions,
+    )
+    selections = []
+    document_request_positions = []
+    document_count = prepared.rows.document_offsets.shape[0] - 1
+    for document in range(document_count):
+        request_positions = torch.nonzero(
+            request_document_ids.eq(document)
+        ).flatten()
+        document_request_positions.append(request_positions)
+        local_source_positions = source_positions.index_select(
+            0,
+            request_positions,
+        ) - prepared.rows.document_offsets[document]
+        generator_offsets = analysis.document_generator_row_offsets[document]
+        generator_positions = torch.searchsorted(
+            generator_offsets[1:],
+            local_source_positions,
+            right=True,
+        )
+        selections.append(
+            FiniteProductChirpletDocumentValueSelection(
+                generator_positions=generator_positions,
+                generator_row_positions=(
+                    local_source_positions
+                    - generator_offsets.index_select(
+                        0,
+                        generator_positions,
+                    )
+                ),
+            )
+        )
+    coefficient_values = compile_finite_product_chirplet_requested_values(
+        analysis,
+        tuple(selections),
+    )
+    return FiniteProductTaskBasisValueRequest(
+        complete_row_storage_positions=storage_positions,
+        coefficient_values=coefficient_values,
+        source_blocks=tuple(
+            finite_product_requested_source_block_relation(
+                requested_blocks,
+                plan.field_geometry.domain_extents[document],
+                analysis.block_extents,
+            )
+            for document, requested_blocks in enumerate(
+                coefficient_values.document_block_positions
+            )
+        ),
+        document_request_positions=tuple(document_request_positions),
+    )
+
+
+def materialize_requested_finite_product_task_basis_values(
+    plan: FiniteProductSourceDocumentPlan[SourceSampleT],
+    request: FiniteProductTaskBasisValueRequest,
+    unique_source_values: tuple[torch.Tensor, ...],
+) -> torch.Tensor:
+    """Return requested coefficient values in the caller's exact row order."""
+
+    document_blocks = tuple(
+        restore_finite_product_requested_source_blocks(relation, values)
+        for relation, values in zip(
+            request.source_blocks,
+            unique_source_values,
+            strict=True,
+        )
+    )
+    document_values = analyze_selected_finite_product_chirplets(
+        document_blocks,
+        plan.task_basis.analysis_plan,
+        request.coefficient_values,
+    )
+    scalar_capacity = int(plan.field_geometry.runtime_scalar_counts.max()) * 2
+    values = document_values[0].new_empty(
+        request.complete_row_storage_positions.shape[0],
+        scalar_capacity,
+    )
+    for request_positions, document_part in zip(
+        request.document_request_positions,
+        document_values,
+        strict=True,
+    ):
+        values.index_copy_(
+            0,
+            request_positions,
+            torch.nn.functional.pad(
+                document_part,
+                (0, scalar_capacity - document_part.shape[1]),
+            ),
+        )
+    return values
 
 
 __all__ = [
     "FiniteProductChirpletFunctional",
     "FiniteProductSourceDocumentPlan",
+    "FiniteProductTaskBasisValueRequest",
     "FiniteProductTaskBasisDocumentPlan",
+    "compile_requested_finite_product_task_basis_values",
     "compile_finite_product_task_basis_document_plan",
     "finite_product_chirplet_functional_digest_operands",
     "finite_product_chirplet_functional_from_mapping",
     "finite_product_chirplet_coefficient_row_boundary",
-    "materialize_finite_product_task_basis_documents",
+    "materialize_requested_finite_product_task_basis_values",
 ]

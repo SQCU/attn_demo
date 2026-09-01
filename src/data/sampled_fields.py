@@ -24,11 +24,29 @@ class PackedSampledFields(NamedTuple):
     geometry: PackedSampledFieldGeometry
 
 
-class PackedSampledFieldSourceEvidence(NamedTuple):
-    """One source-neutral sampled-field relation and its source identities."""
+def sampled_field_document_ordinals(
+    geometry: PackedSampledFieldGeometry,
+) -> tuple[torch.Tensor, ...]:
+    """Return each document's complete C-order domain ordinals."""
 
-    samples: PackedSampledFields
-    source_identities: torch.Tensor
+    return tuple(
+        torch.arange(
+            int(geometry.document_offsets[document + 1])
+            - int(geometry.document_offsets[document]),
+            dtype=torch.int64,
+            device=geometry.domain_extents.device,
+        )
+        for document in range(geometry.domain_extents.shape[0])
+    )
+
+
+def pack_sampled_field_document_values(
+    document_values: tuple[torch.Tensor, ...],
+    geometry: PackedSampledFieldGeometry,
+) -> PackedSampledFields:
+    """Attach document-ordered values to their one shared field geometry."""
+
+    return PackedSampledFields(torch.cat(document_values), geometry)
 
 
 def packed_sampled_field_geometry(
@@ -54,7 +72,8 @@ def packed_sampled_field_geometry(
 
 __all__ = [
     "PackedSampledFieldGeometry",
-    "PackedSampledFieldSourceEvidence",
     "PackedSampledFields",
+    "pack_sampled_field_document_values",
     "packed_sampled_field_geometry",
+    "sampled_field_document_ordinals",
 ]

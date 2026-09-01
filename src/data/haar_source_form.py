@@ -8,9 +8,8 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .basis_rows import PackedBasisRows
-from .coefficients import coefficient_band_slices
-from .haar import haar_idwt2
+from .basis_rows import PackedBasisLayout
+from .haar import requested_haar_raster_support
 from .sampled_fields import PackedSampledFieldGeometry, PackedSampledFields
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
@@ -21,10 +20,22 @@ HAAR_SYNTHESIS_LEVEL_COUNT_RECORD = 7100
 class HaarSynthesisGeometry(NamedTuple):
     """Decoded-header operands of the two-dimensional Haar functional."""
 
-    heights: torch.Tensor
-    widths: torch.Tensor
+    sampled_field: PackedSampledFieldGeometry
     levels: torch.Tensor
-    channel_counts: torch.Tensor
+
+
+class HaarRasterSynthesisAccumulator(NamedTuple):
+    """Mergeable inverse-Haar state containing only the source-form raster.
+
+    Decoder coefficient spans are expanded through the orthonormal basis
+    directly into ``samples.values``.  No Mallat plane or reconstructed
+    coefficient population is retained beside this final raster accumulator.
+    ``levels`` is the one source-owned synthesis operand not represented by
+    the generic sampled-field geometry.
+    """
+
+    samples: PackedSampledFields
+    levels: torch.Tensor
 
 
 def haar_synthesis_geometry(
@@ -112,33 +123,60 @@ def haar_synthesis_geometry(
             pass
         case False:
             return None
+    sample_counts = axis_extents[:, 0] * axis_extents[:, 1]
     return HaarSynthesisGeometry(
-        heights=axis_extents[:, 0],
-        widths=axis_extents[:, 1],
+        sampled_field=PackedSampledFieldGeometry(
+            document_offsets=exclusive_prefix_offsets(sample_counts),
+            domain_extents=axis_extents,
+            runtime_scalar_counts=summaries[
+                :, geometry_schema.SUMMARY_RUNTIME_SCALAR_COUNT_COLUMN
+            ],
+        ),
         levels=levels,
-        channel_counts=summaries[
-            :, geometry_schema.SUMMARY_RUNTIME_SCALAR_COUNT_COLUMN
-        ],
     )
 
 
-def _document_mallat_plane(
-    rows: PackedBasisRows,
-    document: int,
+def allocate_haar_raster_synthesis_accumulator(
     geometry: HaarSynthesisGeometry,
-    channel_capacity: int,
-) -> torch.Tensor:
-    """Scatter one explicit row relation into its source Mallat coordinates."""
+) -> HaarRasterSynthesisAccumulator:
+    """Allocate the one retained raster state from source geometry alone."""
 
-    height = int(geometry.heights[document])
-    width = int(geometry.widths[document])
-    level_count = int(geometry.levels[document])
-    row_begin = int(rows.layout.document_offsets[document])
-    row_end = int(rows.layout.document_offsets[document + 1])
-    addresses = rows.layout.addresses[row_begin:row_end]
-    values = rows.values[row_begin:row_end, :channel_capacity].to(torch.float32)
-    slices = coefficient_band_slices(height, width, level_count)
-    plane = values.new_zeros(height * width, channel_capacity)
+    field = geometry.sampled_field
+    channel_capacity = int(field.runtime_scalar_counts.max())
+    return HaarRasterSynthesisAccumulator(
+        samples=PackedSampledFields(
+            values=torch.zeros(
+                int(field.document_offsets[-1]),
+                channel_capacity,
+                dtype=torch.float32,
+                device=field.document_offsets.device,
+            ),
+            geometry=field,
+        ),
+        levels=geometry.levels,
+    )
+
+
+def _accumulate_document_haar_rows_(
+    accumulator: HaarRasterSynthesisAccumulator,
+    document: int,
+    addresses: torch.Tensor,
+    values: torch.Tensor,
+) -> None:
+    """Add explicit rows by applying their orthonormal raster basis support."""
+
+    field = accumulator.samples.geometry
+    height, width = tuple(
+        int(value) for value in field.domain_extents[document]
+    )
+    level_count = int(accumulator.levels[document])
+    channel_count = int(field.runtime_scalar_counts[document])
+    raster_begin = int(field.document_offsets[document])
+    raster_values = accumulator.samples.values[
+        raster_begin : int(field.document_offsets[document + 1]),
+        :channel_count,
+    ]
+    coefficient_values = values[:, :channel_count].to(torch.float32)
 
     for basis_round in range(level_count + 1):
         match basis_round:
@@ -147,104 +185,90 @@ def _document_mallat_plane(
             case _:
                 orientations = (1, 2, 3)
         for orientation in orientations:
-            match basis_round:
-                case 0:
-                    band = slices["approx"]
-                case _:
-                    band = slices[
-                        (
-                            ("lh", "hl", "hh")[orientation - 1],
-                            basis_round - 1,
-                        )
-                    ]
             active = addresses[:, 0].eq(basis_round) & addresses[:, 3].eq(
                 orientation
             )
             positions = torch.nonzero(active).flatten()
-            coordinates = addresses.index_select(0, positions)
-            destinations = (
-                (coordinates[:, 1] + band[0].start) * width
-                + coordinates[:, 2]
-                + band[1].start
+            match positions.shape[0]:
+                case 0:
+                    continue
+                case _:
+                    pass
+            (
+                raster_positions,
+                support_row_ids,
+                support_weights,
+                support_offsets,
+                requested_row_inverse,
+            ) = requested_haar_raster_support(
+                addresses.index_select(0, positions),
+                raster_height=height,
+                raster_width=width,
+                levels=level_count,
             )
-            plane.index_copy_(
+            unique_values = coefficient_values.new_zeros(
+                support_offsets.shape[0] - 1,
+                channel_count,
+            ).index_add(
                 0,
-                destinations,
-                values.index_select(0, positions),
+                requested_row_inverse,
+                coefficient_values.index_select(0, positions),
             )
-    return plane.view(height, width, channel_capacity).permute(2, 0, 1)
+            raster_values.index_add_(
+                0,
+                raster_positions,
+                unique_values.index_select(0, support_row_ids)
+                * support_weights[:, None],
+            )
 
 
-def _inverse_orthonormal_haar(
-    mallat_plane: torch.Tensor,
-    *,
-    levels: int,
-) -> torch.Tensor:
-    """Apply the existing source analysis functional's exact inverse."""
+def accumulate_haar_raster_synthesis_span_(
+    accumulator: HaarRasterSynthesisAccumulator,
+    values: torch.Tensor,
+    layout: PackedBasisLayout,
+) -> None:
+    """Fold one source-authored coefficient layout into the raster state."""
 
-    height, width = tuple(int(value) for value in mallat_plane.shape[-2:])
-    slices = coefficient_band_slices(height, width, levels)
-    approximation_rows, approximation_columns = slices["approx"]
-    reconstruction = mallat_plane[
-        ...,
-        approximation_rows,
-        approximation_columns,
-    ]
-    for level in range(levels):
-        lh_rows, lh_columns = slices[("lh", level)]
-        hl_rows, hl_columns = slices[("hl", level)]
-        hh_rows, hh_columns = slices[("hh", level)]
-        lh = mallat_plane[..., lh_rows, lh_columns]
-        hl = mallat_plane[..., hl_rows, hl_columns]
-        hh = mallat_plane[..., hh_rows, hh_columns]
-        reconstruction = haar_idwt2(reconstruction, lh, hl, hh)
-    return reconstruction
-
-
-def synthesize_haar_raster_amplitudes(
-    rows: PackedBasisRows,
-    geometry: HaarSynthesisGeometry,
-) -> PackedSampledFields:
-    """Synthesize every ragged document without reopening its source.
-
-    Missing explicit rows remain zero coefficients.  The only coefficient
-    address interpretation here is the one authored by the Haar source:
-    ``(basis_round, row, column, orientation)`` in a Mallat plane.
-    """
-
-    channel_capacity = int(geometry.channel_counts.max())
-    document_count = geometry.heights.shape[0]
-    documents = []
+    document_ids = layout.rows.document_ids
+    addresses = layout.rows.addresses
+    document_count = accumulator.samples.geometry.domain_extents.shape[0]
     for document in range(document_count):
-        mallat_plane = _document_mallat_plane(
-            rows,
-            document,
-            geometry,
-            channel_capacity,
-        )
-        raster = _inverse_orthonormal_haar(
-            mallat_plane,
-            levels=int(geometry.levels[document]),
-        )
-        documents.append(
-            raster.permute(1, 2, 0).reshape(-1, channel_capacity)
-        )
-    sample_counts = geometry.heights * geometry.widths
-    return PackedSampledFields(
-        values=torch.cat(tuple(documents)),
-        geometry=PackedSampledFieldGeometry(
-            document_offsets=exclusive_prefix_offsets(sample_counts),
-            domain_extents=torch.stack(
-                (geometry.heights, geometry.widths),
-                dim=1,
-            ),
-            runtime_scalar_counts=geometry.channel_counts,
-        ),
-    )
+        row_positions = torch.nonzero(document_ids.eq(document)).flatten()
+        match row_positions.shape[0]:
+            case 0:
+                continue
+            case _:
+                _accumulate_document_haar_rows_(
+                    accumulator,
+                    document,
+                    addresses.index_select(0, row_positions),
+                    values.index_select(0, row_positions),
+                )
+
+
+def merge_haar_raster_synthesis_accumulator_(
+    destination: HaarRasterSynthesisAccumulator,
+    source: HaarRasterSynthesisAccumulator,
+) -> None:
+    """Merge disjoint span states by the linear inverse-Haar sum law."""
+
+    destination.samples.values.add_(source.samples.values)
+
+
+def finalize_haar_raster_synthesis_accumulator(
+    accumulator: HaarRasterSynthesisAccumulator,
+) -> PackedSampledFields:
+    """Expose the already accumulated source form without another transform."""
+
+    return accumulator.samples
 
 
 __all__ = [
+    "HaarRasterSynthesisAccumulator",
     "HaarSynthesisGeometry",
+    "accumulate_haar_raster_synthesis_span_",
+    "allocate_haar_raster_synthesis_accumulator",
+    "finalize_haar_raster_synthesis_accumulator",
     "haar_synthesis_geometry",
-    "synthesize_haar_raster_amplitudes",
+    "merge_haar_raster_synthesis_accumulator_",
 ]

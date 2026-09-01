@@ -18,9 +18,7 @@ from .local_causal_cones import (
 )
 from .basis_rows import (
     PackedBasisLayout,
-    PackedBasisRows,
     basis_row_layout_document_scalar_counts,
-    basis_rows_with_values,
     live_scalar_mask,
 )
 from .coefficient_population_preconditioning import (
@@ -44,15 +42,6 @@ class TaskBasisDocumentContinuationSpan(NamedTuple):
     available_document_offsets: torch.Tensor
     available_logical_positions: torch.Tensor
     owned_physical_positions: torch.Tensor
-    owned_body_row_positions: torch.Tensor
-
-
-class TaskBasisDocumentReceiptRelation(NamedTuple):
-    """Exact row and physical-span receipts for one reconstructed document."""
-
-    summed_values: torch.Tensor
-    row_receipt_counts: torch.Tensor
-    span_receipt_counts: torch.Tensor
 
 
 class TaskBasisNormalizedRowError(NamedTuple):
@@ -126,48 +115,30 @@ def task_basis_document_continuation_span(
         owned_physical_positions=body_physical_positions[
             owned_body_start:owned_body_stop
         ],
-        owned_body_row_positions=torch.arange(
-            owned_body_start,
-            owned_body_stop,
-            dtype=torch.int64,
-            device=available_logical_positions.device,
-        ),
     )
 
 
-def task_basis_population_normalized_row_error_at_positions(
-    complete_target_values: torch.Tensor,
+def _task_basis_population_normalized_span_error(
+    target_values: torch.Tensor,
     normalized_reconstruction_values: torch.Tensor,
-    target_layout: PackedBasisLayout,
-    reconstruction_layout: PackedBasisLayout,
-    target_positions: torch.Tensor,
-    reconstruction_positions: torch.Tensor,
+    span_layout: PackedBasisLayout,
+    complete_layout: PackedBasisLayout,
 ) -> TaskBasisNormalizedRowError:
     """Reduce one already-aligned bounded row relation."""
 
-    target_values = complete_target_values.index_select(0, target_positions)
     population_sigmas = coefficient_population_sigmas(
-        target_layout.population_sigma,
-        target_layout.population_sigma_positions.index_select(
-            0,
-            target_positions,
-        ),
+        span_layout.population_sigma,
+        span_layout.population_sigma_positions,
         target_values,
     )
     normalized_target = precondition_coefficient_values(
         target_values,
         population_sigmas,
     )
-    scalar_capacity = complete_target_values.shape[1]
-    valid_counts = target_layout.rows.valid_counts.index_select(
-        0,
-        target_positions,
-    )
+    scalar_capacity = target_values.shape[1]
+    valid_counts = span_layout.rows.valid_counts
     live = live_scalar_mask(target_values, valid_counts)
-    normalized_output = normalized_reconstruction_values.index_select(
-        0,
-        reconstruction_positions,
-    )[:, :scalar_capacity]
+    normalized_output = normalized_reconstruction_values[:, :scalar_capacity]
     zero = torch.zeros_like(normalized_target)
     normalized_target_energy = normalized_target.detach().to(torch.float64)
     normalized_output_energy = normalized_output.detach().to(torch.float64)
@@ -192,13 +163,10 @@ def task_basis_population_normalized_row_error_at_positions(
         (normalized_target - normalized_output).square(),
         zero,
     ).sum(1)
-    matched_documents = target_layout.rows.document_ids.index_select(
-        0,
-        target_positions,
-    )
-    document_count = target_layout.rows.document_offsets.shape[0] - 1
+    matched_documents = span_layout.rows.document_ids
+    document_count = complete_layout.rows.document_offsets.shape[0] - 1
     reconstruction_row_counts = (
-        reconstruction_layout.rows.document_offsets.diff()
+        span_layout.rows.document_offsets.diff()
     )
     return TaskBasisNormalizedRowError(
         normalized_target_squared_sum=grouped_sum(
@@ -230,19 +198,19 @@ def task_basis_population_normalized_row_error_at_positions(
             matched_documents,
             document_count,
         ),
-        target_row_counts=target_layout.rows.document_offsets.diff(),
+        target_row_counts=complete_layout.rows.document_offsets.diff(),
         target_scalar_counts=basis_row_layout_document_scalar_counts(
-            target_layout.rows
+            complete_layout.rows
         ),
         reconstruction_row_counts=reconstruction_row_counts,
         reconstruction_scalar_counts=basis_row_layout_document_scalar_counts(
-            reconstruction_layout.rows
+            span_layout.rows
         ),
     )
 
 
 def task_basis_complete_population_normalized_span_error(
-    complete_target_values: torch.Tensor,
+    target_span_values: torch.Tensor,
     normalized_span_values: torch.Tensor,
     normalized_span_layout: PackedBasisLayout,
     complete_layout: PackedBasisLayout,
@@ -255,96 +223,18 @@ def task_basis_complete_population_normalized_span_error(
     columns against the complete target.
     """
 
-    reconstruction_positions = torch.arange(
-        normalized_span_values.shape[0],
-        dtype=torch.int64,
-        device=normalized_span_values.device,
-    )
-    return task_basis_population_normalized_row_error_at_positions(
-        complete_target_values,
+    return _task_basis_population_normalized_span_error(
+        target_span_values,
         normalized_span_values,
-        complete_layout,
         normalized_span_layout,
-        normalized_span_layout.complete_row_storage_positions,
-        reconstruction_positions,
+        complete_layout,
     )
-
-
-def allocate_task_basis_document_receipt_relation(
-    reference_values: torch.Tensor,
-    complete_layout: PackedBasisLayout,
-    span_count: int,
-) -> TaskBasisDocumentReceiptRelation:
-    """Allocate an exact document receipt without a second coefficient packet."""
-
-    return TaskBasisDocumentReceiptRelation(
-        summed_values=reference_values.new_zeros(
-            complete_layout.rows.addresses.shape[0],
-            reference_values.shape[1],
-        ),
-        row_receipt_counts=(
-            complete_layout.rows.complete_row_positions.new_zeros(
-                complete_layout.rows.addresses.shape[0]
-            )
-        ),
-        span_receipt_counts=(
-            complete_layout.rows.complete_row_positions.new_zeros(span_count)
-        ),
-    )
-
-
-def accumulate_task_basis_document_span_receipt_relation(
-    receipts: TaskBasisDocumentReceiptRelation,
-    span_ordinal: int,
-    owned_body_row_positions: torch.Tensor,
-    rows: PackedBasisRows,
-) -> None:
-    """Fold decoder values through the schedule's exact ownership relation."""
-
-    row_positions = owned_body_row_positions
-    receipts.summed_values.index_add_(0, row_positions, rows.values)
-    receipts.row_receipt_counts.index_add_(
-        0,
-        row_positions,
-        torch.ones_like(row_positions),
-    )
-    receipt_position = receipts.span_receipt_counts.new_tensor((span_ordinal,))
-    receipts.span_receipt_counts.index_add_(
-        0,
-        receipt_position,
-        torch.ones_like(receipt_position),
-    )
-
-
-def materialize_task_basis_document_rows(
-    receipts: TaskBasisDocumentReceiptRelation,
-    complete_layout: PackedBasisLayout,
-) -> PackedBasisRows:
-    """Materialize only an exactly-once complete document span sweep."""
-
-    exact_rows = bool(receipts.row_receipt_counts.eq(1).all().to("cpu"))
-    exact_spans = bool(receipts.span_receipt_counts.eq(1).all().to("cpu"))
-    match exact_rows, exact_spans:
-        case True, True:
-            return basis_rows_with_values(
-                complete_layout,
-                receipts.summed_values,
-            )
-        case receipt_state:
-            raise ValueError(
-                "document continuation is not an exactly-once complete "
-                f"receipt relation: {receipt_state!r}"
-            )
 
 
 __all__ = [
     "PackedTaskBasisDocumentContinuationSchedule",
     "TaskBasisDocumentContinuationSpan",
-    "TaskBasisDocumentReceiptRelation",
     "TaskBasisNormalizedRowError",
-    "accumulate_task_basis_document_span_receipt_relation",
-    "allocate_task_basis_document_receipt_relation",
-    "materialize_task_basis_document_rows",
     "task_basis_complete_population_normalized_span_error",
     "task_basis_document_continuation_schedule",
     "task_basis_document_continuation_span",

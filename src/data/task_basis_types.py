@@ -2,6 +2,8 @@
 
 from typing import NamedTuple
 
+import torch
+
 from .basis_rows import (
     RealizedTaskBasisSelectionRateReceipt,
 )
@@ -11,7 +13,6 @@ from .document_lowering import (
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
-    PackedBasisAutoencoding,
 )
 
 
@@ -31,15 +32,18 @@ class CoefficientRowSelectionPreparation(NamedTuple):
     )
 
 
-class AnalyzedTaskBasisSource(NamedTuple):
-    """One complete coefficient relation and its source-owned evidence."""
+class RealizedTaskBasisSource(NamedTuple):
+    """One planned source analysis and PDF reused across budget draws."""
 
+    source_case: object
+    source: object
+    source_plan: object
     complete: CompleteTaskBasisDocuments
-    source_reference: object
+    complete_coefficient_pdf: torch.Tensor
 
 
 class PreparedTaskBasisAutoencoding(NamedTuple):
-    source_reference: object
+    realized: RealizedTaskBasisSource
     target: SelectedTaskBasisDocuments
     selection_rate: RealizedTaskBasisSelectionRateReceipt
     encoder: BasisEncoderTensorPacket
@@ -48,14 +52,15 @@ class PreparedTaskBasisAutoencoding(NamedTuple):
 class PreparedTaskBasisMicrobatch(NamedTuple):
     """One packed ragged relation plus its external sampling receipt."""
 
-    autoencoding: PackedBasisAutoencoding
+    prepared_sources: tuple[PreparedTaskBasisAutoencoding, ...]
+    encoder: BasisEncoderTensorPacket
     document_member_names: tuple[str, ...]
 
 
 __all__ = [
-    "AnalyzedTaskBasisSource",
     "PreparedTaskBasisAutoencoding",
     "PreparedTaskBasisMicrobatch",
+    "RealizedTaskBasisSource",
     "CoefficientRowSelectionPreparation",
     "UniformIntegerCoefficientRowBudgetDistribution",
 ]

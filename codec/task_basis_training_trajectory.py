@@ -65,12 +65,6 @@ class TelemetryMetricSeries(NamedTuple):
     variance: tuple[float, ...] | None
 
 
-class TrainingOverviewEvidence(NamedTuple):
-    figure: Path
-    relation: Path
-    series: tuple[TelemetryMetricSeries, ...]
-
-
 def _distribution_moments(
     distribution: Mapping[str, object],
 ) -> tuple[float, float]:
@@ -95,11 +89,19 @@ def _telemetry_panel(series: TelemetryMetricSeries) -> MetricSeries:
             deviations = tuple(math.sqrt(max(value, 0.0)) for value in variances)
             lower = tuple(
                 mean - deviation
-                for mean, deviation in zip(series.mean, deviations)
+                for mean, deviation in zip(
+                    series.mean,
+                    deviations,
+                    strict=True,
+                )
             )
             upper = tuple(
                 mean + deviation
-                for mean, deviation in zip(series.mean, deviations)
+                for mean, deviation in zip(
+                    series.mean,
+                    deviations,
+                    strict=True,
+                )
             )
     return MetricSeries(
         title=series.name,
@@ -439,9 +441,9 @@ def _validated_member_report(
                 report_format == TASK_BASIS_EVALUATION_FORMAT,
                 checkpoint == aggregate_checkpoint,
                 digest == aggregate_digest,
-                dict(training_state) == dict(aggregate_training_state),
+                training_state == aggregate_training_state,
                 retained_member == member_name,
-                dict(retained_source_contract) == dict(source_contract),
+                retained_source_contract == source_contract,
             ):
                 case (True, True, True, True, True, True):
                     return retained
@@ -462,11 +464,11 @@ def _validated_aggregate_reports(
     match reports:
         case ():
             raise ValueError("training trajectory requires evaluation reports")
-        case (first, *remaining):
-            complete = (first,) + tuple(remaining)
+        case _:
+            pass
     identities = []
     retained = []
-    for report in complete:
+    for report in reports:
         match report:
             case {
                 "format": str() as report_format,
@@ -486,7 +488,7 @@ def _validated_aggregate_reports(
                         identities.append(
                             (
                                 digest,
-                                dict(contract),
+                                contract,
                                 tuple(str(name) for name in member_names),
                             )
                         )
@@ -592,17 +594,51 @@ def _telemetry_series(
 
 
 def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
-    return {
-        "relation": series.relation,
-        "table": series.table,
-        "complete_coefficient_pdf": series.complete_coefficient_pdf,
-        **coefficient_row_budget_mapping(series.coefficient_row_budget),
-        "selection_replay_seed": series.selection_replay_seed,
-        "metric": series.metric,
-        "training_seconds": series.training_seconds,
-        "mean": series.mean,
-        "variance": series.variance,
-    }
+    """Serialize one trajectory product at its sole JSON boundary."""
+
+    match series:
+        case TrainingMetricSeries(
+            relation,
+            table,
+            complete_coefficient_pdf,
+            coefficient_row_budget,
+            selection_replay_seed,
+            metric,
+            training_seconds,
+            mean,
+            variance,
+        ):
+            return {
+                "relation": relation,
+                "table": table,
+                "complete_coefficient_pdf": complete_coefficient_pdf,
+                **coefficient_row_budget_mapping(coefficient_row_budget),
+                "selection_replay_seed": selection_replay_seed,
+                "metric": metric,
+                "training_seconds": training_seconds,
+                "mean": mean,
+                "variance": variance,
+            }
+
+
+def _telemetry_series_mapping(
+    series: TelemetryMetricSeries,
+) -> dict[str, object]:
+    """Serialize one telemetry product at its sole JSON boundary."""
+
+    match series:
+        case TelemetryMetricSeries(
+            name,
+            training_seconds,
+            mean,
+            variance,
+        ):
+            return {
+                "name": name,
+                "training_seconds": training_seconds,
+                "mean": mean,
+                "variance": variance,
+            }
 
 
 def _quality_metric_panel(series: TrainingMetricSeries) -> MetricSeries:
@@ -641,7 +677,7 @@ def _write_training_overview(
     status: Literal["in_progress", "complete"],
     incomplete_tail: Literal["reject", "ignore"],
     invocation_sha256: str | None,
-) -> TrainingOverviewEvidence:
+) -> Path:
     match presentation:
         case {
             "metric_figures": Mapping() as layout_values,
@@ -691,7 +727,7 @@ def _write_training_overview(
             ).hexdigest(),
             "telemetry": repository_reference(telemetry_path),
             "series": [
-                item._asdict() for item in telemetry
+                _telemetry_series_mapping(item) for item in telemetry
             ],
             "figures": [repository_reference(overview_path)],
             "overview_figure": repository_reference(overview_path),
@@ -702,11 +738,7 @@ def _write_training_overview(
         },
         indent=2,
     )
-    return TrainingOverviewEvidence(
-        overview_path,
-        telemetry_relation_path,
-        telemetry,
-    )
+    return telemetry_relation_path
 
 
 def write_task_basis_training_overview(
@@ -725,7 +757,7 @@ def write_task_basis_training_overview(
         status="in_progress",
         incomplete_tail="ignore",
         invocation_sha256=invocation_sha256,
-    ).relation
+    )
 
 
 def write_task_basis_training_trajectory(
@@ -802,7 +834,7 @@ def write_task_basis_training_trajectory(
                         heading=heading,
                     )
                 )
-    overview = _write_training_overview(
+    overview_relation = _write_training_overview(
         telemetry_path,
         output,
         presentation,
@@ -829,7 +861,7 @@ def write_task_basis_training_trajectory(
                 repository_reference(figure) for figure in quality_figures
             ],
             "training_telemetry_relation": repository_reference(
-                overview.relation
+                overview_relation
             ),
         },
         indent=2,

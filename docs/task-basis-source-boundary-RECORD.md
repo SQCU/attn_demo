@@ -1897,3 +1897,60 @@ the now-correct selector seam: a cross-source plan/request/materialize boundary,
 non-target-relative prior producers, and Haar immutable support-RMS authority
 remain required for actual pre-read acquisition. No persistent test or fixture
 was created and pytest was not invoked.
+
+## R50 — 2026-09-01 — planned-source and bounded target-value collapse
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records the unexecuted structural revision that removes the remaining
+complete-value and source-evidence carriers. It does not claim runtime,
+numerical, remote, pre-read, training, or four-source acceptance evidence.
+
+Every source now compiles a value-free plan before coefficient acquisition.
+One `RealizedTaskBasisSource` retains that plan, the compact shared complete-row
+statistics, and the selected complete-row PDF. Checkpoint evaluation realizes
+that authority once per source identity and PDF and reuses it across every
+budget; budget preparation no longer repeats Opus donor realization or the
+complete-statistics sweep. The former analyzed-source and audio-evidence
+products are deleted rather than adapted.
+
+The heterogeneous microbatch now contains its source-owned prepared products
+and one `BasisEncoderTensorPacket`. `PackedBasisAutoencoding`, its complete
+coefficient tensor, and its packet packer are deleted. Normal training asks the
+owning source for each decoder span's stable complete-row storage positions;
+autoembedding receives only the encoder packet. Checkpoint metrics likewise
+request bounded target covers and fold them into one shared complete-support
+baseline plus signed decoder-span replacement deltas. Missing decoder rows
+therefore retain exact zero-reconstruction error instead of disappearing from
+the metric population.
+
+Haar target and reconstruction raster synthesis, audio exact-dual synthesis,
+and generic finite-product exact-dual synthesis are mergeable bounded folds.
+Motion and pulse-echo acquire complete sampled target fields only at the
+explicit interpretation boundary. Audio and finite-product time tables name
+their remaining conditional columns as `decoder_present_*`; tautological
+support precision/recall columns are absent because the shared primary metric
+is the sole complete-support authority.
+
+Exact-schema carrier copies were removed in favor of intact products and
+`_replace`; the old eager lowering helpers and whole-row synthesis wrappers are
+deleted. The shared header again exports every live common coefficient
+operation and no nonexistent eager finite-product symbol.
+
+Literal pre-read skipping remains open. `realize_task_basis_source` still
+sweeps every complete target row before budget selection to derive row energy,
+document support RMS, and intrinsic critical epsilon. Although rejected rows
+no longer enter conditioning storage, embedding, sequence allocation, or
+attention, this sweep still reads and analyzes descendants that the subsequent
+PDF-and-budget reduction rejects. No persistent test or fixture was created,
+and pytest was not invoked.
+
+The remaining acquisition duplication is also explicit. Backbone training
+reads selected rows during the complete-statistics sweep, again for
+conditioning, and again when their decoder target span is scored.
+Autoembedding performs the first two reads despite having no complete decoder
+target. Checkpoint evaluation additionally rereads every target for the common
+metric baseline and may acquire complete source-form targets for presentation.
+Request-local source-coordinate deduplication does not cross these consumers.
+Audio Opus PDF realization is target-value-clean, but its producer name still
+participates in source schedule planning and its external donor ladder is not
+yet a bounded PDF fold.

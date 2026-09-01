@@ -22,11 +22,11 @@ from .audio_chirplet_types import (
     audio_chirplet_demodulations,
     audio_chirplet_window_values,
 )
-from .audio_media import PackedAudioClips
+from .audio_media import PackedAudioSampleRows
 from .header import (
     AudioChirpletWindowPyramidStructure,
     AudioChirpletWindowSupport,
-    CompleteTaskBasisDocuments,
+    CompleteTaskBasisDocumentLayout,
     ExplicitCoefficientDocumentLayout,
     FiniteProductPyramidStructure,
     FiniteProductPyramidRequestedValueRelation,
@@ -44,19 +44,15 @@ from .header import (
     compile_audio_chirplet_window_support,
     compile_finite_product_pyramid_requested_values,
     complete_task_basis_document_layout,
-    complete_task_basis_documents,
-    document_coefficient_value_l2_rms,
     dyadic_product_schedule,
     exclusive_prefix_offsets,
     lexicographic_relation_order,
     lower_declared_document_layout,
-    materialize_prepared_source_documents,
     mix_uint64,
     packed_owner_ids,
     refinement_schedule_event_rows,
     source_order_values,
     stacked_axis_records,
-    support_rms_log2_q16,
     unsigned_remainder,
 )
 
@@ -121,14 +117,6 @@ class AudioChirpletRequestedAnalysisPlan(NamedTuple):
     source_sample_positions: torch.Tensor
     generators: tuple[AudioChirpletRequestedGeneratorAnalysis, ...]
     request_count: int
-
-
-class AnalyzedAudioChirpletDocuments(NamedTuple):
-    """Shared complete documents plus the donor-analysis row swizzle."""
-
-    complete: CompleteTaskBasisDocuments
-    generator_to_serialized_row_positions: torch.Tensor
-    complete_layout_topology_sha256: str
 
 
 def audio_chirplet_coefficient_document_authority(
@@ -571,77 +559,6 @@ def compile_audio_complete_frame_analysis_plan(
     )
 
 
-def materialize_audio_complete_frame_values(
-    sample_values: torch.Tensor,
-    sample_rate: int,
-    config: AudioChirpletConfig,
-    plan: AudioCompleteFrameAnalysisPlan,
-) -> tuple[torch.Tensor, ...]:
-    """Materialize values in the plan's document-major generator row order."""
-
-    configured_rates = torch.tensor(
-        config.chirp_rates_hz_per_second,
-        dtype=torch.float32,
-        device=sample_values.device,
-    )
-    family_coefficients = []
-    for structure in plan.window_structures:
-        support = structure.support
-        window_positions = torch.arange(
-            support.window_documents.shape[0],
-            dtype=torch.int64,
-            device=support.window_documents.device,
-        )
-        window_live = support.source_live.reshape(-1)
-        window_live_positions = torch.nonzero(window_live).flatten()
-        family_coefficients.append(
-            _audio_chirplet_window_spectra(
-                sample_values,
-                support.source_positions.reshape(-1).index_select(
-                    0,
-                    window_live_positions,
-                ),
-                support,
-                window_positions,
-                window_live_positions,
-                configured_rates,
-                sample_rate,
-            )
-        )
-
-    document_values: list[torch.Tensor] = []
-    document_count = plan.coefficients.document_offsets.shape[0] - 1
-    for document in range(document_count):
-        value_parts: list[torch.Tensor] = []
-        for coefficients, structure in zip(
-            family_coefficients,
-            plan.window_structures,
-            strict=True,
-        ):
-            pyramid = structure
-            generator_begin = int(
-                pyramid.generator_document_offsets[document]
-            )
-            generator_end = int(
-                pyramid.generator_document_offsets[document + 1]
-            )
-            for generator in pyramid.generators[
-                generator_begin:generator_end
-            ]:
-                grid = coefficients.index_select(
-                    0,
-                    generator.coefficient_positions,
-                )
-                value_parts.append(
-                    _audio_chirplet_pyramid_rows(
-                        grid,
-                        generator.pyramid,
-                    )
-                )
-        document_values.append(torch.cat(value_parts))
-    return tuple(document_values)
-
-
 def audio_chirplet_generator_requests_from_complete_rows(
     plan: AudioCompleteFrameAnalysisPlan,
     serialized_input_row_positions: torch.Tensor,
@@ -808,8 +725,7 @@ def compile_audio_chirplet_requested_analysis_plan(
 
 
 def materialize_audio_chirplet_requested_generator_rows(
-    packed_source_values: torch.Tensor,
-    source_value_alignment: torch.Tensor,
+    source: PackedAudioSampleRows,
     sample_rate: int,
     config: AudioChirpletConfig,
     plan: AudioCompleteFrameAnalysisPlan,
@@ -817,27 +733,25 @@ def materialize_audio_chirplet_requested_generator_rows(
 ) -> torch.Tensor:
     """Analyze only the pre-read request plan and return request-order rows.
 
-    ``packed_source_values`` and ``source_value_alignment`` are the direct
-    result of the dataset service's position-row acquisition over
+    ``source`` is the direct result of the dataset service's position-row acquisition over
     ``request_plan.source_sample_positions``. Only requested source windows
     are transformed and only the request-local finite-product exact dual is
     reduced. Duplicate coefficient requests and caller order are preserved.
 
     This primitive does not compute ``support_rms``: the current support law is
     defined over the complete coefficient population and must arrive through a
-    separate compact source authority before central pre-read selection can
-    use it. Likewise, the target-relative Opus telescope still needs complete
-    analysis. Uniform or frozen-external PDFs can use this selective path.
+    separate compact source authority. The Opus telescope is already an
+    external plan-aligned PDF and therefore does not enter this target read.
     """
 
-    selected = packed_source_values.new_empty(
+    selected = source.values.new_empty(
         request_plan.request_count,
-        packed_source_values.shape[1] * 2,
+        source.values.shape[1] * 2,
     )
     configured_rates = torch.tensor(
         config.chirp_rates_hz_per_second,
         dtype=torch.float32,
-        device=packed_source_values.device,
+        device=source.values.device,
     )
     for request in request_plan.generators:
         descriptor = plan.generators[request.generator_position]
@@ -845,8 +759,8 @@ def materialize_audio_chirplet_requested_generator_rows(
             descriptor.window_structure_position
         ].support
         window_spectra = _audio_chirplet_window_spectra(
-            packed_source_values,
-            source_value_alignment[
+            source.values,
+            source.request_positions[
                 request.source_value_begin : request.source_value_end
             ],
             support,
@@ -1046,14 +960,14 @@ def _source_geometry(
     )
 
 
-def analyze_audio_chirplet_complete_frame(
-    clips: PackedAudioClips,
+def compile_audio_complete_frame_document_layout(
     config: AudioChirpletConfig,
     plan: AudioCompleteFrameAnalysisPlan,
     *,
+    sample_rate: int,
     descriptor_width: int,
-) -> AnalyzedAudioChirpletDocuments:
-    """Materialize one already-compiled exact complete-frame plan."""
+) -> CompleteTaskBasisDocumentLayout:
+    """Lower the complete value-free frame into its sole serialized layout."""
 
     match (
         config.window_law,
@@ -1118,7 +1032,7 @@ def analyze_audio_chirplet_complete_frame(
         ),
         axis_geometry=_axis_geometry(
             sample_counts,
-            clips.sample_rate,
+            sample_rate,
             root_epoch_samples,
             common_time_quantum,
             root_time_extent,
@@ -1129,7 +1043,7 @@ def analyze_audio_chirplet_complete_frame(
         source_geometry=_source_geometry(
             sample_counts,
             structure.assignment_phases,
-            clips.sample_rate,
+            sample_rate,
             root_epoch_samples,
             common_time_quantum,
             plan.window_structures,
@@ -1143,7 +1057,7 @@ def analyze_audio_chirplet_complete_frame(
         plan.root_spans,
         geometry_layout,
     )
-    complete_layout = complete_task_basis_document_layout(
+    return complete_task_basis_document_layout(
         prepared_layout,
         torch.zeros(
             prepared_layout.rows.document_ids.shape[0],
@@ -1151,68 +1065,19 @@ def analyze_audio_chirplet_complete_frame(
             device=prepared_layout.rows.document_ids.device,
         ),
     )
-    generator_document_values = materialize_audio_complete_frame_values(
-        clips.samples.values,
-        clips.sample_rate,
-        config,
-        plan,
-    )
-    generator_valid_counts = torch.cat(
-        tuple(
-            plan.coefficients.runtime_scalar_counts[document].expand(
-                values.shape[0]
-            )
-            for document, values in enumerate(generator_document_values)
-        )
-    )
-    support_rms = document_coefficient_value_l2_rms(
-        torch.cat(generator_document_values),
-        generator_valid_counts,
-        plan.coefficients.document_offsets.diff(),
-    )
-    prepared = materialize_prepared_source_documents(
-        prepared_layout,
-        generator_document_values,
-        support_rms_log2_q16(support_rms),
-    )
-    complete = complete_task_basis_documents(
-        prepared,
-        complete_layout,
-        support_rms,
-    )
-    return AnalyzedAudioChirpletDocuments(
-        complete=complete,
-        generator_to_serialized_row_positions=(
-            source_order_values(
-                torch.arange(
-                    prepared_layout.serialized_input_row_positions.shape[0],
-                    dtype=torch.int64,
-                    device=(
-                        prepared_layout.serialized_input_row_positions.device
-                    ),
-                ),
-                prepared_layout.serialized_input_row_positions,
-            )
-        ),
-        complete_layout_topology_sha256=(
-            plan.complete_layout_topology_sha256
-        ),
-    )
 
 
 __all__ = [
     "AUDIO_CHIRPLET_FRAME_FUNCTIONAL_VERSION",
-    "AnalyzedAudioChirpletDocuments",
     "AudioChirpletFrameGenerator",
     "AudioChirpletRequestedAnalysisPlan",
     "AudioChirpletRequestedGeneratorAnalysis",
     "AudioCompleteFrameAnalysisPlan",
-    "analyze_audio_chirplet_complete_frame",
     "audio_chirplet_coefficient_document_authority",
     "audio_chirplet_generator_requests_from_complete_rows",
     "audio_chirplet_rate_assignment_phases",
     "compile_audio_chirplet_requested_analysis_plan",
     "compile_audio_complete_frame_analysis_plan",
-    "materialize_audio_complete_frame_values",
+    "compile_audio_complete_frame_document_layout",
     "materialize_audio_chirplet_requested_generator_rows",
 ]

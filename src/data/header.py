@@ -19,17 +19,18 @@ The one concept-per-definition map:
   format-versioned code inside `coefficients.py` and is not an ordering
   anyone may import.
 - Documents -> coefficients: each source compiles one value-free declared
-  document layout through `lower_declared_document_layout`, attaches values
-  through `materialize_prepared_source_documents`, and completes the shared
-  topology through `complete_task_basis_document_layout` before materializing
-  support fields and metadata.
+  document layout through `lower_declared_document_layout`, completes the
+  shared topology through `complete_task_basis_document_layout`, and supplies
+  bounded row-energy covers to `complete_task_basis_coefficient_statistics`.
+  Selected values attach only through
+  `materialize_selected_task_basis_documents`.
 - Coefficients -> model: `task_basis_encoder_packet` is the only
   presentation of coefficients and metadata to the transformer. Neural
   embedding/unembedding of coefficient rows exists exactly once, on the
   model: `encoder.basis_row_embedding` / `decoder.basis_row_unembedding`
   applied by `src/dnn/modules/task_basis_operations.embed_task_basis_rows`
   (not imported here — the model layer sits above this header).
-- Ragged composition: `pack_basis_autoencoding_packets` concatenates complete
+- Ragged composition: `pack_basis_encoder_packets` concatenates encoder
   document relations and rebases every named foreign-key namespace. It does
   not reopen a source, reinterpret coefficient coordinates, or create a
   cross-document attention relation.
@@ -43,10 +44,11 @@ The one concept-per-definition map:
 - Alignment: `align_basis_rows` uses the one source-authored identity join over
   `(document_ids, complete_row_positions)`.
 - Bounded causal execution: `local_causal_reachable_rows` is the one exact
-  present-row cone union; document continuation schedules and receipts consume
-  that same relation without an alternate offsets-bearing reachability API.
-- Support/value measurement: bounded `basis_coefficient_metric_covers` feed
-  the one mergeable `TaskBasisCoefficientMetricAccumulator`.
+  present-row cone union; document continuation schedules consume that same
+  relation without an alternate offsets-bearing reachability API.
+- Support/value measurement: decoder-owned
+  `basis_coefficient_metric_cover_from_layout` spans feed the one mergeable
+  `TaskBasisCoefficientMetricAccumulator`.
 """
 
 from __future__ import annotations
@@ -133,22 +135,21 @@ from .basis_rows import (
     select_basis_row_layout_positions,
 )
 from .document_lowering import (
+    CompleteTaskBasisCoefficientStatistics,
     CompleteTaskBasisDocumentLayout,
     CompleteTaskBasisDocuments,
     ExplicitCoefficientDocumentLayout,
     PackedGeometryPayloadRows,
     PreparedSourceDocumentLayout,
-    PreparedSourceDocumentValues,
     SelectedTaskBasisDocumentLayout,
     SelectedTaskBasisDocuments,
     TaskBasisGeometryLayout,
     complete_task_basis_document_layout,
-    complete_task_basis_documents,
-    complete_task_basis_rows,
+    complete_task_basis_coefficient_statistics,
+    complete_task_basis_documents_from_statistics,
     concatenate_geometry_payload_rows,
     empty_geometry_payload_rows,
     lower_declared_document_layout,
-    materialize_prepared_source_documents,
     materialize_selected_task_basis_documents,
     pack_explicit_coefficient_document_layouts,
     pack_geometry_payload_row_documents,
@@ -176,9 +177,10 @@ from .coefficient_population_preconditioning import (
 )
 from .sampled_fields import (
     PackedSampledFieldGeometry,
-    PackedSampledFieldSourceEvidence,
     PackedSampledFields,
+    pack_sampled_field_document_values,
     packed_sampled_field_geometry,
+    sampled_field_document_ordinals,
 )
 from .finite_product_chirplet import (
     CHIRP_RATE_Q16_DENOMINATOR,
@@ -188,15 +190,16 @@ from .finite_product_chirplet import (
     FiniteProductChirpletAnalysisPlan,
     FiniteProductChirpletDocumentValueSelection,
     FiniteProductChirpletRequestedValuePlan,
+    FiniteProductChirpletSynthesisAccumulator,
     FiniteProductRequestedSourceBlockRelation,
     FiniteProductChirpletValueGenerator,
     FiniteProductPyramidEmission,
     FiniteProductPyramidRequestedValueRelation,
     FiniteProductPyramidStructure,
     PackedFiniteProductBlockCoordinates,
-    FiniteProductChirpletDocumentAnalysis,
-    analyze_finite_product_chirplets,
     analyze_selected_finite_product_chirplets,
+    accumulate_finite_product_chirplet_synthesis_span_,
+    allocate_finite_product_chirplet_synthesis_accumulator,
     apply_finite_product_pyramid_inverse_values,
     apply_finite_product_pyramid_requested_values,
     apply_finite_product_pyramid_values,
@@ -207,13 +210,18 @@ from .finite_product_chirplet import (
     finite_product_block_coordinates,
     finite_product_requested_source_block_relation,
     restore_finite_product_requested_source_blocks,
-    synthesize_finite_product_chirplets,
 )
 from .finite_product_chirplet_documents import (
+    FiniteProductChirpletFunctional,
     FiniteProductSourceDocumentPlan,
     FiniteProductTaskBasisDocumentPlan,
+    FiniteProductTaskBasisValueRequest,
+    compile_requested_finite_product_task_basis_values,
     compile_finite_product_task_basis_document_plan,
-    materialize_finite_product_task_basis_documents,
+    finite_product_chirplet_coefficient_row_boundary,
+    finite_product_chirplet_functional_digest_operands,
+    finite_product_chirplet_functional_from_mapping,
+    materialize_requested_finite_product_task_basis_values,
 )
 from .audio_chirplet_frame import (
     AudioChirpletPyramidGenerator,
@@ -225,15 +233,14 @@ from .audio_chirplet_frame import (
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
-    PackedBasisAutoencoding,
-    pack_basis_autoencoding_packets,
+    pack_basis_encoder_packets,
     task_basis_encoder_packet,
 )
 from .task_basis_types import (
-    AnalyzedTaskBasisSource,
     CoefficientRowSelectionPreparation,
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisMicrobatch,
+    RealizedTaskBasisSource,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
 from .epsilon_ztc_estimator_relation import (
@@ -283,11 +290,7 @@ from .product_refinement import (
 from .task_basis_document_execution import (
     PackedTaskBasisDocumentContinuationSchedule,
     TaskBasisDocumentContinuationSpan,
-    TaskBasisDocumentReceiptRelation,
     TaskBasisNormalizedRowError,
-    accumulate_task_basis_document_span_receipt_relation,
-    allocate_task_basis_document_receipt_relation,
-    materialize_task_basis_document_rows,
     task_basis_complete_population_normalized_span_error,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
@@ -303,9 +306,11 @@ from .task_metric_relation import (
     GroupedCoordinateCovarianceAccumulator,
     PrimaryTaskBasisDocumentMetrics,
     TaskBasisCoefficientMetricAccumulator,
+    TaskBasisCoefficientMetricBaseline,
     TaskBasisCoefficientMetricSummary,
     TaskMetricRelation,
     TaskMetricTable,
+    accumulate_task_basis_coefficient_metric_baseline_cover_,
     accumulate_task_basis_coefficient_metric_cover_,
     accumulate_grouped_coordinate_covariance_,
     accumulate_normalized_group_histogram_counts_,
@@ -313,7 +318,6 @@ from .task_metric_relation import (
     allocate_grouped_coordinate_covariance_accumulator,
     allocate_normalized_group_histogram_counts,
     basis_coefficient_metric_cover_from_layout,
-    basis_coefficient_metric_covers,
     epsilon_rate_observation_metric_table,
     finalize_task_basis_coefficient_metric_accumulator,
     finalize_normalized_group_histogram_kl,
@@ -331,15 +335,44 @@ from .packed_literal_interleave import (
     prepare_packed_literal_prefix_layout,
 )
 from .audio_chirplet_synthesis import (
+    AudioChirpletSynthesisAccumulator,
     PackedAudioChirpletSynthesis,
     RecoveredAudioChirpletFunctional,
+    accumulate_audio_chirplet_synthesis_span_,
+    allocate_audio_chirplet_synthesis_accumulator,
+    finalize_audio_chirplet_synthesis_accumulator,
+    merge_audio_chirplet_synthesis_accumulator_,
     recovered_audio_chirplet_functional,
-    synthesize_audio_chirplets,
+)
+from .audio_chirplet_relation import (
+    AudioChirpletTimeMetricAccumulator,
+    AudioChirpletTimeMetricSummary,
+    accumulate_audio_chirplet_time_metric_cover_,
+    allocate_audio_chirplet_time_metric_accumulator,
+    audio_chirplet_positions_by_packed_ordinal,
+    finalize_audio_chirplet_time_metric_accumulator,
+    merge_audio_chirplet_time_metric_accumulator_,
+    measure_audio_chirplet_relation,
+    normalized_audio_chirplet_metric_coordinates,
 )
 from .haar_source_form import (
+    HAAR_SYNTHESIS_LEVEL_COUNT_RECORD,
+    HaarRasterSynthesisAccumulator,
     HaarSynthesisGeometry,
+    accumulate_haar_raster_synthesis_span_,
+    allocate_haar_raster_synthesis_accumulator,
+    finalize_haar_raster_synthesis_accumulator,
     haar_synthesis_geometry,
-    synthesize_haar_raster_amplitudes,
+    merge_haar_raster_synthesis_accumulator_,
+)
+from .finite_product_chirplet_relation import (
+    FiniteProductChirpletEvaluationAccumulator,
+    FiniteProductChirpletEvaluationSummary,
+    accumulate_finite_product_chirplet_evaluation_span_,
+    allocate_finite_product_chirplet_evaluation_accumulator,
+    finite_product_chirplet_metric_coordinate_scales,
+    finite_product_chirplet_task_metric_relation,
+    finalize_finite_product_chirplet_evaluation_accumulator,
 )
 
 
@@ -470,6 +503,10 @@ __all__ = [
     "CoefficientSubbands",
     "BasisEncoderTensorPacket",
     "AudioChirpletPyramidGenerator",
+    "AudioChirpletSynthesisAccumulator",
+    "AudioChirpletTimeMetricAccumulator",
+    "AudioChirpletTimeMetricSummary",
+    "audio_chirplet_positions_by_packed_ordinal",
     "AudioChirpletWindowPyramidStructure",
     "AudioChirpletWindowSupport",
     "BasisCompleteRowIdentityJoin",
@@ -478,6 +515,7 @@ __all__ = [
     "PrimaryTaskBasisDocumentMetrics",
     "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
     "CompleteTaskBasisDocumentLayout",
+    "CompleteTaskBasisCoefficientStatistics",
     "CompleteTaskBasisDocuments",
     "CoefficientRowSelectionPreparation",
     "CoefficientRowPDFSelection",
@@ -492,8 +530,12 @@ __all__ = [
     "FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD",
     "FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD",
     "FiniteProductChirpletAnalysisPlan",
+    "FiniteProductChirpletFunctional",
     "FiniteProductChirpletDocumentValueSelection",
     "FiniteProductChirpletRequestedValuePlan",
+    "FiniteProductChirpletSynthesisAccumulator",
+    "FiniteProductChirpletEvaluationAccumulator",
+    "FiniteProductChirpletEvaluationSummary",
     "FiniteProductChirpletValueGenerator",
     "FiniteProductPyramidEmission",
     "FiniteProductPyramidRequestedValueRelation",
@@ -505,6 +547,8 @@ __all__ = [
     "FrozenEpsilonZTCEdgeFieldResponse",
     "FrozenEpsilonZTCModelIdentity",
     "HaarSynthesisGeometry",
+    "HaarRasterSynthesisAccumulator",
+    "HAAR_SYNTHESIS_LEVEL_COUNT_RECORD",
     "ImmutableCoefficientDocumentAuthority",
     "ImmutableSourceIntervalIdentity",
     "canonical_immutable_tensor_product_sha256",
@@ -514,13 +558,10 @@ __all__ = [
     "TaskMetricRelation",
     "TaskMetricTable",
     "TaskBasisGeometryLayout",
-    "AnalyzedTaskBasisSource",
     "TaskBasisDocumentContinuationSpan",
-    "TaskBasisDocumentReceiptRelation",
     "TaskBasisNormalizedRowError",
     "TaskBasisMicrobatchSelection",
     "TaskBasisSourceDocumentGroup",
-    "PackedBasisAutoencoding",
     "PackedBasisRateObservations",
     "PackedBasisLayout",
     "PackedBasisGraphField",
@@ -537,17 +578,15 @@ __all__ = [
     "PackedCoefficientRowStatisticalCoordinates",
     "PackedCoefficientPopulationSigma",
     "PackedFiniteProductBlockCoordinates",
-    "FiniteProductChirpletDocumentAnalysis",
     "PackedSampledFieldGeometry",
-    "PackedSampledFieldSourceEvidence",
     "PackedSampledFields",
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "ProductRefinementSchedule",
     "PreparedEpsilonZTCRelation",
     "PreparedTaskBasisAutoencoding",
     "PreparedTaskBasisMicrobatch",
+    "RealizedTaskBasisSource",
     "PreparedSourceDocumentLayout",
-    "PreparedSourceDocumentValues",
     "RecoveredAudioChirpletFunctional",
     "align_basis_rows",
     "basis_complete_row_storage_positions",
@@ -558,14 +597,35 @@ __all__ = [
     "bind_configured_coefficient_preconditioning",
     "bind_coefficient_population_preconditioning",
     "coefficient_population_preconditioning_from_mapping",
-    "analyze_finite_product_chirplets",
     "analyze_selected_finite_product_chirplets",
+    "accumulate_audio_chirplet_synthesis_span_",
+    "accumulate_audio_chirplet_time_metric_cover_",
+    "allocate_audio_chirplet_synthesis_accumulator",
+    "allocate_audio_chirplet_time_metric_accumulator",
+    "finalize_audio_chirplet_synthesis_accumulator",
+    "finalize_audio_chirplet_time_metric_accumulator",
+    "merge_audio_chirplet_synthesis_accumulator_",
+    "merge_audio_chirplet_time_metric_accumulator_",
+    "measure_audio_chirplet_relation",
+    "normalized_audio_chirplet_metric_coordinates",
+    "accumulate_finite_product_chirplet_synthesis_span_",
+    "allocate_finite_product_chirplet_synthesis_accumulator",
+    "accumulate_finite_product_chirplet_evaluation_span_",
+    "allocate_finite_product_chirplet_evaluation_accumulator",
+    "finalize_finite_product_chirplet_evaluation_accumulator",
+    "finite_product_chirplet_metric_coordinate_scales",
+    "finite_product_chirplet_task_metric_relation",
+    "accumulate_haar_raster_synthesis_span_",
+    "allocate_haar_raster_synthesis_accumulator",
+    "finalize_haar_raster_synthesis_accumulator",
+    "merge_haar_raster_synthesis_accumulator_",
     "apply_finite_product_pyramid_requested_values",
     "apply_finite_product_pyramid_values",
     "basis_coefficient_metric_cover_from_layout",
-    "basis_coefficient_metric_covers",
     "TaskBasisCoefficientMetricAccumulator",
+    "TaskBasisCoefficientMetricBaseline",
     "TaskBasisCoefficientMetricSummary",
+    "accumulate_task_basis_coefficient_metric_baseline_cover_",
     "accumulate_task_basis_coefficient_metric_cover_",
     "allocate_task_basis_coefficient_metric_accumulator",
     "finalize_task_basis_coefficient_metric_accumulator",
@@ -581,7 +641,11 @@ __all__ = [
     "coefficient_band_slices",
     "apply_finite_product_pyramid_inverse_values",
     "compile_finite_product_chirplet_structure",
+    "compile_requested_finite_product_task_basis_values",
     "compile_finite_product_task_basis_document_plan",
+    "finite_product_chirplet_coefficient_row_boundary",
+    "finite_product_chirplet_functional_digest_operands",
+    "finite_product_chirplet_functional_from_mapping",
     "compile_finite_product_chirplet_requested_values",
     "compile_finite_product_pyramid_structure",
     "compile_finite_product_pyramid_requested_values",
@@ -589,8 +653,8 @@ __all__ = [
     "compile_audio_chirplet_window_support",
     "coefficient_row_replay_uniforms",
     "complete_task_basis_document_layout",
-    "complete_task_basis_documents",
-    "complete_task_basis_rows",
+    "complete_task_basis_coefficient_statistics",
+    "complete_task_basis_documents_from_statistics",
     "concatenate_geometry_payload_rows",
     "document_coefficient_row_budgets",
     "epsilon_ztc_complete_coefficient_row_pdf",
@@ -607,18 +671,20 @@ __all__ = [
     "FiniteProductRequestedSourceBlockRelation",
     "FiniteProductSourceDocumentPlan",
     "FiniteProductTaskBasisDocumentPlan",
+    "FiniteProductTaskBasisValueRequest",
     "lexicographic_relation_order",
     "lower_declared_document_layout",
-    "materialize_prepared_source_documents",
     "materialize_selected_task_basis_documents",
-    "materialize_finite_product_task_basis_documents",
+    "materialize_requested_finite_product_task_basis_values",
     "pack_explicit_coefficient_document_layouts",
     "pack_geometry_payload_row_documents",
     "pack_task_basis_geometry_layouts",
+    "pack_sampled_field_document_values",
     "packed_sampled_field_geometry",
+    "sampled_field_document_ordinals",
     "support_rms_log2_q16",
     "join_basis_complete_row_identity_positions",
-    "pack_basis_autoencoding_packets",
+    "pack_basis_encoder_packets",
     "pack_coefficient_population_sigma",
     "pack_basis_geometry",
     "pack_product_refinement_indices",
@@ -644,13 +710,7 @@ __all__ = [
     "select_basis_layout_positions",
     "select_basis_row_layout_positions",
     "select_coefficient_row_pdf_budget",
-    "synthesize_audio_chirplets",
-    "synthesize_finite_product_chirplets",
-    "synthesize_haar_raster_amplitudes",
     "task_basis_encoder_packet",
-    "accumulate_task_basis_document_span_receipt_relation",
-    "allocate_task_basis_document_receipt_relation",
-    "materialize_task_basis_document_rows",
     "task_basis_complete_population_normalized_span_error",
     "task_basis_document_continuation_schedule",
     "task_basis_document_continuation_span",

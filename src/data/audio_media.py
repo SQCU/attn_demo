@@ -68,6 +68,13 @@ class PackedAudioClips(NamedTuple):
     artifact_ids: torch.Tensor
 
 
+class PackedAudioSampleRows(NamedTuple):
+    """Unique source sample values plus request-order alignment positions."""
+
+    values: torch.Tensor
+    request_positions: torch.Tensor
+
+
 def audio_clip_schedule_geometry(
     population: AudioMediaPopulation,
     schedule: AudioClipSchedule,
@@ -358,14 +365,87 @@ def pack_audio_clips(
     )
 
 
+def read_audio_sample_rows(
+    population: AudioMediaPopulation,
+    source_sample_positions: torch.Tensor,
+    *,
+    device: torch.device | str,
+) -> PackedAudioSampleRows:
+    """Read only requested corpus rows through coalesced immutable ranges."""
+
+    target = torch.device(device)
+    cpu_positions = source_sample_positions.detach().to(
+        device="cpu",
+        dtype=torch.int64,
+    )
+    unique_positions, request_positions = torch.unique(
+        cpu_positions,
+        sorted=True,
+        return_inverse=True,
+    )
+    packed = torch.empty(
+        unique_positions.shape[0],
+        population.channel_count,
+        dtype=torch.float32,
+        pin_memory=target.type == "cuda",
+    )
+    match unique_positions.shape[0]:
+        case 0:
+            pass
+        case _:
+            run_starts = torch.cat(
+                (
+                    unique_positions.new_zeros(1),
+                    torch.nonzero(unique_positions.diff().ne(1)).flatten() + 1,
+                )
+            )
+            run_stops = torch.cat(
+                (
+                    run_starts[1:],
+                    unique_positions.new_tensor((unique_positions.shape[0],)),
+                )
+            )
+            scalar_bytes = population.channel_count * torch.float32.itemsize
+            ranges = tuple(
+                DatasetByteRange(
+                    blob_name=population.corpus_blob,
+                    byte_offset=int(unique_positions[begin]) * scalar_bytes,
+                    byte_length=(end - begin) * scalar_bytes,
+                )
+                for begin, end in zip(
+                    run_starts.tolist(),
+                    run_stops.tolist(),
+                    strict=True,
+                )
+            )
+            destinations = tuple(
+                packed[begin:end].view(torch.uint8).reshape(-1)
+                for begin, end in zip(
+                    run_starts.tolist(),
+                    run_stops.tolist(),
+                    strict=True,
+                )
+            )
+            read_dataset_ranges(population.dataset, ranges, destinations)
+    return PackedAudioSampleRows(
+        values=packed.to(device=target, non_blocking=target.type == "cuda"),
+        request_positions=request_positions.to(
+            device=target,
+            non_blocking=target.type == "cuda",
+        ),
+    )
+
+
 __all__ = [
     "AudioClipSchedule",
     "AudioMediaPopulation",
     "AudioMediaRecord",
     "PackedAudioClips",
+    "PackedAudioSampleRows",
     "audio_clip_schedule_geometry",
     "compile_uniform_audio_clip_schedule",
     "immutable_audio_source_intervals",
     "load_audio_media_population",
     "pack_audio_clips",
+    "read_audio_sample_rows",
 ]

@@ -2,40 +2,32 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 import torch
 
 from .header import (
-    AnalyzedTaskBasisSource,
     FiniteProductSourceDocumentPlan,
-    PackedBasisRows,
+    FiniteProductChirpletEvaluationSummary,
+    FiniteProductChirpletFunctional,
+    FiniteProductTaskBasisValueRequest,
     PackedSampledFieldGeometry,
-    PackedSampledFieldSourceEvidence,
     PackedSampledFields,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
     TaskBasisCoefficientMetricSummary,
-    analyze_finite_product_chirplets,
     box_muller_normal,
     compile_finite_product_task_basis_document_plan,
     counter_uniforms,
     empty_geometry_payload_rows,
-    finite_product_requested_source_block_relation,
-    integer_range,
-    materialize_finite_product_task_basis_documents,
-    packed_sampled_field_geometry,
-    restore_finite_product_requested_source_blocks,
-)
-from .finite_product_chirplet_documents import (
-    FiniteProductChirpletFunctional,
     finite_product_chirplet_functional_digest_operands,
     finite_product_chirplet_functional_from_mapping,
-)
-from .finite_product_chirplet_relation import (
     finite_product_chirplet_task_metric_relation,
+    integer_range,
+    pack_sampled_field_document_values,
+    packed_sampled_field_geometry,
+    sampled_field_document_ordinals,
 )
 from .parametric_scenegraph import (
     ParametricSceneConfig,
@@ -308,64 +300,44 @@ def _motion_field_positions(
     return (field + noise).clamp(0.0, 1.0) * receiver_live[:, None]
 
 
-def _motion_field(
-    sample: ParametricSceneSample,
-    device: torch.device,
-) -> torch.Tensor:
-    return _motion_field_positions(
-        sample,
-        torch.arange(
-            math.prod(sample.support_extents),
-            dtype=torch.int64,
-            device=device,
-        ),
-        device,
-    )
-
-
-def sample_requested_motion_source_blocks(
+def acquire_requested_motion_source_values(
     planned: FiniteProductSourceDocumentPlan[ParametricSceneSample],
-    requested_document_block_ordinals: tuple[torch.Tensor, ...],
+    request: FiniteProductTaskBasisValueRequest,
     device: torch.device,
 ) -> tuple[torch.Tensor, ...]:
-    """Acquire only requested finite-product blocks in request order.
+    """Render only the generic request's deduplicated motion coordinates."""
 
-    Block ordinals are document-local C-order identities. Duplicate block
-    requests share scene rendering and randomness, then reappear in their
-    supplied positions. Terminal partial blocks use the finite-product
-    functional's ordinary zero extension.
-    """
-
-    extents = planned.task_basis.analysis_plan.block_extents.to(
-        dtype=torch.int64,
-        device=device,
-    )
-    blocks: list[torch.Tensor] = []
-    for document, (sample, requested_ordinals) in enumerate(
-        zip(
-            planned.source_samples,
-            requested_document_block_ordinals,
-            strict=True,
-        )
-    ):
-        domain_extents = planned.field_geometry.domain_extents[document]
-        relation = finite_product_requested_source_block_relation(
-            requested_ordinals,
-            domain_extents,
-            extents,
-        )
-        selected_field = _motion_field_positions(
+    return tuple(
+        _motion_field_positions(
             sample,
             relation.unique_domain_ordinals,
             device,
         )
-        blocks.append(
-            restore_finite_product_requested_source_blocks(
-                relation,
-                selected_field,
-            )
+        for sample, relation in zip(
+            planned.source_samples,
+            request.source_blocks,
+            strict=True,
         )
-    return tuple(blocks)
+    )
+
+
+def materialize_motion_evaluation_sampled_fields(
+    planned: FiniteProductSourceDocumentPlan[ParametricSceneSample],
+    device: torch.device,
+) -> PackedSampledFields:
+    """Acquire the complete motion field at an explicit interpretation boundary."""
+
+    return pack_sampled_field_document_values(
+        tuple(
+            _motion_field_positions(sample, ordinals, device)
+            for sample, ordinals in zip(
+                planned.source_samples,
+                sampled_field_document_ordinals(planned.field_geometry),
+                strict=True,
+            )
+        ),
+        planned.field_geometry,
+    )
 
 
 def plan_motion_chirplet_source(
@@ -417,6 +389,11 @@ def plan_motion_chirplet_source(
                 model_configuration["metadata_rvq"]["descriptor_width"]
             ),
         ),
+        source_identities=torch.as_tensor(
+            tuple(int(value) for value in sample_ids),
+            dtype=torch.int64,
+            device=device,
+        ),
     )
 
 
@@ -447,67 +424,23 @@ def _axis_spacings(
     return numerators, denominators
 
 
-def materialize_motion_chirplet_source(
-    planned: FiniteProductSourceDocumentPlan[ParametricSceneSample],
-    device: torch.device,
-) -> AnalyzedTaskBasisSource:
-    """Temporarily materialize the complete field and coefficient target."""
-
-    values = tuple(
-        _motion_field(sample, device)
-        for sample in planned.source_samples
-    )
-    samples = PackedSampledFields(
-        values=torch.cat(values),
-        geometry=planned.field_geometry,
-    )
-    fields = PackedSampledFieldSourceEvidence(
-        samples=samples,
-        source_identities=torch.tensor(
-            tuple(
-                sample.source_identity for sample in planned.source_samples
-            ),
-            dtype=torch.int64,
-            device=device,
-        ),
-    )
-    complete = materialize_finite_product_task_basis_documents(
-        planned.task_basis,
-        analyze_finite_product_chirplets(
-            samples,
-            planned.task_basis.analysis_plan,
-        ),
-    )
-    return AnalyzedTaskBasisSource(
-        complete=complete,
-        source_reference=fields,
-    )
-
-
 def motion_chirplet_task_metric_relation(
-    basis: MotionChirpletConfig,
     prepared: PreparedTaskBasisAutoencoding,
     summary: TaskBasisCoefficientMetricSummary,
-    reconstruction: PackedBasisRows,
+    evaluation_summary: FiniteProductChirpletEvaluationSummary,
 ) -> TaskMetricRelation:
-    target = prepared.target
-    match prepared.source_reference:
-        case PackedSampledFieldSourceEvidence() as fields:
+    match prepared.realized.source_plan:
+        case FiniteProductSourceDocumentPlan() as plan:
             pass
         case unsupported:
             raise TypeError(
                 f"motion metric has no source evidence {unsupported!r}"
             )
     return finite_product_chirplet_task_metric_relation(
-        fields.samples.geometry,
-        basis.functional,
-        fields.source_identities,
-        target,
+        plan.source_identities,
         summary,
-        reconstruction,
-        prepared.encoder.complete_layout,
+        evaluation_summary,
         basis_name="finite_product_motion_chirplet_r3_t1_v1",
-        temporal_axis_names=("time_frame",),
         retained_population_tables=(
             "document",
             "coefficient_time",
@@ -521,11 +454,11 @@ __all__ = [
     "MOTION_SOURCE_FUNCTIONAL_VERSION",
     "MotionChirpletConfig",
     "MotionChirpletSource",
-    "materialize_motion_chirplet_source",
+    "acquire_requested_motion_source_values",
+    "materialize_motion_evaluation_sampled_fields",
     "motion_chirplet_config_from_mapping",
     "motion_chirplet_document_digest_operands",
     "motion_chirplet_task_metric_relation",
     "open_motion_chirplet_source",
     "plan_motion_chirplet_source",
-    "sample_requested_motion_source_blocks",
 ]
