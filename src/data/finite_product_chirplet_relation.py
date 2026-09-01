@@ -5,7 +5,6 @@ from .finite_product_chirplet import (
     FiniteProductChirpletSynthesisAccumulator,
     accumulate_finite_product_chirplet_synthesis_span_,
     allocate_finite_product_chirplet_synthesis_accumulator,
-    finalize_finite_product_chirplet_synthesis_accumulator,
 )
 from .sampled_fields import PackedSampledFields
 from .task_metric_relation import BasisCoefficientMetricCover
@@ -41,7 +40,7 @@ def finalize_finite_product_chirplet_evaluation_accumulator(
 ) -> PackedSampledFields:
     """Expose the synthesized sampled field without an auxiliary metric."""
 
-    return finalize_finite_product_chirplet_synthesis_accumulator(accumulator)
+    return accumulator.reconstructed
 
 
 __all__ = [

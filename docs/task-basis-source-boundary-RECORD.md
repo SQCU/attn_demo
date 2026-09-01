@@ -2624,3 +2624,20 @@ temporal-key precedence, parent relations, and coefficient identities.
 Evidence boundary — static source inspection and diff checks only. Source and
 configuration were not executed, no test or fixture was created, and pytest was
 not invoked.
+
+## R73 — 2026-09-01 — second-wave committed import correction
+
+Revision `f6a4d3d8159fba47941b8b7ca8146b26359dc5b5` was pushed to
+`origin/main` and `ws2hub/runtime/shared-representation-collapse` before
+execution. Changed-file lint and whole-tree bytecode compilation completed on
+the Mac. A clean detached ws-2 worktree at that exact revision then exposed one
+stale import: the reduced finite-product terminal relation referenced a removed
+named finalizer even though the synthesis accumulator already owns the exact
+reconstructed `PackedSampledFields` product.
+
+The executed revision is preserved. This following commit removes the stale
+import and returns the accumulator's composed reconstruction directly; it does
+not reintroduce a wrapper or another source-form carrier.
+
+No test or fixture was created, pytest was not invoked, and no training,
+checkpoint evaluation, or artifact publication was run.
