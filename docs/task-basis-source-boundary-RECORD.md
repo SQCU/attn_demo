@@ -1632,3 +1632,99 @@ evaluation still owns a population-sized reconstruction receipt, metric
 relations still traverse complete covers repeatedly, and source integration
 still realizes complete values before applying PDF plus scalar budget. No
 persistent test or fixture was created and pytest was not invoked.
+
+## R46 — 2026-09-01 — prior and reduction ownership collapse
+
+Authority — the user-authored refactoring requirements are quoted in R26. The
+sole selector remains the two-field complete-row PDF plus scalar budget
+relation; this entry records deletion of work performed outside or repeatedly
+around that selector.
+
+`AnalyzedTaskBasisSource` now contains only the complete coefficient relation
+and intact source evidence. Its optional produced-PDF field and the `None`
+value carried by every non-audio source are deleted. Audio opens the immutable
+PCM population at source-open time but retains the donor dataset configuration
+unopened. Structural producer selection gives uniform audio an empty donor
+selection and gives the Opus producer one immutable donor selection. Donor
+decode and rate-distortion analysis occur only when that producer is selected.
+After the PDF is realized, the transient donor selection is removed and only
+its compact metric receipt remains.
+
+Zero document mass now has one owner: the shared PDF normalizer realizes the
+uniform distribution for that document. The Opus-local mass reduction and
+uniform fallback are deleted. Uniform and Opus continue to enter the identical
+`CoefficientRowPDFSelection` and causal closure reduction.
+
+The complete coefficient-row L2 RMS law now accepts packed values, live scalar
+counts, and document row counts in one source-neutral functional. Haar, audio,
+and finite-product callers no longer compute row energy or construct private
+document-ID/offset scaffolds around the formula. Generalized mixed-radix
+coordinate and ordinal lowering now accepts either one shared extent row or
+one extent row per operand. Finite-product temporal metrics and sampled-field
+metrics consequently delete their private arithmetic, `vmap` wrappers,
+per-document tensor slicing, and host-synchronized document loops.
+
+Field interpretation now obtains metric compatibility and retained
+reconstruction from one domain comparison. Metric arrival/receipt code forwards
+intact product prefixes and uses common tensor-span and sufficient-statistic
+reductions instead of restating every field. Audio presentation transports one
+sample-count and channel-count relation after the source-form comparison has
+established identical target/reconstruction shapes.
+
+Commit `455ca35be1e4a8b03d967cfaaadae7f55f7f5429` (`Collapse prior and
+reduction ownership`) was pushed to `origin/main` and workstation branch
+`runtime/shared-representation-collapse` before execution. A clean detached
+ws-2 worktree at `/home/user/attn_demo-runtime-455ca35b` compiled and imported
+the shared header, source integration, checkpoint evaluator, metric transport,
+and artifact publisher under Torch 2.13.0+cu130. Committed device reductions
+then produced:
+
+> ```text
+> SUPPORT_RMS_MAX_ABS_ERROR 0.0
+> BATCHED_MIXED_RADIX_ROUNDTRIP_MAX_ERROR 0
+> ZERO_MASS_UNIFORM_SELECTED_ROWS_EQUAL True
+> ZERO_MASS_SELECTED_ROW_COUNT 512
+> AUDIO_POPULATION_HAS_OPEN_DONOR False
+> UNIFORM_DONOR_PRIOR_OPERAND_COUNT 0
+> UNIFORM_DONOR_RECEIPT_COUNT 0
+> UNIFORM_AUDIO_COMPLETE_ROWS 577024
+> ```
+
+The uniform audio run used the live immutable PCM service. No Opus population
+was opened or decoded. This establishes lazy producer behavior but does not
+claim complete pre-read skipping: audio still materializes the complete target
+coefficient relation before selection.
+
+## R47 — 2026-09-01 — live Opus rejection and corrected receipt
+
+The first live Opus execution of pushed commit `455ca35b` rejected that
+revision's previously unexercised packed allocation call:
+
+> ```text
+> OPUS_PENDING_PRIOR_OPERAND_COUNT 1
+> TypeError: new_full(): argument 'size' (position 1) must be tuple of ints, not int
+> ```
+
+The executed implementation remains preserved by that pushed commit. Commit
+`17f7b16aa7038679c003172a196039c7ad812435` (`Fix Opus prior packed
+allocation`) changes the scalar length to the required one-dimensional shape
+tuple and was committed and pushed separately before rerunning from clean
+detached worktree `/home/user/attn_demo-runtime-17f7b16a`.
+
+The live immutable PCM and Opus donor services then completed the same source,
+complete analysis, donor telescope, shared PDF/budget selection, and metric
+relation paths:
+
+> ```text
+> OPUS_PENDING_PRIOR_OPERAND_COUNT 1
+> OPUS_RETAINED_PRIOR_OPERAND_COUNT 0
+> OPUS_DONOR_RECEIPT_COUNT 1
+> OPUS_SELECTED_ROWS 72
+> OPUS_PDF_SELECTED_WITH_SHARED_RECEIPT (72,)
+> uniform_complete_coefficient_rows_v1 CODEC_DONOR_TABLE_COUNT 0 TABLE_COUNT 6
+> opus_rate_telescope_complete_coefficient_rows_v1 CODEC_DONOR_TABLE_COUNT 1 TABLE_COUNT 7
+> ```
+
+Thus uniform retains no donor work or donor table, while Opus consumes and
+deletes its transient prior operands and retains exactly one donor metric
+table. No persistent test or fixture was created and pytest was not invoked.
