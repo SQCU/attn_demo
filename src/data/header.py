@@ -61,6 +61,7 @@ from .coefficients import (
     CoefficientLayout,
     CoefficientSubbands,
     coefficient_band_slices,
+    unpack_subbands,
 )
 
 from .basis_geometry import (
@@ -478,4 +479,5 @@ __all__ = [
     "sum_by",
     "task_metric_table",
     "unsigned_remainder",
+    "unpack_subbands",
 ]
