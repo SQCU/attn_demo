@@ -18,7 +18,7 @@ from .header import (
     TaskBasisGeometryLayout,
     complete_task_basis_document_layout,
     complete_task_basis_documents,
-    document_coefficient_row_l2_rms,
+    document_coefficient_value_l2_rms,
     dyadic_product_schedule,
     lower_declared_document_layout,
     materialize_prepared_source_documents,
@@ -255,16 +255,17 @@ def _document_reduction(
     )
     match support_rms_law:
         case "document_coefficient_row_l2_rms_v1":
-            support_rms = document_coefficient_row_l2_rms(
-                packed_values.to(torch.float32).square().sum(1),
-                torch.zeros(
-                    packed_values.shape[0],
+            support_rms = document_coefficient_value_l2_rms(
+                packed_values,
+                torch.full(
+                    (packed_values.shape[0],),
+                    packed_values.shape[1],
                     dtype=torch.int64,
                     device=packed_values.device,
                 ),
-                1,
                 torch.tensor(
                     (packed_values.shape[0],),
+                    dtype=torch.int64,
                     device=packed_values.device,
                 ),
             )[0]
@@ -390,7 +391,6 @@ def _haar_document_reductions_relation(
             dtype=torch.int64,
             device=device,
         ),
-        produced_complete_coefficient_pdf=None,
     )
 
 

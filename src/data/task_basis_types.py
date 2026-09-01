@@ -2,8 +2,6 @@
 
 from typing import NamedTuple
 
-import torch
-
 from .basis_rows import (
     RealizedTaskBasisSelectionRateReceipt,
 )
@@ -34,16 +32,10 @@ class CoefficientRowSelectionPreparation(NamedTuple):
 
 
 class AnalyzedTaskBasisSource(NamedTuple):
-    """Complete documents, evidence, and an optional produced row PDF.
-
-    The produced PDF is a transient source/configuration output consumed when
-    the shared selector is constructed.  It is not a third selector operand
-    and does not survive in ``PreparedTaskBasisAutoencoding``.
-    """
+    """One complete coefficient relation and its source-owned evidence."""
 
     complete: CompleteTaskBasisDocuments
     source_reference: object
-    produced_complete_coefficient_pdf: torch.Tensor | None
 
 
 class PreparedTaskBasisAutoencoding(NamedTuple):

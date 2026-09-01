@@ -745,45 +745,65 @@ def _evaluate_member(
         )
         for values in evaluation["selections"]
     )
+    accumulator_pdf_producers = tuple(
+        accumulator.selection_preparation.complete_coefficient_pdf_producer
+        for accumulator in accumulators
+    )
+    pdf_producers = tuple(
+        producer
+        for position, producer in enumerate(accumulator_pdf_producers)
+        if producer not in accumulator_pdf_producers[:position]
+    )
     for source_identity in evaluation_source_identities:
-        analyzed = analyze_task_basis_source(
-            member.source_case,
-            source,
-            model_values,
-            member.source_configuration,
-            device,
-            (source_identity,),
-        )
-        for accumulator in accumulators:
-            match (
-                publish_artifacts,
-                source_identity
-                in accumulator.representative_source_identities,
-            ):
-                case True, True:
-                    publish_artifact = True
-                case _:
-                    publish_artifact = False
-            _accumulate_identity_selection_evaluation(
-                accumulator,
-                _evaluate_identity_selection(
-                    model,
-                    member.source_case,
-                    source_case_identity,
-                    analyzed,
-                    evaluation,
-                    device,
-                    source_identity,
-                    accumulator.selection_preparation,
-                    accumulator.selection_replay_seed,
-                    member.coefficient_preconditioning,
-                    output_directory,
-                    publish_artifact,
-                    presentation,
-                    physical_row_capacity,
-                ),
+        for pdf_producer in pdf_producers:
+            analyzed = analyze_task_basis_source(
+                member.source_case,
+                source,
+                model_values,
+                member.source_configuration,
+                pdf_producer,
+                device,
+                (source_identity,),
             )
-        del analyzed
+            for accumulator, accumulator_pdf_producer in zip(
+                accumulators,
+                accumulator_pdf_producers,
+                strict=True,
+            ):
+                match accumulator_pdf_producer == pdf_producer:
+                    case False:
+                        continue
+                    case True:
+                        pass
+                match (
+                    publish_artifacts,
+                    source_identity
+                    in accumulator.representative_source_identities,
+                ):
+                    case True, True:
+                        publish_artifact = True
+                    case _:
+                        publish_artifact = False
+                _accumulate_identity_selection_evaluation(
+                    accumulator,
+                    _evaluate_identity_selection(
+                        model,
+                        member.source_case,
+                        source_case_identity,
+                        analyzed,
+                        evaluation,
+                        device,
+                        source_identity,
+                        accumulator.selection_preparation,
+                        accumulator.selection_replay_seed,
+                        member.coefficient_preconditioning,
+                        output_directory,
+                        publish_artifact,
+                        presentation,
+                        physical_row_capacity,
+                    ),
+                )
+            del analyzed
     reports = [
         _complete_selection_evaluation(
             accumulator,

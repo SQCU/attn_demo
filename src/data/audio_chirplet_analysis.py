@@ -45,11 +45,10 @@ from .header import (
     compile_finite_product_pyramid_requested_values,
     complete_task_basis_document_layout,
     complete_task_basis_documents,
-    document_coefficient_row_l2_rms,
+    document_coefficient_value_l2_rms,
     dyadic_product_schedule,
     exclusive_prefix_offsets,
     lexicographic_relation_order,
-    live_row_energy,
     lower_declared_document_layout,
     materialize_prepared_source_documents,
     mix_uint64,
@@ -1158,26 +1157,18 @@ def analyze_audio_chirplet_complete_frame(
         config,
         plan,
     )
-    generator_document_ids = packed_owner_ids(
-        plan.coefficients.document_offsets
-    )
-    row_energy = torch.cat(
+    generator_valid_counts = torch.cat(
         tuple(
-            live_row_energy(
-                values,
-                plan.coefficients.runtime_scalar_counts[document].expand(
-                    values.shape[0]
-                ),
+            plan.coefficients.runtime_scalar_counts[document].expand(
+                values.shape[0]
             )
             for document, values in enumerate(generator_document_values)
         )
     )
-    analysis_counts = plan.coefficients.document_offsets.diff()
-    support_rms = document_coefficient_row_l2_rms(
-        row_energy,
-        generator_document_ids,
-        document_count,
-        analysis_counts,
+    support_rms = document_coefficient_value_l2_rms(
+        torch.cat(generator_document_values),
+        generator_valid_counts,
+        plan.coefficients.document_offsets.diff(),
     )
     prepared = materialize_prepared_source_documents(
         prepared_layout,

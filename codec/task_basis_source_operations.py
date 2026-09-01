@@ -24,6 +24,7 @@ from src.data.audio_chirplet_autoencoding import (
     analyze_audio_chirplet_source,
     audio_chirplet_coefficient_row_boundary,
     open_audio_chirplet_source,
+    realize_audio_chirplet_complete_coefficient_pdf,
 )
 from src.data.audio_chirplet_rate_authority import (
     AudioChirpletSourceEvidence,
@@ -141,6 +142,7 @@ def prepare_task_basis_autoencoding_microbatch(
             sources[member.name],
             model_configuration,
             member.source_configuration,
+            selection_preparation.complete_coefficient_pdf_producer,
             device,
             group.source_identities,
         )
@@ -174,6 +176,7 @@ def analyze_task_basis_source(
     source: object,
     model_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
+    complete_coefficient_pdf_producer: str,
     device: torch.device,
     sample_ids: Sequence[int],
 ) -> AnalyzedTaskBasisSource:
@@ -190,6 +193,7 @@ def analyze_task_basis_source(
                 source_case,
                 model_configuration,
                 source_configuration,
+                complete_coefficient_pdf_producer,
                 device,
                 sample_ids,
             )
@@ -221,9 +225,6 @@ def prepare_analyzed_task_basis_source_autoencoding(
         case AnalyzedTaskBasisSource(
             complete=complete_documents,
             source_reference=source_reference,
-            produced_complete_coefficient_pdf=(
-                produced_complete_coefficient_pdf
-            ),
         ):
             pass
         case unsupported:
@@ -275,17 +276,17 @@ def prepare_analyzed_task_basis_source_autoencoding(
             )
         case (
             "opus_rate_telescope_complete_coefficient_rows_v1",
-            AudioChirpletConfig(),
-            AudioChirpletSourceEvidence(),
+            AudioChirpletConfig() as chirplet,
+            AudioChirpletSourceEvidence() as audio_source_evidence,
         ):
-            match produced_complete_coefficient_pdf:
-                case torch.Tensor() as complete_coefficient_pdf:
-                    pass
-                case unsupported:
-                    raise TypeError(
-                        "audio Opus prior is absent from analyzed source "
-                        f"{unsupported!r}"
-                    )
+            (
+                complete_coefficient_pdf,
+                source_reference,
+            ) = realize_audio_chirplet_complete_coefficient_pdf(
+                audio_source_evidence,
+                complete_documents,
+                chirplet,
+            )
         case unsupported:
             raise TypeError(
                 "unsupported complete coefficient-row PDF producer and "
@@ -300,7 +301,7 @@ def prepare_analyzed_task_basis_source_autoencoding(
         source_identities,
         replay_seed=selection_replay_seed,
     )
-    del complete_coefficient_pdf, produced_complete_coefficient_pdf
+    del complete_coefficient_pdf
     return PreparedTaskBasisAutoencoding(
         source_reference=source_reference,
         target=target,

@@ -296,10 +296,8 @@ def source_form_audio_stream(
 ) -> tuple[tuple[str, torch.Tensor], ...]:
     """Retain source-form audio and its time-indexed false-colour difference."""
 
-    target_sample_counts = []
-    reconstruction_sample_counts = []
-    target_channel_counts = []
-    reconstruction_channel_counts = []
+    sample_counts = []
+    channel_counts = []
     difference_videos = []
     amplitude_denominators = []
     for target, reconstruction in zip(
@@ -314,41 +312,23 @@ def source_form_audio_stream(
             size=difference_video_size,
             difference_magnification=difference_magnification,
         )
-        target_sample_counts.append(target.shape[0])
-        reconstruction_sample_counts.append(reconstruction.shape[0])
-        target_channel_counts.append(target.shape[1])
-        reconstruction_channel_counts.append(reconstruction.shape[1])
+        sample_counts.append(target.shape[0])
+        channel_counts.append(target.shape[1])
         difference_videos.append(difference_video)
         amplitude_denominators.append(amplitude_denominator)
     return (
         (
-            "target_sample_counts",
+            "sample_counts",
             torch.tensor(
-                target_sample_counts,
+                sample_counts,
                 dtype=torch.int64,
                 device=device,
             ),
         ),
         (
-            "reconstruction_sample_counts",
+            "channel_counts",
             torch.tensor(
-                reconstruction_sample_counts,
-                dtype=torch.int64,
-                device=device,
-            ),
-        ),
-        (
-            "target_channel_counts",
-            torch.tensor(
-                target_channel_counts,
-                dtype=torch.int64,
-                device=device,
-            ),
-        ),
-        (
-            "reconstruction_channel_counts",
-            torch.tensor(
-                reconstruction_channel_counts,
+                channel_counts,
                 dtype=torch.int64,
                 device=device,
             ),
@@ -392,24 +372,10 @@ def _artifact_layout(
     difference_video_frame_rate: int = 0,
     difference_magnification: float,
 ) -> SourceFormArtifactLayout:
-    return SourceFormArtifactLayout(
-        source_case=source_case,
-        presentation_case=presentation_case,
-        source_form_functional=source_form_functional,
-        presentation_functional=presentation_functional,
-        selection=selection,
-        selection_replay_seed=selection_replay_seed,
+    return SourceFormArtifactLayout(**locals())._replace(
         representative_source_identities=tuple(
-            int(value) for value in representative_source_identities
-        ),
-        size=size,
-        frame_rate=frame_rate,
-        target_sample_rate=target_sample_rate,
-        reconstruction_sample_rate=reconstruction_sample_rate,
-        difference_video_frame_count=difference_video_frame_count,
-        difference_video_size=difference_video_size,
-        difference_video_frame_rate=difference_video_frame_rate,
-        difference_magnification=difference_magnification,
+            map(int, representative_source_identities)
+        )
     )
 
 
@@ -679,18 +645,9 @@ def _consume_audio_representative(
     reconstruction_cursor: int,
     difference_cursor: int,
 ) -> tuple[dict[str, object], tuple[int, int, int]]:
-    target_sample_count = int(values["target_sample_counts"][position])
-    reconstruction_sample_count = int(
-        values["reconstruction_sample_counts"][position]
-    )
-    target_channel_count = int(values["target_channel_counts"][position])
-    reconstruction_channel_count = int(
-        values["reconstruction_channel_counts"][position]
-    )
-    target_scalar_count = target_sample_count * target_channel_count
-    reconstruction_scalar_count = (
-        reconstruction_sample_count * reconstruction_channel_count
-    )
+    sample_count = int(values["sample_counts"][position])
+    channel_count = int(values["channel_counts"][position])
+    scalar_count = sample_count * channel_count
     target_path = output / (
         f"{prefix}_target_{layout.presentation_functional}.wav"
     )
@@ -700,19 +657,19 @@ def _consume_audio_representative(
     _write_waveform(
         target_path,
         values["target_source_form_waveforms"][
-            target_cursor : target_cursor + target_scalar_count
+            target_cursor : target_cursor + scalar_count
         ],
-        channel_count=target_channel_count,
+        channel_count=channel_count,
         sample_rate=layout.target_sample_rate,
     )
     _write_waveform(
         reconstruction_path,
         values["reconstruction_source_form_waveforms"][
             reconstruction_cursor : (
-                reconstruction_cursor + reconstruction_scalar_count
+                reconstruction_cursor + scalar_count
             )
         ],
-        channel_count=reconstruction_channel_count,
+        channel_count=channel_count,
         sample_rate=layout.reconstruction_sample_rate,
     )
     difference_frame_count = layout.difference_video_frame_count
@@ -744,10 +701,10 @@ def _consume_audio_representative(
             "difference_video": repository_reference(difference_path),
             "target_sample_rate": layout.target_sample_rate,
             "reconstruction_sample_rate": layout.reconstruction_sample_rate,
-            "target_sample_count": target_sample_count,
-            "reconstruction_sample_count": reconstruction_sample_count,
-            "target_channel_count": target_channel_count,
-            "reconstruction_channel_count": reconstruction_channel_count,
+            "target_sample_count": sample_count,
+            "reconstruction_sample_count": sample_count,
+            "target_channel_count": channel_count,
+            "reconstruction_channel_count": channel_count,
             "difference_video_frame_count": difference_frame_count,
             "difference_video_frame_rate": layout.difference_video_frame_rate,
             "amplitude_denominator": float(
@@ -755,8 +712,8 @@ def _consume_audio_representative(
             ),
         },
         (
-            target_scalar_count,
-            reconstruction_scalar_count,
+            scalar_count,
+            scalar_count,
             difference_scalar_count,
         ),
     )

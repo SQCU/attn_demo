@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 import torch
@@ -26,6 +26,7 @@ from .audio_media import (
     AudioClipSchedule,
     AudioMediaPopulation,
     PackedAudioClips,
+    compile_uniform_audio_clip_schedule,
     immutable_audio_source_intervals,
     pack_audio_clips,
 )
@@ -57,16 +58,23 @@ class OpusPacketReanalysisRateAuthorityConfig(NamedTuple):
 
 class AudioChirpletRateAuthorityPopulation(NamedTuple):
     media: AudioMediaPopulation
-    donor: AudioOpusDonorPopulation
+    donor_dataset_configuration: Mapping[str, object]
     authority: OpusPacketReanalysisRateAuthorityConfig
 
 
+class AudioChirpletDonorSelection(NamedTuple):
+    """One immutable donor population and its selected packet ladder."""
+
+    population: AudioOpusDonorPopulation
+    selection: PackedAudioOpusDonorSelection
+
+
 class AudioChirpletRateAuthoritySelection(NamedTuple):
-    """One identity-selected donor ladder reused by PCM and Opus reads."""
+    """One source schedule plus its structurally selected PDF evidence."""
 
     population: AudioChirpletRateAuthorityPopulation
-    donor_selection: PackedAudioOpusDonorSelection
     source_schedule: AudioClipSchedule
+    donor_selections: tuple[AudioChirpletDonorSelection, ...]
 
 
 class PackedAudioChirpletDonorMetricReceipt(NamedTuple):
@@ -88,6 +96,13 @@ class AudioChirpletDonorPrior(NamedTuple):
     metrics: PackedAudioChirpletDonorMetricReceipt
 
 
+class AudioChirpletDonorPriorOperands(NamedTuple):
+    """Transient donor operands retained only until PDF realization."""
+
+    donor: AudioChirpletDonorSelection
+    generator_to_serialized_row_positions: torch.Tensor
+
+
 class AudioChirpletSourceEvidence(NamedTuple):
     """Intact source PCM/identity relation plus compact codec receipts.
 
@@ -98,7 +113,8 @@ class AudioChirpletSourceEvidence(NamedTuple):
 
     source_clips: PackedAudioClips
     coefficient_documents: ImmutableCoefficientDocumentAuthority
-    donor_receipt: PackedAudioChirpletDonorMetricReceipt
+    donor_prior_operands: tuple[AudioChirpletDonorPriorOperands, ...]
+    donor_receipts: tuple[PackedAudioChirpletDonorMetricReceipt, ...]
 
 
 def audio_chirplet_rate_authority_from_source_configuration(
@@ -150,52 +166,76 @@ def open_audio_chirplet_rate_authority(
     donor_dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
 ) -> AudioChirpletRateAuthorityPopulation:
-    """Resolve separately immutable PCM and Opus donor identities."""
+    """Open PCM while retaining the immutable donor configuration unopened."""
 
     authority = audio_chirplet_rate_authority_from_source_configuration(
         source_configuration
     )
-    donor = open_audio_opus_donor_population(
-        donor_dataset_configuration,
+    return AudioChirpletRateAuthorityPopulation(
         media,
-        manifest_blob=authority.packet_manifest_blob,
-        packet_blob=authority.packet_blob,
-        discovery_configuration=authority.donor_discovery,
-        decoder_timeout_seconds=authority.decoder_timeout_seconds,
+        donor_dataset_configuration,
+        authority,
     )
-    return AudioChirpletRateAuthorityPopulation(media, donor, authority)
 
 
 def select_audio_chirplet_rate_authority(
     population: AudioChirpletRateAuthorityPopulation,
-    sample_ids,
+    sample_ids: Sequence[int] | torch.Tensor,
+    complete_coefficient_pdf_producer: str,
 ) -> AudioChirpletRateAuthoritySelection:
-    """Realize one donor-tile relation for both source and rate observations."""
+    """Select source intervals under the configured PDF-producer law."""
 
     authority = population.authority
-    donor_selection = select_audio_opus_donor_tiles(
-        population.donor,
-        sample_ids,
-        duration_classes_seconds=authority.duration_classes_seconds,
-        configured_bitrates=authority.configured_bitrates,
-        sampling_seed=authority.sampling_seed,
-    )
+    match complete_coefficient_pdf_producer:
+        case "uniform_complete_coefficient_rows_v1":
+            source_schedule = compile_uniform_audio_clip_schedule(
+                torch.as_tensor(sample_ids, dtype=torch.int64, device="cpu"),
+                population.media,
+                durations_seconds=authority.duration_classes_seconds,
+                sampling_seed=authority.sampling_seed,
+            )
+            donor_selections = ()
+        case "opus_rate_telescope_complete_coefficient_rows_v1":
+            donor = open_audio_opus_donor_population(
+                population.donor_dataset_configuration,
+                population.media,
+                manifest_blob=authority.packet_manifest_blob,
+                packet_blob=authority.packet_blob,
+                discovery_configuration=authority.donor_discovery,
+                decoder_timeout_seconds=authority.decoder_timeout_seconds,
+            )
+            donor_selection = select_audio_opus_donor_tiles(
+                donor,
+                sample_ids,
+                duration_classes_seconds=authority.duration_classes_seconds,
+                configured_bitrates=authority.configured_bitrates,
+                sampling_seed=authority.sampling_seed,
+            )
+            source_schedule = audio_opus_source_schedule(
+                donor,
+                donor_selection,
+            )
+            donor_selections = (
+                AudioChirpletDonorSelection(donor, donor_selection),
+            )
+        case unsupported:
+            raise TypeError(
+                "unsupported audio complete coefficient-row PDF producer "
+                f"{unsupported!r}"
+            )
     return AudioChirpletRateAuthoritySelection(
-        population=population,
-        donor_selection=donor_selection,
-        source_schedule=audio_opus_source_schedule(
-            population.donor,
-            donor_selection,
-        ),
+        population,
+        source_schedule,
+        donor_selections,
     )
 
 
-def sample_opus_source_clips(
+def sample_audio_chirplet_source_clips(
     selected: AudioChirpletRateAuthoritySelection,
     *,
     device: torch.device | str,
 ) -> PackedAudioClips:
-    """Stream original PCM from one already-selected donor interval."""
+    """Stream original PCM from one already-selected source interval."""
 
     match selected:
         case AudioChirpletRateAuthoritySelection(
@@ -211,7 +251,7 @@ def sample_opus_source_clips(
             raise TypeError(f"unsupported audio rate selection {unsupported!r}")
 
 
-def immutable_opus_source_intervals(
+def immutable_audio_chirplet_source_intervals(
     selected: AudioChirpletRateAuthoritySelection,
 ) -> tuple[ImmutableSourceIntervalIdentity, ...]:
     """Bind selected original PCM ranges before their values are fetched."""
@@ -230,19 +270,16 @@ def immutable_opus_source_intervals(
 
 
 def sample_opus_packet_donor_observation(
-    selected: AudioChirpletRateAuthoritySelection,
+    selected: AudioChirpletDonorSelection,
     *,
     device: torch.device | str,
 ) -> PackedDecodedAudioOpusDonor:
     """Fetch and decode the Opus ladder from the same donor selection."""
 
     match selected:
-        case AudioChirpletRateAuthoritySelection(
-            population=population,
-            donor_selection=donor_selection,
-        ):
+        case AudioChirpletDonorSelection(population, donor_selection):
             return decode_audio_opus_donor_selection(
-                population.donor,
+                population,
                 donor_selection,
                 device=device,
             )
@@ -341,17 +378,6 @@ def audio_chirplet_donor_prior(
             )
 
     positive_telescope_rows = complete_coefficient_pdf > 0
-    document_pdf_mass = complete_coefficient_pdf.new_zeros(document_count)
-    document_pdf_mass.index_add_(
-        0,
-        target_rows.layout.document_ids,
-        complete_coefficient_pdf,
-    )
-    complete_coefficient_pdf = torch.where(
-        document_pdf_mass.index_select(0, target_rows.layout.document_ids) > 0,
-        complete_coefficient_pdf,
-        torch.ones_like(complete_coefficient_pdf),
-    )
     return AudioChirpletDonorPrior(
         complete_coefficient_pdf=complete_coefficient_pdf,
         metrics=PackedAudioChirpletDonorMetricReceipt(
@@ -375,6 +401,8 @@ def audio_chirplet_donor_prior(
 
 __all__ = [
     "AudioChirpletDonorPrior",
+    "AudioChirpletDonorPriorOperands",
+    "AudioChirpletDonorSelection",
     "AudioChirpletSourceEvidence",
     "AudioChirpletRateAuthorityPopulation",
     "AudioChirpletRateAuthoritySelection",
@@ -382,9 +410,9 @@ __all__ = [
     "PackedAudioChirpletDonorMetricReceipt",
     "audio_chirplet_donor_prior",
     "audio_chirplet_rate_authority_from_source_configuration",
-    "immutable_opus_source_intervals",
+    "immutable_audio_chirplet_source_intervals",
     "open_audio_chirplet_rate_authority",
     "sample_opus_packet_donor_observation",
-    "sample_opus_source_clips",
+    "sample_audio_chirplet_source_clips",
     "select_audio_chirplet_rate_authority",
 ]

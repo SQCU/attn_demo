@@ -56,20 +56,11 @@ def _packed_field_coordinates(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Apply the shared mixed-radix lowering to each ragged document."""
 
-    document_count = domain_extents.shape[0]
     document_ids = packed_owner_ids(document_offsets)
     local_positions = packed_owner_local_positions(document_offsets)
-    coordinates = torch.cat(
-        tuple(
-            mixed_radix_coordinates(
-                local_positions[
-                    int(document_offsets[document]):
-                    int(document_offsets[document + 1])
-                ],
-                domain_extents[document],
-            )
-            for document in range(document_count)
-        )
+    coordinates = mixed_radix_coordinates(
+        local_positions,
+        domain_extents.index_select(0, document_ids),
     )
     return document_ids, coordinates
 
@@ -152,7 +143,7 @@ def undefined_packed_field_temporal_metric_relation(
     )
 
 
-def packed_field_temporal_metric_relation(
+def _matched_packed_field_temporal_metric_relation(
     source_identities: torch.Tensor,
     target: PackedSampledFields,
     reconstruction: PackedSampledFields,
@@ -164,21 +155,6 @@ def packed_field_temporal_metric_relation(
     support_axis_ordinals: tuple[int, ...],
 ) -> TaskMetricRelation:
     """Measure one ragged field population at its full temporal product."""
-
-    match packed_field_domains_match(
-        target,
-        reconstruction,
-    ):
-        case True:
-            pass
-        case False:
-            return undefined_packed_field_temporal_metric_relation(
-                source_identities,
-                target.values,
-                functional_name=functional_name,
-                temporal_axis_names=temporal_axis_names,
-                support_axis_names=support_axis_names,
-            )
     document_count = target.geometry.domain_extents.shape[0]
     scalar_capacity = target.values.shape[1]
     document_ids, coordinates = _packed_field_coordinates(
@@ -398,6 +374,72 @@ def packed_field_temporal_metric_relation(
     )
 
 
+def _packed_field_temporal_metric_result(
+    source_identities: torch.Tensor,
+    target: PackedSampledFields,
+    reconstruction: PackedSampledFields,
+    *,
+    functional_name: str,
+    temporal_axis_names: tuple[str, ...],
+    temporal_axis_ordinals: tuple[int, ...],
+    support_axis_names: tuple[str, ...],
+    support_axis_ordinals: tuple[int, ...],
+) -> tuple[TaskMetricRelation, PackedSampledFields | None]:
+    """Measure and retain compatibility from one literal domain comparison."""
+
+    match packed_field_domains_match(target, reconstruction):
+        case False:
+            return (
+                undefined_packed_field_temporal_metric_relation(
+                    source_identities,
+                    target.values,
+                    functional_name=functional_name,
+                    temporal_axis_names=temporal_axis_names,
+                    support_axis_names=support_axis_names,
+                ),
+                None,
+            )
+        case True:
+            return (
+                _matched_packed_field_temporal_metric_relation(
+                    source_identities,
+                    target,
+                    reconstruction,
+                    functional_name=functional_name,
+                    temporal_axis_names=temporal_axis_names,
+                    temporal_axis_ordinals=temporal_axis_ordinals,
+                    support_axis_names=support_axis_names,
+                    support_axis_ordinals=support_axis_ordinals,
+                ),
+                reconstruction,
+            )
+
+
+def packed_field_temporal_metric_relation(
+    source_identities: torch.Tensor,
+    target: PackedSampledFields,
+    reconstruction: PackedSampledFields,
+    *,
+    functional_name: str,
+    temporal_axis_names: tuple[str, ...],
+    temporal_axis_ordinals: tuple[int, ...],
+    support_axis_names: tuple[str, ...],
+    support_axis_ordinals: tuple[int, ...],
+) -> TaskMetricRelation:
+    """Measure one ragged field population at its full temporal product."""
+
+    return _packed_field_temporal_metric_result(
+        source_identities,
+        target,
+        reconstruction,
+        functional_name=functional_name,
+        temporal_axis_names=temporal_axis_names,
+        temporal_axis_ordinals=temporal_axis_ordinals,
+        support_axis_names=support_axis_names,
+        support_axis_ordinals=support_axis_ordinals,
+    )[0]
+
+
 def packed_field_task_basis_interpretation(
     source_identities: torch.Tensor,
     target: PackedSampledFields,
@@ -411,7 +453,7 @@ def packed_field_task_basis_interpretation(
 ) -> TaskBasisInterpretation:
     """Build the one secondary-field interpretation from a synthesized pair."""
 
-    relation = packed_field_temporal_metric_relation(
+    relation, retained_reconstruction = _packed_field_temporal_metric_result(
         source_identities,
         target,
         reconstruction,
@@ -421,11 +463,6 @@ def packed_field_task_basis_interpretation(
         support_axis_names=support_axis_names,
         support_axis_ordinals=support_axis_ordinals,
     )
-    match packed_field_domains_match(target, reconstruction):
-        case True:
-            retained_reconstruction = reconstruction
-        case False:
-            retained_reconstruction = None
     return TaskBasisInterpretation(
         relation=relation,
         target=target,
@@ -433,50 +470,29 @@ def packed_field_task_basis_interpretation(
     )
 
 
-def _selected_packed_field_document_pairs(
-    target: PackedSampledFields,
-    reconstruction: PackedSampledFields,
+def _selected_packed_field_documents(
+    fields: PackedSampledFields,
     selected_documents: Sequence[int],
-) -> tuple[tuple[torch.Tensor, ...], tuple[torch.Tensor, ...]]:
-    """Extract selected target/reconstruction fields in packed document order."""
+) -> tuple[torch.Tensor, ...]:
+    """Extract selected fields through the one packed-document projection."""
 
-    target_fields = []
-    reconstruction_fields = []
+    selected_fields = []
     for document in selected_documents:
-        target_begin = int(target.geometry.document_offsets[document])
-        target_end = int(target.geometry.document_offsets[document + 1])
-        target_extents = tuple(
-            int(value) for value in target.geometry.domain_extents[document]
+        begin = int(fields.geometry.document_offsets[document])
+        end = int(fields.geometry.document_offsets[document + 1])
+        extents = tuple(
+            int(value) for value in fields.geometry.domain_extents[document]
         )
-        target_scalar_count = int(
-            target.geometry.runtime_scalar_counts[document]
+        scalar_count = int(
+            fields.geometry.runtime_scalar_counts[document]
         )
-        target_fields.append(
-            target.values[
-                target_begin:target_end,
-                :target_scalar_count,
-            ].reshape(*target_extents, target_scalar_count)
+        selected_fields.append(
+            fields.values[begin:end, :scalar_count].reshape(
+                *extents,
+                scalar_count,
+            )
         )
-        reconstruction_begin = int(
-            reconstruction.geometry.document_offsets[document]
-        )
-        reconstruction_end = int(
-            reconstruction.geometry.document_offsets[document + 1]
-        )
-        reconstruction_extents = tuple(
-            int(value)
-            for value in reconstruction.geometry.domain_extents[document]
-        )
-        reconstruction_scalar_count = int(
-            reconstruction.geometry.runtime_scalar_counts[document]
-        )
-        reconstruction_fields.append(
-            reconstruction.values[
-                reconstruction_begin:reconstruction_end,
-                :reconstruction_scalar_count,
-            ].reshape(*reconstruction_extents, reconstruction_scalar_count)
-        )
-    return tuple(target_fields), tuple(reconstruction_fields)
+    return tuple(selected_fields)
 
 
 def selected_representative_packed_field_pairs(
@@ -495,12 +511,15 @@ def selected_representative_packed_field_pairs(
         task_metric_table(relation, "document"),
         representative_source_identities,
     )
-    target_fields, reconstruction_fields = _selected_packed_field_document_pairs(
-        target,
-        reconstruction,
-        tuple(int(value) for value in selected),
+    selected_documents = tuple(int(value) for value in selected)
+    return (
+        selected,
+        _selected_packed_field_documents(target, selected_documents),
+        _selected_packed_field_documents(
+            reconstruction,
+            selected_documents,
+        ),
     )
-    return selected, target_fields, reconstruction_fields
 
 
 __all__ = [

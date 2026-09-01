@@ -140,24 +140,22 @@ def _task_metric_relation_arrival_layout(
         floating_offset = statistic_span[1]
         tables.append(
             TaskMetricTableArrivalLayout(
-                name=table.name,
-                axis_names=table.axis_names,
-                population_row_count=population_row_count,
-                axis_coordinate_shape=axis_coordinate_shape,
-                axis_coordinate_span=axis_coordinate_span,
-                metric_names=table.metric_names,
-                metric_column_shape=metric_column_shape,
-                metric_column_span=metric_column_span,
-                count_span=count_span,
-                statistic_span=statistic_span,
+                *table[:2],
+                population_row_count,
+                axis_coordinate_shape,
+                axis_coordinate_span,
+                table.metric_names,
+                metric_column_shape,
+                metric_column_span,
+                count_span,
+                statistic_span,
             )
         )
     return TaskMetricRelationArrivalLayout(
-        basis_name=relation.basis_name,
-        retained_population_tables=relation.retained_population_tables,
-        tables=tuple(tables),
-        integer_length=integer_offset,
-        floating_length=floating_offset,
+        *relation[:2],
+        tuple(tables),
+        integer_offset,
+        floating_offset,
     )
 
 
@@ -225,26 +223,6 @@ def _task_metric_table_device_statistics(
         for metric_position in range(table.metric_columns.shape[1])
     )
     match summaries:
-        case (first, *remaining):
-            ordered = (first,) + tuple(remaining)
-            counts = torch.cat(
-                (
-                    torch.stack(tuple(item.finite_count for item in ordered)),
-                    torch.stack(
-                        tuple(item.undefined_count for item in ordered)
-                    ),
-                )
-            )
-            statistics = torch.cat(
-                (
-                    torch.stack(tuple(item.finite_sum for item in ordered)),
-                    torch.stack(
-                        tuple(item.finite_square_sum for item in ordered)
-                    ),
-                    torch.stack(tuple(item.minimum for item in ordered)),
-                    torch.stack(tuple(item.maximum for item in ordered)),
-                )
-            )
         case ():
             counts = torch.empty(
                 (0,),
@@ -256,6 +234,13 @@ def _task_metric_table_device_statistics(
                 dtype=torch.float64,
                 device=table.metric_columns.device,
             )
+        case _:
+            counts = torch.stack(
+                tuple(torch.stack(summary[:2]) for summary in summaries)
+            ).transpose(0, 1).reshape(-1)
+            statistics = torch.stack(
+                tuple(torch.stack(summary[2:]) for summary in summaries)
+            ).transpose(0, 1).reshape(-1)
     return counts, statistics
 
 
@@ -267,6 +252,16 @@ def _copy_tensor_into_arrival_span(
     destination.narrow(0, span[0], span[1] - span[0]).view(
         source.shape
     ).copy_(source.detach())
+
+
+def _tensor_from_arrival_span(
+    values: torch.Tensor,
+    span: tuple[int, int],
+    shape: tuple[int, int],
+) -> torch.Tensor:
+    """View one typed arrival span through its retained table shape."""
+
+    return values.narrow(0, span[0], span[1] - span[0]).view(shape)
 
 
 class TaskMetricRelationArrivalPublisher:
@@ -310,12 +305,11 @@ class TaskMetricRelationArrivalPublisher:
                 CudaDoubleBufferedArrivalPublisher() as integer_backend,
                 CudaDoubleBufferedArrivalPublisher() as floating_backend,
             ):
-                compatible = (
+                match (
                     integer_backend.shape == torch.Size((layout.integer_length,)),
                     floating_backend.shape
                     == torch.Size((layout.floating_length,)),
-                )
-                match compatible:
+                ):
                     case True, True:
                         return True
                     case _:
@@ -398,9 +392,9 @@ class TaskMetricRelationArrivalPublisher:
                     statistics,
                 )
         return TaskMetricRelationArrival(
-            layout=layout,
-            integers=integer_write.publish(producer_stream=stream),
-            floating=floating_write.publish(producer_stream=stream),
+            layout,
+            integer_write.publish(producer_stream=stream),
+            floating_write.publish(producer_stream=stream),
         )
 
 
@@ -430,38 +424,31 @@ def consume_task_metric_relation_arrival(
         )
         tables.append(
             TaskMetricTableHostReceipt(
-                name=layout.name,
-                axis_names=layout.axis_names,
-                population_row_count=layout.population_row_count,
-                axis_coordinates=integers.narrow(
-                    0,
-                    layout.axis_coordinate_span[0],
-                    layout.axis_coordinate_span[1]
-                    - layout.axis_coordinate_span[0],
-                ).view(layout.axis_coordinate_shape),
-                metric_names=layout.metric_names,
-                metric_columns=floating.narrow(
-                    0,
-                    layout.metric_column_span[0],
-                    layout.metric_column_span[1]
-                    - layout.metric_column_span[0],
-                ).view(layout.metric_column_shape),
-                finite_counts=counts[:metric_count],
-                undefined_counts=counts[metric_count:],
-                finite_sums=statistics[:metric_count],
-                finite_square_sums=statistics[
+                *layout[:3],
+                _tensor_from_arrival_span(
+                    integers,
+                    layout.axis_coordinate_span,
+                    layout.axis_coordinate_shape,
+                ),
+                layout.metric_names,
+                _tensor_from_arrival_span(
+                    floating,
+                    layout.metric_column_span,
+                    layout.metric_column_shape,
+                ),
+                counts[:metric_count],
+                counts[metric_count:],
+                statistics[:metric_count],
+                statistics[
                     metric_count : metric_count * 2
                 ],
-                minimums=statistics[metric_count * 2 : metric_count * 3],
-                maximums=statistics[metric_count * 3 :],
+                statistics[metric_count * 2 : metric_count * 3],
+                statistics[metric_count * 3 :],
             )
         )
     return TaskMetricRelationHostReceipt(
-        basis_name=arrival.layout.basis_name,
-        retained_population_tables=(
-            arrival.layout.retained_population_tables
-        ),
-        tables=tuple(tables),
+        *arrival.layout[:2],
+        tuple(tables),
     )
 
 
@@ -557,6 +544,25 @@ def concatenate_task_metric_relation_receipts(
     """Combine host receipts without reconstructing suppressed populations."""
 
     first = relations[0]
+
+    def stacked_table_field(table_index: int, field: str) -> torch.Tensor:
+        return torch.stack(
+            tuple(
+                getattr(relation.tables[table_index], field)
+                for relation in relations
+            )
+        )
+
+    summed_fields = (
+        "finite_counts",
+        "undefined_counts",
+        "finite_sums",
+        "finite_square_sums",
+    )
+    extrema = (
+        ("minimums", "amin"),
+        ("maximums", "amax"),
+    )
     return first._replace(
         tables=tuple(
             first_table._replace(
@@ -576,42 +582,17 @@ def concatenate_task_metric_relation_receipts(
                         for relation in relations
                     )
                 ),
-                finite_counts=torch.stack(
-                    tuple(
-                        relation.tables[table_index].finite_counts
-                        for relation in relations
-                    )
-                ).sum(0),
-                undefined_counts=torch.stack(
-                    tuple(
-                        relation.tables[table_index].undefined_counts
-                        for relation in relations
-                    )
-                ).sum(0),
-                finite_sums=torch.stack(
-                    tuple(
-                        relation.tables[table_index].finite_sums
-                        for relation in relations
-                    )
-                ).sum(0),
-                finite_square_sums=torch.stack(
-                    tuple(
-                        relation.tables[table_index].finite_square_sums
-                        for relation in relations
-                    )
-                ).sum(0),
-                minimums=torch.stack(
-                    tuple(
-                        relation.tables[table_index].minimums
-                        for relation in relations
-                    )
-                ).amin(0),
-                maximums=torch.stack(
-                    tuple(
-                        relation.tables[table_index].maximums
-                        for relation in relations
-                    )
-                ).amax(0),
+                **{
+                    field: stacked_table_field(table_index, field).sum(0)
+                    for field in summed_fields
+                },
+                **{
+                    field: getattr(
+                        stacked_table_field(table_index, field),
+                        reduction,
+                    )(0)
+                    for field, reduction in extrema
+                },
             )
             for table_index, first_table in enumerate(first.tables)
         ),

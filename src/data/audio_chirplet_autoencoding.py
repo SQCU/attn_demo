@@ -12,16 +12,20 @@ from .audio_chirplet_analysis import (
 )
 from .audio_chirplet_rate_authority import (
     AudioChirpletDonorPrior,
+    AudioChirpletDonorPriorOperands,
     AudioChirpletRateAuthorityPopulation,
     AudioChirpletSourceEvidence,
     audio_chirplet_donor_prior,
-    immutable_opus_source_intervals,
+    immutable_audio_chirplet_source_intervals,
     open_audio_chirplet_rate_authority,
     sample_opus_packet_donor_observation,
-    sample_opus_source_clips,
+    sample_audio_chirplet_source_clips,
     select_audio_chirplet_rate_authority,
 )
-from .audio_chirplet_types import WINDOW_FAMILY_ADDRESS_COLUMN
+from .audio_chirplet_types import (
+    AudioChirpletConfig,
+    WINDOW_FAMILY_ADDRESS_COLUMN,
+)
 from .audio_media import (
     audio_clip_schedule_geometry,
     load_audio_media_population,
@@ -29,6 +33,7 @@ from .audio_media import (
 from .header import (
     AnalyzedTaskBasisSource,
     CoefficientRowPopulationCoordinateLaw,
+    CompleteTaskBasisDocuments,
     PackedBasisRows,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
@@ -100,6 +105,7 @@ def analyze_audio_chirplet_source(
     chirplet,
     model_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
+    complete_coefficient_pdf_producer: str,
     device: torch.device,
     sample_ids: Sequence[int],
 ) -> AnalyzedTaskBasisSource:
@@ -111,10 +117,11 @@ def analyze_audio_chirplet_source(
             selected = select_audio_chirplet_rate_authority(
                 authority,
                 sample_ids,
+                complete_coefficient_pdf_producer,
             )
         case values:
             raise TypeError(f"unsupported audio rate preparation {values!r}")
-    source_intervals = immutable_opus_source_intervals(selected)
+    source_intervals = immutable_audio_chirplet_source_intervals(selected)
     schedule = selected.source_schedule
     analysis_plan = compile_audio_complete_frame_analysis_plan(
         audio_clip_schedule_geometry(
@@ -132,11 +139,7 @@ def analyze_audio_chirplet_source(
         sample_rate=selected.population.media.sample_rate,
         channel_count=selected.population.media.channel_count,
     )
-    clips = sample_opus_source_clips(selected, device=device)
-    observation = sample_opus_packet_donor_observation(
-        selected,
-        device=device,
-    )
+    clips = sample_audio_chirplet_source_clips(selected, device=device)
     metadata = model_configuration["metadata_rvq"]
     complete_analysis = analyze_audio_chirplet_complete_frame(
         clips,
@@ -145,24 +148,63 @@ def analyze_audio_chirplet_source(
         descriptor_width=int(metadata["descriptor_width"]),
     )
     complete = complete_analysis.complete
-    donor = audio_chirplet_donor_prior(
-        complete,
-        complete_analysis.generator_to_serialized_row_positions,
-        chirplet,
-        observation,
-    )
-    match donor:
-        case AudioChirpletDonorPrior(complete_coefficient_pdf, metrics):
-            source_reference = AudioChirpletSourceEvidence(
-                source_clips=clips,
-                coefficient_documents=coefficient_documents,
-                donor_receipt=metrics,
+    match selected.donor_selections:
+        case ():
+            donor_prior_operands = ()
+        case (donor,):
+            donor_prior_operands = (
+                AudioChirpletDonorPriorOperands(
+                    donor,
+                    complete_analysis.generator_to_serialized_row_positions,
+                ),
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported audio donor selections {unsupported!r}"
             )
     return AnalyzedTaskBasisSource(
         complete=complete,
-        source_reference=source_reference,
-        produced_complete_coefficient_pdf=complete_coefficient_pdf,
+        source_reference=AudioChirpletSourceEvidence(
+            source_clips=clips,
+            coefficient_documents=coefficient_documents,
+            donor_prior_operands=donor_prior_operands,
+            donor_receipts=(),
+        ),
     )
+
+
+def realize_audio_chirplet_complete_coefficient_pdf(
+    source_evidence: AudioChirpletSourceEvidence,
+    complete: CompleteTaskBasisDocuments,
+    chirplet: AudioChirpletConfig,
+) -> tuple[torch.Tensor, AudioChirpletSourceEvidence]:
+    """Realize the explicitly selected Opus prior after source analysis."""
+
+    match source_evidence.donor_prior_operands:
+        case (AudioChirpletDonorPriorOperands(
+            donor_selection,
+            generator_to_serialized_row_positions,
+        ),):
+            donor = audio_chirplet_donor_prior(
+                complete,
+                generator_to_serialized_row_positions,
+                chirplet,
+                sample_opus_packet_donor_observation(
+                    donor_selection,
+                    device=complete.values.device,
+                ),
+            )
+        case unsupported:
+            raise TypeError(
+                "audio Opus PDF producer has incompatible source evidence "
+                f"{unsupported!r}"
+            )
+    match donor:
+        case AudioChirpletDonorPrior(complete_coefficient_pdf, metrics):
+            return complete_coefficient_pdf, source_evidence._replace(
+                donor_prior_operands=(),
+                donor_receipts=(metrics,),
+            )
 
 
 __all__ = [
@@ -171,4 +213,5 @@ __all__ = [
     "audio_chirplet_coefficient_row_boundary",
     "audio_chirplet_row_statistical_coordinates",
     "open_audio_chirplet_source",
+    "realize_audio_chirplet_complete_coefficient_pdf",
 ]

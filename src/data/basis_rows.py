@@ -9,7 +9,7 @@ import torch
 from typing import TYPE_CHECKING
 
 from .product_refinement import ProductRefinementIndex
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 match TYPE_CHECKING:
     case True:
@@ -139,21 +139,26 @@ def live_row_energy(
     ).sum(1)
 
 
-def document_coefficient_row_l2_rms(
-    row_energy: torch.Tensor,
-    document_ids: torch.Tensor,
-    document_count: int,
-    row_counts: torch.Tensor,
+def document_coefficient_value_l2_rms(
+    values: torch.Tensor,
+    valid_counts: torch.Tensor,
+    document_row_counts: torch.Tensor,
 ) -> torch.Tensor:
-    """THE ``document_coefficient_row_l2_rms_v1`` law: sqrt(sum E / rows)."""
+    """THE document coefficient-row L2 RMS over live value lanes."""
 
-    energy = torch.zeros(
+    document_offsets = exclusive_prefix_offsets(document_row_counts)
+    document_ids = packed_owner_ids(document_offsets)
+    document_count = document_row_counts.shape[0]
+    energy = values.new_zeros(
         document_count,
         dtype=torch.float32,
-        device=row_energy.device,
-    ).index_add(0, document_ids, row_energy.to(torch.float32))
+    ).index_add(
+        0,
+        document_ids,
+        live_row_energy(values, valid_counts),
+    )
     return torch.sqrt(
-        energy / row_counts.to(torch.float32).clamp_min(1.0)
+        energy / document_row_counts.to(torch.float32).clamp_min(1.0)
     ).clamp_min(torch.finfo(torch.float32).tiny)
 
 
@@ -451,7 +456,7 @@ __all__ = [
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "RealizedTaskBasisSelectionRateReceipt",
     "align_basis_rows",
-    "document_coefficient_row_l2_rms",
+    "document_coefficient_value_l2_rms",
     "live_row_energy",
     "live_scalar_mask",
     "basis_graph_field_document_relation",

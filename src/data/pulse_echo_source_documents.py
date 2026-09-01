@@ -724,7 +724,6 @@ def materialize_pulse_echo_source(
     return AnalyzedTaskBasisSource(
         complete=complete,
         source_reference=fields,
-        produced_complete_coefficient_pdf=None,
     )
 
 

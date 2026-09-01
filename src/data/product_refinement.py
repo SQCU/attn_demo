@@ -181,26 +181,48 @@ def mixed_radix_coordinates(
     ordinals: torch.Tensor,
     extents: torch.Tensor,
 ) -> torch.Tensor:
-    """THE mixed-radix ordinal-to-coordinate decomposition (C-order)."""
+    """THE row-batched mixed-radix ordinal decomposition in C-order."""
 
+    match extents.ndim:
+        case 1:
+            row_extents = extents[None].expand(ordinals.shape[0], -1)
+        case 2:
+            row_extents = extents
+        case unsupported:
+            raise ValueError(
+                f"mixed-radix extents have unsupported rank {unsupported}"
+            )
     remaining = ordinals
     coordinate_columns: list[torch.Tensor] = []
-    for axis in reversed(range(extents.shape[0])):
-        extent = extents[axis]
+    for axis in reversed(range(row_extents.shape[1])):
+        extent = row_extents[:, axis]
         coordinate_columns.append(torch.remainder(remaining, extent))
         remaining = torch.div(remaining, extent, rounding_mode="floor")
-    return torch.stack(tuple(reversed(coordinate_columns)), dim=1)
+    match coordinate_columns:
+        case []:
+            return ordinals.new_empty((ordinals.shape[0], 0))
+        case _:
+            return torch.stack(tuple(reversed(coordinate_columns)), dim=1)
 
 
 def mixed_radix_ordinals(
     coordinates: torch.Tensor,
     extents: torch.Tensor,
 ) -> torch.Tensor:
-    """THE mixed-radix coordinate-to-ordinal composition (C-order)."""
+    """THE row-batched mixed-radix coordinate composition in C-order."""
 
+    match extents.ndim:
+        case 1:
+            row_extents = extents[None].expand(coordinates.shape[0], -1)
+        case 2:
+            row_extents = extents
+        case unsupported:
+            raise ValueError(
+                f"mixed-radix extents have unsupported rank {unsupported}"
+            )
     ordinals = coordinates.new_zeros(coordinates.shape[0])
-    for axis in range(extents.shape[0]):
-        ordinals = ordinals * extents[axis] + coordinates[:, axis]
+    for axis in range(row_extents.shape[1]):
+        ordinals = ordinals * row_extents[:, axis] + coordinates[:, axis]
     return ordinals
 
 

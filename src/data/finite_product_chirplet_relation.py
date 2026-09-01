@@ -21,6 +21,8 @@ from .header import (
     exclusive_prefix_offsets,
     finite_product_block_coordinates,
     finalize_normalized_group_histogram_kl,
+    mixed_radix_coordinates,
+    mixed_radix_ordinals,
     packed_owner_ids,
     primary_task_basis_document_metrics,
     task_basis_coordinate_metric_relation,
@@ -84,24 +86,10 @@ def _temporal_group_relation(
         )
         - group_offsets.index_select(0, document_ids)
     )
-    temporal_blocks = torch.empty(
-        document_ids.shape[0],
-        temporal_axis_count,
-        dtype=torch.int64,
-        device=block_extents.device,
+    temporal_blocks = mixed_radix_coordinates(
+        local_ordinals,
+        temporal_extents.index_select(0, document_ids),
     )
-    remaining = local_ordinals
-    selected_extents = temporal_extents.index_select(0, document_ids)
-    for axis in reversed(range(temporal_axis_count)):
-        temporal_blocks[:, axis] = torch.remainder(
-            remaining,
-            selected_extents[:, axis],
-        )
-        remaining = torch.div(
-            remaining,
-            selected_extents[:, axis],
-            rounding_mode="floor",
-        )
     return temporal_extents, group_offsets, document_ids, temporal_blocks
 
 
@@ -111,13 +99,10 @@ def _temporal_groups_for_rows(
     temporal_extents: torch.Tensor,
     group_offsets: torch.Tensor,
 ) -> torch.Tensor:
-    selected_extents = temporal_extents.index_select(0, document_ids)
-    local_ordinals = temporal_blocks.new_zeros(temporal_blocks.shape[0])
-    for axis in range(temporal_blocks.shape[1]):
-        local_ordinals = (
-            local_ordinals * selected_extents[:, axis]
-            + temporal_blocks[:, axis]
-        )
+    local_ordinals = mixed_radix_ordinals(
+        temporal_blocks,
+        temporal_extents.index_select(0, document_ids),
+    )
     return group_offsets.index_select(0, document_ids) + local_ordinals
 
 

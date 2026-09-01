@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import torch
 
-from .audio_chirplet_rate_authority import AudioChirpletSourceEvidence
+from .audio_chirplet_rate_authority import (
+    AudioChirpletSourceEvidence,
+    PackedAudioChirpletDonorMetricReceipt,
+)
 from .audio_chirplet_relation import measure_audio_chirplet_relation
 from .audio_chirplet_types import AudioChirpletConfig
 from .header import (
@@ -19,10 +22,10 @@ from .header import (
 def _audio_codec_donor_rate_table(
     prepared: PreparedTaskBasisAutoencoding,
     source_evidence: AudioChirpletSourceEvidence,
+    evidence: PackedAudioChirpletDonorMetricReceipt,
 ) -> TaskMetricTable:
     """Retain only source-owned Opus evidence, without selection receipts."""
 
-    evidence = source_evidence.donor_receipt
     bitrate_count, document_count = evidence.coefficient_distortion.shape
     source_identities = source_evidence.source_clips.sample_ids[None].expand(
         bitrate_count,
@@ -95,17 +98,29 @@ def audio_chirplet_task_metric_relation(
                 reconstruction,
                 prepared.encoder.complete_layout,
             )
-            donor_table = _audio_codec_donor_rate_table(
-                prepared,
-                source_evidence,
-            )
         case unsupported:
             raise TypeError(
                 f"audio task relation has no codec donor evidence {unsupported!r}"
             )
-    return measured._replace(
-        tables=(*measured.tables, donor_table),
-    )
+    match source_evidence.donor_receipts:
+        case ():
+            return measured
+        case (donor_receipt,):
+            return measured._replace(
+                tables=(
+                    *measured.tables,
+                    _audio_codec_donor_rate_table(
+                        prepared,
+                        source_evidence,
+                        donor_receipt,
+                    ),
+                ),
+            )
+        case unsupported:
+            raise TypeError(
+                "audio source evidence contains multiple codec donor "
+                f"receipts {unsupported!r}"
+            )
 
 
 __all__ = ["audio_chirplet_task_metric_relation"]

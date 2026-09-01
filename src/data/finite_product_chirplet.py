@@ -59,8 +59,7 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 from . import basis_geometry as geometry_schema
 from .basis_rows import (
     PackedBasisRows,
-    document_coefficient_row_l2_rms,
-    live_row_energy,
+    document_coefficient_value_l2_rms,
 )
 from .document_lowering import ExplicitCoefficientDocumentLayout
 
@@ -1146,32 +1145,6 @@ def _analyze_blocks(
     return coefficients
 
 
-def _document_support_rms(
-    coefficient_values: torch.Tensor,
-    runtime_field_scalar_count: torch.Tensor,
-) -> torch.Tensor:
-    """Reduce complete rows to the document's epsilon/ZTC support statistic."""
-
-    live_scalar_count = runtime_field_scalar_count.to(torch.int64) * 2
-    row_energy = live_row_energy(
-        coefficient_values,
-        live_scalar_count.expand(coefficient_values.shape[0]),
-    )
-    return document_coefficient_row_l2_rms(
-        row_energy,
-        torch.zeros(
-            coefficient_values.shape[0],
-            dtype=torch.int64,
-            device=coefficient_values.device,
-        ),
-        1,
-        torch.tensor(
-            (coefficient_values.shape[0],),
-            device=coefficient_values.device,
-        ),
-    )[0]
-
-
 def compile_finite_product_chirplet_structure(
     geometry: sampled_fields.PackedSampledFieldGeometry,
     blocks: PackedFiniteProductBlockCoordinates,
@@ -1412,10 +1385,20 @@ def analyze_finite_product_chirplets(
         values = torch.cat(value_parts)
         document_values.append(values)
         support_rms_parts.append(
-            _document_support_rms(
+            document_coefficient_value_l2_rms(
                 values,
-                fields.geometry.runtime_scalar_counts[document],
-            )
+                (
+                    fields.geometry.runtime_scalar_counts[document].to(
+                        torch.int64
+                    )
+                    * 2
+                ).expand(values.shape[0]),
+                torch.tensor(
+                    (values.shape[0],),
+                    dtype=torch.int64,
+                    device=values.device,
+                ),
+            )[0]
         )
     return FiniteProductChirpletDocumentAnalysis(
         document_values=tuple(document_values),

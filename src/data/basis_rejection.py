@@ -163,13 +163,18 @@ def _document_normalized_row_pdf(
         0,
         complete.document_ids,
     )
+    document_row_counts = complete.document_offsets.diff().index_select(
+        0,
+        complete.document_ids,
+    )
     return torch.where(
         row_document_mass > 0,
         row_weights
         / row_document_mass.clamp_min(
             torch.finfo(row_weights.dtype).tiny
         ),
-        torch.zeros_like(row_weights),
+        torch.ones_like(row_weights)
+        / document_row_counts.to(row_weights.dtype).clamp_min(1.0),
     )
 
 
