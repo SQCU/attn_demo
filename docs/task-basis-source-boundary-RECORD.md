@@ -1728,3 +1728,96 @@ relation paths:
 Thus uniform retains no donor work or donor table, while Opus consumes and
 deletes its transient prior operands and retains exactly one donor metric
 table. No persistent test or fixture was created and pytest was not invoked.
+
+## R48 — 2026-09-01 — value-free selection and one coefficient metric fold
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records deletion of fused selection/value attachment, repeated complete-
+row metric traversal, presentation sentinel products, and dense population-key
+matching. It does not yet claim source pre-read skipping or bounded checkpoint
+reconstruction lifetime.
+
+`select_coefficient_row_pdf_budget` is now the sole selector. It owns the one
+PDF ranking, ancestor closure, budget cut, induced topology, and causal row-
+layout reduction without receiving coefficient values or coefficient energy.
+The old fused `realize_task_basis_documents`, `RealizedBasisRejection`, and
+public `realize_basis_selection` paths are deleted. The separate
+`materialize_selected_task_basis_documents` operation is the sole attachment
+of selected values and retained coefficient energy.
+
+Primary coefficient error, coordinate covariance, and normalized scalar-lane
+histograms now share one bounded `BasisCoefficientMetricCover` traversal and
+one mergeable `TaskBasisCoefficientMetricAccumulator`. Haar, audio chirplet,
+motion chirplet, and pulse-echo chirplet all consume that reduction. The former
+primary and histogram rescanners and their public entry points are deleted.
+Coordinate normalization remains cover-local; no complete-row coordinate
+matrix is materialized.
+
+Source-form presentation no longer uses one audio/video/image mega-product
+filled by inactive zero fields and a string case. One common artifact identity
+is paired with exact image, video, or audio presentation products and consumed
+through structural matching. Audio source-form compatibility is decided once
+by the source-owned waveform metric relation and forwarded intact; the
+presentation layer's second domain/shape comparison and duplicate target versus
+reconstruction sample-rate fields are deleted. The analogous video frame-count
+recheck is also deleted because field interpretation already retains a
+reconstruction only after the one domain comparison.
+
+Population preconditioning now binds the two-column complete-row foreign key
+with one stable lexicographic sparse join. It no longer allocates the dense
+`N_complete_rows × N_population_entries` Boolean relation and no longer retains
+a second copy of complete-row population coordinates after binding. The packer
+accepts its literal device rather than an unrelated tensor used only for
+`.device`. Opus donor manifest serialization and selection/decode forwarding
+likewise use their exact immutable products instead of transcribing each field.
+
+Commit `d622a8a88fc37037e364fcf623706559c3d2385a` (`Collapse selection
+presentation and metric reductions`) was pushed to `origin/main` and
+workstation branch `runtime/shared-representation-collapse` before execution.
+The first clean detached import attempt at
+`/home/user/attn_demo-runtime-d622a8a8` rejected because the population entry
+schema was not exported by the one signal-processing header. That executed
+revision remains preserved. Commit `f3bcafc2eec6ca61c556a7666eb9c870c1b48bec`
+(`Complete population preconditioning header surface`) added the missing
+public schema exports and was separately committed and pushed before rerun.
+
+A clean detached ws-2 worktree at
+`/home/user/attn_demo-runtime-f3bcafc2` compiled the repository and imported
+the header, source integration, presentation, and checkpoint evaluator under
+Torch 2.13.0+cu130. One device reduction bound 200,000 complete rows against
+4,096 population entries. The former pair matrix would contain 819,200,000
+Boolean cells; the sparse join used 23,030,272 peak allocated bytes and
+reproduced every expected population position:
+
+> ```text
+> SPARSE_JOIN_ROW_COUNT 200000
+> SPARSE_JOIN_POPULATION_COUNT 4096
+> SPARSE_JOIN_POSITION_EQUAL True
+> SPARSE_JOIN_PEAK_ALLOCATED_BYTES 23030272
+> PRECONDITIONING_FIELDS ('population', 'complete_row_sigma_positions')
+> MERGED_COVARIANCE_MAX_ABS_ERROR 4.440892098500626e-16
+> MERGED_WEIGHT_MAX_ABS_ERROR 0.0
+> ```
+
+A live production motion source then prepared one 12,288-row complete
+coefficient document, selected 4,096 rows through the shared PDF/budget
+selector, and evaluated an exact complete-row reconstruction through the one
+metric fold:
+
+> ```text
+> LIVE_SOURCE_COMPLETE_ROWS 12288
+> LIVE_SOURCE_SELECTED_ROWS 4096
+> LIVE_SELECTION_RATE_ROWS (4096,)
+> LIVE_IDENTITY_TOTAL_MSE 0.0
+> LIVE_IDENTITY_NORMALIZED_MSE 0.0
+> LIVE_IDENTITY_HISTOGRAM_KL_MAX 0.0
+> LIVE_METRIC_TABLE_NAMES ('document', 'coefficient_error_covariance', 'coefficient_component_histogram', 'coefficient_time', 'coefficient_selection', 'epsilon_rate_observation')
+> ```
+
+The remaining selector signature still accepts complete geometry and the
+intrinsic epsilon field only to construct a post-analysis rate receipt. The
+selection layout itself no longer consumes them. Splitting that receipt from
+selection, exposing value-free geometry before value analysis, and using the
+result to skip source acquisition remain open. Checkpoint evaluation also
+still owns a population-sized complete reconstruction receipt. No persistent
+test or fixture was created and pytest was not invoked.
