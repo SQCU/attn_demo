@@ -42,7 +42,6 @@ from src.data.header import (
     CoefficientRowPDFSelection,
     PackedBasisAutoencoding,
     PackedBasisRows,
-    TaskBasisMicrobatchSelection,
     TaskMetricRelation,
     bind_configured_coefficient_preconditioning,
     document_coefficient_row_budgets,
@@ -51,8 +50,11 @@ from src.data.header import (
     realized_coefficient_selection_metric_table,
     realize_task_basis_documents,
     task_basis_encoder_packet,
-    task_basis_microbatch_source_groups,
     uniform_complete_coefficient_row_pdf,
+)
+from src.data.task_basis_microbatch_sampling import (
+    TaskBasisMicrobatchSelection,
+    task_basis_microbatch_source_groups,
 )
 from src.data.haar_task_basis import (
     HaarTaskBasisConfig,

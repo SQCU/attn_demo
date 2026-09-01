@@ -163,12 +163,6 @@ from .model_tensor_packets import (
     task_basis_encoder_packet,
 )
 from .task_basis_types import AnalyzedTaskBasisSource
-from .task_basis_microbatch_sampling import (
-    TaskBasisMicrobatchSelection,
-    TaskBasisSourceDocumentGroup,
-    task_basis_microbatch_source_groups,
-    uniform_task_basis_microbatch_selections,
-)
 from .epsilon_ztc_estimator_relation import (
     PackedEpsilonZTCCandidateEdges,
     PackedEpsilonZTCCensoredSequenceLayout,
@@ -387,8 +381,6 @@ __all__ = [
     "TaskMetricRelation",
     "TaskMetricTable",
     "AnalyzedTaskBasisSource",
-    "TaskBasisMicrobatchSelection",
-    "TaskBasisSourceDocumentGroup",
     "TaskBasisDocumentContinuationSpan",
     "TaskBasisDocumentReceiptRelation",
     "TaskBasisNormalizedRowError",
@@ -472,7 +464,6 @@ __all__ = [
     "synthesize_finite_product_chirplets",
     "synthesize_haar_raster_amplitudes",
     "task_basis_encoder_packet",
-    "task_basis_microbatch_source_groups",
     "accumulate_task_basis_document_span_receipt_relation",
     "allocate_task_basis_document_receipt_relation",
     "materialize_task_basis_document_rows",
@@ -480,7 +471,6 @@ __all__ = [
     "task_basis_document_continuation_schedule",
     "task_basis_document_continuation_span",
     "uniform_complete_coefficient_row_pdf",
-    "uniform_task_basis_microbatch_selections",
     "accumulate_normalized_group_histogram_counts_",
     "allocate_normalized_group_histogram_counts",
     "finalize_normalized_group_histogram_kl",

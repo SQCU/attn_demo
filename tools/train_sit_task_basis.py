@@ -40,6 +40,8 @@ from src.data.header import (
     task_basis_complete_population_normalized_span_error,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
+)
+from src.data.task_basis_microbatch_sampling import (
     uniform_task_basis_microbatch_selections,
 )
 from src.dnn.modules.task_basis_operations import (
