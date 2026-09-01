@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
 import torch
+
+from codec.artifact_publication import publish_file_atomic
 
 
 class VideoSink:
@@ -53,7 +56,17 @@ class VideoSink:
         returncode = self._child.wait()
         match returncode:
             case 0:
-                self._pending.replace(self._path)
+                try:
+                    with self._pending.open("rb") as source:
+                        publish_file_atomic(
+                            self._path,
+                            lambda destination: shutil.copyfileobj(
+                                source,
+                                destination,
+                            ),
+                        )
+                finally:
+                    self._pending.unlink(missing_ok=True)
             case _:
                 self._pending.unlink(missing_ok=True)
                 raise subprocess.CalledProcessError(

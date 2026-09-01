@@ -7,18 +7,13 @@ from typing import NamedTuple
 
 import torch
 
-from codec.task_basis_checkpoint_state import finite_checkpoint_model_state
+from codec.task_basis_checkpoint_state import bind_task_basis_checkpoint_envelope
 from codec.task_basis_configuration import DTYPES
-from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
-from codec.task_basis_training_contract import (
-    task_basis_training_contract_sha256,
-)
-from src.data.dataset_service import DatasetDiscoveryConfig
 from src.data.header import (
+    DatasetDiscoveryConfig,
     FrozenEpsilonZTCModelArtifactCatalog,
     FrozenEpsilonZTCModelArtifactReference,
     FrozenEpsilonZTCModelAuthority,
-    canonical_json_sha256,
     load_verified_frozen_epsilon_ztc_checkpoint_envelope,
     open_frozen_epsilon_ztc_model_artifact_catalog,
 )
@@ -48,39 +43,18 @@ def _bound_frozen_epsilon_ztc_checkpoint_contract(
     envelope: Mapping[str, object],
     authority: FrozenEpsilonZTCModelAuthority,
 ) -> tuple[Mapping[str, object], Mapping[str, object], Mapping[str, object]]:
-    match envelope:
-        case {
-            "format": str() as checkpoint_format,
-            "model_state": Mapping() as model_state,
-            "training_contract": Mapping() as training_contract,
-            "training_contract_sha256": str() as retained_contract_digest,
-        }:
-            model_configuration = training_contract.get("model")
-        case malformed:
-            raise TypeError(
-                "frozen epsilon-ZTC checkpoint lacks its retained model and "
-                f"training contract: {malformed!r}"
-            )
-    match model_configuration:
-        case Mapping() as model_values:
-            computed_contract_digest = task_basis_training_contract_sha256(
-                training_contract
-            )
-            computed_model_digest = canonical_json_sha256(model_values)
-            finite_checkpoint_model_state(model_state)
-        case unsupported:
-            raise TypeError(
-                "frozen epsilon-ZTC training contract has no model mapping: "
-                f"{unsupported!r}"
-            )
+    bound = bind_task_basis_checkpoint_envelope(envelope)
     match (
-        checkpoint_format == TASK_BASIS_CHECKPOINT_FORMAT,
-        retained_contract_digest == computed_contract_digest,
-        authority.training_contract_sha256 == computed_contract_digest,
-        authority.model_configuration_sha256 == computed_model_digest,
+        authority.training_contract_sha256 == bound.training_contract_sha256,
+        authority.model_configuration_sha256
+        == bound.model_configuration_sha256,
     ):
-        case True, True, True, True:
-            return training_contract, model_values, model_state
+        case True, True:
+            return (
+                bound.training_contract,
+                bound.model_configuration,
+                bound.model_state,
+            )
         case _:
             raise ValueError(
                 "frozen epsilon-ZTC checkpoint format or retained authority "

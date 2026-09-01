@@ -562,20 +562,21 @@ def _member_report_paths(
                     True,
                     True,
                     True,
-                    (source_identity,),
+                    (int() as first_source_identity, *remaining_source_identities),
                     (_first, *_remaining),
                 ):
                     artifact_receipt_count += 1
-                    artifact_publications.append(
-                        (
-                            source_identity,
-                            receipt.publication_case,
+                    artifact_publications.extend(
+                        (source_identity, receipt.publication_case)
+                        for source_identity in (
+                            first_source_identity,
+                            *remaining_source_identities,
                         )
                     )
                 case binding:
                     raise ValueError(
-                        "representative artifact receipt is not singular, is "
-                        f"empty, or is not selection bound: {binding!r}"
+                        "representative artifact receipt is empty or is not "
+                        f"selection bound: {binding!r}"
                     )
             retained.extend(receipt.paths)
         required_artifact_publications = tuple(

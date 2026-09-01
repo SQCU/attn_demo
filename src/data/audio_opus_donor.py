@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 import hashlib
-import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -18,6 +17,8 @@ import time
 from typing import NamedTuple, TypeVar
 
 import torch
+
+from src.literal_json import literal_json_loads
 
 from .audio_media import (
     AudioClipSchedule,
@@ -148,6 +149,20 @@ def _named_product_from_exact_mapping(
     """Construct one validated immutable product without field transcription."""
 
     fields = getattr(product_type, "_fields")
+    expected = set(fields)
+    match "case" in values:
+        case True:
+            expected.add("case")
+        case False:
+            pass
+    match set(values) == expected:
+        case True:
+            pass
+        case False:
+            raise TypeError(
+                f"{product_type.__name__} fields differ from its exact schema: "
+                f"{tuple(values)!r}"
+            )
     return product_type(*(values[field] for field in fields))
 
 
@@ -311,9 +326,12 @@ def _encoder_law_from_mapping(
             "ffmpeg_libopus_help_sha256": str(),
             "application": str(),
             "vbr_mode": str(),
-            "frame_duration_milliseconds": int(),
-            "compression_level": int(),
-        }:
+            "frame_duration_milliseconds": int() as frame_duration,
+            "compression_level": int() as compression_level,
+        } if (
+            type(frame_duration) is int
+            and type(compression_level) is int
+        ):
             return _named_product_from_exact_mapping(
                 FFmpegLibopusEncoderLaw,
                 values,
@@ -355,7 +373,22 @@ def _tile_from_mapping(values: Mapping[str, object]) -> AudioOpusDonorTile:
             "container_sha256": str(),
             "decoded_sample_count": int(),
             "decoded_f32le_sha256": str(),
-        }:
+        } if all(
+            type(values[field]) is int
+            for field in (
+                "tile_identity",
+                "source_artifact_id",
+                "source_media_index",
+                "source_media_start_sample",
+                "source_corpus_start_sample",
+                "source_sample_count",
+                "duration_class_samples",
+                "configured_bitrate_bits_per_second",
+                "container_byte_offset",
+                "container_byte_length",
+                "decoded_sample_count",
+            )
+        ):
             return _named_product_from_exact_mapping(
                 AudioOpusDonorTile,
                 values,
@@ -377,18 +410,28 @@ def audio_opus_donor_manifest_from_mapping(
                 "digest": str() as source_digest,
                 "manifest_blob": str() as source_manifest_blob,
                 "pcm_blob": str() as source_pcm_blob,
+                **source_remaining,
             },
             "packet_blob": {
                 "name": str() as packet_blob,
                 "sha256": str() as packet_sha256,
                 "byte_length": int() as packet_byte_length,
+                **packet_remaining,
             },
             "sample_rate": int() as sample_rate,
             "channel_count": int() as channel_count,
             "encoder_law": Mapping() as encoder_law,
             "decoder_law": Mapping() as decoder_law,
             "tiles": list() as tiles,
-        }:
+            **remaining,
+        } if (
+            not remaining
+            and not source_remaining
+            and not packet_remaining
+            and type(packet_byte_length) is int
+            and type(sample_rate) is int
+            and type(channel_count) is int
+        ):
             return AudioOpusDonorManifest(
                 source_identity,
                 source_digest,
@@ -613,7 +656,7 @@ def open_audio_opus_donor_population(
         discovery_configuration,
     )
     manifest = audio_opus_donor_manifest_from_mapping(
-        json.loads(read_dataset_blob(dataset, manifest_blob))
+        literal_json_loads(read_dataset_blob(dataset, manifest_blob))
     )
     match packet_blob == manifest.packet_blob:
         case True:

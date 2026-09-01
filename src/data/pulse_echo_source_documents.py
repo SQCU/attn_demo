@@ -19,7 +19,6 @@ import torch
 from .header import (
     FiniteProductSourceDocumentPlan,
     FiniteProductChirpletFunctional,
-    FiniteProductRequestedSourceBlockRelation,
     FiniteProductTaskBasisValueRequest,
     PackedSampledFields,
     box_muller_normal,
@@ -31,9 +30,7 @@ from .header import (
     integer_range,
     mixed_stream_seed,
     mixed_radix_coordinates,
-    pack_sampled_field_document_values,
     packed_sampled_field_geometry,
-    sampled_field_document_ordinals,
 )
 from .parametric_scenegraph import (
     ParametricSceneConfig,
@@ -475,7 +472,7 @@ def _scan_pulse_coordinates(
 def _acquire_requested_pulse_echo_source_values(
     sample: PulseEchoSample,
     source: PulseEchoSource,
-    relation: FiniteProductRequestedSourceBlockRelation,
+    unique_domain_coordinates: torch.Tensor,
     device: torch.device,
 ) -> torch.Tensor:
     """Acquire one generic request's deduplicated receiver coordinates."""
@@ -485,7 +482,7 @@ def _acquire_requested_pulse_echo_source_values(
         dtype=torch.int64,
         device=device,
     )
-    coordinates = relation.unique_domain_coordinates.to(
+    coordinates = unique_domain_coordinates.to(
         dtype=torch.int64,
         device=device,
     )
@@ -518,21 +515,32 @@ def acquire_requested_pulse_echo_source_values(
     planned: FiniteProductSourceDocumentPlan[PulseEchoSample],
     request: FiniteProductTaskBasisValueRequest,
     device: torch.device,
-) -> tuple[torch.Tensor, ...]:
+) -> PackedSampledFields:
     """Scan only the generic request's deduplicated pulse coordinates."""
 
-    return tuple(
-        _acquire_requested_pulse_echo_source_values(
+    relation = request.source_blocks
+    values = torch.empty(
+        (
+            relation.unique_domain_coordinates.shape[0],
+            PULSE_ECHO_RUNTIME_SCALAR_COUNT,
+        ),
+        dtype=torch.float32,
+        device=device,
+    )
+    for document, sample in enumerate(planned.source_samples):
+        start = relation.unique_domain_offsets[document]
+        stop = relation.unique_domain_offsets[document + 1]
+        values[start:stop] = _acquire_requested_pulse_echo_source_values(
             sample,
             source,
-            relation,
+            relation.unique_domain_coordinates[start:stop],
             device,
         )
-        for sample, relation in zip(
-            planned.source_samples,
-            request.source_blocks,
-            strict=True,
-        )
+    return PackedSampledFields(
+        values=values,
+        geometry=planned.field_geometry._replace(
+            document_offsets=relation.unique_domain_offsets,
+        ),
     )
 
 
@@ -543,26 +551,34 @@ def materialize_pulse_echo_evaluation_sampled_fields(
 ) -> PackedSampledFields:
     """Acquire the complete pulse field at an explicit interpretation boundary."""
 
-    return pack_sampled_field_document_values(
-        tuple(
-            _scan_pulse_coordinates(
-                sample,
-                source,
-                _pulse_echo_receiver_coordinates(
-                    extents,
-                    mixed_radix_coordinates(ordinals, extents),
-                ),
-                device,
-            )[:, None]
-            for sample, ordinals, extents in zip(
-                planned.source_samples,
-                sampled_field_document_ordinals(planned.field_geometry),
-                planned.field_geometry.domain_extents,
-                strict=True,
-            )
-        ),
-        planned.field_geometry,
+    counts = tuple(
+        math.prod(sample.scene.support_extents)
+        for sample in planned.source_samples
     )
+    values = torch.empty(
+        (sum(counts), PULSE_ECHO_RUNTIME_SCALAR_COUNT),
+        dtype=torch.float32,
+        device=device,
+    )
+    start = 0
+    for sample, extents, count in zip(
+        planned.source_samples,
+        planned.field_geometry.domain_extents,
+        counts,
+        strict=True,
+    ):
+        ordinals = torch.arange(count, dtype=torch.int64, device=device)
+        values[start:start + count] = _scan_pulse_coordinates(
+            sample,
+            source,
+            _pulse_echo_receiver_coordinates(
+                extents,
+                mixed_radix_coordinates(ordinals, extents),
+            ),
+            device,
+        )[:, None]
+        start += count
+    return PackedSampledFields(values, planned.field_geometry)
 
 
 def plan_pulse_echo_source(

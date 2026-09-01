@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, MutableMapping
 from copy import deepcopy
 
+from codec.literal_numeric import literal_real
+
 
 RECIPE_SCHEMA = "sit.execution-recipe/v3"
 
@@ -35,14 +37,12 @@ def apply_execution_recipe(
 ) -> dict[str, object]:
     """Return one graph whose physical arithmetic comes from one recipe.
 
-    Model and head configurations retain geometry and initialization seeds.  They
-    do not choose physical precision or accelerator kernels.  The coefficient
-    embedding has its own recipe role because its explicitly requested 2:4
-    structure is model semantics rather than a license for every module to pick
-    an unrelated precision.
+    Model and head configurations retain geometry, coefficient-projection
+    semantics, and initialization seeds. The recipe owns only physical
+    precision and accelerator kernels.
     """
 
-    schema = str(recipe.get("schema"))
+    schema = recipe["schema"] if "schema" in recipe else None
     if schema == _RETIRED_SCHEMA_V1:
         raise ValueError(
             f"SIT execution recipe schema {_RETIRED_SCHEMA_V1!r} is retired;"
@@ -65,58 +65,44 @@ def apply_execution_recipe(
         )
     if schema != RECIPE_SCHEMA:
         raise ValueError(f"SIT execution recipe must use {RECIPE_SCHEMA!r}")
-    required = (
-        "name",
-        "projection_backend",
-        "coefficient_projection_backend",
-        "training_precision",
-        "portable_expert_kernel",
-        "portable_expert_precision",
-        "model_execution_mode",
-        "attention_backend",
-        "attention_native_kernel_target",
-        "rope_native_kernel_target",
-        "ffn_native_kernel_target",
-        "row_plan_growth_factor",
-        "auxiliary_projection_seed_base",
-    )
-    missing = tuple(name for name in required if name not in recipe)
-    if missing:
-        raise ValueError(f"SIT execution recipe is missing {missing!r}")
+    match recipe:
+        case {
+            "schema": str(),
+            "name": str(),
+            "projection_backend": str() as projection_backend,
+            "training_precision": str() as training_precision,
+            "portable_expert_kernel": (str() | None) as portable_kernel,
+            "portable_expert_precision": (str() | None) as portable_precision,
+            "model_execution_mode": str() as execution_mode,
+            "attention_backend": str() as attention_backend,
+            "attention_native_kernel_target": (
+                str() | None
+            ) as attention_native_target,
+            "rope_native_kernel_target": (str() | None) as rope_native_target,
+            "ffn_native_kernel_target": (str() | None) as ffn_native_target,
+            "row_plan_growth_factor": row_growth_value,
+            **remaining,
+        } if not remaining:
+            pass
+        case malformed:
+            raise TypeError(f"unsupported SIT execution recipe {malformed!r}")
 
     model = deepcopy(dict(model_configuration))
     # projection_backend is a recipe-level selection, not a renamed library
     # leaf: it lowers onto the de_fault_transformer
-    # IndependentProjectionConfig field named ``backend`` (and the
-    # TiedProjectionConfig ``backend`` / FactorizedProjectionConfig
-    # ``strip_backend``/``basis_backend`` leaves for the coefficient
-    # projections below).
-    projection_backend = str(recipe["projection_backend"])
-    coefficient_backend = str(recipe["coefficient_projection_backend"])
-    attention_backend = str(recipe["attention_backend"])
-    attention_target_value = recipe["attention_native_kernel_target"]
-    attention_native_target = (
-        None if attention_target_value is None else str(attention_target_value)
+    # IndependentProjectionConfig field named ``backend``.
+    row_growth = literal_real(
+        row_growth_value,
+        "execution recipe row-plan growth factor",
     )
-    rope_target_value = recipe["rope_native_kernel_target"]
-    rope_native_target = (
-        None if rope_target_value is None else str(rope_target_value)
-    )
-    ffn_target_value = recipe["ffn_native_kernel_target"]
-    ffn_native_target = (
-        None if ffn_target_value is None else str(ffn_target_value)
-    )
-    row_growth = float(recipe["row_plan_growth_factor"])
-    seed_base = int(recipe["auxiliary_projection_seed_base"])
 
     for name in ("basis_row_embedding", "basis_row_unembedding"):
         value = model[name]
         if not isinstance(value, MutableMapping):
             raise TypeError(f"{name} must be a mapping")
-        value["backend"] = coefficient_backend
         value["row_plan_growth_factor"] = row_growth
 
-    for index, name in enumerate(("encoder_backbone", "decoder_backbone")):
+    for name in ("encoder_backbone", "decoder_backbone"):
         backbone = model[name]
         if not isinstance(backbone, MutableMapping):
             raise TypeError(f"{name} must be a mapping")
@@ -132,17 +118,13 @@ def apply_execution_recipe(
         ffn = backbone["ffn"]
         if not isinstance(ffn, MutableMapping):
             raise TypeError(f"{name}.ffn must be a mapping")
-        ffn["training_precision"] = str(recipe["training_precision"])
+        ffn["training_precision"] = training_precision
         # The recipe key is the library FFNConfig leaf ``model_execution_mode``;
         # the model block's ``execution_mode`` spelling is the existing model
         # configuration vocabulary consumed by codec configuration mapping.
-        ffn["model_execution_mode"] = str(recipe["model_execution_mode"])
-        ffn["portable_expert_kernel"] = recipe["portable_expert_kernel"]
-        ffn["portable_expert_precision"] = recipe["portable_expert_precision"]
-        if "quack_dynamic_scheduler" in recipe:
-            ffn["quack_dynamic_scheduler"] = bool(recipe["quack_dynamic_scheduler"])
-        projection.setdefault("seed", seed_base + index * 100)
-        projection.setdefault("rht_seed", seed_base + index * 100 + 1)
+        ffn["model_execution_mode"] = execution_mode
+        ffn["portable_expert_kernel"] = portable_kernel
+        ffn["portable_expert_precision"] = portable_precision
 
     model["execution_recipe"] = dict(recipe)
     return model

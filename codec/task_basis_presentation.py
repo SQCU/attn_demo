@@ -80,7 +80,31 @@ def task_basis_member_configuration(
         case {"members": Mapping() as members}:
             match members[member_name]:
                 case Mapping() as member:
-                    return member
+                    match scope, member:
+                        case (
+                            "evaluation",
+                            {
+                                "selection_replay_seed": _,
+                                "selections": list(),
+                                **remaining,
+                            },
+                        ) if not remaining:
+                            return member
+                        case (
+                            "evaluation population",
+                            {
+                                "source_identities": list(),
+                                **remaining,
+                            },
+                        ) if not remaining:
+                            return member
+                        case ("presentation", Mapping()):
+                            return member
+                        case _:
+                            raise TypeError(
+                                f"unsupported {scope} member {member_name!r}: "
+                                f"{member!r}"
+                            )
                 case malformed:
                     raise TypeError(
                         f"unsupported {scope} member {member_name!r}: "
@@ -102,7 +126,8 @@ def task_basis_presentation_source_identities(
             case {
                 "selection": Mapping() as selection_values,
                 "source_identities": list() as source_identities,
-            }:
+                **remaining,
+            } if not remaining:
                 retained = coefficient_row_selection_preparation(
                     selection_values,
                 )

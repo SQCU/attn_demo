@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 from collections.abc import Mapping
 import json
-import os
 from pathlib import Path
 import sys
 import time
@@ -33,7 +32,13 @@ from codec.task_basis_experiment import (
     complete_coefficient_row_pdf_runtime,
     open_task_basis_training_experiment,
 )
+from codec.artifact_publication import flush_file_durable, publish_file_atomic
 from codec.task_basis_presentation import task_basis_selection_for_step
+from codec.task_basis_formats import (
+    TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
+    TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE,
+    TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
+)
 from codec.task_basis_source_operations import (
     prepare_task_basis_autoencoding_microbatch,
 )
@@ -49,11 +54,6 @@ from src.dnn.modules.task_basis_operations import (
     autoembed_normalized_task_basis_row_span,
 )
 from tools.retention_context import require_retention_invocation
-
-
-AUTOEMBEDDING_CHECKPOINT_FORMAT = (
-    "sit_task_basis_production_autoembedding_v1_fp32_master_population_rms"
-)
 
 
 class _TrainingShape(NamedTuple):
@@ -72,6 +72,11 @@ class _MicrobatchTrainingReceipt(NamedTuple):
 class _LossObservation(NamedTuple):
     training_seconds: float
     loss: float
+
+
+class _ProductionAutoembeddingBinding(NamedTuple):
+    state_prefixes: tuple[str, ...]
+    modules: torch.nn.ModuleList
 
 
 def _training_shape(
@@ -106,48 +111,55 @@ def _training_shape(
             )
 
 
-def _production_autoembedding_modules(model) -> torch.nn.ModuleList:
-    """Expose only the four shared coefficient modules to the optimizer."""
+def _production_autoembedding_binding(model) -> _ProductionAutoembeddingBinding:
+    """Bind the one production affine relation used by training and retention."""
 
     model.requires_grad_(False)
-    modules = torch.nn.ModuleList(
+    entries = (
         (
+            "encoder.coarsest_basis_row_embedding",
             model.encoder.coarsest_basis_row_embedding,
+        ),
+        (
+            "encoder.refined_basis_row_embedding",
             model.encoder.refined_basis_row_embedding,
+        ),
+        (
+            "decoder.coarsest_basis_row_unembedding",
             model.decoder.coarsest_basis_row_unembedding,
+        ),
+        (
+            "decoder.refined_basis_row_unembedding",
             model.decoder.refined_basis_row_unembedding,
-        )
+        ),
     )
+    modules = torch.nn.ModuleList(module for _prefix, module in entries)
     modules.requires_grad_(True)
-    return modules
+    return _ProductionAutoembeddingBinding(
+        tuple(prefix for prefix, _module in entries),
+        modules,
+    )
 
 
-def _production_autoembedding_state(model) -> dict[str, torch.Tensor]:
+def _production_autoembedding_state(
+    binding: _ProductionAutoembeddingBinding,
+) -> dict[str, torch.Tensor]:
     """Retain only the actual production coefficient-module state."""
 
-    retained = {}
-    for name, value in model.state_dict().items():
-        match name.split("."):
-            case [
-                "encoder",
-                "coarsest_basis_row_embedding"
-                | "refined_basis_row_embedding",
-                *_,
-            ] | [
-                "decoder",
-                "coarsest_basis_row_unembedding"
-                | "refined_basis_row_unembedding",
-                *_,
-            ]:
-                retained[name] = value.detach().cpu().clone()
-            case _:
-                pass
-    return retained
+    return {
+        f"{prefix}.{name}": value.detach().cpu().clone()
+        for prefix, module in zip(
+            binding.state_prefixes,
+            binding.modules,
+            strict=True,
+        )
+        for name, value in module.state_dict().items()
+    }
 
 
 def _save_checkpoint(
     path: Path,
-    model,
+    binding: _ProductionAutoembeddingBinding,
     optimizer: FP32MasterAdamW,
     configuration: Mapping[str, object],
     configuration_reference: str,
@@ -159,36 +171,32 @@ def _save_checkpoint(
     presented_documents: int,
     presented_documents_by_source: Mapping[str, int],
 ) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pending = path.with_name(f".{path.name}.pending")
-    with pending.open("wb") as checkpoint_stream:
-        torch.save(
-            {
-                "format": AUTOEMBEDDING_CHECKPOINT_FORMAT,
-                "model_state_scope": (
-                    "production_coarsest_refined_coefficient_affine_pair"
-                ),
-                "model_state": _production_autoembedding_state(model),
-                "optimizer_state": optimizer.state_dict(),
-                "configuration": dict(configuration),
-                "configuration_reference": configuration_reference,
-                "source_revision": source_revision,
-                "training_state": {
-                    "label": label,
-                    "step": step,
-                    "training_seconds": training_seconds,
-                    "presented_documents": presented_documents,
-                    "presented_documents_by_source": dict(
-                        presented_documents_by_source
-                    ),
-                    "next_document_ordinal": presented_documents,
-                },
-            },
+    envelope = {
+        "format": TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
+        "model_state_scope": TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE,
+        "model_state": _production_autoembedding_state(binding),
+        "optimizer_state": optimizer.state_dict(),
+        "configuration": dict(configuration),
+        "configuration_reference": configuration_reference,
+        "source_revision": source_revision,
+        "training_state": {
+            "label": label,
+            "step": step,
+            "training_seconds": training_seconds,
+            "presented_documents": presented_documents,
+            "presented_documents_by_source": dict(
+                presented_documents_by_source
+            ),
+            "next_document_ordinal": presented_documents,
+        },
+    }
+    publish_file_atomic(
+        path,
+        lambda checkpoint_stream: torch.save(
+            envelope,
             checkpoint_stream,
-        )
-        checkpoint_stream.flush()
-        os.fsync(checkpoint_stream.fileno())
-    os.replace(pending, path)
+        ),
+    )
 
 
 def _train_prepared_microbatch(
@@ -341,13 +349,13 @@ def train(configuration_path: str | Path) -> Path:
     shape = _training_shape(training, configuration["execution"])
     device = experiment.device
     model = experiment.model
-    trainable_modules = _production_autoembedding_modules(model)
+    autoembedding = _production_autoembedding_binding(model)
     model.train()
     members = experiment.source_members
     sources = experiment.sources
     optimizer_values = training["optimizer"]
     gradient_accumulator = OverlappedGradientAccumulator(
-        trainable_modules.parameters(),
+        autoembedding.modules.parameters(),
         world_size=1,
         reduction_dtype=torch.float32,
         overlap_final_backward=False,
@@ -358,7 +366,7 @@ def train(configuration_path: str | Path) -> Path:
         ),
     )
     optimizer = FP32MasterAdamW(
-        trainable_modules,
+        autoembedding.modules,
         gradient_accumulator.gradients(),
         lr=float(optimizer_values["learning_rate"]),
         betas=tuple(float(value) for value in optimizer_values["betas"]),
@@ -372,7 +380,7 @@ def train(configuration_path: str | Path) -> Path:
     presented_documents_by_source = {member.name: 0 for member in members}
     _save_checkpoint(
         checkpoint_directory / "initial.pt",
-        model,
+        autoembedding,
         optimizer,
         configuration,
         configuration_reference,
@@ -524,9 +532,7 @@ def train(configuration_path: str | Path) -> Path:
             )
             loss_observation = _LossObservation(elapsed, loss_value)
             record = {
-                "format": (
-                    "sit_task_basis_production_autoembedding_telemetry_v1"
-                ),
+                "format": TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
                 "step": step,
                 "presented_documents": presented_documents,
                 "training_seconds": elapsed,
@@ -551,8 +557,7 @@ def train(configuration_path: str | Path) -> Path:
             match step % telemetry_every_steps:
                 case 0:
                     telemetry.write(json.dumps(record) + "\n")
-                    telemetry.flush()
-                    os.fsync(telemetry.fileno())
+                    flush_file_durable(telemetry)
                     print(json.dumps(record), flush=True)
                 case _:
                     pass
@@ -560,7 +565,7 @@ def train(configuration_path: str | Path) -> Path:
                 case False, True:
                     _save_checkpoint(
                         checkpoint_directory / "middle.pt",
-                        model,
+                        autoembedding,
                         optimizer,
                         configuration,
                         configuration_reference,
@@ -579,7 +584,7 @@ def train(configuration_path: str | Path) -> Path:
     final_path = checkpoint_directory / "final.pt"
     _save_checkpoint(
         final_path,
-        model,
+        autoembedding,
         optimizer,
         configuration,
         configuration_reference,

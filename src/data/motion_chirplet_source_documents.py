@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import math
 from typing import NamedTuple
 
 import torch
@@ -19,9 +20,7 @@ from .header import (
     empty_geometry_payload_rows,
     finite_product_chirplet_functional_from_mapping,
     integer_range,
-    pack_sampled_field_document_values,
     packed_sampled_field_geometry,
-    sampled_field_document_ordinals,
 )
 from .parametric_scenegraph import (
     ParametricSceneConfig,
@@ -273,20 +272,31 @@ def acquire_requested_motion_source_values(
     planned: FiniteProductSourceDocumentPlan[ParametricSceneSample],
     request: FiniteProductTaskBasisValueRequest,
     device: torch.device,
-) -> tuple[torch.Tensor, ...]:
+) -> PackedSampledFields:
     """Render only the generic request's deduplicated motion coordinates."""
 
-    return tuple(
-        _motion_field_positions(
+    relation = request.source_blocks
+    values = torch.empty(
+        (
+            relation.unique_domain_ordinals.shape[0],
+            MOTION_RUNTIME_SCALAR_COUNT,
+        ),
+        dtype=torch.float32,
+        device=device,
+    )
+    for document, sample in enumerate(planned.source_samples):
+        start = relation.unique_domain_offsets[document]
+        stop = relation.unique_domain_offsets[document + 1]
+        values[start:stop] = _motion_field_positions(
             sample,
-            relation.unique_domain_ordinals,
+            relation.unique_domain_ordinals[start:stop],
             device,
         )
-        for sample, relation in zip(
-            planned.source_samples,
-            request.source_blocks,
-            strict=True,
-        )
+    return PackedSampledFields(
+        values=values,
+        geometry=planned.field_geometry._replace(
+            document_offsets=relation.unique_domain_offsets,
+        ),
     )
 
 
@@ -296,17 +306,24 @@ def materialize_motion_evaluation_sampled_fields(
 ) -> PackedSampledFields:
     """Acquire the complete motion field at an explicit interpretation boundary."""
 
-    return pack_sampled_field_document_values(
-        tuple(
-            _motion_field_positions(sample, ordinals, device)
-            for sample, ordinals in zip(
-                planned.source_samples,
-                sampled_field_document_ordinals(planned.field_geometry),
-                strict=True,
-            )
-        ),
-        planned.field_geometry,
+    counts = tuple(
+        math.prod(sample.support_extents)
+        for sample in planned.source_samples
     )
+    values = torch.empty(
+        (sum(counts), MOTION_RUNTIME_SCALAR_COUNT),
+        dtype=torch.float32,
+        device=device,
+    )
+    start = 0
+    for sample, count in zip(planned.source_samples, counts, strict=True):
+        values[start:start + count] = _motion_field_positions(
+            sample,
+            torch.arange(count, dtype=torch.int64, device=device),
+            device,
+        )
+        start += count
+    return PackedSampledFields(values, planned.field_geometry)
 
 
 def plan_motion_chirplet_source(

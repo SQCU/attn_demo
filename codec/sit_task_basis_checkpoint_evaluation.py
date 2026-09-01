@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
 
 import torch
 
+from codec.artifact_publication import write_json_atomic
 from codec.document_presentation import consume_source_form_artifacts
 from codec.task_basis_checkpoint_state import (
+    bind_task_basis_checkpoint_envelope,
     checkpoint_model_state_finiteness_mapping as _finiteness_mapping,
     finite_checkpoint_model_state as _finite_checkpoint_model_state,
+    load_task_basis_checkpoint_envelope,
 )
 from codec.task_basis_configuration import DTYPES
 from codec.task_basis_experiment import (
@@ -30,7 +32,6 @@ from codec.task_basis_evaluation import (
     serialize_task_basis_quality_relation,
 )
 from codec.task_basis_formats import (
-    TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_EVALUATION_FORMAT,
 )
 from codec.literal_numeric import literal_integer
@@ -49,6 +50,7 @@ from codec.task_basis_source_operations import (
     accumulate_packed_conditioned_task_basis_metric_span_,
     allocate_packed_conditioned_task_basis_metric_accumulators,
     analyze_task_basis_source,
+    estimator_epsilon_ztc_complete_coefficient_row_pdfs,
     interpret_task_basis_output,
     finalize_packed_conditioned_task_basis_metric_accumulators,
     open_task_basis_source,
@@ -62,10 +64,12 @@ from codec.task_basis_source_operations import (
 )
 from src.data.header import (
     CoefficientRowSelectionPreparation,
+    CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
+    FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisSourceGroup,
+    RealizedTaskBasisSource,
     task_basis_document_continuation_schedule,
-    task_basis_document_continuation_span,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -98,33 +102,15 @@ def bound_checkpoint_training_contract(
 ) -> Mapping[str, object]:
     """Refuse evaluation under a training identity not bound by the checkpoint."""
 
-    match envelope:
-        case {
-            "training_contract": Mapping() as retained,
-            "training_contract_sha256": str() as retained_digest,
-        }:
-            retained_computed_digest = task_basis_training_contract_sha256(
-                retained
-            )
-        case malformed:
-            raise TypeError(
-                f"checkpoint has no resolved training contract {malformed!r}"
-            )
+    bound = bind_task_basis_checkpoint_envelope(envelope)
+    retained = bound.training_contract
+    retained_digest = bound.training_contract_sha256
     requested = task_basis_training_contract(evaluation_configuration)
     requested_digest = task_basis_training_contract_sha256(requested)
-    match (
-        retained_computed_digest == retained_digest,
-        requested_digest == retained_digest,
-    ):
-        case True, True:
+    match requested_digest == retained_digest:
+        case True:
             return retained
-        case False, _:
-            raise ValueError(
-                "checkpoint training contract digest does not match its "
-                f"retained contract: {retained_digest!r} != "
-                f"{retained_computed_digest!r}"
-            )
-        case True, False:
+        case False:
             raise ValueError(
                 "evaluation configuration does not match the checkpoint's "
                 f"resolved training contract: {requested_digest!r} != "
@@ -188,27 +174,21 @@ def _evaluate_complete_microbatch(
         layer_count=model.decoder.backbone.config.num_layers,
         local_window=model.decoder.backbone.config.attention.context_length,
     )
-    decoder_span_count = schedule.owned_body_starts.shape[0]
+    span_bounds = torch.stack(schedule, dim=1).detach().to("cpu").tolist()
     coefficient_metrics = allocate_packed_conditioned_task_basis_metric_accumulators(
         prepared,
         decoding.metadata.geometry,
         maximum_rows_per_cover=physical_row_capacity,
         device=device,
     )
-    for span_ordinal in range(decoder_span_count):
-        document_span = task_basis_document_continuation_span(
+    for owned_body_start, owned_body_stop in span_bounds:
+        recompute_span = packed_causal_recompute_span(
             decoder_layout.document_ids,
             decoder_layout.document_offsets,
             decoder_layout.local_ordinals,
-            decoder_layout.continuous_positions,
-            schedule,
-            span_ordinal,
-        )
-        recompute_span = packed_causal_recompute_span(
-            document_span.available_document_ids,
-            document_span.available_document_offsets,
-            document_span.available_logical_positions,
-            document_span.owned_physical_positions,
+            decoder_layout.continuous_positions[
+                owned_body_start:owned_body_stop
+            ],
             layer_count=model.decoder.backbone.config.num_layers,
             local_window=model.decoder.backbone.config.attention.context_length,
         )
@@ -686,20 +666,56 @@ def _evaluate_selection_product(
     active_members = tuple(
         member for member in members if product in member.selection_products
     )
+    runtime = complete_coefficient_row_pdf_runtime(
+        complete_coefficient_pdf_runtimes,
+        product.selection_preparation.complete_coefficient_pdf_producer,
+    )
+    match product.selection_preparation.complete_coefficient_pdf_producer:
+        case (
+            CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer()
+            | FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer()
+        ):
+            complete_pdfs = (
+                estimator_epsilon_ztc_complete_coefficient_row_pdfs(
+                    runtime,
+                    tuple(state.member for state in active_members),
+                    tuple(state.analyzed_source for state in active_members),
+                    product.selection_preparation.coefficient_row_budget,
+                    device=device,
+                    physical_row_capacity=physical_row_capacity,
+                )
+            )
+            realized_sources = tuple(
+                RealizedTaskBasisSource(
+                    state.analyzed_source,
+                    complete_pdf,
+                    (),
+                )
+                for state, complete_pdf in zip(
+                    active_members,
+                    complete_pdfs,
+                    strict=True,
+                )
+            )
+        case _:
+            realized_sources = tuple(
+                realize_analyzed_task_basis_source(
+                    state.member,
+                    state.analyzed_source,
+                    product.selection_preparation,
+                    product.selection_replay_seed,
+                    runtime,
+                    device,
+                    maximum_rows_per_cover=physical_row_capacity,
+                )
+                for state in active_members
+            )
     source_groups = []
-    for state in active_members:
-        realized_source = realize_analyzed_task_basis_source(
-            state.member,
-            state.analyzed_source,
-            product.selection_preparation,
-            product.selection_replay_seed,
-            complete_coefficient_row_pdf_runtime(
-                complete_coefficient_pdf_runtimes,
-                product.selection_preparation.complete_coefficient_pdf_producer,
-            ),
-            device,
-            maximum_rows_per_cover=physical_row_capacity,
-        )
+    for state, realized_source in zip(
+        active_members,
+        realized_sources,
+        strict=True,
+    ):
         source_groups.append(
             PreparedTaskBasisSourceGroup(
                 member_name=state.member.name,
@@ -773,32 +789,30 @@ def _write_member_evaluation(
     ]
     member = state.member
     report_path = state.output_directory / "eval.json"
-    report_path.write_text(
-        json.dumps(
-            {
-                "format": TASK_BASIS_EVALUATION_FORMAT,
-                "checkpoint_format": envelope["format"],
-                "checkpoint": repository_reference(path),
-                "checkpoint_configuration_reference": envelope[
-                    "configuration_reference"
-                ],
-                "training_contract_sha256": envelope[
-                    "training_contract_sha256"
-                ],
-                "training_state": envelope["training_state"],
-                "basis_execution": "literal_metadata_coefficient_autoencoder",
-                "source_member": member.name,
-                "basis": task_basis_source_case_name(member.source_case),
-                "source_contract": state.source_contract,
-                "interpretation": dict(
-                    task_basis_evaluation_context(member.source_case)
-                ),
-                "source_identities": list(state.source_identities),
-                "outputs": reports,
-            },
-            indent=2,
-        )
-        + "\n"
+    write_json_atomic(
+        report_path,
+        {
+            "format": TASK_BASIS_EVALUATION_FORMAT,
+            "checkpoint_format": envelope["format"],
+            "checkpoint": repository_reference(path),
+            "checkpoint_configuration_reference": envelope[
+                "configuration_reference"
+            ],
+            "training_contract_sha256": envelope[
+                "training_contract_sha256"
+            ],
+            "training_state": envelope["training_state"],
+            "basis_execution": "literal_metadata_coefficient_autoencoder",
+            "source_member": member.name,
+            "basis": task_basis_source_case_name(member.source_case),
+            "source_contract": state.source_contract,
+            "interpretation": dict(
+                task_basis_evaluation_context(member.source_case)
+            ),
+            "source_identities": list(state.source_identities),
+            "outputs": reports,
+        },
+        indent=2,
     )
     return report_path
 
@@ -913,38 +927,36 @@ def evaluate_checkpoint_envelope(
     )
     aggregate_directory.mkdir(parents=True, exist_ok=True)
     report_path = aggregate_directory / "eval.json"
-    report_path.write_text(
-        json.dumps(
-            {
-                "format": TASK_BASIS_EVALUATION_FORMAT,
-                "checkpoint_format": envelope["format"],
-                "checkpoint": repository_reference(path),
-                "checkpoint_configuration_reference": envelope[
-                    "configuration_reference"
-                ],
-                "training_contract_sha256": envelope[
-                    "training_contract_sha256"
-                ],
-                "training_state": envelope["training_state"],
-                "basis_execution": "literal_metadata_coefficient_autoencoder",
-                "basis": "task_basis_source_set_v1",
-                "evaluation_scope": evaluation_scope,
-                "source_member_names": list(member_names),
-                "source_member_count": len(member_names),
-                "model_contract": retained_training_contract["model"],
-                "training_contract": retained_training_contract["training"],
-                "resolved_training_contract": retained_training_contract,
-                "checkpoint_model_state_finiteness": (
-                    _finiteness_mapping(checkpoint_finiteness)
-                ),
-                "member_reports": {
-                    name: repository_reference(member_report)
-                    for name, member_report in member_reports
-                },
+    write_json_atomic(
+        report_path,
+        {
+            "format": TASK_BASIS_EVALUATION_FORMAT,
+            "checkpoint_format": envelope["format"],
+            "checkpoint": repository_reference(path),
+            "checkpoint_configuration_reference": envelope[
+                "configuration_reference"
+            ],
+            "training_contract_sha256": envelope[
+                "training_contract_sha256"
+            ],
+            "training_state": envelope["training_state"],
+            "basis_execution": "literal_metadata_coefficient_autoencoder",
+            "basis": "task_basis_source_set_v1",
+            "evaluation_scope": evaluation_scope,
+            "source_member_names": list(member_names),
+            "source_member_count": len(member_names),
+            "model_contract": retained_training_contract["model"],
+            "training_contract": retained_training_contract["training"],
+            "resolved_training_contract": retained_training_contract,
+            "checkpoint_model_state_finiteness": (
+                _finiteness_mapping(checkpoint_finiteness)
+            ),
+            "member_reports": {
+                name: repository_reference(member_report)
+                for name, member_report in member_reports
             },
-            indent=2,
-        )
-        + "\n"
+        },
+        indent=2,
     )
     return report_path
 
@@ -958,21 +970,15 @@ def evaluate_checkpoint(
     publish_artifacts: bool = True,
 ) -> Path:
     path = Path(checkpoint_path).expanduser().resolve()
-    envelope = torch.load(path, map_location="cpu", weights_only=False)
-    match envelope["format"] == TASK_BASIS_CHECKPOINT_FORMAT:
-        case True:
-            return evaluate_checkpoint_envelope(
-                path,
-                envelope,
-                configuration,
-                device_name=device_name,
-                output_suffix=output_suffix,
-                publish_artifacts=publish_artifacts,
-            )
-        case False:
-            raise ValueError(
-                f"unsupported checkpoint format {envelope['format']!r} at {path}"
-            )
+    envelope = load_task_basis_checkpoint_envelope(path)
+    return evaluate_checkpoint_envelope(
+        path,
+        envelope,
+        configuration,
+        device_name=device_name,
+        output_suffix=output_suffix,
+        publish_artifacts=publish_artifacts,
+    )
 
 
 __all__ = [

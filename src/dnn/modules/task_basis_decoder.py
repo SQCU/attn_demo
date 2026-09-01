@@ -45,7 +45,6 @@ class TaskBasisDecoderSpanOutput(NamedTuple):
     layout: PackedBasisLayout
     normalized_values: torch.Tensor
     values: torch.Tensor
-    owned_hidden_rows: torch.Tensor
 
 
 class TaskBasisDecoder(nn.Module):

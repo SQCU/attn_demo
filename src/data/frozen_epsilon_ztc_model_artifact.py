@@ -15,6 +15,8 @@ from typing import NamedTuple
 
 import torch
 
+from src.literal_json import literal_json_loads
+
 from .dataset_service import (
     DatasetBlobDescriptor,
     DatasetByteRange,
@@ -31,7 +33,6 @@ from .dataset_service import (
 from .immutable_artifact_identity import (
     FrozenEpsilonZTCModelAuthority,
     frozen_epsilon_ztc_model_authority_from_mapping,
-    strict_immutable_artifact_json_loads,
 )
 
 
@@ -241,7 +242,7 @@ def open_frozen_epsilon_ztc_model_artifact_catalog(
     ):
         case True, True:
             manifest = _frozen_epsilon_ztc_model_artifact_manifest_from_mapping(
-                strict_immutable_artifact_json_loads(manifest_bytes)
+                literal_json_loads(manifest_bytes)
             )
         case _:
             raise ValueError(

@@ -9,6 +9,8 @@ from typing import NamedTuple
 
 from PIL import Image, ImageDraw
 
+from codec.artifact_publication import publish_file_atomic
+
 
 class MetricFigureLayout(NamedTuple):
     columns: int
@@ -233,9 +235,10 @@ def write_metric_grid(
             (layout.panel_width, layout.panel_height),
             terminal_index=None,
         )
-    pending = output.with_name(f".{output.stem}.pending{output.suffix}")
-    image.save(pending)
-    pending.replace(output)
+    publish_file_atomic(
+        output,
+        lambda stream: image.save(stream, format="PNG"),
+    )
     return output
 
 

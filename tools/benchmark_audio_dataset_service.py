@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from itertools import repeat
-import json
 import math
 from pathlib import Path
 import sys
@@ -24,6 +23,7 @@ from src.data.audio_media import (
     pack_audio_clips,
 )
 from src.data.dataset_service import dataset_client_metrics, dataset_service_metrics
+from codec.artifact_publication import write_json_atomic, write_text_atomic
 from codec.sit_configuration_io import load_configuration
 from tools.audio_rate_authority_configuration import (
     audio_rate_authority_configurations,
@@ -250,7 +250,7 @@ def main() -> None:
         "relations": relations,
     }
     report_path = output / "dataset_service.json"
-    report_path.write_text(json.dumps(report, indent=2) + "\n")
+    write_json_atomic(report_path, report, indent=2)
     points = [
         (
             relation["concurrent_clients"],
@@ -259,7 +259,7 @@ def main() -> None:
         )
         for relation in relations
     ]
-    (output / "dataset_service_goodput.svg").write_text(_svg(points))
+    write_text_atomic(output / "dataset_service_goodput.svg", _svg(points))
     print(report_path)
 
 

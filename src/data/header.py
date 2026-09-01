@@ -205,11 +205,9 @@ from .sampled_fields import (
     PackedSampledFieldGeometry,
     PackedSampledFields,
     SampledFieldDocumentErrorEnergy,
-    pack_sampled_field_document_values,
     packed_sampled_field_geometry,
     sampled_field_domains_equal,
     sampled_field_document_error_energy,
-    sampled_field_document_ordinals,
     sampled_field_live_row_squared_error,
 )
 from .finite_product_chirplet import (
@@ -221,7 +219,7 @@ from .finite_product_chirplet import (
     FiniteProductChirpletDocumentValueSelection,
     FiniteProductChirpletRequestedValuePlan,
     FiniteProductChirpletSynthesisAccumulator,
-    FiniteProductRequestedSourceBlockRelation,
+    PackedFiniteProductRequestedSourceBlockRelation,
     FiniteProductPyramidRequestedValueRelation,
     FiniteProductPyramidStructure,
     PackedFiniteProductBlockCoordinates,
@@ -309,7 +307,6 @@ from .product_refinement import (
 from .task_basis_document_execution import (
     task_basis_population_normalized_span_error,
     task_basis_document_continuation_schedule,
-    task_basis_document_continuation_span,
 )
 from .task_basis_microbatch_sampling import (
     TaskBasisMicrobatchSelection,
@@ -593,7 +590,7 @@ __all__ = [
     "mixed_radix_ordinals",
     "empty_geometry_payload_rows",
     "finite_product_requested_source_block_relation",
-    "FiniteProductRequestedSourceBlockRelation",
+    "PackedFiniteProductRequestedSourceBlockRelation",
     "FiniteProductSourceDocumentPlan",
     "FiniteProductTaskBasisValueRequest",
     "lexicographic_relation_order",
@@ -602,11 +599,9 @@ __all__ = [
     "materialize_requested_finite_product_task_basis_values",
     "pack_explicit_coefficient_document_layouts",
     "pack_task_basis_geometry_layouts",
-    "pack_sampled_field_document_values",
     "packed_sampled_field_geometry",
     "sampled_field_domains_equal",
     "sampled_field_document_error_energy",
-    "sampled_field_document_ordinals",
     "sampled_field_live_row_squared_error",
     "basis_complete_row_membership",
     "index_basis_complete_row_members",
@@ -641,7 +636,6 @@ __all__ = [
     "task_basis_encoder_packet",
     "task_basis_population_normalized_span_error",
     "task_basis_document_continuation_schedule",
-    "task_basis_document_continuation_span",
     "task_basis_microbatch_source_groups",
     "uniform_task_basis_microbatch_selections",
     "uniform_complete_coefficient_row_pdf",

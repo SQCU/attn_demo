@@ -39,7 +39,6 @@ from src.data.header import (
     restore_coefficient_values,
     select_basis_layout_positions,
     task_basis_document_continuation_schedule,
-    task_basis_document_continuation_span,
 )
 from .packed_causal_transformer import (
     PackedCausalRecomputeSpan,
@@ -391,26 +390,6 @@ def _geometry_token_documents(
     return PackedTokenDocuments(token_ids[active], offsets)
 
 
-def _metadata_field_token_documents(
-    token_ids: torch.Tensor,
-    document_offsets: torch.Tensor,
-    geometry_lengths: torch.Tensor,
-    preceding_counts: torch.Tensor,
-    counts: torch.Tensor,
-    namespace: int,
-) -> PackedTokenDocuments:
-    documents = packed_owner_ids(document_offsets)
-    local_ordinals = (
-        torch.arange(token_ids.shape[0], device=token_ids.device)
-        - document_offsets.index_select(0, documents)
-    )
-    begins = geometry_lengths + preceding_counts
-    relative = local_ordinals - begins.index_select(0, documents)
-    active = (relative >= 0) & (relative < counts.index_select(0, documents))
-    offsets = exclusive_prefix_offsets(counts)
-    return PackedTokenDocuments(token_ids[active] - namespace, offsets)
-
-
 def _graph_field_rvq_fit_contribution(
     row_fit_numerators: torch.Tensor,
     field,
@@ -500,10 +479,6 @@ def decode_task_basis_metadata(
     complete_layout: PackedBasisLayout,
 ) -> DecodedTaskBasisMetadata:
     geometry_rvq = model.encoder.metadata_rvq
-    intrinsic_namespace = geometry_rvq.token_layout.vocabulary_limit
-    realized_namespace = (
-        intrinsic_namespace + model.encoder.intrinsic_sparsity_rvq.vocabulary_size
-    )
     geometry_tokens = _geometry_token_documents(
         token_ids,
         document_offsets,
@@ -516,38 +491,8 @@ def decode_task_basis_metadata(
     geometry = decoded_geometry._replace(
         values=torch.round(decoded_geometry.values).to(torch.int64),
     )
-    geometry_lengths = geometry_tokens.document_offsets.diff()
-    summary_positions = geometry.document_row_offsets[:-1]
-    intrinsic_counts = geometry.values[
-        summary_positions,
-        SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
-    ]
-    realized_counts = geometry.values[
-        summary_positions,
-        SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
-    ]
-    intrinsic_tokens = _metadata_field_token_documents(
-        token_ids,
-        document_offsets,
-        geometry_lengths,
-        torch.zeros_like(intrinsic_counts),
-        intrinsic_counts,
-        intrinsic_namespace,
-    )
-    realized_tokens = _metadata_field_token_documents(
-        token_ids,
-        document_offsets,
-        geometry_lengths,
-        intrinsic_counts,
-        realized_counts,
-        realized_namespace,
-    )
-    intrinsic_code = intrinsic_tokens
-    realized_code = realized_tokens
     return DecodedTaskBasisMetadata(
         geometry=geometry,
-        intrinsic_code=intrinsic_code,
-        realized_code=realized_code,
         complete_layout=complete_layout,
         layout=layout,
     )
@@ -712,7 +657,6 @@ def encode_task_basis_metadata(
             graph_field_rvq_fit_contribution
         ),
         sparsity_metric_columns=sparsity_metrics,
-        sparsity_token_counts=sparsity_token_counts,
     )
 
 
@@ -988,21 +932,13 @@ def execute_task_basis_encoder_logical_receipt(
         local_window=backbone.config.attention.context_length,
     )
     physical_row_counts = []
-    span_count = schedule.owned_body_starts.shape[0]
-    for span_ordinal in range(span_count):
-        document_span = task_basis_document_continuation_span(
+    span_bounds = torch.stack(schedule, dim=1).detach().to("cpu").tolist()
+    for owned_body_start, owned_body_stop in span_bounds:
+        recompute_span = packed_causal_recompute_span(
             layout.document_ids,
             layout.document_offsets,
             layout.local_ordinals,
-            layout.continuous_positions,
-            schedule,
-            span_ordinal,
-        )
-        recompute_span = packed_causal_recompute_span(
-            document_span.available_document_ids,
-            document_span.available_document_offsets,
-            document_span.available_logical_positions,
-            document_span.owned_physical_positions,
+            layout.continuous_positions[owned_body_start:owned_body_stop],
             layer_count=backbone.config.num_layers,
             local_window=backbone.config.attention.context_length,
         )
@@ -1019,7 +955,7 @@ def execute_task_basis_encoder_logical_receipt(
         physical_row_counts.append(
             recompute_span.input_logical_positions.shape[0]
         )
-        del owned_hidden, document_span, recompute_span
+        del owned_hidden, recompute_span
     return tuple(physical_row_counts)
 
 
@@ -1049,21 +985,13 @@ def execute_epsilon_ztc_encoder_logical_receipt(
         local_window=backbone.config.attention.context_length,
     )
     physical_row_counts = []
-    span_count = schedule.owned_body_starts.shape[0]
-    for span_ordinal in range(span_count):
-        document_span = task_basis_document_continuation_span(
+    span_bounds = torch.stack(schedule, dim=1).detach().to("cpu").tolist()
+    for owned_body_start, owned_body_stop in span_bounds:
+        recompute_span = packed_causal_recompute_span(
             sequence.document_ids,
             sequence.document_offsets,
             logical_positions,
-            body_physical_positions,
-            schedule,
-            span_ordinal,
-        )
-        recompute_span = packed_causal_recompute_span(
-            document_span.available_document_ids,
-            document_span.available_document_offsets,
-            document_span.available_logical_positions,
-            document_span.owned_physical_positions,
+            body_physical_positions[owned_body_start:owned_body_stop],
             layer_count=backbone.config.num_layers,
             local_window=backbone.config.attention.context_length,
         )
@@ -1080,7 +1008,7 @@ def execute_epsilon_ztc_encoder_logical_receipt(
         physical_row_counts.append(
             recompute_span.input_logical_positions.shape[0]
         )
-        del owned_hidden, document_span, recompute_span
+        del owned_hidden, recompute_span
     return tuple(physical_row_counts)
 
 
@@ -1799,8 +1727,6 @@ def decode_task_basis_document_span(
             TaskBasisDocumentDecoding(
                 metadata=DecodedTaskBasisMetadata(
                     geometry=_,
-                    intrinsic_code=_,
-                    realized_code=_,
                     complete_layout=complete_layout,
                     layout=_,
                 ),
@@ -1878,7 +1804,6 @@ def decode_task_basis_document_span(
                     normalized_values,
                     population_sigmas,
                 ),
-                owned_hidden_rows=owned_hidden_rows,
             )
 
 

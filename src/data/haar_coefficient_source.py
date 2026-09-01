@@ -9,7 +9,6 @@ from .header import (
     ExplicitCoefficientDocumentLayout,
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
-    PreparedSourceDocumentLayout,
     TaskBasisGeometryLayout,
     HAAR_SYNTHESIS_LEVEL_COUNT_RECORD,
     complete_task_basis_document_layout,
@@ -32,7 +31,7 @@ HAAR_SUPPORT_AXIS_COUNT = 2
 HAAR_TEMPORAL_AXIS_COUNT = 0
 
 
-def compile_haar_document_layout(
+def _haar_document_layout_operands(
     source_shape: tuple[int, int],
     level_count: int,
     runtime_scalar_count: int,
@@ -42,7 +41,6 @@ def compile_haar_document_layout(
     ExplicitCoefficientDocumentLayout,
     TaskBasisGeometryLayout,
     PackedCausalRootSpans,
-    torch.Tensor,
     torch.Tensor,
 ]:
     """Compile source-authored Haar row and geometry operands without values."""
@@ -229,35 +227,36 @@ def compile_haar_document_layout(
         geometry,
         root_spans,
         packed_stages.eq(0),
-        root_order,
     )
 
 
-def prepare_haar_document_layouts(
-    compilations: tuple[
-        tuple[
-            ExplicitCoefficientDocumentLayout,
-            TaskBasisGeometryLayout,
-            PackedCausalRootSpans,
-            torch.Tensor,
-            torch.Tensor,
-        ],
-        ...,
-    ],
-) -> tuple[
-    PreparedSourceDocumentLayout,
-    CompleteTaskBasisDocumentLayout,
-    tuple[torch.Tensor, ...],
-]:
-    """Pack and lower generic Haar layout products before value analysis."""
+def compile_haar_task_basis_layout(
+    source_shapes: tuple[tuple[int, int], ...],
+    level_count: int,
+    runtime_scalar_count: int,
+    descriptor_width: int,
+    device: torch.device | str,
+) -> CompleteTaskBasisDocumentLayout:
+    """Compile and lower one plural ragged Haar layout relation."""
 
     (
         explicit_documents,
         geometry_documents,
         root_documents,
         mandatory_documents,
-        value_swizzles,
-    ) = zip(*compilations, strict=True)
+    ) = zip(
+        *(
+            _haar_document_layout_operands(
+                source_shape,
+                level_count,
+                runtime_scalar_count,
+                descriptor_width,
+                device,
+            )
+            for source_shape in source_shapes
+        ),
+        strict=True,
+    )
     explicit, roots = pack_explicit_coefficient_document_layouts(
         explicit_documents,
         root_documents,
@@ -275,10 +274,9 @@ def prepare_haar_document_layouts(
             prepared.serialized_input_row_positions,
         ),
     )
-    return prepared, complete, value_swizzles
+    return complete
 
 
 __all__ = [
-    "compile_haar_document_layout",
-    "prepare_haar_document_layouts",
+    "compile_haar_task_basis_layout",
 ]

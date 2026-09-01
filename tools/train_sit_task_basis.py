@@ -6,7 +6,6 @@ import argparse
 from collections.abc import Mapping
 import json
 import math
-import os
 import time
 from pathlib import Path
 import sys
@@ -24,6 +23,7 @@ from codec.task_basis_experiment import (
     complete_coefficient_row_pdf_runtime,
     open_task_basis_training_experiment,
 )
+from codec.artifact_publication import flush_file_durable, publish_file_atomic
 from codec.task_basis_training_contract import (
     task_basis_training_contract,
     task_basis_training_contract_sha256,
@@ -34,13 +34,12 @@ from codec.task_basis_formats import (
 )
 from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_source_operations import (
-    materialize_task_basis_microbatch_values,
+    materialize_task_basis_values,
     prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.header import (
     task_basis_population_normalized_span_error,
     task_basis_document_continuation_schedule,
-    task_basis_document_continuation_span,
     uniform_task_basis_microbatch_selections,
 )
 from src.dnn.modules.task_basis_operations import (
@@ -87,40 +86,38 @@ def _save_checkpoint(
     presented_documents_by_source: Mapping[str, int],
     optimizer_updates_with_source_by_source: Mapping[str, int],
 ) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     training_contract = task_basis_training_contract(configuration)
-    pending = path.with_name(f".{path.name}.pending")
-    with pending.open("wb") as checkpoint_stream:
-        torch.save(
-            {
-                "format": TASK_BASIS_CHECKPOINT_FORMAT,
-                "model_state_scope": "complete_task_basis_autoencoder",
-                "model_state": model.state_dict(),
-                "optimizer_state": optimizer.state_dict(),
-                "configuration": dict(configuration),
-                "configuration_reference": configuration_reference,
-                "training_contract": training_contract,
-                "training_contract_sha256": (
-                    task_basis_training_contract_sha256(training_contract)
-                ),
-                "training_state": {
-                    "step": step,
-                    "training_seconds": training_seconds,
-                    "presented_documents": presented_documents,
-                    "presented_documents_by_source": dict(
-                        presented_documents_by_source
-                    ),
-                    "optimizer_updates_with_source_by_source": dict(
-                        optimizer_updates_with_source_by_source
-                    ),
-                    "next_microbatch_ordinal": presented_documents,
-                },
-            },
+    envelope = {
+        "format": TASK_BASIS_CHECKPOINT_FORMAT,
+        "model_state_scope": "complete_task_basis_autoencoder",
+        "model_state": model.state_dict(),
+        "optimizer_state": optimizer.state_dict(),
+        "configuration": dict(configuration),
+        "configuration_reference": configuration_reference,
+        "training_contract": training_contract,
+        "training_contract_sha256": task_basis_training_contract_sha256(
+            training_contract
+        ),
+        "training_state": {
+            "step": step,
+            "training_seconds": training_seconds,
+            "presented_documents": presented_documents,
+            "presented_documents_by_source": dict(
+                presented_documents_by_source
+            ),
+            "optimizer_updates_with_source_by_source": dict(
+                optimizer_updates_with_source_by_source
+            ),
+            "next_microbatch_ordinal": presented_documents,
+        },
+    }
+    publish_file_atomic(
+        path,
+        lambda checkpoint_stream: torch.save(
+            envelope,
             checkpoint_stream,
-        )
-        checkpoint_stream.flush()
-        os.fsync(checkpoint_stream.fileno())
-    os.replace(pending, path)
+        ),
+    )
 
 
 def _optimizer_parameter_groups(model, optimizer_values):
@@ -439,21 +436,15 @@ def _packed_training_cover_round(
         layer_count=model.decoder.backbone.config.num_layers,
         local_window=model.decoder.backbone.config.context_length,
     )
-    decoder_span_count = schedule.owned_body_starts.shape[0]
-    for span_ordinal in range(decoder_span_count):
-        continuation = task_basis_document_continuation_span(
+    span_bounds = torch.stack(schedule, dim=1).detach().to("cpu").tolist()
+    for owned_body_start, owned_body_stop in span_bounds:
+        causal_span = packed_causal_recompute_span(
             decoder_layout.document_ids,
             decoder_layout.document_offsets,
             decoder_layout.local_ordinals,
-            decoder_layout.continuous_positions,
-            schedule,
-            span_ordinal,
-        )
-        causal_span = packed_causal_recompute_span(
-            continuation.available_document_ids,
-            continuation.available_document_offsets,
-            continuation.available_logical_positions,
-            continuation.owned_physical_positions,
+            decoder_layout.continuous_positions[
+                owned_body_start:owned_body_stop
+            ],
             layer_count=model.decoder.backbone.config.num_layers,
             local_window=model.decoder.backbone.config.context_length,
         )
@@ -507,7 +498,7 @@ def _packed_training_cover_round(
             decoder_content_leaf,
             selected_decoder_body_positions,
         )
-        target_values = materialize_task_basis_microbatch_values(
+        target_values = materialize_task_basis_values(
             prepared_microbatch,
             decoder_output.layout.complete_row_storage_positions,
             decoder_output.normalized_values.device,
@@ -900,7 +891,7 @@ def train(configuration_path: str | Path) -> Path:
                 )
                 + "\n"
             )
-            telemetry.flush()
+            flush_file_durable(telemetry)
             previous_loss = loss
             previous_loss_time = elapsed
             match saved_middle, elapsed >= maximum_seconds * 0.5:

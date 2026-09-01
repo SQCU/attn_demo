@@ -51,12 +51,10 @@ def packed_field_source_form_interpretation(
 
     match sampled_field_domains_equal(target.geometry, reconstruction.geometry):
         case False:
-            metric_columns = target.values.new_full(
-                (source_identities.shape[0], 1),
-                torch.nan,
-                dtype=torch.float64,
+            raise ValueError(
+                f"{functional_name} produced a reconstruction outside the "
+                "target sampled-field domain"
             )
-            retained_reconstruction = None
         case True:
             match sampled_field_document_error_energy(target, reconstruction):
                 case SampledFieldDocumentErrorEnergy(
@@ -68,7 +66,6 @@ def packed_field_source_form_interpretation(
                 squared_error
                 / scalar_counts.to(torch.float64).clamp_min(1.0)
             )[:, None]
-            retained_reconstruction = reconstruction
     return TaskBasisInterpretation(
         relation=_source_form_mse_relation(
             source_identities,
@@ -76,30 +73,7 @@ def packed_field_source_form_interpretation(
             functional_name,
         ),
         target=target,
-        reconstruction=retained_reconstruction,
-    )
-
-
-def undefined_packed_field_source_form_interpretation(
-    source_identities: torch.Tensor,
-    reference: torch.Tensor,
-    *,
-    functional_name: str,
-) -> TaskBasisInterpretation:
-    """Retain undefined named MSE when decoded source geometry is incompatible."""
-
-    return TaskBasisInterpretation(
-        relation=_source_form_mse_relation(
-            source_identities,
-            reference.new_full(
-                (source_identities.shape[0], 1),
-                torch.nan,
-                dtype=torch.float64,
-            ),
-            functional_name,
-        ),
-        target=None,
-        reconstruction=None,
+        reconstruction=reconstruction,
     )
 
 
@@ -150,5 +124,4 @@ def selected_representative_packed_field_pairs(
 __all__ = [
     "packed_field_source_form_interpretation",
     "selected_representative_packed_field_pairs",
-    "undefined_packed_field_source_form_interpretation",
 ]

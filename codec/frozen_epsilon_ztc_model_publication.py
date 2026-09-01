@@ -18,12 +18,9 @@ from typing import NamedTuple
 
 import torch
 
+from codec.artifact_publication import publish_file_atomic, write_bytes_atomic
 from codec.task_basis_checkpoint_state import (
-    finite_checkpoint_model_state,
-)
-from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
-from codec.task_basis_training_contract import (
-    task_basis_training_contract_sha256,
+    bind_task_basis_checkpoint_envelope,
 )
 from src.data.dataset_service import (
     DatasetBlobDescriptor,
@@ -38,7 +35,6 @@ from src.data.header import (
     MAXIMUM_FROZEN_EPSILON_ZTC_MODEL_MANIFEST_BYTES,
     FrozenEpsilonZTCModelAuthority,
     FrozenEpsilonZTCModelArtifactManifest,
-    canonical_json_sha256,
     frozen_epsilon_ztc_model_artifact_manifest_mapping,
 )
 
@@ -61,51 +57,52 @@ def _copy_checkpoint_blob(
 ) -> tuple[str, int, Mapping[str, object]]:
     """Copy, digest, and load the exact bytes through one retained file handle."""
 
-    digest = hashlib.sha256()
-    byte_length = 0
-    with source_path.open("rb") as source, destination_path.open("x+b") as target:
-        source_stat = os.fstat(source.fileno())
-        if not stat.S_ISREG(source_stat.st_mode):
-            raise ValueError(
-                f"frozen epsilon-ZTC checkpoint is not a file: {source_path}"
-            )
-        if not 0 < source_stat.st_size <= (
-            MAXIMUM_FROZEN_EPSILON_ZTC_MODEL_CHECKPOINT_BYTES
-        ):
-            raise ValueError(
-                f"frozen epsilon-ZTC checkpoint size {source_stat.st_size} "
-                "is outside the bounded artifact range"
-            )
-        while payload := source.read(_CHECKPOINT_COPY_BYTES):
-            target.write(payload)
-            digest.update(payload)
-            byte_length += len(payload)
-            if byte_length > MAXIMUM_FROZEN_EPSILON_ZTC_MODEL_CHECKPOINT_BYTES:
+    def copy_checkpoint(target):
+        digest = hashlib.sha256()
+        byte_length = 0
+        with source_path.open("rb") as source:
+            source_stat = os.fstat(source.fileno())
+            if not stat.S_ISREG(source_stat.st_mode):
                 raise ValueError(
-                    "frozen epsilon-ZTC checkpoint grew beyond the bounded "
-                    "artifact range while being copied"
+                    f"frozen epsilon-ZTC checkpoint is not a file: {source_path}"
                 )
-        target.flush()
-        os.fsync(target.fileno())
-        if byte_length != source_stat.st_size:
-            raise ValueError(
-                "frozen epsilon-ZTC checkpoint changed length while being "
-                f"copied: {source_stat.st_size} != {byte_length}"
+            if not 0 < source_stat.st_size <= (
+                MAXIMUM_FROZEN_EPSILON_ZTC_MODEL_CHECKPOINT_BYTES
+            ):
+                raise ValueError(
+                    f"frozen epsilon-ZTC checkpoint size {source_stat.st_size} "
+                    "is outside the bounded artifact range"
+                )
+            while payload := source.read(_CHECKPOINT_COPY_BYTES):
+                target.write(payload)
+                digest.update(payload)
+                byte_length += len(payload)
+                if byte_length > MAXIMUM_FROZEN_EPSILON_ZTC_MODEL_CHECKPOINT_BYTES:
+                    raise ValueError(
+                        "frozen epsilon-ZTC checkpoint grew beyond the bounded "
+                        "artifact range while being copied"
+                    )
+            if byte_length != source_stat.st_size:
+                raise ValueError(
+                    "frozen epsilon-ZTC checkpoint changed length while being "
+                    f"copied: {source_stat.st_size} != {byte_length}"
+                )
+            target.seek(0)
+            envelope = torch.load(
+                target,
+                map_location="cpu",
+                weights_only=True,
             )
-        target.seek(0)
-        envelope = torch.load(
-            target,
-            map_location="cpu",
-            weights_only=True,
-        )
-    match envelope:
-        case Mapping():
-            return digest.hexdigest(), byte_length, envelope
-        case malformed:
-            raise TypeError(
-                "frozen epsilon-ZTC checkpoint envelope is not a mapping: "
-                f"{malformed!r}"
-            )
+        match envelope:
+            case Mapping():
+                return digest.hexdigest(), byte_length, envelope
+            case malformed:
+                raise TypeError(
+                    "frozen epsilon-ZTC checkpoint envelope is not a mapping: "
+                    f"{malformed!r}"
+                )
+
+    return publish_file_atomic(destination_path, copy_checkpoint)
 
 
 def _model_authority_from_checkpoint_envelope(
@@ -115,46 +112,13 @@ def _model_authority_from_checkpoint_envelope(
 ) -> FrozenEpsilonZTCModelAuthority:
     """Derive authority from the exact immutable bytes being published."""
 
-    match envelope:
-        case {
-            "format": str() as checkpoint_format,
-            "model_state": Mapping() as model_state,
-            "training_contract": Mapping() as training_contract,
-            "training_contract_sha256": str() as retained_contract_sha256,
-        }:
-            model_configuration = training_contract.get("model")
-        case malformed:
-            raise TypeError(
-                "frozen epsilon-ZTC checkpoint lacks its model state and "
-                f"retained training contract: {malformed!r}"
-            )
-    match model_configuration:
-        case Mapping() as model:
-            computed_contract_sha256 = task_basis_training_contract_sha256(
-                training_contract
-            )
-            finite_checkpoint_model_state(model_state)
-        case unsupported:
-            raise TypeError(
-                "frozen epsilon-ZTC checkpoint training contract has no model "
-                f"mapping: {unsupported!r}"
-            )
-    match (
-        checkpoint_format == TASK_BASIS_CHECKPOINT_FORMAT,
-        retained_contract_sha256 == computed_contract_sha256,
-    ):
-        case True, True:
-            return FrozenEpsilonZTCModelAuthority(
-                producer_revision=producer_revision,
-                checkpoint_sha256=checkpoint_sha256,
-                training_contract_sha256=computed_contract_sha256,
-                model_configuration_sha256=canonical_json_sha256(model),
-            )
-        case _:
-            raise ValueError(
-                "frozen epsilon-ZTC checkpoint format or retained training "
-                "contract digest is invalid"
-            )
+    bound = bind_task_basis_checkpoint_envelope(envelope)
+    return FrozenEpsilonZTCModelAuthority(
+        producer_revision=producer_revision,
+        checkpoint_sha256=checkpoint_sha256,
+        training_contract_sha256=bound.training_contract_sha256,
+        model_configuration_sha256=bound.model_configuration_sha256,
+    )
 
 
 def _clean_committed_repository_revision(
@@ -235,10 +199,7 @@ def publish_checkpoint_frozen_epsilon_ztc_model_artifact(
             "frozen epsilon-ZTC model manifest exceeds its bounded size"
         )
     manifest_path = directory / FROZEN_EPSILON_ZTC_MODEL_MANIFEST_BLOB
-    with manifest_path.open("xb") as manifest_stream:
-        manifest_stream.write(manifest_bytes)
-        manifest_stream.flush()
-        os.fsync(manifest_stream.fileno())
+    write_bytes_atomic(manifest_path, manifest_bytes)
     descriptor = make_dataset_descriptor(
         dataset_identity,
         (
@@ -255,23 +216,11 @@ def publish_checkpoint_frozen_epsilon_ztc_model_artifact(
         ),
     )
     descriptor_path = directory / FROZEN_EPSILON_ZTC_MODEL_DESCRIPTOR_FILE
-    pending_descriptor_path = descriptor_path.with_suffix(".json.pending")
-    with pending_descriptor_path.open("x") as descriptor_stream:
-        json.dump(
-            dataset_descriptor_mapping(descriptor),
-            descriptor_stream,
-            indent=2,
-        )
-        descriptor_stream.write("\n")
-        descriptor_stream.flush()
-        os.fsync(descriptor_stream.fileno())
+    descriptor_bytes = (
+        json.dumps(dataset_descriptor_mapping(descriptor), indent=2) + "\n"
+    ).encode("utf-8")
     _clean_committed_repository_revision(producer_revision)
-    os.replace(pending_descriptor_path, descriptor_path)
-    directory_descriptor = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(directory_descriptor)
-    finally:
-        os.close(directory_descriptor)
+    write_bytes_atomic(descriptor_path, descriptor_bytes)
     return PublishedFrozenEpsilonZTCModelArtifact(
         directory,
         descriptor_path,

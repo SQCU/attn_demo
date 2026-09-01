@@ -17,15 +17,10 @@ from codec.field_temporal_metric_relation import (
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
     AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
-    AudioChirpletSynthesisAccumulator,
-    BasisCoefficientMetricCover,
     CoefficientRowSelectionPreparation,
     PackedAudioClips,
     PackedAudioChirpletSynthesis,
     TaskMetricRelation,
-    accumulate_audio_chirplet_synthesis_span_,
-    allocate_audio_chirplet_synthesis_accumulator,
-    finalize_audio_chirplet_synthesis_accumulator,
     measure_audio_waveform_synthesis_relation,
 )
 
@@ -33,35 +28,6 @@ from src.data.header import (
 _AUDIO_PRESENTATION_FUNCTIONAL = (
     "sampled_waveform_amplitude_after_source_assigned_chirplet_canonical_dual"
 )
-
-
-def allocate_audio_chirplet_evaluation_accumulator(
-    recovered_geometry,
-) -> AudioChirpletSynthesisAccumulator:
-    """Allocate exact canonical-dual state before the decoder span sweep."""
-
-    return allocate_audio_chirplet_synthesis_accumulator(recovered_geometry)
-
-
-def accumulate_audio_chirplet_evaluation_span_(
-    accumulator: AudioChirpletSynthesisAccumulator,
-    cover: BasisCoefficientMetricCover,
-) -> None:
-    """Fold one decoder-owned span through exact canonical-dual synthesis."""
-
-    accumulate_audio_chirplet_synthesis_span_(
-        accumulator,
-        cover.reconstruction_values,
-        cover.layout,
-    )
-
-
-def finalize_audio_chirplet_evaluation_accumulator(
-    accumulator: AudioChirpletSynthesisAccumulator,
-) -> PackedAudioChirpletSynthesis:
-    """Finalize exact canonical-dual synthesis."""
-
-    return finalize_audio_chirplet_synthesis_accumulator(accumulator)
 
 
 def interpret_audio_chirplet_output(
@@ -132,9 +98,6 @@ def publish_audio_chirplet_evaluation_artifacts(
 
 
 __all__ = [
-    "accumulate_audio_chirplet_evaluation_span_",
-    "allocate_audio_chirplet_evaluation_accumulator",
-    "finalize_audio_chirplet_evaluation_accumulator",
     "interpret_audio_chirplet_output",
     "publish_audio_chirplet_evaluation_artifacts",
 ]

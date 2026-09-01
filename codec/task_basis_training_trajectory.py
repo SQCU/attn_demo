@@ -41,7 +41,7 @@ from src.data.header import (
     CompleteCoefficientRowPDFProducer,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
-from tools.direct_style import write_json_atomic
+from codec.artifact_publication import write_json_atomic
 
 
 ROOT = Path(__file__).resolve().parents[1]

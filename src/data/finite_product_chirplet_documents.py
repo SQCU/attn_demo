@@ -37,7 +37,7 @@ from .finite_product_chirplet import (
     FiniteProductChirpletAnalysisPlan,
     FiniteProductChirpletDocumentValueSelection,
     FiniteProductChirpletRequestedValuePlan,
-    FiniteProductRequestedSourceBlockRelation,
+    PackedFiniteProductRequestedSourceBlockRelation,
     PackedFiniteProductBlockCoordinates,
     analyze_selected_finite_product_chirplets,
     compile_finite_product_chirplet_requested_values,
@@ -52,7 +52,7 @@ from .product_refinement import (
     mixed_radix_ordinals,
     refinement_schedule_event_rows,
 )
-from .sampled_fields import PackedSampledFieldGeometry
+from .sampled_fields import PackedSampledFieldGeometry, PackedSampledFields
 from .source_sampling import exclusive_prefix_offsets
 
 
@@ -92,8 +92,8 @@ class FiniteProductTaskBasisValueRequest(NamedTuple):
 
     complete_row_storage_positions: torch.Tensor
     coefficient_values: FiniteProductChirpletRequestedValuePlan
-    source_blocks: tuple[FiniteProductRequestedSourceBlockRelation, ...]
-    document_request_positions: tuple[torch.Tensor, ...]
+    source_blocks: PackedFiniteProductRequestedSourceBlockRelation
+    grouped_request_positions: torch.Tensor
 
 
 def finite_product_chirplet_functional_from_mapping(
@@ -605,19 +605,38 @@ def compile_requested_finite_product_task_basis_values(
         0,
         storage_positions,
     )
-    selections = []
-    document_request_positions = []
     document_count = prepared.rows.document_offsets.shape[0] - 1
+    document_request_counts = torch.bincount(
+        request_document_ids,
+        minlength=document_count,
+    )
+    document_request_offsets = exclusive_prefix_offsets(
+        document_request_counts
+    )
+    grouped_request_positions = torch.argsort(
+        request_document_ids,
+        stable=True,
+    )
+    selections = []
     for document in range(document_count):
-        request_positions = torch.nonzero(
-            request_document_ids.eq(document)
-        ).flatten()
-        document_request_positions.append(request_positions)
+        request_positions = grouped_request_positions[
+            document_request_offsets[document]:document_request_offsets[
+                document + 1
+            ]
+        ]
         local_source_positions = source_positions.index_select(
             0,
             request_positions,
         ) - prepared.rows.document_offsets[document]
-        generator_offsets = analysis.document_generator_row_offsets[document]
+        generator_offset_start = (
+            analysis.document_generator_offset_offsets[document]
+        )
+        generator_offset_stop = (
+            analysis.document_generator_offset_offsets[document + 1]
+        )
+        generator_offsets = analysis.generator_row_offsets[
+            generator_offset_start:generator_offset_stop
+        ]
         generator_positions = torch.searchsorted(
             generator_offsets[1:],
             local_source_positions,
@@ -642,58 +661,49 @@ def compile_requested_finite_product_task_basis_values(
     return FiniteProductTaskBasisValueRequest(
         complete_row_storage_positions=storage_positions,
         coefficient_values=coefficient_values,
-        source_blocks=tuple(
-            finite_product_requested_source_block_relation(
-                requested_blocks,
-                plan.field_geometry.domain_extents[document],
-                analysis.block_extents,
-            )
-            for document, requested_blocks in enumerate(
-                coefficient_values.document_block_positions
-            )
+        source_blocks=finite_product_requested_source_block_relation(
+            coefficient_values.block_positions,
+            coefficient_values.block_offsets,
+            plan.field_geometry.domain_extents,
+            analysis.block_extents,
         ),
-        document_request_positions=tuple(document_request_positions),
+        grouped_request_positions=grouped_request_positions,
     )
 
 
 def materialize_requested_finite_product_task_basis_values(
     plan: FiniteProductSourceDocumentPlan[SourceSampleT],
     request: FiniteProductTaskBasisValueRequest,
-    unique_source_values: tuple[torch.Tensor, ...],
+    unique_source_values: PackedSampledFields,
 ) -> torch.Tensor:
     """Return requested coefficient values in the caller's exact row order."""
 
-    document_blocks = tuple(
-        restore_finite_product_requested_source_blocks(relation, values)
-        for relation, values in zip(
+    block_values, document_block_offsets = (
+        restore_finite_product_requested_source_blocks(
             request.source_blocks,
             unique_source_values,
-            strict=True,
         )
     )
-    document_values = analyze_selected_finite_product_chirplets(
-        document_blocks,
+    grouped_values = analyze_selected_finite_product_chirplets(
+        block_values,
+        document_block_offsets,
         plan.task_basis.analysis_plan,
         request.coefficient_values,
+        request.complete_row_storage_positions.shape[0],
     )
     scalar_capacity = int(plan.field_geometry.runtime_scalar_counts.max()) * 2
-    values = document_values[0].new_empty(
+    values = grouped_values.new_empty(
         request.complete_row_storage_positions.shape[0],
         scalar_capacity,
     )
-    for request_positions, document_part in zip(
-        request.document_request_positions,
-        document_values,
-        strict=True,
-    ):
-        values.index_copy_(
-            0,
-            request_positions,
-            torch.nn.functional.pad(
-                document_part,
-                (0, scalar_capacity - document_part.shape[1]),
-            ),
-        )
+    values.index_copy_(
+        0,
+        request.grouped_request_positions,
+        torch.nn.functional.pad(
+            grouped_values,
+            (0, scalar_capacity - grouped_values.shape[1]),
+        ),
+    )
     return values
 
 

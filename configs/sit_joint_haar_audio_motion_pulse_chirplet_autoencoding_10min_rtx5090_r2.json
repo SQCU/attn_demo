@@ -58,7 +58,7 @@
       "merge": "configs/training/sit_task_basis_10min_h200.json"
     },
     {
-      "merge": "configs/training/task_basis_ragged_batch_16_32.json"
+      "merge": "configs/training/task_basis_ragged_batch_320_640.json"
     },
     {
       "apply_execution_recipe": "configs/execution/sit_bf16_portable.json"

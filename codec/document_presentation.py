@@ -21,9 +21,13 @@ from typing import NamedTuple
 from PIL import Image
 import torch
 import torch.nn.functional as torch_functional
-from de_fault_transformer.arrival import Arrival
 
-from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
+from codec.named_tensor_arrival import (
+    CudaNamedTensorArrivalPublisher,
+    NamedTensorArrival,
+    consume_named_tensor_arrival,
+)
+from codec.artifact_publication import publish_file_atomic
 from codec.repository_paths import repository_reference
 from codec.task_basis_formats import TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
 from codec.task_basis_selection_serialization import (
@@ -34,7 +38,7 @@ from codec.task_basis_selection_serialization import (
 from src.data.header import (
     CoefficientRowSelectionPreparation,
 )
-from src.data.video_export import write_rgb_video
+from codec.video_export import write_rgb_video
 
 
 class SourceFormArtifactIdentity(NamedTuple):
@@ -81,7 +85,7 @@ SourceFormPresentation = (
 
 
 class SourceFormArtifactArrival(NamedTuple):
-    values: Arrival[dict[str, tuple[float | int, ...]]]
+    values: NamedTensorArrival
     identity: SourceFormArtifactIdentity
     presentation: SourceFormPresentation
 
@@ -371,7 +375,7 @@ def _publish_source_form_stream(
     identity: SourceFormArtifactIdentity,
     presentation: SourceFormPresentation,
 ) -> SourceFormArtifactArrival | None:
-    publisher = CudaNamedTensorArrivalPublisher(device, torch.float32)
+    publisher = CudaNamedTensorArrivalPublisher(device)
     arrival = publisher.publish(
         (("representative_document_indices", selected_documents),) + stream
     )
@@ -473,7 +477,11 @@ def _write_rgb_plane(
         .to(torch.uint8)
         .numpy()
     )
-    Image.fromarray(pixels, mode="RGB").save(output_path)
+    image = Image.fromarray(pixels, mode="RGB")
+    publish_file_atomic(
+        output_path,
+        lambda output: image.save(output, format="PNG"),
+    )
 
 
 def _write_waveform(
@@ -493,11 +501,14 @@ def _write_waveform(
         .numpy()
         .tobytes()
     )
-    with wave.open(str(output_path), "wb") as output:
-        output.setnchannels(channel_count)
-        output.setsampwidth(2)
-        output.setframerate(sample_rate)
-        output.writeframes(pcm)
+    def write_waveform(output) -> None:
+        with wave.open(output, "wb") as waveform:
+            waveform.setnchannels(channel_count)
+            waveform.setsampwidth(2)
+            waveform.setframerate(sample_rate)
+            waveform.writeframes(pcm)
+
+    publish_file_atomic(output_path, write_waveform)
 
 
 def _consume_image_representative(
@@ -663,7 +674,7 @@ def consume_source_form_artifacts(
 ) -> dict[str, object]:
     """Write only the explicitly selected source-form media and receipt."""
 
-    values = arrival.values.wait_consume(dict)
+    values = consume_named_tensor_arrival(arrival.values)
     identity = arrival.identity
     presentation = arrival.presentation
     output = Path(output_directory)

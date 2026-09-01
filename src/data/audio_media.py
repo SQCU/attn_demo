@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from typing import NamedTuple
 
 import torch
+
+from src.literal_json import literal_json_loads
 
 from .sampled_fields import (
     PackedSampledFieldGeometry,
@@ -67,6 +68,31 @@ class PackedAudioClips(NamedTuple):
     artifact_ids: torch.Tensor
 
 
+def _audio_media_record_from_mapping(values: object) -> AudioMediaRecord:
+    match values:
+        case {
+            "artifact_id": int() as artifact_id,
+            "stream_index": int() as stream_index,
+            "corpus_sample_offset": int() as corpus_sample_offset,
+            "sample_count": int() as sample_count,
+            **remaining,
+        } if (
+            not remaining
+            and type(artifact_id) is int
+            and type(stream_index) is int
+            and type(corpus_sample_offset) is int
+            and type(sample_count) is int
+        ):
+            return AudioMediaRecord(
+                artifact_id,
+                stream_index,
+                corpus_sample_offset,
+                sample_count,
+            )
+        case malformed:
+            raise TypeError(f"unsupported audio media record {malformed!r}")
+
+
 def audio_clip_schedule_geometry(
     population: AudioMediaPopulation,
     schedule: AudioClipSchedule,
@@ -97,7 +123,8 @@ def load_audio_media_population(
         case {
             "case": "content_addressed_blobs_v1",
             "descriptor": Mapping() as descriptor_values,
-        }:
+            **remaining,
+        } if not remaining:
             descriptor = dataset_descriptor_from_mapping(descriptor_values)
         case values:
             raise TypeError(f"unsupported audio dataset configuration {values!r}")
@@ -106,7 +133,8 @@ def load_audio_media_population(
             "case": "audio_chirplet_codec_rate_authority_v1",
             "manifest_blob": str() as manifest_blob,
             "discovery": Mapping() as discovery,
-        }:
+            **remaining,
+        } if not remaining:
             pass
         case values:
             raise TypeError(f"unsupported audio source configuration {values!r}")
@@ -114,30 +142,34 @@ def load_audio_media_population(
         descriptor,
         dataset_discovery_config_from_mapping(discovery),
     )
-    manifest = json.loads(
-        read_dataset_blob(dataset, manifest_blob)
-    )
-    match (manifest["format"], manifest["scalar_format"]):
-        case ("audio_media_population_v1", "float32_le_interleaved"):
-            pass
-        case values:
-            raise ValueError(f"unsupported audio population representation {values!r}")
-    records = tuple(
-        AudioMediaRecord(
-            artifact_id=int(item["artifact_id"]),
-            stream_index=int(item["stream_index"]),
-            corpus_sample_offset=int(item["corpus_sample_offset"]),
-            sample_count=int(item["sample_count"]),
-        )
-        for item in manifest["media"]
-    )
+    match literal_json_loads(read_dataset_blob(dataset, manifest_blob)):
+        case {
+            "format": "audio_media_population_v1",
+            "scalar_format": "float32_le_interleaved",
+            "corpus": str() as corpus_blob,
+            "sample_rate": int() as sample_rate,
+            "channel_count": int() as channel_count,
+            "media": list() as media,
+            **remaining,
+        } if (
+            not remaining
+            and type(sample_rate) is int
+            and type(channel_count) is int
+        ):
+            records = tuple(
+                _audio_media_record_from_mapping(item) for item in media
+            )
+        case malformed:
+            raise TypeError(
+                f"unsupported audio population manifest {malformed!r}"
+            )
     return AudioMediaPopulation(
         records=records,
         dataset=dataset,
         manifest_blob=manifest_blob,
-        corpus_blob=str(manifest["corpus"]),
-        sample_rate=int(manifest["sample_rate"]),
-        channel_count=int(manifest["channel_count"]),
+        corpus_blob=corpus_blob,
+        sample_rate=sample_rate,
+        channel_count=channel_count,
         media_sample_offsets=torch.tensor(
             tuple(item.corpus_sample_offset for item in records),
             dtype=torch.int64,

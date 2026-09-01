@@ -125,9 +125,14 @@ def complete_coefficient_row_pdf_producer_descriptor(
             return "opus_rate_telescope_complete_coefficient_rows"
         case CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer():
             return "current_full_frontier_epsilon_ztc_complete_coefficient_rows"
-        case FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer():
+        case FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(
+            model_artifact,
+            _,
+        ):
             identity = canonical_json_sha256(
-                complete_coefficient_row_pdf_producer_mapping(producer)
+                frozen_epsilon_ztc_model_artifact_reference_mapping(
+                    model_artifact
+                )
             )
             return (
                 "frozen_online_epsilon_ztc_complete_coefficient_rows_"

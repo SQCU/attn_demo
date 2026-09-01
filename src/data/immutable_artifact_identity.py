@@ -15,37 +15,6 @@ from .dataset_service import cpu_tensor_byte_view, valid_sha256_identity
 _IMMUTABLE_TENSOR_DIGEST_CHUNK_BYTES = 8 * 1024 * 1024
 
 
-def _unique_json_object(
-    members: list[tuple[str, object]],
-) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for name, value in members:
-        match name in result:
-            case True:
-                raise ValueError(
-                    f"immutable artifact JSON repeats member {name!r}"
-                )
-            case False:
-                result[name] = value
-    return result
-
-
-def _unsupported_json_constant(value: str) -> None:
-    raise ValueError(
-        f"immutable artifact JSON contains non-JSON constant {value!r}"
-    )
-
-
-def strict_immutable_artifact_json_loads(payload: bytes | str) -> object:
-    """Decode strict JSON while refusing duplicate names and non-JSON atoms."""
-
-    return json.loads(
-        payload,
-        object_pairs_hook=_unique_json_object,
-        parse_constant=_unsupported_json_constant,
-    )
-
-
 class FrozenEpsilonZTCModelAuthority(NamedTuple):
     """Exact code, checkpoint, and resolved model identities of one producer."""
 
@@ -265,5 +234,4 @@ __all__ = [
     "canonical_json_sha256",
     "frozen_epsilon_ztc_model_authority_from_mapping",
     "immutable_source_member_authority_sha256",
-    "strict_immutable_artifact_json_loads",
 ]

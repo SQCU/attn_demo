@@ -37,15 +37,6 @@ class PackedTaskBasisDocumentContinuationSchedule(NamedTuple):
     owned_body_stops: torch.Tensor
 
 
-class TaskBasisDocumentContinuationSpan(NamedTuple):
-    """One packed ownership tranche beside its source sequence relation."""
-
-    available_document_ids: torch.Tensor
-    available_document_offsets: torch.Tensor
-    available_logical_positions: torch.Tensor
-    owned_physical_positions: torch.Tensor
-
-
 class TaskBasisNormalizedRowError(NamedTuple):
     """The consumed task/normalized errors and backward operand."""
 
@@ -85,32 +76,6 @@ def task_basis_document_continuation_schedule(
     return PackedTaskBasisDocumentContinuationSchedule(
         owned_body_starts=owned_body_starts,
         owned_body_stops=owned_body_stops,
-    )
-
-
-def task_basis_document_continuation_span(
-    available_document_ids: torch.Tensor,
-    available_document_offsets: torch.Tensor,
-    available_logical_positions: torch.Tensor,
-    body_physical_positions: torch.Tensor,
-    schedule: PackedTaskBasisDocumentContinuationSchedule,
-    span_ordinal: int,
-) -> TaskBasisDocumentContinuationSpan:
-    """Materialize one packed ownership relation from the schedule."""
-
-    owned_body_start = int(
-        schedule.owned_body_starts[span_ordinal].detach().to("cpu")
-    )
-    owned_body_stop = int(
-        schedule.owned_body_stops[span_ordinal].detach().to("cpu")
-    )
-    return TaskBasisDocumentContinuationSpan(
-        available_document_ids=available_document_ids,
-        available_document_offsets=available_document_offsets,
-        available_logical_positions=available_logical_positions,
-        owned_physical_positions=body_physical_positions[
-            owned_body_start:owned_body_stop
-        ],
     )
 
 
@@ -189,9 +154,7 @@ def task_basis_population_normalized_span_error(
     )
 __all__ = [
     "PackedTaskBasisDocumentContinuationSchedule",
-    "TaskBasisDocumentContinuationSpan",
     "TaskBasisNormalizedRowError",
     "task_basis_population_normalized_span_error",
     "task_basis_document_continuation_schedule",
-    "task_basis_document_continuation_span",
 ]

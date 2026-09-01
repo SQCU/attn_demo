@@ -1,5 +1,60 @@
 # Task-basis source boundary RECORD
 
+## R74 — 2026-09-01 — configuration authority deletion pass
+
+User authority is the verbatim 2026-09-01 requirement added to the SPEC. This
+entry records implementation evidence only.
+
+The ignored audio log-Mel configuration block, obsolete 16/32 and 32/64 batch
+fragments, two disconnected coefficient-population evaluation leaves, and two
+run leaves named for deleted exact-nested-row metrics are removed. The six
+retained run leaves which imported the small-batch fragments now import the
+single 320/640 fragment.
+
+Literal JSON decoding is owned once by `src/literal_json.py` for configuration
+and immutable artifact manifests. Configuration imports are exact one-field
+products, repository-contained, duplicate-name rejecting, non-finite-constant
+rejecting, and cycle rejecting. Execution recipes are exact products and no
+longer carry or conditionally fill projection seeds; model defaults remain the
+only seed authority. Task-basis model lowering no longer coerces booleans,
+integers, reals, or strings and rejects unknown or missing fields. The latest
+binding projection history records both the standard learned H-rank maps and
+the explicitly exercised scalar-2:4 constraint. That semantic backend now
+lives once in the model default; physical recipes no longer repeat or override
+it. The deleted
+metadata-RVQ data-supported-initialization field no longer survives as ignored
+configuration.
+
+The former restoration work-ticket document is reduced to a tombstone which
+explicitly cannot authorize restoration of deleted auxiliary report families.
+No source or configuration was executed and no test was added or invoked for
+this static pass.
+
+## R73 — 2026-09-01 — repository-wide duplicate-authority review
+
+The following is a historical review report attributed to Codex. It is not
+user-authored requirement authority. The SPEC's later verbatim user direction
+makes its enumerated deletion scope current; individual review descriptions
+remain defeasible observations until closed by implementation evidence.
+
+The review identified sixteen numbered authority defects: source-grouped
+epsilon-ZTC estimator execution; an audio-only global Opus producer; premature
+remote lease renewal; arbitrary-tool workload fallback; per-document sampled
+field carriers; singleton planning followed by repacking; audio-specialized
+chirplet planning; push/pull continuation spans; duplicate packed forward
+executors; repeated checkpoint-series source analysis; NaN synthesis fallback;
+permissive configuration parsing; ignored audio log-Mel configuration;
+obsolete small-batch fragments; competing coefficient-projection authorities;
+and a current-looking restoration queue that commanded deleted metrics.
+
+It additionally identified representative receipt cardinality disagreement,
+duplicate trajectory/retention parsing, singleton target-value materialization,
+duplicate trainer checkpoint publication, float presentation of integer
+identities, unused DNN fields and export registries, dead Dragon cache behavior,
+and out-of-bound helper tools. The review found no exact copied function bodies,
+but expressly did not treat that negative syntactic result as evidence against
+semantic duplication.
+
 ## R1 — 2026-08-30 — duplicated source document products: unattended to partial
 
 Code — four source-specific products repeat the shared row/graph prefix:

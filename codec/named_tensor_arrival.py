@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 import torch
 
@@ -13,67 +13,75 @@ from de_fault_transformer.cuda_arrival import (
 )
 
 
-class _NamedTensorLayout:
-    __slots__ = ("lengths", "names", "scalar_type")
+class _NamedTensorSpan(NamedTuple):
+    name: str
+    integer: bool
+    start: int
+    stop: int
 
-    def __init__(
-        self,
-        names: tuple[str, ...],
-        lengths: tuple[int, ...],
-        scalar_type,
-    ) -> None:
-        self.names = names
-        self.lengths = lengths
-        self.scalar_type = scalar_type
 
-    def decode(
-        self, host: torch.Tensor
-    ) -> dict[str, tuple[float | int, ...]]:
-        numbers = host.tolist()
-        result = {}
-        offset = 0
-        for name, length in zip(self.names, self.lengths, strict=True):
-            result[name] = tuple(
-                self.scalar_type(value)
-                for value in numbers[offset : offset + length]
-            )
-            offset += length
-        return result
+class NamedTensorArrival(NamedTuple):
+    """Two exact-typed host arrivals and their original named layout."""
+
+    spans: tuple[_NamedTensorSpan, ...]
+    integers: Arrival[torch.Tensor]
+    floating: Arrival[torch.Tensor]
 
 
 class CudaNamedTensorArrivalPublisher:
-    """Publish one ordered set of tensors through one packed float32 slab."""
+    """Publish named integer and floating tensors without dtype erasure."""
 
-    __slots__ = ("_backend", "_device", "_dtype", "_length")
+    __slots__ = ("_device", "_floating_backend", "_integer_backend")
 
-    def __init__(self, device: torch.device, dtype: torch.dtype) -> None:
+    def __init__(self, device: torch.device) -> None:
         self._device = device
-        self._dtype = dtype
-        self._backend = None
-        self._length = 0
+        self._integer_backend = None
+        self._floating_backend = None
 
     def publish(
         self,
         values: Sequence[tuple[str, torch.Tensor]],
         *,
         producer_stream: Any | None = None,
-    ) -> Arrival[dict[str, tuple[float | int, ...]]] | None:
-        names = tuple(name for name, _value in values)
-        sources = tuple(value.detach().reshape(-1) for _name, value in values)
-        lengths = tuple(value.numel() for value in sources)
-        total_length = sum(lengths)
-        if total_length != self._length:
-            self._backend = CudaDoubleBufferedArrivalPublisher(
-                shape=(total_length,),
-                dtype=self._dtype,
-                device=self._device,
-            )
-            self._length = total_length
-        backend = self._backend
-        if backend is None:
+    ) -> NamedTensorArrival | None:
+        integer_length = 0
+        floating_length = 0
+        spans = []
+        integer_sources = []
+        floating_sources = []
+        for name, value in values:
+            source = value.detach().reshape(-1)
+            match source.dtype.is_floating_point:
+                case True:
+                    start = floating_length
+                    floating_length += source.numel()
+                    floating_sources.append(source)
+                    spans.append(
+                        _NamedTensorSpan(name, False, start, floating_length)
+                    )
+                case False:
+                    start = integer_length
+                    integer_length += source.numel()
+                    integer_sources.append(source)
+                    spans.append(
+                        _NamedTensorSpan(name, True, start, integer_length)
+                    )
+        self._integer_backend = CudaDoubleBufferedArrivalPublisher(
+            shape=(integer_length,),
+            dtype=torch.int64,
+            device=self._device,
+        )
+        self._floating_backend = CudaDoubleBufferedArrivalPublisher(
+            shape=(floating_length,),
+            dtype=torch.float32,
+            device=self._device,
+        )
+        integer_write = self._integer_backend.try_acquire()
+        if integer_write is None:
             return None
-        write = backend.try_acquire()
-        if write is None:
+        floating_write = self._floating_backend.try_acquire()
+        if floating_write is None:
+            integer_write.cancel()
             return None
         stream = (
             producer_stream
@@ -81,15 +89,45 @@ class CudaNamedTensorArrivalPublisher:
             else torch.cuda.current_stream(self._device)
         )
         with torch.cuda.stream(stream):
-            flattened = tuple(value.to(self._dtype) for value in sources)
-            torch.cat(flattened, out=write.tensor)
-        scalar_type = (
-            float
-            if self._dtype.is_floating_point
-            else int
+            torch.cat(
+                tuple(value.to(torch.int64) for value in integer_sources),
+                out=integer_write.tensor,
+            )
+            torch.cat(
+                tuple(value.to(torch.float32) for value in floating_sources),
+                out=floating_write.tensor,
+            )
+        return NamedTensorArrival(
+            tuple(spans),
+            integer_write.publish(producer_stream=stream),
+            floating_write.publish(producer_stream=stream),
         )
-        layout = _NamedTensorLayout(names, lengths, scalar_type)
-        return write.publish(producer_stream=stream).map(layout.decode)
 
 
-__all__ = ["CudaNamedTensorArrivalPublisher"]
+def consume_named_tensor_arrival(
+    arrival: NamedTensorArrival,
+) -> dict[str, tuple[float | int, ...]]:
+    """Consume both typed slabs and reconstruct the original named tensors."""
+
+    integers = arrival.integers.wait_consume(_clone_arrived_tensor).tolist()
+    floating = arrival.floating.wait_consume(_clone_arrived_tensor).tolist()
+    return {
+        span.name: tuple(
+            int(value) if span.integer else float(value)
+            for value in (integers if span.integer else floating)[
+                span.start : span.stop
+            ]
+        )
+        for span in arrival.spans
+    }
+
+
+def _clone_arrived_tensor(values: torch.Tensor) -> torch.Tensor:
+    return values.clone()
+
+
+__all__ = [
+    "CudaNamedTensorArrivalPublisher",
+    "NamedTensorArrival",
+    "consume_named_tensor_arrival",
+]

@@ -11,16 +11,15 @@ from __future__ import annotations
 import argparse
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
+from enum import Enum
 import hashlib
 import json
 import os
 from pathlib import Path
-import queue
 import re
 import signal
 import subprocess
 import sys
-import threading
 import time
 from typing import NamedTuple
 
@@ -29,8 +28,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.sit_configuration_io import load_configuration
+from codec.artifact_publication import write_json_atomic, write_text_atomic
 from codec.task_basis_evidence_receipt import task_basis_evidence_references
-from tools.direct_style import attempt, write_json_atomic, write_text_atomic
+from tools.direct_style import attempt
 from tools.remote_session import (
     AbsentJob,
     AwaitingRetentionJob,
@@ -55,11 +55,18 @@ RECEIPT_SCHEMA = "attn-demo.local-artifact-receipt/v1"
 RETENTION_CONTRACT_SCHEMA = "attn-demo.retention-contract/v1"
 RETENTION_LEASE_TIMEOUT_SECONDS = 30.0
 RETENTION_LEASE_EXPIRED = 123
+
+
+class RemoteWorkload(Enum):
+    TASK_BASIS_EXPERIMENT = "tools/run_sit_task_basis_experiment.py"
+    TASK_BASIS_AUTOEMBEDDING = "tools/train_sit_task_basis_autoembedding.py"
+
+
 class ExperimentPaths(NamedTuple):
     name: str
     configuration: Path
     configuration_reference: Path
-    workload_tool: Path
+    workload_tool: RemoteWorkload
     checkpoint_directory: Path
     telemetry: Path
     presentation_directory: Path
@@ -175,6 +182,16 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
         _repository_relative_path(workload_tool),
         ("tools",),
     )
+    match workload_path.as_posix():
+        case "tools/run_sit_task_basis_experiment.py":
+            workload = RemoteWorkload.TASK_BASIS_EXPERIMENT
+        case "tools/train_sit_task_basis_autoembedding.py":
+            workload = RemoteWorkload.TASK_BASIS_AUTOEMBEDDING
+        case unsupported:
+            raise ValueError(
+                "remote execution admits only the task-basis experiment and "
+                f"production autoembedding workloads, not {unsupported!r}"
+            )
     match (ROOT / workload_path).is_file():
         case True:
             pass
@@ -229,7 +246,7 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
         name,
         configuration_path,
         configuration_reference,
-        workload_path,
+        workload,
         checkpoint_path,
         telemetry_path,
         presentation_path,
@@ -581,52 +598,6 @@ def _sync_experiment(
             )
 
 
-def _renew_lease_during_sync(
-    transport: str,
-    job: RemoteJob,
-    stop: threading.Event,
-    errors: queue.SimpleQueue[BaseException],
-) -> None:
-    while not stop.wait(5.0):
-        try:
-            renew_retention_lease(transport, job)
-        except Exception as error:
-            errors.put(error)
-            return
-
-
-def _sync_running_experiment(
-    transport: str,
-    job: RemoteJob,
-    retained_roots: tuple[Path, ...],
-    maintain_lease: bool,
-) -> None:
-    match maintain_lease:
-        case False:
-            _sync_experiment(transport, job, retained_roots)
-            return
-        case True:
-            renew_retention_lease(transport, job)
-    stop = threading.Event()
-    errors: queue.SimpleQueue[BaseException] = queue.SimpleQueue()
-    heartbeat = threading.Thread(
-        target=_renew_lease_during_sync,
-        args=(transport, job, stop, errors),
-        name=f"{job.name}-retention-lease",
-    )
-    heartbeat.start()
-    try:
-        _sync_experiment(transport, job, retained_roots)
-    finally:
-        stop.set()
-        heartbeat.join()
-    match errors.empty():
-        case True:
-            pass
-        case False:
-            raise errors.get()
-
-
 def _telemetry_signature(path: Path) -> tuple[int, int] | None:
     match path.exists():
         case True:
@@ -636,14 +607,18 @@ def _telemetry_signature(path: Path) -> tuple[int, int] | None:
             return None
 
 
-def _admit_controller_renderer() -> None:
-    try:
-        import codec.task_basis_training_trajectory
-    except ModuleNotFoundError as error:
-        raise RuntimeError(
-            "the Mac receipt controller requires the repository viz "
-            "environment; run it with `uv run --extra viz python`"
-        ) from error
+def _admit_controller_renderer(paths: ExperimentPaths) -> None:
+    match paths.workload_tool:
+        case RemoteWorkload.TASK_BASIS_AUTOEMBEDDING:
+            return
+        case RemoteWorkload.TASK_BASIS_EXPERIMENT:
+            try:
+                import codec.task_basis_training_trajectory
+            except ModuleNotFoundError as error:
+                raise RuntimeError(
+                    "the Mac receipt controller requires the repository viz "
+                    "environment; run it with `uv run --extra viz python`"
+                ) from error
 
 
 def _publish_live_overview(
@@ -651,13 +626,13 @@ def _publish_live_overview(
     previous_signature: tuple[int, int] | None,
     invocation_sha256: str,
 ) -> tuple[int, int] | None:
-    match paths.workload_tool.as_posix():
-        case "tools/run_sit_task_basis_experiment.py":
+    match paths.workload_tool:
+        case RemoteWorkload.TASK_BASIS_EXPERIMENT:
             pass
-        case _:
-            # other declared workloads (production autoembedding) write
-            # their own telemetry formats; there is no live overview law
-            # for them, and the trajectory renderer refuses their records
+        case RemoteWorkload.TASK_BASIS_AUTOEMBEDDING:
+            # Production autoembedding has a distinct, explicitly admitted
+            # telemetry relation which the task-basis trajectory renderer
+            # does not consume.
             return previous_signature
     telemetry_path = ROOT / paths.telemetry
     signature = _telemetry_signature(telemetry_path)
@@ -698,7 +673,7 @@ def _controller_command(
         "--extra",
         "viz",
         "python",
-        paths.workload_tool.as_posix(),
+        paths.workload_tool.value,
         paths.configuration_reference.as_posix(),
     )
 
@@ -963,8 +938,8 @@ def _require_success_evidence(
             manifested = {
                 artifact.path for artifact in _manifest_artifacts(manifest)
             }
-            match paths.workload_tool.as_posix():
-                case "tools/run_sit_task_basis_experiment.py":
+            match paths.workload_tool:
+                case RemoteWorkload.TASK_BASIS_EXPERIMENT:
                     required = task_basis_evidence_references(
                         paths.presentation_directory
                         / "evaluation_series.json",
@@ -973,19 +948,13 @@ def _require_success_evidence(
                         paths.telemetry,
                         ROOT,
                     )
-                case _:
-                    # production autoembedding: the evidence closure is the
-                    # telemetry stream and the three retained checkpoints
-                    required = tuple(
-                        [paths.telemetry]
-                        + [
+                case RemoteWorkload.TASK_BASIS_AUTOEMBEDDING:
+                    required = (
+                        paths.telemetry,
+                        *(
                             paths.checkpoint_directory / name
-                            for name in (
-                                "initial.pt",
-                                "middle.pt",
-                                "final.pt",
-                            )
-                        ]
+                            for name in ("initial.pt", "middle.pt", "final.pt")
+                        ),
                     )
             missing_parts = []
             for path in required:
@@ -1007,13 +976,10 @@ def _require_success_evidence(
                     )
         case _:
             pass
-    match paths.workload_tool.as_posix():
-        case "tools/run_sit_task_basis_experiment.py":
+    match paths.workload_tool:
+        case RemoteWorkload.TASK_BASIS_EXPERIMENT:
             pass
-        case _:
-            # only the experiment workload has a controller-rendered
-            # training figure; other declared workloads retain telemetry
-            # and checkpoints without one
+        case RemoteWorkload.TASK_BASIS_AUTOEMBEDDING:
             return
     telemetry_path = ROOT / paths.telemetry
     match telemetry_path.is_file():
@@ -1391,7 +1357,7 @@ def _run_controller(
     arguments: argparse.Namespace,
     paths: ExperimentPaths,
 ) -> int:
-    _admit_controller_renderer()
+    _admit_controller_renderer(paths)
     local_repository = _repository_state()
     match local_repository.status:
         case "":
@@ -1476,11 +1442,10 @@ def _run_controller(
                 job,
                 command,
             )
-            lease_started = False
         case RunningJob():
-            lease_started = True
+            pass
         case AwaitingRetentionJob():
-            lease_started = False
+            pass
         case ExitedJob():
             return _local_receipt_returncode(
                 paths,
@@ -1537,11 +1502,10 @@ def _run_controller(
         match state:
             case RunningJob():
                 _, sync_error = attempt(
-                    _sync_running_experiment,
+                    _sync_experiment,
                     transport,
                     job,
                     retained_roots,
-                    lease_started,
                 )
                 match sync_error:
                     case str() as detail:
@@ -1580,7 +1544,7 @@ def _run_controller(
                 )
                 match lease_error:
                     case None:
-                        lease_started = True
+                        pass
                     case str() as detail:
                         _write_controller_state(
                             paths,
@@ -1694,7 +1658,7 @@ def _recover_controller(
     command before attaching to the producer's awaiting-retention state.
     """
 
-    _admit_controller_renderer()
+    _admit_controller_renderer(paths)
     local_repository = _repository_state()
     match local_repository.status:
         case "":

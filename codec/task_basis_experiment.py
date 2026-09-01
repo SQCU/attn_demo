@@ -7,6 +7,7 @@ from typing import NamedTuple
 import torch
 
 from codec.sit_configuration_io import load_configuration as _load_configuration
+from codec.literal_numeric import literal_integer
 from codec.task_basis_configuration import (
     DTYPES as _DTYPES,
     task_basis_sit_config_from_mapping,
@@ -104,7 +105,11 @@ def _bind_projection_backend(
     projection: Mapping[str, object],
     device: torch.device | str,
 ) -> None:
-    backend = str(projection["backend"])
+    match projection["backend"]:
+        case str() as backend:
+            pass
+        case malformed:
+            raise TypeError(f"projection backend is not a string: {malformed!r}")
     target = torch.device(device)
     match (target.type, backend.startswith("selfopt_nvfp4_"), target.index):
         case ("cuda", True, None):
@@ -130,7 +135,10 @@ def build_task_basis_codec(
     dtype: torch.dtype,
 ) -> TaskBasisSpectralTokenizer:
     values = dict(model_configuration)
-    torch.manual_seed(int(values["initialization_seed"]))
+    model = task_basis_sit_config_from_mapping(values)
+    torch.manual_seed(
+        literal_integer(values["initialization_seed"], "model initialization seed")
+    )
     for projection in (
         values["basis_row_embedding"],
         values["basis_row_unembedding"],
@@ -140,7 +148,7 @@ def build_task_basis_codec(
         _bind_projection_backend(projection, device)
     # The pure-data source case is resolved outside the shared model.
     return TaskBasisSpectralTokenizer(
-        task_basis_sit_config_from_mapping(values),
+        model,
         device=device,
         dtype=dtype,
     )
@@ -167,7 +175,11 @@ def open_task_basis_training_experiment(
                 f"unsupported task-basis training configuration {malformed!r}"
             )
     device = torch.device("cuda", torch.cuda.current_device())
-    dtype = _DTYPES[str(model_configuration["dtype"])]
+    match model_configuration["dtype"]:
+        case str() as dtype_name if dtype_name in _DTYPES:
+            dtype = _DTYPES[dtype_name]
+        case malformed:
+            raise TypeError(f"unsupported model dtype {malformed!r}")
     model = build_task_basis_codec(
         model_configuration,
         device=device,

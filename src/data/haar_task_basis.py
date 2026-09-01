@@ -14,8 +14,7 @@ from .header import (
     PackedBasisRowLayout,
 )
 from .haar_coefficient_source import (
-    compile_haar_document_layout,
-    prepare_haar_document_layouts,
+    compile_haar_task_basis_layout,
 )
 from .sources.dragon import (
     DragonHaarDocumentAuthority,
@@ -130,18 +129,12 @@ def plan_haar_task_basis_source(
         identities,
         levels=task_basis.levels,
     )
-    compilations = tuple(
-        compile_haar_document_layout(
-            document.shape,
-            task_basis.levels,
-            source.authority.channels,
-            descriptor_width,
-            source.execution.device,
-        )
-        for document in documents
-    )
-    prepared_layout, complete_layout, _ = (
-        prepare_haar_document_layouts(compilations)
+    complete_layout = compile_haar_task_basis_layout(
+        tuple(document.shape for document in documents),
+        task_basis.levels,
+        source.authority.channels,
+        descriptor_width,
+        source.execution.device,
     )
     return HaarTaskBasisSourcePlan(
         documents=documents,

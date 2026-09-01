@@ -1,5 +1,14 @@
 # Task-basis source boundary SPEC
 
+## User, 2026-09-01 — eliminate the repository-wide duplicate authorities
+
+> wipe out these bihs. document this previous turn in repo. thereafter i want
+> a total elimination of all 16 issues, then the 'additional concrete
+> duplications' eliminated as well. there should be a substantial reduction in
+> the volume of source code, documentation, 'tests', 'scripts', 'helpers',
+> etcetera. this does not entail the removal of features and you and i both
+> know it.
+
 ## User, 2026-08-31 — products are not transcribed adapters
 
 > are you writing hundreds of lines of code htat could have been *args,

@@ -16,7 +16,6 @@ from codec.document_presentation import (
 from codec.field_temporal_metric_relation import (
     packed_field_source_form_interpretation,
     selected_representative_packed_field_pairs,
-    undefined_packed_field_source_form_interpretation,
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
@@ -129,7 +128,6 @@ def accumulate_haar_task_basis_interpretation_span_(
 def finalize_haar_task_basis_interpretation(
     accumulator: HaarTaskBasisInterpretationAccumulator,
     source_identities: torch.Tensor,
-    support_rms: torch.Tensor,
 ) -> TaskBasisInterpretation:
     """Finalize the existing secondary metric and presentation operands."""
 
@@ -149,10 +147,9 @@ def finalize_haar_task_basis_interpretation(
                 functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
             )
         case _:
-            return undefined_packed_field_source_form_interpretation(
-                source_identities,
-                support_rms,
-                functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
+            raise ValueError(
+                "Haar source-form evaluation requires identical target and "
+                "decoded synthesis geometry"
             )
 
 

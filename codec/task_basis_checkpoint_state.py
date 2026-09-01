@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import NamedTuple
 
 import torch
+
+from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
+from codec.task_basis_training_contract import task_basis_training_contract_sha256
+from src.data.immutable_artifact_identity import canonical_json_sha256
 
 
 class CheckpointModelStateFiniteness(NamedTuple):
@@ -13,6 +18,18 @@ class CheckpointModelStateFiniteness(NamedTuple):
     floating_element_count: int
     nonfinite_tensor_count: int
     nonfinite_element_count: int
+
+
+class BoundTaskBasisCheckpoint(NamedTuple):
+    """One verified checkpoint envelope reduced to its live authorities."""
+
+    envelope: Mapping[str, object]
+    training_contract: Mapping[str, object]
+    model_configuration: Mapping[str, object]
+    model_state: Mapping[str, object]
+    training_contract_sha256: str
+    model_configuration_sha256: str
+    finiteness: CheckpointModelStateFiniteness
 
 
 def checkpoint_model_state_finiteness_mapping(
@@ -73,8 +90,79 @@ def finite_checkpoint_model_state(
             )
 
 
+def bind_task_basis_checkpoint_envelope(
+    envelope: Mapping[str, object],
+) -> BoundTaskBasisCheckpoint:
+    """Bind format, contract, model configuration, and finite model state once."""
+
+    match envelope:
+        case {
+            "format": str() as checkpoint_format,
+            "model_state": Mapping() as model_state,
+            "training_contract": Mapping() as training_contract,
+            "training_contract_sha256": str() as retained_contract_sha256,
+        }:
+            pass
+        case malformed:
+            raise TypeError(
+                "task-basis checkpoint lacks its model state and retained "
+                f"training contract: {malformed!r}"
+            )
+    match training_contract:
+        case {"model": Mapping() as model_configuration}:
+            pass
+        case malformed:
+            raise TypeError(
+                "task-basis checkpoint training contract has no model "
+                f"mapping: {malformed!r}"
+            )
+    computed_contract_sha256 = task_basis_training_contract_sha256(
+        training_contract
+    )
+    match (
+        checkpoint_format == TASK_BASIS_CHECKPOINT_FORMAT,
+        retained_contract_sha256 == computed_contract_sha256,
+    ):
+        case True, True:
+            pass
+        case _:
+            raise ValueError(
+                "task-basis checkpoint format or retained training contract "
+                "digest is invalid"
+            )
+    return BoundTaskBasisCheckpoint(
+        envelope,
+        training_contract,
+        model_configuration,
+        model_state,
+        computed_contract_sha256,
+        canonical_json_sha256(model_configuration),
+        finite_checkpoint_model_state(model_state),
+    )
+
+
+def load_task_basis_checkpoint_envelope(
+    path: str | Path,
+) -> Mapping[str, object]:
+    """Load a checkpoint through the sole safe envelope deserializer."""
+
+    source = Path(path).expanduser().resolve()
+    envelope = torch.load(source, map_location="cpu", weights_only=True)
+    match envelope:
+        case Mapping():
+            bind_task_basis_checkpoint_envelope(envelope)
+            return envelope
+        case malformed:
+            raise TypeError(
+                f"task-basis checkpoint envelope is not a mapping: {malformed!r}"
+            )
+
+
 __all__ = [
+    "BoundTaskBasisCheckpoint",
     "CheckpointModelStateFiniteness",
+    "bind_task_basis_checkpoint_envelope",
     "checkpoint_model_state_finiteness_mapping",
     "finite_checkpoint_model_state",
+    "load_task_basis_checkpoint_envelope",
 ]

@@ -19,7 +19,7 @@
       "metadata_rvq": 1.0
     },
     "basis_row_embedding": {
-      "backend": "torch_bf16",
+      "backend": "torch_bf16_scalar_2of4_ste",
       "bias": true,
       "seed": 83401,
       "rht_seed": 83402,
@@ -27,7 +27,7 @@
       "row_plan_growth_factor": 1.5
     },
     "basis_row_unembedding": {
-      "backend": "torch_bf16",
+      "backend": "torch_bf16_scalar_2of4_ste",
       "bias": true,
       "seed": 84401,
       "rht_seed": 84402,
@@ -44,8 +44,7 @@
       "active_stage_count": 2,
       "exact_residual_radix": 16,
       "token_id_base": 0,
-      "codebook_initial_span": 8.0,
-      "data_supported_initialization": false
+      "codebook_initial_span": 8.0
     },
     "metadata_sparsity_rvq": {
       "intrinsic_field": {

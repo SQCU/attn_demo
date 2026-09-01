@@ -58,22 +58,26 @@ def task_basis_source_case_from_mapping(
         case {
             "name": "source_assigned_complex_audio_chirplet_frame_v2",
             "audio_chirplet": Mapping() as configuration,
-        }:
+            **remaining,
+        } if not remaining:
             return audio_chirplet_config_from_mapping(configuration)
         case {
             "name": "orthonormal_haar_2d_v1",
             "image_haar": Mapping() as configuration,
-        }:
+            **remaining,
+        } if not remaining:
             return haar_task_basis_config_from_mapping(configuration)
         case {
             "name": "finite_product_motion_chirplet_r3_t1_v1",
             "motion_chirplet": Mapping() as configuration,
-        }:
+            **remaining,
+        } if not remaining:
             return motion_chirplet_config_from_mapping(configuration)
         case {
             "name": "finite_product_pulse_echo_chirplet_v1",
             "pulse_echo": Mapping() as configuration,
-        }:
+            **remaining,
+        } if not remaining:
             return pulse_echo_config_from_mapping(configuration)
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
@@ -120,7 +124,8 @@ def _task_basis_source_member(
             "dataset": Mapping() as dataset,
             "source": Mapping() as source,
             "coefficient_preconditioning": Mapping() as preconditioning,
-        }:
+            **remaining,
+        } if not remaining:
             return TaskBasisSourceMember(
                 name,
                 task_basis_source_case_from_mapping(source_case),

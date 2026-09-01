@@ -30,7 +30,6 @@ class TaskBasisSITConfig(NamedTuple):
     metadata_rvq: IntegerMetadataRVQConfig
     metadata_rvq_dtype: torch.dtype
     metadata_rvq_stage_count: int
-    metadata_rvq_data_supported_initialization: bool
     intrinsic_sparsity_rvq: GraphFieldRVQConfig
     realized_sparsity_rvq: GraphFieldRVQConfig
     epsilon_ztc_estimator: EpsilonZTCEstimatorConfig

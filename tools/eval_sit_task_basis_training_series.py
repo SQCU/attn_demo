@@ -22,7 +22,7 @@ from codec.repository_paths import repository_reference
 from codec.task_basis_training_trajectory import (
     write_task_basis_training_trajectory,
 )
-from tools.direct_style import write_json_atomic
+from codec.artifact_publication import write_json_atomic
 from tools.retention_context import require_retention_invocation
 
 
