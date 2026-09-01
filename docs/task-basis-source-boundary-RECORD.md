@@ -2551,3 +2551,23 @@ post-acquisition tensor-preparation arm.
 Evidence boundary — static inspection and diff checks only. Source and
 configuration were not executed, no test or fixture was created, and pytest was
 not invoked.
+
+## R70 — 2026-09-01 — first committed import and static-lint receipt
+
+Revision `22ca0cf2ae0b3b1b0f59997336136d649cd80c44` was pushed to
+`origin/main` and `ws2hub/runtime/shared-representation-collapse` before
+execution. Whole-tree bytecode compilation completed locally. The Mac import
+closure stopped in the external `de_fault_transformer` package because the Mac
+environment has no Triton installation. A clean detached ws-2 worktree at the
+same revision compiled the tree and imported the shared header, source
+operations, checkpoint evaluator, experiment opener, and selection serializer;
+the worktree was then removed.
+
+Static lint of that committed revision found one transport-refactor regression:
+the retained `AudioChirpletRateAuthoritySelection` annotation no longer had its
+type import. It also found a stale header import and unused local bindings. The
+executed revision remains preserved; the corrections are made in the following
+commit rather than rewriting its evidence.
+
+No test or fixture was created, pytest was not invoked, and no training,
+checkpoint evaluation, or artifact publication was run.

@@ -45,7 +45,6 @@ from .header import (
     lexicographic_relation_order,
     lower_declared_document_layout,
     mix_uint64,
-    packed_owner_ids,
     refinement_schedule_event_rows,
     source_order_values,
     stacked_axis_records,

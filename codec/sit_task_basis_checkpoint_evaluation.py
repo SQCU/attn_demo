@@ -855,9 +855,9 @@ def evaluate_checkpoint_envelope(
     )
     member_names = tuple(member.name for member in members)
     match member_names:
-        case (_single_member,):
+        case (_,):
             evaluation_scope = "single_source"
-        case (_first_member, _second_member, *_remaining_members):
+        case (_, _, *_):
             evaluation_scope = "joint_source"
         case ():
             raise ValueError("checkpoint evaluation has no source members")

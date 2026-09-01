@@ -466,7 +466,6 @@ def complete_task_basis_documents_from_statistics(
             pass
     rows = prepared_layout.rows
     coefficient_counts = rows.document_offsets.diff()
-    document_count = rows.document_offsets.shape[0] - 1
     row_energy = statistics.row_energy
     serialized_log_epsilon = torch.log(
         (

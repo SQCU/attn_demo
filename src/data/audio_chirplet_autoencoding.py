@@ -18,6 +18,7 @@ from .audio_chirplet_analysis import (
 from .audio_chirplet_rate_authority import (
     AudioChirpletDonorPrior,
     AudioChirpletRateAuthorityPopulation,
+    AudioChirpletRateAuthoritySelection,
     PackedAudioChirpletDonorMetricReceipt,
     audio_chirplet_donor_prior,
     open_audio_chirplet_rate_authority,
