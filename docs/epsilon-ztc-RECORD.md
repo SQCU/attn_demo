@@ -861,3 +861,21 @@ zero weight, and no path product or second selector is introduced.
 Evidence boundary — static source inspection and diff checks only. Source and
 configuration were not executed, no test or fixture was created, and pytest was
 not invoked.
+
+## R23 — 2026-09-01 — packed PDF dense-algebra receipt
+
+Revision `f2fa88e56f0d79f06846e4c6a743c8c98c81897f` was present on
+`origin/main` and `ws2hub/runtime/shared-representation-collapse` before
+execution. A clean detached ws-2 worktree constructed one heterogeneous pack
+with Haar `(R=2,T=0)`, audio `(R=1,T=1)`, motion `(R=3,T=1)`, and pulse-echo
+`(R=4,T=2)` documents. One two-atom log-epsilon measure per document and one
+positive transition field per present edge were evaluated by the packed
+edge×measure reduction and independently by the direct dense sigmoid sum.
+
+The maximum absolute PDF residual was
+`4.440892098500626e-16`; root-row weight was exactly `0.0`. The same packed
+construction had zero parent-before-child and cross-document ordering
+violations. The detached worktree was removed after execution.
+
+No test or fixture was created, pytest was not invoked, and no training,
+checkpoint evaluation, or artifact publication was run.

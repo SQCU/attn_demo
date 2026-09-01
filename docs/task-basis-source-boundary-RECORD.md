@@ -2572,18 +2572,6 @@ commit rather than rewriting its evidence.
 No test or fixture was created, pytest was not invoked, and no training,
 checkpoint evaluation, or artifact publication was run.
 
-## R74 — 2026-09-01 — terminal representative-owner import correction
-
-Revision `bcafd1584eb818bc6ed5e7093b43c47a9e7fbc9f` was pushed to both
-configured repositories before execution. Its clean detached ws-2 import found
-that the reduced terminal sampled-field module still imported representative
-selection from the deleted metric-table owner. The surviving sole owner is
-`codec.task_basis_artifacts`; this following commit imports it directly. The
-correction creates no wrapper, source case, or per-document tensor path.
-
-No test or fixture was created, pytest was not invoked, and no training,
-checkpoint evaluation, or artifact publication was run.
-
 ## R71 — 2026-09-01 — remove post-selection coordinate forks
 
 Authority — User, 2026-09-01:
@@ -2653,3 +2641,38 @@ not reintroduce a wrapper or another source-form carrier.
 
 No test or fixture was created, pytest was not invoked, and no training,
 checkpoint evaluation, or artifact publication was run.
+
+## R74 — 2026-09-01 — terminal representative-owner import correction
+
+Revision `bcafd1584eb818bc6ed5e7093b43c47a9e7fbc9f` was pushed to both
+configured repositories before execution. Its clean detached ws-2 import found
+that the reduced terminal sampled-field module still imported representative
+selection from the deleted metric-table owner. The surviving sole owner is
+`codec.task_basis_artifacts`; this following commit imports it directly. The
+correction creates no wrapper, source case, or per-document tensor path.
+
+No test or fixture was created, pytest was not invoked, and no training,
+checkpoint evaluation, or artifact publication was run.
+
+## R75 — 2026-09-01 — heterogeneous packed-lowering algebra receipt
+
+Revision `f2fa88e56f0d79f06846e4c6a743c8c98c81897f` was pushed to both
+configured repositories before execution. Whole-tree compilation and the
+production header/source-operations/checkpoint-evaluator import closure passed
+in a clean detached ws-2 worktree.
+
+A second clean detached worktree constructed one heterogeneous coefficient
+pack with the literal rank cases Haar `(R=2,T=0)`, audio `(R=1,T=1)`, motion
+`(R=3,T=1)`, and pulse-echo `(R=4,T=2)`. The one packed lowerer produced row
+counts `[5, 3, 9, 17]`. Scattering the serialized coefficient relation back
+through its retained input positions had maximum absolute residual `0.0`.
+Parent-before-child violations and cross-document order violations were both
+zero.
+
+The same run compared the packed epsilon edge×measure reduction against a
+direct dense two-atom sigmoid integral. Maximum absolute PDF residual was
+`4.440892098500626e-16`, and every causal-root row retained exactly zero PDF
+weight. Both detached worktrees were removed after execution.
+
+No persistent test or fixture was created, pytest was not invoked, and no
+training, checkpoint evaluation, or artifact publication was run.
