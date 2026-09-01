@@ -28,6 +28,8 @@ from codec.task_basis_presentation import (
     task_basis_member_presentation,
 )
 from codec.task_basis_selection_serialization import (
+    complete_coefficient_row_pdf_producer_from_value,
+    complete_coefficient_row_pdf_producer_mapping,
     coefficient_row_budget_from_mapping,
     coefficient_row_budget_mapping,
 )
@@ -36,6 +38,7 @@ from codec.task_basis_training_contract import (
 )
 from codec.repository_paths import repository_reference
 from src.data.header import (
+    CompleteCoefficientRowPDFProducer,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
 from tools.direct_style import write_json_atomic
@@ -47,7 +50,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class TrainingMetricSeries(NamedTuple):
     relation: str
     table: str
-    complete_coefficient_pdf: str
+    complete_coefficient_pdf: CompleteCoefficientRowPDFProducer
     coefficient_row_budget: (
         int | UniformIntegerCoefficientRowBudgetDistribution
     )
@@ -135,7 +138,12 @@ def _append_evaluation_series(
         TrainingMetricSeries(
             relation=relation_name,
             table=first[relation_key]["tables"][table_index]["name"],
-            complete_coefficient_pdf=str(first["complete_coefficient_pdf"]),
+            complete_coefficient_pdf=(
+                complete_coefficient_row_pdf_producer_from_value(
+                    first["complete_coefficient_pdf"],
+                    "evaluation",
+                )
+            ),
             coefficient_row_budget=coefficient_row_budget_from_mapping(
                 first,
                 "evaluation",
@@ -157,7 +165,7 @@ def _append_evaluation_series(
 
 def _trajectory_output_index(
     outputs: Sequence[Mapping[str, object]],
-    complete_coefficient_pdf: str,
+    complete_coefficient_pdf: CompleteCoefficientRowPDFProducer,
     coefficient_row_budget: (
         int | UniformIntegerCoefficientRowBudgetDistribution
     ),
@@ -167,9 +175,13 @@ def _trajectory_output_index(
     for index, output in enumerate(outputs):
         match output:
             case {
-                "complete_coefficient_pdf": str() as candidate_pdf,
+                "complete_coefficient_pdf": candidate_pdf_value,
                 "selection_replay_seed": candidate_replay_seed_value,
             } as retained_output:
+                candidate_pdf = complete_coefficient_row_pdf_producer_from_value(
+                    candidate_pdf_value,
+                    "evaluation",
+                )
                 candidate_budget = coefficient_row_budget_from_mapping(
                     retained_output,
                     "evaluation",
@@ -390,7 +402,10 @@ def _member_evaluation_schema(
 ) -> tuple[object, ...]:
     return tuple(
         (
-            str(output["complete_coefficient_pdf"]),
+            complete_coefficient_row_pdf_producer_from_value(
+                output["complete_coefficient_pdf"],
+                "evaluation",
+            ),
             coefficient_row_budget_from_mapping(
                 output,
                 "evaluation",
@@ -611,7 +626,11 @@ def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
             return {
                 "relation": relation,
                 "table": table,
-                "complete_coefficient_pdf": complete_coefficient_pdf,
+                "complete_coefficient_pdf": (
+                    complete_coefficient_row_pdf_producer_mapping(
+                        complete_coefficient_pdf
+                    )
+                ),
                 **coefficient_row_budget_mapping(coefficient_row_budget),
                 "selection_replay_seed": selection_replay_seed,
                 "metric": metric,

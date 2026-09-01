@@ -45,3 +45,11 @@
 ## User, 2026-08-30 — one parallel ragged edge field
 
 > The epsilon-ZTC estimator should emit every present edge’s field in one ragged batched causal-attention evaluation.
+
+## User, 2026-09-01 — the value-free fine-to-coarse prior
+
+> why not recover these next? 'true pre-read skipping' isn't important as a
+> feature when, as noted earlier, we always have our good friend the fine to
+> coarse log linear pdf (fine pdf of drop exp higher than coarse, sampled from
+> uniformly) for situations where want budgets but don't want an inductive
+> bias about 'scales'.

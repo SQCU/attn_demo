@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.task_basis_experiment import (
+    complete_coefficient_row_pdf_runtime,
     open_task_basis_training_experiment,
 )
 from codec.task_basis_training_contract import (
@@ -592,6 +593,7 @@ def _gradient_accumulation_update(
     optimizer_batch_size: int,
     selection_preparation,
     selection_replay_seed: int,
+    complete_coefficient_pdf_runtime,
     physical_row_capacity: int,
     coefficient_value_weight: float,
     realized_support_weight: float,
@@ -627,6 +629,7 @@ def _gradient_accumulation_update(
             cover,
             selection_preparation,
             selection_replay_seed,
+            complete_coefficient_pdf_runtime,
             maximum_rows_per_cover=physical_row_capacity,
         )
         preparation_seconds += time.perf_counter() - preparation_started
@@ -805,6 +808,10 @@ def train(configuration_path: str | Path) -> Path:
                 optimizer_batch_size,
                 selection_preparation,
                 selection_replay_seed,
+                complete_coefficient_row_pdf_runtime(
+                    (experiment.complete_coefficient_pdf_runtime,),
+                    selection_preparation.complete_coefficient_pdf_producer,
+                ),
                 physical_row_capacity,
                 coefficient_value_weight,
                 realized_support_weight,

@@ -19,7 +19,7 @@ def coefficient_row_selection_preparation(
 ) -> CoefficientRowSelectionPreparation:
     match values:
         case {
-            "complete_coefficient_pdf": str() as pdf_producer,
+            "complete_coefficient_pdf": pdf_producer,
             "coefficient_row_budget": budget,
             **remaining,
         }:

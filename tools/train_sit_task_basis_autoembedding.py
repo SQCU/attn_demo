@@ -5,7 +5,9 @@ physical microbatch groups those draws only for vectorized source analysis,
 then composes every result into one heterogeneous ragged relation. The network
 path is exactly ``c_in -> production embedding -> production unembedding ->
 c_out``; neither transformer backbone, latent path, metadata path, nor
-epsilon-ZTC network executes in this autoembedding path.
+epsilon-ZTC network participates in that trainable path or backward. A
+configured current or frozen epsilon-ZTC PDF producer may evaluate its
+full-frontier estimator under ``no_grad`` during source preparation.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.task_basis_experiment import (
+    complete_coefficient_row_pdf_runtime,
     open_task_basis_training_experiment,
 )
 from codec.task_basis_presentation import task_basis_selection_for_step
@@ -448,6 +451,10 @@ def train(configuration_path: str | Path) -> Path:
                     selections,
                     selection_preparation,
                     selection_replay_seed,
+                    complete_coefficient_row_pdf_runtime(
+                        (experiment.complete_coefficient_pdf_runtime,),
+                        selection_preparation.complete_coefficient_pdf_producer,
+                    ),
                     maximum_rows_per_cover=shape.row_capacity,
                 )
                 receipt = _train_prepared_microbatch(

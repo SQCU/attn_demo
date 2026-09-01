@@ -32,20 +32,29 @@
   tensor and scalar-per-document budget tensor. Budget-law realization and
   replay identity remain outside that operand; uniform weighting is one named
   producer of the PDF tensor. (R15)
+- [x] A source-neutral, value-free fine-to-coarse log-linear producer draws one
+  right-closed uniform finest-stage retention endpoint per immutable document
+  identity and replay seed, interpolates row weights linearly in log space over
+  each document's literal refinement stages, and enters the unchanged PDF plus
+  scalar-budget selector. (R64)
 - [~] A frozen epsilon-ZTC field or another external prior can be lowered to
   one immutable nonnegative weight per complete row and supplied through that
-  same selector seam without adding a source-specific selector. The immutable
-  frozen-field identity and its sole caller-topology binding now exist;
-  production, resolution, verification, and runtime selector integration
-  remain open. (R28)
+  same selector seam without adding a source-specific selector. The verified
+  document-field catalog is fixed-identity cache/evidence; the separately
+  verified frozen-model artifact and resolved-once runtime support unbounded
+  online source identities. Both producer cases have strict mapping round
+  trips, run-scoped opening, four-source source-identity binding, and a live
+  path through budget-law measure, complete-row PDF, and the unchanged
+  selector. Retained evaluation evidence remains open. (R28, R65, R66)
 - [x] The existing Opus multi-rate donor is telescoped to one nonnegative
   complete-row PDF, while codec transport/reanalysis remains source-owned and
   PDF normalization, budget admission, closure, ordering, and omission remain
   in the one shared selector. (R18)
-- [x] Randomly sampling the budget supplies rate coverage but does not turn a
-  current-pass learned PDF into an acyclic input-selection relation. A learned
-  producer used for current selection must therefore be external or frozen
-  with respect to that realization. (R15)
+- [x] Randomly sampling the budget does not resolve the fixed point for
+  `F_theta(S)`, where `S` is the relation selected by that same output. An
+  exogenous all-row/full-frontier prepass `F_theta(X_complete)` is instead an
+  acyclic batched producer because its input is fixed before the budget draw
+  and selection. (R15, R65)
 - [x] Audio, Haar, motion, and pulse-echo analysis all publish the same
   `CompleteTaskBasisDocuments` product before the one shared selection tail;
   prepared source references retain only source analysis, synthesis, and
@@ -107,9 +116,12 @@
 - [~] The complete-row PDF plus scalar-budget reduction selects the closed
   refinement graph from layout and topology alone, and only selected rows enter
   conditioning value storage, embedding, sequence allocation, and attention.
-  The preceding complete-statistics sweep still reads and analyzes descendants
-  that the later budget rejects, so literal pre-read skipping remains open.
-  (R29, R30, R31, R50)
+  The active complete-statistics sweep still reads and analyzes descendants
+  that the later budget rejects. That producer-specific cost remains visible,
+  but universal "true pre-read skipping" is not an acceptance feature: the
+  topology-only fine-to-coarse prior already supplies budgets without a value
+  prepass, while a chosen `F_theta(X_complete)` prior explicitly authorizes one
+  full-frontier estimator prepass. (R29, R30, R31, R50, R64, R65)
 - [ ] One request authority reuses source acquisition across conditioning,
   decoder-target spans, complete metric baselines, and selected presentation
   without retaining a full coefficient tensor. Current request-local
@@ -120,6 +132,10 @@
   is realized eagerly rather than through a bounded PDF fold. (R50)
 - [ ] One retained four-source run demonstrates the shared boundary without a
   source-analysis allocation failure.
+- [x] Frozen-online artifact execution is decoupled from model publication:
+  publication alone owns clean committed revision derivation, while runtime
+  compatibility uses verified checkpoint, training-contract, and model
+  identities without an exact deployment-HEAD requirement. (R66)
 
 ## Repository boundary
 

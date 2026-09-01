@@ -44,6 +44,28 @@ class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
     achieved_coefficient_rows: torch.Tensor
 
 
+class _PackedRefinementLogEpsilonRateCurve(NamedTuple):
+    """The exact ragged intrinsic budget-to-log-epsilon step function.
+
+    ``document_offsets`` partitions the two level-aligned tensors.  For one
+    document, ``achieved_coefficient_rows[j]`` is the inclusive first integer
+    budget mapped to ``log_epsilon[j]``.  Budgets below the first achieved
+    level map to the document-aligned ``upper_log_epsilon``.  Documents with
+    no finite coefficient-bearing transition have ``observed == False`` and
+    use zero as their inert coordinate.
+
+    This is the one rate curve consumed both by realized sampled-budget
+    coordinates and by probability-measure pushforward.  It is not a
+    selection policy or another coefficient selector.
+    """
+
+    document_offsets: torch.Tensor
+    log_epsilon: torch.Tensor
+    achieved_coefficient_rows: torch.Tensor
+    upper_log_epsilon: torch.Tensor
+    observed: torch.Tensor
+
+
 def critical_refinement_field(
     own_log_epsilon: torch.Tensor,
     parent_positions: torch.Tensor,
@@ -217,25 +239,21 @@ def minimum_refinement_coefficient_row_floor(
     return floor
 
 
-def refinement_log_epsilon_rate_coordinates(
+def _refinement_log_epsilon_rate_curve(
     topology: PackedBasisRefinementTopology,
     critical_epsilon: PackedBasisCriticalEpsilonField,
-    row_budgets: torch.Tensor,
-) -> PackedRefinementLogEpsilonRateCoordinates:
-    """Invert the complete intrinsic epsilon-selection row curve by document.
+) -> _PackedRefinementLogEpsilonRateCurve:
+    """Construct the complete intrinsic epsilon-selection rate curve.
 
     Roots and the ancestor closure of mandatory nodes form the unavoidable
     floor.  Every other graph node is an indivisible transition whose cost is
-    its number of coefficient rows; connector-only nodes cost zero.  The
-    returned threshold represents the largest attainable coefficient-row
-    count no greater than the sampled budget, except when the mandatory floor
-    itself exceeds that budget.
+    its number of coefficient rows; connector-only nodes cost zero.
 
-    Adjacent distinct finite critical values are represented by their
-    midpoint.  The no-discretionary-row extreme uses ``nextafter(max, +inf)``
+    Adjacent distinct finite critical values use an overflow-safe midpoint
+    raised to at least the next representable value above the excluded lower
+    level.  The no-discretionary-row extreme uses ``nextafter(max, +inf)``
     because epsilon selection is inclusive; the all-finite-rows extreme uses
-    the minimum finite critical value itself.  This is only a same-rate
-    coordinate.  It does not replace a codec donor's realized support target.
+    the minimum finite critical value itself.
     """
 
     index = topology.index
@@ -245,7 +263,7 @@ def refinement_log_epsilon_rate_coordinates(
         0,
         index.node_root_span_positions,
     )
-    document_count = row_budgets.shape[0]
+    document_count = index.root_spans.document_offsets.shape[0] - 1
     floor = node_counts.new_zeros(document_count)
     floor.index_add_(
         0,
@@ -306,21 +324,9 @@ def refinement_log_epsilon_rate_coordinates(
         0,
         level_documents,
     )
-    feasible_levels = achieved_at_levels <= row_budgets.index_select(
-        0,
-        level_documents,
-    )
-    feasible_level_counts = torch.bincount(
-        level_documents[feasible_levels],
-        minlength=document_count,
-    )
-
     level_count = level_critical.shape[0]
     safe_critical = torch.cat(
         (level_critical, level_critical.new_zeros(1))
-    )
-    safe_achieved = torch.cat(
-        (achieved_at_levels, achieved_at_levels.new_zeros(1))
     )
     has_levels = level_counts > 0
     first_level_positions = torch.where(
@@ -347,31 +353,16 @@ def refinement_log_epsilon_rate_coordinates(
         0,
         (level_positions + 1).clamp_max(level_count),
     )
+    safe_midpoint = level_critical * 0.5 + next_levels * 0.5
+    strict_above_next = torch.nextafter(next_levels, level_critical)
+    interior_threshold = torch.minimum(
+        level_critical,
+        torch.maximum(safe_midpoint, strict_above_next),
+    )
     threshold_after_level = torch.where(
         last_document_levels,
         level_critical,
-        next_levels + (level_critical - next_levels) * 0.5,
-    )
-    safe_threshold_after_level = torch.cat(
-        (
-            threshold_after_level,
-            threshold_after_level.new_zeros(1),
-        )
-    )
-    selected_level_positions = torch.where(
-        feasible_level_counts > 0,
-        level_offsets[:-1] + feasible_level_counts - 1,
-        level_offsets.new_full((document_count,), level_count),
-    )
-    sampled = torch.where(
-        feasible_level_counts > 0,
-        safe_threshold_after_level.index_select(0, selected_level_positions),
-        upper_extremes,
-    )
-    achieved = torch.where(
-        feasible_level_counts > 0,
-        safe_achieved.index_select(0, selected_level_positions),
-        floor,
+        interior_threshold,
     )
     total_discretionary_cost = node_counts.new_zeros(document_count)
     total_discretionary_cost.index_add_(
@@ -380,15 +371,84 @@ def refinement_log_epsilon_rate_coordinates(
         level_costs,
     )
     observed = total_discretionary_cost > 0
-    return PackedRefinementLogEpsilonRateCoordinates(
-        observed=observed,
-        sampled_log_epsilon=torch.where(
+    return _PackedRefinementLogEpsilonRateCurve(
+        document_offsets=level_offsets,
+        log_epsilon=threshold_after_level,
+        achieved_coefficient_rows=achieved_at_levels,
+        upper_log_epsilon=torch.where(
             observed,
+            upper_extremes,
+            torch.zeros_like(upper_extremes),
+        ),
+        observed=observed,
+    )
+
+
+def refinement_log_epsilon_rate_coordinates(
+    topology: PackedBasisRefinementTopology,
+    critical_epsilon: PackedBasisCriticalEpsilonField,
+    row_budgets: torch.Tensor,
+) -> PackedRefinementLogEpsilonRateCoordinates:
+    """Evaluate the intrinsic rate curve at one scalar budget per document.
+
+    The selected coordinate represents the largest attainable coefficient-row
+    count no greater than the sampled budget, except when the mandatory floor
+    itself exceeds that budget.  This is only a same-rate coordinate.  It does
+    not replace a codec donor's realized support target.
+    """
+
+    curve = _refinement_log_epsilon_rate_curve(topology, critical_epsilon)
+    level_documents = torch.repeat_interleave(
+        torch.arange(
+            row_budgets.shape[0],
+            dtype=torch.int64,
+            device=row_budgets.device,
+        ),
+        curve.document_offsets.diff(),
+    )
+    feasible_levels = curve.achieved_coefficient_rows <= (
+        row_budgets.index_select(0, level_documents)
+    )
+    feasible_level_counts = torch.bincount(
+        level_documents[feasible_levels],
+        minlength=row_budgets.shape[0],
+    )
+    level_count = curve.log_epsilon.shape[0]
+    selected_level_positions = torch.where(
+        feasible_level_counts > 0,
+        curve.document_offsets[:-1] + feasible_level_counts - 1,
+        curve.document_offsets.new_full((row_budgets.shape[0],), level_count),
+    )
+    safe_log_epsilon = torch.cat(
+        (curve.log_epsilon, curve.log_epsilon.new_zeros(1))
+    )
+    safe_achieved = torch.cat(
+        (
+            curve.achieved_coefficient_rows,
+            curve.achieved_coefficient_rows.new_zeros(1),
+        )
+    )
+    has_feasible_level = feasible_level_counts > 0
+    sampled = torch.where(
+        has_feasible_level,
+        safe_log_epsilon.index_select(0, selected_level_positions),
+        curve.upper_log_epsilon,
+    )
+    floor = minimum_refinement_coefficient_row_floor(topology)
+    achieved = torch.where(
+        has_feasible_level,
+        safe_achieved.index_select(0, selected_level_positions),
+        floor,
+    )
+    return PackedRefinementLogEpsilonRateCoordinates(
+        observed=curve.observed,
+        sampled_log_epsilon=torch.where(
+            curve.observed,
             sampled,
             torch.zeros_like(sampled),
         ),
         achieved_coefficient_rows=torch.where(
-            observed,
+            curve.observed,
             achieved,
             torch.zeros_like(achieved),
         ),

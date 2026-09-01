@@ -16,11 +16,13 @@ from codec.task_basis_formats import (
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
 )
 from codec.task_basis_selection_serialization import (
+    complete_coefficient_row_pdf_producer_from_value,
     coefficient_row_budget_from_mapping,
     coefficient_row_budget_mapping,
 )
 from codec.task_basis_quality import quality_metric_case
 from src.data.header import (
+    CompleteCoefficientRowPDFProducer,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
 
@@ -40,7 +42,7 @@ class TaskBasisArtifactReceipt(NamedTuple):
     source_case: str
     artifact_case: str
     publication_case: Literal["model_reconstruction"]
-    selection_name: str
+    complete_coefficient_pdf_producer: CompleteCoefficientRowPDFProducer
     coefficient_row_budget: (
         int | UniformIntegerCoefficientRowBudgetDistribution
     )
@@ -332,7 +334,7 @@ def task_basis_artifact_receipt(
             ),
             "source_case": str() as source_case,
             "publication_case": "model_reconstruction" as publication_case,
-            "complete_coefficient_pdf": str() as selection_name,
+            "complete_coefficient_pdf": selection_value,
             "selection_replay_seed": selection_replay_seed,
             "source_form_functional": str(),
             "presentation_functional": str(),
@@ -347,6 +349,12 @@ def task_basis_artifact_receipt(
             coefficient_row_budget = coefficient_row_budget_from_mapping(
                 remaining,
                 "artifact",
+            )
+            complete_coefficient_pdf_producer = (
+                complete_coefficient_row_pdf_producer_from_value(
+                    selection_value,
+                    "artifact",
+                )
             )
             if dict(remaining) != coefficient_row_budget_mapping(
                 coefficient_row_budget
@@ -384,7 +392,9 @@ def task_basis_artifact_receipt(
         source_case=source_case,
         artifact_case=artifact_case,
         publication_case=publication_case,
-        selection_name=selection_name,
+        complete_coefficient_pdf_producer=(
+            complete_coefficient_pdf_producer
+        ),
         coefficient_row_budget=coefficient_row_budget,
         selection_replay_seed=literal_integer(
             selection_replay_seed,
@@ -484,7 +494,7 @@ def _member_report_paths(
     for output in outputs:
         match output:
             case {
-                "complete_coefficient_pdf": str() as complete_pdf,
+                "complete_coefficient_pdf": complete_pdf_value,
                 "selection_replay_seed": selection_replay_seed_value,
                 "task_relation": task_relation,
                 "secondary_synthesis_relation": secondary_relation,
@@ -493,6 +503,10 @@ def _member_report_paths(
             } as retained_output:
                 coefficient_row_budget = coefficient_row_budget_from_mapping(
                     retained_output,
+                    "evaluation",
+                )
+                complete_pdf = complete_coefficient_row_pdf_producer_from_value(
+                    complete_pdf_value,
                     "evaluation",
                 )
                 selection_replay_seed = literal_integer(
@@ -536,7 +550,7 @@ def _member_report_paths(
                 presentation_root,
             )
             match (
-                receipt.selection_name == complete_pdf,
+                receipt.complete_coefficient_pdf_producer == complete_pdf,
                 receipt.coefficient_row_budget == coefficient_row_budget,
                 receipt.selection_replay_seed == selection_replay_seed,
                 receipt.source_case == retained_basis,
@@ -661,7 +675,7 @@ def _trajectory_quality_series(
             case {
                 "relation": str() as relation,
                 "table": str(),
-                "complete_coefficient_pdf": str(),
+                "complete_coefficient_pdf": complete_pdf_value,
                 "selection_replay_seed": selection_replay_seed_value,
                 "metric": str() as metric,
                 "training_seconds": list() as training_seconds,
@@ -670,6 +684,10 @@ def _trajectory_quality_series(
             } as retained_series:
                 coefficient_row_budget_from_mapping(
                     retained_series,
+                    "trajectory",
+                )
+                complete_coefficient_row_pdf_producer_from_value(
+                    complete_pdf_value,
                     "trajectory",
                 )
                 literal_integer(

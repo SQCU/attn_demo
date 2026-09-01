@@ -2300,3 +2300,169 @@ autoembedding trainer:
 
 No persistent test or fixture was created, pytest was not invoked, and no
 trainer or evaluator workload was launched.
+
+## R64 — 2026-09-01 — value-free fine-to-coarse log-linear PDF
+
+Authority — User, 2026-09-01:
+
+> why not recover these next? 'true pre-read skipping' isn't important as a
+> feature when, as noted earlier, we always have our good friend the fine to
+> coarse log linear pdf (fine pdf of drop exp higher than coarse, sampled from
+> uniformly) for situations where want budgets but don't want an inductive
+> bias about 'scales'.
+
+Implementation — `fine_to_coarse_log_linear_complete_coefficient_row_pdf`
+is a source-neutral, topology-only producer. For row `r` in document `d`, it
+uses the literal row refinement stage `s_r`, the document's maximum present
+stage `S_d`, and one replayable right-closed uniform endpoint `u_d` to compute
+
+> ```text
+> pi[r] = exp((s_r / S_d) * log(u_d))
+> ```
+
+with the stage fraction defined as zero when `S_d == 0`. Coarsest rows
+therefore have weight one, finest rows have the uniform endpoint, intermediate
+weights are log-linear, and a stage-zero-only document has the uniform PDF.
+The endpoint key contains the immutable source identity, the existing
+selection replay seed, and a producer-specific stable salt.
+
+Integration — the producer is admitted as
+`fine_to_coarse_log_linear_complete_coefficient_rows_v1` by the existing
+selection parser and path descriptor. Training microbatch preparation and
+checkpoint evaluation pass the existing replay seed into PDF realization as
+operational draw state. The resulting tensor remains the ordinary complete-row
+PDF beside the ordinary scalar document budget; no selector field, alternate
+selector, source case, value statistic, or model route was added. Roots,
+source-mandatory nodes, ancestor closure, weighted proposal ranking, node costs,
+and the budget floor remain owned by `select_coefficient_row_pdf_budget`.
+
+Replay preservation — `right_closed_counter_uniforms` now owns the historical
+`(mantissa + 1) * 2^-53` lowering in `src/data/source_sampling.py`. Both the
+existing coefficient-row replay draw and the log-linear endpoint use it. The
+procedural-source `counter_uniforms` midpoint convention is unchanged, and the
+uint64-to-float lowering has one source-neutral module owner.
+
+This is static working-tree evidence only. No source or configuration was
+executed, no persistent test or fixture was added, pytest was not invoked, and
+no runtime, numerical-quality, evaluation, training, or acceptance claim is
+made.
+
+## R65 — 2026-09-01 — frozen prior authority split and prepass correction
+
+Authority — User, 2026-09-01:
+
+> why not recover these next? 'true pre-read skipping' isn't important as a
+> feature when, as noted earlier, we always have our good friend the fine to
+> coarse log linear pdf (fine pdf of drop exp higher than coarse, sampled from
+> uniformly) for situations where want budgets but don't want an inductive
+> bias about 'scales'.
+
+Agenda correction — the sampled-budget fixed-point proof recorded in R15 and
+`epsilon-ztc-RECORD.md` R5 applies to `pi = F_theta(S)` when `S` is selected by
+that same `pi`. It does not apply to an exogenous complete-frontier producer:
+
+> ```text
+> pi_complete = F_theta(X_complete)
+> B ~ P_B
+> S_b = R(X_complete, pi_complete, b, U)
+> ```
+
+`X_complete` is fixed before the producer and selector. Therefore no selected
+relation feeds the estimator and the dataflow is acyclic for every budget in
+`P_B`'s support. The estimator field is emitted by one ragged batched causal
+attention evaluation over all present edges, not by a recurrent or serialized
+proposal procedure. This construction intentionally pays for a complete-
+frontier estimator prepass. The source-neutral fine-to-coarse log-linear PDF
+remains the value-free producer for budgets without that learned prior, so
+universal pre-read omission is no longer an acceptance frontier.
+
+Implementation — the frozen document-field catalog and frozen model artifact
+have separate responsibilities. `src/data/frozen_epsilon_ztc_catalog.py` is a
+strict fixed-identity cache/evidence store. Its document key binds the whole
+source-member authority, dataset configuration, source identity, complete
+layout/topology, checkpoint, training contract, resolved model, and producer
+revision. Publication writes contiguous `E x 2` fields incrementally; loading
+uses verified dataset-service ranges and refuses absent identities, slice
+digest mismatches, nonfinite fields, and nonpositive precision.
+
+`src/data/frozen_epsilon_ztc_model_artifact.py` carries only the immutable
+checkpoint/model authority and therefore does not enumerate document
+identities. `codec/frozen_epsilon_ztc_online_runtime.py` resolves that artifact
+once and retains its source-member and preconditioning contracts for online
+full-frontier evaluation of subsequently planned identities. The new
+local-only `codec/frozen_epsilon_ztc_model_publication.py` streams the exact
+checkpoint into its immutable blob in bounded blocks, validates the copied
+checkpoint's retained contract, writes the strict manifest, and atomically
+publishes the ordinary dataset descriptor last.
+
+Static evidence — exact-name and diff inspection cover the strict artifact
+schemas, descriptor/digest relations, bounded transports, fixed versus
+unbounded identity split, and explicit local-only remote boundary. No source
+or configuration was executed. No test or fixture was created, pytest was not
+invoked, and this entry makes no runtime selector, acquisition-goodput,
+numerical-quality, evaluation, training, or four-source acceptance claim.
+
+## R66 — 2026-09-01 — complete producer plumbing and catalog binding
+
+Authority — User, 2026-09-01:
+
+> why not recover these next? 'true pre-read skipping' isn't important as a
+> feature when, as noted earlier, we always have our good friend the fine to
+> coarse log linear pdf (fine pdf of drop exp higher than coarse, sampled from
+> uniformly) for situations where want budgets but don't want an inductive
+> bias about 'scales'.
+
+Static integration evidence — every admitted complete-row PDF producer now has
+one pure-data case and one strict mapping round trip. Existing literal string
+configurations for uniform, fine-to-coarse log-linear, Opus telescope, and
+current-full-frontier producers remain valid. Frozen-online and frozen-catalog
+cases retain their complete immutable artifact reference and discovery product;
+descriptors hash the whole serialized producer, and runtime lookup compares the
+whole product rather than a generic name.
+
+Ordinary and autoembedding training open their one configured producer runtime
+once with the experiment. Checkpoint evaluation collects every distinct full
+producer product across member selections, opens each once, and uses exact
+product equality when realizing documents. Training, autoembedding, evaluation,
+and catalog publication call the same `realize_task_basis_source` signature.
+The source-neutral identity projection covers audio, Haar, motion, and
+pulse-echo plans; frozen-catalog binding adds no source-kind branch.
+
+The fixed-catalog flow is literal and live in the shared source operation:
+
+> ```text
+> publication field -> immutable catalog -> verified replica resolution
+> -> packed source/document/layout identity binding -> E x 2 field
+> -> exact configured-budget measure -> complete-row PDF
+> -> existing PDF-plus-scalar-budget selector
+> ```
+
+The manifest and model-artifact loaders share one strict JSON decoder that
+rejects duplicate object members and non-JSON constants. Descriptor, range,
+destination, byte-length, per-slice digest, and whole-blob digest relations are
+verified. Catalog publication and binding use fixed 8 MiB host covers rather
+than allocating one whole host `E x 2` field; the only full field allocation is
+the logical device result consumed by PDF lowering. Zero-edge catalogs and
+zero-row PDFs remain legal. Shared document-layout splitting and `_replace`
+own local identity projection without a source-specific carrier or repeated
+field-by-field product transcription.
+
+The sole realized selector remains exactly two tensors named
+`coefficient_row_budget` and `complete_coefficient_pdf`. Producer descriptors,
+artifact authorities, budget laws, replay seeds, measures, and runtime objects
+do not enter it. The log-linear producer remains connected through the same
+source realization branch and is not a dead prior or alternate selector.
+
+Closure — the frozen-online opener no longer imports the model publisher or
+requires deployment HEAD to equal the retained producer revision. Publication
+alone owns clean committed revision derivation and rechecking; runtime
+compatibility verifies the immutable checkpoint, retained training contract,
+and model configuration identities. The dead singular catalog identity,
+document-layout hash, and field-binder adapters and their header exports are
+deleted. Publication and packed source realization now use only the plural
+identity/binder operations over the one shared document-layout split.
+
+Evidence boundary — no source or configuration was executed. No test or
+fixture was created, pytest was not invoked, and no importability, numerical,
+artifact-publication, evaluation, training, or four-source acceptance claim is
+made.

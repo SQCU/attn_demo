@@ -1,6 +1,6 @@
 """One prepared operand product shared by every task basis."""
 
-from typing import NamedTuple
+from typing import NamedTuple, TypeAlias
 
 import torch
 
@@ -16,6 +16,14 @@ from .model_tensor_packets import (
     BasisEncoderTensorPacket,
     PackedBasisEncoderPackets,
 )
+from .dataset_service import DatasetDiscoveryConfig
+from .frozen_epsilon_ztc_catalog import FrozenEpsilonZTCCatalogReference
+from .frozen_epsilon_ztc_model_artifact import (
+    FrozenEpsilonZTCModelArtifactReference,
+)
+
+
+_MAXIMUM_EXACT_BUDGET_CARDINALITY = 1 << 53
 
 
 class UniformIntegerCoefficientRowBudgetDistribution(NamedTuple):
@@ -25,10 +33,99 @@ class UniformIntegerCoefficientRowBudgetDistribution(NamedTuple):
     maximum: int
 
 
+def coefficient_row_budget_interval(
+    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+) -> tuple[int, int, int]:
+    """Return one nonnegative int64-safe budget interval and cardinality."""
+
+    match configured_budget:
+        case bool():
+            raise TypeError("a Boolean is not a coefficient-row budget")
+        case int() as fixed:
+            minimum = fixed
+            maximum = fixed
+        case UniformIntegerCoefficientRowBudgetDistribution(
+            minimum=minimum,
+            maximum=maximum,
+        ):
+            pass
+        case unsupported:
+            raise TypeError(
+                f"unsupported coefficient-row budget {unsupported!r}"
+            )
+    match type(minimum) is int and type(maximum) is int:
+        case True:
+            pass
+        case False:
+            raise TypeError(
+                "coefficient-row budget bounds must be literal integers, "
+                f"got [{minimum!r}, {maximum!r}]"
+            )
+    cardinality = maximum - minimum + 1
+    match (
+        0 <= minimum <= maximum <= torch.iinfo(torch.int64).max,
+        cardinality <= _MAXIMUM_EXACT_BUDGET_CARDINALITY,
+    ):
+        case True, True:
+            return minimum, maximum, cardinality
+        case False, _:
+            raise ValueError(
+                "coefficient-row budgets must be nonnegative ordered int64 "
+                f"values, got [{minimum}, {maximum}]"
+            )
+        case True, False:
+            raise ValueError(
+                "uniform coefficient-row budget support exceeds the exact "
+                f"float64 integer cardinality limit: {cardinality}"
+            )
+
+
+class UniformCompleteCoefficientRowPDFProducer(NamedTuple):
+    """The value-free equal-weight producer."""
+
+
+class FineToCoarseLogLinearCompleteCoefficientRowPDFProducer(NamedTuple):
+    """The value-free document-stage log-linear producer."""
+
+
+class OpusRateTelescopeCompleteCoefficientRowPDFProducer(NamedTuple):
+    """The source-owned immutable Opus rate-telescope producer."""
+
+
+class CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer(
+    NamedTuple
+):
+    """Production deep/B of the current model over the complete frontier."""
+
+
+class FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(NamedTuple):
+    """One immutable online estimator artifact and its replica discovery."""
+
+    model_artifact: FrozenEpsilonZTCModelArtifactReference
+    discovery: DatasetDiscoveryConfig
+
+
+class FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer(NamedTuple):
+    """One immutable document-field catalog and its replica discovery."""
+
+    catalog_reference: FrozenEpsilonZTCCatalogReference
+    discovery: DatasetDiscoveryConfig
+
+
+CompleteCoefficientRowPDFProducer: TypeAlias = (
+    UniformCompleteCoefficientRowPDFProducer
+    | FineToCoarseLogLinearCompleteCoefficientRowPDFProducer
+    | OpusRateTelescopeCompleteCoefficientRowPDFProducer
+    | CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer
+    | FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer
+    | FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer
+)
+
+
 class CoefficientRowSelectionPreparation(NamedTuple):
     """Configuration-bound PDF producer and scalar budget law."""
 
-    complete_coefficient_pdf_producer: str
+    complete_coefficient_pdf_producer: CompleteCoefficientRowPDFProducer
     coefficient_row_budget: (
         int | UniformIntegerCoefficientRowBudgetDistribution
     )
@@ -43,7 +140,7 @@ class TaskBasisSourceValueAuthority(NamedTuple):
 
 
 class RealizedTaskBasisSource(NamedTuple):
-    """One planned source analysis and PDF reused across budget draws."""
+    """One planned source analysis and PDF for an exact selection preparation."""
 
     source_authority: TaskBasisSourceValueAuthority
     complete: CompleteTaskBasisDocuments
@@ -74,5 +171,13 @@ __all__ = [
     "RealizedTaskBasisSource",
     "TaskBasisSourceValueAuthority",
     "CoefficientRowSelectionPreparation",
+    "CompleteCoefficientRowPDFProducer",
+    "CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer",
+    "FineToCoarseLogLinearCompleteCoefficientRowPDFProducer",
+    "FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer",
+    "FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer",
+    "OpusRateTelescopeCompleteCoefficientRowPDFProducer",
+    "UniformCompleteCoefficientRowPDFProducer",
     "UniformIntegerCoefficientRowBudgetDistribution",
+    "coefficient_row_budget_interval",
 ]

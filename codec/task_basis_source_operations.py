@@ -55,17 +55,25 @@ from src.data.audio_chirplet_types import (
 )
 from src.data.header import (
     CompleteTaskBasisDocumentLayout,
+    CompleteTaskBasisDocuments,
     CoefficientPopulationPreconditioning,
     CoefficientRowSelectionPreparation,
     CoefficientRowPDFSelection,
+    CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
+    FineToCoarseLogLinearCompleteCoefficientRowPDFProducer,
+    FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer,
+    FrozenEpsilonZTCCatalog,
     FiniteProductChirpletEvaluationAccumulator,
     FiniteProductChirpletEvaluationSummary,
     FiniteProductSourceDocumentPlan,
     compile_requested_finite_product_task_basis_values,
     PackedBasisLayout,
+    PackedBasisGraphField,
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisMicrobatch,
     RealizedTaskBasisSource,
+    FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
+    OpusRateTelescopeCompleteCoefficientRowPDFProducer,
     TaskBasisSourceValueAuthority,
     TaskBasisMicrobatchSelection,
     TaskMetricRelation,
@@ -78,16 +86,21 @@ from src.data.header import (
     allocate_task_basis_coefficient_metric_accumulator,
     allocate_finite_product_chirplet_evaluation_accumulator,
     basis_coefficient_metric_cover,
+    bind_frozen_epsilon_ztc_edge_fields,
     coefficient_population_sigmas,
+    coefficient_row_budget_distribution_log_epsilon_probability_measure,
+    complete_coefficient_row_selection_layout,
     complete_task_basis_coefficient_statistics,
     complete_task_basis_documents_from_statistics,
     bind_configured_coefficient_preconditioning,
     document_coefficient_row_budgets,
     epsilon_rate_observation_metric_table,
+    epsilon_ztc_complete_coefficient_row_pdf,
     finalize_task_basis_coefficient_metric_accumulator,
     finalize_finite_product_chirplet_evaluation_accumulator,
     finite_product_chirplet_coefficient_row_boundary,
     finite_product_chirplet_metric_coordinate_scales,
+    fine_to_coarse_log_linear_complete_coefficient_row_pdf,
     haar_synthesis_geometry,
     live_row_energy,
     realized_coefficient_selection_metric_table,
@@ -103,6 +116,8 @@ from src.data.header import (
     task_basis_encoder_packet,
     task_basis_microbatch_source_groups,
     uniform_complete_coefficient_row_pdf,
+    UniformCompleteCoefficientRowPDFProducer,
+    UniformIntegerCoefficientRowBudgetDistribution,
 )
 from src.data.haar_task_basis import (
     HaarTaskBasisSourcePlan,
@@ -136,6 +151,12 @@ from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
     task_basis_source_member_by_name,
 )
+from src.dnn.modules.task_basis_operations import (
+    execute_epsilon_ztc_candidate_spans,
+    prepare_task_basis_document_encoding,
+    task_basis_document_execution_workspace,
+)
+from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
 
 
 def open_task_basis_source(
@@ -176,6 +197,7 @@ def prepare_task_basis_autoencoding_microbatch(
     selections: tuple[TaskBasisMicrobatchSelection, ...],
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
+    complete_coefficient_pdf_runtime: object,
     *,
     maximum_rows_per_cover: int,
 ) -> PreparedTaskBasisMicrobatch:
@@ -197,10 +219,12 @@ def prepare_task_basis_autoencoding_microbatch(
             group.source_identities,
         )
         realized = realize_task_basis_source(
-            member.source_case,
+            member,
             sources[member.name],
             planned,
-            selection_preparation.complete_coefficient_pdf_producer,
+            selection_preparation,
+            selection_replay_seed,
+            complete_coefficient_pdf_runtime,
             device,
             maximum_rows_per_cover=maximum_rows_per_cover,
         )
@@ -303,6 +327,238 @@ def _task_basis_source_identities(
             return plan.source_identities
         case unsupported:
             raise TypeError(f"unsupported planned task-basis source {unsupported!r}")
+
+
+def _task_basis_source_coefficient_row_boundary(
+    source_case: TaskBasisSourceCase,
+    complete_rows,
+):
+    """Resolve the source-authored population foreign-key boundary once."""
+
+    match source_case:
+        case AudioChirpletConfig():
+            return audio_chirplet_coefficient_row_boundary(complete_rows)
+        case HaarTaskBasisConfig():
+            return haar_coefficient_row_boundary(complete_rows)
+        case MotionChirpletConfig() | PulseEchoConfig():
+            return finite_product_chirplet_coefficient_row_boundary(
+                complete_rows
+            )
+
+
+def complete_epsilon_ztc_edge_field_from_full_frontier(
+    estimator_model: TaskBasisSpectralTokenizer,
+    source_authority: TaskBasisSourceValueAuthority,
+    complete: CompleteTaskBasisDocuments,
+    coefficient_preconditioning: CoefficientPopulationPreconditioning,
+    *,
+    device: torch.device,
+    physical_row_capacity: int,
+) -> PackedBasisGraphField:
+    """Evaluate production deep/B once on an exogenous complete frontier.
+
+    Every complete coefficient row is materialized and presented in the one
+    ordinary task-basis packet.  Candidate edges are consequently every
+    present child edge whose accepted-parent prefix belongs to that complete
+    frontier.  The estimator call is parallel over ragged bounded candidate
+    spans; no sampled selector output is fed back into this prepass.
+    """
+
+    match source_authority:
+        case TaskBasisSourceValueAuthority(
+            source_case,
+            source,
+            source_plan,
+        ):
+            pass
+    rows = complete.layout.prepared.rows
+    coefficient_row_counts = rows.document_offsets.diff()
+    complete_row_positions = torch.arange(
+        rows.addresses.shape[0],
+        dtype=torch.int64,
+        device=rows.addresses.device,
+    )
+    full_layout = complete_coefficient_row_selection_layout(
+        complete.layout,
+    )
+    match torch.equal(
+        full_layout.complete_row_storage_positions,
+        complete_row_positions,
+    ):
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "full-frontier epsilon-ZTC realization did not select every "
+                "complete coefficient row in source storage order"
+            )
+    with torch.no_grad():
+        full_frontier, rate = materialize_selected_task_basis_documents(
+            complete,
+            full_layout,
+            materialize_task_basis_source_values(
+                source_case,
+                source,
+                source_plan,
+                full_layout.complete_row_storage_positions,
+                device,
+            ),
+            coefficient_row_counts,
+        )
+        packet = task_basis_encoder_packet(
+            full_frontier,
+            complete,
+            rate.rate_observations,
+            bind_configured_coefficient_preconditioning(
+                coefficient_preconditioning,
+                _task_basis_source_coefficient_row_boundary(
+                    source_case,
+                    rows,
+                ),
+                rows.addresses.device,
+            ),
+        )
+    rng_devices = (
+        list(range(torch.cuda.device_count()))
+        if device.type == "cuda"
+        else []
+    )
+    with torch.random.fork_rng(devices=rng_devices), torch.no_grad():
+        encoding = prepare_task_basis_document_encoding(
+            estimator_model,
+            packet,
+        )
+        workspace = task_basis_document_execution_workspace(
+            estimator_model,
+            encoding,
+            physical_row_capacity=physical_row_capacity,
+        )
+        execution = execute_epsilon_ztc_candidate_spans(
+            estimator_model,
+            encoding,
+            workspace.epsilon_ztc_encoder,
+            physical_row_capacity=physical_row_capacity,
+        )
+    candidate_edges = (
+        encoding.epsilon_ztc.relation.sequence.candidates.edge_positions
+    )
+    index = complete.layout.topology.index
+    complete_edge_positions = torch.arange(
+        index.child_positions.shape[0],
+        dtype=torch.int64,
+        device=index.child_positions.device,
+    )
+    match torch.equal(candidate_edges, complete_edge_positions):
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "full-frontier epsilon-ZTC realization did not produce every "
+                "present edge in complete CSR order"
+            )
+    return PackedBasisGraphField(
+        values=torch.stack(
+            (
+                execution.deep.log_critical_epsilon,
+                execution.deep.positive_precision,
+            ),
+            dim=1,
+        ),
+        index=index,
+        field_node_positions=index.child_positions,
+    )
+
+
+def epsilon_ztc_complete_coefficient_row_pdf_from_full_frontier(
+    estimator_model: TaskBasisSpectralTokenizer,
+    source_authority: TaskBasisSourceValueAuthority,
+    complete: CompleteTaskBasisDocuments,
+    coefficient_preconditioning: CoefficientPopulationPreconditioning,
+    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+    *,
+    device: torch.device,
+    physical_row_capacity: int,
+) -> torch.Tensor:
+    """Integrate a full-frontier production-B field over one budget law."""
+
+    edge_field = complete_epsilon_ztc_edge_field_from_full_frontier(
+        estimator_model,
+        source_authority,
+        complete,
+        coefficient_preconditioning,
+        device=device,
+        physical_row_capacity=physical_row_capacity,
+    )
+    rate_measure = (
+        coefficient_row_budget_distribution_log_epsilon_probability_measure(
+            complete.layout.topology,
+            complete.intrinsic_critical_epsilon,
+            configured_budget,
+        )
+    )
+    return epsilon_ztc_complete_coefficient_row_pdf(
+        complete.layout.prepared.rows,
+        edge_field,
+        rate_measure,
+    )
+
+
+def estimator_epsilon_ztc_complete_coefficient_row_pdf(
+    estimator: object,
+    source_member: TaskBasisSourceMember,
+    source_authority: TaskBasisSourceValueAuthority,
+    complete: CompleteTaskBasisDocuments,
+    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+    *,
+    device: torch.device,
+    physical_row_capacity: int,
+) -> torch.Tensor:
+    """Choose current or frozen estimator authority outside PDF algebra."""
+
+    from codec.frozen_epsilon_ztc_online_runtime import (
+        FrozenEpsilonZTCOnlineRuntime,
+    )
+
+    match estimator:
+        case TaskBasisSpectralTokenizer() as current_model:
+            model = current_model
+            preconditioning = source_member.coefficient_preconditioning
+        case FrozenEpsilonZTCOnlineRuntime(
+            model=frozen_model,
+            retained_source_members=retained_members,
+        ):
+            model = frozen_model
+            retained_member = task_basis_source_member_by_name(
+                retained_members,
+                source_member.name,
+            )
+            match (
+                retained_member.source_member_authority_sha256
+                == source_member.source_member_authority_sha256
+            ):
+                case True:
+                    preconditioning = (
+                        retained_member.coefficient_preconditioning
+                    )
+                case _:
+                    raise ValueError(
+                        "frozen epsilon-ZTC retained source authority differs "
+                        f"from current source member {source_member.name!r}"
+                    )
+        case unsupported:
+            raise TypeError(
+                "unsupported epsilon-ZTC estimator authority "
+                f"{unsupported!r}"
+            )
+    return epsilon_ztc_complete_coefficient_row_pdf_from_full_frontier(
+        model,
+        source_authority,
+        complete,
+        preconditioning,
+        configured_budget,
+        device=device,
+        physical_row_capacity=physical_row_capacity,
+    )
 
 
 def materialize_task_basis_source_values(
@@ -409,16 +665,21 @@ def _measure_task_basis_source_complete_statistics(
 
 
 def _realize_task_basis_complete_coefficient_pdf(
-    source_case: TaskBasisSourceCase,
+    source_member: TaskBasisSourceMember,
     source: object,
     planned: object,
-    producer: str,
+    selection: CoefficientRowSelectionPreparation,
+    replay_seed: int,
+    complete: object,
+    runtime: object,
     device: torch.device,
     maximum_rows_per_cover: int,
 ) -> tuple[torch.Tensor, object]:
-    complete_layout = _task_basis_source_complete_layout(source_case, planned)
+    source_case = source_member.source_case
+    complete_layout = complete.layout
+    producer = selection.complete_coefficient_pdf_producer
     match producer, source_case, source, planned:
-        case "uniform_complete_coefficient_rows_v1", _, _, _:
+        case UniformCompleteCoefficientRowPDFProducer(), _, _, _:
             return (
                 uniform_complete_coefficient_row_pdf(
                     complete_layout.prepared.rows
@@ -426,7 +687,21 @@ def _realize_task_basis_complete_coefficient_pdf(
                 (),
             )
         case (
-            "opus_rate_telescope_complete_coefficient_rows_v1",
+            FineToCoarseLogLinearCompleteCoefficientRowPDFProducer(),
+            _,
+            _,
+            _,
+        ):
+            return (
+                fine_to_coarse_log_linear_complete_coefficient_row_pdf(
+                    complete_layout.prepared.rows,
+                    _task_basis_source_identities(source_case, planned),
+                    replay_seed=replay_seed,
+                ),
+                (),
+            )
+        case (
+            OpusRateTelescopeCompleteCoefficientRowPDFProducer(),
             AudioChirpletConfig() as chirplet,
             AudioChirpletRateAuthorityPopulation() as population,
             PlannedAudioChirpletSource() as audio,
@@ -438,6 +713,93 @@ def _realize_task_basis_complete_coefficient_pdf(
                 device,
                 maximum_rows_per_cover,
             )
+        case (
+            FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer(),
+            _,
+            _,
+            _,
+        ):
+            match runtime:
+                case FrozenEpsilonZTCCatalog() as catalog:
+                    pass
+                case unsupported:
+                    raise TypeError(
+                        "frozen-catalog coefficient PDF producer requires "
+                        "one resolved catalog runtime, got "
+                        f"{unsupported!r}"
+                    )
+            source_identities = _task_basis_source_identities(
+                source_case,
+                planned,
+            )
+            document_count = (
+                complete_layout.prepared.rows.document_offsets.shape[0] - 1
+            )
+            match tuple(source_identities.shape):
+                case (identity_count,) if identity_count == document_count:
+                    pass
+                case unsupported:
+                    raise ValueError(
+                        "frozen-catalog coefficient PDF requires one source "
+                        "identity per packed document, got "
+                        f"{unsupported!r} for {document_count} documents"
+                    )
+            host_source_identities = source_identities.to(device="cpu")
+            edge_field = bind_frozen_epsilon_ztc_edge_fields(
+                catalog,
+                source_member_name=source_member.name,
+                source_identities=tuple(
+                    int(source_identity)
+                    for source_identity in host_source_identities
+                ),
+                source_member_authority_sha256=(
+                    source_member.source_member_authority_sha256
+                ),
+                complete_layout=complete_layout,
+                device=device,
+            )
+            rate_measure = (
+                coefficient_row_budget_distribution_log_epsilon_probability_measure(
+                    complete_layout.topology,
+                    complete.intrinsic_critical_epsilon,
+                    selection.coefficient_row_budget,
+                )
+            )
+            return (
+                epsilon_ztc_complete_coefficient_row_pdf(
+                    complete_layout.prepared.rows,
+                    edge_field,
+                    rate_measure,
+                ),
+                (),
+            )
+        case (
+            CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer(),
+            _,
+            _,
+            _,
+        ) | (
+            FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(),
+            _,
+            _,
+            _,
+        ):
+            return (
+                estimator_epsilon_ztc_complete_coefficient_row_pdf(
+                    runtime,
+                    source_member,
+                    TaskBasisSourceValueAuthority(
+                        source_case,
+                        source,
+                        planned,
+                    ),
+                    complete,
+                    selection.coefficient_row_budget,
+                    device=device,
+                    physical_row_capacity=maximum_rows_per_cover,
+                ),
+                (),
+            )
         case unsupported:
             raise TypeError(
                 "unsupported complete coefficient-row PDF producer and "
@@ -446,29 +808,39 @@ def _realize_task_basis_complete_coefficient_pdf(
 
 
 def realize_task_basis_source(
-    source_case: TaskBasisSourceCase,
+    source_member: TaskBasisSourceMember,
     source: object,
     planned: object,
-    complete_coefficient_pdf_producer: str,
+    selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
+    complete_coefficient_pdf_runtime: object,
     device: torch.device,
     *,
     maximum_rows_per_cover: int,
 ) -> RealizedTaskBasisSource:
     """Realize source statistics and one external prior exactly once."""
 
-    complete_pdf, prior_evidence = _realize_task_basis_complete_coefficient_pdf(
-        source_case,
-        source,
-        planned,
-        complete_coefficient_pdf_producer,
-        device,
-        maximum_rows_per_cover,
-    )
+    source_case = source_member.source_case
     complete_layout = _task_basis_source_complete_layout(source_case, planned)
     statistics = _measure_task_basis_source_complete_statistics(
         source_case,
         source,
         planned,
+        device,
+        maximum_rows_per_cover,
+    )
+    complete = complete_task_basis_documents_from_statistics(
+        complete_layout,
+        statistics,
+    )
+    complete_pdf, prior_evidence = _realize_task_basis_complete_coefficient_pdf(
+        source_member,
+        source,
+        planned,
+        selection_preparation,
+        selection_replay_seed,
+        complete,
+        complete_coefficient_pdf_runtime,
         device,
         maximum_rows_per_cover,
     )
@@ -478,10 +850,7 @@ def realize_task_basis_source(
             source,
             planned,
         ),
-        complete=complete_task_basis_documents_from_statistics(
-            complete_layout,
-            statistics,
-        ),
+        complete=complete,
         complete_coefficient_pdf=complete_pdf,
         prior_evidence=prior_evidence,
     )
@@ -542,19 +911,10 @@ def prepare_realized_task_basis_source_autoencoding(
         ),
         selection.coefficient_row_budget,
     )
-    match source_case:
-        case AudioChirpletConfig():
-            boundary = audio_chirplet_coefficient_row_boundary(
-                complete_layout.prepared.rows
-            )
-        case HaarTaskBasisConfig():
-            boundary = haar_coefficient_row_boundary(
-                complete_layout.prepared.rows
-            )
-        case MotionChirpletConfig() | PulseEchoConfig():
-            boundary = finite_product_chirplet_coefficient_row_boundary(
-                complete_layout.prepared.rows
-            )
+    boundary = _task_basis_source_coefficient_row_boundary(
+        source_case,
+        complete_layout.prepared.rows,
+    )
     return PreparedTaskBasisAutoencoding(
         source_authority=source_authority,
         complete_statistics=complete.statistics,
@@ -1265,7 +1625,10 @@ __all__ = [
     "ConditionedTaskBasisMetricAccumulator",
     "accumulate_conditioned_task_basis_metric_span_",
     "allocate_conditioned_task_basis_metric_accumulator",
+    "complete_epsilon_ztc_edge_field_from_full_frontier",
     "conditioned_task_basis_metric_relation",
+    "epsilon_ztc_complete_coefficient_row_pdf_from_full_frontier",
+    "estimator_epsilon_ztc_complete_coefficient_row_pdf",
     "finalize_conditioned_task_basis_metric_accumulator",
     "interpret_task_basis_output",
     "open_task_basis_source",

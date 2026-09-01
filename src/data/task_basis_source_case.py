@@ -25,6 +25,9 @@ from .pulse_echo_source_documents import (
     PulseEchoConfig,
     pulse_echo_config_from_mapping,
 )
+from .immutable_artifact_identity import (
+    immutable_source_member_authority_sha256,
+)
 
 
 TaskBasisSourceCase: TypeAlias = (
@@ -43,6 +46,7 @@ class TaskBasisSourceMember(NamedTuple):
     dataset_configuration: Mapping[str, object]
     source_configuration: Mapping[str, object]
     coefficient_preconditioning: CoefficientPopulationPreconditioning
+    source_member_authority_sha256: str
 
 
 def task_basis_source_case_from_mapping(
@@ -125,6 +129,7 @@ def _task_basis_source_member(
                 coefficient_population_preconditioning_from_mapping(
                     preconditioning
                 ),
+                immutable_source_member_authority_sha256(values),
             )
         case unsupported:
             raise TypeError(

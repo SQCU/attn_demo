@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-import hashlib
-import json
+
+from src.data.header import canonical_json_sha256
 
 
 def task_basis_training_contract(
@@ -38,12 +38,7 @@ def task_basis_training_contract(
 def task_basis_training_contract_sha256(
     contract: Mapping[str, object],
 ) -> str:
-    payload = json.dumps(
-        contract,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
+    return canonical_json_sha256(contract)
 
 
 __all__ = [

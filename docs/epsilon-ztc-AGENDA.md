@@ -41,7 +41,13 @@
   proposal walk. Pre-materialization runtime integration remains open. (R3,
   R16, R17)
 - [x] Prove that sampling the budget from a distribution does not remove the
-  same-pass learned-input dependency cycle. (R5)
+  selector-conditioned fixed point when the learned producer is specifically
+  `F_theta(S)` for the relation `S` that producer would select. (R5, R18)
+- [x] Record the distinct acyclic construction in which one exogenous
+  all-row/full-frontier batched prepass computes `F_theta(X_complete)` before
+  the ordinary PDF-plus-scalar-budget selector. The sampled budget does not
+  enter the estimator input and no selected relation feeds back into the
+  producer. (R18)
 - [x] Accept either a literal point-mass budget or a declared inclusive-uniform
   integer budget distribution during source preparation, then realize one
   scalar per document before constructing the two-field selection.
@@ -49,13 +55,18 @@
 - [ ] Select a non-degenerate budget distribution in the acceptance
   configuration and retain its document-aligned budget receipt through the
   existing evaluation path.
-- [~] Define an epsilon-ZTC-to-complete-row-PDF producer that is exogenous to
-  the pass it selects, or bind a previous/frozen estimator artifact explicitly.
-  The conditional transition-priority algebra, exact ragged budget-rate
-  quadrature, immutable request/response identity, and sole caller-topology
-  binding are defined. Full-frontier deep/B artifact production, service
-  resolution and verification, and runtime selector integration remain open.
-  (R13, R15)
+- [~] Bind an exogenous epsilon-ZTC producer to the ordinary complete-row PDF
+  operand. Current-full-frontier, frozen-online-model, and frozen-field-catalog
+  producers now serialize as full pure-data products, open once per run or
+  evaluation, lower through the exact ragged budget-rate measure, and supply
+  the unchanged two-field selector for every source case. Strict artifact
+  identity, local publishers, service resolution, verified decoding, and
+  bounded field covers exist. Retained end-to-end numerical and four-source
+  evidence remains open. (R13, R15, R18, R19)
+- [x] Frozen-online execution consumes the verified artifact identity without
+  importing publication authority or requiring the deployment checkout HEAD to
+  equal its retained producer revision. Clean committed revision derivation
+  remains local to artifact publication. (R19)
 
 ## Ragged and bounded execution
 

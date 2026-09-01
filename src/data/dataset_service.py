@@ -6,7 +6,9 @@ from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import hashlib
+import ipaddress
 import json
+import math
 from pathlib import Path
 import socket
 import threading
@@ -97,6 +99,46 @@ def _dataset_digest(blobs: Sequence[DatasetBlobDescriptor]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def valid_sha256_identity(value: str) -> bool:
+    """Return whether text is one canonical lowercase SHA-256 identity."""
+
+    return len(value) == 64 and all(
+        character in "0123456789abcdef" for character in value
+    )
+
+
+def _validated_dataset_descriptor(
+    descriptor: DatasetDescriptor,
+) -> DatasetDescriptor:
+    if not isinstance(descriptor, DatasetDescriptor):
+        raise TypeError(f"unsupported dataset descriptor {descriptor!r}")
+    identity, digest, blobs = descriptor
+    if type(identity) is not str or type(digest) is not str or type(blobs) is not tuple:
+        raise TypeError(f"unsupported dataset descriptor {descriptor!r}")
+    typed_blobs = all(isinstance(blob, DatasetBlobDescriptor) for blob in blobs)
+    names = tuple(blob.name for blob in blobs) if typed_blobs else ()
+    valid_blobs = typed_blobs and all(
+        type(blob.name) is str
+        and blob.name not in ("", ".", "..")
+        and Path(blob.name).name == blob.name
+        and type(blob.sha256) is str
+        and valid_sha256_identity(blob.sha256)
+        and type(blob.byte_length) is int
+        and blob.byte_length >= 0
+        for blob in blobs
+    )
+    if not (
+        identity
+        and blobs
+        and valid_blobs
+        and len(set(names)) == len(names)
+        and valid_sha256_identity(digest)
+        and digest == _dataset_digest(blobs)
+    ):
+        raise ValueError(f"invalid dataset descriptor {descriptor!r}")
+    return descriptor
+
+
 def make_dataset_descriptor(
     identity: str,
     blobs: Sequence[DatasetBlobDescriptor],
@@ -104,44 +146,103 @@ def make_dataset_descriptor(
     """Construct one descriptor whose digest is derived from exact blobs."""
 
     declared = tuple(blobs)
-    return DatasetDescriptor(identity, _dataset_digest(declared), declared)
+    return _validated_dataset_descriptor(
+        DatasetDescriptor(identity, _dataset_digest(declared), declared)
+    )
 
 
 def dataset_descriptor_from_mapping(
     values: Mapping[str, object],
 ) -> DatasetDescriptor:
-    blobs = tuple(
-        DatasetBlobDescriptor(
-            name=str(blob["name"]),
-            sha256=str(blob["sha256"]),
-            byte_length=int(blob["byte_length"]),
-        )
-        for blob in values["blobs"]
-    )
-    digest = _dataset_digest(blobs)
-    match (
-        values["format"] == DATASET_DESCRIPTOR_FORMAT,
-        digest == values["digest"],
+    match values:
+        case {
+            "format": "attn_demo_dataset_v1",
+            "identity": str() as identity,
+            "digest": str() as digest,
+            "blobs": list() as blob_values,
+            **remaining,
+        } if not remaining:
+            pass
+        case malformed:
+            raise TypeError(f"unsupported dataset descriptor {malformed!r}")
+    blob_fields = frozenset(DatasetBlobDescriptor._fields)
+    if any(
+        not isinstance(value, Mapping)
+        or frozenset(value) != blob_fields
+        for value in blob_values
     ):
-        case (True, True):
-            return DatasetDescriptor(str(values["identity"]), digest, blobs)
-        case _:
-            raise ValueError("dataset descriptor identity does not match its blobs")
+        raise TypeError(f"dataset {identity!r} has malformed blobs")
+    blobs = tuple(DatasetBlobDescriptor(**value) for value in blob_values)
+    return _validated_dataset_descriptor(
+        DatasetDescriptor(identity, digest, blobs)
+    )
 
 
 def dataset_discovery_config_from_mapping(
     values: Mapping[str, object],
 ) -> DatasetDiscoveryConfig:
-    return DatasetDiscoveryConfig(
-        multicast_group=str(values["multicast_group"]),
-        multicast_port=int(values["multicast_port"]),
-        discovery_timeout_seconds=float(values["discovery_timeout_seconds"]),
-        range_timeout_seconds=float(values["range_timeout_seconds"]),
-        range_retry_count=int(values["range_retry_count"]),
-        desired_replica_count=int(values["desired_replica_count"]),
-        range_worker_count=int(values["range_worker_count"]),
-        seed_endpoints=tuple(str(value) for value in values["seed_endpoints"]),
+    expected_fields = frozenset(DatasetDiscoveryConfig._fields)
+    match values:
+        case {
+            "seed_endpoints": list() as seed_endpoints,
+        } if frozenset(values) == expected_fields:
+            pass
+        case malformed:
+            raise TypeError(
+                f"unsupported dataset discovery configuration {malformed!r}"
+            )
+    config = DatasetDiscoveryConfig(
+        **(dict(values) | {"seed_endpoints": tuple(seed_endpoints)})
     )
+    if not all(type(value) is str for value in config.seed_endpoints):
+        raise TypeError("dataset seed endpoints must be strings")
+    endpoints = tuple(_parse_endpoint(value) for value in config.seed_endpoints)
+    valid = (
+        type(config.multicast_group) is str
+        and ipaddress.ip_address(config.multicast_group).is_multicast
+        and type(config.multicast_port) is int
+        and 1 <= config.multicast_port <= 65535
+        and type(config.discovery_timeout_seconds) in (int, float)
+        and math.isfinite(config.discovery_timeout_seconds)
+        and config.discovery_timeout_seconds > 0.0
+        and type(config.range_timeout_seconds) in (int, float)
+        and math.isfinite(config.range_timeout_seconds)
+        and config.range_timeout_seconds > 0.0
+        and type(config.range_retry_count) is int
+        and config.range_retry_count >= 0
+        and type(config.desired_replica_count) is int
+        and config.desired_replica_count > 0
+        and type(config.range_worker_count) is int
+        and config.range_worker_count > 0
+        and all(
+            endpoint.host and 1 <= endpoint.port <= 65535
+            for endpoint in endpoints
+        )
+        and len(set(endpoints)) == len(endpoints)
+    )
+    if not valid:
+        raise ValueError(f"invalid dataset discovery configuration {values!r}")
+    return config._replace(
+        discovery_timeout_seconds=float(config.discovery_timeout_seconds),
+        range_timeout_seconds=float(config.range_timeout_seconds),
+    )
+
+
+def dataset_discovery_config_mapping(
+    config: DatasetDiscoveryConfig,
+) -> dict[str, object]:
+    """Serialize the one pure-data replica discovery product."""
+
+    values = {
+        **{
+            name: value
+            for name, value in config._asdict().items()
+            if name != "seed_endpoints"
+        },
+        "seed_endpoints": list(config.seed_endpoints),
+    }
+    dataset_discovery_config_from_mapping(values)
+    return values
 
 
 def _sha256(path: Path) -> str:
@@ -156,6 +257,7 @@ def open_local_dataset_replica(
     descriptor: DatasetDescriptor,
     root: str | Path,
 ) -> LocalDatasetReplica:
+    descriptor = _validated_dataset_descriptor(descriptor)
     directory = Path(root).expanduser().resolve()
     paths = {blob.name: directory / blob.name for blob in descriptor.blobs}
     for blob in descriptor.blobs:
@@ -180,6 +282,7 @@ def dataset_descriptor_mapping(
 ) -> dict[str, object]:
     """Publish the canonical JSON relation for a computed descriptor."""
 
+    descriptor = _validated_dataset_descriptor(descriptor)
     return {
         "format": DATASET_DESCRIPTOR_FORMAT,
         "identity": descriptor.identity,
@@ -253,7 +356,11 @@ def _serve_connection(
             descriptor = next(
                 blob for blob in replica.descriptor.blobs if blob.name == blob_name
             )
-            if byte_offset < 0 or byte_offset + byte_length > descriptor.byte_length:
+            if (
+                byte_offset < 0
+                or byte_length < 0
+                or byte_offset + byte_length > descriptor.byte_length
+            ):
                 raise ValueError("dataset byte range exceeds the declared blob")
             _json_line(
                 connection,
@@ -460,7 +567,10 @@ def _read_range(
         )
         stream = connection.makefile("rb", buffering=0)
         response = _read_json_line(stream)
-        if int(response["byte_length"]) != requested.byte_length:
+        if response != {
+            "protocol": DATASET_SERVICE_PROTOCOL,
+            "byte_length": requested.byte_length,
+        }:
             raise ValueError("dataset service returned a different byte count")
         target = cpu_tensor_byte_view(destination)
         received = 0
@@ -493,7 +603,7 @@ def _read_range_from_replicas(
                 client.config.range_timeout_seconds,
             )
             return attempt
-        except (OSError, EOFError, json.JSONDecodeError) as failure:
+        except (OSError, EOFError, ValueError, json.JSONDecodeError) as failure:
             last_failure = failure
     raise RuntimeError(
         " ".join(
@@ -527,6 +637,7 @@ def open_dataset_client(
     descriptor: DatasetDescriptor,
     config: DatasetDiscoveryConfig,
 ) -> DatasetClient:
+    descriptor = _validated_dataset_descriptor(descriptor)
     replicas = discover_dataset_replicas(descriptor, config)
     if not replicas:
         raise RuntimeError(
@@ -571,17 +682,70 @@ def open_dataset_client(
     )
 
 
+def _validated_range_destination(
+    descriptor: DatasetDescriptor,
+    requested: DatasetByteRange,
+    destination: torch.Tensor,
+) -> tuple[DatasetByteRange, torch.Tensor]:
+    if not isinstance(requested, DatasetByteRange):
+        raise TypeError(f"malformed dataset byte range {requested!r}")
+    blob_name, byte_offset, byte_length = requested
+    if (
+        type(blob_name) is not str
+        or type(byte_offset) is not int
+        or type(byte_length) is not int
+    ):
+        raise TypeError(f"malformed dataset byte range {requested!r}")
+    matches = tuple(
+        blob for blob in descriptor.blobs if blob.name == blob_name
+    )
+    target = cpu_tensor_byte_view(destination)
+    match matches:
+        case (blob,) if (
+            byte_offset >= 0
+            and byte_length >= 0
+            and byte_offset + byte_length <= blob.byte_length
+            and len(target.view) == byte_length
+        ):
+            return requested, destination
+        case _:
+            raise ValueError(
+                f"dataset range/destination does not match blob {blob_name!r}: "
+                f"offset={byte_offset}, request_bytes={byte_length}, "
+                f"destination_bytes={len(target.view)}"
+            )
+
+
 def read_dataset_ranges(
     client: DatasetClient,
     ranges: Sequence[DatasetByteRange],
     destinations: Sequence[torch.Tensor],
 ) -> None:
+    retained_ranges = tuple(ranges)
+    retained_destinations = tuple(destinations)
+    if len(retained_ranges) != len(retained_destinations):
+        raise ValueError(
+            "dataset ranges and destinations have different cardinalities: "
+            f"{len(retained_ranges)} != {len(retained_destinations)}"
+        )
+    prepared = tuple(
+        _validated_range_destination(
+            client.descriptor,
+            requested,
+            destination,
+        )
+        for requested, destination in zip(
+            retained_ranges,
+            retained_destinations,
+            strict=True,
+        )
+    )
     wait_started = time.perf_counter()
     cpu_started = time.process_time()
     with client.counter_lock:
         replica_base = client.next_replica[0]
         client.next_replica[0] = (
-            replica_base + len(ranges)
+            replica_base + len(prepared)
         ) % len(client.replicas)
     with ThreadPoolExecutor(
         max_workers=client.config.range_worker_count,
@@ -595,21 +759,19 @@ def read_dataset_ranges(
                 requested,
                 destination,
             )
-            for index, (requested, destination) in enumerate(
-                zip(ranges, destinations)
-            )
+            for index, (requested, destination) in enumerate(prepared)
         )
         range_retry_count = sum(future.result() for future in futures)
     with client.counter_lock:
         client.counters["range_count"] = int(
             client.counters["range_count"]
-        ) + len(ranges)
+        ) + len(prepared)
         client.counters["range_retry_count"] = int(
             client.counters["range_retry_count"]
         ) + range_retry_count
         client.counters["bytes_received"] = int(
             client.counters["bytes_received"]
-        ) + sum(item.byte_length for item in ranges)
+        ) + sum(item.byte_length for item, _ in prepared)
         client.counters["range_wait_seconds"] = float(
             client.counters["range_wait_seconds"]
         ) + (time.perf_counter() - wait_started)
@@ -728,8 +890,36 @@ def read_dataset_position_rows(
     )
 
 
-def read_dataset_blob(client: DatasetClient, name: str) -> bytes:
-    blob = next(item for item in client.descriptor.blobs if item.name == name)
+def read_dataset_blob(
+    client: DatasetClient,
+    name: str,
+    *,
+    maximum_byte_length: int | None = None,
+) -> bytes:
+    matches = tuple(
+        item for item in client.descriptor.blobs if item.name == name
+    )
+    match matches:
+        case (blob,):
+            pass
+        case _:
+            raise ValueError(
+                f"dataset {client.descriptor.identity!r} does not declare "
+                f"one blob {name!r}"
+            )
+    if maximum_byte_length is not None and (
+        type(maximum_byte_length) is not int or maximum_byte_length < 0
+    ):
+        raise ValueError(
+            f"invalid maximum dataset blob length {maximum_byte_length!r}"
+        )
+    if (
+        maximum_byte_length is not None
+        and blob.byte_length > maximum_byte_length
+    ):
+        raise ValueError(
+            f"dataset blob {name!r} exceeds its bounded read length"
+        )
     destination = torch.empty(blob.byte_length, dtype=torch.uint8)
     read_dataset_ranges(
         client,
@@ -769,6 +959,7 @@ __all__ = [
     "dataset_descriptor_from_mapping",
     "dataset_descriptor_mapping",
     "dataset_discovery_config_from_mapping",
+    "dataset_discovery_config_mapping",
     "discover_dataset_replicas",
     "dataset_client_metrics",
     "dataset_service_metrics",
@@ -779,4 +970,5 @@ __all__ = [
     "read_dataset_position_rows",
     "read_dataset_ranges",
     "serve_dataset_replicas",
+    "valid_sha256_identity",
 ]

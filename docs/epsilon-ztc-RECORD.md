@@ -636,3 +636,138 @@ the PDF and invokes `realize_task_basis_documents` only after each source has
 materialized its complete coefficient values. Frozen epsilon-ZTC resolution
 and pre-read rejected-subtree omission remain absent. No source or
 configuration was executed.
+
+## R18 — 2026-09-01 — acyclic complete-frontier prior and two artifact authorities
+
+Authority — User, 2026-09-01:
+
+> why not recover these next? 'true pre-read skipping' isn't important as a
+> feature when, as noted earlier, we always have our good friend the fine to
+> coarse log linear pdf (fine pdf of drop exp higher than coarse, sampled from
+> uniformly) for situations where want budgets but don't want an inductive
+> bias about 'scales'.
+
+Correction — R5's proof is retained exactly for the selector-conditioned
+producer `F_theta(S)`. It does not prove that every current-revision estimator
+call is cyclic. Let `X_complete` be the independently constructed complete
+document relation and let one all-row/full-frontier ragged causal-attention
+evaluation produce
+
+> ```text
+> pi_complete = F_theta(X_complete).
+> ```
+
+Then draw `B ~ P_B`, realize one scalar `b`, and apply the sole selector:
+
+> ```text
+> S_b = R(X_complete, pi_complete, b, U).
+> ```
+
+The dependency graph is
+
+> ```text
+> X_complete -> F_theta -> pi_complete -> R -> S_b
+> B ---------------------------------------> R
+> U ---------------------------------------> R
+> ```
+
+There is no edge from `S_b` to `F_theta`. Sampling `B` changes the selected
+rate but is irrelevant to acyclicity because the complete-frontier producer
+does not consume `B` or `S_b`. `F_theta(X_complete)` is one parallel ragged
+batched causal-attention operation over present edges; this proof introduces
+no recurrent proposal walk or serialized edge evaluation. Its explicit cost
+is the full-frontier prepass. The cited authority makes eliminating that cost
+an optional producer property rather than a universal feature requirement;
+the topology-only fine-to-coarse log-linear PDF remains available when no
+learned/value prior is wanted.
+
+Implementation — two immutable authorities now have deliberately different
+identity cardinalities. `src/data/frozen_epsilon_ztc_catalog.py` publishes and
+resolves verified `E x 2` document fields keyed by exact source member,
+dataset, source identity, complete layout/topology, and frozen-model digests.
+It is fixed-identity cache/evidence: a missing document identity is an error,
+never an invitation to infer or recompute one.
+
+`src/data/frozen_epsilon_ztc_model_artifact.py` instead resolves a strict
+content-addressed checkpoint manifest and bounded byte-range loader with no
+finite document catalog. `codec/frozen_epsilon_ztc_online_runtime.py` binds
+that verified checkpoint to its retained training contract and opens one
+separate estimator model, so subsequently planned source identities are not
+limited to a published document list. The local-only publisher
+`publish_checkpoint_frozen_epsilon_ztc_model_artifact` copies and hashes the
+exact checkpoint in bounded blocks, derives the retained contract and model
+digests from the copied blob, writes the strict manifest, and atomically
+publishes the dataset descriptor last.
+
+Static evidence boundary — the catalog parser/serializer, range decoder,
+publishers, digest checks, positive-precision validation, and model-runtime
+opener were inspected as working-tree source. Remote publication remains
+unauthorized until it owns the controller retention contract and Mac-side
+receipt closure. No source or configuration was executed, no persistent test
+or fixture was added, pytest was not invoked, and no runtime selector,
+numerical-quality, evaluation, training, or four-source acceptance claim is
+made.
+
+## R19 — 2026-09-01 — live external-prior selector path, static audit only
+
+Authority — User, 2026-09-01:
+
+> why not recover these next? 'true pre-read skipping' isn't important as a
+> feature when, as noted earlier, we always have our good friend the fine to
+> coarse log linear pdf (fine pdf of drop exp higher than coarse, sampled from
+> uniformly) for situations where want budgets but don't want an inductive
+> bias about 'scales'.
+
+Implementation evidence — `CompleteCoefficientRowPDFProducer` now admits the
+current full-frontier estimator, a frozen online model artifact, and a frozen
+document-field catalog beside the uniform, log-linear, and Opus producers.
+Each producer's complete immutable preparation is parsed, serialized, used for
+path identity, compared structurally, and opened once at the training or
+checkpoint-evaluation boundary. Ordinary training has one fixed configured
+producer; checkpoint evaluation deduplicates and opens every distinct full
+producer product before iterating source identities and selections.
+
+The frozen catalog path is now connected rather than merely publishable:
+
+> ```text
+> catalog reference + discovery
+>   -> verified run-scoped catalog
+>   -> source-member/source-identity/local-layout binding
+>   -> packed present-edge field
+>   -> configured-budget log-epsilon measure
+>   -> complete-row PDF
+>   -> CoefficientRowPDFSelection(
+>          coefficient_row_budget=realized_scalar_budget,
+>          complete_coefficient_pdf=pdf)
+> ```
+
+The packed binder uses the shared document-layout split, verifies every local
+layout and edge count, and reads fixed-size host covers into the one logical
+device field. Publication likewise folds fixed-size device-to-host covers into
+the payload and both per-document and whole-payload digests. Empty edge fields
+remain legal zero-byte slices; empty row relations remain ordinary empty PDFs.
+The current/frozen-online producer uses one complete all-node layout, including
+connector nodes with no coefficient rows, before the one batched deep/B
+evaluation. Audio, Haar, motion, and pulse-echo supply identities through the
+same source-operation branch; there is no epsilon-specific audio route.
+
+Selector boundary — `CoefficientRowPDFSelection` still has exactly two fields:
+one document-aligned scalar budget tensor and one complete-row PDF tensor. The
+budget distribution, replay seed, log-epsilon measure, artifact reference,
+discovery configuration, and estimator runtime are preparation or operational
+state, never selector fields.
+
+Closure — frozen-online execution no longer imports publication authority or
+requires its checkout HEAD to equal the retained producer revision. The model
+publisher alone derives and rechecks the clean committed revision around
+publication; the runtime verifies content-addressed checkpoint, training-
+contract, and model identities. The dead singular catalog identity, layout-
+hash, and field-binder adapters and their header exports are deleted. Catalog
+publication and packed source realization both use the plural identity/binder
+operations and the one shared document-layout split.
+
+Evidence boundary — this entry records exact-name, call-chain, allocation, and
+schema inspection of the working tree only. No source or configuration was
+executed, no persistent test or fixture was added, pytest was not invoked, and
+no numerical-quality, evaluation, training, publication, or four-source
+acceptance claim is made.

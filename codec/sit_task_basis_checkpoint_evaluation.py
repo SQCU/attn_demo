@@ -10,9 +10,15 @@ from typing import NamedTuple
 import torch
 
 from codec.document_presentation import consume_source_form_artifacts
+from codec.task_basis_checkpoint_state import (
+    checkpoint_model_state_finiteness_mapping as _finiteness_mapping,
+    finite_checkpoint_model_state as _finite_checkpoint_model_state,
+)
 from codec.task_basis_configuration import DTYPES
 from codec.task_basis_experiment import (
     build_task_basis_codec,
+    complete_coefficient_row_pdf_runtime,
+    open_complete_coefficient_row_pdf_runtime,
 )
 from codec.task_basis_training_contract import (
     task_basis_training_contract,
@@ -80,69 +86,6 @@ from src.dnn.modules.packed_causal_transformer import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-class CheckpointModelStateFiniteness(NamedTuple):
-    floating_tensor_count: int
-    floating_element_count: int
-    nonfinite_tensor_count: int
-    nonfinite_element_count: int
-
-
-def checkpoint_model_state_finiteness_mapping(
-    receipt: CheckpointModelStateFiniteness,
-) -> dict[str, int]:
-    """Serialize the one retained checkpoint-finiteness receipt."""
-
-    return dict(receipt._asdict())
-
-
-def finite_checkpoint_model_state(
-    model_state: Mapping[str, object],
-) -> CheckpointModelStateFiniteness:
-    floating_tensor_count = 0
-    floating_element_count = 0
-    nonfinite_tensor_count = 0
-    nonfinite_element_count = 0
-    for value in model_state.values():
-        match value:
-            case torch.Tensor() as tensor:
-                match torch.is_floating_point(tensor):
-                    case True:
-                        floating_tensor_count += 1
-                        floating_element_count += tensor.numel()
-                        tensor_nonfinite = int(
-                            torch.logical_not(torch.isfinite(tensor))
-                            .count_nonzero()
-                        )
-                        match tensor_nonfinite:
-                            case 0:
-                                pass
-                            case _:
-                                nonfinite_tensor_count += 1
-                                nonfinite_element_count += tensor_nonfinite
-                    case False:
-                        pass
-            case unsupported:
-                raise TypeError(
-                    "checkpoint model state contains a non-tensor value "
-                    f"{unsupported!r}"
-                )
-    receipt = CheckpointModelStateFiniteness(
-        floating_tensor_count,
-        floating_element_count,
-        nonfinite_tensor_count,
-        nonfinite_element_count,
-    )
-    match receipt.nonfinite_element_count:
-        case 0:
-            return receipt
-        case _:
-            raise ValueError(
-                "checkpoint model state is non-finite: "
-                f"{receipt.nonfinite_tensor_count} tensors contain "
-                f"{receipt.nonfinite_element_count} non-finite elements"
-            )
 
 
 def bound_checkpoint_training_contract(
@@ -621,6 +564,7 @@ def _evaluate_member(
     device: torch.device,
     output_name: str,
     publish_artifacts: bool,
+    complete_coefficient_pdf_runtimes: tuple,
 ) -> Path:
     match configuration:
         case {
@@ -694,17 +638,17 @@ def _evaluate_member(
         )
         for values in evaluation["selections"]
     )
-    accumulator_pdf_producers = tuple(
-        accumulator.selection_preparation.complete_coefficient_pdf_producer
+    accumulator_selections = tuple(
+        accumulator.selection_preparation
         for accumulator in accumulators
     )
-    pdf_producers = tuple(
-        producer
-        for position, producer in enumerate(accumulator_pdf_producers)
-        if producer not in accumulator_pdf_producers[:position]
+    distinct_selections = tuple(
+        selection
+        for position, selection in enumerate(accumulator_selections)
+        if selection not in accumulator_selections[:position]
     )
     for source_identity in evaluation_source_identities:
-        for pdf_producer in pdf_producers:
+        for selection in distinct_selections:
             source_plan = plan_task_basis_source(
                 member.source_case,
                 source,
@@ -714,19 +658,24 @@ def _evaluate_member(
                 (source_identity,),
             )
             realized_source = realize_task_basis_source(
-                member.source_case,
+                member,
                 source,
                 source_plan,
-                pdf_producer,
+                selection,
+                selection_replay_seed,
+                complete_coefficient_row_pdf_runtime(
+                    complete_coefficient_pdf_runtimes,
+                    selection.complete_coefficient_pdf_producer,
+                ),
                 device,
                 maximum_rows_per_cover=physical_row_capacity,
             )
-            for accumulator, accumulator_pdf_producer in zip(
+            for accumulator, accumulator_selection in zip(
                 accumulators,
-                accumulator_pdf_producers,
+                accumulator_selections,
                 strict=True,
             ):
-                match accumulator_pdf_producer == pdf_producer:
+                match accumulator_selection == selection:
                     case False:
                         continue
                     case True:
@@ -813,7 +762,7 @@ def evaluate_checkpoint_envelope(
         envelope,
         configuration,
     )
-    checkpoint_finiteness = finite_checkpoint_model_state(
+    checkpoint_finiteness = _finite_checkpoint_model_state(
         envelope["model_state"]
     )
     model_values = dict(retained_training_contract["model"])
@@ -827,6 +776,30 @@ def evaluate_checkpoint_envelope(
     model.load_state_dict(envelope["model_state"], strict=True)
     model.eval()
     members = task_basis_source_members_from_mapping(configuration)
+    pdf_producers = []
+    for member in members:
+        evaluation = task_basis_member_configuration(
+            configuration["evaluation"],
+            member.name,
+            "evaluation",
+        )
+        for selection_values in evaluation["selections"]:
+            producer = coefficient_row_selection_preparation(
+                selection_values
+            ).complete_coefficient_pdf_producer
+            match producer in pdf_producers:
+                case True:
+                    pass
+                case False:
+                    pdf_producers.append(producer)
+    pdf_runtimes = tuple(
+        open_complete_coefficient_row_pdf_runtime(
+            producer,
+            model,
+            device,
+        )
+        for producer in pdf_producers
+    )
     member_names = tuple(member.name for member in members)
     match member_names:
         case (_single_member,):
@@ -850,6 +823,7 @@ def evaluate_checkpoint_envelope(
                     device,
                     output_name,
                     publish_artifacts,
+                    pdf_runtimes,
                 ),
             )
             for member in members
@@ -883,9 +857,7 @@ def evaluate_checkpoint_envelope(
                 "training_contract": retained_training_contract["training"],
                 "resolved_training_contract": retained_training_contract,
                 "checkpoint_model_state_finiteness": (
-                    checkpoint_model_state_finiteness_mapping(
-                        checkpoint_finiteness
-                    )
+                    _finiteness_mapping(checkpoint_finiteness)
                 ),
                 "member_reports": {
                     name: repository_reference(member_report)
@@ -929,5 +901,4 @@ __all__ = [
     "bound_checkpoint_training_contract",
     "evaluate_checkpoint",
     "evaluate_checkpoint_envelope",
-    "finite_checkpoint_model_state",
 ]

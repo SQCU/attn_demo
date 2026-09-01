@@ -64,6 +64,34 @@ def mixed_stream_seed(
     return int(torch.remainder(mixed[0], torch.iinfo(torch.int64).max))
 
 
+def _counter_mixed_uint64(
+    source_identity: int,
+    sampling_seed: int,
+    stream_ordinal: int,
+    counters: torch.Tensor,
+) -> torch.Tensor:
+    identity = counters.new_tensor(source_identity)
+    seed = counters.new_tensor(sampling_seed)
+    stream = counters.new_tensor(stream_ordinal)
+    return mix_uint64(mix_uint64(counters ^ identity) ^ seed ^ stream)
+
+
+def _uint64_unit_uniforms(
+    mixed: torch.Tensor,
+    mantissa_offset: float,
+) -> torch.Tensor:
+    """Own the sole uint64-bit-pattern to float64 unit-uniform lowering."""
+
+    mantissa_bits = 53
+    mantissa = torch.bitwise_and(
+        mixed,
+        mixed.new_tensor((1 << mantissa_bits) - 1),
+    )
+    return (
+        mantissa.to(torch.float64) + mantissa_offset
+    ) * (2.0 ** -mantissa_bits)
+
+
 def counter_uniforms(
     source_identity: int,
     sampling_seed: int,
@@ -75,19 +103,38 @@ def counter_uniforms(
     The counter is already the complete coordinate identity.  This is the
     source-neutral owner of the scalar-counter mixing law used by procedural
     sampled fields; sources choose only their identity, seed, stream, and
-    explicit counters.
+    explicit counters. Its midpoint convention is unchanged; coefficient
+    replay uses the separately named right-closed convention below.
     """
 
-    identity = counters.new_tensor(source_identity)
-    seed = counters.new_tensor(sampling_seed)
-    stream = counters.new_tensor(stream_ordinal)
-    mixed = mix_uint64(mix_uint64(counters ^ identity) ^ seed ^ stream)
-    mantissa_bits = 53
-    mantissa = torch.bitwise_and(
-        mixed,
-        mixed.new_tensor((1 << mantissa_bits) - 1),
+    return _uint64_unit_uniforms(
+        _counter_mixed_uint64(
+            source_identity,
+            sampling_seed,
+            stream_ordinal,
+            counters,
+        ),
+        0.5,
     )
-    return (mantissa.to(torch.float64) + 0.5) * (2.0 ** -mantissa_bits)
+
+
+def right_closed_counter_uniforms(
+    source_identity: int,
+    sampling_seed: int,
+    stream_ordinal: int,
+    counters: torch.Tensor,
+) -> torch.Tensor:
+    """Return counter-keyed U(0,1] values with the historical replay law."""
+
+    return _uint64_unit_uniforms(
+        _counter_mixed_uint64(
+            source_identity,
+            sampling_seed,
+            stream_ordinal,
+            counters,
+        ),
+        1.0,
+    )
 
 
 def coordinate_uniforms(
@@ -217,5 +264,6 @@ __all__ = [
     "mixed_stream_seed",
     "packed_owner_ids",
     "packed_owner_local_positions",
+    "right_closed_counter_uniforms",
     "unsigned_remainder",
 ]
