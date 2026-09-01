@@ -17,11 +17,9 @@ from src.data.header import (
     CompleteCoefficientRowPDFProducer,
     CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
     FineToCoarseLogLinearCompleteCoefficientRowPDFProducer,
-    FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer,
     FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
     OpusRateTelescopeCompleteCoefficientRowPDFProducer,
     UniformCompleteCoefficientRowPDFProducer,
-    open_frozen_epsilon_ztc_catalog,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -77,14 +75,6 @@ def open_complete_coefficient_row_pdf_runtime(
                 model_artifact,
                 discovery,
                 device=device,
-            )
-        case FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer(
-            catalog_reference,
-            discovery,
-        ):
-            runtime = open_frozen_epsilon_ztc_catalog(
-                catalog_reference,
-                discovery,
             )
         case unsupported:
             raise TypeError(

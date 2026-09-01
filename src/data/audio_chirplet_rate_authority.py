@@ -31,7 +31,6 @@ from .audio_media import (
     AudioClipSchedule,
     AudioMediaPopulation,
     PackedAudioClips,
-    PackedAudioSampleRows,
     pack_audio_clips,
 )
 from .header import (
@@ -286,7 +285,7 @@ def _materialize_audio_chirplet_donor_rate_rows(
         return_inverse=True,
     )
     return materialize_audio_chirplet_requested_generator_rows(
-        PackedAudioSampleRows(
+        (
             observation.refit_clips.samples.values.index_select(
                 0,
                 unique_source_positions,

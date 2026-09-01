@@ -22,7 +22,6 @@ from .audio_chirplet_types import (
     audio_chirplet_demodulations,
     audio_chirplet_window_values,
 )
-from .audio_media import PackedAudioSampleRows
 from .header import (
     AudioChirpletWindowPyramidStructure,
     AudioChirpletWindowSupport,
@@ -678,7 +677,7 @@ def compile_audio_chirplet_requested_analysis_plan(
 
 
 def materialize_audio_chirplet_requested_generator_rows(
-    source: PackedAudioSampleRows,
+    source: tuple[torch.Tensor, torch.Tensor],
     sample_rate: int,
     config: AudioChirpletConfig,
     plan: AudioCompleteFrameAnalysisPlan,
@@ -686,10 +685,11 @@ def materialize_audio_chirplet_requested_generator_rows(
 ) -> torch.Tensor:
     """Analyze only the pre-read request plan and return request-order rows.
 
-    ``source`` is the direct result of the dataset service's position-row acquisition over
-    ``request_plan.source_sample_positions``. Only requested source windows
-    are transformed and only the request-local finite-product exact dual is
-    reduced. Duplicate coefficient requests and caller order are preserved.
+    ``source`` is the direct result of the dataset service's position-row
+    acquisition over ``request_plan.source_sample_positions``. Only requested
+    source windows are transformed and only the request-local finite-product
+    exact dual is reduced. Duplicate coefficient requests and caller order are
+    preserved.
 
     This primitive does not compute ``support_rms``: the current support law is
     defined over the complete coefficient population and must arrive through a
@@ -697,14 +697,15 @@ def materialize_audio_chirplet_requested_generator_rows(
     external plan-aligned PDF and therefore does not enter this target read.
     """
 
-    selected = source.values.new_empty(
+    source_values, source_request_positions = source
+    selected = source_values.new_empty(
         request_plan.request_count,
-        source.values.shape[1] * 2,
+        source_values.shape[1] * 2,
     )
     configured_rates = torch.tensor(
         config.chirp_rates_hz_per_second,
         dtype=torch.float32,
-        device=source.values.device,
+        device=source_values.device,
     )
     for request in request_plan.generators:
         descriptor = plan.generators[request.generator_position]
@@ -712,8 +713,8 @@ def materialize_audio_chirplet_requested_generator_rows(
             descriptor.window_structure_position
         ].support
         window_spectra = _audio_chirplet_window_spectra(
-            source.values,
-            source.request_positions[
+            source_values,
+            source_request_positions[
                 request.source_value_begin : request.source_value_end
             ],
             support,

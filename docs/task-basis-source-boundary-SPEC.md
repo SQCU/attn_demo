@@ -53,3 +53,13 @@
 > coarse log linear pdf (fine pdf of drop exp higher than coarse, sampled from
 > uniformly) for situations where want budgets but don't want an inductive
 > bias about 'scales'.
+
+## User, 2026-09-01 — no post-selection source or document forks
+
+> 'duplicated source transport' 'duplicated checkpoint evaluatoin' 'duplicated s tructural match integration module' all of that has to be corrected in turn to avoid even the appearance of forking or cased-by-document tensor operations or data preparation specializations after we have selected coefficients of a certain dimensionality and sparsity pattern from a signal source.
+
+> "  - mandatory enumeration of every configured source member,
+>   - a separate catalog-backed selectable PDF producer,
+>   - two coequal publisher systems,
+>   - splitting every packed layout back into singleton layouts merely to
+>     obtain identities." all these gotta go byebye...

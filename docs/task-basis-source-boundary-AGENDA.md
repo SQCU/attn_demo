@@ -37,15 +37,14 @@
   identity and replay seed, interpolates row weights linearly in log space over
   each document's literal refinement stages, and enters the unchanged PDF plus
   scalar-budget selector. (R64)
-- [~] A frozen epsilon-ZTC field or another external prior can be lowered to
+- [~] A frozen epsilon-ZTC model or another external prior can be lowered to
   one immutable nonnegative weight per complete row and supplied through that
   same selector seam without adding a source-specific selector. The verified
-  document-field catalog is fixed-identity cache/evidence; the separately
-  verified frozen-model artifact and resolved-once runtime support unbounded
-  online source identities. Both producer cases have strict mapping round
-  trips, run-scoped opening, four-source source-identity binding, and a live
-  path through budget-law measure, complete-row PDF, and the unchanged
-  selector. Retained evaluation evidence remains open. (R28, R65, R66)
+  frozen-model artifact and resolved-once runtime support unbounded online
+  source identities. The rejected finite per-document field catalog, its
+  every-member publisher, its selectable producer, and its singleton-layout
+  transcription are absent. Retained evaluation evidence remains open.
+  (R28, R65, R66, R68)
 - [x] The existing Opus multi-rate donor is telescoped to one nonnegative
   complete-row PDF, while codec transport/reanalysis remains source-owned and
   PDF normalization, budget admission, closure, ordering, and omission remain
@@ -100,10 +99,17 @@
 - [x] Domain matching, mixed-radix field coordinates, undefined secondary
   relations, bounded coordinate covariance, representative selection, and
   packed-field extraction each have one source-neutral owner. (R26)
+- [x] Fixed-width selected dataset rows use the one dataset-service transport
+  relation. Audio carries no alternate row reader or audio-named selected-row
+  carrier. (R69)
 - [x] Exact-schema product updates and serialization retain the product through
   `_replace`, `_asdict`, or intact argument passing; schema projections and
   source-evidence discrimination each have one named structural owner. (R26,
   R32, R33)
+- [x] Checkpoint evaluation analyzes each member population once, groups every
+  member by the full PDF/budget/replay product, and performs one heterogeneous
+  packed model call per product. Source cases reappear only at terminal exact
+  metric and presentation ownership. (R69)
 
 ## Bounded materialization
 

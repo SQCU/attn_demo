@@ -10,7 +10,6 @@ from src.data.header import (
     CompleteCoefficientRowPDFProducer,
     CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
     FineToCoarseLogLinearCompleteCoefficientRowPDFProducer,
-    FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer,
     FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
     OpusRateTelescopeCompleteCoefficientRowPDFProducer,
     UniformCompleteCoefficientRowPDFProducer,
@@ -19,8 +18,6 @@ from src.data.header import (
     coefficient_row_budget_interval,
     dataset_discovery_config_from_mapping,
     dataset_discovery_config_mapping,
-    frozen_epsilon_ztc_catalog_reference_from_mapping,
-    frozen_epsilon_ztc_catalog_reference_mapping,
     frozen_epsilon_ztc_model_artifact_reference_from_mapping,
     frozen_epsilon_ztc_model_artifact_reference_mapping,
 )
@@ -73,40 +70,6 @@ def complete_coefficient_row_pdf_producer_from_value(
                         f"unsupported {scope} frozen-online PDF producer "
                         f"fields {unsupported!r}"
                     )
-        case {
-            "case": "frozen_catalog_epsilon_ztc_complete_coefficient_rows_v1",
-            "catalog_reference": Mapping() as catalog_reference,
-            "discovery": Mapping() as discovery,
-            **remaining,
-        }:
-            match tuple(remaining):
-                case ():
-                    discovery_config = dataset_discovery_config_from_mapping(
-                        discovery
-                    )
-                    match dict(discovery) == dataset_discovery_config_mapping(
-                        discovery_config
-                    ):
-                        case True:
-                            pass
-                        case False:
-                            raise TypeError(
-                                f"unsupported {scope} frozen-catalog discovery "
-                                f"configuration {discovery!r}"
-                            )
-                    return (
-                        FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer(
-                            frozen_epsilon_ztc_catalog_reference_from_mapping(
-                                catalog_reference
-                            ),
-                            discovery_config,
-                        )
-                    )
-                case unsupported:
-                    raise TypeError(
-                        f"unsupported {scope} frozen-catalog PDF producer "
-                        f"fields {unsupported!r}"
-                    )
         case unsupported:
             raise TypeError(
                 f"unsupported {scope} complete coefficient-row PDF producer "
@@ -141,21 +104,6 @@ def complete_coefficient_row_pdf_producer_mapping(
                 ),
                 "discovery": dataset_discovery_config_mapping(discovery),
             }
-        case FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer(
-            catalog_reference,
-            discovery,
-        ):
-            return {
-                "case": (
-                    "frozen_catalog_epsilon_ztc_complete_coefficient_rows_v1"
-                ),
-                "catalog_reference": (
-                    frozen_epsilon_ztc_catalog_reference_mapping(
-                        catalog_reference
-                    )
-                ),
-                "discovery": dataset_discovery_config_mapping(discovery),
-            }
         case unsupported:
             raise TypeError(
                 "unsupported complete coefficient-row PDF producer "
@@ -183,14 +131,6 @@ def complete_coefficient_row_pdf_producer_descriptor(
             )
             return (
                 "frozen_online_epsilon_ztc_complete_coefficient_rows_"
-                f"{identity}"
-            )
-        case FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer():
-            identity = canonical_json_sha256(
-                complete_coefficient_row_pdf_producer_mapping(producer)
-            )
-            return (
-                "frozen_catalog_epsilon_ztc_complete_coefficient_rows_"
                 f"{identity}"
             )
         case unsupported:

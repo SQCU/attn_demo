@@ -14,3 +14,13 @@
 
 > "The current pass’s learned estimator cannot choose its
 >   own input—it would be cyclic." would it be cyclic? construct a proof immediately under a sampling setting where the sampling budget is sampled from a distribution of budgets instead of fixed at all steps
+
+## User, 2026-09-01 — delete document and source forks
+
+> 'duplicated source transport' 'duplicated checkpoint evaluatoin' 'duplicated s tructural match integration module' all of that has to be corrected in turn to avoid even the appearance of forking or cased-by-document tensor operations or data preparation specializations after we have selected coefficients of a certain dimensionality and sparsity pattern from a signal source.
+
+> "  - mandatory enumeration of every configured source member,
+>   - a separate catalog-backed selectable PDF producer,
+>   - two coequal publisher systems,
+>   - splitting every packed layout back into singleton layouts merely to
+>     obtain identities." all these gotta go byebye...

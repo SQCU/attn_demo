@@ -46,20 +46,24 @@ from codec.task_basis_selection_serialization import (
 )
 from codec.task_basis_source_operations import (
     ConditionedTaskBasisEvaluationSummary,
-    accumulate_conditioned_task_basis_metric_span_,
-    allocate_conditioned_task_basis_metric_accumulator,
+    accumulate_packed_conditioned_task_basis_metric_span_,
+    allocate_packed_conditioned_task_basis_metric_accumulators,
+    analyze_task_basis_source,
     interpret_task_basis_output,
+    finalize_packed_conditioned_task_basis_metric_accumulators,
     open_task_basis_source,
+    pack_prepared_task_basis_autoencodings,
     plan_task_basis_source,
     prepare_realized_task_basis_source_autoencoding,
     publish_task_basis_evaluation_artifacts,
-    realize_task_basis_source,
+    realize_analyzed_task_basis_source,
     conditioned_task_basis_metric_relation,
-    finalize_conditioned_task_basis_metric_accumulator,
     task_basis_evaluation_context,
 )
 from src.data.header import (
     CoefficientRowSelectionPreparation,
+    PreparedTaskBasisEvaluationMicrobatch,
+    PreparedTaskBasisSourceGroup,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
 )
@@ -128,14 +132,13 @@ def bound_checkpoint_training_contract(
             )
 
 
-def _evaluate_complete_document(
+def _evaluate_complete_microbatch(
     model,
-    source_case,
-    prepared,
+    prepared: PreparedTaskBasisEvaluationMicrobatch,
     physical_row_capacity: int,
     device: torch.device,
-) -> ConditionedTaskBasisEvaluationSummary:
-    packet = prepared.packed.encoder
+) -> tuple[ConditionedTaskBasisEvaluationSummary, ...]:
+    packet = prepared.microbatch.packed.encoder
     encoding = prepare_task_basis_document_encoding(model, packet)
     workspace = task_basis_document_execution_workspace(
         model,
@@ -186,8 +189,7 @@ def _evaluate_complete_document(
         local_window=model.decoder.backbone.config.attention.context_length,
     )
     decoder_span_count = schedule.owned_body_starts.shape[0]
-    coefficient_metrics = allocate_conditioned_task_basis_metric_accumulator(
-        source_case,
+    coefficient_metrics = allocate_packed_conditioned_task_basis_metric_accumulators(
         prepared,
         decoding.metadata.geometry,
         maximum_rows_per_cover=physical_row_capacity,
@@ -255,8 +257,7 @@ def _evaluate_complete_document(
             selected_content_latents,
             selected_decoder_body_positions,
         )
-        accumulate_conditioned_task_basis_metric_span_(
-            source_case,
+        accumulate_packed_conditioned_task_basis_metric_span_(
             prepared,
             coefficient_metrics,
             span_output.values,
@@ -266,22 +267,26 @@ def _evaluate_complete_document(
         del dependency_spans, dependency_latent_parts
         del dependency_body_position_parts, selected_content_latents
         del selected_decoder_body_positions
-    return finalize_conditioned_task_basis_metric_accumulator(
-        source_case,
+    return finalize_packed_conditioned_task_basis_metric_accumulators(
         prepared,
         coefficient_metrics,
     )
 
 
 class RepresentativeArtifactPublication(NamedTuple):
-    source_identity: int
+    source_identities: tuple[int, ...]
     reconstruction_receipt: object
 
 
-class IdentitySelectionEvaluation(NamedTuple):
+class SourceGroupSelectionEvaluation(NamedTuple):
     task_relation: object
     secondary_relation: object | None
-    artifact_publication: RepresentativeArtifactPublication | None
+    artifact_publications: tuple[RepresentativeArtifactPublication, ...]
+
+
+class EvaluationSelectionProduct(NamedTuple):
+    selection_preparation: CoefficientRowSelectionPreparation
+    selection_replay_seed: int
 
 
 class SelectionEvaluationAccumulator(NamedTuple):
@@ -294,7 +299,7 @@ class SelectionEvaluationAccumulator(NamedTuple):
     published_representative_source_identities: list
 
 
-def _consume_required_source_form_artifact(
+def _consume_required_source_form_artifacts(
     source_case,
     source_case_identity: str,
     device: torch.device,
@@ -302,7 +307,7 @@ def _consume_required_source_form_artifact(
     relation,
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
-    source_identity: int,
+    source_identities: tuple[int, ...],
     presentation_configuration: Mapping[str, object],
     output_directory: Path,
 ) -> object:
@@ -314,14 +319,14 @@ def _consume_required_source_form_artifact(
         relation,
         selection_preparation,
         selection_replay_seed,
-        (source_identity,),
+        source_identities,
         presentation_configuration,
     )
     match arrival:
         case None:
             raise RuntimeError(
                 "requested source-form artifact publication was empty for "
-                f"source identity {source_identity} at {output_directory}"
+                f"source identities {source_identities!r} at {output_directory}"
             )
         case retained_arrival:
             receipt = consume_source_form_artifacts(
@@ -329,61 +334,43 @@ def _consume_required_source_form_artifact(
                 str(output_directory),
             )
             match receipt:
-                case {
-                    "representatives": [
-                        {
-                            "source_identity": int() as retained_identity,
-                        }
-                    ]
-                }:
-                    match retained_identity == source_identity:
+                case {"representatives": list() as representatives}:
+                    retained_identities = tuple(
+                        int(representative["source_identity"])
+                        for representative in representatives
+                    )
+                    match retained_identities == source_identities:
                         case True:
                             return receipt
                         case False:
                             raise RuntimeError(
                                 "requested source-form artifact publication "
-                                "returned a different source identity: "
-                                f"{retained_identity!r} != "
-                                f"{source_identity!r}"
+                                "returned different source identities: "
+                                f"{retained_identities!r} != "
+                                f"{source_identities!r}"
                             )
                 case malformed:
                     raise RuntimeError(
                         "requested source-form artifact publication retained "
-                        "no singular representative: "
+                        "no representative relation: "
                         f"{malformed!r}"
                     )
 
 
-def _evaluate_identity_selection(
-    model,
+def _source_group_selection_evaluation(
     source_case,
     source_case_identity: str,
-    realized_source,
+    source_group: PreparedTaskBasisSourceGroup,
+    summary: ConditionedTaskBasisEvaluationSummary,
     evaluation_configuration: Mapping[str, object],
     device: torch.device,
-    source_identity: int,
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
-    coefficient_preconditioning,
     output_directory: Path,
-    publish_artifact: bool,
+    representative_source_identities: tuple[int, ...],
     presentation_configuration: Mapping[str, object],
-    physical_row_capacity: int,
-) -> IdentitySelectionEvaluation:
-    prepared = prepare_realized_task_basis_source_autoencoding(
-        realized_source,
-        selection_preparation,
-        selection_replay_seed,
-        coefficient_preconditioning,
-        device=device,
-    )
-    summary = _evaluate_complete_document(
-        model,
-        source_case,
-        prepared,
-        physical_row_capacity,
-        device,
-    )
+) -> SourceGroupSelectionEvaluation:
+    prepared = source_group.prepared
     task_relation = conditioned_task_basis_metric_relation(
         source_case,
         prepared,
@@ -395,10 +382,11 @@ def _evaluate_identity_selection(
         prepared.source_authority,
         summary,
     )
-    match publish_artifact:
-        case True:
-            reconstruction_artifact_receipt = (
-                _consume_required_source_form_artifact(
+    artifact_publications = tuple(
+        RepresentativeArtifactPublication(
+            source_identities=(source_identity,),
+            reconstruction_receipt=(
+                _consume_required_source_form_artifacts(
                     source_case,
                     source_case_identity,
                     device,
@@ -406,21 +394,18 @@ def _evaluate_identity_selection(
                     task_relation,
                     selection_preparation,
                     selection_replay_seed,
-                    source_identity,
+                    (source_identity,),
                     presentation_configuration,
                     output_directory / "artifacts",
                 )
-            )
-            artifact_publication = RepresentativeArtifactPublication(
-                source_identity=source_identity,
-                reconstruction_receipt=reconstruction_artifact_receipt,
-            )
-        case False:
-            artifact_publication = None
-    return IdentitySelectionEvaluation(
+            ),
+        )
+        for source_identity in representative_source_identities
+    )
+    return SourceGroupSelectionEvaluation(
         task_relation=task_relation,
         secondary_relation=interpretation.relation,
-        artifact_publication=artifact_publication,
+        artifact_publications=artifact_publications,
     )
 
 
@@ -444,9 +429,9 @@ def _selection_evaluation_accumulator(
     )
 
 
-def _accumulate_identity_selection_evaluation(
+def _accumulate_source_group_selection_evaluation(
     accumulator: SelectionEvaluationAccumulator,
-    evaluation: IdentitySelectionEvaluation,
+    evaluation: SourceGroupSelectionEvaluation,
 ) -> None:
     accumulator.task_relation_arrivals.publish(evaluation.task_relation)
     match evaluation.secondary_relation:
@@ -454,19 +439,16 @@ def _accumulate_identity_selection_evaluation(
             pass
         case relation:
             accumulator.secondary_relation_arrivals.publish(relation)
-    match evaluation.artifact_publication:
-        case None:
-            pass
-        case RepresentativeArtifactPublication() as publication:
-            accumulator.published_representative_source_identities.append(
-                publication.source_identity
-            )
-            accumulator.artifact_receipts.extend(
-                ({
-                    **publication.reconstruction_receipt,
-                    "publication_case": "model_reconstruction",
-                },)
-            )
+    for publication in evaluation.artifact_publications:
+        accumulator.published_representative_source_identities.extend(
+            publication.source_identities
+        )
+        accumulator.artifact_receipts.append(
+            {
+                **publication.reconstruction_receipt,
+                "publication_case": "model_reconstruction",
+            }
+        )
 
 
 def _representative_artifact_publication_receipt(
@@ -554,18 +536,26 @@ def _checkpoint_output_name(path: Path, output_suffix: str | None) -> str:
             return f"{path.stem}_{suffix}"
 
 
-def _evaluate_member(
-    path: Path,
-    envelope: Mapping[str, object],
-    model,
-    model_values: Mapping[str, object],
+class MemberEvaluationState(NamedTuple):
+    member: TaskBasisSourceMember
+    source_contract: Mapping[str, object]
+    evaluation: Mapping[str, object]
+    presentation: Mapping[str, object]
+    source_identities: tuple[int, ...]
+    output_directory: Path
+    analyzed_source: object
+    accumulators: tuple[SelectionEvaluationAccumulator, ...]
+    selection_products: tuple[EvaluationSelectionProduct, ...]
+
+
+def _prepare_member_evaluation(
     member: TaskBasisSourceMember,
     configuration: Mapping[str, object],
+    model_values: Mapping[str, object],
     device: torch.device,
     output_name: str,
-    publish_artifacts: bool,
-    complete_coefficient_pdf_runtimes: tuple,
-) -> Path:
+    physical_row_capacity: int,
+) -> MemberEvaluationState:
     match configuration:
         case {
             "task_basis_source_members": Mapping() as source_members,
@@ -596,7 +586,6 @@ def _evaluate_member(
         configuration["presentation"],
         member.name,
     )
-    source_case_identity = task_basis_source_case_name(member.source_case)
     match population:
         case {"source_identities": list() as source_identities}:
             evaluation_source_identities = tuple(
@@ -620,11 +609,6 @@ def _evaluate_member(
         source_configuration=member.source_configuration,
         device=device,
     )
-    physical_row_capacity = int(
-        configuration["execution"]["task_basis_document_continuation"][
-            "physical_row_capacity"
-        ]
-    )
     selection_replay_seed = literal_integer(
         evaluation["selection_replay_seed"],
         "evaluation selection replay seed",
@@ -638,85 +622,154 @@ def _evaluate_member(
         )
         for values in evaluation["selections"]
     )
-    accumulator_selections = tuple(
-        accumulator.selection_preparation
+    selection_products = tuple(
+        EvaluationSelectionProduct(
+            accumulator.selection_preparation,
+            accumulator.selection_replay_seed,
+        )
         for accumulator in accumulators
     )
-    distinct_selections = tuple(
-        selection
-        for position, selection in enumerate(accumulator_selections)
-        if selection not in accumulator_selections[:position]
+    source_plan = plan_task_basis_source(
+        member.source_case,
+        source,
+        model_values,
+        member.source_configuration,
+        device,
+        evaluation_source_identities,
     )
-    for source_identity in evaluation_source_identities:
-        for selection in distinct_selections:
-            source_plan = plan_task_basis_source(
-                member.source_case,
-                source,
-                model_values,
-                member.source_configuration,
-                device,
-                (source_identity,),
-            )
-            realized_source = realize_task_basis_source(
-                member,
-                source,
-                source_plan,
-                selection,
-                selection_replay_seed,
-                complete_coefficient_row_pdf_runtime(
-                    complete_coefficient_pdf_runtimes,
-                    selection.complete_coefficient_pdf_producer,
+    return MemberEvaluationState(
+        member=member,
+        source_contract=source_contract,
+        evaluation=evaluation,
+        presentation=presentation,
+        source_identities=evaluation_source_identities,
+        output_directory=output_directory,
+        analyzed_source=analyze_task_basis_source(
+            member,
+            source,
+            source_plan,
+            device,
+            maximum_rows_per_cover=physical_row_capacity,
+        ),
+        accumulators=accumulators,
+        selection_products=selection_products,
+    )
+
+
+def _distinct_evaluation_selection_products(
+    members: tuple[MemberEvaluationState, ...],
+) -> tuple[EvaluationSelectionProduct, ...]:
+    products = []
+    for member in members:
+        for product in member.selection_products:
+            match product in products:
+                case True:
+                    pass
+                case False:
+                    products.append(product)
+    return tuple(products)
+
+
+def _evaluate_selection_product(
+    model,
+    members: tuple[MemberEvaluationState, ...],
+    product: EvaluationSelectionProduct,
+    complete_coefficient_pdf_runtimes: tuple,
+    device: torch.device,
+    publish_artifacts: bool,
+    physical_row_capacity: int,
+) -> None:
+    active_members = tuple(
+        member for member in members if product in member.selection_products
+    )
+    source_groups = []
+    for state in active_members:
+        realized_source = realize_analyzed_task_basis_source(
+            state.member,
+            state.analyzed_source,
+            product.selection_preparation,
+            product.selection_replay_seed,
+            complete_coefficient_row_pdf_runtime(
+                complete_coefficient_pdf_runtimes,
+                product.selection_preparation.complete_coefficient_pdf_producer,
+            ),
+            device,
+            maximum_rows_per_cover=physical_row_capacity,
+        )
+        source_groups.append(
+            PreparedTaskBasisSourceGroup(
+                member_name=state.member.name,
+                prepared=prepare_realized_task_basis_source_autoencoding(
+                    realized_source,
+                    product.selection_preparation,
+                    product.selection_replay_seed,
+                    state.member.coefficient_preconditioning,
+                    device=device,
                 ),
-                device,
-                maximum_rows_per_cover=physical_row_capacity,
             )
-            for accumulator, accumulator_selection in zip(
-                accumulators,
-                accumulator_selections,
+        )
+    prepared = pack_prepared_task_basis_autoencodings(tuple(source_groups))
+    summaries = _evaluate_complete_microbatch(
+        model,
+        prepared,
+        physical_row_capacity,
+        device,
+    )
+    for state, source_group, summary in zip(
+        active_members,
+        prepared.source_groups,
+        summaries,
+        strict=True,
+    ):
+        matching_accumulators = tuple(
+            accumulator
+            for accumulator, accumulator_product in zip(
+                state.accumulators,
+                state.selection_products,
                 strict=True,
-            ):
-                match accumulator_selection == selection:
-                    case False:
-                        continue
-                    case True:
-                        pass
-                match (
-                    publish_artifacts,
-                    source_identity
-                    in accumulator.representative_source_identities,
-                ):
-                    case True, True:
-                        publish_artifact = True
-                    case _:
-                        publish_artifact = False
-                _accumulate_identity_selection_evaluation(
-                    accumulator,
-                    _evaluate_identity_selection(
-                        model,
-                        member.source_case,
-                        source_case_identity,
-                        realized_source,
-                        evaluation,
-                        device,
-                        source_identity,
-                        accumulator.selection_preparation,
-                        accumulator.selection_replay_seed,
-                        member.coefficient_preconditioning,
-                        output_directory,
-                        publish_artifact,
-                        presentation,
-                        physical_row_capacity,
-                    ),
-                )
-            del realized_source, source_plan
+            )
+            if accumulator_product == product
+        )
+        representative_source_identities = (
+            matching_accumulators[0].representative_source_identities
+            if publish_artifacts
+            else ()
+        )
+        evaluation = _source_group_selection_evaluation(
+            state.member.source_case,
+            task_basis_source_case_name(state.member.source_case),
+            source_group,
+            summary,
+            state.evaluation,
+            device,
+            product.selection_preparation,
+            product.selection_replay_seed,
+            state.output_directory,
+            representative_source_identities,
+            state.presentation,
+        )
+        for accumulator in matching_accumulators:
+            _accumulate_source_group_selection_evaluation(
+                accumulator,
+                evaluation,
+            )
+
+
+def _write_member_evaluation(
+    path: Path,
+    envelope: Mapping[str, object],
+    state: MemberEvaluationState,
+    publish_artifacts: bool,
+) -> Path:
     reports = [
         _complete_selection_evaluation(
             accumulator,
             publish_artifacts,
         )
-        for accumulator in accumulators
+        for accumulator in state.accumulators
     ]
-    report_path = output_directory / "eval.json"
+    member = state.member
+    report_path = state.output_directory / "eval.json"
     report_path.write_text(
         json.dumps(
             {
@@ -732,12 +785,12 @@ def _evaluate_member(
                 "training_state": envelope["training_state"],
                 "basis_execution": "literal_metadata_coefficient_autoencoder",
                 "source_member": member.name,
-                "basis": source_case_identity,
-                "source_contract": source_contract,
+                "basis": task_basis_source_case_name(member.source_case),
+                "source_contract": state.source_contract,
                 "interpretation": dict(
                     task_basis_evaluation_context(member.source_case)
                 ),
-                "source_identities": list(evaluation_source_identities),
+                "source_identities": list(state.source_identities),
                 "outputs": reports,
             },
             indent=2,
@@ -809,24 +862,46 @@ def evaluate_checkpoint_envelope(
         case ():
             raise ValueError("checkpoint evaluation has no source members")
     output_name = _checkpoint_output_name(path, output_suffix)
+    physical_row_capacity = int(
+        configuration["execution"]["task_basis_document_continuation"][
+            "physical_row_capacity"
+        ]
+    )
     with torch.no_grad():
-        member_reports = tuple(
-            (
-                member.name,
-                _evaluate_member(
-                    path,
-                    envelope,
-                    model,
-                    model_values,
-                    member,
-                    configuration,
-                    device,
-                    output_name,
-                    publish_artifacts,
-                    pdf_runtimes,
-                ),
+        evaluation_members = tuple(
+            _prepare_member_evaluation(
+                member,
+                configuration,
+                model_values,
+                device,
+                output_name,
+                physical_row_capacity,
             )
             for member in members
+        )
+        for product in _distinct_evaluation_selection_products(
+            evaluation_members
+        ):
+            _evaluate_selection_product(
+                model,
+                evaluation_members,
+                product,
+                pdf_runtimes,
+                device,
+                publish_artifacts,
+                physical_row_capacity,
+            )
+        member_reports = tuple(
+            (
+                state.member.name,
+                _write_member_evaluation(
+                    path,
+                    envelope,
+                    state,
+                    publish_artifacts,
+                ),
+            )
+            for state in evaluation_members
         )
     aggregate_directory = (
         ROOT

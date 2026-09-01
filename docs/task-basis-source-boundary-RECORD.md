@@ -2499,3 +2499,55 @@ establishes compilation, imports, producer serialization, selector cardinality,
 log-linear algebra, probability-mass conservation, and edge-priority
 integration only. End-to-end retained evaluation and four-source acceptance
 remain open.
+
+## R68 — 2026-09-01 — reject document-catalog and post-selection forks
+
+Authority — User, 2026-09-01:
+
+> 'duplicated source transport' 'duplicated checkpoint evaluatoin' 'duplicated s tructural match integration module' all of that has to be corrected in turn to avoid even the appearance of forking or cased-by-document tensor operations or data preparation specializations after we have selected coefficients of a certain dimensionality and sparsity pattern from a signal source.
+
+> "  - mandatory enumeration of every configured source member,
+>   - a separate catalog-backed selectable PDF producer,
+>   - two coequal publisher systems,
+>   - splitting every packed layout back into singleton layouts merely to
+>     obtain identities." all these gotta go byebye...
+
+Correction — the finite per-document epsilon field catalog, its every-member
+publisher, its second selectable PDF producer and runtime branch, and the
+packed-layout-to-singleton transcription are deleted. The external learned
+producer is the one immutable frozen estimator model artifact; it emits the
+same source-neutral complete-row PDF consumed by the sole PDF-plus-budget
+selector. Historical R65–R67 statements about a coequal document-field path
+remain provenance only and are superseded by this authority.
+
+Evidence boundary — no source or configuration was executed. No test or
+fixture was created, and pytest was not invoked.
+
+## R69 — 2026-09-01 — generic transport and packed checkpoint evaluation
+
+Authority — User, 2026-09-01:
+
+> 'duplicated source transport' 'duplicated checkpoint evaluatoin' 'duplicated s tructural match integration module' all of that has to be corrected in turn to avoid even the appearance of forking or cased-by-document tensor operations or data preparation specializations after we have selected coefficients of a certain dimensionality and sparsity pattern from a signal source.
+
+Implementation — the audio-only selected-row carrier and byte-range reader are
+deleted. Audio analysis now consumes the ordinary dataset-service selected-row
+relation, preserving only its genuine sample-rate, container, and source
+analysis operands.
+
+Checkpoint evaluation now plans and analyzes each source member's complete
+identity population once. Members are grouped by the complete selection
+preparation and replay seed, their prepared coefficient packets are composed
+into one heterogeneous ragged microbatch, and the model executes that packed
+relation once per distinct product. The decoded packed relation is partitioned
+only when assigning exact source-authored metric and terminal presentation
+ownership. Singular artifact receipts select representatives from that already
+computed interpretation and do not repeat planning, analysis, or model work.
+
+The motion and pulse-echo source arms now share finite-product request
+compilation and coefficient materialization. Their structural match remains
+only around genuinely different raw-source acquisition; there is no duplicate
+post-acquisition tensor-preparation arm.
+
+Evidence boundary — static inspection and diff checks only. Source and
+configuration were not executed, no test or fixture was created, and pytest was
+not invoked.

@@ -56,13 +56,13 @@
   configuration and retain its document-aligned budget receipt through the
   existing evaluation path.
 - [~] Bind an exogenous epsilon-ZTC producer to the ordinary complete-row PDF
-  operand. Current-full-frontier, frozen-online-model, and frozen-field-catalog
-  producers now serialize as full pure-data products, open once per run or
-  evaluation, lower through the exact ragged budget-rate measure, and supply
-  the unchanged two-field selector for every source case. Strict artifact
-  identity, local publishers, service resolution, verified decoding, and
-  bounded field covers exist. Retained end-to-end numerical and four-source
-  evidence remains open. (R13, R15, R18, R19)
+  operand. Current-full-frontier and frozen-online-model producers serialize
+  as full pure-data products, open once per run or evaluation, lower through
+  the exact ragged budget-rate measure, and supply the unchanged two-field
+  selector for every source case. The rejected finite per-document catalog,
+  its second selectable producer, and its separate publisher are deleted.
+  Retained end-to-end numerical and four-source evidence remains open.
+  (R13, R15, R18, R19, R21)
 - [x] Frozen-online execution consumes the verified artifact identity without
   importing publication authority or requiring the deployment checkout HEAD to
   equal its retained producer revision. Clean committed revision derivation

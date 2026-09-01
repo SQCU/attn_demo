@@ -17,7 +17,7 @@ from .model_tensor_packets import (
     PackedBasisEncoderPackets,
 )
 from .dataset_service import DatasetDiscoveryConfig
-from .frozen_epsilon_ztc_catalog import FrozenEpsilonZTCCatalogReference
+from .coefficient_population_preconditioning import PackedCoefficientRowBoundary
 from .frozen_epsilon_ztc_model_artifact import (
     FrozenEpsilonZTCModelArtifactReference,
 )
@@ -105,20 +105,12 @@ class FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(NamedTuple):
     discovery: DatasetDiscoveryConfig
 
 
-class FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer(NamedTuple):
-    """One immutable document-field catalog and its replica discovery."""
-
-    catalog_reference: FrozenEpsilonZTCCatalogReference
-    discovery: DatasetDiscoveryConfig
-
-
 CompleteCoefficientRowPDFProducer: TypeAlias = (
     UniformCompleteCoefficientRowPDFProducer
     | FineToCoarseLogLinearCompleteCoefficientRowPDFProducer
     | OpusRateTelescopeCompleteCoefficientRowPDFProducer
     | CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer
     | FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer
-    | FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer
 )
 
 
@@ -139,11 +131,18 @@ class TaskBasisSourceValueAuthority(NamedTuple):
     source_plan: object
 
 
-class RealizedTaskBasisSource(NamedTuple):
-    """One planned source analysis and PDF for an exact selection preparation."""
+class AnalyzedTaskBasisSource(NamedTuple):
+    """Selection-invariant layout, row statistics, and population coordinates."""
 
     source_authority: TaskBasisSourceValueAuthority
     complete: CompleteTaskBasisDocuments
+    coefficient_row_boundary: PackedCoefficientRowBoundary
+
+
+class RealizedTaskBasisSource(NamedTuple):
+    """One planned source analysis and PDF for an exact selection preparation."""
+
+    analyzed: AnalyzedTaskBasisSource
     complete_coefficient_pdf: torch.Tensor
     prior_evidence: object
 
@@ -157,6 +156,13 @@ class PreparedTaskBasisAutoencoding(NamedTuple):
     prior_evidence: object
 
 
+class PreparedTaskBasisSourceGroup(NamedTuple):
+    """One source-owned prepared relation retained inside a packed call."""
+
+    member_name: str
+    prepared: PreparedTaskBasisAutoencoding
+
+
 class PreparedTaskBasisMicrobatch(NamedTuple):
     """One packed ragged relation plus its external sampling receipt."""
 
@@ -165,16 +171,25 @@ class PreparedTaskBasisMicrobatch(NamedTuple):
     document_member_names: tuple[str, ...]
 
 
+class PreparedTaskBasisEvaluationMicrobatch(NamedTuple):
+    """Packed model input composed with terminal source-owned metric products."""
+
+    microbatch: PreparedTaskBasisMicrobatch
+    source_groups: tuple[PreparedTaskBasisSourceGroup, ...]
+
+
 __all__ = [
+    "AnalyzedTaskBasisSource",
     "PreparedTaskBasisAutoencoding",
+    "PreparedTaskBasisEvaluationMicrobatch",
     "PreparedTaskBasisMicrobatch",
+    "PreparedTaskBasisSourceGroup",
     "RealizedTaskBasisSource",
     "TaskBasisSourceValueAuthority",
     "CoefficientRowSelectionPreparation",
     "CompleteCoefficientRowPDFProducer",
     "CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer",
     "FineToCoarseLogLinearCompleteCoefficientRowPDFProducer",
-    "FrozenCatalogEpsilonZTCCompleteCoefficientRowPDFProducer",
     "FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer",
     "OpusRateTelescopeCompleteCoefficientRowPDFProducer",
     "UniformCompleteCoefficientRowPDFProducer",

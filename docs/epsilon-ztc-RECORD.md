@@ -821,3 +821,26 @@ Evidence boundary — these were nonpersistent compilation, import, and
 algebraic commands over the committed revision. No persistent test or fixture
 was created, pytest was not invoked, and no training, evaluation series,
 artifact publication, donor-quality, or four-source acceptance claim is made.
+
+## R21 — 2026-09-01 — finite per-document catalog architecture rejected
+
+Authority — User, 2026-09-01:
+
+> "  - mandatory enumeration of every configured source member,
+>   - a separate catalog-backed selectable PDF producer,
+>   - two coequal publisher systems,
+>   - splitting every packed layout back into singleton layouts merely to
+>     obtain identities." all these gotta go byebye...
+
+Correction — R18 and R19 remain historical implementation evidence, not a
+license to retain the architecture they describe. The finite per-document
+edge-field catalog, its every-member publisher, its selectable producer and
+runtime branch, and the packed-layout-to-singleton transcription are deleted.
+The immutable frozen estimator model artifact and its one publisher remain the
+source-neutral external epsilon-ZTC authority. Current-full-frontier, frozen
+online, topology-only, and external-codec producers still meet at the same
+complete-row PDF plus scalar-budget selector.
+
+Evidence boundary — this entry records the correction in the working tree.
+No source or configuration was executed, no test or fixture was created, and
+pytest was not invoked.

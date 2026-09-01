@@ -31,8 +31,8 @@ from .audio_chirplet_types import (
 from .audio_media import (
     audio_clip_schedule_geometry,
     load_audio_media_population,
-    read_audio_sample_rows,
 )
+from .dataset_service import read_dataset_position_rows
 from .header import (
     CompleteTaskBasisDocumentLayout,
     PackedBasisRowLayout,
@@ -219,9 +219,12 @@ def materialize_planned_audio_chirplet_rows(
 ) -> torch.Tensor:
     """Read and analyze only the selected request's required source samples."""
 
-    source = read_audio_sample_rows(
-        planned.selection.media,
+    source = read_dataset_position_rows(
+        planned.selection.media.dataset,
+        planned.selection.media.corpus_blob,
         requested.source_sample_positions,
+        row_scalar_count=planned.selection.media.channel_count,
+        scalar_dtype=torch.float32,
         device=device,
     )
     return materialize_audio_chirplet_requested_generator_rows(
@@ -234,7 +237,6 @@ def materialize_planned_audio_chirplet_rows(
 
 
 __all__ = [
-    "AUDIO_CHIRPLET_POPULATION_COORDINATE_LAW",
     "PlannedAudioChirpletSource",
     "audio_chirplet_coefficient_row_boundary",
     "audio_chirplet_row_statistical_coordinates",
