@@ -1821,3 +1821,79 @@ selection, exposing value-free geometry before value analysis, and using the
 result to skip source acquisition remain open. Checkpoint evaluation also
 still owns a population-sized complete reconstruction receipt. No persistent
 test or fixture was created and pytest was not invoked.
+
+## R49 — 2026-09-01 — literal selector seam and span-owned common metrics
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records the next removal of post-analysis work from selection and of a
+second complete-row common-metric sweep. It does not claim that source
+acquisition or secondary synthesis is already pre-read/bounded.
+
+The selector is now literally the two-field policy reduction. Its public
+signature consumes only the value-free complete layout, one
+`CoefficientRowPDFSelection` containing the row-aligned PDF and document-
+aligned scalar budget, source identities, and replay seed. It returns only
+selected complete-row storage positions, the selected row layout, and induced
+topology. Selected geometry adjustment, value/energy attachment, intrinsic
+epsilon-rate inversion, and the `RealizedTaskBasisSelectionRateReceipt` occur
+once in the explicit post-analysis materializer. The selector no longer
+receives geometry or an intrinsic field merely to manufacture that receipt.
+
+Checkpoint decoding now folds each disjoint decoder-owned row span directly
+into the shared `TaskBasisCoefficientMetricAccumulator` through stable complete-
+row storage positions. Haar, audio, motion, and pulse-echo task-relation
+assembly consumes the finalized primary/covariance/histogram summary instead
+of traversing the complete reconstruction a second time. The checkpoint-only
+continuation-statistics carrier and its unused host-synchronized metadata-header
+count are deleted.
+
+The same cleanup establishes one `PackedAudioOpusRateEvidence` product nested
+intact by both the decoded donor observation and retained donor metric receipt;
+the duplicated four fields and positional suffix forwarding are deleted. The
+backbone and epsilon-ZTC estimator likewise now share one
+`ProjectedAttentionConfig` and one `configured_projected_attention`
+construction. The previous two nine-field configuration declarations and two
+manual `ProjectedAttention` constructors are deleted; the existing flat JSON
+grammar is lowered once at the configuration boundary.
+
+Commit `9ae6ed50b6967d20d1f8c2f119130d3e42550b54` (`Split selector receipts
+and stream checkpoint metrics`) was pushed to `origin/main` and workstation
+branch `runtime/shared-representation-collapse` before execution. A clean
+detached ws-2 worktree at `/home/user/attn_demo-runtime-9ae6ed50` compiled the
+repository and imported the shared header, central source integration,
+checkpoint evaluator, attention product, and Opus rate product under Torch
+2.13.0+cu130.
+
+One live motion source produced a 16,384-row complete coefficient document and
+a 3,840-row selected relation. Its exact complete reconstruction was reduced
+once as a single layout and independently as three decoder-style row spans.
+The finalized relations agreed:
+
+> ```text
+> ATTENTION_PRODUCT_FIELDS ('num_heads', 'context_length', 'attention_backend', 'attention_native_kernel_target', 'rope_native_kernel_target', 'rope_dims', 'rope_kind', 'rope_theta', 'rotary_dims')
+> ESTIMATOR_REUSES_ATTENTION_PRODUCT True
+> SELECTOR_PARAMETERS ('complete', 'selection', 'source_identities', 'replay_seed')
+> POST_ANALYSIS_MATERIALIZER_PARAMETERS ('complete', 'selected', 'coefficient_row_budgets')
+> OPUS_DECODED_FIELDS ('refit_clips', 'document_indices', 'configured_bitrate_indices', 'rate_evidence')
+> OPUS_METRIC_FIELDS ('comparator_coefficient_counts', 'coefficient_distortion', 'positive_distortion_reduction', 'rate_evidence')
+> OPUS_SHARED_RATE_FIELDS ('encoded_byte_counts', 'configured_bitrate_bits_per_second', 'actual_bitrate_bits_per_second', 'transport')
+> SPAN_FULL_PRIMARY_MAX_ABS_ERROR 5.898059818321144e-17
+> SPAN_FULL_COVARIANCE_MAX_ABS_ERROR 0.0
+> SPAN_FULL_HISTOGRAM_MAX_ABS_ERROR 0.0
+> SPAN_IDENTITY_TOTAL_MSE 0.0
+> SPAN_IDENTITY_HISTOGRAM_MAX 0.0
+> LIVE_COMPLETE_ROWS 16384
+> LIVE_SELECTED_ROWS 3840
+> ```
+
+`TaskBasisDocumentReceiptRelation` remains the exact full reconstruction
+carrier: `summed_values [N_complete,C]`, `row_receipt_counts [N_complete]`, and
+`span_receipt_counts [S]`. Whole-population secondary synthesis for all four
+sources still consumes it; audio `coefficient_time` and finite-product temporal
+task tables also retain complete-row reconstruction operands. Streaming those
+source synthesis and temporal reductions is required before that carrier can
+be deleted. Central source integration also still calls full analysis before
+the now-correct selector seam: a cross-source plan/request/materialize boundary,
+non-target-relative prior producers, and Haar immutable support-RMS authority
+remain required for actual pre-read acquisition. No persistent test or fixture
+was created and pytest was not invoked.
