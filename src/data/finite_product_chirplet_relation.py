@@ -8,12 +8,13 @@ from .finite_product_chirplet_documents import (
     FiniteProductChirpletSourceEvidence,
 )
 from .header import (
+    BasisCoefficientUnion,
     PackedBasisLayout,
     PackedBasisRows,
+    PrimaryTaskBasisDocumentMetrics,
     SelectedTaskBasisDocuments,
     TaskMetricRelation,
     TaskMetricTable,
-    basis_coefficient_union,
     basis_row_group_histogram_kl,
     finite_product_block_coordinates,
     grouped_sum,
@@ -42,11 +43,10 @@ def _document_coordinate_scales(
     ).clamp_min(1.0)
 
 
-def finite_product_chirplet_temporal_metric_table(
+def _finite_product_chirplet_temporal_metric_table(
     source_evidence: FiniteProductChirpletSourceEvidence,
     source_identities: torch.Tensor,
-    task_target_rows: PackedBasisRows,
-    reconstruction: PackedBasisRows,
+    union: BasisCoefficientUnion,
     complete_layout: PackedBasisLayout,
     *,
     temporal_axis_names: tuple[str, ...],
@@ -59,12 +59,6 @@ def finite_product_chirplet_temporal_metric_table(
     this grouping relation.
     """
 
-    scalar_capacity = task_target_rows.values.shape[1]
-    union = basis_coefficient_union(
-        task_target_rows,
-        reconstruction,
-        scalar_capacity=scalar_capacity,
-    )
     temporal_axis_count = len(temporal_axis_names)
     temporal_blocks = finite_product_block_coordinates(
         union.addresses[:, 0],
@@ -155,12 +149,12 @@ def finite_product_chirplet_task_metric_relation(
     *,
     basis_name: str,
     address_names: tuple[str, ...],
+    temporal_axis_names: tuple[str, ...],
     retained_population_tables: tuple[str, ...] = (
         "document",
         "coefficient_error_covariance",
         "coefficient_component_histogram",
     ),
-    additional_tables: tuple[TaskMetricTable, ...] = (),
 ) -> TaskMetricRelation:
     """Apply one support/value/rate relation to every finite-product basis.
 
@@ -175,17 +169,20 @@ def finite_product_chirplet_task_metric_relation(
         source_evidence.field_geometry.runtime_scalar_counts * 2
     )
     complete_scalar_counts = (
-        target.complete.coefficient_counts * active_scalar_counts
+        target.complete.layout.coefficient_counts * active_scalar_counts
     )
-    primary_metrics = primary_task_basis_document_metrics(
+    match primary_task_basis_document_metrics(
         target,
         conditioning_rows,
         conditioning_energy,
         reconstruction,
         complete_layout,
         complete_scalar_counts,
-    )
-    task_union = primary_metrics.task_union
+    ):
+        case PrimaryTaskBasisDocumentMetrics(
+            task_union=task_union,
+        ) as primary_metrics:
+            pass
     coordinate_scales = _document_coordinate_scales(
         task_union.addresses,
         task_union.document_ids,
@@ -202,11 +199,18 @@ def finite_product_chirplet_task_metric_relation(
         basis_name=basis_name,
         scalar_axis_name="scalar_lane",
         retained_population_tables=retained_population_tables,
-        additional_tables=additional_tables,
+        additional_tables=(
+            _finite_product_chirplet_temporal_metric_table(
+                source_evidence,
+                source_identities,
+                task_union,
+                complete_layout,
+                temporal_axis_names=temporal_axis_names,
+            ),
+        ),
     )
 
 
 __all__ = [
     "finite_product_chirplet_task_metric_relation",
-    "finite_product_chirplet_temporal_metric_table",
 ]

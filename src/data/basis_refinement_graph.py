@@ -20,7 +20,8 @@ import torch
 from .basis_rows import (
     BasisRefinementSelection,
     PackedBasisGraphField,
-    PackedBasisRefinementGraph,
+    PackedBasisCriticalEpsilonField,
+    PackedBasisRefinementTopology,
 )
 from .product_refinement import (
     bounded_maximum_stage,
@@ -72,19 +73,14 @@ def critical_refinement_field(
     return critical
 
 
-def refinement_graph(
+def refinement_topology(
     *,
     index: ProductRefinementIndex,
     coefficient_mandatory: torch.Tensor,
-    coefficient_own_log_epsilon: torch.Tensor,
-) -> PackedBasisRefinementGraph:
-    """Publish one ordered forest with its descendant support threshold field."""
+) -> PackedBasisRefinementTopology:
+    """Publish one value-free ordered forest and its mandatory-node closure."""
 
     mandatory_values = coefficient_mandatory.index_select(
-        0,
-        index.coefficient_row_positions,
-    )
-    epsilon_values = coefficient_own_log_epsilon.index_select(
         0,
         index.coefficient_row_positions,
     )
@@ -98,6 +94,21 @@ def refinement_graph(
         index.coefficient_node_positions,
         mandatory_values.to(torch.int64),
     )
+    return PackedBasisRefinementTopology(index, mandatory_count > 0)
+
+
+def critical_epsilon_field(
+    topology: PackedBasisRefinementTopology,
+    coefficient_own_log_epsilon: torch.Tensor,
+) -> PackedBasisCriticalEpsilonField:
+    """Reduce coefficient support values to the critical node field."""
+
+    index = topology.index
+    epsilon_values = coefficient_own_log_epsilon.index_select(
+        0,
+        index.coefficient_row_positions,
+    )
+    node_count = index.node_stages.shape[0]
     own_log_epsilon = torch.full(
         (node_count,),
         -torch.inf,
@@ -111,24 +122,22 @@ def refinement_graph(
         reduce="amax",
         include_self=True,
     )
-    return PackedBasisRefinementGraph(
-        index=index,
-        node_mandatory=mandatory_count > 0,
-        critical_log_epsilon=critical_refinement_field(
+    return PackedBasisCriticalEpsilonField(
+        critical_refinement_field(
             own_log_epsilon,
             index.parent_positions,
             index.node_stages,
-        ),
+        )
     )
 
 
 def _realize_refinement_node_mask(
-    graph: PackedBasisRefinementGraph,
+    topology: PackedBasisRefinementTopology,
     retained: torch.Tensor,
 ) -> BasisRefinementSelection:
     """Realize one closed node mask over the present CSR frontier."""
 
-    index = graph.index
+    index = topology.index
     edge_parents = edge_parent_positions(index)
     children = index.child_positions
     parent_retained = retained.index_select(0, edge_parents)
@@ -190,18 +199,18 @@ def _ancestor_closed_node_mask(
 
 
 def _minimum_retained_node_mask(
-    graph: PackedBasisRefinementGraph,
+    topology: PackedBasisRefinementTopology,
 ) -> torch.Tensor:
     """Return roots plus the ancestor closure of source-mandatory nodes."""
 
-    index = graph.index
-    retained = graph.node_mandatory.clone()
+    index = topology.index
+    retained = topology.node_mandatory.clone()
     retained[index.parent_positions < 0] = True
     return _ancestor_closed_node_mask(index, retained)
 
 
 def close_refinement_node_mask(
-    graph: PackedBasisRefinementGraph,
+    topology: PackedBasisRefinementTopology,
     retained_nodes: torch.Tensor,
 ) -> torch.Tensor:
     """Close one node mask through roots, mandatory rows, and ancestry.
@@ -210,30 +219,30 @@ def close_refinement_node_mask(
     coefficient-mask comparators reach realization through this one closure.
     """
 
-    index = graph.index
-    raw_retained = _minimum_retained_node_mask(graph) | retained_nodes
+    index = topology.index
+    raw_retained = _minimum_retained_node_mask(topology) | retained_nodes
     return _ancestor_closed_node_mask(index, raw_retained)
 
 
 def select_refinement_nodes_from_node_mask(
-    graph: PackedBasisRefinementGraph,
+    topology: PackedBasisRefinementTopology,
     retained_nodes: torch.Tensor,
 ) -> BasisRefinementSelection:
     """Realize one node mask after the shared root/mandatory/ancestor closure."""
 
     return _realize_refinement_node_mask(
-        graph,
-        close_refinement_node_mask(graph, retained_nodes),
+        topology,
+        close_refinement_node_mask(topology, retained_nodes),
     )
 
 
 def minimum_refinement_coefficient_row_floor(
-    graph: PackedBasisRefinementGraph,
+    topology: PackedBasisRefinementTopology,
 ) -> torch.Tensor:
     """Count unavoidable root/mandatory coefficient rows per document."""
 
-    index = graph.index
-    retained = _minimum_retained_node_mask(graph)
+    index = topology.index
+    retained = _minimum_retained_node_mask(topology)
     node_documents = index.root_spans.document_ids.index_select(
         0,
         index.node_root_span_positions,
@@ -249,7 +258,8 @@ def minimum_refinement_coefficient_row_floor(
 
 
 def refinement_log_epsilon_rate_coordinates(
-    graph: PackedBasisRefinementGraph,
+    topology: PackedBasisRefinementTopology,
+    critical_epsilon: PackedBasisCriticalEpsilonField,
     row_budgets: torch.Tensor,
 ) -> PackedRefinementLogEpsilonRateCoordinates:
     """Invert the complete intrinsic epsilon-selection row curve by document.
@@ -268,8 +278,8 @@ def refinement_log_epsilon_rate_coordinates(
     coordinate.  It does not replace a codec donor's realized support target.
     """
 
-    index = graph.index
-    minimum_retained = _minimum_retained_node_mask(graph)
+    index = topology.index
+    minimum_retained = _minimum_retained_node_mask(topology)
     node_counts = index.node_coefficient_offsets.diff()
     node_documents = index.root_spans.document_ids.index_select(
         0,
@@ -283,9 +293,9 @@ def refinement_log_epsilon_rate_coordinates(
         node_counts[minimum_retained],
     )
     discretionary = ~minimum_retained & torch.isfinite(
-        graph.critical_log_epsilon
+        critical_epsilon.critical_log_epsilon
     )
-    critical = graph.critical_log_epsilon[discretionary]
+    critical = critical_epsilon.critical_log_epsilon[discretionary]
     costs = node_counts[discretionary]
     documents = node_documents[discretionary]
 
@@ -425,23 +435,19 @@ def refinement_log_epsilon_rate_coordinates(
     )
 
 
-def induced_refinement_graph(
-    graph: PackedBasisRefinementGraph,
+def induced_refinement_topology(
+    topology: PackedBasisRefinementTopology,
     selection: BasisRefinementSelection,
-) -> PackedBasisRefinementGraph:
+) -> PackedBasisRefinementTopology:
     """Restrict the complete forest to the accepted causal frontier."""
 
     index = reindex_product_refinement(
-        graph.index,
+        topology.index,
         selection.node_positions,
     )
-    return PackedBasisRefinementGraph(
-        index=index,
-        node_mandatory=graph.node_mandatory.index_select(
-            0,
-            selection.node_positions,
-        ),
-        critical_log_epsilon=graph.critical_log_epsilon.index_select(
+    return PackedBasisRefinementTopology(
+        index,
+        topology.node_mandatory.index_select(
             0,
             selection.node_positions,
         ),
@@ -449,21 +455,25 @@ def induced_refinement_graph(
 
 
 def intrinsic_refinement_field(
-    graph: PackedBasisRefinementGraph,
+    topology: PackedBasisRefinementTopology,
+    critical_epsilon: PackedBasisCriticalEpsilonField,
 ) -> PackedBasisGraphField:
     """Expose one transition coordinate for every present CSR edge."""
 
-    child_nodes = graph.index.child_positions
+    child_nodes = topology.index.child_positions
     return PackedBasisGraphField(
-        values=graph.critical_log_epsilon.index_select(0, child_nodes)[:, None],
-        index=graph.index,
+        values=critical_epsilon.critical_log_epsilon.index_select(
+            0,
+            child_nodes,
+        )[:, None],
+        index=topology.index,
         field_node_positions=child_nodes,
     )
 
 
 def realized_refinement_field(
-    complete: PackedBasisRefinementGraph,
-    realized: PackedBasisRefinementGraph,
+    complete: PackedBasisRefinementTopology,
+    realized: PackedBasisRefinementTopology,
 ) -> PackedBasisGraphField:
     """Expose one Boolean ancestor-closure target per present CSR edge."""
 
@@ -498,11 +508,12 @@ __all__ = [
     "close_refinement_node_mask",
     "critical_refinement_field",
     "edge_parent_positions",
-    "induced_refinement_graph",
+    "induced_refinement_topology",
     "intrinsic_refinement_field",
     "minimum_refinement_coefficient_row_floor",
     "refinement_log_epsilon_rate_coordinates",
     "realized_refinement_field",
-    "refinement_graph",
+    "critical_epsilon_field",
+    "refinement_topology",
     "select_refinement_nodes_from_node_mask",
 ]

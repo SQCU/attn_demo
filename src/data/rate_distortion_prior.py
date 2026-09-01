@@ -23,38 +23,42 @@ from .basis_rows import live_scalar_mask
 
 
 class RateDistortionPriorRows(NamedTuple):
-    """Exact rowwise columns of one bounded rate/distortion ladder.
+    """Retained rowwise reductions of one bounded rate/distortion ladder.
 
     The first axis of every operating-point tensor is the rate axis and the
-    second is the complete coefficient-row axis. ``row_distortion_envelope``
-    includes the all-zero reconstruction at position zero.  Its adjacent
-    differences therefore telescope to the best observed distortion reduction.
-    The returned weights are raw; document normalization and the zero-gain
-    uniform law remain outside this operation.
+    second is the complete coefficient-row axis. The returned weights are raw;
+    document normalization and the zero-gain uniform law remain outside this
+    operation. Intermediate envelope and rate-increment tensors do not cross
+    this boundary.
     """
 
-    zero_reconstruction_row_distortion: torch.Tensor
     operating_point_row_distortion: torch.Tensor
-    row_distortion_envelope: torch.Tensor
     positive_row_distortion_reduction: torch.Tensor
-    row_rate_increments: torch.Tensor
     raw_complete_coefficient_row_weights: torch.Tensor
 
 
 def complete_coefficient_rate_distortion_prior(
     target_values: torch.Tensor,
     target_valid_counts: torch.Tensor,
-    reconstruction_values_by_rate: torch.Tensor,
+    reconstruction_values: torch.Tensor,
+    reconstruction_target_row_positions: torch.Tensor,
+    reconstruction_rate_positions: torch.Tensor,
     rate_coordinates_by_document: torch.Tensor,
     row_document_ids: torch.Tensor,
 ) -> RateDistortionPriorRows:
     """Lower one codec ladder to exogenous complete-row proposal weights.
 
-    ``reconstruction_values_by_rate`` is ``K x N x H``, ``target_values`` is
-    ``N x H``, rate coordinates are ``K x D``, and ``row_document_ids`` selects
-    the rate-coordinate column for each of the ``N`` complete rows.  Rate may
-    be expressed in bits, bytes, bits per second, or another positive scalar
-    resource coordinate selected by the producer.
+    ``reconstruction_values`` is one packed ``M x H`` relation.
+    ``reconstruction_target_row_positions`` maps each reconstructed row to one
+    of the ``N`` target rows, and ``reconstruction_rate_positions`` maps it to
+    one of the ``K`` operating points. Rate coordinates are ``K x D`` and
+    ``row_document_ids`` selects the document column for each target row. Rate
+    may be expressed in bits, bytes, bits per second, or another positive
+    scalar resource coordinate selected by the producer.
+
+    Missing packed operating-point rows retain infinite distortion and cannot
+    improve the envelope. Repeated operating-point/target pairs contribute
+    their minimum distortion.
 
     This operation performs only masked quadratic distortion, a rowwise lower
     envelope, adjacent differences, and reduction over rate.  It performs no
@@ -69,12 +73,42 @@ def complete_coefficient_rate_distortion_prior(
     zero_reconstruction_row_distortion = (
         target_values.to(torch.float32).square() * live
     ).sum(1)
-    operating_point_row_distortion = (
-        (target_values[None] - reconstruction_values_by_rate)
+    reconstructed_live = live.index_select(
+        0,
+        reconstruction_target_row_positions,
+    )
+    packed_operating_point_row_distortion = (
+        (
+            target_values.index_select(
+                0,
+                reconstruction_target_row_positions,
+            )
+            - reconstruction_values
+        )
         .to(torch.float32)
         .square()
-        .mul(live[None])
-        .sum(2)
+        .mul(reconstructed_live)
+        .sum(1)
+    )
+    target_row_count = target_values.shape[0]
+    rate_count = rate_coordinates_by_document.shape[0]
+    packed_operating_point_positions = (
+        reconstruction_rate_positions * target_row_count
+        + reconstruction_target_row_positions
+    )
+    operating_point_row_distortion = target_values.new_full(
+        rate_count * target_row_count,
+        float("inf"),
+        dtype=torch.float32,
+    ).scatter_reduce(
+        0,
+        packed_operating_point_positions,
+        packed_operating_point_row_distortion,
+        reduce="amin",
+        include_self=True,
+    ).view(
+        rate_count,
+        target_row_count,
     )
     row_distortion_envelope = torch.cummin(
         torch.cat(
@@ -108,15 +142,10 @@ def complete_coefficient_rate_distortion_prior(
         row_document_ids,
     )
     return RateDistortionPriorRows(
-        zero_reconstruction_row_distortion=(
-            zero_reconstruction_row_distortion
-        ),
         operating_point_row_distortion=operating_point_row_distortion,
-        row_distortion_envelope=row_distortion_envelope,
         positive_row_distortion_reduction=(
             positive_row_distortion_reduction
         ),
-        row_rate_increments=row_rate_increments,
         raw_complete_coefficient_row_weights=(
             positive_row_distortion_reduction / row_rate_increments
         ).sum(0),

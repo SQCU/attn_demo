@@ -34,11 +34,12 @@
   coefficient-row budgets and one complete row-aligned PDF, with budget/PDF
   replay state outside the policy relation. Its ranking and graph-closure
   reduction now consumes value-free complete-row layout and topology; active
-  source callers still materialize complete values first. (R1, R3, R8, R16)
+  source callers still materialize complete values first. (R1, R3, R8, R16,
+  R17)
 - [~] Proposal ranking, ancestor-closure cost, accepted-prefix length, and
   causal gather are expressed as one value-free packed reduction rather than a
   proposal walk. Pre-materialization runtime integration remains open. (R3,
-  R16)
+  R16, R17)
 - [x] Prove that sampling the budget from a distribution does not remove the
   same-pass learned-input dependency cycle. (R5)
 - [x] Accept either a literal point-mass budget or a declared inclusive-uniform

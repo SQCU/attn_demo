@@ -276,7 +276,6 @@ def _evaluation_series(
             )
             selection = coefficient_row_selection_preparation(
                 selection_values,
-                replay_seed=selection_replay_seed,
             )
             complete_pdf = selection.complete_coefficient_pdf_producer
             coefficient_row_budget = selection.coefficient_row_budget

@@ -998,3 +998,73 @@ removed before source read, pyramid/transform work, device transfer, or complete
 value residency. Runtime integration and retained four-source evidence remain
 open. This entry records static working-tree evidence only; no source or
 configuration was executed.
+
+## R30 — 2026-08-31 — topology/value separation and source-plan collapse
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records a later static code state and does not amend those requirements.
+
+Code — `src/data/document_lowering.py` now retains the exact prepared layout
+inside the complete layout rather than republishing its rows, geometry, address
+widths, or runtime scalar widths:
+
+> ```python
+> class CompleteTaskBasisDocumentLayout(NamedTuple):
+>     prepared: PreparedSourceDocumentLayout
+>     topology: PackedBasisRefinementTopology
+>     coefficient_counts: torch.Tensor
+> ```
+
+The sole complete value attachment is likewise explicit:
+
+> ```python
+> def complete_task_basis_rows(
+>     documents: CompleteTaskBasisDocuments,
+> ) -> PackedBasisRows:
+>     return PackedBasisRows(documents.values, documents.layout.prepared.rows)
+> ```
+
+Code — `src/data/basis_rows.py` separates the value-free forest from the
+value-derived critical epsilon field:
+
+> ```python
+> class PackedBasisRefinementTopology(NamedTuple):
+>     index: ProductRefinementIndex
+>     node_mandatory: torch.Tensor
+>
+> class PackedBasisCriticalEpsilonField(NamedTuple):
+>     critical_log_epsilon: torch.Tensor
+> ```
+
+`src/data/basis_rejection.py` selects from the complete layout and topology
+before its one value materializer is invoked. Replay seed is a separate call
+operand; `CoefficientRowSelectionPreparation` no longer stores it beside the
+PDF producer and budget configuration. The former combined selector,
+value-alignment wrapper, fused graph name, combined document lowerer, and
+compile-and-apply pyramid wrapper have no public aliases.
+
+Code — Haar, audio, and finite-product sources now compile
+`ExplicitCoefficientDocumentLayout`, `TaskBasisGeometryLayout`, and causal-root
+products before coefficient values. Generic packers compose those products
+without source-local field transcription. Audio retains one
+`AudioCompleteFrameAnalysisPlan` containing the generic explicit layout and
+audio-owned window/pyramid value operands; finite-product retains one
+`FiniteProductChirpletAnalysisPlan` with the generic layout and transform-owned
+value operands. Their values cross the shared serialized-input swizzle once
+through `materialize_prepared_source_documents`.
+
+The Opus telescope now maps its packed rate-major reconstructed rows directly
+to target complete-row and bitrate positions. The source-neutral reduction
+stores only operating-point distortion, positive telescope reduction, and the
+resulting raw PDF; missing packed cells begin at positive infinity and
+duplicate cells reduce by minimum distortion. Motion and pulse temporal
+metrics consume the already-built primary task union instead of constructing a
+second coefficient union.
+
+Static reference sweeps find no old combined lowerer, fused refinement-graph
+type, compile-and-apply pyramid wrapper, replay field in the policy
+preparation, or source-specific complete-row carrier. `git diff --check` is
+clean. No source or configuration has been executed at this working-tree
+revision, so this record advances the structural evidence but does not claim
+pre-read rejection, runtime correctness, training, evaluation, or four-source
+acceptance. Those bounded-materialization frontiers remain partial.

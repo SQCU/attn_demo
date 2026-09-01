@@ -3,8 +3,10 @@
 from typing import NamedTuple
 
 from .basis_rows import (
-    CompleteTaskBasisDocuments,
     RealizedTaskBasisSelectionRateReceipt,
+)
+from .document_lowering import (
+    CompleteTaskBasisDocuments,
     SelectedTaskBasisDocuments,
 )
 from .model_tensor_packets import (
@@ -21,13 +23,12 @@ class UniformIntegerCoefficientRowBudgetDistribution(NamedTuple):
 
 
 class CoefficientRowSelectionPreparation(NamedTuple):
-    """Configuration-bound coefficient-row selection plus replay identity."""
+    """Configuration-bound PDF producer and scalar budget law."""
 
     complete_coefficient_pdf_producer: str
     coefficient_row_budget: (
         int | UniformIntegerCoefficientRowBudgetDistribution
     )
-    replay_seed: int
 
 
 class AnalyzedTaskBasisSource(NamedTuple):

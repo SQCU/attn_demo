@@ -66,6 +66,7 @@ def publish_motion_chirplet_evaluation_artifacts(
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:
@@ -87,6 +88,7 @@ def publish_motion_chirplet_evaluation_artifacts(
                 target_fields,
                 reconstruction_fields,
                 selection=selection_preparation,
+                selection_replay_seed=selection_replay_seed,
                 representative_source_identities=(
                     representative_source_identities
                 ),

@@ -37,7 +37,6 @@ from .finite_product_chirplet_documents import (
 )
 from .finite_product_chirplet_relation import (
     finite_product_chirplet_task_metric_relation,
-    finite_product_chirplet_temporal_metric_table,
 )
 from .parametric_scenegraph import (
     ParametricSceneConfig,
@@ -615,24 +614,15 @@ def pulse_echo_task_metric_relation(
             "elevation_chirp_rate_q16",
             "azimuth_chirp_rate_q16",
         ),
+        temporal_axis_names=(
+            "slow_time_sample",
+            "fast_time_sample",
+        ),
         retained_population_tables=(
             "document",
             "coefficient_time",
             "coefficient_error_covariance",
             "coefficient_component_histogram",
-        ),
-        additional_tables=(
-            finite_product_chirplet_temporal_metric_table(
-                chirplet,
-                fields.source_identities,
-                target.complete.rows,
-                reconstruction,
-                prepared.encoder.complete_layout,
-                temporal_axis_names=(
-                    "slow_time_sample",
-                    "fast_time_sample",
-                ),
-            ),
         ),
     )
 

@@ -28,7 +28,6 @@ from .finite_product_chirplet_documents import (
 )
 from .finite_product_chirplet_relation import (
     finite_product_chirplet_task_metric_relation,
-    finite_product_chirplet_temporal_metric_table,
 )
 from .parametric_scenegraph import (
     ParametricSceneConfig,
@@ -398,21 +397,12 @@ def motion_chirplet_task_metric_relation(
             "vertical_chirp_rate_q16",
             "horizontal_chirp_rate_q16",
         ),
+        temporal_axis_names=("time_frame",),
         retained_population_tables=(
             "document",
             "coefficient_time",
             "coefficient_error_covariance",
             "coefficient_component_histogram",
-        ),
-        additional_tables=(
-            finite_product_chirplet_temporal_metric_table(
-                chirplet,
-                fields.source_identities,
-                target.complete.rows,
-                reconstruction,
-                prepared.encoder.complete_layout,
-                temporal_axis_names=("time_frame",),
-            ),
         ),
     )
 

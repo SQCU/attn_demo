@@ -21,6 +21,7 @@ from src.data.header import (
     PackedBasisRows,
     PackedSampledFields,
     TaskMetricRelation,
+    complete_task_basis_rows,
     haar_synthesis_geometry,
     synthesize_haar_raster_amplitudes,
 )
@@ -73,7 +74,7 @@ def interpret_haar_task_basis_output(
     match domains_match:
         case True:
             target = synthesize_haar_raster_amplitudes(
-                prepared.target.complete.rows,
+                complete_task_basis_rows(prepared.target.complete),
                 target_domain,
             )
             reconstruction = synthesize_haar_raster_amplitudes(
@@ -95,7 +96,7 @@ def interpret_haar_task_basis_output(
             reconstruction = None
             relation = undefined_packed_field_temporal_metric_relation(
                 source_evidence.sample_ids,
-                prepared.target.complete.rows.values,
+                prepared.target.complete.values,
                 functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
                 temporal_axis_names=(),
                 support_axis_names=("vertical", "horizontal"),
@@ -112,6 +113,7 @@ def publish_haar_task_basis_evaluation_artifacts(
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:
@@ -134,6 +136,7 @@ def publish_haar_task_basis_evaluation_artifacts(
                 target_fields,
                 reconstruction_fields,
                 selection=selection_preparation,
+                selection_replay_seed=selection_replay_seed,
                 representative_source_identities=(
                     representative_source_identities
                 ),

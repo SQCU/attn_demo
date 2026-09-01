@@ -16,8 +16,6 @@ from src.data.task_basis_types import (
 
 def coefficient_row_selection_preparation(
     values: object,
-    *,
-    replay_seed: int,
 ) -> CoefficientRowSelectionPreparation:
     match values:
         case {
@@ -25,24 +23,25 @@ def coefficient_row_selection_preparation(
             "coefficient_row_budget": budget,
             **remaining,
         }:
-            if remaining:
-                raise TypeError(
-                    "coefficient-row selection has fields beyond its "
-                    f"PDF and budget: {remaining!r}"
-                )
-            return CoefficientRowSelectionPreparation(
-                complete_coefficient_pdf_producer=(
-                    complete_coefficient_row_pdf_producer_from_value(
-                        pdf_producer,
-                        "configuration",
+            match tuple(remaining):
+                case ():
+                    return CoefficientRowSelectionPreparation(
+                        complete_coefficient_pdf_producer=(
+                            complete_coefficient_row_pdf_producer_from_value(
+                                pdf_producer,
+                                "configuration",
+                            )
+                        ),
+                        coefficient_row_budget=coefficient_row_budget_from_value(
+                            budget,
+                            "configuration",
+                        ),
                     )
-                ),
-                coefficient_row_budget=coefficient_row_budget_from_value(
-                    budget,
-                    "configuration",
-                ),
-                replay_seed=replay_seed,
-            )
+                case unsupported:
+                    raise TypeError(
+                        "coefficient-row selection has fields beyond its "
+                        f"PDF and budget: {unsupported!r}"
+                    )
         case malformed:
             raise TypeError(
                 f"unsupported coefficient-row selection {malformed!r}"
@@ -106,7 +105,6 @@ def task_basis_presentation_source_identities(
             }:
                 retained = coefficient_row_selection_preparation(
                     selection_values,
-                    replay_seed=selection.replay_seed,
                 )
                 match retained == selection:
                     case True:
@@ -138,23 +136,21 @@ def task_basis_presentation_source_identities(
 def task_basis_selection_for_step(
     training: Mapping[str, object],
     step: int,
-) -> CoefficientRowSelectionPreparation:
-    """Bind named-PDF preparation and operational replay for one step."""
+) -> tuple[CoefficientRowSelectionPreparation, int]:
+    """Return the policy configuration and separate operational replay seed."""
 
     match training:
         case {
             "coefficient_selection": Mapping() as values,
             "coefficient_selection_replay_seed": replay_seed,
         }:
-            return coefficient_row_selection_preparation(
-                values,
-                replay_seed=(
-                    literal_integer(
-                        replay_seed,
-                        "coefficient selection replay seed",
-                    )
-                    + step
-                ),
+            return (
+                coefficient_row_selection_preparation(values),
+                literal_integer(
+                    replay_seed,
+                    "coefficient selection replay seed",
+                )
+                + step,
             )
         case malformed:
             raise TypeError(

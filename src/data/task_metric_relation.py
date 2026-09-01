@@ -9,13 +9,16 @@ import torch
 from .basis_rows import (
     PackedBasisLayout,
     PackedBasisRows,
-    SelectedTaskBasisDocuments,
     basis_complete_row_storage_positions,
 )
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
 )
 from .basis_rows import RealizedTaskBasisSelectionRateReceipt
+from .document_lowering import (
+    SelectedTaskBasisDocuments,
+    complete_task_basis_rows,
+)
 from .grouped_reductions import grouped_sum
 
 
@@ -640,7 +643,8 @@ def primary_task_basis_document_metrics(
     """
 
     document_count = complete_scalar_counts.shape[0]
-    scalar_capacity = target.complete.rows.values.shape[1]
+    complete_rows = complete_task_basis_rows(target.complete)
+    scalar_capacity = target.complete.values.shape[1]
     conditioning_union = basis_coefficient_union(
         conditioning_rows,
         reconstruction,
@@ -652,7 +656,7 @@ def primary_task_basis_document_metrics(
         document_count,
     )
     task_union = basis_coefficient_union(
-        target.complete.rows,
+        complete_rows,
         reconstruction,
         scalar_capacity=scalar_capacity,
     )
@@ -686,7 +690,7 @@ def primary_task_basis_document_metrics(
         basis_coefficient_document_metrics(
             task_union,
             document_count=document_count,
-            complete_coefficient_rows=target.complete.coefficient_counts,
+            complete_coefficient_rows=target.complete.layout.coefficient_counts,
             complete_scalar_counts=complete_scalar_counts,
             retained_coefficient_rows=retained_coefficient_rows,
             retained_scalar_counts=retained_scalar_counts,

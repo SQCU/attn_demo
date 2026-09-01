@@ -30,10 +30,11 @@ from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .basis_refinement_graph import refinement_graph
+from .basis_refinement_graph import critical_epsilon_field, refinement_topology
 from .basis_rows import (
-    CompleteTaskBasisDocuments,
     PackedBasisRowLayout,
+    PackedBasisCriticalEpsilonField,
+    PackedBasisRefinementTopology,
     PackedBasisRows,
     live_row_energy,
 )
@@ -41,7 +42,9 @@ from .product_refinement import (
     PackedCausalRootSpans,
     ProductRefinementIndex,
     ProductRefinementSchedule,
+    concatenate_offsets,
     construct_product_refinement_index,
+    leading_bases,
     lexicographic_relation_order,
     pack_product_refinement_indices,
     source_order_values,
@@ -53,6 +56,12 @@ class PackedGeometryPayloadRows(NamedTuple):
 
     values: torch.Tensor
     document_offsets: torch.Tensor
+
+
+def support_rms_log2_q16(support_rms: torch.Tensor) -> torch.Tensor:
+    """Encode the shared support-RMS metadata coordinate exactly once."""
+
+    return torch.round(torch.log2(support_rms) * (1 << 16)).to(torch.int64)
 
 
 def empty_geometry_payload_rows(
@@ -106,8 +115,21 @@ def concatenate_geometry_payload_rows(
     return PackedGeometryPayloadRows(values, document_offsets)
 
 
-class ExplicitCoefficientDocuments(NamedTuple):
-    """Complete source coefficients before causal product serialization.
+def pack_geometry_payload_row_documents(
+    relations: tuple[PackedGeometryPayloadRows, ...],
+) -> PackedGeometryPayloadRows:
+    """Pack independent document relations without mixing their payload rows."""
+
+    return PackedGeometryPayloadRows(
+        values=torch.cat(tuple(relation.values for relation in relations)),
+        document_offsets=concatenate_offsets(
+            tuple(relation.document_offsets for relation in relations)
+        ),
+    )
+
+
+class ExplicitCoefficientDocumentLayout(NamedTuple):
+    """Value-free source coefficient relation before causal serialization.
 
     ``addresses`` are the exact task-basis coordinates used by synthesis and
     metrics. ``refinement_coordinate_values`` and row offsets form one ragged
@@ -117,11 +139,8 @@ class ExplicitCoefficientDocuments(NamedTuple):
     separately supplied causal-root relation, and ``refinement_stages`` names
     the represented schedule prefix. Runtime scalar counts own coefficient
     codomain width; storage capacity is not another support axis.
-    ``support_rms_log2_q16`` records the complete-document epsilon/ZTC support
-    statistic. It is not an encoder or decoder preconditioning operand.
     """
 
-    values: torch.Tensor
     addresses: torch.Tensor
     refinement_coordinate_values: torch.Tensor
     refinement_coordinate_offsets: torch.Tensor
@@ -130,67 +149,276 @@ class ExplicitCoefficientDocuments(NamedTuple):
     document_offsets: torch.Tensor
     runtime_scalar_counts: torch.Tensor
     address_column_counts: torch.Tensor
+
+
+def pack_explicit_coefficient_document_layouts(
+    layouts: tuple[ExplicitCoefficientDocumentLayout, ...],
+    roots: tuple[PackedCausalRootSpans, ...],
+) -> tuple[ExplicitCoefficientDocumentLayout, PackedCausalRootSpans]:
+    """Pack independent declared layouts and rebase their root namespaces."""
+
+    root_bases = leading_bases(
+        tuple(root.source_root_ordinals.shape[0] for root in roots)
+    )
+    document_bases = leading_bases(
+        tuple(layout.document_offsets.shape[0] - 1 for layout in layouts)
+    )
+    address_width = max(layout.addresses.shape[1] for layout in layouts)
+    return (
+        ExplicitCoefficientDocumentLayout(
+            addresses=torch.cat(
+                tuple(
+                    torch.nn.functional.pad(
+                        layout.addresses,
+                        (0, address_width - layout.addresses.shape[1]),
+                    )
+                    for layout in layouts
+                )
+            ),
+            refinement_coordinate_values=torch.cat(
+                tuple(
+                    layout.refinement_coordinate_values for layout in layouts
+                )
+            ),
+            refinement_coordinate_offsets=concatenate_offsets(
+                tuple(
+                    layout.refinement_coordinate_offsets for layout in layouts
+                )
+            ),
+            root_span_positions=torch.cat(
+                tuple(
+                    layout.root_span_positions + root_base
+                    for layout, root_base in zip(
+                        layouts,
+                        root_bases,
+                        strict=True,
+                    )
+                )
+            ),
+            refinement_stages=torch.cat(
+                tuple(layout.refinement_stages for layout in layouts)
+            ),
+            document_offsets=concatenate_offsets(
+                tuple(layout.document_offsets for layout in layouts)
+            ),
+            runtime_scalar_counts=torch.cat(
+                tuple(layout.runtime_scalar_counts for layout in layouts)
+            ),
+            address_column_counts=torch.cat(
+                tuple(layout.address_column_counts for layout in layouts)
+            ),
+        ),
+        PackedCausalRootSpans(
+            temporal_precedence_key_values=torch.cat(
+                tuple(root.temporal_precedence_key_values for root in roots)
+            ),
+            temporal_precedence_key_offsets=concatenate_offsets(
+                tuple(
+                    root.temporal_precedence_key_offsets for root in roots
+                )
+            ),
+            source_root_ordinals=torch.cat(
+                tuple(root.source_root_ordinals for root in roots)
+            ),
+            document_ids=torch.cat(
+                tuple(
+                    root.document_ids + document_base
+                    for root, document_base in zip(
+                        roots,
+                        document_bases,
+                        strict=True,
+                    )
+                )
+            ),
+            document_offsets=concatenate_offsets(
+                tuple(root.document_offsets for root in roots)
+            ),
+        ),
+    )
+
+
+class TaskBasisGeometryLayout(NamedTuple):
+    """Source-declared operands needed to materialize metadata-img geometry."""
+
+    temporal_axis_counts: torch.Tensor
+    axis_geometry: PackedGeometryPayloadRows
+    refinement_stage_counts: torch.Tensor
+    refinement_schedule: PackedGeometryPayloadRows
+    source_geometry: PackedGeometryPayloadRows
+    descriptor_width: int
+
+
+def pack_task_basis_geometry_layouts(
+    layouts: tuple[TaskBasisGeometryLayout, ...],
+) -> TaskBasisGeometryLayout:
+    """Pack independent source-declared geometry layout documents."""
+
+    return TaskBasisGeometryLayout(
+        temporal_axis_counts=torch.cat(
+            tuple(layout.temporal_axis_counts for layout in layouts)
+        ),
+        axis_geometry=pack_geometry_payload_row_documents(
+            tuple(layout.axis_geometry for layout in layouts)
+        ),
+        refinement_stage_counts=torch.cat(
+            tuple(layout.refinement_stage_counts for layout in layouts)
+        ),
+        refinement_schedule=pack_geometry_payload_row_documents(
+            tuple(layout.refinement_schedule for layout in layouts)
+        ),
+        source_geometry=pack_geometry_payload_row_documents(
+            tuple(layout.source_geometry for layout in layouts)
+        ),
+        descriptor_width=layouts[0].descriptor_width,
+    )
+
+
+class PreparedSourceDocumentLayout(NamedTuple):
+    """Serialized value-free rows and their sole input-row swizzle."""
+
+    rows: PackedBasisRowLayout
+    geometry: TaskBasisGeometryLayout
+    refinement_index: ProductRefinementIndex
+    serialized_input_row_positions: torch.Tensor
+    address_column_counts: torch.Tensor
+    runtime_scalar_counts: torch.Tensor
+
+
+class PreparedSourceDocumentValues(NamedTuple):
+    """Values and support statistic serialized by one prepared layout."""
+
+    values: torch.Tensor
     support_rms_log2_q16: torch.Tensor
 
 
-class PreparedSourceDocuments(NamedTuple):
-    """Serialized rows, geometry, graph, and the literal input-row swizzle."""
+class CompleteTaskBasisDocumentLayout(NamedTuple):
+    """Value-free complete-document relation used by selection and packets."""
+
+    prepared: PreparedSourceDocumentLayout
+    topology: PackedBasisRefinementTopology
+    coefficient_counts: torch.Tensor
+
+
+class CompleteTaskBasisDocuments(NamedTuple):
+    """Value-bearing analysis attached to one complete-document layout."""
+
+    values: torch.Tensor
+    layout: CompleteTaskBasisDocumentLayout
+    geometry: PackedIntegerDescriptorRows
+    intrinsic_critical_epsilon: PackedBasisCriticalEpsilonField
+    coefficient_energy: torch.Tensor
+
+
+def complete_task_basis_rows(
+    documents: CompleteTaskBasisDocuments,
+) -> PackedBasisRows:
+    """Attach complete coefficient values to their sole structural layout."""
+
+    return PackedBasisRows(documents.values, documents.layout.prepared.rows)
+
+
+class SelectedTaskBasisDocuments(NamedTuple):
+    """One complete target and its realized conditioning relation."""
 
     rows: PackedBasisRows
+    complete: CompleteTaskBasisDocuments
     geometry: PackedIntegerDescriptorRows
-    refinement_index: ProductRefinementIndex
-    serialized_input_row_positions: torch.Tensor
+    realized_topology: PackedBasisRefinementTopology
+    retained_coefficient_energy: torch.Tensor
 
 
-def complete_task_basis_documents(
-    prepared: PreparedSourceDocuments,
-    support_rms: torch.Tensor,
-    address_column_counts: torch.Tensor,
+def complete_task_basis_document_layout(
+    prepared: PreparedSourceDocumentLayout,
     serialized_coefficient_mandatory: torch.Tensor,
-) -> CompleteTaskBasisDocuments:
-    """Construct the shared complete relation from source-authored operands.
+) -> CompleteTaskBasisDocumentLayout:
+    """Attach mandatory structure without reading any coefficient value.
 
-    ``serialized_coefficient_mandatory`` aligns with ``prepared.rows``.  The
-    refinement graph owns the source-order coefficient namespace, so both the
-    mandatory mask and epsilon/ZTC coordinate cross that one explicit swizzle
-    before graph construction.  Support RMS and address width remain
-    document-aligned operands; neither is inferred from a source kind.
+    ``serialized_coefficient_mandatory`` aligns with the prepared row layout.
+    The topology owns the source-order coefficient namespace, so the mask
+    crosses that one explicit swizzle before node reduction.
     """
 
-    rows = prepared.rows
-    document_count = rows.layout.document_offsets.shape[0] - 1
-    coefficient_counts = rows.layout.document_offsets.diff()
-    row_energy = live_row_energy(rows.values, rows.layout.valid_counts)
-    coefficient_energy = torch.zeros(
-        document_count,
-        dtype=row_energy.dtype,
-        device=row_energy.device,
-    ).index_add(0, rows.layout.document_ids, row_energy)
-    serialized_log_epsilon = torch.log(
-        (
-            row_energy.sqrt()
-            / support_rms.index_select(0, rows.layout.document_ids)
-        ).clamp_min(torch.finfo(row_energy.dtype).tiny)
-    )
     source_positions = prepared.refinement_index.coefficient_row_positions
-    return CompleteTaskBasisDocuments(
-        rows=rows,
-        geometry=prepared.geometry,
-        intrinsic_graph=refinement_graph(
+    return CompleteTaskBasisDocumentLayout(
+        prepared,
+        refinement_topology(
             index=prepared.refinement_index,
             coefficient_mandatory=source_order_values(
                 serialized_coefficient_mandatory,
                 source_positions,
             ),
-            coefficient_own_log_epsilon=source_order_values(
+        ),
+        prepared.rows.document_offsets.diff(),
+    )
+
+
+def complete_task_basis_documents(
+    prepared: PreparedSourceDocumentValues,
+    layout: CompleteTaskBasisDocumentLayout,
+    support_rms: torch.Tensor,
+) -> CompleteTaskBasisDocuments:
+    """Materialize values, support field, and metadata on one exact layout."""
+
+    match layout:
+        case CompleteTaskBasisDocumentLayout(
+            prepared=prepared_layout,
+            topology=topology,
+            coefficient_counts=coefficient_counts,
+        ):
+            pass
+    rows = prepared_layout.rows
+    document_count = rows.document_offsets.shape[0] - 1
+    row_energy = live_row_energy(prepared.values, rows.valid_counts)
+    coefficient_energy = torch.zeros(
+        document_count,
+        dtype=row_energy.dtype,
+        device=row_energy.device,
+    ).index_add(0, rows.document_ids, row_energy)
+    serialized_log_epsilon = torch.log(
+        (
+            row_energy.sqrt()
+            / support_rms.index_select(0, rows.document_ids)
+        ).clamp_min(torch.finfo(row_energy.dtype).tiny)
+    )
+    source_positions = topology.index.coefficient_row_positions
+    geometry_layout = prepared_layout.geometry
+    root_counts = topology.index.root_spans.document_offsets.diff()
+    summary = torch.stack(
+        (
+            coefficient_counts,
+            coefficient_counts,
+            prepared_layout.runtime_scalar_counts,
+            root_counts,
+            prepared.support_rms_log2_q16,
+            torch.zeros_like(coefficient_counts),
+            torch.zeros_like(coefficient_counts),
+        ),
+        dim=1,
+    )
+    return CompleteTaskBasisDocuments(
+        values=prepared.values,
+        layout=layout,
+        geometry=geometry_schema.pack_basis_geometry(
+            summary,
+            prepared_layout.address_column_counts,
+            geometry_layout.temporal_axis_counts,
+            geometry_layout.refinement_stage_counts,
+            geometry_layout.axis_geometry.values,
+            geometry_layout.axis_geometry.document_offsets,
+            geometry_layout.refinement_schedule.values,
+            geometry_layout.refinement_schedule.document_offsets,
+            geometry_layout.source_geometry.values,
+            geometry_layout.source_geometry.document_offsets,
+            descriptor_width=geometry_layout.descriptor_width,
+        ),
+        intrinsic_critical_epsilon=critical_epsilon_field(
+            topology,
+            source_order_values(
                 serialized_log_epsilon,
                 source_positions,
             ),
         ),
-        address_column_counts=address_column_counts,
-        coefficient_counts=coefficient_counts,
         coefficient_energy=coefficient_energy,
-        support_rms=support_rms,
     )
 
 
@@ -274,18 +502,12 @@ def _document_root_spans(
     )
 
 
-def lower_declared_documents(
-    coefficients: ExplicitCoefficientDocuments,
+def lower_declared_document_layout(
+    coefficients: ExplicitCoefficientDocumentLayout,
     root_spans: PackedCausalRootSpans,
-    temporal_axis_counts: torch.Tensor,
-    axis_geometry: PackedGeometryPayloadRows,
-    refinement_stage_counts: torch.Tensor,
-    refinement_schedule: PackedGeometryPayloadRows,
-    source_geometry: PackedGeometryPayloadRows,
-    *,
-    descriptor_width: int,
-) -> PreparedSourceDocuments:
-    """Lower a complete standardized coefficient relation without pruning.
+    geometry: TaskBasisGeometryLayout,
+) -> PreparedSourceDocumentLayout:
+    """Lower complete declared structure without reading coefficient values.
 
     The source passes every root key and each document's ``T`` literally.
     Ordered axis rows ``[0,T)`` are temporal and rows ``[T,R)`` are spatial.
@@ -296,8 +518,17 @@ def lower_declared_documents(
     only serialized row order.
     """
 
+    match geometry:
+        case TaskBasisGeometryLayout(
+            temporal_axis_counts,
+            axis_geometry,
+            refinement_stage_counts,
+            refinement_schedule,
+            _,
+            _,
+        ):
+            pass
     document_count = coefficients.document_offsets.shape[0] - 1
-    canonical_value_parts: list[torch.Tensor] = []
     canonical_address_parts: list[torch.Tensor] = []
     canonical_input_position_parts: list[torch.Tensor] = []
     canonical_axis_parts: list[torch.Tensor] = []
@@ -305,24 +536,30 @@ def lower_declared_documents(
     indices: list[ProductRefinementIndex] = []
     temporal_counts = temporal_axis_counts.to(
         dtype=torch.int64,
-        device=coefficients.values.device,
+        device=coefficients.addresses.device,
     )
     declared_stage_counts = refinement_stage_counts.to(
         dtype=torch.int64,
-        device=coefficients.values.device,
+        device=coefficients.addresses.device,
     )
 
     for document in range(document_count):
         row_begin = int(coefficients.document_offsets[document].to("cpu"))
         row_end = int(coefficients.document_offsets[document + 1].to("cpu"))
         root_begin = int(root_spans.document_offsets[document].to("cpu"))
-        axis_begin = int(axis_geometry.document_offsets[document].to("cpu"))
-        axis_end = int(axis_geometry.document_offsets[document + 1].to("cpu"))
+        axis_begin = int(
+            axis_geometry.document_offsets[document].to("cpu")
+        )
+        axis_end = int(
+            axis_geometry.document_offsets[document + 1].to("cpu")
+        )
         event_begin = int(
             refinement_schedule.document_offsets[document].to("cpu")
         )
         event_end = int(
-            refinement_schedule.document_offsets[document + 1].to("cpu")
+            refinement_schedule.document_offsets[document + 1].to(
+                "cpu"
+            )
         )
         local_axes, local_events, schedule = _declared_schedule(
             axis_geometry.values[axis_begin:axis_end],
@@ -364,19 +601,12 @@ def lower_declared_documents(
             canonical_stages,
             schedule,
         )
-        canonical_value_parts.append(
-            coefficients.values[row_begin:row_end].index_select(
-                0,
-                canonical_order,
-            )
-        )
         canonical_address_parts.append(canonical_addresses)
         canonical_input_position_parts.append(row_begin + canonical_order)
         canonical_axis_parts.append(local_axes)
         event_parts.append(local_events)
         indices.append(index)
 
-    canonical_values = torch.cat(canonical_value_parts)
     canonical_addresses = torch.cat(canonical_address_parts)
     canonical_input_positions = torch.cat(canonical_input_position_parts)
     packed_indices = tuple(indices)
@@ -405,76 +635,84 @@ def lower_declared_documents(
         minlength=document_count,
     )
     document_offsets = exclusive_prefix_offsets(document_counts)
-    rows = PackedBasisRows(
-        canonical_values.index_select(0, serialized_positions),
-        PackedBasisRowLayout(
-            addresses=canonical_addresses.index_select(0, serialized_positions),
-            root_span_positions=serialized_roots,
-            refinement_stages=packed_index.node_stages.index_select(
-                0,
-                serialized_nodes,
-            ),
-            refinement_node_positions=serialized_nodes,
-            complete_row_positions=(
-                torch.arange(
-                    serialized_positions.shape[0],
-                    dtype=torch.int64,
-                    device=serialized_positions.device,
-                )
-                - document_offsets.index_select(0, serialized_documents)
-            ),
-            valid_counts=coefficients.runtime_scalar_counts.index_select(
-                0,
-                serialized_documents,
-            ),
-            document_ids=serialized_documents,
-            document_offsets=document_offsets,
+    rows = PackedBasisRowLayout(
+        addresses=canonical_addresses.index_select(0, serialized_positions),
+        root_span_positions=serialized_roots,
+        refinement_stages=packed_index.node_stages.index_select(
+            0,
+            serialized_nodes,
         ),
-    )
-
-    root_counts = packed_index.root_spans.document_offsets.diff()
-    summary = torch.stack(
-        (
-            document_counts,
-            document_counts,
-            coefficients.runtime_scalar_counts,
-            root_counts,
-            coefficients.support_rms_log2_q16,
-            torch.zeros_like(document_counts),
-            torch.zeros_like(document_counts),
+        refinement_node_positions=serialized_nodes,
+        complete_row_positions=(
+            torch.arange(
+                serialized_positions.shape[0],
+                dtype=torch.int64,
+                device=serialized_positions.device,
+            )
+            - document_offsets.index_select(0, serialized_documents)
         ),
-        dim=1,
+        valid_counts=coefficients.runtime_scalar_counts.index_select(
+            0,
+            serialized_documents,
+        ),
+        document_ids=serialized_documents,
+        document_offsets=document_offsets,
     )
-    geometry = geometry_schema.pack_basis_geometry(
-        summary,
-        coefficients.address_column_counts,
-        temporal_counts,
-        declared_stage_counts,
-        torch.cat(canonical_axis_parts),
-        axis_geometry.document_offsets,
-        torch.cat(event_parts),
-        refinement_schedule.document_offsets,
-        source_geometry.values,
-        source_geometry.document_offsets,
-        descriptor_width=descriptor_width,
-    )
-    return PreparedSourceDocuments(
+    return PreparedSourceDocumentLayout(
         rows=rows,
-        geometry=geometry,
+        geometry=geometry._replace(
+            temporal_axis_counts=temporal_counts,
+            axis_geometry=PackedGeometryPayloadRows(
+                torch.cat(canonical_axis_parts),
+                axis_geometry.document_offsets,
+            ),
+            refinement_stage_counts=declared_stage_counts,
+            refinement_schedule=PackedGeometryPayloadRows(
+                torch.cat(event_parts),
+                refinement_schedule.document_offsets,
+            ),
+        ),
         refinement_index=packed_index,
         serialized_input_row_positions=canonical_input_positions.index_select(
             0,
             serialized_positions,
         ),
+        address_column_counts=coefficients.address_column_counts,
+        runtime_scalar_counts=coefficients.runtime_scalar_counts,
+    )
+
+
+def materialize_prepared_source_documents(
+    layout: PreparedSourceDocumentLayout,
+    source_values: torch.Tensor,
+    support_rms_log2_q16: torch.Tensor,
+) -> PreparedSourceDocumentValues:
+    """Attach source-order values through the layout's sole row swizzle."""
+
+    return PreparedSourceDocumentValues(
+        source_values.index_select(0, layout.serialized_input_row_positions),
+        support_rms_log2_q16,
     )
 
 
 __all__ = [
-    "complete_task_basis_documents",
-    "concatenate_geometry_payload_rows",
-    "ExplicitCoefficientDocuments",
+    "CompleteTaskBasisDocumentLayout",
+    "CompleteTaskBasisDocuments",
+    "ExplicitCoefficientDocumentLayout",
     "PackedCausalRootSpans",
     "PackedGeometryPayloadRows",
-    "PreparedSourceDocuments",
-    "lower_declared_documents",
+    "PreparedSourceDocumentLayout",
+    "PreparedSourceDocumentValues",
+    "SelectedTaskBasisDocuments",
+    "TaskBasisGeometryLayout",
+    "complete_task_basis_document_layout",
+    "complete_task_basis_documents",
+    "complete_task_basis_rows",
+    "concatenate_geometry_payload_rows",
+    "lower_declared_document_layout",
+    "materialize_prepared_source_documents",
+    "pack_geometry_payload_row_documents",
+    "pack_explicit_coefficient_document_layouts",
+    "pack_task_basis_geometry_layouts",
+    "support_rms_log2_q16",
 ]

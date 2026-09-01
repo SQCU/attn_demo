@@ -590,3 +590,43 @@ it. Current source integration constructs value-bearing complete documents
 before selection, and no frozen epsilon-ZTC service field is yet resolved into
 this operation before source read or coefficient analysis. No source or
 configuration was executed.
+
+## R17 — 2026-08-31 — complete topology separated from critical epsilon
+
+Code — R16's fused-graph names and combined realization wrapper are superseded
+by the following static products in `src/data/basis_rows.py`:
+
+> ```python
+> class PackedBasisRefinementTopology(NamedTuple):
+>     index: ProductRefinementIndex
+>     node_mandatory: torch.Tensor
+>
+> class PackedBasisCriticalEpsilonField(NamedTuple):
+>     critical_log_epsilon: torch.Tensor
+> ```
+
+Code — the selection signature now consumes the value-free complete layout,
+whose nested prepared layout owns the exact coefficient-row identity and whose
+topology owns the forest:
+
+> ```python
+> def select_coefficient_row_pdf_budget(
+>     complete: CompleteTaskBasisDocumentLayout,
+>     selection: CoefficientRowPDFSelection,
+>     *,
+>     replay_uniforms: torch.Tensor,
+> ) -> BasisRefinementSelection:
+> ```
+
+`realize_task_basis_documents` invokes that reduction once, then passes the
+selection to `realize_basis_selection`; the former public combined selector is
+deleted. Haar, audio, and finite-product callers now compile explicit layout,
+geometry, roots, serialized row order, and complete topology before attaching
+coefficient values. Replay seed is threaded as execution state rather than a
+field in `CoefficientRowSelectionPreparation`.
+
+This remains partial evidence. The active integration operation still chooses
+the PDF and invokes `realize_task_basis_documents` only after each source has
+materialized its complete coefficient values. Frozen epsilon-ZTC resolution
+and pre-read rejected-subtree omission remain absent. No source or
+configuration was executed.

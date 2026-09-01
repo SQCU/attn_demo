@@ -121,11 +121,11 @@ def open_source(
 
 def dragon_haar_subband_documents(
     source: DragonSource,
-    source_identities: tuple[int, ...],
+    recipes: tuple[DragonHaarDocumentRecipe, ...],
     *,
     levels: int,
 ) -> tuple[PackedSubbands, ...]:
-    """Analyze every identity by the same named single-document Haar path."""
+    """Render and analyze each already-resolved value-free document recipe."""
 
     return tuple(
         analyze_haar_flat_values(
@@ -133,10 +133,7 @@ def dragon_haar_subband_documents(
             shape=recipe.shape,
             levels=levels,
         )
-        for recipe in dragon_haar_document_recipes(
-            source,
-            source_identities,
-        )
+        for recipe in recipes
     )
 
 

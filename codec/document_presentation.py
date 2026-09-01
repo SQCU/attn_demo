@@ -44,6 +44,7 @@ class SourceFormArtifactLayout(NamedTuple):
     source_form_functional: str
     presentation_functional: str
     selection: CoefficientRowSelectionPreparation
+    selection_replay_seed: int
     representative_source_identities: tuple[int, ...]
     size: int
     frame_rate: int
@@ -62,6 +63,7 @@ class SourceFormArtifactArrival(NamedTuple):
 
 def task_basis_selection_descriptor(
     selection: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
 ) -> str:
     """One path-safe descriptor for the active selection execution."""
 
@@ -71,7 +73,7 @@ def task_basis_selection_descriptor(
     return (
         f"{pdf_descriptor}_"
         f"{coefficient_row_budget_descriptor(selection.coefficient_row_budget)}_"
-        f"replay_{selection.replay_seed:d}"
+        f"replay_{selection_replay_seed:d}"
     )
 
 
@@ -377,6 +379,7 @@ def _artifact_layout(
     source_form_functional: str,
     presentation_functional: str,
     selection: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     size: int = 0,
     frame_rate: int = 0,
@@ -392,6 +395,7 @@ def _artifact_layout(
         source_form_functional=source_form_functional,
         presentation_functional=presentation_functional,
         selection=selection,
+        selection_replay_seed=selection_replay_seed,
         representative_source_identities=tuple(
             int(value) for value in representative_source_identities
         ),
@@ -430,6 +434,7 @@ def publish_source_form_image_artifacts(
     reconstruction_fields: tuple[torch.Tensor, ...],
     *,
     selection: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     source_form_functional: str,
     presentation_functional: str,
@@ -452,6 +457,7 @@ def publish_source_form_image_artifacts(
             source_form_functional=source_form_functional,
             presentation_functional=presentation_functional,
             selection=selection,
+            selection_replay_seed=selection_replay_seed,
             representative_source_identities=representative_source_identities,
             size=image_size,
             difference_magnification=difference_magnification,
@@ -466,6 +472,7 @@ def publish_source_form_video_artifacts(
     reconstruction_frame_documents: tuple[torch.Tensor, ...],
     *,
     selection: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     source_form_functional: str,
     presentation_functional: str,
@@ -490,6 +497,7 @@ def publish_source_form_video_artifacts(
             source_form_functional=source_form_functional,
             presentation_functional=presentation_functional,
             selection=selection,
+            selection_replay_seed=selection_replay_seed,
             representative_source_identities=representative_source_identities,
             size=video_size,
             frame_rate=video_frame_rate,
@@ -505,6 +513,7 @@ def publish_source_form_audio_artifacts(
     reconstruction_waveforms: tuple[torch.Tensor, ...],
     *,
     selection: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     source_form_functional: str,
     presentation_functional: str,
@@ -533,6 +542,7 @@ def publish_source_form_audio_artifacts(
             source_form_functional=source_form_functional,
             presentation_functional=presentation_functional,
             selection=selection,
+            selection_replay_seed=selection_replay_seed,
             representative_source_identities=representative_source_identities,
             target_sample_rate=target_sample_rate,
             reconstruction_sample_rate=reconstruction_sample_rate,
@@ -758,7 +768,10 @@ def consume_source_form_artifacts(
     frame_cursor = 0
     difference_cursor = 0
     records = []
-    selection_descriptor = task_basis_selection_descriptor(layout.selection)
+    selection_descriptor = task_basis_selection_descriptor(
+        layout.selection,
+        layout.selection_replay_seed,
+    )
     for position, source_identity in enumerate(
         layout.representative_source_identities
     ):
@@ -816,7 +829,10 @@ def consume_source_form_artifacts(
         "case": TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT,
         "source_form_functional": layout.source_form_functional,
         "presentation_functional": layout.presentation_functional,
-        **task_basis_selection_coordinate_mapping(layout.selection),
+        **task_basis_selection_coordinate_mapping(
+            layout.selection,
+            layout.selection_replay_seed,
+        ),
         "difference_magnification": layout.difference_magnification,
         "difference_law": (
             "four_times_target_minus_reconstruction_"

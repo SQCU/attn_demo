@@ -90,6 +90,7 @@ def publish_audio_chirplet_evaluation_artifacts(
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:
@@ -116,6 +117,7 @@ def publish_audio_chirplet_evaluation_artifacts(
         target_waveforms,
         reconstruction_waveforms,
         selection=selection_preparation,
+        selection_replay_seed=selection_replay_seed,
         representative_source_identities=representative_source_identities,
         source_form_functional=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
         presentation_functional=_AUDIO_PRESENTATION_FUNCTIONAL,

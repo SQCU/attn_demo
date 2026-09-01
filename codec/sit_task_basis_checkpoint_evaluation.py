@@ -272,7 +272,7 @@ def _evaluate_complete_document(
     decoder_physical_row_counts = []
     encoder_dependency_physical_row_counts = []
     receipts = allocate_task_basis_document_receipt_relation(
-        prepared.target.complete.rows.values,
+        prepared.target.complete.values,
         decoding.metadata.complete_layout,
         decoder_span_count,
     )
@@ -394,6 +394,7 @@ class IdentitySelectionEvaluation(NamedTuple):
 
 class SelectionEvaluationAccumulator(NamedTuple):
     selection_preparation: CoefficientRowSelectionPreparation
+    selection_replay_seed: int
     representative_source_identities: tuple[int, ...]
     task_relation_arrivals: TaskMetricRelationArrivalQueue
     secondary_relation_arrivals: TaskMetricRelationArrivalQueue
@@ -407,6 +408,7 @@ def _consume_required_source_form_artifact(
     interpretation,
     relation,
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     source_identity: int,
     presentation_configuration: Mapping[str, object],
     output_directory: Path,
@@ -417,6 +419,7 @@ def _consume_required_source_form_artifact(
         interpretation,
         relation,
         selection_preparation,
+        selection_replay_seed,
         (source_identity,),
         presentation_configuration,
     )
@@ -465,6 +468,7 @@ def _evaluate_identity_selection(
     device: torch.device,
     source_identity: int,
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     coefficient_preconditioning,
     output_directory: Path,
     publish_artifact: bool,
@@ -475,6 +479,7 @@ def _evaluate_identity_selection(
         source_case,
         analyzed,
         selection_preparation,
+        selection_replay_seed,
         coefficient_preconditioning,
     )
     document = _evaluate_complete_document(
@@ -505,6 +510,7 @@ def _evaluate_identity_selection(
                     interpretation,
                     task_relation,
                     selection_preparation,
+                    selection_replay_seed,
                     source_identity,
                     presentation_configuration,
                     output_directory / "artifacts",
@@ -525,11 +531,13 @@ def _evaluate_identity_selection(
 
 def _selection_evaluation_accumulator(
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     presentation_configuration: Mapping[str, object],
     device: torch.device,
 ) -> SelectionEvaluationAccumulator:
     return SelectionEvaluationAccumulator(
         selection_preparation=selection_preparation,
+        selection_replay_seed=selection_replay_seed,
         representative_source_identities=task_basis_presentation_source_identities(
             presentation_configuration,
             selection_preparation,
@@ -612,7 +620,10 @@ def _complete_selection_evaluation(
         accumulator.task_relation_arrivals.finish()
     )
     return {
-        **task_basis_selection_coordinate_mapping(selection),
+        **task_basis_selection_coordinate_mapping(
+            selection,
+            accumulator.selection_replay_seed,
+        ),
         "task_relation": serialize_task_basis_quality_relation(task_relation),
         "secondary_synthesis_relation": _optional_secondary_relation_report(
             accumulator.secondary_relation_arrivals
@@ -717,15 +728,14 @@ def _evaluate_member(
             "physical_row_capacity"
         ]
     )
+    selection_replay_seed = literal_integer(
+        evaluation["selection_replay_seed"],
+        "evaluation selection replay seed",
+    )
     accumulators = tuple(
         _selection_evaluation_accumulator(
-            coefficient_row_selection_preparation(
-                values,
-                replay_seed=literal_integer(
-                    evaluation["selection_replay_seed"],
-                    "evaluation selection replay seed",
-                ),
-            ),
+            coefficient_row_selection_preparation(values),
+            selection_replay_seed,
             presentation,
             device,
         )
@@ -760,6 +770,7 @@ def _evaluate_member(
                     device,
                     source_identity,
                     accumulator.selection_preparation,
+                    accumulator.selection_replay_seed,
                     member.coefficient_preconditioning,
                     output_directory,
                     publish_artifact,

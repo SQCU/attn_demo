@@ -409,14 +409,14 @@ def measure_audio_chirplet_relation(
 ) -> TaskMetricRelation:
     """Measure support, values, and rate in the declared chirplet frame."""
 
-    scalar_capacity = target.complete.rows.values.shape[1]
+    scalar_capacity = target.complete.values.shape[1]
     primary = primary_task_basis_document_metrics(
         target,
         conditioning_rows,
         conditioning_energy,
         reconstruction,
         complete_layout,
-        target.complete.coefficient_counts * source.channel_counts * 2,
+        target.complete.layout.coefficient_counts * source.channel_counts * 2,
     )
     task_union = primary.task_union
     frame_coordinates, frame_columns = _frame_relation(

@@ -11,15 +11,17 @@
 
 ## Shared semantic products
 
-- [x] Every source lowers selected and complete coefficient rows, geometry,
-  intrinsic graph, realized graph, and support fields through one shared
-  header-exported document product, with selection and rate fields in one
-  shared header-exported receipt. (R3)
+- [x] Every source lowers value-free explicit rows, prepared layout, complete
+  topology, coefficient values, selected rows, critical-epsilon field, and
+  support targets through the shared header products, with selection and rate
+  fields in one shared receipt. (R3, R30)
 - [x] No source-specific selected-document or model-boundary carrier
   republishes the shared selected rows, realized graph, selection receipt, or
   rate-observation fields. (R3)
-- [x] Intrinsic and realized scalar fields share one packed refinement index;
-  packing does not reconstruct the index for each field. (R4)
+- [x] Complete topology owns the packed refinement index once; intrinsic
+  critical epsilon is a separate value-derived field, and packet construction
+  binds intrinsic and realized scalar fields to the caller-owned topology
+  without reconstructing it. (R4, R30)
 - [x] Every source contributes document-aligned epsilon-rate observations from
   its configured budget sampling through the same shared realization
   operation. (R3)
@@ -80,9 +82,9 @@
   Opus-donor evidence, and source metric coordinates; it does not retain a
   second copy of shared rows, geometry, graph, counts, energy, or support RMS.
   (R6)
-- [x] Audio and finite-product chirplets use one public header-exported
-  coarse-to-fine pyramid analysis/synthesis operation; audio imports no private
-  finite-product transform. (R7)
+- [x] Audio and finite-product chirplets use the same public header-exported
+  coarse-to-fine pyramid compiler, value application, and inverse functional;
+  the obsolete compile-and-apply wrapper is absent. (R7, R30)
 - [x] Physical scalar-lane capacity is derived from the shared row relation and
   is not republished as Haar task semantics. (R11)
 - [x] Every sampled analysis/synthesis field uses one `PackedSampledFields`
@@ -96,17 +98,18 @@
 
 ## Bounded materialization
 
-- [~] Complete logical target identity has value-free row-layout and sampled-
-  field-geometry products, and audio compiles each window family's complete
-  support and row coordinates immediately before that family's PCM gather.
-  Active source analyses still construct complete coefficient values before
-  the shared selection caller. (R29)
+- [~] Complete logical target identity has value-free row-layout, geometry, and
+  topology products. Haar, audio, and finite-product sources compile and lower
+  those products before their coefficient analysis; audio also compiles each
+  window/pyramid value plan before PCM gather. Active integration still
+  materializes every complete coefficient value before the shared selection
+  caller. (R29, R30)
 - [~] The complete-row PDF plus scalar-budget reduction can select the closed
   refinement graph from layout and topology alone. Active callers still invoke
   it through a value-bearing complete document, so rejected descendant
   intervals are not yet removed before source read, coefficient
   materialization, transfer, embedding, sequence allocation, and attention.
-  (R29)
+  (R29, R30)
 - [ ] One retained four-source run demonstrates the shared boundary without a
   source-analysis allocation failure.
 

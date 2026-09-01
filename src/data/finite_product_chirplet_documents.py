@@ -26,17 +26,21 @@ from .header import (
     PackedSampledFieldGeometry,
     PackedSampledFields,
     PackedGeometryPayloadRows,
+    TaskBasisGeometryLayout,
     analyze_finite_product_chirplets,
+    complete_task_basis_document_layout,
     complete_task_basis_documents,
+    compile_finite_product_chirplet_structure,
     concatenate_geometry_payload_rows,
     dyadic_product_schedule,
     exclusive_prefix_offsets,
-    explicit_finite_product_chirplet_documents,
-    lower_declared_documents,
+    lower_declared_document_layout,
+    materialize_prepared_source_documents,
     mixed_radix_coordinates,
     mixed_radix_ordinals,
     refinement_schedule_event_rows,
     stacked_axis_records,
+    support_rms_log2_q16,
 )
 
 
@@ -403,20 +407,7 @@ def prepare_complete_finite_product_chirplet_documents(
         temporal_axis_count,
         root_block_extents,
     )
-    match support_rms_law:
-        case "document_coefficient_row_l2_rms_v1":
-            analyzed = analyze_finite_product_chirplets(
-                fields,
-                blocks,
-                extents,
-                root_extents,
-                temporal_axis_count,
-            )
-        case unsupported:
-            raise TypeError(
-                "unsupported finite-product support RMS law "
-                f"{unsupported!r}"
-            )
+    schedules = []
     event_parts: list[torch.Tensor] = []
     event_counts: list[int] = []
     stage_counts: list[int] = []
@@ -426,6 +417,7 @@ def prepare_complete_finite_product_chirplet_documents(
             root_extents[document],
             temporal_axis_count,
         )
+        schedules.append(schedule)
         events = refinement_schedule_event_rows(schedule)
         event_parts.append(events)
         event_counts.append(events.shape[0])
@@ -436,72 +428,90 @@ def prepare_complete_finite_product_chirplet_documents(
                 minlength=field_geometry.domain_extents.shape[1],
             )
         )
-    stage_count_tensor = torch.tensor(
-        stage_counts,
-        dtype=torch.int64,
-        device=geometry_device,
-    )
-    explicit = explicit_finite_product_chirplet_documents(
-        analyzed,
-        field_geometry.runtime_scalar_counts * 2,
+    structure = compile_finite_product_chirplet_structure(
+        field_geometry,
+        blocks,
+        extents,
+        tuple(schedules),
+        temporal_axis_count,
         address_column_count,
     )
-    prepared = lower_declared_documents(
-        explicit,
+    prepared_layout = lower_declared_document_layout(
+        structure.layout,
         root_spans,
-        torch.full(
-            (document_count,),
-            temporal_axis_count,
-            dtype=torch.int64,
-            device=geometry_device,
-        ),
-        _axis_geometry(
-            field_geometry,
-            root_extents,
-            tuple(digit_counts),
-            axis_spacing_numerators,
-            axis_spacing_denominators,
-        ),
-        stage_count_tensor,
-        PackedGeometryPayloadRows(
-            values=torch.cat(event_parts),
-            document_offsets=exclusive_prefix_offsets(
-                torch.tensor(
-                    event_counts,
-                    dtype=torch.int64,
-                    device=geometry_device,
-                )
-            ),
-        ),
-        _finite_product_synthesis_geometry(
-            extents,
-            temporal_axis_count,
-            additional_synthesis_geometry,
-        ),
-        descriptor_width=descriptor_width,
-    )
-    support_rms = analyzed.support_rms
-    return AnalyzedFiniteProductChirpletDocuments(
-        complete=complete_task_basis_documents(
-            prepared,
-            support_rms,
-            address_column_counts=torch.full(
+        TaskBasisGeometryLayout(
+            temporal_axis_counts=torch.full(
                 (document_count,),
-                address_column_count,
+                temporal_axis_count,
                 dtype=torch.int64,
                 device=geometry_device,
             ),
-            serialized_coefficient_mandatory=torch.zeros(
-                prepared.rows.values.shape[0],
-                dtype=torch.bool,
-                device=prepared.rows.values.device,
+            axis_geometry=_axis_geometry(
+                field_geometry,
+                root_extents,
+                tuple(digit_counts),
+                axis_spacing_numerators,
+                axis_spacing_denominators,
             ),
+            refinement_stage_counts=torch.tensor(
+                stage_counts,
+                dtype=torch.int64,
+                device=geometry_device,
+            ),
+            refinement_schedule=PackedGeometryPayloadRows(
+                values=torch.cat(event_parts),
+                document_offsets=exclusive_prefix_offsets(
+                    torch.tensor(
+                        event_counts,
+                        dtype=torch.int64,
+                        device=geometry_device,
+                    )
+                ),
+            ),
+            source_geometry=_finite_product_synthesis_geometry(
+                extents,
+                temporal_axis_count,
+                additional_synthesis_geometry,
+            ),
+            descriptor_width=descriptor_width,
+        ),
+    )
+    complete_layout = complete_task_basis_document_layout(
+        prepared_layout,
+        torch.zeros(
+            prepared_layout.rows.document_ids.shape[0],
+            dtype=torch.bool,
+            device=geometry_device,
+        ),
+    )
+    match support_rms_law:
+        case "document_coefficient_row_l2_rms_v1":
+            analyzed = analyze_finite_product_chirplets(
+                fields,
+                structure,
+            )
+        case unsupported:
+            raise TypeError(
+                "unsupported finite-product support RMS law "
+                f"{unsupported!r}"
+            )
+    support_rms = analyzed.support_rms
+    prepared = materialize_prepared_source_documents(
+        prepared_layout,
+        analyzed.values,
+        support_rms_log2_q16(support_rms),
+    )
+    return AnalyzedFiniteProductChirpletDocuments(
+        complete=complete_task_basis_documents(
+            prepared,
+            complete_layout,
+            support_rms,
         ),
         source_evidence=FiniteProductChirpletSourceEvidence(
             blocks=blocks,
             block_extents=extents,
             field_geometry=field_geometry,
-            padded_domain_extents=analyzed.padded_domain_extents,
+            padded_domain_extents=analyzed.plan.padded_domain_extents,
         ),
     )
 

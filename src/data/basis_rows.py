@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
-from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from typing import TYPE_CHECKING
 
@@ -333,48 +332,29 @@ def join_basis_complete_row_identity_positions(
     )
 
 
-def align_basis_values_by_complete_row_identity(
-    source_values: torch.Tensor,
-    source_document_ids: torch.Tensor,
-    source_complete_row_positions: torch.Tensor,
-    target_document_ids: torch.Tensor,
-    target_complete_row_positions: torch.Tensor,
-) -> torch.Tensor:
-    """Join values through stable document-local complete-row identities."""
-
-    values = source_values.new_zeros(
-        target_complete_row_positions.shape[0],
-        source_values.shape[1],
-    )
-    identity_join = join_basis_complete_row_identity_positions(
-        source_document_ids,
-        source_complete_row_positions,
-        target_document_ids,
-        target_complete_row_positions,
-    )
-    values.index_copy_(
-        0,
-        identity_join.matched_target_positions,
-        source_values.index_select(
-            0,
-            identity_join.matched_source_positions,
-        ),
-    )
-    return values
-
-
 def align_basis_rows(
     source: PackedBasisRows,
     layout: PackedBasisLayout,
 ) -> PackedBasisRows:
     """Join coefficient values to recovered basis coordinates by exact relation."""
 
-    values = align_basis_values_by_complete_row_identity(
-        source.values,
+    values = source.values.new_zeros(
+        layout.rows.complete_row_positions.shape[0],
+        source.values.shape[1],
+    )
+    identity_join = join_basis_complete_row_identity_positions(
         source.layout.document_ids,
         source.layout.complete_row_positions,
         layout.rows.document_ids,
         layout.rows.complete_row_positions,
+    )
+    values.index_copy_(
+        0,
+        identity_join.matched_target_positions,
+        source.values.index_select(
+            0,
+            identity_join.matched_source_positions,
+        ),
     )
     return basis_rows_with_values(layout, values)
 
@@ -398,8 +378,8 @@ class BasisRefinementSelection(NamedTuple):
     rejected_descendant_coefficient_stops: torch.Tensor
 
 
-class PackedBasisRefinementGraph(NamedTuple):
-    """One explicit prefix-closed forest over coefficient rows.
+class PackedBasisRefinementTopology(NamedTuple):
+    """One value-free explicit prefix-closed forest over coefficient rows.
 
     ``index`` owns every structural relation.  In particular, coefficient rows
     align through ``index.coefficient_node_positions``; connector-only nodes
@@ -410,29 +390,12 @@ class PackedBasisRefinementGraph(NamedTuple):
 
     index: ProductRefinementIndex
     node_mandatory: torch.Tensor
+
+
+class PackedBasisCriticalEpsilonField(NamedTuple):
+    """The value-derived critical epsilon field on one separate topology."""
+
     critical_log_epsilon: torch.Tensor
-
-
-class CompleteTaskBasisDocuments(NamedTuple):
-    """One source-independent complete coefficient analysis relation."""
-
-    rows: PackedBasisRows
-    geometry: PackedIntegerDescriptorRows
-    intrinsic_graph: PackedBasisRefinementGraph
-    address_column_counts: torch.Tensor
-    coefficient_counts: torch.Tensor
-    coefficient_energy: torch.Tensor
-    support_rms: torch.Tensor
-
-
-class SelectedTaskBasisDocuments(NamedTuple):
-    """One source-independent complete target and realized conditioning relation."""
-
-    rows: PackedBasisRows
-    complete: CompleteTaskBasisDocuments
-    geometry: PackedIntegerDescriptorRows
-    realized_graph: PackedBasisRefinementGraph
-    retained_coefficient_energy: torch.Tensor
 
 
 class PackedBasisRateObservations(NamedTuple):
@@ -463,15 +426,13 @@ __all__ = [
     "PackedBasisGraphField",
     "PackedBasisLayout",
     "PackedBasisRowLayout",
-    "PackedBasisRefinementGraph",
+    "PackedBasisCriticalEpsilonField",
+    "PackedBasisRefinementTopology",
     "PackedBasisRows",
     "PackedBasisRateObservations",
     "BasisRefinementSelection",
-    "CompleteTaskBasisDocuments",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "RealizedTaskBasisSelectionRateReceipt",
-    "SelectedTaskBasisDocuments",
-    "align_basis_values_by_complete_row_identity",
     "align_basis_rows",
     "document_coefficient_row_l2_rms",
     "live_row_energy",

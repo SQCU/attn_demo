@@ -153,6 +153,7 @@ def coefficient_row_budget_descriptor(
 
 def task_basis_selection_coordinate_mapping(
     selection: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
 ) -> dict[str, object]:
     """Serialize the complete PDF, budget policy, and replay state once."""
 
@@ -161,7 +162,7 @@ def task_basis_selection_coordinate_mapping(
             selection.complete_coefficient_pdf_producer
         ),
         **coefficient_row_budget_mapping(selection.coefficient_row_budget),
-        "selection_replay_seed": selection.replay_seed,
+        "selection_replay_seed": selection_replay_seed,
     }
 
 

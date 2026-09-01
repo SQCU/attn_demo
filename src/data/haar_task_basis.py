@@ -16,9 +16,14 @@ from .header import (
     primary_task_basis_document_metrics,
     task_basis_coordinate_metric_relation,
 )
-from .haar_coefficient_source import packed_subbands_haar_relation
+from .haar_coefficient_source import (
+    compile_haar_document_layout,
+    packed_subbands_haar_relation,
+    prepare_haar_document_layouts,
+)
 from .haar_coefficient_types import HaarTaskBasisSourceEvidence
 from .sources.dragon import (
+    dragon_haar_document_recipes,
     dragon_haar_subband_documents,
     open_source as open_dragon_source,
 )
@@ -90,7 +95,8 @@ def haar_task_metric_relation(
                 f"Haar metric has no source evidence {unsupported!r}"
             )
     complete_scalars = (
-        target.complete.coefficient_counts * source_evidence.channel_counts
+        target.complete.layout.coefficient_counts
+        * source_evidence.channel_counts
     )
     primary_metrics = primary_task_basis_document_metrics(
         target,
@@ -172,14 +178,30 @@ def analyze_haar_task_basis_source(
 ) -> AnalyzedTaskBasisSource:
     identities = tuple(int(value) for value in sample_ids)
     metadata = model_configuration["metadata_rvq"]
+    recipes = dragon_haar_document_recipes(source, identities)
+    compilations = tuple(
+        compile_haar_document_layout(
+            recipe.shape,
+            task_basis.levels,
+            source.channels,
+            int(metadata["descriptor_width"]),
+            source.device,
+        )
+        for recipe in recipes
+    )
+    prepared_layout, complete_layout, value_swizzles = (
+        prepare_haar_document_layouts(compilations)
+    )
     return packed_subbands_haar_relation(
+        prepared_layout,
+        complete_layout,
+        value_swizzles,
         dragon_haar_subband_documents(
             source,
-            identities,
+            recipes,
             levels=task_basis.levels,
         ),
         identities,
-        descriptor_width=int(metadata["descriptor_width"]),
         support_rms_law=task_basis.support_rms_law,
     )
 

@@ -479,9 +479,11 @@ def train(configuration_path: str | Path) -> Path:
                 )
                 for member in members
             }
-            selection_preparation = task_basis_selection_for_step(
-                training,
-                step,
+            selection_preparation, selection_replay_seed = (
+                task_basis_selection_for_step(
+                    training,
+                    step,
+                )
             )
             for physical_microbatch_ordinal in range(
                 shape.physical_cover_count
@@ -508,6 +510,7 @@ def train(configuration_path: str | Path) -> Path:
                     device,
                     selections,
                     selection_preparation,
+                    selection_replay_seed,
                 )
                 receipt = _train_prepared_microbatch(
                     model,

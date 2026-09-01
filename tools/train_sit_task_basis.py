@@ -600,6 +600,7 @@ def _gradient_accumulation_update(
     physical_microbatch_size: int,
     optimizer_batch_size: int,
     selection_preparation,
+    selection_replay_seed: int,
     physical_row_capacity: int,
     coefficient_value_weight: float,
     realized_support_weight: float,
@@ -634,6 +635,7 @@ def _gradient_accumulation_update(
             device,
             cover,
             selection_preparation,
+            selection_replay_seed,
         )
         preparation_seconds += time.perf_counter() - preparation_started
         objective_part, model_call_count = _packed_training_cover_round(
@@ -783,9 +785,11 @@ def train(configuration_path: str | Path) -> Path:
                     break
                 case False:
                     pass
-            selection_preparation = task_basis_selection_for_step(
-                training,
-                step,
+            selection_preparation, selection_replay_seed = (
+                task_basis_selection_for_step(
+                    training,
+                    step,
+                )
             )
             microbatch_selections = uniform_task_basis_microbatch_selections(
                 training_population,
@@ -808,6 +812,7 @@ def train(configuration_path: str | Path) -> Path:
                 physical_microbatch_size,
                 optimizer_batch_size,
                 selection_preparation,
+                selection_replay_seed,
                 physical_row_capacity,
                 coefficient_value_weight,
                 realized_support_weight,

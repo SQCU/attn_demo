@@ -43,6 +43,7 @@ from src.data.header import (
     PackedBasisAutoencoding,
     PackedBasisRows,
     TaskMetricRelation,
+    complete_task_basis_rows,
     bind_configured_coefficient_preconditioning,
     document_coefficient_row_budgets,
     epsilon_rate_observation_metric_table,
@@ -130,6 +131,7 @@ def prepare_task_basis_source_autoencoding(
     device: torch.device,
     sample_ids: Sequence[int],
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
     analyzed = analyze_task_basis_source(
@@ -144,6 +146,7 @@ def prepare_task_basis_source_autoencoding(
         source_case,
         analyzed,
         selection_preparation,
+        selection_replay_seed,
         coefficient_preconditioning,
     )
 
@@ -155,6 +158,7 @@ def _prepare_task_basis_microbatch_source_groups(
     device: torch.device,
     selections: tuple[TaskBasisMicrobatchSelection, ...],
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
 ) -> tuple[PreparedTaskBasisSourceGroup, ...]:
     """Prepare each sampled source subset once inside one physical microbatch."""
 
@@ -169,6 +173,7 @@ def _prepare_task_basis_microbatch_source_groups(
                 device,
                 group.source_identities,
                 selection_preparation,
+                selection_replay_seed,
                 group.member.coefficient_preconditioning,
             ),
         )
@@ -186,6 +191,7 @@ def prepare_task_basis_autoencoding_microbatch(
     device: torch.device,
     selections: tuple[TaskBasisMicrobatchSelection, ...],
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
 ) -> PreparedTaskBasisMicrobatch:
     """Lower one heterogeneous ragged physical microbatch in one data call."""
 
@@ -196,12 +202,15 @@ def prepare_task_basis_autoencoding_microbatch(
         device,
         selections,
         selection_preparation,
+        selection_replay_seed,
     )
     return PreparedTaskBasisMicrobatch(
         autoencoding=pack_basis_autoencoding_packets(
             tuple(
                 PackedBasisAutoencoding(
-                    complete_rows=group.prepared.target.complete.rows,
+                    complete_rows=complete_task_basis_rows(
+                        group.prepared.target.complete
+                    ),
                     encoder=group.prepared.encoder,
                 )
                 for group in prepared_groups
@@ -256,38 +265,38 @@ def prepare_analyzed_task_basis_source_autoencoding(
     source_case: TaskBasisSourceCase,
     analyzed: AnalyzedTaskBasisSource,
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
 ) -> PreparedTaskBasisAutoencoding:
-    match source_case, analyzed:
-        case AudioChirpletConfig(), AnalyzedTaskBasisSource(
+    match analyzed:
+        case AnalyzedTaskBasisSource(
             complete=complete_documents,
-            source_reference=AudioChirpletSourceEvidence() as source_reference,
+            source_reference=source_reference,
         ):
+            pass
+        case unsupported:
+            raise TypeError(
+                f"unsupported analyzed task-basis source {unsupported!r}"
+            )
+    complete_rows = complete_task_basis_rows(complete_documents)
+    match source_case, source_reference:
+        case AudioChirpletConfig(), AudioChirpletSourceEvidence():
             boundary = audio_chirplet_coefficient_row_boundary(
-                complete_documents.rows
+                complete_rows
             )
-        case HaarTaskBasisConfig(), AnalyzedTaskBasisSource(
-            complete=complete_documents,
-            source_reference=HaarTaskBasisSourceEvidence() as source_reference,
-        ):
-            boundary = haar_coefficient_row_boundary(complete_documents.rows)
-        case MotionChirpletConfig(), AnalyzedTaskBasisSource(
-            complete=complete_documents,
-            source_reference=FiniteProductChirpletTaskSourceEvidence(
+        case HaarTaskBasisConfig(), HaarTaskBasisSourceEvidence():
+            boundary = haar_coefficient_row_boundary(complete_rows)
+        case MotionChirpletConfig(), FiniteProductChirpletTaskSourceEvidence(
                 fields=PackedMotionFields()
-            ) as source_reference,
         ):
             boundary = finite_product_chirplet_coefficient_row_boundary(
-                complete_documents.rows
+                complete_rows
             )
-        case PulseEchoConfig(), AnalyzedTaskBasisSource(
-            complete=complete_documents,
-            source_reference=FiniteProductChirpletTaskSourceEvidence(
+        case PulseEchoConfig(), FiniteProductChirpletTaskSourceEvidence(
                 fields=PackedPulseEchoFields()
-            ) as source_reference,
         ):
             boundary = finite_product_chirplet_coefficient_row_boundary(
-                complete_documents.rows
+                complete_rows
             )
         case unsupported:
             raise TypeError(
@@ -301,8 +310,8 @@ def prepare_analyzed_task_basis_source_autoencoding(
     budgets = document_coefficient_row_budgets(
         source_identities,
         selection_preparation.coefficient_row_budget,
-        replay_seed=selection_preparation.replay_seed,
-        device=complete_documents.rows.values.device,
+        replay_seed=selection_replay_seed,
+        device=complete_documents.values.device,
     )
     match (
         selection_preparation.complete_coefficient_pdf_producer,
@@ -312,7 +321,7 @@ def prepare_analyzed_task_basis_source_autoencoding(
         case "uniform_complete_coefficient_rows_v1", _, _:
             complete_coefficient_pdf = (
                 uniform_complete_coefficient_row_pdf(
-                    complete_documents.rows.layout
+                    complete_documents.layout.prepared.rows
                 )
             )
         case (
@@ -335,7 +344,7 @@ def prepare_analyzed_task_basis_source_autoencoding(
             complete_coefficient_pdf=complete_coefficient_pdf,
         ),
         source_identities,
-        replay_seed=selection_preparation.replay_seed,
+        replay_seed=selection_replay_seed,
     )
     return PreparedTaskBasisAutoencoding(
         source_reference=source_reference,
@@ -347,7 +356,7 @@ def prepare_analyzed_task_basis_source_autoencoding(
             bind_configured_coefficient_preconditioning(
                 coefficient_preconditioning,
                 boundary,
-                complete_documents.rows.values,
+                complete_documents.values,
             ),
         ),
     )
@@ -538,6 +547,7 @@ def publish_task_basis_evaluation_artifacts(
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
     selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
 ):
@@ -546,6 +556,7 @@ def publish_task_basis_evaluation_artifacts(
         interpretation,
         relation,
         selection_preparation,
+        selection_replay_seed,
         representative_source_identities,
         configuration,
     )

@@ -14,9 +14,12 @@ from .basis_rows import (
     PackedBasisRowLayout,
     PackedBasisRateObservations,
     PackedBasisRows,
-    SelectedTaskBasisDocuments,
     coefficient_row_projection_family_ids,
     select_basis_layout_rows,
+)
+from .document_lowering import (
+    SelectedTaskBasisDocuments,
+    complete_task_basis_rows,
 )
 from .coefficient_population_preconditioning import (
     PackedCoefficientPopulationSigma,
@@ -253,20 +256,25 @@ def task_basis_encoder_packet(
         documents.rows.values,
         documents.rows.layout._replace(
             refinement_node_positions=(
-                documents.realized_graph.index.original_node_positions.index_select(
+                documents.realized_topology.index.original_node_positions.index_select(
                     0,
                     documents.rows.layout.refinement_node_positions,
                 )
             )
         ),
     )
-    intrinsic = intrinsic_refinement_field(documents.complete.intrinsic_graph)
-    realized = realized_refinement_field(
-        documents.complete.intrinsic_graph,
-        documents.realized_graph,
+    complete_topology = documents.complete.layout.topology
+    intrinsic = intrinsic_refinement_field(
+        complete_topology,
+        documents.complete.intrinsic_critical_epsilon,
     )
+    realized = realized_refinement_field(
+        complete_topology,
+        documents.realized_topology,
+    )
+    complete_rows = complete_task_basis_rows(documents.complete)
     complete_layout = _complete_basis_layout(
-        documents.complete.rows,
+        complete_rows,
         coefficient_preconditioning.complete_row_sigma_positions,
         coefficient_preconditioning.population,
     )

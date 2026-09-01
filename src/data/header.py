@@ -18,9 +18,11 @@ The one concept-per-definition map:
   packed-brick dataset artifact remains quarantined as private
   format-versioned code inside `coefficients.py` and is not an ordering
   anyone may import.
-- Documents -> coefficients: each source's analysis functional feeds
-  `lower_declared_documents`, the one kind-free document lowering, and
-  produces the one `PackedBasisRows` relation.
+- Documents -> coefficients: each source compiles one value-free declared
+  document layout through `lower_declared_document_layout`, attaches values
+  through `materialize_prepared_source_documents`, and completes the shared
+  topology through `complete_task_basis_document_layout` before materializing
+  support fields and metadata.
 - Coefficients -> model: `task_basis_encoder_packet` is the only
   presentation of coefficients and metadata to the transformer. Neural
   embedding/unembedding of coefficient rows exists exactly once, on the
@@ -31,12 +33,12 @@ The one concept-per-definition map:
   document relations and rebases every named foreign-key namespace. It does
   not reopen a source, reinterpret coefficient coordinates, or create a
   cross-document attention relation.
-- Selection: `realize_coefficient_row_pdf_budget` is THE selection reduction.
+- Selection: `realize_task_basis_documents` is THE selection reduction.
   Every source supplies one complete-row PDF and scalar coefficient-row budget;
   `coefficient_row_replay_uniforms` lowers operational replay identity without
   adding a policy coordinate.
-- Alignment: `align_basis_values_by_complete_row_identity` over source-authored
-  `(document_ids, complete_row_positions)` identities.
+- Alignment: `align_basis_rows` uses the one source-authored identity join over
+  `(document_ids, complete_row_positions)`.
 - Bounded causal execution: `local_causal_reachable_rows` is the one exact
   present-row cone union; document continuation schedules and receipts consume
   that same relation without an alternate offsets-bearing reachability API.
@@ -76,7 +78,8 @@ from .basis_geometry import (
 )
 from .basis_refinement_graph import (
     edge_parent_positions,
-    refinement_graph,
+    critical_epsilon_field,
+    refinement_topology,
 )
 from .basis_rejection import (
     CoefficientRowPDFSelection,
@@ -85,7 +88,6 @@ from .basis_rejection import (
     coefficient_row_replay_uniforms,
     document_coefficient_row_budgets,
     epsilon_ztc_complete_coefficient_row_pdf,
-    realize_coefficient_row_pdf_budget,
     realize_task_basis_documents,
     select_coefficient_row_pdf_budget,
     uniform_complete_coefficient_row_pdf,
@@ -103,21 +105,19 @@ from .source_sampling import (
 from .basis_rows import (
     BasisCompleteRowIdentityJoin,
     COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
-    CompleteTaskBasisDocuments,
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
     PackedBasisLayout,
     PackedBasisGraphField,
     PackedBasisRowLayout,
     PackedBasisRateObservations,
-    PackedBasisRefinementGraph,
+    PackedBasisCriticalEpsilonField,
+    PackedBasisRefinementTopology,
     document_coefficient_row_l2_rms,
     live_row_energy,
     live_scalar_mask,
     PackedBasisRows,
     RealizedTaskBasisSelectionRateReceipt,
-    SelectedTaskBasisDocuments,
     align_basis_rows,
-    align_basis_values_by_complete_row_identity,
     basis_complete_row_storage_positions,
     basis_rows_with_values,
     basis_graph_field_document_relation,
@@ -126,12 +126,25 @@ from .basis_rows import (
     select_basis_row_layout_positions,
 )
 from .document_lowering import (
-    ExplicitCoefficientDocuments,
+    CompleteTaskBasisDocumentLayout,
+    CompleteTaskBasisDocuments,
+    ExplicitCoefficientDocumentLayout,
     PackedGeometryPayloadRows,
+    PreparedSourceDocumentLayout,
+    PreparedSourceDocumentValues,
+    SelectedTaskBasisDocuments,
+    TaskBasisGeometryLayout,
+    complete_task_basis_document_layout,
     complete_task_basis_documents,
+    complete_task_basis_rows,
     concatenate_geometry_payload_rows,
     empty_geometry_payload_rows,
-    lower_declared_documents,
+    lower_declared_document_layout,
+    materialize_prepared_source_documents,
+    pack_explicit_coefficient_document_layouts,
+    pack_geometry_payload_row_documents,
+    pack_task_basis_geometry_layouts,
+    support_rms_log2_q16,
 )
 from .rate_distortion_prior import (
     RateDistortionPriorRows,
@@ -153,11 +166,17 @@ from .finite_product_chirplet import (
     FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD,
     FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD,
     PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
+    FiniteProductChirpletAnalysisPlan,
+    FiniteProductChirpletValueGenerator,
+    FiniteProductPyramidEmission,
+    FiniteProductPyramidStructure,
     PackedFiniteProductBlockCoordinates,
+    PackedFiniteProductChirpletRows,
     analyze_finite_product_chirplets,
-    coarse_to_fine_pyramid_forward,
+    apply_finite_product_pyramid_values,
     coarse_to_fine_pyramid_inverse,
-    explicit_finite_product_chirplet_documents,
+    compile_finite_product_chirplet_structure,
+    compile_finite_product_pyramid_structure,
     finite_product_block_coordinates,
     synthesize_finite_product_chirplets,
 )
@@ -385,6 +404,7 @@ __all__ = [
     "BasisCoefficientUnion",
     "PrimaryTaskBasisDocumentMetrics",
     "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
+    "CompleteTaskBasisDocumentLayout",
     "CompleteTaskBasisDocuments",
     "CoefficientRowPDFSelection",
     "PackedDocumentLogEpsilonProbabilityMeasure",
@@ -392,10 +412,14 @@ __all__ = [
     "PackedEpsilonZTCCensoredSequenceLayout",
     "CoefficientPopulationPreconditioning",
     "CoefficientRowPopulationCoordinateLaw",
-    "ExplicitCoefficientDocuments",
+    "ExplicitCoefficientDocumentLayout",
     "FROZEN_EPSILON_ZTC_EDGE_FIELD_PAYLOAD_VERSION",
     "FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD",
     "FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD",
+    "FiniteProductChirpletAnalysisPlan",
+    "FiniteProductChirpletValueGenerator",
+    "FiniteProductPyramidEmission",
+    "FiniteProductPyramidStructure",
     "FrozenEpsilonZTCArtifactIdentity",
     "FrozenEpsilonZTCEdgeFieldBinding",
     "FrozenEpsilonZTCEdgeFieldPayload",
@@ -409,6 +433,7 @@ __all__ = [
     "SelectedTaskBasisDocuments",
     "TaskMetricRelation",
     "TaskMetricTable",
+    "TaskBasisGeometryLayout",
     "AnalyzedTaskBasisSource",
     "TaskBasisDocumentContinuationSpan",
     "TaskBasisDocumentReceiptRelation",
@@ -418,7 +443,8 @@ __all__ = [
     "PackedBasisLayout",
     "PackedBasisGraphField",
     "PackedBasisRowLayout",
-    "PackedBasisRefinementGraph",
+    "PackedBasisCriticalEpsilonField",
+    "PackedBasisRefinementTopology",
     "PackedBasisRows",
     "PackedTaskBasisDocumentContinuationSchedule",
     "PackedAudioChirpletSynthesis",
@@ -428,13 +454,15 @@ __all__ = [
     "PackedCoefficientRowBoundary",
     "PackedCoefficientRowStatisticalCoordinates",
     "PackedFiniteProductBlockCoordinates",
+    "PackedFiniteProductChirpletRows",
     "PackedSampledFieldGeometry",
     "PackedSampledFields",
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "ProductRefinementSchedule",
     "PreparedEpsilonZTCRelation",
+    "PreparedSourceDocumentLayout",
+    "PreparedSourceDocumentValues",
     "RecoveredAudioChirpletFunctional",
-    "align_basis_values_by_complete_row_identity",
     "align_basis_rows",
     "basis_complete_row_storage_positions",
     "basis_rows_with_values",
@@ -442,6 +470,7 @@ __all__ = [
     "bind_frozen_epsilon_ztc_edge_field",
     "bind_configured_coefficient_preconditioning",
     "analyze_finite_product_chirplets",
+    "apply_finite_product_pyramid_values",
     "basis_coefficient_document_metrics",
     "basis_coefficient_union",
     "basis_coefficient_union_population_sigmas",
@@ -453,10 +482,13 @@ __all__ = [
     "construct_product_refinement_index",
     "coefficient_population_sigmas",
     "coefficient_band_slices",
-    "coarse_to_fine_pyramid_forward",
     "coarse_to_fine_pyramid_inverse",
+    "compile_finite_product_chirplet_structure",
+    "compile_finite_product_pyramid_structure",
     "coefficient_row_replay_uniforms",
+    "complete_task_basis_document_layout",
     "complete_task_basis_documents",
+    "complete_task_basis_rows",
     "concatenate_geometry_payload_rows",
     "document_coefficient_row_budgets",
     "epsilon_ztc_complete_coefficient_row_pdf",
@@ -467,20 +499,24 @@ __all__ = [
     "mixed_stream_seed",
     "mixed_radix_coordinates",
     "mixed_radix_ordinals",
-    "explicit_finite_product_chirplet_documents",
     "empty_geometry_payload_rows",
     "finite_product_block_coordinates",
     "lexicographic_relation_order",
-    "lower_declared_documents",
+    "lower_declared_document_layout",
+    "materialize_prepared_source_documents",
+    "pack_explicit_coefficient_document_layouts",
+    "pack_geometry_payload_row_documents",
+    "pack_task_basis_geometry_layouts",
+    "support_rms_log2_q16",
     "join_basis_complete_row_identity_positions",
     "pack_basis_autoencoding_packets",
     "pack_basis_geometry",
     "pack_product_refinement_indices",
     "plane_morton_order",
     "primary_task_basis_document_metrics",
-    "realize_coefficient_row_pdf_budget",
     "realize_task_basis_documents",
-    "refinement_graph",
+    "critical_epsilon_field",
+    "refinement_topology",
     "realized_coefficient_selection_metric_table",
     "refinement_schedule_event_rows",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
