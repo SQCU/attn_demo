@@ -26,6 +26,7 @@ from .audio_media import (
     pack_audio_clips,
 )
 from .header import (
+    PackedSampledFieldGeometry,
     PackedSampledFields,
     exclusive_prefix_offsets,
     mix_uint64,
@@ -42,7 +43,6 @@ from .dataset_service import (
     read_dataset_blob,
     read_dataset_ranges,
 )
-from .sampled_fields import PackedSampledFieldGeometry
 
 
 AUDIO_OPUS_DONOR_MANIFEST_FORMAT = "audio_opus_rate_donor_v1"

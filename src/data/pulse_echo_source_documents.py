@@ -16,11 +16,11 @@ from typing import NamedTuple
 
 import torch
 
-from . import basis_geometry as geometry_schema
 from .header import (
     AnalyzedTaskBasisSource,
     CHIRP_RATE_Q16_DENOMINATOR,
     PackedBasisRows,
+    PackedSampledFieldGeometry,
     PackedSampledFields,
     TaskMetricRelation,
     empty_geometry_payload_rows,
@@ -48,7 +48,6 @@ from .parametric_scenegraph import (
     sample_float,
     sample_parametric_scene,
 )
-from .sampled_fields import PackedSampledFieldGeometry
 from .task_basis_types import (
     PreparedTaskBasisAutoencoding,
 )

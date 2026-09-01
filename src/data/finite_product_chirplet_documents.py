@@ -23,6 +23,7 @@ from .header import (
     FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD,
     PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
     PackedFiniteProductBlockCoordinates,
+    PackedSampledFieldGeometry,
     PackedSampledFields,
     PackedGeometryPayloadRows,
     analyze_finite_product_chirplets,
@@ -37,7 +38,6 @@ from .header import (
     refinement_schedule_event_rows,
     stacked_axis_records,
 )
-from .sampled_fields import PackedSampledFieldGeometry
 
 
 class FiniteProductChirpletSourceEvidence(NamedTuple):

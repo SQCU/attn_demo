@@ -9,6 +9,7 @@ from typing import NamedTuple
 import torch
 
 from .header import (
+    PackedSampledFieldGeometry,
     PackedSampledFields,
     exclusive_prefix_offsets,
     mix_uint64,
@@ -23,7 +24,6 @@ from .dataset_service import (
     read_dataset_blob,
     read_dataset_ranges,
 )
-from .sampled_fields import PackedSampledFieldGeometry
 
 
 class AudioMediaRecord(NamedTuple):

@@ -6,8 +6,11 @@ from typing import NamedTuple
 import torch
 
 from .audio_media import PackedAudioClips
-from .audio_chirplet_synthesis import PackedAudioChirpletSynthesis
-from .header import TaskMetricRelation, TaskMetricTable
+from .header import (
+    PackedAudioChirpletSynthesis,
+    TaskMetricRelation,
+    TaskMetricTable,
+)
 
 
 AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL = (
