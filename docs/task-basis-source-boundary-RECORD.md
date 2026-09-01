@@ -2270,3 +2270,33 @@ authority covering every admitted source remain missing. No epsilon-ZTC prior
 producer is connected to training or evaluation. This correction makes no
 transport, numerical, runtime, evaluation, training, or acceptance claim. No
 source or configuration was executed.
+
+## R63 — 2026-09-01 — pushed duplication-collapse import receipt
+
+Authority — the user-authored refactoring requirements are quoted in R26 and
+R61. This entry records compilation and importability only; it makes no
+training, evaluation, numerical-quality, acquisition, or acceptance claim.
+
+Commit `e54bb71ccd1c40d8d60939a360b7cdd53a61dc53` was pushed from this
+MacBook checkout to `origin/main` and workstation branch
+`runtime/shared-representation-collapse` before workstation execution. The
+MacBook repository compiled `src`, `codec`, and `tools`; its non-accelerator
+environment imported the shared header, sole source-operation router, and the
+audio, Haar, and finite-product evaluators. Importing the installed accelerator
+transformer stack on the MacBook stopped at its absent external `triton`
+dependency.
+
+A newly created, clean detached ws-2 worktree at
+`/home/user/attn_demo-runtime-e54bb71c` resolved the exact pushed revision.
+Its frozen environment compiled `src`, `codec`, and `tools` and imported the
+shared header, source router, checkpoint evaluator, ordinary trainer, and
+autoembedding trainer:
+
+> ```text
+> REMOTE_REVISION e54bb71ccd1c40d8d60939a360b7cdd53a61dc53
+> REMOTE_TORCH 2.13.0+cu130
+> REMOTE_IMPORTS ok
+> ```
+
+No persistent test or fixture was created, pytest was not invoked, and no
+trainer or evaluator workload was launched.
