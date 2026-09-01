@@ -15,11 +15,10 @@ from .header import (
     TaskMetricTable,
     basis_coefficient_union,
     basis_row_group_histogram_kl,
-    basis_scalar_histogram_kl,
     finite_product_block_coordinates,
+    grouped_sum,
     primary_task_basis_document_metrics,
-    sum_by,
-    weighted_grouped_coordinate_covariance,
+    task_basis_coordinate_metric_relation,
 )
 
 
@@ -89,14 +88,14 @@ def finite_product_chirplet_temporal_metric_table(
     matched_present = (
         union.target_present & union.reconstruction_present
     ).to(torch.int64)
-    target_rows = sum_by(target_present, groups, group_count)
-    reconstruction_rows = sum_by(
+    target_rows = grouped_sum(target_present, groups, group_count)
+    reconstruction_rows = grouped_sum(
         reconstruction_present,
         groups,
         group_count,
     )
-    matched_rows = sum_by(matched_present, groups, group_count)
-    scalar_counts = sum_by(
+    matched_rows = grouped_sum(matched_present, groups, group_count)
+    scalar_counts = grouped_sum(
         union.scalar_counts,
         groups,
         group_count,
@@ -133,7 +132,7 @@ def finite_product_chirplet_temporal_metric_table(
         ),
         metric_columns=torch.stack(
             (
-                sum_by(union.squared_error, groups, group_count)
+                grouped_sum(union.squared_error, groups, group_count)
                 / scalar_counts_float.clamp_min(1.0),
                 matched_rows_float / target_rows_float.clamp_min(1.0),
                 matched_rows_float
@@ -171,9 +170,10 @@ def finite_product_chirplet_task_metric_relation(
     rank and every temporal-axis count.
     """
 
-    scalar_capacity = conditioning_rows.values.shape[1]
     document_count = source_identities.shape[0]
-    active_scalar_counts = source_evidence.field_geometry.runtime_scalar_counts * 2
+    active_scalar_counts = (
+        source_evidence.field_geometry.runtime_scalar_counts * 2
+    )
     complete_scalar_counts = (
         target.complete.coefficient_counts * active_scalar_counts
     )
@@ -191,59 +191,18 @@ def finite_product_chirplet_task_metric_relation(
         task_union.document_ids,
         document_count,
     )
-    covariance_names, covariance = weighted_grouped_coordinate_covariance(
-        task_union.squared_error,
-        task_union.document_ids,
+    return task_basis_coordinate_metric_relation(
+        primary_metrics,
+        complete_layout,
+        source_identities,
+        active_scalar_counts,
         task_union.addresses.to(torch.float32)
         / coordinate_scales.index_select(0, task_union.document_ids),
         address_names,
-        group_count=document_count,
-        metric_name_prefix="coefficient_error_covariance_",
-    )
-    histogram_documents, histogram_lanes, histogram_kl = (
-        basis_scalar_histogram_kl(
-            task_union,
-            complete_layout,
-            active_scalar_counts,
-            scalar_capacity=scalar_capacity,
-        )
-    )
-    return TaskMetricRelation(
         basis_name=basis_name,
+        scalar_axis_name="scalar_lane",
         retained_population_tables=retained_population_tables,
-        tables=(
-            TaskMetricTable(
-                name="document",
-                axis_names=("source_identity",),
-                axis_coordinates=source_identities[:, None],
-                metric_names=primary_metrics.metric_names,
-                metric_columns=primary_metrics.metric_columns,
-            ),
-            TaskMetricTable(
-                name="coefficient_error_covariance",
-                axis_names=("source_identity",),
-                axis_coordinates=source_identities[:, None],
-                metric_names=covariance_names,
-                metric_columns=covariance,
-            ),
-            TaskMetricTable(
-                name="coefficient_component_histogram",
-                axis_names=("source_identity", "scalar_lane"),
-                axis_coordinates=torch.stack(
-                    (
-                        source_identities.index_select(
-                            0,
-                            histogram_documents,
-                        ),
-                        histogram_lanes,
-                    ),
-                    dim=1,
-                ),
-                metric_names=("coefficient_histogram_kl",),
-                metric_columns=histogram_kl[:, None],
-            ),
-        )
-        + additional_tables,
+        additional_tables=additional_tables,
     )
 
 

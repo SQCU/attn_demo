@@ -5,15 +5,7 @@ from typing import NamedTuple
 import torch
 from torch import nn
 
-from src.data.header import exclusive_prefix_offsets, packed_owner_ids
-
-
-class PackedLiteralPrefixLayout(NamedTuple):
-    document_offsets: torch.Tensor
-    document_ids: torch.Tensor
-    local_ordinals: torch.Tensor
-    literal_positions: torch.Tensor
-    continuous_positions: torch.Tensor
+from src.data.header import PackedLiteralPrefixLayout
 
 
 class PackedLiteralPrefixSpanPositions(NamedTuple):
@@ -23,47 +15,6 @@ class PackedLiteralPrefixSpanPositions(NamedTuple):
     literal_row_positions: torch.Tensor
     continuous_physical_positions: torch.Tensor
     continuous_row_positions: torch.Tensor
-
-
-def prepare_packed_literal_prefix_layout(
-    literal_document_offsets: torch.Tensor,
-    continuous_document_offsets: torch.Tensor,
-) -> PackedLiteralPrefixLayout:
-    """Compile ``[literal prefix][H rows]`` positions for each document."""
-
-    literal_offsets = literal_document_offsets.to(dtype=torch.int64)
-    continuous_offsets = continuous_document_offsets.to(
-        device=literal_offsets.device,
-        dtype=torch.int64,
-    )
-    literal_lengths = literal_offsets.diff()
-    continuous_lengths = continuous_offsets.diff()
-    literal_documents = packed_owner_ids(literal_offsets)
-    continuous_documents = packed_owner_ids(continuous_offsets)
-    literal_positions = (
-        torch.arange(literal_offsets[-1], device=literal_offsets.device)
-        + continuous_offsets[literal_documents]
-    )
-    continuous_positions = (
-        torch.arange(continuous_offsets[-1], device=literal_offsets.device)
-        + literal_offsets[continuous_documents + 1]
-    )
-    document_offsets = exclusive_prefix_offsets(
-        literal_lengths + continuous_lengths
-    )
-    physical_positions = torch.arange(
-        document_offsets[-1],
-        dtype=torch.int64,
-        device=literal_offsets.device,
-    )
-    packed_documents = packed_owner_ids(document_offsets)
-    return PackedLiteralPrefixLayout(
-        document_offsets=document_offsets,
-        document_ids=packed_documents,
-        local_ordinals=physical_positions - document_offsets[packed_documents],
-        literal_positions=literal_positions,
-        continuous_positions=continuous_positions,
-    )
 
 
 def packed_literal_prefix_span_positions(
@@ -142,8 +93,6 @@ class PackedLiteralPrefixEmbedding(nn.Module):
 
 __all__ = [
     "PackedLiteralPrefixEmbedding",
-    "PackedLiteralPrefixLayout",
     "PackedLiteralPrefixSpanPositions",
     "packed_literal_prefix_span_positions",
-    "prepare_packed_literal_prefix_layout",
 ]

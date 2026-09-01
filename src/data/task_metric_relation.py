@@ -16,6 +16,7 @@ from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
 )
 from .basis_rows import RealizedTaskBasisSelectionRateReceipt
+from .grouped_reductions import grouped_sum
 
 
 BASIS_COEFFICIENT_DOCUMENT_METRIC_NAMES = (
@@ -64,16 +65,6 @@ class PrimaryTaskBasisDocumentMetrics(NamedTuple):
 class NormalizedGroupHistogramCounts(NamedTuple):
     target: torch.Tensor
     reconstruction: torch.Tensor
-
-
-def sum_by(
-    values: torch.Tensor,
-    groups: torch.Tensor,
-    count: int,
-) -> torch.Tensor:
-    """Sum one flat device relation by compact integer group."""
-
-    return values.new_zeros(count).index_add(0, groups, values)
 
 
 _TASK_METRIC_REDUCTION_CHUNK_ROWS = 65536
@@ -536,27 +527,27 @@ def basis_coefficient_document_metrics(
     matched_present = (
         task_union.target_present & task_union.reconstruction_present
     ).to(torch.int64)
-    target_rows = sum_by(
+    target_rows = grouped_sum(
         target_present,
         task_union.document_ids,
         document_count,
     )
-    reconstruction_rows = sum_by(
+    reconstruction_rows = grouped_sum(
         reconstruction_present,
         task_union.document_ids,
         document_count,
     )
-    matched_rows = sum_by(
+    matched_rows = grouped_sum(
         matched_present,
         task_union.document_ids,
         document_count,
     )
-    matched_squared_error = sum_by(
+    matched_squared_error = grouped_sum(
         task_union.squared_error * matched_present,
         task_union.document_ids,
         document_count,
     )
-    matched_scalar_counts = sum_by(
+    matched_scalar_counts = grouped_sum(
         task_union.scalar_counts * matched_present,
         task_union.document_ids,
         document_count,
@@ -589,7 +580,7 @@ def basis_coefficient_document_metrics(
             retained_coefficient_rows.to(torch.float64),
             reconstruction_rows_float,
             matched_rows_float,
-            sum_by(
+            grouped_sum(
                 (
                     task_union.target_present
                     & ~task_union.reconstruction_present
@@ -597,7 +588,7 @@ def basis_coefficient_document_metrics(
                 task_union.document_ids,
                 document_count,
             ).to(torch.float64),
-            sum_by(
+            grouped_sum(
                 (
                     ~task_union.target_present
                     & task_union.reconstruction_present
@@ -655,7 +646,7 @@ def primary_task_basis_document_metrics(
         reconstruction,
         scalar_capacity=scalar_capacity,
     )
-    conditioning_reconstruction_squared_error = sum_by(
+    conditioning_reconstruction_squared_error = grouped_sum(
         conditioning_union.squared_error,
         conditioning_union.document_ids,
         document_count,
@@ -665,7 +656,7 @@ def primary_task_basis_document_metrics(
         reconstruction,
         scalar_capacity=scalar_capacity,
     )
-    total_squared_error = sum_by(
+    total_squared_error = grouped_sum(
         task_union.squared_error,
         task_union.document_ids,
         document_count,
@@ -674,7 +665,7 @@ def primary_task_basis_document_metrics(
         task_union,
         complete_layout,
     )
-    population_normalized_total_squared_error = sum_by(
+    population_normalized_total_squared_error = grouped_sum(
         task_union.squared_error / task_population_sigmas.square(),
         task_union.document_ids,
         document_count,
@@ -683,7 +674,7 @@ def primary_task_basis_document_metrics(
         conditioning_rows.layout.document_ids,
         minlength=document_count,
     )
-    retained_scalar_counts = sum_by(
+    retained_scalar_counts = grouped_sum(
         conditioning_rows.layout.valid_counts,
         conditioning_rows.layout.document_ids,
         document_count,
@@ -853,6 +844,83 @@ class TaskMetricRelation(NamedTuple):
     tables: tuple[TaskMetricTable, ...]
 
 
+def task_basis_coordinate_metric_relation(
+    primary: PrimaryTaskBasisDocumentMetrics,
+    complete_layout: PackedBasisLayout,
+    source_identities: torch.Tensor,
+    active_scalar_counts: torch.Tensor,
+    normalized_coordinates: torch.Tensor,
+    coordinate_names: tuple[str, ...],
+    *,
+    basis_name: str,
+    scalar_axis_name: str,
+    retained_population_tables: tuple[str, ...],
+    additional_tables: tuple[TaskMetricTable, ...] = (),
+) -> TaskMetricRelation:
+    """Assemble shared document, coordinate, and scalar-lane measurements.
+
+    The source has already named and normalized its explicit task coordinates.
+    This operation owns their covariance reduction, the population-normalized
+    scalar histogram, and the retained metric-table grammar common to every
+    coefficient basis.
+    """
+
+    task_union = primary.task_union
+    covariance_names, covariance = weighted_grouped_coordinate_covariance(
+        task_union.squared_error,
+        task_union.document_ids,
+        normalized_coordinates,
+        coordinate_names,
+        group_count=source_identities.shape[0],
+        metric_name_prefix="coefficient_error_covariance_",
+    )
+    histogram_documents, histogram_lanes, histogram_kl = (
+        basis_scalar_histogram_kl(
+            task_union,
+            complete_layout,
+            active_scalar_counts,
+            scalar_capacity=task_union.target_values.shape[1],
+        )
+    )
+    return TaskMetricRelation(
+        basis_name=basis_name,
+        retained_population_tables=retained_population_tables,
+        tables=(
+            TaskMetricTable(
+                name="document",
+                axis_names=("source_identity",),
+                axis_coordinates=source_identities[:, None],
+                metric_names=primary.metric_names,
+                metric_columns=primary.metric_columns,
+            ),
+            TaskMetricTable(
+                name="coefficient_error_covariance",
+                axis_names=("source_identity",),
+                axis_coordinates=source_identities[:, None],
+                metric_names=covariance_names,
+                metric_columns=covariance,
+            ),
+            TaskMetricTable(
+                name="coefficient_component_histogram",
+                axis_names=("source_identity", scalar_axis_name),
+                axis_coordinates=torch.stack(
+                    (
+                        source_identities.index_select(
+                            0,
+                            histogram_documents,
+                        ),
+                        histogram_lanes,
+                    ),
+                    dim=1,
+                ),
+                metric_names=("coefficient_histogram_kl",),
+                metric_columns=histogram_kl[:, None],
+            ),
+        )
+        + additional_tables,
+    )
+
+
 def realized_coefficient_selection_metric_table(
     source_identities: torch.Tensor,
     selection_rate: RealizedTaskBasisSelectionRateReceipt,
@@ -953,7 +1021,7 @@ __all__ = [
     "normalized_group_histogram_kl",
     "primary_task_basis_document_metrics",
     "realized_coefficient_selection_metric_table",
-    "sum_by",
+    "task_basis_coordinate_metric_relation",
     "task_metric_table",
     "weighted_grouped_coordinate_covariance",
 ]

@@ -12,11 +12,11 @@ from src.data.header import (
     PackedSampledFields,
     TaskMetricRelation,
     TaskMetricTable,
+    grouped_sum,
     mixed_radix_coordinates,
     normalized_group_histogram_kl,
     packed_owner_ids,
     packed_owner_local_positions,
-    sum_by,
     task_metric_table,
     weighted_grouped_coordinate_covariance,
 )
@@ -218,12 +218,12 @@ def packed_field_temporal_metric_relation(
     )
     time_count = time_coordinates.shape[0]
     time_documents = time_coordinates[:, 0]
-    time_squared_error = sum_by(
+    time_squared_error = grouped_sum(
         row_squared_error,
         time_groups,
         time_count,
     )
-    time_scalar_counts = sum_by(
+    time_scalar_counts = grouped_sum(
         row_scalar_counts.to(torch.float32),
         time_groups,
         time_count,
@@ -234,12 +234,12 @@ def packed_field_temporal_metric_relation(
     scalar_lane_rows = scalar_lanes[None, :].expand_as(live)[live]
     normalization_groups = scalar_documents * scalar_capacity + scalar_lane_rows
     normalization_group_count = document_count * scalar_capacity
-    normalization_energy = sum_by(
+    normalization_energy = grouped_sum(
         target_values[live].square(),
         normalization_groups,
         normalization_group_count,
     )
-    normalization_counts = sum_by(
+    normalization_counts = grouped_sum(
         torch.ones_like(target_values[live]),
         normalization_groups,
         normalization_group_count,
@@ -292,12 +292,12 @@ def packed_field_temporal_metric_relation(
         chunk_rows=_FIELD_METRIC_REDUCTION_CHUNK_ROWS,
     )
 
-    document_squared_error = sum_by(
+    document_squared_error = grouped_sum(
         row_squared_error,
         document_ids,
         document_count,
     )
-    document_scalar_counts = sum_by(
+    document_scalar_counts = grouped_sum(
         row_scalar_counts.to(torch.float32),
         document_ids,
         document_count,

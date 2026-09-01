@@ -27,7 +27,7 @@ from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
     precondition_coefficient_values,
 )
-from .task_metric_relation import sum_by
+from .grouped_reductions import grouped_sum
 
 
 class PackedTaskBasisDocumentContinuationSchedule(NamedTuple):
@@ -203,22 +203,22 @@ def task_basis_population_normalized_row_error_at_positions(
         minlength=document_count,
     )
     return TaskBasisNormalizedRowError(
-        normalized_target_squared_sum=sum_by(
+        normalized_target_squared_sum=grouped_sum(
             target_squared,
             matched_documents,
             document_count,
         ),
-        normalized_reconstruction_squared_sum=sum_by(
+        normalized_reconstruction_squared_sum=grouped_sum(
             reconstruction_squared,
             matched_documents,
             document_count,
         ),
-        normalized_squared_error=sum_by(
+        normalized_squared_error=grouped_sum(
             squared_error_energy,
             matched_documents,
             document_count,
         ),
-        differentiable_normalized_squared_error=sum_by(
+        differentiable_normalized_squared_error=grouped_sum(
             squared_error,
             matched_documents,
             document_count,
@@ -227,7 +227,7 @@ def task_basis_population_normalized_row_error_at_positions(
             matched_documents,
             minlength=document_count,
         ),
-        matched_scalar_counts=sum_by(
+        matched_scalar_counts=grouped_sum(
             valid_counts,
             matched_documents,
             document_count,
@@ -235,7 +235,7 @@ def task_basis_population_normalized_row_error_at_positions(
         target_row_counts=target_row_counts,
         target_scalar_counts=target_scalar_counts,
         reconstruction_row_counts=reconstruction_row_counts,
-        reconstruction_scalar_counts=sum_by(
+        reconstruction_scalar_counts=grouped_sum(
             normalized_reconstruction.layout.valid_counts,
             normalized_reconstruction.layout.document_ids,
             document_count,

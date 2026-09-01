@@ -13,10 +13,8 @@ from .header import (
     PackedCoefficientRowStatisticalCoordinates,
     PackedBasisRows,
     TaskMetricRelation,
-    TaskMetricTable,
-    basis_scalar_histogram_kl,
     primary_task_basis_document_metrics,
-    weighted_grouped_coordinate_covariance,
+    task_basis_coordinate_metric_relation,
 )
 from .haar_coefficient_source import packed_subbands_haar_relation
 from .haar_coefficient_types import HaarTaskBasisSourceEvidence
@@ -91,8 +89,6 @@ def haar_task_metric_relation(
             raise TypeError(
                 f"Haar metric has no source evidence {unsupported!r}"
             )
-    scalar_capacity = target.complete.rows.values.shape[1]
-    document_count = source_evidence.heights.shape[0]
     complete_scalars = (
         target.complete.coefficient_counts * source_evidence.channel_counts
     )
@@ -123,59 +119,19 @@ def haar_task_metric_relation(
         ),
         dim=1,
     )
-    covariance_names, covariance = weighted_grouped_coordinate_covariance(
-        task_union.squared_error,
-        task_union.document_ids,
+    return task_basis_coordinate_metric_relation(
+        primary_metrics,
+        prepared.encoder.complete_layout,
+        source_evidence.sample_ids,
+        source_evidence.channel_counts,
         normalized_coordinates,
         ("basis_round", "row", "column", "orientation"),
-        group_count=document_count,
-        metric_name_prefix="coefficient_error_covariance_",
-    )
-    histogram_documents, histogram_channels, histogram_kl = (
-        basis_scalar_histogram_kl(
-            task_union,
-            prepared.encoder.complete_layout,
-            source_evidence.channel_counts,
-            scalar_capacity=scalar_capacity,
-        )
-    )
-    return TaskMetricRelation(
         basis_name="orthonormal_haar_2d_v1",
+        scalar_axis_name="channel",
         retained_population_tables=(
             "document",
             "coefficient_error_covariance",
             "coefficient_component_histogram",
-        ),
-        tables=(
-            TaskMetricTable(
-                name="document",
-                axis_names=("source_identity",),
-                axis_coordinates=source_evidence.sample_ids[:, None],
-                metric_names=primary_metrics.metric_names,
-                metric_columns=primary_metrics.metric_columns,
-            ),
-            TaskMetricTable(
-                name="coefficient_error_covariance",
-                axis_names=("source_identity",),
-                axis_coordinates=source_evidence.sample_ids[:, None],
-                metric_names=covariance_names,
-                metric_columns=covariance,
-            ),
-            TaskMetricTable(
-                name="coefficient_component_histogram",
-                axis_names=("source_identity", "channel"),
-                axis_coordinates=torch.stack(
-                    (
-                        source_evidence.sample_ids.index_select(
-                            0, histogram_documents
-                        ),
-                        histogram_channels,
-                    ),
-                    dim=1,
-                ),
-                metric_names=("coefficient_histogram_kl",),
-                metric_columns=histogram_kl[:, None],
-            ),
         ),
     )
 

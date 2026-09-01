@@ -9,6 +9,7 @@ from torch import nn
 
 from src.data.header import (
     PackedBasisRows,
+    PackedLiteralPrefixLayout,
     PreparedEpsilonZTCRelation,
 )
 
@@ -17,7 +18,6 @@ from .epsilon_ztc_estimator import EpsilonZTCEstimator, EpsilonZTCEstimatorPair
 from .projection_initialization import initialize_identity_projection_
 from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
-    PackedLiteralPrefixLayout,
 )
 from .task_basis_graph_field_rvq import GraphFieldResidualVQ
 from .task_basis_tokenizer_config import TaskBasisSITConfig

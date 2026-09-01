@@ -10,13 +10,12 @@ from de_fault_transformer.factorized_projection import (
 )
 from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQTokenLayout
 from torch import nn
-from src.data.header import PackedBasisLayout
+from src.data.header import PackedBasisLayout, PackedLiteralPrefixLayout
 
 from .packed_causal_transformer import PackedCausalTransformer
 from .projection_initialization import initialize_identity_projection_
 from .packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
-    PackedLiteralPrefixLayout,
 )
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import (

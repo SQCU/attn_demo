@@ -16,6 +16,10 @@ from typing import NamedTuple
 import torch
 
 from .model_tensor_packets import BasisEncoderTensorPacket
+from .packed_literal_interleave import (
+    PackedLiteralPrefixLayout,
+    prepare_packed_literal_prefix_layout,
+)
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
@@ -188,58 +192,26 @@ def _first_offsets_by_document(
     )
 
 
-def _packed_censored_positions(
-    geometry_counts: torch.Tensor,
-    coefficient_document_offsets: torch.Tensor,
+def _censored_sequence_positions(
+    layout: PackedLiteralPrefixLayout,
     coefficient_sequence_positions: torch.Tensor,
-) -> tuple[
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-]:
-    coefficient_counts = coefficient_document_offsets.diff()
-    geometry_offsets = exclusive_prefix_offsets(geometry_counts)
-    sequence_offsets = exclusive_prefix_offsets(
-        geometry_counts + coefficient_counts
-    )
-    geometry_documents = packed_owner_ids(geometry_offsets)
-    coefficient_documents = packed_owner_ids(coefficient_document_offsets)
-    geometry_key_positions = (
-        torch.arange(geometry_offsets[-1], device=geometry_counts.device)
-        + coefficient_document_offsets.index_select(0, geometry_documents)
-    )
-    coefficient_key_positions = (
-        torch.arange(
-            coefficient_document_offsets[-1],
-            device=geometry_counts.device,
-        )
-        + geometry_offsets.index_select(0, coefficient_documents + 1)
-    )
-    sequence_positions = geometry_counts.new_empty(sequence_offsets[-1])
-    geometry_local_positions = (
-        torch.arange(geometry_offsets[-1], device=geometry_counts.device)
-        - geometry_offsets.index_select(0, geometry_documents)
+) -> torch.Tensor:
+    """Scatter epsilon's causal event ordinals over a shared interleave."""
+
+    sequence_positions = layout.local_ordinals.new_empty(
+        layout.document_offsets[-1]
     )
     sequence_positions.index_copy_(
         0,
-        geometry_key_positions,
-        geometry_local_positions,
+        layout.literal_positions,
+        layout.local_ordinals.index_select(0, layout.literal_positions),
     )
     sequence_positions.index_copy_(
         0,
-        coefficient_key_positions,
+        layout.continuous_positions,
         coefficient_sequence_positions,
     )
-    document_ids = packed_owner_ids(sequence_offsets)
-    return (
-        sequence_offsets,
-        document_ids,
-        sequence_positions,
-        geometry_key_positions,
-        coefficient_key_positions,
-    )
+    return sequence_positions
 
 
 def prepare_epsilon_ztc_relation(
@@ -316,15 +288,12 @@ def prepare_epsilon_ztc_relation(
         0,
         selected_nodes,
     ) + coefficient_local_ordinals
-    (
-        censored_document_offsets,
-        censored_document_ids,
-        censored_sequence_positions,
-        geometry_key_positions,
-        coefficient_key_positions,
-    ) = _packed_censored_positions(
-        geometry_token_counts,
+    censored_layout = prepare_packed_literal_prefix_layout(
+        exclusive_prefix_offsets(geometry_token_counts),
         packet.rows.layout.document_offsets,
+    )
+    censored_sequence_positions = _censored_sequence_positions(
+        censored_layout,
         coefficient_sequence_positions,
     )
 
@@ -348,7 +317,7 @@ def prepare_epsilon_ztc_relation(
         - document_coefficient_bases.index_select(0, candidate_documents)
     )
     parent_key_positions = (
-        censored_document_offsets.index_select(0, candidate_documents)
+        censored_layout.document_offsets.index_select(0, candidate_documents)
         + geometry_token_counts.index_select(0, candidate_documents)
         + parent_local_coefficient_limits
         - 1
@@ -380,11 +349,11 @@ def prepare_epsilon_ztc_relation(
     )
     return PreparedEpsilonZTCRelation(
         sequence=PackedEpsilonZTCCensoredSequenceLayout(
-            document_offsets=censored_document_offsets,
-            document_ids=censored_document_ids,
+            document_offsets=censored_layout.document_offsets,
+            document_ids=censored_layout.document_ids,
             sequence_positions=censored_sequence_positions,
-            geometry_key_positions=geometry_key_positions,
-            coefficient_key_positions=coefficient_key_positions,
+            geometry_key_positions=censored_layout.literal_positions,
+            coefficient_key_positions=censored_layout.continuous_positions,
             candidates=candidates,
         ),
         targets=PackedEpsilonZTCTargets(

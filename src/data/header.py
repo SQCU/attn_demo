@@ -77,7 +77,6 @@ from .basis_geometry import (
 from .basis_refinement_graph import (
     edge_parent_positions,
     refinement_graph,
-    select_refinement_nodes_from_coefficient_mask,
 )
 from .basis_rejection import (
     CoefficientRowPDFSelection,
@@ -238,9 +237,14 @@ from .task_metric_relation import (
     normalized_group_histogram_kl,
     primary_task_basis_document_metrics,
     realized_coefficient_selection_metric_table,
-    sum_by,
     weighted_grouped_coordinate_covariance,
     task_metric_table,
+    task_basis_coordinate_metric_relation,
+)
+from .grouped_reductions import grouped_mean, grouped_sum
+from .packed_literal_interleave import (
+    PackedLiteralPrefixLayout,
+    prepare_packed_literal_prefix_layout,
 )
 from .audio_chirplet_synthesis import (
     PackedAudioChirpletSynthesis,
@@ -419,6 +423,7 @@ __all__ = [
     "PackedTaskBasisDocumentContinuationSchedule",
     "PackedAudioChirpletSynthesis",
     "PackedGeometryPayloadRows",
+    "PackedLiteralPrefixLayout",
     "PackedCausalRootSpans",
     "PackedCoefficientRowBoundary",
     "PackedCoefficientRowStatisticalCoordinates",
@@ -483,6 +488,7 @@ __all__ = [
     "complete_coefficient_rate_distortion_prior",
     "precondition_coefficient_values",
     "prepare_epsilon_ztc_relation",
+    "prepare_packed_literal_prefix_layout",
     "recovered_audio_chirplet_functional",
     "restore_coefficient_values",
     "schedule_morton_digits",
@@ -491,7 +497,6 @@ __all__ = [
     "select_basis_layout_positions",
     "select_basis_row_layout_positions",
     "select_coefficient_row_pdf_budget",
-    "select_refinement_nodes_from_coefficient_mask",
     "synthesize_audio_chirplets",
     "synthesize_finite_product_chirplets",
     "synthesize_haar_raster_amplitudes",
@@ -507,8 +512,10 @@ __all__ = [
     "allocate_normalized_group_histogram_counts",
     "finalize_normalized_group_histogram_kl",
     "normalized_group_histogram_kl",
-    "sum_by",
+    "grouped_mean",
+    "grouped_sum",
     "task_metric_table",
+    "task_basis_coordinate_metric_relation",
     "unsigned_remainder",
     "unpack_subbands",
 ]

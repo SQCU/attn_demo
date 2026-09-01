@@ -227,28 +227,6 @@ def select_refinement_nodes_from_node_mask(
     )
 
 
-def select_refinement_nodes_from_coefficient_mask(
-    graph: PackedBasisRefinementGraph,
-    coefficient_retained: torch.Tensor,
-) -> BasisRefinementSelection:
-    """Close one source-declared coefficient support through graph ancestry."""
-
-    index = graph.index
-    selected_count = torch.zeros(
-        index.node_stages.shape[0],
-        dtype=torch.int64,
-        device=coefficient_retained.device,
-    ).index_add(
-        0,
-        index.coefficient_node_positions,
-        coefficient_retained.to(torch.int64),
-    )
-    return select_refinement_nodes_from_node_mask(
-        graph,
-        selected_count > 0,
-    )
-
-
 def minimum_refinement_coefficient_row_floor(
     graph: PackedBasisRefinementGraph,
 ) -> torch.Tensor:
@@ -526,6 +504,5 @@ __all__ = [
     "refinement_log_epsilon_rate_coordinates",
     "realized_refinement_field",
     "refinement_graph",
-    "select_refinement_nodes_from_coefficient_mask",
     "select_refinement_nodes_from_node_mask",
 ]

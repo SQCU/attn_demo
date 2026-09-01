@@ -13,7 +13,6 @@ from typing import NamedTuple
 
 import torch
 
-from .document_reductions import document_mean
 import torch.nn.functional as F
 from dc_attention import ProjectedAttention, lower_block_mask_to_csr
 from de_fault_transformer.factorized_projection import (
@@ -27,6 +26,7 @@ from src.data.header import (
     PackedEpsilonZTCCensoredSequenceLayout,
     PreparedEpsilonZTCRelation,
     exclusive_prefix_offsets,
+    grouped_mean,
     packed_owner_ids,
     packed_owner_local_positions,
 )
@@ -681,47 +681,47 @@ def epsilon_ztc_training_relation(
     rate_offsets = exclusive_prefix_offsets(
         torch.bincount(rate_documents, minlength=document_count)
     )
-    shallow_field_document = document_mean(
+    shallow_field_document = grouped_mean(
         shallow_field_error,
         candidates.document_ids,
         candidates.document_offsets,
     )
-    shallow_realized_document = document_mean(
+    shallow_realized_document = grouped_mean(
         shallow_realized_bce,
         rate_documents,
         rate_offsets,
     )
-    shallow_deep_document = document_mean(
+    shallow_deep_document = grouped_mean(
         shallow_deep_agreement,
         candidates.document_ids,
         candidates.document_offsets,
     )
-    deep_field_document = document_mean(
+    deep_field_document = grouped_mean(
         deep_field_error,
         candidates.document_ids,
         candidates.document_offsets,
     )
-    deep_realized_document = document_mean(
+    deep_realized_document = grouped_mean(
         deep_realized_bce,
         rate_documents,
         rate_offsets,
     )
-    shallow_accuracy_document = document_mean(
+    shallow_accuracy_document = grouped_mean(
         shallow_accuracy.to(torch.float32),
         rate_documents,
         rate_offsets,
     )
-    deep_accuracy_document = document_mean(
+    deep_accuracy_document = grouped_mean(
         deep_accuracy.to(torch.float32),
         rate_documents,
         rate_offsets,
     )
-    shallow_precision_document = document_mean(
+    shallow_precision_document = grouped_mean(
         shallow.positive_precision,
         candidates.document_ids,
         candidates.document_offsets,
     )
-    deep_precision_document = document_mean(
+    deep_precision_document = grouped_mean(
         deep.positive_precision,
         candidates.document_ids,
         candidates.document_offsets,
