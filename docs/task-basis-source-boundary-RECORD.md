@@ -1954,3 +1954,18 @@ Request-local source-coordinate deduplication does not cross these consumers.
 Audio Opus PDF realization is target-value-clean, but its producer name still
 participates in source schedule planning and its external donor ladder is not
 yet a bounded PDF fold.
+
+## R51 — 2026-09-01 — committed local compile receipt
+
+Commit `89eab690` preserved the first executed revision. Its compile exposed a
+bare constant in a Python structural pattern, which Python correctly parsed as
+an irrefutable capture. Commit `5611c284` replaced that rejected pattern with
+an explicit guarded constant comparison.
+
+The complete `src`, `codec`, and `tools` trees at `5611c284` then compiled
+under the repository virtual environment. `src.data.header` and
+`codec.task_basis_source_operations` imported successfully. Importing the
+checkpoint evaluator proceeded through those modules and stopped only when the
+Mac environment's installed `de_fault_transformer` requested unavailable
+`triton`; no accelerator import success is claimed locally. No persistent test
+or fixture was created, and pytest was not invoked.
