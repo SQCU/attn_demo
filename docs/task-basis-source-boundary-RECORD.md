@@ -2466,3 +2466,36 @@ Evidence boundary — no source or configuration was executed. No test or
 fixture was created, pytest was not invoked, and no importability, numerical,
 artifact-publication, evaluation, training, or four-source acceptance claim is
 made.
+
+## R67 — 2026-09-01 — exact-revision runtime and prior-algebra receipt
+
+Revision relation — commit
+`4ffc9bc099f6883c105b8044e366a6ce2f00916d` was present at both the GitHub
+`main` ref and the workstation runtime ref before execution. The workstation
+used a fresh detached worktree at that revision. Whole-tree bytecode compilation
+completed on both machines, and the provisioned accelerator interpreter loaded
+the header, producer serialization, experiment/runtime binding, shared source
+operations, immutable model and field paths, and catalog publisher together.
+
+Inductive example — the value-free log-linear producer was evaluated on one
+stage-0/1/2 document and one stage-0-only document. It produced the literal
+coarse/middle/fine relation `[1, sqrt(u), u]`, measured by
+`middle^2 / fine == 1.0`, while every stage-zero row remained one. Its complete
+producer mapping round-tripped structurally. The public selector product still
+reported exactly the two tensor fields `coefficient_row_budget` and
+`complete_coefficient_pdf`.
+
+Budget-measure example — an inclusive-uniform scalar budget over three
+attainable rates became a ragged log-epsilon measure with three atoms of mass
+`1/3` and total mass one. Integrating two distinct positive-precision edge
+fields produced root weight zero and distinct edge priorities
+`[1.0, 0.6185707518935303]` after the admitted document-local PDF scaling.
+This exercises the actual budget-law pushforward and field-to-complete-row-PDF
+functions, not a narrative approximation or a second selector.
+
+Evidence boundary — no persistent test/fixture, pytest, trainer, evaluator,
+dataset service, artifact publisher, or donor codec was run. This receipt
+establishes compilation, imports, producer serialization, selector cardinality,
+log-linear algebra, probability-mass conservation, and edge-priority
+integration only. End-to-end retained evaluation and four-source acceptance
+remain open.

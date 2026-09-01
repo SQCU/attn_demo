@@ -771,3 +771,53 @@ schema inspection of the working tree only. No source or configuration was
 executed, no persistent test or fixture was added, pytest was not invoked, and
 no numerical-quality, evaluation, training, publication, or four-source
 acceptance claim is made.
+
+## R20 — 2026-09-01 — committed import and algebraic producer evidence
+
+Execution authority — implementation commit
+`4ffc9bc099f6883c105b8044e366a6ce2f00916d` was pushed to both `origin/main`
+and `ws2hub/runtime/shared-representation-collapse` before source execution.
+The workstation evidence used a clean detached worktree at that exact revision;
+it did not execute or retain edits in the workstation repository checkout.
+
+Import receipt — `python3 -m compileall -q src codec tools` completed on the
+Mac and the exact workstation revision. The workstation's provisioned PyTorch
+2.13.0/CUDA 13 interpreter then imported `src.data.header`, the producer
+serializer, experiment/runtime integration, source operations, both immutable
+artifact paths, and the field publisher in one process. The literal receipt was
+`epsilon_ztc_import_surface=ok`.
+
+Algebraic receipt — a two-document packed row relation with stages
+`[0, 1, 2]` and `[0, 0]` produced
+
+> ```text
+> [1.0, 0.8547609564566063, 0.7306162926826124, 1.0, 1.0]
+> ```
+
+under the fine-to-coarse log-linear producer. The measured middle-stage
+identity was `pdf[1]^2 / pdf[2] == 1.0`; every stage-zero weight was exactly
+one. The producer mapping round trip returned the same product, the inclusive
+uniform budget `[1, 9]` retained `(minimum, maximum, cardinality) == (1, 9,
+9)`, and `CoefficientRowPDFSelection._fields` remained exactly
+`('coefficient_row_budget', 'complete_coefficient_pdf')`.
+
+A separate one-document, two-edge forest pushed the inclusive-uniform budget
+law `[1, 3]` through the intrinsic rate curve. Its retained measure was
+
+> ```text
+> offsets = [0, 3]
+> log_epsilon = [1.0000000000000002, 0.0, -1.0]
+> probability_mass = [1/3, 1/3, 1/3]
+> mass_sum = 1.0
+> ```
+
+Integrating fields `[0.75, 2.0]` and `[-0.25, 1.0]` over that measure yielded
+the complete-row PDF `[0.0, 1.0, 0.6185707518935303]`: roots remain outside
+the conditional edge race, per-document positive rescaling preserves the
+largest edge at one, and the second transition retains its distinct integrated
+priority.
+
+Evidence boundary — these were nonpersistent compilation, import, and
+algebraic commands over the committed revision. No persistent test or fixture
+was created, pytest was not invoked, and no training, evaluation series,
+artifact publication, donor-quality, or four-source acceptance claim is made.
