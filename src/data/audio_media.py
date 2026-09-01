@@ -15,6 +15,7 @@ from .header import (
     canonical_immutable_tensor_product_sha256,
     exclusive_prefix_offsets,
     mix_uint64,
+    packed_sampled_field_geometry,
     unsigned_remainder,
 )
 from .dataset_service import (
@@ -83,12 +84,11 @@ def audio_clip_schedule_geometry(
 ) -> PackedSampledFieldGeometry:
     """Materialize value-free ragged geometry from one immutable schedule."""
 
-    counts = schedule.duration_samples
-    return PackedSampledFieldGeometry(
-        document_offsets=exclusive_prefix_offsets(counts).to(device=device),
-        domain_extents=counts.to(device=device)[:, None],
-        runtime_scalar_counts=torch.full(
-            (counts.shape[0],),
+    domain_extents = schedule.duration_samples.to(device=device)[:, None]
+    return packed_sampled_field_geometry(
+        domain_extents,
+        torch.full(
+            (domain_extents.shape[0],),
             population.channel_count,
             dtype=torch.int64,
             device=device,

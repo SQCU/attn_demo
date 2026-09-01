@@ -109,8 +109,8 @@ def interpret_finite_product_field_output(
     reconstruction = summary.reconstruction
     match (
         source_case,
-        prepared.realized.source,
-        prepared.realized.source_plan,
+        prepared.source_authority.source,
+        prepared.source_authority.source_plan,
     ):
         case (
             MotionChirpletConfig(),

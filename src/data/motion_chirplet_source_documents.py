@@ -365,7 +365,10 @@ def plan_motion_chirplet_source(
     )
     geometry = packed_sampled_field_geometry(
         extents,
-        MOTION_RUNTIME_SCALAR_COUNT,
+        extents.new_full(
+            (extents.shape[0],),
+            MOTION_RUNTIME_SCALAR_COUNT,
+        ),
     )
     spacing_numerators, spacing_denominators = _axis_spacings(
         geometry,
@@ -429,7 +432,7 @@ def motion_chirplet_task_metric_relation(
     summary: TaskBasisCoefficientMetricSummary,
     evaluation_summary: FiniteProductChirpletEvaluationSummary,
 ) -> TaskMetricRelation:
-    match prepared.realized.source_plan:
+    match prepared.source_authority.source_plan:
         case FiniteProductSourceDocumentPlan() as plan:
             pass
         case unsupported:

@@ -100,7 +100,7 @@ def haar_task_metric_relation(
     summary: TaskBasisCoefficientMetricSummary,
 ) -> TaskMetricRelation:
     target = prepared.target
-    match prepared.realized.source_plan:
+    match prepared.source_authority.source_plan:
         case HaarTaskBasisSourcePlan(source_identities=source_identities):
             pass
         case unsupported:

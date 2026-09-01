@@ -1990,3 +1990,54 @@ This is a committed import receipt, not a numerical source round trip,
 pre-read acquisition measurement, task evaluation, training run, or
 four-source acceptance. No persistent test or fixture was created, and pytest
 was not invoked.
+
+## R53 — 2026-09-01 — complete-target ownership and packed lazy-read route
+
+Authority — the user-authored refactoring requirements are quoted in R26.
+This entry records an unexecuted structural revision; it makes no runtime,
+numerical, training, evaluation, pre-read, or four-source acceptance claim.
+
+`SelectedTaskBasisDocuments` no longer embeds the complete document product.
+`PreparedTaskBasisAutoencoding` retains the selected target, one compact
+complete-statistics product, one source-value authority, and its encoder
+packet. The encoder packet is therefore the sole prepared owner of the
+complete model-row layout; metric allocation receives that layout and the
+compact statistics intact instead of reaching through a second target copy.
+
+`pack_basis_encoder_packets` now emits the packed packet together with
+`PackedBasisCompleteRowRoute`. That route stores the packing-produced source
+row offsets. `PreparedTaskBasisMicrobatch` retains it and only the source-value
+authorities needed for lazy coefficient reads; it no longer retains every
+unpacked `PreparedTaskBasisAutoencoding` and encoder packet. Decoder target
+materialization resolves packed positions through the stored route and does
+not recompute cumulative row bases from those discarded packets.
+
+No compatibility alias, fallback carrier, persistent test, or fixture was
+added. Pytest was not invoked.
+
+## R54 — 2026-09-01 — shared grouped metrics and sampled-field domains
+
+Authority — the user-authored refactoring requirements are quoted in R26.
+This entry records an unexecuted structural revision; it makes no runtime,
+numerical, training, evaluation, or four-source acceptance claim.
+
+`task_metric_relation.py` now owns one grouped coefficient-cover accumulator,
+fold, merge, and finalizer. Audio and generic finite-product evaluation supply
+only their source-authored group identities and output coordinates. Their
+former repeated scalar-count, squared-error, normalized-histogram, merge, and
+occupied-group reductions are deleted. The shared product retains explicitly
+decoder-present conditional semantics; complete-support accounting remains in
+the primary task metric baseline.
+
+`packed_sampled_field_geometry` now consumes the literal per-document runtime
+scalar-count relation, so audio, Haar, motion, pulse-echo, Opus, and exact-dual
+synthesis no longer construct the same offsets/extents/runtime-count product
+independently. `sampled_field_domains_equal` is the sole geometry-domain
+comparison; audio adds only its source-owned sample-rate equality.
+
+The transcription-only `AudioWaveformSynthesisMeasurement` carrier is deleted.
+The waveform measurement returns its metric relation and the codec evaluation
+boundary constructs the shared `TaskBasisInterpretation` directly. Audio mel
+configuration is lowered through one exact structural match which rejects
+unconsumed keys. No persistent test or fixture was created, and pytest was not
+invoked.

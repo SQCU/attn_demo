@@ -19,6 +19,7 @@ from .basis_rows import (
     select_basis_layout_rows,
 )
 from .document_lowering import (
+    CompleteTaskBasisDocuments,
     SelectedTaskBasisDocuments,
 )
 from .coefficient_population_preconditioning import (
@@ -257,6 +258,7 @@ def _complete_basis_layout(
 
 def task_basis_encoder_packet(
     documents: SelectedTaskBasisDocuments,
+    complete: CompleteTaskBasisDocuments,
     rate_observations: PackedBasisRateObservations,
     coefficient_preconditioning: PackedCoefficientPreconditioning,
 ) -> "BasisEncoderTensorPacket":
@@ -272,17 +274,17 @@ def task_basis_encoder_packet(
             )
         ),
     )
-    complete_topology = documents.complete.layout.topology
+    complete_topology = complete.layout.topology
     intrinsic = intrinsic_refinement_field(
         complete_topology,
-        documents.complete.intrinsic_critical_epsilon,
+        complete.intrinsic_critical_epsilon,
     )
     realized = realized_refinement_field(
         complete_topology,
         documents.realized_topology,
     )
     complete_layout = _complete_basis_layout(
-        documents.complete.layout.prepared.rows,
+        complete.layout.prepared.rows,
         coefficient_preconditioning.complete_row_sigma_positions,
         coefficient_preconditioning.population,
     )
@@ -325,9 +327,22 @@ class BasisEncoderTensorPacket(NamedTuple):
     rate_observations: PackedBasisRateObservations
 
 
+class PackedBasisCompleteRowRoute(NamedTuple):
+    """Packing-owned map from packed complete rows to source-local rows."""
+
+    source_complete_row_offsets: torch.Tensor
+
+
+class PackedBasisEncoderPackets(NamedTuple):
+    """One packed encoder packet and its complete-row source route."""
+
+    encoder: BasisEncoderTensorPacket
+    complete_row_route: PackedBasisCompleteRowRoute
+
+
 def pack_basis_encoder_packets(
     packets: tuple[BasisEncoderTensorPacket, ...],
-) -> BasisEncoderTensorPacket:
+) -> PackedBasisEncoderPackets:
     """Compose independently prepared document relations without reanalysis.
 
     Source-owned preparation may use different runtime coefficient widths and
@@ -384,7 +399,7 @@ def pack_basis_encoder_packets(
         original_node_namespace_sizes=original_node_namespace_sizes,
         original_coefficient_namespace_sizes=complete_row_sizes,
     )
-    return packets[0]._replace(
+    encoder = packets[0]._replace(
         rows=packed_rows,
         content_layout=select_basis_layout_rows(
             packed_complete_layout,
@@ -431,10 +446,22 @@ def pack_basis_encoder_packets(
             ),
         ),
     )
+    return PackedBasisEncoderPackets(
+        encoder=encoder,
+        complete_row_route=PackedBasisCompleteRowRoute(
+            source_complete_row_offsets=torch.as_tensor(
+                (*complete_row_bases, sum(complete_row_sizes)),
+                dtype=torch.int64,
+                device=encoder.complete_layout.rows.addresses.device,
+            ),
+        ),
+    )
 
 
 __all__ = [
     "BasisEncoderTensorPacket",
+    "PackedBasisCompleteRowRoute",
+    "PackedBasisEncoderPackets",
     "PackedBasisRateObservations",
     "pack_basis_encoder_packets",
     "task_basis_encoder_packet",

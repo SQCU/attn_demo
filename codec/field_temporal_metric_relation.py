@@ -20,34 +20,12 @@ from src.data.header import (
     normalized_group_histogram_kl,
     packed_owner_ids,
     packed_owner_local_positions,
+    sampled_field_domains_equal,
     task_metric_table,
 )
 
 
 _FIELD_METRIC_REDUCTION_CHUNK_ROWS = 65536
-
-
-def packed_field_domains_match(
-    target: PackedSampledFields,
-    reconstruction: PackedSampledFields,
-) -> bool:
-    """Compare the literal ragged domains of two sampled-field relations."""
-
-    return (
-        tuple(target.values.shape) == tuple(reconstruction.values.shape)
-        and torch.equal(
-            target.geometry.document_offsets,
-            reconstruction.geometry.document_offsets,
-        )
-        and torch.equal(
-            target.geometry.domain_extents,
-            reconstruction.geometry.domain_extents,
-        )
-        and torch.equal(
-            target.geometry.runtime_scalar_counts,
-            reconstruction.geometry.runtime_scalar_counts,
-        )
-    )
 
 
 def _packed_field_coordinates(
@@ -387,7 +365,10 @@ def _packed_field_temporal_metric_result(
 ) -> tuple[TaskMetricRelation, PackedSampledFields | None]:
     """Measure and retain compatibility from one literal domain comparison."""
 
-    match packed_field_domains_match(target, reconstruction):
+    match sampled_field_domains_equal(
+        target.geometry,
+        reconstruction.geometry,
+    ):
         case False:
             return (
                 undefined_packed_field_temporal_metric_relation(
@@ -523,7 +504,6 @@ def selected_representative_packed_field_pairs(
 
 
 __all__ = [
-    "packed_field_domains_match",
     "packed_field_task_basis_interpretation",
     "packed_field_temporal_metric_relation",
     "selected_representative_packed_field_pairs",

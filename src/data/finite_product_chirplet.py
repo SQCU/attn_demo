@@ -1492,12 +1492,9 @@ def allocate_finite_product_chirplet_synthesis_accumulator(
             functional.domain_extent_values[axis_begin:axis_end]
         )
     domain_extents = torch.stack(domain_parts)
-    field_geometry = sampled_fields.PackedSampledFieldGeometry(
-        document_offsets=exclusive_prefix_offsets(
-            torch.prod(domain_extents, dim=1)
-        ),
-        domain_extents=domain_extents,
-        runtime_scalar_counts=functional.runtime_scalar_counts,
+    field_geometry = sampled_fields.packed_sampled_field_geometry(
+        domain_extents,
+        functional.runtime_scalar_counts,
     )
     return FiniteProductChirpletSynthesisAccumulator(
         functional=functional,

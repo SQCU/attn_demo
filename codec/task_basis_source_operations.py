@@ -58,6 +58,7 @@ from src.data.header import (
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisMicrobatch,
     RealizedTaskBasisSource,
+    TaskBasisSourceValueAuthority,
     TaskBasisMicrobatchSelection,
     TaskMetricRelation,
     TaskBasisCoefficientMetricAccumulator,
@@ -166,7 +167,7 @@ def prepare_task_basis_autoencoding_microbatch(
 ) -> PreparedTaskBasisMicrobatch:
     """Lower one heterogeneous ragged physical microbatch in one data call."""
 
-    prepared_sources = []
+    group_preparations = []
     document_member_names = []
     for group in task_basis_microbatch_source_groups(selections):
         member = task_basis_source_member_by_name(
@@ -197,19 +198,23 @@ def prepare_task_basis_autoencoding_microbatch(
             member.coefficient_preconditioning,
             device=device,
         )
-        prepared_sources.append(prepared)
+        group_preparations.append(prepared)
         document_member_names.extend(
             member.name
             for _ in range(
                 prepared.encoder.rows.layout.document_offsets.shape[0] - 1
             )
         )
+    packed = pack_basis_encoder_packets(
+        tuple(prepared.encoder for prepared in group_preparations)
+    )
     return PreparedTaskBasisMicrobatch(
-        tuple(prepared_sources),
-        pack_basis_encoder_packets(
-            tuple(prepared.encoder for prepared in prepared_sources)
+        source_authorities=tuple(
+            prepared.source_authority for prepared in group_preparations
         ),
-        tuple(document_member_names),
+        encoder=packed.encoder,
+        complete_row_route=packed.complete_row_route,
+        document_member_names=tuple(document_member_names),
     )
 
 
@@ -445,9 +450,11 @@ def realize_task_basis_source(
         maximum_rows_per_cover,
     )
     return RealizedTaskBasisSource(
-        source_case=source_case,
-        source=source,
-        source_plan=planned,
+        source_authority=TaskBasisSourceValueAuthority(
+            source_case,
+            source,
+            planned,
+        ),
         complete=complete_task_basis_documents_from_statistics(
             complete_layout,
             statistics,
@@ -468,9 +475,11 @@ def prepare_realized_task_basis_source_autoencoding(
 
     match realized:
         case RealizedTaskBasisSource(
-            source_case,
-            source,
-            source_plan,
+            TaskBasisSourceValueAuthority(
+                source_case,
+                source,
+                source_plan,
+            ) as source_authority,
             complete,
             complete_coefficient_pdf,
         ):
@@ -522,11 +531,13 @@ def prepare_realized_task_basis_source_autoencoding(
                 complete_layout.prepared.rows
             )
     return PreparedTaskBasisAutoencoding(
-        realized=realized,
+        source_authority=source_authority,
+        complete_statistics=complete.statistics,
         target=target,
         selection_rate=selection_rate,
         encoder=task_basis_encoder_packet(
             target,
+            complete,
             selection_rate.rate_observations,
             bind_configured_coefficient_preconditioning(
                 coefficient_preconditioning,
@@ -551,41 +562,42 @@ def materialize_task_basis_microbatch_values(
     values = prepared.encoder.rows.values.new_zeros(
         (positions.shape[0], prepared.encoder.rows.values.shape[1])
     )
-    complete_row_base = 0
-    for source in prepared.prepared_sources:
-        source_row_count = (
-            source.encoder.complete_layout.rows.addresses.shape[0]
-        )
+    source_positions = torch.searchsorted(
+        prepared.complete_row_route.source_complete_row_offsets[1:],
+        positions,
+        right=True,
+    )
+    for source_position, authority in enumerate(
+        prepared.source_authorities
+    ):
         member_positions = torch.nonzero(
-            positions.ge(complete_row_base)
-            & positions.lt(complete_row_base + source_row_count)
+            source_positions.eq(source_position)
         ).flatten()
         match member_positions.shape[0]:
             case 0:
                 pass
             case _:
-                match source.realized:
-                    case RealizedTaskBasisSource(
+                match authority:
+                    case TaskBasisSourceValueAuthority(
                         source_case,
-                        source_authority,
+                        source,
                         source_plan,
-                        _,
-                        _,
                     ):
                         pass
                 member_values = materialize_task_basis_source_values(
                     source_case,
-                    source_authority,
+                    source,
                     source_plan,
                     positions.index_select(0, member_positions)
-                    - complete_row_base,
+                    - prepared.complete_row_route.source_complete_row_offsets[
+                        source_position
+                    ],
                     device,
                 )
                 values[
                     member_positions,
                     : member_values.shape[1],
                 ] = member_values
-        complete_row_base += source_row_count
     return values
 
 
@@ -616,7 +628,14 @@ def allocate_conditioned_task_basis_metric_accumulator(
     """Allocate the one common and one source-owned decoder-span fold."""
 
     target = prepared.target
-    match source_case, prepared.realized.source_plan:
+    match prepared.source_authority:
+        case TaskBasisSourceValueAuthority(
+            _,
+            source,
+            source_plan,
+        ):
+            pass
+    match source_case, source_plan:
         case AudioChirpletConfig(), PlannedAudioChirpletSource():
             functional = recovered_audio_chirplet_functional(target.geometry)
             coordinate_names = (
@@ -726,6 +745,8 @@ def allocate_conditioned_task_basis_metric_accumulator(
     accumulator = ConditionedTaskBasisMetricAccumulator(
         allocate_task_basis_coefficient_metric_accumulator(
             target,
+            prepared.complete_statistics,
+            prepared.encoder.complete_layout,
             prepared.encoder.content_layout,
             active_scalar_counts,
             coordinate_count=len(coordinate_names),
@@ -745,8 +766,8 @@ def allocate_conditioned_task_basis_metric_accumulator(
         )
         target_values = materialize_task_basis_source_values(
             source_case,
-            prepared.realized.source,
-            prepared.realized.source_plan,
+            source,
+            source_plan,
             positions,
             device,
         )
@@ -819,8 +840,8 @@ def accumulate_conditioned_task_basis_metric_span_(
 ) -> None:
     """Fold one decoder-owned row span into the common task metric state."""
 
-    match prepared.realized:
-        case RealizedTaskBasisSource(_, source, source_plan, _, _):
+    match prepared.source_authority:
+        case TaskBasisSourceValueAuthority(_, source, source_plan):
             pass
     target_values = materialize_task_basis_source_values(
         source_case,
@@ -942,7 +963,7 @@ def conditioned_task_basis_metric_relation(
 
     source_identities = _task_basis_source_identities(
         source_case,
-        prepared.realized.source_plan,
+        prepared.source_authority.source_plan,
     )
     selection_rate = prepared.selection_rate
     return measured._replace(

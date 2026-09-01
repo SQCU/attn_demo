@@ -31,9 +31,11 @@ The one concept-per-definition map:
   applied by `src/dnn/modules/task_basis_operations.embed_task_basis_rows`
   (not imported here — the model layer sits above this header).
 - Ragged composition: `pack_basis_encoder_packets` concatenates encoder
-  document relations and rebases every named foreign-key namespace. It does
-  not reopen a source, reinterpret coefficient coordinates, or create a
-  cross-document attention relation.
+  document relations, rebases every named foreign-key namespace, and emits
+  the compact source-row-offset route used by lazy target reads. The prepared
+  microbatch retains that route and source authorities, never the unpacked
+  encoder packets. Packing does not reopen a source, reinterpret coefficient
+  coordinates, or create a cross-document attention relation.
 - Selection: `select_coefficient_row_pdf_budget` is THE value-free selection
   reduction. Every source supplies one complete-row PDF and scalar
   coefficient-row budget; `coefficient_row_replay_uniforms` lowers operational
@@ -180,6 +182,7 @@ from .sampled_fields import (
     PackedSampledFields,
     pack_sampled_field_document_values,
     packed_sampled_field_geometry,
+    sampled_field_domains_equal,
     sampled_field_document_ordinals,
 )
 from .finite_product_chirplet import (
@@ -233,6 +236,8 @@ from .audio_chirplet_frame import (
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
+    PackedBasisCompleteRowRoute,
+    PackedBasisEncoderPackets,
     pack_basis_encoder_packets,
     task_basis_encoder_packet,
 )
@@ -241,6 +246,7 @@ from .task_basis_types import (
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisMicrobatch,
     RealizedTaskBasisSource,
+    TaskBasisSourceValueAuthority,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
 from .epsilon_ztc_estimator_relation import (
@@ -303,6 +309,8 @@ from .task_basis_microbatch_sampling import (
 )
 from .task_metric_relation import (
     BasisCoefficientMetricCover,
+    GroupedCoefficientCoverMetricAccumulator,
+    GroupedCoefficientCoverMetricSummary,
     GroupedCoordinateCovarianceAccumulator,
     PrimaryTaskBasisDocumentMetrics,
     TaskBasisCoefficientMetricAccumulator,
@@ -312,17 +320,21 @@ from .task_metric_relation import (
     TaskMetricTable,
     accumulate_task_basis_coefficient_metric_baseline_cover_,
     accumulate_task_basis_coefficient_metric_cover_,
+    accumulate_grouped_coefficient_cover_metric_,
     accumulate_grouped_coordinate_covariance_,
     accumulate_normalized_group_histogram_counts_,
     allocate_task_basis_coefficient_metric_accumulator,
+    allocate_grouped_coefficient_cover_metric_accumulator,
     allocate_grouped_coordinate_covariance_accumulator,
     allocate_normalized_group_histogram_counts,
     basis_coefficient_metric_cover_from_layout,
     epsilon_rate_observation_metric_table,
     finalize_task_basis_coefficient_metric_accumulator,
+    finalize_grouped_coefficient_cover_metric_accumulator,
     finalize_normalized_group_histogram_kl,
     finalize_grouped_coordinate_covariance,
     merge_grouped_coordinate_covariance_accumulator_,
+    merge_grouped_coefficient_cover_metric_accumulator_,
     merge_task_basis_coefficient_metric_accumulator_,
     normalized_group_histogram_kl,
     realized_coefficient_selection_metric_table,
@@ -536,6 +548,8 @@ __all__ = [
     "FiniteProductChirpletSynthesisAccumulator",
     "FiniteProductChirpletEvaluationAccumulator",
     "FiniteProductChirpletEvaluationSummary",
+    "GroupedCoefficientCoverMetricAccumulator",
+    "GroupedCoefficientCoverMetricSummary",
     "FiniteProductChirpletValueGenerator",
     "FiniteProductPyramidEmission",
     "FiniteProductPyramidRequestedValueRelation",
@@ -565,6 +579,8 @@ __all__ = [
     "PackedBasisRateObservations",
     "PackedBasisLayout",
     "PackedBasisGraphField",
+    "PackedBasisCompleteRowRoute",
+    "PackedBasisEncoderPackets",
     "PackedBasisRowLayout",
     "PackedBasisCriticalEpsilonField",
     "PackedBasisRefinementTopology",
@@ -586,6 +602,7 @@ __all__ = [
     "PreparedTaskBasisAutoencoding",
     "PreparedTaskBasisMicrobatch",
     "RealizedTaskBasisSource",
+    "TaskBasisSourceValueAuthority",
     "PreparedSourceDocumentLayout",
     "RecoveredAudioChirpletFunctional",
     "align_basis_rows",
@@ -681,6 +698,7 @@ __all__ = [
     "pack_task_basis_geometry_layouts",
     "pack_sampled_field_document_values",
     "packed_sampled_field_geometry",
+    "sampled_field_domains_equal",
     "sampled_field_document_ordinals",
     "support_rms_log2_q16",
     "join_basis_complete_row_identity_positions",
@@ -718,8 +736,12 @@ __all__ = [
     "uniform_task_basis_microbatch_selections",
     "uniform_complete_coefficient_row_pdf",
     "accumulate_normalized_group_histogram_counts_",
+    "accumulate_grouped_coefficient_cover_metric_",
     "allocate_normalized_group_histogram_counts",
+    "allocate_grouped_coefficient_cover_metric_accumulator",
     "finalize_normalized_group_histogram_kl",
+    "finalize_grouped_coefficient_cover_metric_accumulator",
+    "merge_grouped_coefficient_cover_metric_accumulator_",
     "normalized_group_histogram_kl",
     "grouped_mean",
     "grouped_sum",

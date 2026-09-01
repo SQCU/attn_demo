@@ -19,13 +19,15 @@ from .product_refinement import source_order_values
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 from .task_metric_relation import (
     BasisCoefficientMetricCover,
-    NormalizedGroupHistogramCounts,
+    GroupedCoefficientCoverMetricAccumulator,
+    GroupedCoefficientCoverMetricSummary,
     TaskMetricRelation,
     TaskMetricTable,
     TaskBasisCoefficientMetricSummary,
-    accumulate_normalized_group_histogram_counts_,
-    allocate_normalized_group_histogram_counts,
-    finalize_normalized_group_histogram_kl,
+    accumulate_grouped_coefficient_cover_metric_,
+    allocate_grouped_coefficient_cover_metric_accumulator,
+    finalize_grouped_coefficient_cover_metric_accumulator,
+    merge_grouped_coefficient_cover_metric_accumulator_,
 )
 
 
@@ -45,18 +47,14 @@ class AudioChirpletTimeMetricAccumulator(NamedTuple):
 
     window_positions_by_ordinal: torch.Tensor
     compact: _CompactAudioTimeBins
-    scalar_counts: torch.Tensor
-    squared_error: torch.Tensor
-    histogram_counts: NormalizedGroupHistogramCounts
+    metric: GroupedCoefficientCoverMetricAccumulator
 
 
 class AudioChirpletTimeMetricSummary(NamedTuple):
     """Conditional value metrics over decoder-present coefficient rows."""
 
     coordinates: torch.Tensor
-    decoder_present_coefficient_mse: torch.Tensor
-    decoder_present_coefficient_histogram_kl: torch.Tensor
-    decoder_present_coefficient_error_energy: torch.Tensor
+    metric: GroupedCoefficientCoverMetricSummary
 
 
 def audio_chirplet_positions_by_packed_ordinal(
@@ -239,26 +237,14 @@ def allocate_audio_chirplet_time_metric_accumulator(
         complete_layout,
     )
     group_count = compact.document_ids.shape[0]
-    histogram_counts = allocate_normalized_group_histogram_counts(
-        complete_layout.rows.addresses,
-        group_count,
-    )
-    accumulator = AudioChirpletTimeMetricAccumulator(
+    return AudioChirpletTimeMetricAccumulator(
         window_positions_by_ordinal=window_positions_by_ordinal,
         compact=compact,
-        scalar_counts=torch.zeros(
+        metric=allocate_grouped_coefficient_cover_metric_accumulator(
+            complete_layout.rows.addresses,
             group_count,
-            dtype=torch.int64,
-            device=complete_layout.rows.addresses.device,
         ),
-        squared_error=torch.zeros(
-            group_count,
-            dtype=torch.float64,
-            device=complete_layout.rows.addresses.device,
-        ),
-        histogram_counts=histogram_counts,
     )
-    return accumulator
 
 
 def accumulate_audio_chirplet_time_metric_cover_(
@@ -280,29 +266,10 @@ def accumulate_audio_chirplet_time_metric_cover_(
             rows.addresses,
         ),
     )
-    scalar_lanes = torch.arange(
-        cover.target_values.shape[1],
-        dtype=torch.int64,
-        device=cover.target_values.device,
-    )
-    target_values = cover.target_values
-    reconstruction_values = cover.reconstruction_values
-    scalar_counts = rows.valid_counts
-    population_sigmas = cover.population_sigmas
-    live = scalar_lanes[None, :] < scalar_counts[:, None]
-    scalar_groups = groups[:, None].expand_as(live)[live]
-    accumulator.scalar_counts.index_add_(0, groups, scalar_counts)
-    accumulator.squared_error.index_add_(
-        0,
+    accumulate_grouped_coefficient_cover_metric_(
+        accumulator.metric,
+        cover,
         groups,
-        cover.squared_error,
-    )
-    accumulate_normalized_group_histogram_counts_(
-        accumulator.histogram_counts,
-        target_values[live],
-        reconstruction_values[live],
-        scalar_groups,
-        population_sigmas[:, None].expand_as(live)[live],
     )
 
 
@@ -312,11 +279,9 @@ def merge_audio_chirplet_time_metric_accumulator_(
 ) -> None:
     """Merge disjoint cover states without reconstructing their row inputs."""
 
-    destination.scalar_counts.add_(source.scalar_counts)
-    destination.squared_error.add_(source.squared_error)
-    destination.histogram_counts.target.add_(source.histogram_counts.target)
-    destination.histogram_counts.reconstruction.add_(
-        source.histogram_counts.reconstruction
+    merge_grouped_coefficient_cover_metric_accumulator_(
+        destination.metric,
+        source.metric,
     )
 
 
@@ -325,30 +290,21 @@ def finalize_audio_chirplet_time_metric_accumulator(
 ) -> AudioChirpletTimeMetricSummary:
     """Finalize decoder-present value metrics after all row covers."""
 
-    scalar_count = accumulator.scalar_counts
-    error = accumulator.squared_error
+    metric = finalize_grouped_coefficient_cover_metric_accumulator(
+        accumulator.metric
+    )
     compact = accumulator.compact
-    occupied = scalar_count > 0
+    group_positions = metric.group_positions
     coordinates = torch.stack(
         (
-            compact.document_ids[occupied],
-            compact.time_bins[occupied],
+            compact.document_ids.index_select(0, group_positions),
+            compact.time_bins.index_select(0, group_positions),
         ),
         dim=1,
     )
-    scalar_count = scalar_count[occupied]
-    error = error[occupied]
-    histogram_kl = finalize_normalized_group_histogram_kl(
-        accumulator.histogram_counts
-    )[occupied]
-    scalar_count_float = scalar_count.to(torch.float64)
     return AudioChirpletTimeMetricSummary(
         coordinates=coordinates,
-        decoder_present_coefficient_mse=(
-            error / scalar_count_float.clamp_min(1.0)
-        ),
-        decoder_present_coefficient_histogram_kl=histogram_kl,
-        decoder_present_coefficient_error_energy=error,
+        metric=metric,
     )
 
 
@@ -420,14 +376,7 @@ def measure_audio_chirplet_relation(
     """Measure support, values, and rate in the declared chirplet frame."""
 
     frame_coordinates = time_summary.coordinates
-    frame_columns = torch.stack(
-        (
-            time_summary.decoder_present_coefficient_mse,
-            time_summary.decoder_present_coefficient_histogram_kl,
-            time_summary.decoder_present_coefficient_error_energy,
-        ),
-        dim=1,
-    )
+    frame_columns = torch.stack(time_summary.metric[1:], dim=1)
     schedule = source.source_schedule
     population = source.population.media
     primary = summary.primary

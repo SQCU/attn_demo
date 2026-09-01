@@ -10,6 +10,7 @@ from .header import (
     PackedAudioChirpletSynthesis,
     TaskMetricRelation,
     TaskMetricTable,
+    sampled_field_domains_equal,
 )
 
 
@@ -32,28 +33,65 @@ class AudioMelRelationConfig(NamedTuple):
     distribution_floor: float
 
 
-class AudioWaveformSynthesisMeasurement(NamedTuple):
-    """Waveform metrics plus the source-owned presentation decision."""
-
-    relation: TaskMetricRelation
-    source_form_reconstruction: PackedAudioChirpletSynthesis | None
-
-
 def audio_mel_relation_config_from_mapping(
     values: Mapping[str, object],
 ) -> AudioMelRelationConfig:
-    return AudioMelRelationConfig(
-        transform=str(values["transform"]),
-        window=str(values["window"]),
-        n_fft=int(values["n_fft"]),
-        window_length=int(values["window_length"]),
-        hop_length=int(values["hop_length"]),
-        mel_bin_count=int(values["mel_bin_count"]),
-        minimum_hz=float(values["minimum_hz"]),
-        maximum_hz=float(values["maximum_hz"]),
-        power=float(values["power"]),
-        log_floor=float(values["log_floor"]),
-        distribution_floor=float(values["distribution_floor"]),
+    """Resolve the exact declared mel-relation configuration."""
+
+    match values:
+        case {
+            "transform": "log_mel_spectrogram_v1" as transform,
+            "window": "hann_periodic_v1" as window,
+            "n_fft": int() as n_fft,
+            "window_length": int() as window_length,
+            "hop_length": int() as hop_length,
+            "mel_bin_count": int() as mel_bin_count,
+            "minimum_hz": (int() | float()) as minimum_hz,
+            "maximum_hz": (int() | float()) as maximum_hz,
+            "power": (int() | float()) as power,
+            "log_floor": (int() | float()) as log_floor,
+            "distribution_floor": (int() | float()) as distribution_floor,
+            **remaining,
+        }:
+            match tuple(remaining):
+                case ():
+                    return AudioMelRelationConfig(
+                        transform=transform,
+                        window=window,
+                        n_fft=int(n_fft),
+                        window_length=int(window_length),
+                        hop_length=int(hop_length),
+                        mel_bin_count=int(mel_bin_count),
+                        minimum_hz=float(minimum_hz),
+                        maximum_hz=float(maximum_hz),
+                        power=float(power),
+                        log_floor=float(log_floor),
+                        distribution_floor=float(distribution_floor),
+                    )
+                case unsupported:
+                    raise TypeError(
+                        "unsupported audio mel relation operands "
+                        f"{unsupported!r}"
+                    )
+        case unsupported:
+            raise TypeError(
+                "unsupported audio mel relation configuration "
+                f"{unsupported!r}"
+            )
+
+
+def audio_waveform_domains_equal(
+    target: PackedAudioClips,
+    reconstruction: PackedAudioChirpletSynthesis,
+) -> bool:
+    """Compare shared sampled-field geometry plus literal audio sample rate."""
+
+    return sampled_field_domains_equal(
+        target.samples.geometry,
+        reconstruction.samples.geometry,
+    ) and torch.equal(
+        reconstruction.sample_rates,
+        torch.full_like(reconstruction.sample_rates, target.sample_rate),
     )
 
 
@@ -124,7 +162,7 @@ def measure_audio_waveform_synthesis_relation(
     target: PackedAudioClips,
     reconstruction: PackedAudioChirpletSynthesis,
     mel: AudioMelRelationConfig,
-) -> AudioWaveformSynthesisMeasurement:
+) -> TaskMetricRelation:
     """Measure documents admitting an exact source-form coordinate join.
 
     Documents join by stable packed ordinal. Sample count, channel count, and
@@ -136,17 +174,6 @@ def measure_audio_waveform_synthesis_relation(
     samples = reconstruction.samples
     document_count = target_samples.geometry.domain_extents.shape[0]
     reconstruction_document_count = samples.geometry.domain_extents.shape[0]
-    source_forms_match = (
-        document_count == reconstruction_document_count
-        and tuple(target_samples.values.shape) == tuple(samples.values.shape)
-        and torch.equal(
-            reconstruction.sample_rates,
-            torch.full_like(
-                reconstruction.sample_rates,
-                target.sample_rate,
-            ),
-        )
-    )
     document_columns = []
     time_sample_ids = []
     time_seconds = []
@@ -178,12 +205,6 @@ def measure_audio_waveform_synthesis_relation(
                         samples.geometry.domain_extents[document],
                     )
                     and target_channel_count == reconstruction_channel_count
-                )
-                source_forms_match = (
-                    source_forms_match
-                    and target_begin == reconstruction_begin
-                    and target_end == reconstruction_end
-                    and coordinates_match
                 )
             case False:
                 reconstruction_begin = 0
@@ -299,69 +320,66 @@ def measure_audio_waveform_synthesis_relation(
             retained_time_sample_ids = torch.cat(time_sample_ids)
             retained_time_seconds = torch.cat(time_seconds)
             retained_time_columns = torch.cat(time_columns)
-    return AudioWaveformSynthesisMeasurement(
-        TaskMetricRelation(
-            basis_name=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
-            retained_population_tables=("secondary_document",),
-            tables=(
-                TaskMetricTable(
-                    name="secondary_document",
-                    axis_names=("source_identity",),
-                    axis_coordinates=target.sample_ids[:, None],
-                    metric_names=(
-                        (
-                            "error_after_source_assigned_chirplet_"
-                            "canonical_dual_mse_v2"
-                        ),
-                        (
-                            "source_assigned_chirplet_canonical_dual_target_"
-                            "amplitude_power_v2"
-                        ),
-                        (
-                            "error_after_source_assigned_chirplet_canonical_dual_"
-                            "normalized_mse_v2"
-                        ),
-                        (
-                            "error_after_source_assigned_chirplet_canonical_dual_"
-                            "snr_db_v2"
-                        ),
-                        "log_mel_spectrogram_mse",
-                        "mel_spectral_convergence",
-                        "mel_energy_symmetric_kl",
+    return TaskMetricRelation(
+        basis_name=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
+        retained_population_tables=("secondary_document",),
+        tables=(
+            TaskMetricTable(
+                name="secondary_document",
+                axis_names=("source_identity",),
+                axis_coordinates=target.sample_ids[:, None],
+                metric_names=(
+                    (
+                        "error_after_source_assigned_chirplet_"
+                        "canonical_dual_mse_v2"
                     ),
-                    metric_columns=torch.stack(tuple(document_columns)),
+                    (
+                        "source_assigned_chirplet_canonical_dual_target_"
+                        "amplitude_power_v2"
+                    ),
+                    (
+                        "error_after_source_assigned_chirplet_canonical_dual_"
+                        "normalized_mse_v2"
+                    ),
+                    (
+                        "error_after_source_assigned_chirplet_canonical_dual_"
+                        "snr_db_v2"
+                    ),
+                    "log_mel_spectrogram_mse",
+                    "mel_spectral_convergence",
+                    "mel_energy_symmetric_kl",
                 ),
-                TaskMetricTable(
-                    name="secondary_mel_time",
-                    axis_names=(
-                        "source_identity",
-                        "mel_frame_center_nanoseconds",
-                    ),
-                    axis_coordinates=torch.stack(
-                        (
-                            retained_time_sample_ids,
-                            torch.round(
-                                retained_time_seconds * 1_000_000_000
-                            ).to(torch.int64),
-                        ),
-                        dim=1,
-                    ),
-                    metric_names=(
-                        "log_mel_spectrogram_mse",
-                        "mel_energy_symmetric_kl",
-                    ),
-                    metric_columns=retained_time_columns,
+                metric_columns=torch.stack(tuple(document_columns)),
+            ),
+            TaskMetricTable(
+                name="secondary_mel_time",
+                axis_names=(
+                    "source_identity",
+                    "mel_frame_center_nanoseconds",
                 ),
+                axis_coordinates=torch.stack(
+                    (
+                        retained_time_sample_ids,
+                        torch.round(
+                            retained_time_seconds * 1_000_000_000
+                        ).to(torch.int64),
+                    ),
+                    dim=1,
+                ),
+                metric_names=(
+                    "log_mel_spectrogram_mse",
+                    "mel_energy_symmetric_kl",
+                ),
+                metric_columns=retained_time_columns,
             ),
         ),
-        reconstruction if source_forms_match else None,
     )
 
 
 __all__ = [
     "AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL",
     "AudioMelRelationConfig",
-    "AudioWaveformSynthesisMeasurement",
     "audio_mel_relation_config_from_mapping",
+    "audio_waveform_domains_equal",
     "measure_audio_waveform_synthesis_relation",
 ]

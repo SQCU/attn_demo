@@ -10,8 +10,12 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 from . import basis_geometry as geometry_schema
 from .basis_rows import PackedBasisLayout
 from .haar import requested_haar_raster_support
-from .sampled_fields import PackedSampledFieldGeometry, PackedSampledFields
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .sampled_fields import (
+    PackedSampledFieldGeometry,
+    PackedSampledFields,
+    packed_sampled_field_geometry,
+)
+from .source_sampling import packed_owner_ids
 
 
 HAAR_SYNTHESIS_LEVEL_COUNT_RECORD = 7100
@@ -123,12 +127,10 @@ def haar_synthesis_geometry(
             pass
         case False:
             return None
-    sample_counts = axis_extents[:, 0] * axis_extents[:, 1]
     return HaarSynthesisGeometry(
-        sampled_field=PackedSampledFieldGeometry(
-            document_offsets=exclusive_prefix_offsets(sample_counts),
-            domain_extents=axis_extents,
-            runtime_scalar_counts=summaries[
+        sampled_field=packed_sampled_field_geometry(
+            axis_extents,
+            summaries[
                 :, geometry_schema.SUMMARY_RUNTIME_SCALAR_COUNT_COLUMN
             ],
         ),

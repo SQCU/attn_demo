@@ -28,7 +28,11 @@ from .basis_rows import PackedBasisLayout
 from .finite_product_chirplet import (
     apply_finite_product_pyramid_inverse_values,
 )
-from .sampled_fields import PackedSampledFieldGeometry, PackedSampledFields
+from .sampled_fields import (
+    PackedSampledFieldGeometry,
+    PackedSampledFields,
+    packed_sampled_field_geometry,
+)
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
@@ -167,17 +171,9 @@ def _audio_chirplet_window_synthesis_operands(
         - functional.chirp_rate_document_offsets[document]
     )
     support = compile_audio_chirplet_window_support(
-        PackedSampledFieldGeometry(
-            document_offsets=functional.sample_counts.new_tensor(
-                (0, int(functional.sample_counts[document]))
-            ),
-            domain_extents=functional.sample_counts[
-                document : document + 1,
-                None,
-            ],
-            runtime_scalar_counts=functional.channel_counts[
-                document : document + 1
-            ],
+        packed_sampled_field_geometry(
+            functional.sample_counts[document : document + 1, None],
+            functional.channel_counts[document : document + 1],
         ),
         functional.chirp_rate_assignment_phases[document : document + 1],
         window_family=window_family,
@@ -268,10 +264,9 @@ def allocate_audio_chirplet_synthesis_accumulator(
 
     return AudioChirpletSynthesisAccumulator(
         functional=functional,
-        sample_geometry=PackedSampledFieldGeometry(
-            document_offsets=output_offsets,
-            domain_extents=functional.sample_counts[:, None],
-            runtime_scalar_counts=functional.channel_counts,
+        sample_geometry=packed_sampled_field_geometry(
+            functional.sample_counts[:, None],
+            functional.channel_counts,
         ),
         numerator=numerator,
         denominator=denominator,

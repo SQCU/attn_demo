@@ -639,7 +639,10 @@ def plan_pulse_echo_source(
     )
     geometry = packed_sampled_field_geometry(
         domain_extents,
-        PULSE_ECHO_RUNTIME_SCALAR_COUNT,
+        domain_extents.new_full(
+            (domain_extents.shape[0],),
+            PULSE_ECHO_RUNTIME_SCALAR_COUNT,
+        ),
     )
     return FiniteProductSourceDocumentPlan(
         source_samples=samples,
@@ -677,7 +680,7 @@ def pulse_echo_task_metric_relation(
     summary: TaskBasisCoefficientMetricSummary,
     evaluation_summary: FiniteProductChirpletEvaluationSummary,
 ) -> TaskMetricRelation:
-    match prepared.realized.source_plan:
+    match prepared.source_authority.source_plan:
         case FiniteProductSourceDocumentPlan() as plan:
             pass
         case unsupported:

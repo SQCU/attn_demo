@@ -51,22 +51,29 @@ def pack_sampled_field_document_values(
 
 def packed_sampled_field_geometry(
     domain_extents: torch.Tensor,
-    runtime_scalar_count: int,
+    runtime_scalar_counts: torch.Tensor,
 ) -> PackedSampledFieldGeometry:
-    """Compile one ragged sampled-field geometry from explicit extents."""
+    """Compile one ragged field geometry from literal document operands."""
 
-    document_count = domain_extents.shape[0]
     return PackedSampledFieldGeometry(
         document_offsets=exclusive_prefix_offsets(
             torch.prod(domain_extents, dim=1)
         ),
         domain_extents=domain_extents,
-        runtime_scalar_counts=torch.full(
-            (document_count,),
-            runtime_scalar_count,
-            dtype=torch.int64,
-            device=domain_extents.device,
-        ),
+        runtime_scalar_counts=runtime_scalar_counts,
+    )
+
+
+def sampled_field_domains_equal(
+    left: PackedSampledFieldGeometry,
+    right: PackedSampledFieldGeometry,
+) -> bool:
+    """Compare the one source-neutral sampled-field domain relation."""
+
+    return (
+        torch.equal(left.document_offsets, right.document_offsets)
+        and torch.equal(left.domain_extents, right.domain_extents)
+        and torch.equal(left.runtime_scalar_counts, right.runtime_scalar_counts)
     )
 
 
@@ -75,5 +82,6 @@ __all__ = [
     "PackedSampledFields",
     "pack_sampled_field_document_values",
     "packed_sampled_field_geometry",
+    "sampled_field_domains_equal",
     "sampled_field_document_ordinals",
 ]

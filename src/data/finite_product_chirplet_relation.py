@@ -32,13 +32,14 @@ from .source_sampling import (
 )
 from .task_metric_relation import (
     BasisCoefficientMetricCover,
-    NormalizedGroupHistogramCounts,
+    GroupedCoefficientCoverMetricAccumulator,
     TaskBasisCoefficientMetricSummary,
     TaskMetricRelation,
     TaskMetricTable,
-    accumulate_normalized_group_histogram_counts_,
-    allocate_normalized_group_histogram_counts,
-    finalize_normalized_group_histogram_kl,
+    accumulate_grouped_coefficient_cover_metric_,
+    allocate_grouped_coefficient_cover_metric_accumulator,
+    finalize_grouped_coefficient_cover_metric_accumulator,
+    merge_grouped_coefficient_cover_metric_accumulator_,
     task_basis_coordinate_metric_relation,
 )
 
@@ -53,9 +54,7 @@ class FiniteProductChirpletEvaluationAccumulator(NamedTuple):
     group_offsets: torch.Tensor
     group_documents: torch.Tensor
     group_temporal_blocks: torch.Tensor
-    scalar_counts: torch.Tensor
-    squared_error: torch.Tensor
-    histogram_counts: NormalizedGroupHistogramCounts
+    metric: GroupedCoefficientCoverMetricAccumulator
     synthesis: FiniteProductChirpletSynthesisAccumulator
 
 
@@ -190,11 +189,6 @@ def allocate_finite_product_chirplet_evaluation_accumulator(
         temporal_axis_count,
     )
     group_count = group_documents.shape[0]
-    scalar_counts = torch.zeros(
-        group_count,
-        dtype=torch.int64,
-        device=complete_layout.rows.addresses.device,
-    )
     return FiniteProductChirpletEvaluationAccumulator(
         source_plan=source_plan,
         block_extents=block_extents,
@@ -203,13 +197,7 @@ def allocate_finite_product_chirplet_evaluation_accumulator(
         group_offsets=group_offsets,
         group_documents=group_documents,
         group_temporal_blocks=group_temporal_blocks,
-        scalar_counts=scalar_counts,
-        squared_error=torch.zeros(
-            group_count,
-            dtype=torch.float64,
-            device=complete_layout.rows.addresses.device,
-        ),
-        histogram_counts=allocate_normalized_group_histogram_counts(
+        metric=allocate_grouped_coefficient_cover_metric_accumulator(
             complete_layout.rows.addresses,
             group_count,
         ),
@@ -239,20 +227,10 @@ def accumulate_finite_product_chirplet_evaluation_span_(
         accumulator.temporal_extents,
         accumulator.group_offsets,
     )
-    accumulator.scalar_counts.index_add_(0, groups, rows.valid_counts)
-    accumulator.squared_error.index_add_(0, groups, cover.squared_error)
-    lanes = torch.arange(
-        cover.target_values.shape[1],
-        dtype=torch.int64,
-        device=cover.target_values.device,
-    )
-    live = lanes[None] < rows.valid_counts[:, None]
-    accumulate_normalized_group_histogram_counts_(
-        accumulator.histogram_counts,
-        cover.target_values[live],
-        cover.reconstruction_values[live],
-        groups[:, None].expand_as(live)[live],
-        cover.population_sigmas[:, None].expand_as(live)[live],
+    accumulate_grouped_coefficient_cover_metric_(
+        accumulator.metric,
+        cover,
+        groups,
     )
     accumulate_finite_product_chirplet_synthesis_span_(
         accumulator.synthesis,
@@ -267,11 +245,9 @@ def merge_finite_product_chirplet_evaluation_accumulator_(
 ) -> None:
     """Merge two disjoint decoder-span folds without replaying their rows."""
 
-    destination.scalar_counts.add_(source.scalar_counts)
-    destination.squared_error.add_(source.squared_error)
-    destination.histogram_counts.target.add_(source.histogram_counts.target)
-    destination.histogram_counts.reconstruction.add_(
-        source.histogram_counts.reconstruction
+    merge_grouped_coefficient_cover_metric_accumulator_(
+        destination.metric,
+        source.metric,
     )
     destination.synthesis.reconstructed.values.add_(
         source.synthesis.reconstructed.values
@@ -283,18 +259,16 @@ def finalize_finite_product_chirplet_evaluation_accumulator(
 ) -> FiniteProductChirpletEvaluationSummary:
     """Finalize coefficient-time state and return the synthesized field."""
 
-    scalar_counts = accumulator.scalar_counts
-    squared_error = accumulator.squared_error
-    occupied = scalar_counts > 0
-    scalar_counts = scalar_counts[occupied]
-    squared_error = squared_error[occupied]
-    histogram_kl = finalize_normalized_group_histogram_kl(
-        accumulator.histogram_counts
-    )[occupied]
-    scalar_counts_float = scalar_counts.to(torch.float64)
-    group_documents = accumulator.group_documents[occupied]
+    metric = finalize_grouped_coefficient_cover_metric_accumulator(
+        accumulator.metric
+    )
+    group_positions = metric.group_positions
+    group_documents = accumulator.group_documents.index_select(
+        0,
+        group_positions,
+    )
     temporal_samples = (
-        accumulator.group_temporal_blocks[occupied]
+        accumulator.group_temporal_blocks.index_select(0, group_positions)
         * accumulator.block_extents.index_select(
             0,
             group_documents,
@@ -320,8 +294,8 @@ def finalize_finite_product_chirplet_evaluation_accumulator(
             ),
             metric_columns=torch.stack(
                 (
-                    squared_error / scalar_counts_float.clamp_min(1.0),
-                    histogram_kl,
+                    metric.decoder_present_coefficient_mse,
+                    metric.decoder_present_coefficient_histogram_kl,
                 ),
                 dim=1,
             ),

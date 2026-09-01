@@ -8,11 +8,13 @@ from .basis_rows import (
     RealizedTaskBasisSelectionRateReceipt,
 )
 from .document_lowering import (
+    CompleteTaskBasisCoefficientStatistics,
     CompleteTaskBasisDocuments,
     SelectedTaskBasisDocuments,
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
+    PackedBasisCompleteRowRoute,
 )
 
 
@@ -32,18 +34,25 @@ class CoefficientRowSelectionPreparation(NamedTuple):
     )
 
 
-class RealizedTaskBasisSource(NamedTuple):
-    """One planned source analysis and PDF reused across budget draws."""
+class TaskBasisSourceValueAuthority(NamedTuple):
+    """Source-owned operands sufficient for arbitrary lazy coefficient reads."""
 
     source_case: object
     source: object
     source_plan: object
+
+
+class RealizedTaskBasisSource(NamedTuple):
+    """One planned source analysis and PDF reused across budget draws."""
+
+    source_authority: TaskBasisSourceValueAuthority
     complete: CompleteTaskBasisDocuments
     complete_coefficient_pdf: torch.Tensor
 
 
 class PreparedTaskBasisAutoencoding(NamedTuple):
-    realized: RealizedTaskBasisSource
+    source_authority: TaskBasisSourceValueAuthority
+    complete_statistics: CompleteTaskBasisCoefficientStatistics
     target: SelectedTaskBasisDocuments
     selection_rate: RealizedTaskBasisSelectionRateReceipt
     encoder: BasisEncoderTensorPacket
@@ -52,8 +61,9 @@ class PreparedTaskBasisAutoencoding(NamedTuple):
 class PreparedTaskBasisMicrobatch(NamedTuple):
     """One packed ragged relation plus its external sampling receipt."""
 
-    prepared_sources: tuple[PreparedTaskBasisAutoencoding, ...]
+    source_authorities: tuple[TaskBasisSourceValueAuthority, ...]
     encoder: BasisEncoderTensorPacket
+    complete_row_route: PackedBasisCompleteRowRoute
     document_member_names: tuple[str, ...]
 
 
@@ -61,6 +71,7 @@ __all__ = [
     "PreparedTaskBasisAutoencoding",
     "PreparedTaskBasisMicrobatch",
     "RealizedTaskBasisSource",
+    "TaskBasisSourceValueAuthority",
     "CoefficientRowSelectionPreparation",
     "UniformIntegerCoefficientRowBudgetDistribution",
 ]

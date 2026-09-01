@@ -25,10 +25,10 @@ from .audio_media import (
     PackedAudioClips,
 )
 from .header import (
-    PackedSampledFieldGeometry,
     PackedSampledFields,
     exclusive_prefix_offsets,
     mix_uint64,
+    packed_sampled_field_geometry,
     unsigned_remainder,
 )
 from .dataset_service import (
@@ -950,10 +950,9 @@ def decode_audio_opus_donor_selection(
                 device=target,
                 non_blocking=target.type == "cuda",
             ),
-            geometry=PackedSampledFieldGeometry(
-                document_offsets=offsets.to(device=target),
-                domain_extents=sample_counts.to(device=target)[:, None],
-                runtime_scalar_counts=torch.full(
+            geometry=packed_sampled_field_geometry(
+                sample_counts.to(device=target)[:, None],
+                torch.full(
                     (sample_counts.shape[0],),
                     population.manifest.channel_count,
                     dtype=torch.int64,

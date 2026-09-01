@@ -105,7 +105,7 @@ def audio_chirplet_task_metric_relation(
 ) -> TaskMetricRelation:
     """Measure the exact source-assigned chirplet task representation."""
 
-    match prepared.realized.source_plan:
+    match prepared.source_authority.source_plan:
         case PlannedAudioChirpletSource() as planned:
             measured = measure_audio_chirplet_relation(
                 planned.selection,

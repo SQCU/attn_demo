@@ -140,7 +140,7 @@ def finalize_haar_task_basis_interpretation(
 ) -> TaskBasisInterpretation:
     """Finalize the existing secondary metric and presentation operands."""
 
-    match prepared.realized.source_plan:
+    match prepared.source_authority.source_plan:
         case HaarTaskBasisSourcePlan(source_identities=source_identities):
             pass
         case unsupported:
@@ -171,7 +171,7 @@ def finalize_haar_task_basis_interpretation(
             source_form_reconstruction = None
             relation = undefined_packed_field_temporal_metric_relation(
                 source_identities,
-                prepared.target.complete.statistics.support_rms,
+                prepared.complete_statistics.support_rms,
                 functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
                 temporal_axis_names=(),
                 support_axis_names=("vertical", "horizontal"),

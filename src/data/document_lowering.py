@@ -304,12 +304,14 @@ class CompleteTaskBasisCoefficientStatistics(NamedTuple):
 
     ``row_energy`` contains one live-lane squared L2 norm per complete row.
     ``support_rms`` contains the declared row-L2 RMS per document. Geometry
-    Q16, document energy, and intrinsic critical epsilon are deterministic
-    shared reductions of this product and the complete layout.
+    Q16 and intrinsic critical epsilon are deterministic shared reductions of
+    this product and the complete layout. ``document_energy`` is the one
+    retained document reduction of ``row_energy``.
     """
 
     row_energy: torch.Tensor
     support_rms: torch.Tensor
+    document_energy: torch.Tensor
 
 
 def complete_task_basis_coefficient_statistics(
@@ -332,6 +334,7 @@ def complete_task_basis_coefficient_statistics(
         )
         .sqrt()
         .clamp_min(torch.finfo(row_energy.dtype).tiny),
+        document_energy=document_energy,
     )
 
 
@@ -342,7 +345,6 @@ class CompleteTaskBasisDocuments(NamedTuple):
     layout: CompleteTaskBasisDocumentLayout
     geometry: PackedIntegerDescriptorRows
     intrinsic_critical_epsilon: PackedBasisCriticalEpsilonField
-    coefficient_energy: torch.Tensor
 
 
 class SelectedTaskBasisDocumentLayout(NamedTuple):
@@ -354,10 +356,9 @@ class SelectedTaskBasisDocumentLayout(NamedTuple):
 
 
 class SelectedTaskBasisDocuments(NamedTuple):
-    """One complete target and its realized conditioning relation."""
+    """One realized conditioning relation without copied complete authority."""
 
     rows: PackedBasisRows
-    complete: CompleteTaskBasisDocuments
     geometry: PackedIntegerDescriptorRows
     realized_topology: PackedBasisRefinementTopology
     retained_coefficient_energy: torch.Tensor
@@ -382,7 +383,7 @@ def materialize_selected_task_basis_documents(
         ):
             pass
     rows = PackedBasisRows(selected_values, selected_rows)
-    retained_energy = complete.coefficient_energy.new_zeros(
+    retained_energy = complete.statistics.document_energy.new_zeros(
         selected_rows.document_offsets.shape[0] - 1
     ).index_add(
         0,
@@ -395,7 +396,6 @@ def materialize_selected_task_basis_documents(
     )
     target = SelectedTaskBasisDocuments(
         rows,
-        complete,
         selected_geometry,
         realized_topology,
         retained_energy,
@@ -466,11 +466,6 @@ def complete_task_basis_documents_from_statistics(
     coefficient_counts = rows.document_offsets.diff()
     document_count = rows.document_offsets.shape[0] - 1
     row_energy = statistics.row_energy
-    coefficient_energy = torch.zeros(
-        document_count,
-        dtype=row_energy.dtype,
-        device=row_energy.device,
-    ).index_add(0, rows.document_ids, row_energy)
     serialized_log_epsilon = torch.log(
         (
             row_energy.sqrt()
@@ -515,7 +510,6 @@ def complete_task_basis_documents_from_statistics(
                 source_positions,
             ),
         ),
-        coefficient_energy=coefficient_energy,
     )
 
 

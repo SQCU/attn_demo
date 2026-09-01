@@ -42,6 +42,7 @@ from src.data.header import (
 from src.data.audio_waveform_relation import (
     AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
     audio_mel_relation_config_from_mapping,
+    audio_waveform_domains_equal,
     measure_audio_waveform_synthesis_relation,
 )
 
@@ -140,7 +141,7 @@ def interpret_audio_chirplet_output(
     """Measure one already-finalized streamed canonical-dual source form."""
 
     reconstruction = summary.reconstruction
-    match prepared.realized.source_plan:
+    match prepared.source_authority.source_plan:
         case PlannedAudioChirpletSource(selection=selection):
             target = sample_audio_chirplet_source_clips(
                 selection,
@@ -150,17 +151,22 @@ def interpret_audio_chirplet_output(
             raise TypeError(
                 f"audio interpretation has no planned source {unsupported!r}"
             )
-    measurement = measure_audio_waveform_synthesis_relation(
+    relation = measure_audio_waveform_synthesis_relation(
         target,
         reconstruction,
         audio_mel_relation_config_from_mapping(
             evaluation_configuration["secondary_metrics"]["audio_synthesis"]
         ),
     )
+    match audio_waveform_domains_equal(target, reconstruction):
+        case True:
+            source_form_reconstruction = reconstruction
+        case False:
+            source_form_reconstruction = None
     return TaskBasisInterpretation(
-        relation=measurement.relation,
+        relation=relation,
         target=target,
-        reconstruction=measurement.source_form_reconstruction,
+        reconstruction=source_form_reconstruction,
     )
 
 
