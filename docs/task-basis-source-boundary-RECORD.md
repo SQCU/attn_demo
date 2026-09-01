@@ -1140,3 +1140,29 @@ into the contractually fixed three-column training telemetry.
 
 Static reference sweeps and `git diff --check` are clean. No source or
 configuration was executed, no test was created, and pytest was not invoked.
+
+## R33 — 2026-08-31 — pushed cardinality-collapse integration receipt
+
+Commit `58debbef0f279e1129b6de67375821c9aa1ab640` (`Collapse coefficient
+cardinality ownership`) was pushed to `origin/main` and workstation branch
+`runtime/shared-representation-collapse` before source execution. The clean
+Mac checkout compiled `codec`, `src`, and `tools`.
+
+A fresh detached ws-2 worktree at
+`/home/user/attn_demo-runtime-58debbef` resolved that exact revision, compiled
+the same source sets in the frozen environment, and imported the shared
+header, epsilon-ZTC relation, bounded document execution, DNN task-basis
+operations, central source integration, checkpoint evaluation, ordinary
+trainer, and autoembedding trainer. The joint configuration receipt was:
+
+> ```text
+> TORCH 2.13.0+cu130
+> REVISION 58debbef0f279e1129b6de67375821c9aa1ab640
+> SOURCE_CASES ('HaarTaskBasisConfig', 'AudioChirpletConfig',
+>               'MotionChirpletConfig', 'PulseEchoConfig')
+> ```
+
+Both checkouts remained clean. This is bounded compilation/import/configuration
+evidence, not a task run, source-data round trip, pre-read rejection
+measurement, or four-source acceptance result. No test was created and pytest
+was not invoked.
