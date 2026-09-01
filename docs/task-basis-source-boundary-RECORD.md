@@ -1235,3 +1235,71 @@ The detached workstation worktree remained clean. This is compile/import
 integration evidence only. It is not source-data execution, a donor-service
 experiment, pre-read rejection measurement, training, task evaluation, or the
 heterogeneous four-source acceptance run.
+
+## R36 — 2026-08-31 — shared audio topology and forward source identity
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records deletion of two more reverse/recomputed paths under that
+authority.
+
+`src/data/audio_chirplet_frame.py` is now the one audio-owned value-free window
+support and pyramid compiler. Audio analysis and synthesis consume the same
+`AudioChirpletWindowSupport` and `FiniteProductPyramidStructure`; the analysis
+module's four private window/pyramid carrier types and two private compilers,
+the synthesis module's `_window_relation`, and the combined
+`coarse_to_fine_pyramid_inverse` interface are deleted. The finite-product
+inverse consumes an already-compiled structure, whose emissions carry their
+exact extents, instead of recomputing the stage lattice and orientation shapes.
+
+Artifact source identity now flows in one direction from the selected
+`TaskBasisSourceCase`. The checkpoint evaluator resolves its literal name once,
+uses it for the member report, and passes it through source artifact publication
+into the source-form receipt. `task_basis_artifact_receipt` consumes that exact
+field and still compares it with the member report. The former table that
+reverse-inferred a source case from a pair of descriptive functional and
+presentation strings is deleted. The receipt format is bumped to
+`source_selected_presentation_artifacts_v4_literal_source_case_document_row_budget_distribution`;
+there is no compatibility fallback.
+
+`task_basis_microbatch_sampling.py` now consumes only member-name tuples and
+returns name/identity groups. Source-case lookup occurs once in the integration
+module. Removing the sampler's import of `task_basis_source_case` breaks the
+former header cycle, so its four shared products and operations are now exported
+through `src.data.header` and the trainers import them there.
+
+Finally, complete packet-layout construction consumes the value-free
+`PackedBasisRowLayout` directly. It no longer calls `complete_task_basis_rows`
+merely to discover row count, device, and refinement stage before discarding the
+values.
+
+The commit is net plus one line because the new 249-line shared audio structure
+owner replaces dispersed analysis/synthesis implementations while the same
+revision adds explicit artifact identity and the cycle-free sampling contract.
+Static reference sweeps found no old inverse, window compiler/relation, artifact
+format, or reverse source inference. No test was created and pytest was not
+invoked.
+
+## R37 — 2026-08-31 — pushed topology/source-identity integration receipt
+
+Commit `edbd42d5af43b2e25dbd9249d150c1d0f8620a4f` (`Unify audio topology and
+source identity flow`) was pushed to `origin/main` and workstation branch
+`runtime/shared-representation-collapse` before workstation execution. The
+committed Mac checkout compiled the repository and imported the shared header,
+central source operations, evidence receipt, audio frame/analysis/synthesis,
+finite-product transform, and microbatch sampler from the frozen environment.
+
+A fresh detached ws-2 worktree at
+`/home/user/attn_demo-runtime-edbd42d5` resolved the exact pushed revision. Its
+frozen environment compiled `codec`, `src`, and `tools`, then imported the same
+modules plus checkpoint evaluation, ordinary training, and autoembedding
+training:
+
+> ```text
+> REVISION edbd42d5af43b2e25dbd9249d150c1d0f8620a4f
+> TORCH 2.13.0+cu130
+> accelerator-imports-ok
+> ```
+
+The detached workstation worktree remained clean. This is compile/import
+integration evidence only, not source-data execution, training, evaluation,
+pre-read rejection measurement, or four-source acceptance.
