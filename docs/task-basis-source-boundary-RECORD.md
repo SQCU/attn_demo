@@ -1068,3 +1068,32 @@ clean. No source or configuration has been executed at this working-tree
 revision, so this record advances the structural evidence but does not claim
 pre-read rejection, runtime correctness, training, evaluation, or four-source
 acceptance. Those bounded-materialization frontiers remain partial.
+
+## R31 — 2026-08-31 — pushed topology/materialization integration receipt
+
+Commit `8f28982f832499418ff40889620fdecf171f5aa9` (`Separate coefficient
+topology from materialization`) was pushed to `origin/main` and workstation
+branch `runtime/shared-representation-collapse` before source execution. The
+Mac checkout compiled `codec`, `src`, and `tools` with `python3 -m compileall`
+and remained clean.
+
+A new detached ws-2 worktree at
+`/home/user/attn_demo-runtime-8f28982f` resolved the exact same full revision.
+Its frozen environment compiled `codec`, `src`, and `tools`, imported the
+shared header; Haar, audio, motion, and pulse source analysis; all four source
+evaluators; shared source integration; DNN task-basis operations; remote
+experiment control; ordinary training; and autoembedding training. The loaded
+joint configuration resolved this literal relation:
+
+> ```text
+> TORCH 2.13.0+cu130
+> REVISION 8f28982f832499418ff40889620fdecf171f5aa9
+> SOURCE_CASES ('HaarTaskBasisConfig', 'AudioChirpletConfig',
+>               'MotionChirpletConfig', 'PulseEchoConfig')
+> ```
+
+The detached workstation checkout remained clean. This is compilation,
+import, and configuration-integration evidence only. It is not a source-data
+round trip, donor-service experiment, pre-read rejection measurement, training
+run, task evaluation, or heterogeneous four-source acceptance result. No test
+file was created and pytest was not invoked.

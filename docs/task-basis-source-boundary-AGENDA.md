@@ -103,13 +103,13 @@
   those products before their coefficient analysis; audio also compiles each
   window/pyramid value plan before PCM gather. Active integration still
   materializes every complete coefficient value before the shared selection
-  caller. (R29, R30)
+  caller. (R29, R30, R31)
 - [~] The complete-row PDF plus scalar-budget reduction can select the closed
   refinement graph from layout and topology alone. Active callers still invoke
   it through a value-bearing complete document, so rejected descendant
   intervals are not yet removed before source read, coefficient
   materialization, transfer, embedding, sequence allocation, and attention.
-  (R29, R30)
+  (R29, R30, R31)
 - [ ] One retained four-source run demonstrates the shared boundary without a
   source-analysis allocation failure.
 
