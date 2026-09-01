@@ -1969,3 +1969,24 @@ checkpoint evaluator proceeded through those modules and stopped only when the
 Mac environment's installed `de_fault_transformer` requested unavailable
 `triton`; no accelerator import success is claimed locally. No persistent test
 or fixture was created, and pytest was not invoked.
+
+## R52 — 2026-09-01 — pushed clean-worktree import receipt
+
+Commit `eb4e47acff45235e6f0cbdfa2dec7effc04c58d7` was pushed to
+`origin/main` and workstation branch `runtime/shared-representation-collapse`
+before workstation execution. A clean detached ws-2 worktree at
+`/home/user/attn_demo-runtime-eb4e47ac` resolved that exact revision. Its
+frozen environment compiled `src`, `codec`, and `tools` and imported the shared
+header, central source integration, checkpoint evaluator, ordinary trainer,
+and autoembedding trainer:
+
+> ```text
+> REMOTE_REVISION eb4e47acff45235e6f0cbdfa2dec7effc04c58d7
+> REMOTE_TORCH 2.13.0+cu130
+> REMOTE_IMPORTS ok
+> ```
+
+This is a committed import receipt, not a numerical source round trip,
+pre-read acquisition measurement, task evaluation, training run, or
+four-source acceptance. No persistent test or fixture was created, and pytest
+was not invoked.
