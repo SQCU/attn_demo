@@ -308,16 +308,6 @@ def _archive_document_reduction(
     )
 
 
-def _pad_scalar_lanes(values: torch.Tensor, capacity: int) -> torch.Tensor:
-    return torch.cat(
-        (
-            values,
-            values.new_zeros(values.shape[0], capacity - values.shape[1]),
-        ),
-        dim=1,
-    )
-
-
 def prepare_haar_document_layouts(
     compilations: tuple[
         tuple[
@@ -374,16 +364,9 @@ def _haar_document_reductions_relation(
     document_values, document_support_rms = zip(*documents, strict=True)
     device = document_values[0].device
     support_rms = torch.stack(document_support_rms)
-    channel_counts = prepared_layout.runtime_scalar_counts
-    channel_capacity = int(channel_counts.max())
     prepared = materialize_prepared_source_documents(
         prepared_layout,
-        torch.cat(
-            tuple(
-                _pad_scalar_lanes(values, channel_capacity)
-                for values in document_values
-            )
-        ),
+        document_values,
         support_rms_log2_q16(support_rms),
     )
     return AnalyzedTaskBasisSource(
@@ -397,6 +380,7 @@ def _haar_document_reductions_relation(
             dtype=torch.int64,
             device=device,
         ),
+        produced_complete_coefficient_pdf=None,
     )
 
 

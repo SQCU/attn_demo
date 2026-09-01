@@ -60,10 +60,9 @@ class AudioChirpletRateAuthoritySelection(NamedTuple):
     donor_selection: PackedAudioOpusDonorSelection
 
 
-class PackedAudioChirpletDonorEvidence(NamedTuple):
-    """Complete-row Opus telescope PDF and compact rate/document receipts."""
+class PackedAudioChirpletDonorMetricReceipt(NamedTuple):
+    """Compact rate/document reductions retained after policy realization."""
 
-    complete_coefficient_pdf: torch.Tensor
     comparator_coefficient_counts: torch.Tensor
     coefficient_distortion: torch.Tensor
     positive_distortion_reduction: torch.Tensor
@@ -71,6 +70,13 @@ class PackedAudioChirpletDonorEvidence(NamedTuple):
     configured_bitrate_bits_per_second: torch.Tensor
     actual_bitrate_bits_per_second: torch.Tensor
     transport: AudioOpusDonorTransportTelemetry
+
+
+class AudioChirpletDonorPrior(NamedTuple):
+    """Transient complete-row policy input plus its compact metric receipt."""
+
+    complete_coefficient_pdf: torch.Tensor
+    metrics: PackedAudioChirpletDonorMetricReceipt
 
 
 class AudioChirpletSourceEvidence(NamedTuple):
@@ -82,7 +88,7 @@ class AudioChirpletSourceEvidence(NamedTuple):
     """
 
     source_clips: PackedAudioClips
-    donor_evidence: PackedAudioChirpletDonorEvidence
+    donor_receipt: PackedAudioChirpletDonorMetricReceipt
 
 
 def audio_chirplet_rate_authority_from_source_configuration(
@@ -212,12 +218,12 @@ def sample_opus_packet_donor_observation(
             raise TypeError(f"unsupported audio rate selection {unsupported!r}")
 
 
-def audio_chirplet_donor_evidence(
+def audio_chirplet_donor_prior(
     complete: CompleteTaskBasisDocuments,
     generator_to_serialized_row_positions: torch.Tensor,
     chirplet: AudioChirpletConfig,
     observation: PackedDecodedAudioOpusDonor,
-) -> PackedAudioChirpletDonorEvidence:
+) -> AudioChirpletDonorPrior:
     """Reduce the complete Opus rate telescope to one row-aligned PDF.
 
     The decoded ladder is rate-major: document ``k * D + d`` reanalyzes the
@@ -239,12 +245,13 @@ def audio_chirplet_donor_evidence(
         observation.refit_clips.sample_ids,
         chirplet,
     )
-    refit_values = materialize_audio_complete_frame_values(
+    refit_document_values = materialize_audio_complete_frame_values(
         observation.refit_clips.samples.values,
         observation.refit_clips.sample_rate,
         chirplet,
         refit_plan,
     )
+    refit_values = torch.cat(refit_document_values)
     refit_documents = packed_owner_ids(
         refit_plan.coefficients.document_offsets
     )
@@ -313,32 +320,35 @@ def audio_chirplet_donor_evidence(
         complete_coefficient_pdf,
         torch.ones_like(complete_coefficient_pdf),
     )
-    return PackedAudioChirpletDonorEvidence(
+    return AudioChirpletDonorPrior(
         complete_coefficient_pdf=complete_coefficient_pdf,
-        comparator_coefficient_counts=torch.bincount(
-            target_rows.layout.document_ids[positive_telescope_rows],
-            minlength=document_count,
+        metrics=PackedAudioChirpletDonorMetricReceipt(
+            comparator_coefficient_counts=torch.bincount(
+                target_rows.layout.document_ids[positive_telescope_rows],
+                minlength=document_count,
+            ),
+            coefficient_distortion=coefficient_distortion,
+            positive_distortion_reduction=positive_distortion_reduction,
+            encoded_byte_counts=observation.encoded_byte_counts,
+            configured_bitrate_bits_per_second=(
+                observation.configured_bitrate_bits_per_second
+            ),
+            actual_bitrate_bits_per_second=(
+                observation.actual_bitrate_bits_per_second
+            ),
+            transport=observation.transport,
         ),
-        coefficient_distortion=coefficient_distortion,
-        positive_distortion_reduction=positive_distortion_reduction,
-        encoded_byte_counts=observation.encoded_byte_counts,
-        configured_bitrate_bits_per_second=(
-            observation.configured_bitrate_bits_per_second
-        ),
-        actual_bitrate_bits_per_second=(
-            observation.actual_bitrate_bits_per_second
-        ),
-        transport=observation.transport,
     )
 
 
 __all__ = [
+    "AudioChirpletDonorPrior",
     "AudioChirpletSourceEvidence",
     "AudioChirpletRateAuthorityPopulation",
     "AudioChirpletRateAuthoritySelection",
     "OpusPacketReanalysisRateAuthorityConfig",
-    "PackedAudioChirpletDonorEvidence",
-    "audio_chirplet_donor_evidence",
+    "PackedAudioChirpletDonorMetricReceipt",
+    "audio_chirplet_donor_prior",
     "audio_chirplet_rate_authority_from_source_configuration",
     "open_audio_chirplet_rate_authority",
     "sample_opus_packet_donor_observation",

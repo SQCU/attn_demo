@@ -125,8 +125,8 @@ class FiniteProductChirpletAnalysisPlan(NamedTuple):
     generator_document_offsets: torch.Tensor
 
 
-class PackedFiniteProductChirpletRows(NamedTuple):
-    """Analyzed values and their source-owned support statistic.
+class FiniteProductChirpletDocumentAnalysis(NamedTuple):
+    """Per-document analyzed values and their source-owned support statistic.
 
     ``support_rms`` is the exact
     ``document_coefficient_row_l2_rms_v1`` tensor over the live interleaved
@@ -134,7 +134,7 @@ class PackedFiniteProductChirpletRows(NamedTuple):
     geometry Q16 summary; it is not neural input/output preconditioning.
     """
 
-    values: torch.Tensor
+    document_values: tuple[torch.Tensor, ...]
     support_rms: torch.Tensor
 
 
@@ -975,11 +975,11 @@ def compile_finite_product_chirplet_structure(
 def analyze_finite_product_chirplets(
     fields: sampled_fields.PackedSampledFields,
     plan: FiniteProductChirpletAnalysisPlan,
-) -> PackedFiniteProductChirpletRows:
+) -> FiniteProductChirpletDocumentAnalysis:
     """Attach FFT and pyramid values to one precompiled complete relation."""
 
     frequency_count = int(torch.prod(plan.block_extents))
-    value_parts: list[torch.Tensor] = []
+    document_values: list[torch.Tensor] = []
     support_rms_parts: list[torch.Tensor] = []
     document_count = fields.geometry.document_offsets.shape[0] - 1
     for document in range(document_count):
@@ -988,7 +988,7 @@ def analyze_finite_product_chirplets(
         block_begin = int(plan.blocks.document_offsets[document])
         block_end = int(plan.blocks.document_offsets[document + 1])
         local_blocks = block_end - block_begin
-        document_part_begin = len(value_parts)
+        value_parts: list[torch.Tensor] = []
         block_spectra = _analyze_document(
             fields.values[field_begin:field_end],
             fields.geometry.domain_extents[document],
@@ -1026,14 +1026,16 @@ def analyze_finite_product_chirplets(
                         fields.values.shape[1] * 2,
                     )
                 )
+        values = torch.cat(value_parts)
+        document_values.append(values)
         support_rms_parts.append(
             _document_support_rms(
-                torch.cat(value_parts[document_part_begin:]),
+                values,
                 fields.geometry.runtime_scalar_counts[document],
             )
         )
-    return PackedFiniteProductChirpletRows(
-        values=torch.cat(value_parts),
+    return FiniteProductChirpletDocumentAnalysis(
+        document_values=tuple(document_values),
         support_rms=torch.stack(support_rms_parts),
     )
 
@@ -1353,7 +1355,7 @@ __all__ = [
     "FiniteProductPyramidEmission",
     "FiniteProductPyramidStructure",
     "PackedFiniteProductBlockCoordinates",
-    "PackedFiniteProductChirpletRows",
+    "FiniteProductChirpletDocumentAnalysis",
     "RecoveredFiniteProductChirpletFunctional",
     "analyze_finite_product_chirplets",
     "apply_finite_product_pyramid_inverse_values",

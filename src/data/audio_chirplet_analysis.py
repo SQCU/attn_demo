@@ -393,7 +393,7 @@ def materialize_audio_complete_frame_values(
     sample_rate: int,
     config: AudioChirpletConfig,
     plan: AudioCompleteFrameAnalysisPlan,
-) -> torch.Tensor:
+) -> tuple[torch.Tensor, ...]:
     """Materialize values in the plan's document-major generator row order."""
 
     configured_rates = torch.tensor(
@@ -429,9 +429,10 @@ def materialize_audio_complete_frame_values(
             )
         )
 
-    value_parts: list[torch.Tensor] = []
+    document_values: list[torch.Tensor] = []
     document_count = plan.coefficients.document_offsets.shape[0] - 1
     for document in range(document_count):
+        value_parts: list[torch.Tensor] = []
         for coefficients, structure in zip(
             family_coefficients,
             plan.window_structures,
@@ -461,7 +462,8 @@ def materialize_audio_complete_frame_values(
                         generator.pyramid,
                     )
                 )
-    return torch.cat(value_parts)
+        document_values.append(torch.cat(value_parts))
+    return tuple(document_values)
 
 
 def _axis_geometry(
@@ -749,7 +751,7 @@ def analyze_audio_chirplet_complete_frame(
             device=prepared_layout.rows.document_ids.device,
         ),
     )
-    generator_values = materialize_audio_complete_frame_values(
+    generator_document_values = materialize_audio_complete_frame_values(
         clips.samples.values,
         clips.sample_rate,
         config,
@@ -758,12 +760,16 @@ def analyze_audio_chirplet_complete_frame(
     generator_document_ids = packed_owner_ids(
         plan.coefficients.document_offsets
     )
-    row_energy = live_row_energy(
-        generator_values,
-        plan.coefficients.runtime_scalar_counts.index_select(
-            0,
-            generator_document_ids,
-        ),
+    row_energy = torch.cat(
+        tuple(
+            live_row_energy(
+                values,
+                plan.coefficients.runtime_scalar_counts[document].expand(
+                    values.shape[0]
+                ),
+            )
+            for document, values in enumerate(generator_document_values)
+        )
     )
     analysis_counts = plan.coefficients.document_offsets.diff()
     support_rms = document_coefficient_row_l2_rms(
@@ -774,7 +780,7 @@ def analyze_audio_chirplet_complete_frame(
     )
     prepared = materialize_prepared_source_documents(
         prepared_layout,
-        generator_values,
+        generator_document_values,
         support_rms_log2_q16(support_rms),
     )
     complete = complete_task_basis_documents(

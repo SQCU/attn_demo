@@ -682,10 +682,23 @@ def lower_declared_document_layout(
 
 def materialize_prepared_source_documents(
     layout: PreparedSourceDocumentLayout,
-    source_values: torch.Tensor,
+    source_document_values: tuple[torch.Tensor, ...],
     support_rms_log2_q16: torch.Tensor,
 ) -> PreparedSourceDocumentValues:
-    """Attach source-order values through the layout's sole row swizzle."""
+    """Pack heterogeneous value lanes and apply the sole row swizzle."""
+
+    scalar_capacity = max(
+        values.shape[1] for values in source_document_values
+    )
+    source_values = torch.cat(
+        tuple(
+            torch.nn.functional.pad(
+                values,
+                (0, scalar_capacity - values.shape[1]),
+            )
+            for values in source_document_values
+        )
+    )
 
     return PreparedSourceDocumentValues(
         source_values.index_select(0, layout.serialized_input_row_positions),

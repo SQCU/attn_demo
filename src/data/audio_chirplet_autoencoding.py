@@ -7,9 +7,10 @@ import torch
 
 from .audio_chirplet_analysis import analyze_audio_chirplet_complete_frame
 from .audio_chirplet_rate_authority import (
+    AudioChirpletDonorPrior,
     AudioChirpletRateAuthorityPopulation,
     AudioChirpletSourceEvidence,
-    audio_chirplet_donor_evidence,
+    audio_chirplet_donor_prior,
     open_audio_chirplet_rate_authority,
     sample_opus_packet_donor_observation,
     sample_opus_source_clips,
@@ -117,18 +118,22 @@ def analyze_audio_chirplet_source(
         descriptor_width=int(metadata["descriptor_width"]),
     )
     complete = complete_analysis.complete
-    donor = audio_chirplet_donor_evidence(
+    donor = audio_chirplet_donor_prior(
         complete,
         complete_analysis.generator_to_serialized_row_positions,
         chirplet,
         observation,
     )
+    match donor:
+        case AudioChirpletDonorPrior(complete_coefficient_pdf, metrics):
+            source_reference = AudioChirpletSourceEvidence(
+                source_clips=clips,
+                donor_receipt=metrics,
+            )
     return AnalyzedTaskBasisSource(
         complete=complete,
-        source_reference=AudioChirpletSourceEvidence(
-            clips,
-            donor,
-        ),
+        source_reference=source_reference,
+        produced_complete_coefficient_pdf=complete_coefficient_pdf,
     )
 
 

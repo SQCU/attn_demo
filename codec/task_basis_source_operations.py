@@ -28,7 +28,9 @@ from src.data.audio_chirplet_autoencoding import (
     audio_chirplet_coefficient_row_boundary,
     open_audio_chirplet_source,
 )
-from src.data.audio_chirplet_rate_authority import AudioChirpletSourceEvidence
+from src.data.audio_chirplet_rate_authority import (
+    AudioChirpletSourceEvidence,
+)
 from src.data.audio_chirplet_task_relation import (
     audio_chirplet_task_metric_relation,
 )
@@ -212,12 +214,16 @@ def prepare_analyzed_task_basis_source_autoencoding(
         case AnalyzedTaskBasisSource(
             complete=complete_documents,
             source_reference=source_reference,
+            produced_complete_coefficient_pdf=(
+                produced_complete_coefficient_pdf
+            ),
         ):
             pass
         case unsupported:
             raise TypeError(
                 f"unsupported analyzed task-basis source {unsupported!r}"
             )
+    del analyzed
     complete_rows = complete_task_basis_rows(complete_documents)
     match source_case, source_reference:
         case AudioChirpletConfig(), AudioChirpletSourceEvidence():
@@ -263,11 +269,16 @@ def prepare_analyzed_task_basis_source_autoencoding(
         case (
             "opus_rate_telescope_complete_coefficient_rows_v1",
             AudioChirpletConfig(),
-            AudioChirpletSourceEvidence(donor_evidence=donor_evidence),
+            AudioChirpletSourceEvidence(),
         ):
-            complete_coefficient_pdf = (
-                donor_evidence.complete_coefficient_pdf
-            )
+            match produced_complete_coefficient_pdf:
+                case torch.Tensor() as complete_coefficient_pdf:
+                    pass
+                case unsupported:
+                    raise TypeError(
+                        "audio Opus prior is absent from analyzed source "
+                        f"{unsupported!r}"
+                    )
         case unsupported:
             raise TypeError(
                 "unsupported complete coefficient-row PDF producer and "
@@ -282,6 +293,7 @@ def prepare_analyzed_task_basis_source_autoencoding(
         source_identities,
         replay_seed=selection_replay_seed,
     )
+    del complete_coefficient_pdf, produced_complete_coefficient_pdf
     return PreparedTaskBasisAutoencoding(
         source_reference=source_reference,
         target=target,

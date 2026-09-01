@@ -550,7 +550,7 @@ def prepare_complete_finite_product_chirplet_documents(
     support_rms = analyzed.support_rms
     prepared = materialize_prepared_source_documents(
         prepared_layout,
-        analyzed.values,
+        analyzed.document_values,
         support_rms_log2_q16(support_rms),
     )
     return complete_task_basis_documents(

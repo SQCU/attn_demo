@@ -22,7 +22,7 @@ def _audio_codec_donor_rate_table(
 ) -> TaskMetricTable:
     """Retain only source-owned Opus evidence, without selection receipts."""
 
-    evidence = source_evidence.donor_evidence
+    evidence = source_evidence.donor_receipt
     bitrate_count, document_count = evidence.coefficient_distortion.shape
     source_identities = source_evidence.source_clips.sample_ids[None].expand(
         bitrate_count,

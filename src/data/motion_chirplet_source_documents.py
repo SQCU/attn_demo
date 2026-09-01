@@ -274,6 +274,7 @@ def analyze_motion_chirplet_source(
     return AnalyzedTaskBasisSource(
         complete=complete,
         source_reference=fields,
+        produced_complete_coefficient_pdf=None,
     )
 
 
