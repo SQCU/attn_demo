@@ -299,13 +299,12 @@ from .product_refinement import (
     source_order_values,
     mixed_radix_coordinates,
     mixed_radix_ordinals,
-    _event_digits,
-    _schedule_suffix_divisors,
     construct_product_refinement_index,
     dyadic_product_schedule,
     lexicographic_relation_order,
     pack_product_refinement_indices,
     refinement_schedule_event_rows,
+    schedule_morton_digits,
 )
 from .task_basis_document_execution import (
     task_basis_population_normalized_span_error,
@@ -319,8 +318,6 @@ from .task_basis_microbatch_sampling import (
 )
 from .task_metric_relation import (
     BasisCoefficientMetricCover,
-    GroupedCoefficientCoverMetricAccumulator,
-    GroupedCoefficientCoverMetricSummary,
     PackedTaskMetricCoordinateRows,
     TaskBasisCoefficientMetricAccumulator,
     TaskBasisCoefficientMetricSummary,
@@ -328,27 +325,15 @@ from .task_metric_relation import (
     TaskMetricTable,
     accumulate_task_basis_coefficient_metric_baseline_cover_,
     accumulate_task_basis_coefficient_metric_cover_,
-    accumulate_grouped_coefficient_cover_metric_,
-    accumulate_grouped_coordinate_covariance_,
     allocate_task_basis_coefficient_metric_accumulator,
-    allocate_grouped_coefficient_cover_metric_accumulator,
-    allocate_grouped_coordinate_covariance_accumulator,
     basis_coefficient_metric_cover,
-    epsilon_rate_observation_metric_table,
     finalize_task_basis_coefficient_metric_accumulator,
-    finalize_grouped_coefficient_cover_metric_accumulator,
-    finalize_grouped_coordinate_covariance,
-    mixed_radix_ordinals_from_task_metric_coordinate_rows,
     normalized_group_histogram_kl,
-    realized_coefficient_selection_metric_table,
     task_metric_table,
     task_basis_coordinate_metric_relation,
     packed_task_metric_coordinate_rows,
     concatenate_packed_task_metric_coordinate_rows,
-    prepend_packed_task_metric_coordinate_column,
     task_metric_coordinate_column,
-    task_metric_coordinate_rows_from_mixed_radix_ordinals,
-    select_packed_task_metric_coordinate_rows,
 )
 from .grouped_reductions import grouped_mean, grouped_sum
 from .packed_literal_interleave import (
@@ -367,18 +352,7 @@ from .audio_chirplet_synthesis import (
 from .audio_media import PackedAudioClips
 from .audio_waveform_relation import (
     AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
-    audio_mel_relation_config_from_mapping,
     measure_audio_waveform_synthesis_relation,
-)
-from .audio_chirplet_relation import (
-    AudioChirpletTimeMetricAccumulator,
-    AudioChirpletTimeMetricSummary,
-    accumulate_audio_chirplet_time_metric_cover_,
-    allocate_audio_chirplet_time_metric_accumulator,
-    audio_chirplet_positions_by_packed_ordinal,
-    finalize_audio_chirplet_time_metric_accumulator,
-    measure_audio_chirplet_relation,
-    normalized_audio_chirplet_metric_coordinates,
 )
 from .haar_source_form import (
     HAAR_SYNTHESIS_LEVEL_COUNT_RECORD,
@@ -390,59 +364,10 @@ from .haar_source_form import (
     haar_synthesis_geometry,
 )
 from .finite_product_chirplet_relation import (
-    FiniteProductChirpletEvaluationAccumulator,
-    FiniteProductChirpletEvaluationSummary,
     accumulate_finite_product_chirplet_evaluation_span_,
     allocate_finite_product_chirplet_evaluation_accumulator,
-    finite_product_chirplet_metric_coordinate_scales,
-    finite_product_chirplet_task_metric_relation,
     finalize_finite_product_chirplet_evaluation_accumulator,
 )
-
-
-def schedule_morton_digits(
-    coordinates: torch.Tensor,
-    schedule: ProductRefinementSchedule,
-) -> torch.Tensor:
-    """Decode full-depth generalized-Morton digits for finest-lattice rows.
-
-    This is the plane-order implementation's digit decoder; it applies the
-    same per-event reduction the causal index construction uses internally.
-    """
-
-    values = torch.as_tensor(coordinates, dtype=torch.int64)
-    event_count = schedule.stage_event_axis_ids.shape[0]
-    stage_count = schedule.stage_event_offsets.shape[0] - 1
-    stages = torch.full(
-        (values.shape[0],),
-        stage_count,
-        dtype=torch.int64,
-        device=values.device,
-    )
-    positions = torch.arange(
-        values.shape[0],
-        dtype=torch.int64,
-        device=values.device,
-    )
-    divisors, axis_ids, radices = _schedule_suffix_divisors(
-        schedule,
-        device=values.device,
-    )
-    return torch.stack(
-        tuple(
-            _event_digits(
-                values,
-                stages,
-                positions,
-                event,
-                divisors,
-                axis_ids,
-                radices,
-            )
-            for event in range(event_count)
-        ),
-        dim=1,
-    )
 
 
 def schedule_morton_order(
@@ -519,9 +444,6 @@ __all__ = [
     "CHIRP_RATE_Q16_DENOMINATOR",
     "BasisEncoderTensorPacket",
     "AudioChirpletSynthesisAccumulator",
-    "AudioChirpletTimeMetricAccumulator",
-    "AudioChirpletTimeMetricSummary",
-    "audio_chirplet_positions_by_packed_ordinal",
     "AudioChirpletWindowPyramidStructure",
     "AudioChirpletWindowSupport",
     "BasisCompleteRowMembershipIndex",
@@ -558,10 +480,6 @@ __all__ = [
     "FiniteProductChirpletDocumentValueSelection",
     "FiniteProductChirpletRequestedValuePlan",
     "FiniteProductChirpletSynthesisAccumulator",
-    "FiniteProductChirpletEvaluationAccumulator",
-    "FiniteProductChirpletEvaluationSummary",
-    "GroupedCoefficientCoverMetricAccumulator",
-    "GroupedCoefficientCoverMetricSummary",
     "FiniteProductPyramidRequestedValueRelation",
     "FiniteProductPyramidStructure",
     "HaarSynthesisGeometry",
@@ -623,23 +541,16 @@ __all__ = [
     "coefficient_population_preconditioning_from_mapping",
     "analyze_selected_finite_product_chirplets",
     "accumulate_audio_chirplet_synthesis_span_",
-    "accumulate_audio_chirplet_time_metric_cover_",
     "allocate_audio_chirplet_synthesis_accumulator",
-    "allocate_audio_chirplet_time_metric_accumulator",
     "finalize_audio_chirplet_synthesis_accumulator",
-    "finalize_audio_chirplet_time_metric_accumulator",
     "frozen_epsilon_ztc_model_artifact_reference_from_mapping",
     "frozen_epsilon_ztc_model_artifact_reference_mapping",
     "frozen_epsilon_ztc_model_artifact_manifest_mapping",
-    "measure_audio_chirplet_relation",
-    "normalized_audio_chirplet_metric_coordinates",
     "accumulate_finite_product_chirplet_synthesis_span_",
     "allocate_finite_product_chirplet_synthesis_accumulator",
     "accumulate_finite_product_chirplet_evaluation_span_",
     "allocate_finite_product_chirplet_evaluation_accumulator",
     "finalize_finite_product_chirplet_evaluation_accumulator",
-    "finite_product_chirplet_metric_coordinate_scales",
-    "finite_product_chirplet_task_metric_relation",
     "accumulate_haar_raster_synthesis_span_",
     "allocate_haar_raster_synthesis_accumulator",
     "finalize_haar_raster_synthesis_accumulator",
@@ -652,10 +563,6 @@ __all__ = [
     "accumulate_task_basis_coefficient_metric_cover_",
     "allocate_task_basis_coefficient_metric_accumulator",
     "finalize_task_basis_coefficient_metric_accumulator",
-    "accumulate_grouped_coordinate_covariance_",
-    "allocate_grouped_coordinate_covariance_accumulator",
-    "finalize_grouped_coordinate_covariance",
-    "epsilon_rate_observation_metric_table",
     "construct_product_refinement_index",
     "coefficient_population_sigmas",
     "apply_finite_product_pyramid_inverse_values",
@@ -714,7 +621,6 @@ __all__ = [
     "critical_epsilon_field",
     "refinement_topology",
     "right_closed_counter_uniforms",
-    "realized_coefficient_selection_metric_table",
     "refinement_schedule_event_rows",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "RateDistortionPriorRows",
@@ -739,10 +645,6 @@ __all__ = [
     "task_basis_microbatch_source_groups",
     "uniform_task_basis_microbatch_selections",
     "uniform_complete_coefficient_row_pdf",
-    "accumulate_grouped_coefficient_cover_metric_",
-    "allocate_grouped_coefficient_cover_metric_accumulator",
-    "finalize_grouped_coefficient_cover_metric_accumulator",
-    "mixed_radix_ordinals_from_task_metric_coordinate_rows",
     "normalized_group_histogram_kl",
     "open_frozen_epsilon_ztc_model_artifact_catalog",
     "grouped_mean",
@@ -751,13 +653,9 @@ __all__ = [
     "task_basis_coordinate_metric_relation",
     "packed_task_metric_coordinate_rows",
     "concatenate_packed_task_metric_coordinate_rows",
-    "prepend_packed_task_metric_coordinate_column",
     "task_metric_coordinate_column",
-    "task_metric_coordinate_rows_from_mixed_radix_ordinals",
-    "select_packed_task_metric_coordinate_rows",
     "load_verified_frozen_epsilon_ztc_checkpoint_envelope",
     "unsigned_remainder",
     "audio_chirplet_root_time_extent",
-    "audio_mel_relation_config_from_mapping",
     "measure_audio_waveform_synthesis_relation",
 ]

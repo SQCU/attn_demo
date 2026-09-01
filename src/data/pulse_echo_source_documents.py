@@ -18,19 +18,15 @@ import torch
 
 from .header import (
     FiniteProductSourceDocumentPlan,
-    FiniteProductChirpletEvaluationSummary,
     FiniteProductChirpletFunctional,
     FiniteProductRequestedSourceBlockRelation,
     FiniteProductTaskBasisValueRequest,
     PackedSampledFields,
-    TaskMetricRelation,
-    TaskBasisCoefficientMetricSummary,
     box_muller_normal,
     compile_finite_product_task_basis_document_plan,
     coordinate_uniforms,
     empty_geometry_payload_rows,
     finite_product_chirplet_functional_from_mapping,
-    finite_product_chirplet_task_metric_relation,
     float_range,
     integer_range,
     mixed_stream_seed,
@@ -634,25 +630,6 @@ def plan_pulse_echo_source(
     )
 
 
-def pulse_echo_task_metric_relation(
-    source_identities: torch.Tensor,
-    summary: TaskBasisCoefficientMetricSummary,
-    evaluation_summary: FiniteProductChirpletEvaluationSummary,
-) -> TaskMetricRelation:
-    return finite_product_chirplet_task_metric_relation(
-        source_identities,
-        summary,
-        evaluation_summary,
-        basis_name="finite_product_pulse_echo_chirplet_v1",
-        retained_population_tables=(
-            "document",
-            "coefficient_time",
-            "coefficient_error_covariance",
-            "coefficient_component_histogram",
-        ),
-    )
-
-
 __all__ = [
     "PulseEchoConfig",
     "PulseEchoSource",
@@ -661,5 +638,4 @@ __all__ = [
     "open_pulse_echo_source",
     "plan_pulse_echo_source",
     "pulse_echo_config_from_mapping",
-    "pulse_echo_task_metric_relation",
 ]

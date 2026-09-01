@@ -647,10 +647,12 @@ def epsilon_ztc_complete_coefficient_row_pdf(
     ``select_coefficient_row_pdf_budget`` owns the one ancestor-closure and
     exact node-cost reduction.
 
-    Each document's nonlinear edge/atom integral is folded through bounded
-    tensor covers.  No complete Cartesian pair relation is allocated.  Field
-    evaluation, segmented integration, scatter, and gather remain independent
-    of source kind, support rank, arity, or refinement depth.
+    Edge-level offsets define the one packed ragged edge/measure relation.
+    Fixed-capacity physical covers lower that relation to segmented
+    log-sum-exp reductions, without document-, edge-, or atom-level Python
+    control flow and without allocating its complete Cartesian expansion.
+    Field evaluation, segmented integration, scatter, and gather remain
+    independent of source kind, support rank, arity, or refinement depth.
     """
 
     index = complete_edge_field.index
@@ -757,90 +759,126 @@ def epsilon_ztc_complete_coefficient_row_pdf(
                 "epsilon-ZTC PDF integration requires the canonical packed "
                 "document-contiguous CSR edge order"
             )
-    edge_document_counts = torch.bincount(
+    edge_atom_counts = rate_document_offsets.diff().index_select(
+        0,
         edge_documents,
-        minlength=document_count,
     )
-    edge_document_offsets = exclusive_prefix_offsets(edge_document_counts)
+    edge_pair_offsets = exclusive_prefix_offsets(edge_atom_counts)
+    match bool(
+        (edge_pair_offsets[1:] > edge_pair_offsets[:-1]).all().item()
+    ):
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "epsilon-ZTC edge/measure pair offsets overflowed their "
+                "packed int64 relation"
+            )
     edge_log_priority = field_values.new_full(
         (child_nodes.shape[0],),
         -torch.inf,
     )
     measure_log_mass = torch.log(measure_mass)
-    host_edge_document_offsets = edge_document_offsets.to(
-        device="cpu"
-    ).tolist()
-    host_rate_document_offsets = rate_document_offsets.to(
-        device="cpu"
-    ).tolist()
-    for document_position in range(document_count):
-        edge_begin = host_edge_document_offsets[document_position]
-        edge_end = host_edge_document_offsets[document_position + 1]
-        atom_begin = host_rate_document_offsets[document_position]
-        atom_end = host_rate_document_offsets[document_position + 1]
-        atom_count = atom_end - atom_begin
-        edge_cover_capacity = max(
-            1,
-            _EPSILON_ZTC_PAIR_COVER_CAPACITY // atom_count,
+    pair_count = int(edge_pair_offsets[-1].to(device="cpu"))
+    for pair_cover_begin in range(
+        0,
+        pair_count,
+        _EPSILON_ZTC_PAIR_COVER_CAPACITY,
+    ):
+        pair_cover_end = min(
+            pair_cover_begin + _EPSILON_ZTC_PAIR_COVER_CAPACITY,
+            pair_count,
         )
-        for edge_cover_begin in range(
-            edge_begin,
-            edge_end,
-            edge_cover_capacity,
-        ):
-            edge_cover_end = min(
-                edge_cover_begin + edge_cover_capacity,
-                edge_end,
-            )
-            covered_critical = field_values[
-                edge_cover_begin:edge_cover_end,
-                0,
-            ]
-            covered_precision = field_values[
-                edge_cover_begin:edge_cover_end,
-                1,
-            ]
-            covered_log_priority = field_values.new_full(
-                (edge_cover_end - edge_cover_begin,),
-                -torch.inf,
-            )
-            atom_cover_capacity = max(
-                1,
-                _EPSILON_ZTC_PAIR_COVER_CAPACITY
-                // max(1, edge_cover_end - edge_cover_begin),
-            )
-            for atom_cover_begin in range(
-                atom_begin,
-                atom_end,
-                atom_cover_capacity,
-            ):
-                atom_cover_end = min(
-                    atom_cover_begin + atom_cover_capacity,
-                    atom_end,
+        pair_positions = torch.arange(
+            pair_cover_begin,
+            pair_cover_end,
+            dtype=torch.int64,
+            device=field_values.device,
+        )
+        pair_edges = torch.searchsorted(
+            edge_pair_offsets[1:],
+            pair_positions,
+            right=True,
+        )
+        pair_documents = edge_documents.index_select(0, pair_edges)
+        pair_atoms = (
+            rate_document_offsets.index_select(0, pair_documents)
+            + pair_positions
+            - edge_pair_offsets.index_select(0, pair_edges)
+        )
+        pair_field_values = field_values.index_select(0, pair_edges)
+        pair_log_priority = (
+            measure_log_mass.index_select(0, pair_atoms)
+            + torch.nn.functional.logsigmoid(
+                pair_field_values[:, 1]
+                * (
+                    pair_field_values[:, 0]
+                    - measure_log_epsilon.index_select(0, pair_atoms)
                 )
-                covered_log_epsilon = measure_log_epsilon[
-                    atom_cover_begin:atom_cover_end
-                ]
-                covered_log_mass = measure_log_mass[
-                    atom_cover_begin:atom_cover_end
-                ]
-                covered_log_priority = torch.logaddexp(
-                    covered_log_priority,
-                    torch.logsumexp(
-                        covered_log_mass[None, :]
-                        + torch.nn.functional.logsigmoid(
-                            covered_precision[:, None]
-                            * (
-                                covered_critical[:, None]
-                                - covered_log_epsilon[None, :]
-                            )
-                        ),
-                        dim=1,
-                    ),
-                )
-            edge_log_priority[
-                edge_cover_begin:edge_cover_end
-            ] = covered_log_priority
+            )
+        )
+
+        segment_starts = torch.ones_like(pair_edges, dtype=torch.bool)
+        segment_starts[1:] = pair_edges[1:] != pair_edges[:-1]
+        pair_segment_ids = segment_starts.to(torch.int64).cumsum(0) - 1
+        segment_log_max = pair_log_priority.new_full(
+            pair_log_priority.shape,
+            -torch.inf,
+        )
+        segment_log_max.scatter_reduce_(
+            0,
+            pair_segment_ids,
+            pair_log_priority,
+            reduce="amax",
+            include_self=True,
+        )
+        pair_log_max = segment_log_max.index_select(
+            0,
+            pair_segment_ids,
+        )
+        finite_pair_segment = torch.isfinite(pair_log_max)
+        finite_pair_log_priority = torch.where(
+            finite_pair_segment,
+            pair_log_priority,
+            torch.zeros_like(pair_log_priority),
+        )
+        finite_pair_log_max = torch.where(
+            finite_pair_segment,
+            pair_log_max,
+            torch.zeros_like(pair_log_max),
+        )
+        segment_scaled_mass = torch.zeros_like(pair_log_priority)
+        segment_scaled_mass.index_add_(
+            0,
+            pair_segment_ids,
+            torch.exp(
+                finite_pair_log_priority - finite_pair_log_max
+            )
+            * finite_pair_segment.to(pair_log_priority.dtype),
+        )
+        present_segment_ids = pair_segment_ids[segment_starts]
+        covered_edges = pair_edges[segment_starts]
+        covered_log_max = segment_log_max.index_select(
+            0,
+            present_segment_ids,
+        )
+        covered_scaled_mass = segment_scaled_mass.index_select(
+            0,
+            present_segment_ids,
+        )
+        covered_log_priority = torch.where(
+            torch.isfinite(covered_log_max),
+            covered_log_max + torch.log(covered_scaled_mass),
+            torch.full_like(covered_log_max, -torch.inf),
+        )
+        edge_log_priority.index_copy_(
+            0,
+            covered_edges,
+            torch.logaddexp(
+                edge_log_priority.index_select(0, covered_edges),
+                covered_log_priority,
+            ),
+        )
 
     edge_document_log_scale = field_values.new_full(
         (document_count,),

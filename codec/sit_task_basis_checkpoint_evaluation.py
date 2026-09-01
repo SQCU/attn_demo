@@ -281,7 +281,7 @@ class RepresentativeArtifactPublication(NamedTuple):
 class SourceGroupSelectionEvaluation(NamedTuple):
     task_relation: object
     secondary_relation: object | None
-    artifact_publications: tuple[RepresentativeArtifactPublication, ...]
+    artifact_publication: RepresentativeArtifactPublication | None
 
 
 class EvaluationSelectionProduct(NamedTuple):
@@ -362,7 +362,6 @@ def _source_group_selection_evaluation(
     source_case_identity: str,
     source_group: PreparedTaskBasisSourceGroup,
     summary: ConditionedTaskBasisEvaluationSummary,
-    evaluation_configuration: Mapping[str, object],
     device: torch.device,
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
@@ -372,40 +371,39 @@ def _source_group_selection_evaluation(
 ) -> SourceGroupSelectionEvaluation:
     prepared = source_group.prepared
     task_relation = conditioned_task_basis_metric_relation(
-        source_case,
-        prepared,
+        source_case_identity,
         summary,
     )
     interpretation = interpret_task_basis_output(
         source_case,
-        evaluation_configuration,
         prepared.source_authority,
         summary,
     )
-    artifact_publications = tuple(
-        RepresentativeArtifactPublication(
-            source_identities=(source_identity,),
-            reconstruction_receipt=(
-                _consume_required_source_form_artifacts(
-                    source_case,
-                    source_case_identity,
-                    device,
-                    interpretation,
-                    task_relation,
-                    selection_preparation,
-                    selection_replay_seed,
-                    (source_identity,),
-                    presentation_configuration,
-                    output_directory / "artifacts",
-                )
-            ),
-        )
-        for source_identity in representative_source_identities
-    )
+    match representative_source_identities:
+        case ():
+            artifact_publication = None
+        case source_identities:
+            artifact_publication = RepresentativeArtifactPublication(
+                source_identities=source_identities,
+                reconstruction_receipt=(
+                    _consume_required_source_form_artifacts(
+                        source_case,
+                        source_case_identity,
+                        device,
+                        interpretation,
+                        task_relation,
+                        selection_preparation,
+                        selection_replay_seed,
+                        source_identities,
+                        presentation_configuration,
+                        output_directory / "artifacts",
+                    )
+                ),
+            )
     return SourceGroupSelectionEvaluation(
         task_relation=task_relation,
         secondary_relation=interpretation.relation,
-        artifact_publications=artifact_publications,
+        artifact_publication=artifact_publication,
     )
 
 
@@ -439,16 +437,22 @@ def _accumulate_source_group_selection_evaluation(
             pass
         case relation:
             accumulator.secondary_relation_arrivals.publish(relation)
-    for publication in evaluation.artifact_publications:
-        accumulator.published_representative_source_identities.extend(
-            publication.source_identities
-        )
-        accumulator.artifact_receipts.append(
-            {
-                **publication.reconstruction_receipt,
-                "publication_case": "model_reconstruction",
-            }
-        )
+    match evaluation.artifact_publication:
+        case None:
+            pass
+        case RepresentativeArtifactPublication(
+            source_identities,
+            reconstruction_receipt,
+        ):
+            accumulator.published_representative_source_identities.extend(
+                source_identities
+            )
+            accumulator.artifact_receipts.append(
+                {
+                    **reconstruction_receipt,
+                    "publication_case": "model_reconstruction",
+                }
+            )
 
 
 def _representative_artifact_publication_receipt(
@@ -740,7 +744,6 @@ def _evaluate_selection_product(
             task_basis_source_case_name(state.member.source_case),
             source_group,
             summary,
-            state.evaluation,
             device,
             product.selection_preparation,
             product.selection_replay_seed,

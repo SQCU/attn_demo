@@ -12,9 +12,6 @@ from .header import (
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
     PackedBasisRowLayout,
-    TaskBasisCoefficientMetricSummary,
-    TaskMetricRelation,
-    task_basis_coordinate_metric_relation,
 )
 from .haar_coefficient_source import (
     compile_haar_document_layout,
@@ -89,23 +86,6 @@ def haar_task_basis_config_from_mapping(
             raise TypeError(
                 f"unsupported Haar task-basis configuration {unsupported!r}"
             )
-
-
-def haar_task_metric_relation(
-    source_identities: torch.Tensor,
-    summary: TaskBasisCoefficientMetricSummary,
-) -> TaskMetricRelation:
-    return task_basis_coordinate_metric_relation(
-        summary,
-        source_identities,
-        basis_name="orthonormal_haar_2d_v1",
-        scalar_axis_name="channel",
-        retained_population_tables=(
-            "document",
-            "coefficient_error_covariance",
-            "coefficient_component_histogram",
-        ),
-    )
 
 
 def open_haar_task_basis_source(
@@ -238,7 +218,6 @@ __all__ = [
     "compile_requested_haar_task_basis_values",
     "haar_task_basis_config_from_mapping",
     "haar_coefficient_row_boundary",
-    "haar_task_metric_relation",
     "materialize_requested_haar_task_basis_values",
     "open_haar_task_basis_source",
     "plan_haar_task_basis_source",

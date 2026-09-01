@@ -14,9 +14,9 @@ from codec.document_presentation import (
     publish_source_form_image_artifacts,
 )
 from codec.field_temporal_metric_relation import (
-    packed_field_temporal_metric_relation,
+    packed_field_source_form_interpretation,
     selected_representative_packed_field_pairs,
-    undefined_packed_field_temporal_metric_relation,
+    undefined_packed_field_source_form_interpretation,
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
@@ -142,31 +142,18 @@ def finalize_haar_task_basis_interpretation(
             source_form_reconstruction = (
                 finalize_haar_raster_synthesis_accumulator(reconstruction)
             )
-            relation = packed_field_temporal_metric_relation(
+            return packed_field_source_form_interpretation(
                 source_identities,
                 target,
                 source_form_reconstruction,
                 functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
-                temporal_axis_names=(),
-                temporal_axis_ordinals=(),
-                support_axis_names=("vertical", "horizontal"),
-                support_axis_ordinals=(0, 1),
             )
         case _:
-            target = None
-            source_form_reconstruction = None
-            relation = undefined_packed_field_temporal_metric_relation(
+            return undefined_packed_field_source_form_interpretation(
                 source_identities,
                 support_rms,
                 functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
-                temporal_axis_names=(),
-                support_axis_names=("vertical", "horizontal"),
             )
-    return TaskBasisInterpretation(
-        relation=relation,
-        target=target,
-        reconstruction=source_form_reconstruction,
-    )
 
 
 def publish_haar_task_basis_evaluation_artifacts(

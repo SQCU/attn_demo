@@ -9,19 +9,15 @@ import torch
 
 from .header import (
     FiniteProductSourceDocumentPlan,
-    FiniteProductChirpletEvaluationSummary,
     FiniteProductChirpletFunctional,
     FiniteProductTaskBasisValueRequest,
     PackedSampledFieldGeometry,
     PackedSampledFields,
-    TaskMetricRelation,
-    TaskBasisCoefficientMetricSummary,
     box_muller_normal,
     compile_finite_product_task_basis_document_plan,
     counter_uniforms,
     empty_geometry_payload_rows,
     finite_product_chirplet_functional_from_mapping,
-    finite_product_chirplet_task_metric_relation,
     integer_range,
     pack_sampled_field_document_values,
     packed_sampled_field_geometry,
@@ -398,32 +394,12 @@ def _axis_spacings(
     return numerators, denominators
 
 
-def motion_chirplet_task_metric_relation(
-    source_identities: torch.Tensor,
-    summary: TaskBasisCoefficientMetricSummary,
-    evaluation_summary: FiniteProductChirpletEvaluationSummary,
-) -> TaskMetricRelation:
-    return finite_product_chirplet_task_metric_relation(
-        source_identities,
-        summary,
-        evaluation_summary,
-        basis_name="finite_product_motion_chirplet_r3_t1_v1",
-        retained_population_tables=(
-            "document",
-            "coefficient_time",
-            "coefficient_error_covariance",
-            "coefficient_component_histogram",
-        ),
-    )
-
-
 __all__ = [
     "MotionChirpletConfig",
     "MotionChirpletSource",
     "acquire_requested_motion_source_values",
     "materialize_motion_evaluation_sampled_fields",
     "motion_chirplet_config_from_mapping",
-    "motion_chirplet_task_metric_relation",
     "open_motion_chirplet_source",
     "plan_motion_chirplet_source",
 ]

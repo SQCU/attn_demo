@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import NamedTuple
-
 import torch
 
 from codec.document_presentation import (
@@ -20,21 +18,14 @@ from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
     AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
     AudioChirpletSynthesisAccumulator,
-    AudioChirpletTimeMetricAccumulator,
-    AudioChirpletTimeMetricSummary,
     BasisCoefficientMetricCover,
     CoefficientRowSelectionPreparation,
     PackedAudioClips,
-    PackedBasisLayout,
     PackedAudioChirpletSynthesis,
     TaskMetricRelation,
-    accumulate_audio_chirplet_time_metric_cover_,
-    allocate_audio_chirplet_time_metric_accumulator,
-    finalize_audio_chirplet_time_metric_accumulator,
     accumulate_audio_chirplet_synthesis_span_,
     allocate_audio_chirplet_synthesis_accumulator,
     finalize_audio_chirplet_synthesis_accumulator,
-    audio_mel_relation_config_from_mapping,
     measure_audio_waveform_synthesis_relation,
 )
 
@@ -44,85 +35,44 @@ _AUDIO_PRESENTATION_FUNCTIONAL = (
 )
 
 
-class AudioChirpletEvaluationAccumulator(NamedTuple):
-    """One source-owned fold state for task-time and source-form evaluation."""
-
-    time_metric: AudioChirpletTimeMetricAccumulator
-    synthesis: AudioChirpletSynthesisAccumulator
-
-
-class AudioChirpletEvaluationSummary(NamedTuple):
-    """Final audio coefficient-time and canonical-dual results."""
-
-    time_metric: AudioChirpletTimeMetricSummary
-    reconstruction: PackedAudioChirpletSynthesis
-
-
 def allocate_audio_chirplet_evaluation_accumulator(
     recovered_geometry,
-    complete_layout: PackedBasisLayout,
-) -> AudioChirpletEvaluationAccumulator:
-    """Allocate compact audio state before the decoder's span sweep."""
+) -> AudioChirpletSynthesisAccumulator:
+    """Allocate exact canonical-dual state before the decoder span sweep."""
 
-    synthesis = allocate_audio_chirplet_synthesis_accumulator(
-        recovered_geometry
-    )
-    return AudioChirpletEvaluationAccumulator(
-        time_metric=allocate_audio_chirplet_time_metric_accumulator(
-            synthesis.functional,
-            complete_layout,
-        ),
-        synthesis=synthesis,
-    )
+    return allocate_audio_chirplet_synthesis_accumulator(recovered_geometry)
 
 
 def accumulate_audio_chirplet_evaluation_span_(
-    accumulator: AudioChirpletEvaluationAccumulator,
+    accumulator: AudioChirpletSynthesisAccumulator,
     cover: BasisCoefficientMetricCover,
 ) -> None:
-    """Fold one decoder-owned span through both audio evaluation relations."""
+    """Fold one decoder-owned span through exact canonical-dual synthesis."""
 
-    accumulate_audio_chirplet_time_metric_cover_(
-        accumulator.time_metric,
-        accumulator.synthesis.functional,
-        cover,
-    )
     accumulate_audio_chirplet_synthesis_span_(
-        accumulator.synthesis,
+        accumulator,
         cover.reconstruction_values,
         cover.layout,
     )
 
 
 def finalize_audio_chirplet_evaluation_accumulator(
-    accumulator: AudioChirpletEvaluationAccumulator,
-) -> AudioChirpletEvaluationSummary:
-    """Finalize audio-owned state without materializing coefficient rows."""
+    accumulator: AudioChirpletSynthesisAccumulator,
+) -> PackedAudioChirpletSynthesis:
+    """Finalize exact canonical-dual synthesis."""
 
-    return AudioChirpletEvaluationSummary(
-        time_metric=finalize_audio_chirplet_time_metric_accumulator(
-            accumulator.time_metric
-        ),
-        reconstruction=finalize_audio_chirplet_synthesis_accumulator(
-            accumulator.synthesis
-        ),
-    )
+    return finalize_audio_chirplet_synthesis_accumulator(accumulator)
 
 
 def interpret_audio_chirplet_output(
-    evaluation_configuration: Mapping[str, object],
     target: PackedAudioClips,
-    summary: AudioChirpletEvaluationSummary,
+    reconstruction: PackedAudioChirpletSynthesis,
 ) -> TaskBasisInterpretation:
     """Measure one already-finalized streamed canonical-dual source form."""
 
-    reconstruction = summary.reconstruction
     relation, source_form_reconstruction = measure_audio_waveform_synthesis_relation(
         target,
         reconstruction,
-        audio_mel_relation_config_from_mapping(
-            evaluation_configuration["secondary_metrics"]["audio_synthesis"]
-        ),
     )
     return TaskBasisInterpretation(
         relation=relation,
@@ -182,8 +132,6 @@ def publish_audio_chirplet_evaluation_artifacts(
 
 
 __all__ = [
-    "AudioChirpletEvaluationAccumulator",
-    "AudioChirpletEvaluationSummary",
     "accumulate_audio_chirplet_evaluation_span_",
     "allocate_audio_chirplet_evaluation_accumulator",
     "finalize_audio_chirplet_evaluation_accumulator",

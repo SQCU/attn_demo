@@ -63,6 +63,10 @@
   its second selectable producer, and its separate publisher are deleted.
   Retained end-to-end numerical and four-source evidence remains open.
   (R13, R15, R18, R19, R21)
+- [x] Lower the packed present-edge field and ragged budget measure to the
+  complete-row PDF through one bounded segmented edge×measure reduction. No
+  document, edge, or atom Python loop or per-document CPU offset relation
+  remains. (R22)
 - [x] Frozen-online execution consumes the verified artifact identity without
   importing publication authority or requiring the deployment checkout HEAD to
   equal its retained producer revision. Clean committed revision derivation

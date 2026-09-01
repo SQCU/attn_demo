@@ -2571,3 +2571,56 @@ commit rather than rewriting its evidence.
 
 No test or fixture was created, pytest was not invoked, and no training,
 checkpoint evaluation, or artifact publication was run.
+
+## R71 — 2026-09-01 — remove post-selection coordinate forks
+
+Authority — User, 2026-09-01:
+
+> 'duplicated source transport' 'duplicated checkpoint evaluatoin' 'duplicated s tructural match integration module' all of that has to be corrected in turn to avoid even the appearance of forking or cased-by-document tensor operations or data preparation specializations after we have selected coefficients of a certain dimensionality and sparsity pattern from a signal source.
+
+Implementation — the shared coefficient metric accumulator now retains only
+total task-coefficient MSE, population-normalized task-coefficient MSE, and
+scalar-lane histogram KL. Selection/support counts, precision/recall,
+conditioning-policy decompositions, and their cross-term are no longer
+published metric columns. The coefficient-error covariance and
+coefficient-time tables, selection and epsilon-rate observation tables,
+source-specific temporal/Mel/histogram relations, mixed-radix metric-coordinate
+helpers, per-source coordinate names and normalization operands, and their
+header exports are deleted. Named source-form MSE begins only after terminal
+exact synthesis. Historical temporal/covariance execution recorded in R48 and
+R49 remains evidence about those revisions, not current requirement or output
+authority.
+
+Terminal exact source synthesis remains source-owned. Its packed decoded
+metadata partition now uses one compact set of contiguous document/row group
+boundaries instead of expanding a row-sized document-to-source routing tensor
+and repeating `nonzero`/`index_select` per source group. Presentation passes
+the complete configured representative tuple to the already plural publisher
+once per source group and selection instead of invoking it once per document.
+
+Evidence boundary — static source inspection, reference search, and diff
+checks only. Source and configuration were not executed, no test or fixture
+was created, and pytest was not invoked.
+
+## R72 — 2026-09-01 — one packed topology lowering
+
+Authority — User, 2026-09-01:
+
+> 'duplicated source transport' 'duplicated checkpoint evaluatoin' 'duplicated s tructural match integration module' all of that has to be corrected in turn to avoid even the appearance of forking or cased-by-document tensor operations or data preparation specializations after we have selected coefficients of a certain dimensionality and sparsity pattern from a signal source.
+
+Implementation — `lower_declared_document_layout` now canonicalizes the whole
+ragged document pack in document/address order, canonicalizes the packed
+schedule once, selects ragged coordinate rows once, and invokes one packed
+`construct_product_refinement_index`. The former per-document slices, local
+root namespace rebasing, index tuple, subsequent repack, and repeated scalar
+device-to-CPU boundary transfers are deleted.
+
+The product-refinement constructor consumes packed schedules and ragged
+coordinates directly. It streams schedule digit columns without materializing
+an `N×R`, `N×event`, dense-arity, or full-prefix tensor; document identity is
+the leading causal key, and the result retains exact mixed-radix edge digits,
+temporal-key precedence, parent relations, and coefficient identities.
+
+Evidence boundary — static source inspection and diff checks only. Source and
+configuration were not executed, no test or fixture was created, and pytest was
+not invoked.

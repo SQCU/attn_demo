@@ -844,3 +844,20 @@ complete-row PDF plus scalar-budget selector.
 Evidence boundary — this entry records the correction in the working tree.
 No source or configuration was executed, no test or fixture was created, and
 pytest was not invoked.
+
+## R22 — 2026-09-01 — packed edge-field integration
+
+Authority — User, 2026-09-01:
+
+> 'duplicated source transport' 'duplicated checkpoint evaluatoin' 'duplicated s tructural match integration module' all of that has to be corrected in turn to avoid even the appearance of forking or cased-by-document tensor operations or data preparation specializations after we have selected coefficients of a certain dimensionality and sparsity pattern from a signal source.
+
+Implementation — `epsilon_ztc_complete_coefficient_row_pdf` constructs one
+ragged edge×budget-measure relation from packed offsets. Fixed-capacity covers
+evaluate the transition field and combine segmented log-sum-exp contributions;
+document-local positive scaling is one final packed reduction. The former
+Python document/edge/atom loops and CPU offset lists are deleted. Roots retain
+zero weight, and no path product or second selector is introduced.
+
+Evidence boundary — static source inspection and diff checks only. Source and
+configuration were not executed, no test or fixture was created, and pytest was
+not invoked.

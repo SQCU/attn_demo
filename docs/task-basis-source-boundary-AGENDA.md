@@ -96,9 +96,10 @@
   is not republished as Haar task semantics. (R11)
 - [x] Every sampled analysis/synthesis field uses one `PackedSampledFields`
   carrier; source products compose only genuinely additional evidence. (R26)
-- [x] Domain matching, mixed-radix field coordinates, undefined secondary
-  relations, bounded coordinate covariance, representative selection, and
-  packed-field extraction each have one source-neutral owner. (R26)
+- [x] Domain matching, undefined named source-form MSE, representative
+  selection, and packed-field extraction each have one source-neutral owner.
+  The former mixed-radix temporal/covariance metric machinery is deleted, not
+  retained as another shared post-selection path. (R26, R71)
 - [x] Fixed-width selected dataset rows use the one dataset-service transport
   relation. Audio carries no alternate row reader or audio-named selected-row
   carrier. (R69)
@@ -110,8 +111,21 @@
   member by the full PDF/budget/replay product, and performs one heterogeneous
   packed model call per product. Source cases reappear only at terminal exact
   metric and presentation ownership. (R69)
+- [x] The post-selection shared coefficient fold retains only total and
+  population-normalized task-coefficient MSE plus scalar-lane histogram KL.
+  Named source-form MSE is computed only after terminal exact synthesis. The
+  deleted coordinate covariance, coefficient-time, selection/rate/policy, and
+  temporal/Mel auxiliary metric paths no longer allocate source-shaped tensor
+  products or dispatch on source cases. Decoded metadata is split at compact
+  contiguous source-group boundaries, and all requested representatives enter
+  one terminal publication call per source group and selection. (R71)
 
 ## Bounded materialization
+
+- [x] Shared document lowering canonicalizes the complete ragged pack once and
+  constructs one packed product-refinement index. Per-document topology
+  construction, singleton rebasing/repacking, and repeated device-to-CPU
+  boundary reads are absent. (R72)
 
 - [~] Complete logical target identity has value-free row-layout, geometry, and
   topology products. Haar, audio, and finite-product sources compile those
