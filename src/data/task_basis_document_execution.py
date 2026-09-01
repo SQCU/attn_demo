@@ -21,7 +21,6 @@ from .basis_rows import (
     PackedBasisRows,
     basis_row_layout_document_scalar_counts,
     basis_rows_with_values,
-    join_basis_complete_row_identity_positions,
     live_scalar_mask,
 )
 from .coefficient_population_preconditioning import (
@@ -137,15 +136,16 @@ def task_basis_document_continuation_span(
 
 
 def task_basis_population_normalized_row_error_at_positions(
-    target: PackedBasisRows,
-    normalized_reconstruction: PackedBasisRows,
+    complete_target_values: torch.Tensor,
+    normalized_reconstruction_values: torch.Tensor,
     target_layout: PackedBasisLayout,
+    reconstruction_layout: PackedBasisLayout,
     target_positions: torch.Tensor,
     reconstruction_positions: torch.Tensor,
 ) -> TaskBasisNormalizedRowError:
     """Reduce one already-aligned bounded row relation."""
 
-    target_values = target.values.index_select(0, target_positions)
+    target_values = complete_target_values.index_select(0, target_positions)
     population_sigmas = coefficient_population_sigmas(
         target_layout.population_sigma,
         target_layout.population_sigma_positions.index_select(
@@ -158,13 +158,13 @@ def task_basis_population_normalized_row_error_at_positions(
         target_values,
         population_sigmas,
     )
-    scalar_capacity = target.values.shape[1]
-    valid_counts = target.layout.valid_counts.index_select(
+    scalar_capacity = complete_target_values.shape[1]
+    valid_counts = target_layout.rows.valid_counts.index_select(
         0,
         target_positions,
     )
-    live = live_scalar_mask(target.values, valid_counts)
-    normalized_output = normalized_reconstruction.values.index_select(
+    live = live_scalar_mask(target_values, valid_counts)
+    normalized_output = normalized_reconstruction_values.index_select(
         0,
         reconstruction_positions,
     )[:, :scalar_capacity]
@@ -192,13 +192,13 @@ def task_basis_population_normalized_row_error_at_positions(
         (normalized_target - normalized_output).square(),
         zero,
     ).sum(1)
-    matched_documents = target.layout.document_ids.index_select(
+    matched_documents = target_layout.rows.document_ids.index_select(
         0,
         target_positions,
     )
-    document_count = target.layout.document_offsets.shape[0] - 1
+    document_count = target_layout.rows.document_offsets.shape[0] - 1
     reconstruction_row_counts = (
-        normalized_reconstruction.layout.document_offsets.diff()
+        reconstruction_layout.rows.document_offsets.diff()
     )
     return TaskBasisNormalizedRowError(
         normalized_target_squared_sum=grouped_sum(
@@ -230,42 +230,43 @@ def task_basis_population_normalized_row_error_at_positions(
             matched_documents,
             document_count,
         ),
-        target_row_counts=target.layout.document_offsets.diff(),
+        target_row_counts=target_layout.rows.document_offsets.diff(),
         target_scalar_counts=basis_row_layout_document_scalar_counts(
-            target.layout
+            target_layout.rows
         ),
         reconstruction_row_counts=reconstruction_row_counts,
         reconstruction_scalar_counts=basis_row_layout_document_scalar_counts(
-            normalized_reconstruction.layout
+            reconstruction_layout.rows
         ),
     )
 
 
 def task_basis_complete_population_normalized_span_error(
-    complete_target: PackedBasisRows,
-    normalized_span: PackedBasisRows,
+    complete_target_values: torch.Tensor,
+    normalized_span_values: torch.Tensor,
+    normalized_span_layout: PackedBasisLayout,
     complete_layout: PackedBasisLayout,
 ) -> TaskBasisNormalizedRowError:
-    """Measure a decoder span by its canonical complete-row ordinals.
+    """Measure a decoder span through retained complete storage positions.
 
-    A complete row identity is literally its ordinal in the source-authored
-    complete relation.  Decoder spans retain those ordinals, so no complete
-    coefficient population is sorted, copied, or normalized to measure a
-    bounded output.
+    Decoder span layouts are selected from ``complete_layout`` and retain its
+    packed physical positions. The loss consumes that relation directly; it
+    does not reconstruct identity by sorting or joining document/ordinal
+    columns against the complete target.
     """
 
-    identity_join = join_basis_complete_row_identity_positions(
-        normalized_span.layout.document_ids,
-        normalized_span.layout.complete_row_positions,
-        complete_target.layout.document_ids,
-        complete_target.layout.complete_row_positions,
+    reconstruction_positions = torch.arange(
+        normalized_span_values.shape[0],
+        dtype=torch.int64,
+        device=normalized_span_values.device,
     )
     return task_basis_population_normalized_row_error_at_positions(
-        complete_target,
-        normalized_span,
+        complete_target_values,
+        normalized_span_values,
         complete_layout,
-        identity_join.matched_target_positions,
-        identity_join.matched_source_positions,
+        normalized_span_layout,
+        normalized_span_layout.complete_row_storage_positions,
+        reconstruction_positions,
     )
 
 

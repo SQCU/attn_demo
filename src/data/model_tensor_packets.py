@@ -328,7 +328,7 @@ class BasisEncoderTensorPacket(NamedTuple):
 class PackedBasisAutoencoding(NamedTuple):
     """One or more ragged documents at the shared autoencoding boundary."""
 
-    complete_rows: PackedBasisRows
+    complete_values: torch.Tensor
     encoder: BasisEncoderTensorPacket
 
 
@@ -346,8 +346,9 @@ def pack_basis_autoencoding_packets(
     ``complete_row_storage_positions`` carries the distinct packed namespace.
     """
 
-    complete_rows = tuple(relation.complete_rows for relation in relations)
+    complete_values = tuple(relation.complete_values for relation in relations)
     packets = tuple(relation.encoder for relation in relations)
+    complete_layouts = tuple(packet.complete_layout for packet in packets)
     intrinsic_fields = tuple(packet.intrinsic_sparsity for packet in packets)
     realized_fields = tuple(packet.realized_sparsity for packet in packets)
     root_sizes = tuple(
@@ -357,24 +358,25 @@ def pack_basis_autoencoding_packets(
     original_node_namespace_sizes = tuple(
         field.index.node_stages.shape[0] for field in intrinsic_fields
     )
-    complete_row_sizes = tuple(rows.values.shape[0] for rows in complete_rows)
+    complete_row_sizes = tuple(values.shape[0] for values in complete_values)
     document_sizes = tuple(
-        rows.layout.document_offsets.shape[0] - 1 for rows in complete_rows
+        layout.rows.document_offsets.shape[0] - 1
+        for layout in complete_layouts
     )
     root_bases = leading_bases(root_sizes)
     node_bases = leading_bases(original_node_namespace_sizes)
     complete_row_bases = leading_bases(complete_row_sizes)
     document_bases = leading_bases(document_sizes)
-    complete_layouts = tuple(packet.complete_layout for packet in packets)
     population, population_bases = _pack_population_sigma(complete_layouts)
     metadata_width = max(
         packet.metadata_img_values.shape[1] for packet in packets
     )
-    packed_complete_rows = _pack_basis_rows(
-        complete_rows,
-        root_bases,
-        node_bases,
-        document_bases,
+    complete_value_width = max(values.shape[1] for values in complete_values)
+    packed_complete_values = torch.cat(
+        tuple(
+            _right_zero_extend(values, complete_value_width)
+            for values in complete_values
+        )
     )
     packed_rows = _pack_basis_rows(
         tuple(packet.rows for packet in packets),
@@ -397,7 +399,7 @@ def pack_basis_autoencoding_packets(
         original_coefficient_namespace_sizes=complete_row_sizes,
     )
     return PackedBasisAutoencoding(
-        complete_rows=packed_complete_rows,
+        complete_values=packed_complete_values,
         encoder=BasisEncoderTensorPacket(
             rows=packed_rows,
             content_layout=select_basis_layout_rows(

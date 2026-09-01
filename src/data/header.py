@@ -168,6 +168,7 @@ from .coefficient_population_preconditioning import (
 )
 from .sampled_fields import (
     PackedSampledFieldGeometry,
+    PackedSampledFieldSourceEvidence,
     PackedSampledFields,
     packed_sampled_field_geometry,
 )
@@ -523,6 +524,7 @@ __all__ = [
     "PackedFiniteProductBlockCoordinates",
     "FiniteProductChirpletDocumentAnalysis",
     "PackedSampledFieldGeometry",
+    "PackedSampledFieldSourceEvidence",
     "PackedSampledFields",
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "ProductRefinementSchedule",

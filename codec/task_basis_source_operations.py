@@ -41,6 +41,7 @@ from src.data.header import (
     CoefficientRowPDFSelection,
     PackedBasisAutoencoding,
     PackedBasisRows,
+    PackedSampledFieldSourceEvidence,
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisMicrobatch,
     TaskBasisMicrobatchSelection,
@@ -65,7 +66,6 @@ from src.data.haar_task_basis import (
 )
 from src.data.motion_chirplet_source_documents import (
     MotionChirpletConfig,
-    PackedMotionFields,
     materialize_motion_chirplet_source,
     motion_chirplet_task_metric_relation,
     open_motion_chirplet_source,
@@ -75,7 +75,6 @@ from src.data.finite_product_chirplet_documents import (
     finite_product_chirplet_coefficient_row_boundary,
 )
 from src.data.pulse_echo_source_documents import (
-    PackedPulseEchoFields,
     PulseEchoConfig,
     materialize_pulse_echo_source,
     open_pulse_echo_source,
@@ -154,7 +153,7 @@ def prepare_task_basis_autoencoding_microbatch(
         )
         autoencoding_packets.append(
             PackedBasisAutoencoding(
-                complete_task_basis_rows(prepared.target.complete),
+                complete_task_basis_rows(prepared.target.complete).values,
                 prepared.encoder,
             )
         )
@@ -240,11 +239,11 @@ def prepare_analyzed_task_basis_source_autoencoding(
             )
         case HaarTaskBasisConfig(), torch.Tensor():
             boundary = haar_coefficient_row_boundary(complete_rows)
-        case MotionChirpletConfig(), PackedMotionFields():
+        case MotionChirpletConfig(), PackedSampledFieldSourceEvidence():
             boundary = finite_product_chirplet_coefficient_row_boundary(
                 complete_rows
             )
-        case PulseEchoConfig(), PackedPulseEchoFields():
+        case PulseEchoConfig(), PackedSampledFieldSourceEvidence():
             boundary = finite_product_chirplet_coefficient_row_boundary(
                 complete_rows
             )
@@ -331,11 +330,11 @@ def _task_basis_source_identities(
             return source_clips.sample_ids
         case HaarTaskBasisConfig(), torch.Tensor() as source_identities:
             return source_identities
-        case MotionChirpletConfig(), PackedMotionFields(
+        case MotionChirpletConfig(), PackedSampledFieldSourceEvidence(
             source_identities=source_identities
         ):
             return source_identities
-        case PulseEchoConfig(), PackedPulseEchoFields(
+        case PulseEchoConfig(), PackedSampledFieldSourceEvidence(
             source_identities=source_identities
         ):
             return source_identities

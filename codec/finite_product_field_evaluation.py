@@ -19,16 +19,15 @@ from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
     CoefficientRowSelectionPreparation,
     PackedBasisRows,
+    PackedSampledFieldSourceEvidence,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
     synthesize_finite_product_chirplets,
 )
 from src.data.motion_chirplet_source_documents import (
     MotionChirpletConfig,
-    PackedMotionFields,
 )
 from src.data.pulse_echo_source_documents import (
-    PackedPulseEchoFields,
     PulseEchoConfig,
 )
 
@@ -104,13 +103,19 @@ def interpret_finite_product_field_output(
     """Interpret either finite-product source through the one exact dual."""
 
     match source_case, prepared.source_reference:
-        case MotionChirpletConfig(), PackedMotionFields() as fields:
+        case (
+            MotionChirpletConfig(),
+            PackedSampledFieldSourceEvidence() as fields,
+        ):
             functional_name = _MOTION_SOURCE_FORM_FUNCTIONAL
             temporal_axis_names = ("time_frame",)
             temporal_axis_ordinals = (0,)
             support_axis_names = ("vertical", "horizontal")
             support_axis_ordinals = (1, 2)
-        case PulseEchoConfig(), PackedPulseEchoFields() as fields:
+        case (
+            PulseEchoConfig(),
+            PackedSampledFieldSourceEvidence() as fields,
+        ):
             functional_name = _PULSE_ECHO_SOURCE_FORM_FUNCTIONAL
             temporal_axis_names = (
                 "slow_time_sample",

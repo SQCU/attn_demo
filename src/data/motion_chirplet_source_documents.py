@@ -13,6 +13,7 @@ from .header import (
     FiniteProductSourceDocumentPlan,
     PackedBasisRows,
     PackedSampledFieldGeometry,
+    PackedSampledFieldSourceEvidence,
     PackedSampledFields,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
@@ -63,13 +64,6 @@ class MotionChirpletSource(NamedTuple):
     support_extent_ranges: tuple[tuple[int, int], ...]
     temporal_root_block_extents: tuple[int]
     frame_rate: int
-
-
-class PackedMotionFields(NamedTuple):
-    """Shared sampled fields plus motion-owned source identities."""
-
-    samples: PackedSampledFields
-    source_identities: torch.Tensor
 
 
 def motion_chirplet_config_from_mapping(
@@ -466,7 +460,7 @@ def materialize_motion_chirplet_source(
         values=torch.cat(values),
         geometry=planned.field_geometry,
     )
-    fields = PackedMotionFields(
+    fields = PackedSampledFieldSourceEvidence(
         samples=samples,
         source_identities=torch.tensor(
             tuple(
@@ -499,7 +493,7 @@ def motion_chirplet_task_metric_relation(
 ) -> TaskMetricRelation:
     target = prepared.target
     match prepared.source_reference:
-        case PackedMotionFields() as fields:
+        case PackedSampledFieldSourceEvidence() as fields:
             pass
         case unsupported:
             raise TypeError(
@@ -538,7 +532,6 @@ __all__ = [
     "MOTION_SOURCE_FUNCTIONAL_VERSION",
     "MotionChirpletConfig",
     "MotionChirpletSource",
-    "PackedMotionFields",
     "materialize_motion_chirplet_source",
     "motion_chirplet_config_from_mapping",
     "motion_chirplet_document_digest_operands",

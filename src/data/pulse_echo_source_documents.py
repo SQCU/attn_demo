@@ -20,6 +20,7 @@ from .header import (
     AnalyzedTaskBasisSource,
     FiniteProductSourceDocumentPlan,
     PackedBasisRows,
+    PackedSampledFieldSourceEvidence,
     PackedSampledFields,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
@@ -95,13 +96,6 @@ class PulseEchoSample(NamedTuple):
     fast_time_sample_interval_seconds: float
     elevation_pitch: float
     azimuth_pitch: float
-
-
-class PackedPulseEchoFields(NamedTuple):
-    """Shared sampled fields plus retained pulse source identities."""
-
-    samples: PackedSampledFields
-    source_identities: torch.Tensor
 
 
 def pulse_echo_config_from_mapping(
@@ -709,7 +703,7 @@ def materialize_pulse_echo_source(
         ),
         geometry=planned.field_geometry,
     )
-    fields = PackedPulseEchoFields(
+    fields = PackedSampledFieldSourceEvidence(
         samples=samples,
         source_identities=torch.tensor(
             tuple(
@@ -743,7 +737,7 @@ def pulse_echo_task_metric_relation(
 ) -> TaskMetricRelation:
     target = prepared.target
     match prepared.source_reference:
-        case PackedPulseEchoFields() as fields:
+        case PackedSampledFieldSourceEvidence() as fields:
             pass
         case unsupported:
             raise TypeError(
@@ -784,7 +778,6 @@ def pulse_echo_task_metric_relation(
 
 
 __all__ = [
-    "PackedPulseEchoFields",
     "PulseEchoConfig",
     "PulseEchoSource",
     "materialize_pulse_echo_source",

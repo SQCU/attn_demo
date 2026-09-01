@@ -24,6 +24,13 @@ class PackedSampledFields(NamedTuple):
     geometry: PackedSampledFieldGeometry
 
 
+class PackedSampledFieldSourceEvidence(NamedTuple):
+    """One source-neutral sampled-field relation and its source identities."""
+
+    samples: PackedSampledFields
+    source_identities: torch.Tensor
+
+
 def packed_sampled_field_geometry(
     domain_extents: torch.Tensor,
     runtime_scalar_count: int,
@@ -47,6 +54,7 @@ def packed_sampled_field_geometry(
 
 __all__ = [
     "PackedSampledFieldGeometry",
+    "PackedSampledFieldSourceEvidence",
     "PackedSampledFields",
     "packed_sampled_field_geometry",
 ]
