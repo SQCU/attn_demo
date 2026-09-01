@@ -1693,7 +1693,9 @@ def accumulate_finite_product_chirplet_synthesis_span_(
         axis_begin = int(functional.axis_document_offsets[document])
         axis_end = int(functional.axis_document_offsets[document + 1])
         match int(functional.boundary_identifiers[document]):
-            case PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY:
+            case boundary if (
+                boundary == PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY
+            ):
                 pass
             case unsupported:
                 raise TypeError(
