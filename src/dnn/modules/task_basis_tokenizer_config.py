@@ -8,25 +8,18 @@ from de_fault_transformer.factorized_projection import IndependentProjectionConf
 from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQConfig
 
 from .epsilon_ztc_estimator import EpsilonZTCEstimatorConfig
+from .projected_attention_config import ProjectedAttentionConfig
 from .task_basis_graph_field_rvq import GraphFieldRVQConfig
 
 
 class TaskBasisTransformerConfig(NamedTuple):
     num_layers: int
-    num_heads: int
     hidden_dim: int
     normalization_eps: float
-    context_length: int
-    attention_backend: str
-    attention_native_kernel_target: str | None
-    rope_native_kernel_target: str | None
     ffn_native_kernel_target: str | None
-    rope_dims: tuple[int, ...]
-    rope_kind: str
-    rope_theta: float
-    rotary_dims: int
     projection: IndependentProjectionConfig
     ffn: FFNConfig
+    attention: ProjectedAttentionConfig
 
 
 class TaskBasisSITConfig(NamedTuple):

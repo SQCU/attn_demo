@@ -24,6 +24,7 @@ from .header import (
     PackedSampledFields,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
+    TaskBasisCoefficientMetricSummary,
     analyze_finite_product_chirplets,
     box_muller_normal,
     compile_finite_product_task_basis_document_plan,
@@ -730,8 +731,7 @@ def materialize_pulse_echo_source(
 def pulse_echo_task_metric_relation(
     basis: PulseEchoConfig,
     prepared: PreparedTaskBasisAutoencoding,
-    conditioning_rows: PackedBasisRows,
-    conditioning_energy: torch.Tensor,
+    summary: TaskBasisCoefficientMetricSummary,
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     target = prepared.target
@@ -747,22 +747,10 @@ def pulse_echo_task_metric_relation(
         basis.functional,
         fields.source_identities,
         target,
-        conditioning_rows,
-        conditioning_energy,
+        summary,
         reconstruction,
         prepared.encoder.complete_layout,
         basis_name="finite_product_pulse_echo_chirplet_v1",
-        address_names=(
-            "block_ordinal",
-            "slow_frequency",
-            "fast_frequency",
-            "elevation_frequency",
-            "azimuth_frequency",
-            "slow_chirp_rate_q16",
-            "fast_chirp_rate_q16",
-            "elevation_chirp_rate_q16",
-            "azimuth_chirp_rate_q16",
-        ),
         temporal_axis_names=(
             "slow_time_sample",
             "fast_time_sample",

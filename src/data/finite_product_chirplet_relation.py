@@ -12,6 +12,7 @@ from .header import (
     PackedBasisRows,
     PackedSampledFieldGeometry,
     SelectedTaskBasisDocuments,
+    TaskBasisCoefficientMetricSummary,
     TaskMetricRelation,
     TaskMetricTable,
     accumulate_normalized_group_histogram_counts_,
@@ -28,7 +29,7 @@ from .header import (
 )
 
 
-def _document_coordinate_scales(
+def finite_product_chirplet_metric_coordinate_scales(
     rows: PackedBasisRows,
     document_count: int,
 ) -> torch.Tensor:
@@ -244,13 +245,11 @@ def finite_product_chirplet_task_metric_relation(
     functional: FiniteProductChirpletFunctional,
     source_identities: torch.Tensor,
     target: SelectedTaskBasisDocuments,
-    conditioning_rows: PackedBasisRows,
-    conditioning_energy: torch.Tensor,
+    summary: TaskBasisCoefficientMetricSummary,
     reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
     *,
     basis_name: str,
-    address_names: tuple[str, ...],
     temporal_axis_names: tuple[str, ...],
     retained_population_tables: tuple[str, ...] = (
         "document",
@@ -266,30 +265,15 @@ def finite_product_chirplet_task_metric_relation(
     rank and every temporal-axis count.
     """
 
-    document_count = source_identities.shape[0]
-    active_scalar_counts = (
-        field_geometry.runtime_scalar_counts * 2
-    )
     complete_rows = complete_task_basis_rows(target.complete)
-    coordinate_scales = _document_coordinate_scales(
-        complete_rows,
-        document_count,
-    )
     metric_block_extents = torch.tensor(
         functional.block_extents,
         dtype=torch.int64,
         device=complete_rows.values.device,
     )
     return task_basis_coordinate_metric_relation(
-        target,
-        conditioning_rows,
-        conditioning_energy,
-        reconstruction,
-        complete_layout,
+        summary,
         source_identities,
-        active_scalar_counts,
-        coordinate_scales,
-        address_names,
         basis_name=basis_name,
         scalar_axis_name="scalar_lane",
         retained_population_tables=retained_population_tables,
@@ -308,5 +292,6 @@ def finite_product_chirplet_task_metric_relation(
 
 
 __all__ = [
+    "finite_product_chirplet_metric_coordinate_scales",
     "finite_product_chirplet_task_metric_relation",
 ]

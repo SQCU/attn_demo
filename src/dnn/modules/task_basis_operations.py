@@ -981,7 +981,7 @@ def execute_task_basis_encoder_logical_receipt(
         layout.continuous_positions,
         physical_row_capacity=physical_row_capacity,
         layer_count=backbone.config.num_layers,
-        local_window=backbone.config.context_length,
+        local_window=backbone.config.attention.context_length,
     )
     physical_row_counts = []
     span_count = schedule.owned_body_starts.shape[0]
@@ -1000,7 +1000,7 @@ def execute_task_basis_encoder_logical_receipt(
             document_span.available_logical_positions,
             document_span.owned_physical_positions,
             layer_count=backbone.config.num_layers,
-            local_window=backbone.config.context_length,
+            local_window=backbone.config.attention.context_length,
         )
         owned_hidden = continue_packed_causal_transformer(
             backbone,
@@ -1042,7 +1042,7 @@ def execute_epsilon_ztc_encoder_logical_receipt(
         body_physical_positions,
         physical_row_capacity=physical_row_capacity,
         layer_count=backbone.config.num_layers,
-        local_window=backbone.config.context_length,
+        local_window=backbone.config.attention.context_length,
     )
     physical_row_counts = []
     span_count = schedule.owned_body_starts.shape[0]
@@ -1061,7 +1061,7 @@ def execute_epsilon_ztc_encoder_logical_receipt(
             document_span.available_logical_positions,
             document_span.owned_physical_positions,
             layer_count=backbone.config.num_layers,
-            local_window=backbone.config.context_length,
+            local_window=backbone.config.attention.context_length,
         )
         owned_hidden = continue_packed_causal_transformer(
             backbone,
@@ -1113,7 +1113,7 @@ def encode_task_basis_content_dependencies(
         layout.local_ordinals,
         owned_physical_positions,
         layer_count=backbone.config.num_layers,
-        local_window=backbone.config.context_length,
+        local_window=backbone.config.attention.context_length,
     )
     hidden = recompute_packed_causal_transformer_without_load_receipt(
         backbone,
@@ -1176,7 +1176,7 @@ def _epsilon_ztc_candidate_segment_schedule(
         sequence.document_ids,
         sequence.sequence_positions,
         layer_count=backbone.config.num_layers,
-        local_window=backbone.config.context_length,
+        local_window=backbone.config.attention.context_length,
     )
     candidate_positions = torch.arange(
         candidate_count,
@@ -1195,7 +1195,7 @@ def _epsilon_ztc_candidate_segment_schedule(
     key_starts_by_candidate = torch.maximum(
         sequence_starts,
         parent_key_positions
-        - model.config.epsilon_ztc_estimator.context_length
+        - model.config.epsilon_ztc_estimator.attention.context_length
         + 1,
     )
     cone_bases = cone_starts.index_select(0, key_starts_by_candidate)
@@ -1304,7 +1304,7 @@ def epsilon_ztc_candidate_execution_spans(
             sequence.sequence_positions,
             key_physical_positions,
             layer_count=backbone.config.num_layers,
-            local_window=backbone.config.context_length,
+            local_window=backbone.config.attention.context_length,
         )
         spans.append(
             EpsilonZTCCandidateExecutionSpan(
@@ -1442,7 +1442,9 @@ def estimate_deep_epsilon_ztc_candidate_span(
         sequence,
         build_epsilon_ztc_cross_attention_mask(
             sequence,
-            context_length=model.config.epsilon_ztc_estimator.context_length,
+            context_length=(
+                model.config.epsilon_ztc_estimator.attention.context_length
+            ),
             query_block_size=(
                 model.config.epsilon_ztc_estimator.query_block_size
             ),
@@ -1470,7 +1472,9 @@ def execute_shallow_epsilon_ztc_candidate_span(
         sequence,
         build_epsilon_ztc_cross_attention_mask(
             sequence,
-            context_length=model.config.epsilon_ztc_estimator.context_length,
+            context_length=(
+                model.config.epsilon_ztc_estimator.attention.context_length
+            ),
             query_block_size=(
                 model.config.epsilon_ztc_estimator.query_block_size
             ),
@@ -1587,13 +1591,13 @@ def finalize_task_basis_document_encoding(
                     encoder.config.encoder_backbone.num_layers
                 ),
                 encoder_context_length=(
-                    encoder.config.encoder_backbone.context_length
+                    encoder.config.encoder_backbone.attention.context_length
                 ),
                 encoder_ffn_projection_flops_per_row=(
                     _ffn_projection_flops_per_row(encoder)
                 ),
                 estimator_context_length=(
-                    encoder.config.epsilon_ztc_estimator.context_length
+                    encoder.config.epsilon_ztc_estimator.attention.context_length
                 ),
             ),
         ),
@@ -1701,7 +1705,7 @@ def task_basis_decoder_encoder_dependency_spans(
         encoder_layout.document_ids,
         encoder_layout.local_ordinals,
         layer_count=backbone.config.num_layers,
-        local_window=backbone.config.context_length,
+        local_window=backbone.config.attention.context_length,
     )
     span_starts, span_stops = maximal_capacity_partition(
         cone_starts,

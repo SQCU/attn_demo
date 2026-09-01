@@ -17,6 +17,7 @@ from .header import (
     PackedSampledFields,
     PreparedTaskBasisAutoencoding,
     TaskMetricRelation,
+    TaskBasisCoefficientMetricSummary,
     analyze_finite_product_chirplets,
     box_muller_normal,
     compile_finite_product_task_basis_document_plan,
@@ -486,8 +487,7 @@ def materialize_motion_chirplet_source(
 def motion_chirplet_task_metric_relation(
     basis: MotionChirpletConfig,
     prepared: PreparedTaskBasisAutoencoding,
-    conditioning_rows: PackedBasisRows,
-    conditioning_energy: torch.Tensor,
+    summary: TaskBasisCoefficientMetricSummary,
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     target = prepared.target
@@ -503,20 +503,10 @@ def motion_chirplet_task_metric_relation(
         basis.functional,
         fields.source_identities,
         target,
-        conditioning_rows,
-        conditioning_energy,
+        summary,
         reconstruction,
         prepared.encoder.complete_layout,
         basis_name="finite_product_motion_chirplet_r3_t1_v1",
-        address_names=(
-            "block_ordinal",
-            "time_frequency",
-            "vertical_frequency",
-            "horizontal_frequency",
-            "time_chirp_rate_q16",
-            "vertical_chirp_rate_q16",
-            "horizontal_chirp_rate_q16",
-        ),
         temporal_axis_names=("time_frame",),
         retained_population_tables=(
             "document",

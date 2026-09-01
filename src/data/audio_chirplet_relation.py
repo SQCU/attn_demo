@@ -18,14 +18,12 @@ from .header import (
     SelectedTaskBasisDocuments,
     TaskMetricRelation,
     TaskMetricTable,
-    accumulate_task_basis_coefficient_metric_cover_,
+    TaskBasisCoefficientMetricSummary,
     accumulate_normalized_group_histogram_counts_,
     allocate_normalized_group_histogram_counts,
-    allocate_task_basis_coefficient_metric_accumulator,
     basis_coefficient_metric_covers,
     complete_task_basis_rows,
     exclusive_prefix_offsets,
-    finalize_task_basis_coefficient_metric_accumulator,
     finalize_normalized_group_histogram_kl,
     packed_owner_ids,
     source_order_values,
@@ -43,7 +41,7 @@ class _CompactAudioTimeBins(NamedTuple):
     time_bins: torch.Tensor
 
 
-def _positions_by_packed_ordinal(
+def audio_chirplet_positions_by_packed_ordinal(
     document_offsets: torch.Tensor,
     ordinals: torch.Tensor,
 ) -> torch.Tensor:
@@ -312,7 +310,7 @@ def _frame_relation(
     )
 
 
-def _normalized_error_coordinates(
+def normalized_audio_chirplet_metric_coordinates(
     functional: RecoveredAudioChirpletFunctional,
     window_positions_by_ordinal: torch.Tensor,
     rate_positions_by_ordinal: torch.Tensor,
@@ -374,20 +372,19 @@ def measure_audio_chirplet_relation(
     source: PackedAudioClips,
     functional: RecoveredAudioChirpletFunctional,
     target: SelectedTaskBasisDocuments,
-    conditioning_rows: PackedBasisRows,
     conditioning_energy: torch.Tensor,
+    summary: TaskBasisCoefficientMetricSummary,
     reconstruction: PackedBasisRows,
     complete_layout: PackedBasisLayout,
 ) -> TaskMetricRelation:
     """Measure support, values, and rate in the declared chirplet frame."""
 
-    scalar_capacity = target.complete.values.shape[1]
     complete_rows = complete_task_basis_rows(target.complete)
-    window_positions_by_ordinal = _positions_by_packed_ordinal(
+    window_positions_by_ordinal = audio_chirplet_positions_by_packed_ordinal(
         functional.window_document_offsets,
         functional.window_family_ordinals,
     )
-    rate_positions_by_ordinal = _positions_by_packed_ordinal(
+    rate_positions_by_ordinal = audio_chirplet_positions_by_packed_ordinal(
         functional.chirp_rate_document_offsets,
         functional.chirp_rate_ordinals,
     )
@@ -397,42 +394,6 @@ def measure_audio_chirplet_relation(
         complete_rows,
         reconstruction,
         complete_layout,
-    )
-    coordinate_names = (
-        "window_family",
-        "time",
-        "signed_frequency",
-        "chirp_rate",
-    )
-    accumulator = allocate_task_basis_coefficient_metric_accumulator(
-        target,
-        conditioning_rows,
-        conditioning_energy,
-        complete_layout,
-        functional.channel_counts * 2,
-        coordinate_count=len(coordinate_names),
-    )
-    for cover in basis_coefficient_metric_covers(
-        complete_rows,
-        reconstruction,
-        complete_layout,
-        scalar_capacity=scalar_capacity,
-    ):
-        normalized_coordinates = _normalized_error_coordinates(
-            functional,
-            window_positions_by_ordinal,
-            rate_positions_by_ordinal,
-            cover.document_ids,
-            cover.addresses,
-        )
-        accumulate_task_basis_coefficient_metric_cover_(
-            accumulator,
-            cover,
-            normalized_coordinates,
-        )
-    summary = finalize_task_basis_coefficient_metric_accumulator(
-        accumulator,
-        coordinate_names,
     )
     primary = summary.primary
     component_documents = summary.histogram_document_ids
@@ -537,5 +498,7 @@ def measure_audio_chirplet_relation(
 
 
 __all__ = [
+    "audio_chirplet_positions_by_packed_ordinal",
     "measure_audio_chirplet_relation",
+    "normalized_audio_chirplet_metric_coordinates",
 ]

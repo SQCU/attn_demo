@@ -427,6 +427,49 @@ def basis_coefficient_metric_covers(
         )
 
 
+def basis_coefficient_metric_cover_from_layout(
+    target: PackedBasisRows,
+    reconstruction_values: torch.Tensor,
+    reconstruction_layout: PackedBasisLayout,
+) -> BasisCoefficientMetricCover:
+    """Align one decoder-owned layout directly to complete target storage."""
+
+    storage_positions = reconstruction_layout.complete_row_storage_positions
+    rows = reconstruction_layout.rows
+    target_values = target.values.index_select(0, storage_positions)[
+        :, : reconstruction_values.shape[1]
+    ]
+    scalar_counts = target.layout.valid_counts.index_select(
+        0,
+        storage_positions,
+    )
+    return BasisCoefficientMetricCover(
+        document_ids=rows.document_ids,
+        addresses=rows.addresses,
+        complete_row_positions=rows.complete_row_positions,
+        complete_row_storage_positions=storage_positions,
+        target_values=target_values,
+        reconstruction_values=reconstruction_values,
+        scalar_counts=scalar_counts,
+        reconstruction_present=torch.ones(
+            storage_positions.shape[0],
+            dtype=torch.bool,
+            device=storage_positions.device,
+        ),
+        reconstruction_scalar_counts=rows.valid_counts,
+        squared_error=_basis_cover_squared_error(
+            target_values,
+            reconstruction_values,
+            scalar_counts,
+        ),
+        population_sigmas=coefficient_population_sigmas(
+            reconstruction_layout.population_sigma,
+            reconstruction_layout.population_sigma_positions,
+            target_values,
+        ),
+    )
+
+
 def _basis_coefficient_document_metrics(
     accumulator: TaskBasisCoefficientMetricAccumulator,
 ) -> tuple[tuple[str, ...], torch.Tensor, torch.Tensor]:
@@ -916,57 +959,15 @@ class TaskMetricRelation(NamedTuple):
 
 
 def task_basis_coordinate_metric_relation(
-    target: SelectedTaskBasisDocuments,
-    conditioning_rows: PackedBasisRows,
-    conditioning_energy: torch.Tensor,
-    reconstruction: PackedBasisRows,
-    complete_layout: PackedBasisLayout,
+    summary: TaskBasisCoefficientMetricSummary,
     source_identities: torch.Tensor,
-    active_scalar_counts: torch.Tensor,
-    coordinate_scales: torch.Tensor,
-    coordinate_names: tuple[str, ...],
     *,
     basis_name: str,
     scalar_axis_name: str,
     retained_population_tables: tuple[str, ...],
     additional_tables: tuple[TaskMetricTable, ...] = (),
 ) -> TaskMetricRelation:
-    """Assemble shared document, coordinate, and scalar-lane measurements.
-
-    The source names its explicit task coordinates and supplies one compact
-    normalization scale per document/coordinate.  This operation owns their
-    bounded covariance reduction, the population-normalized scalar histogram,
-    and the retained metric-table grammar common to every coefficient basis.
-    """
-
-    complete_rows = complete_task_basis_rows(target.complete)
-    accumulator = allocate_task_basis_coefficient_metric_accumulator(
-        target,
-        conditioning_rows,
-        conditioning_energy,
-        complete_layout,
-        active_scalar_counts,
-        coordinate_count=len(coordinate_names),
-    )
-    for cover in basis_coefficient_metric_covers(
-        complete_rows,
-        reconstruction,
-        complete_layout,
-        scalar_capacity=accumulator.scalar_capacity,
-    ):
-        accumulate_task_basis_coefficient_metric_cover_(
-            accumulator,
-            cover,
-            cover.addresses.to(torch.float64)
-            / coordinate_scales.index_select(
-                0,
-                cover.document_ids,
-            ).to(torch.float64),
-        )
-    summary = finalize_task_basis_coefficient_metric_accumulator(
-        accumulator,
-        coordinate_names,
-    )
+    """Assemble the retained relation from one already-complete row sweep."""
     primary = summary.primary
     return TaskMetricRelation(
         basis_name=basis_name,
@@ -1105,6 +1106,7 @@ __all__ = [
     "allocate_grouped_coordinate_covariance_accumulator",
     "allocate_normalized_group_histogram_counts",
     "basis_coefficient_metric_covers",
+    "basis_coefficient_metric_cover_from_layout",
     "epsilon_rate_observation_metric_table",
     "finalize_task_basis_coefficient_metric_accumulator",
     "finalize_normalized_group_histogram_kl",

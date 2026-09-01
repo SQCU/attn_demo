@@ -14,7 +14,7 @@ from typing import NamedTuple
 import torch
 
 import torch.nn.functional as F
-from dc_attention import ProjectedAttention, lower_block_mask_to_csr
+from dc_attention import lower_block_mask_to_csr
 from de_fault_transformer.factorized_projection import (
     ConfiguredProjection,
     IndependentProjectionConfig,
@@ -31,24 +31,21 @@ from src.data.header import (
     packed_owner_local_positions,
 )
 
+from .projected_attention_config import (
+    ProjectedAttentionConfig,
+    configured_projected_attention,
+)
+
 
 class EpsilonZTCEstimatorConfig(NamedTuple):
     """The single architecture configuration shared verbatim by A and B."""
 
-    num_heads: int
     normalization_eps: float
-    context_length: int
-    attention_backend: str
-    attention_native_kernel_target: str | None
-    rope_native_kernel_target: str | None
-    rope_dims: tuple[int, ...]
-    rope_kind: str
-    rope_theta: float
-    rotary_dims: int
     projection: IndependentProjectionConfig
     minimum_precision: float
     query_block_size: int
     key_block_size: int
+    attention: ProjectedAttentionConfig
 
 
 class ContinuousEpsilonZTCField(NamedTuple):
@@ -322,18 +319,12 @@ class EpsilonZTCEstimator(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.attention = ProjectedAttention(
-            head_dim=hidden_dim // config.num_heads,
-            num_heads=config.num_heads,
-            rope_dims=config.rope_dims,
-            context_length=config.context_length,
-            attention_backend=config.attention_backend,
-            native_kernel_target=config.attention_native_kernel_target,
-            rope_native_kernel_target=config.rope_native_kernel_target,
-            rope_kind=config.rope_kind,
-            rope_theta=config.rope_theta,
-            rotary_dims=config.rotary_dims,
-        ).to(device=device, dtype=dtype)
+        self.attention = configured_projected_attention(
+            config.attention,
+            hidden_dim,
+            device=device,
+            dtype=dtype,
+        )
         self.attention_output = ConfiguredProjection(
             hidden_dim,
             hidden_dim,
@@ -376,8 +367,8 @@ class EpsilonZTCEstimator(nn.Module):
         qkv = self.qkv(normalized).view(
             states.shape[0],
             3,
-            self.config.num_heads,
-            self.hidden_dim // self.config.num_heads,
+            self.config.attention.num_heads,
+            self.hidden_dim // self.config.attention.num_heads,
         )
         query_rows, key_rows, value_rows = qkv.unbind(1)
         query = query_rows.index_select(

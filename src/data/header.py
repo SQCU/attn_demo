@@ -37,8 +37,9 @@ The one concept-per-definition map:
   reduction. Every source supplies one complete-row PDF and scalar
   coefficient-row budget; `coefficient_row_replay_uniforms` lowers operational
   replay identity without adding a policy coordinate. The separate
-  `materialize_selected_task_basis_documents` operation attaches only the
-  selected values and retained-energy receipt.
+  `materialize_selected_task_basis_documents` operation adjusts selected
+  geometry and attaches the selected values, retained energy, and post-analysis
+  rate receipt.
 - Alignment: `align_basis_rows` uses the one source-authored identity join over
   `(document_ids, complete_row_positions)`.
 - Bounded causal execution: `local_causal_reachable_rows` is the one exact
@@ -311,6 +312,7 @@ from .task_metric_relation import (
     allocate_task_basis_coefficient_metric_accumulator,
     allocate_grouped_coordinate_covariance_accumulator,
     allocate_normalized_group_histogram_counts,
+    basis_coefficient_metric_cover_from_layout,
     basis_coefficient_metric_covers,
     epsilon_rate_observation_metric_table,
     finalize_task_basis_coefficient_metric_accumulator,
@@ -560,6 +562,7 @@ __all__ = [
     "analyze_selected_finite_product_chirplets",
     "apply_finite_product_pyramid_requested_values",
     "apply_finite_product_pyramid_values",
+    "basis_coefficient_metric_cover_from_layout",
     "basis_coefficient_metric_covers",
     "TaskBasisCoefficientMetricAccumulator",
     "TaskBasisCoefficientMetricSummary",

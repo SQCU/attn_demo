@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import NamedTuple
 
 import torch
 
@@ -32,6 +33,10 @@ from src.data.audio_chirplet_rate_authority import (
 from src.data.audio_chirplet_task_relation import (
     audio_chirplet_task_metric_relation,
 )
+from src.data.audio_chirplet_relation import (
+    audio_chirplet_positions_by_packed_ordinal,
+    normalized_audio_chirplet_metric_coordinates,
+)
 from src.data.audio_chirplet_types import (
     AudioChirpletConfig,
 )
@@ -40,6 +45,7 @@ from src.data.header import (
     CoefficientPopulationPreconditioning,
     CoefficientRowSelectionPreparation,
     CoefficientRowPDFSelection,
+    PackedBasisLayout,
     PackedBasisAutoencoding,
     PackedBasisRows,
     PackedSampledFieldSourceEvidence,
@@ -47,12 +53,20 @@ from src.data.header import (
     PreparedTaskBasisMicrobatch,
     TaskBasisMicrobatchSelection,
     TaskMetricRelation,
+    TaskBasisCoefficientMetricAccumulator,
+    TaskBasisCoefficientMetricSummary,
+    accumulate_task_basis_coefficient_metric_cover_,
+    allocate_task_basis_coefficient_metric_accumulator,
+    basis_coefficient_metric_cover_from_layout,
     complete_task_basis_rows,
     bind_configured_coefficient_preconditioning,
     document_coefficient_row_budgets,
     epsilon_rate_observation_metric_table,
+    finalize_task_basis_coefficient_metric_accumulator,
+    haar_synthesis_geometry,
     pack_basis_autoencoding_packets,
     realized_coefficient_selection_metric_table,
+    recovered_audio_chirplet_functional,
     materialize_selected_task_basis_documents,
     select_coefficient_row_pdf_budget,
     task_basis_encoder_packet,
@@ -75,6 +89,9 @@ from src.data.motion_chirplet_source_documents import (
 )
 from src.data.finite_product_chirplet_documents import (
     finite_product_chirplet_coefficient_row_boundary,
+)
+from src.data.finite_product_chirplet_relation import (
+    finite_product_chirplet_metric_coordinate_scales,
 )
 from src.data.pulse_echo_source_documents import (
     PulseEchoConfig,
@@ -293,22 +310,22 @@ def prepare_analyzed_task_basis_source_autoencoding(
                 "unsupported complete coefficient-row PDF producer and "
                 f"source relation {unsupported!r}"
             )
-    selected_layout, selection_rate = select_coefficient_row_pdf_budget(
+    selection = CoefficientRowPDFSelection(
+        coefficient_row_budget=budgets,
+        complete_coefficient_pdf=complete_coefficient_pdf,
+    )
+    selected_layout = select_coefficient_row_pdf_budget(
         complete_documents.layout,
-        complete_documents.geometry,
-        complete_documents.intrinsic_critical_epsilon,
-        CoefficientRowPDFSelection(
-            coefficient_row_budget=budgets,
-            complete_coefficient_pdf=complete_coefficient_pdf,
-        ),
+        selection,
         source_identities,
         replay_seed=selection_replay_seed,
     )
-    target = materialize_selected_task_basis_documents(
+    target, selection_rate = materialize_selected_task_basis_documents(
         complete_documents,
         selected_layout,
+        selection.coefficient_row_budget,
     )
-    del complete_coefficient_pdf
+    del complete_coefficient_pdf, selection
     return PreparedTaskBasisAutoencoding(
         source_reference=source_reference,
         target=target,
@@ -352,44 +369,201 @@ def _task_basis_source_identities(
             )
 
 
+class ConditionedTaskBasisMetricAccumulator(NamedTuple):
+    """Compact common metric state plus source-owned coordinate operands."""
+
+    coefficient: TaskBasisCoefficientMetricAccumulator
+    coordinate_names: tuple[str, ...]
+    coordinate_operands: object
+
+
+def allocate_conditioned_task_basis_metric_accumulator(
+    source_case: TaskBasisSourceCase,
+    prepared: PreparedTaskBasisAutoencoding,
+) -> ConditionedTaskBasisMetricAccumulator:
+    """Allocate one common accumulator through the selected source case."""
+
+    target = prepared.target
+    complete_rows = complete_task_basis_rows(target.complete)
+    document_count = complete_rows.layout.document_offsets.shape[0] - 1
+    match source_case, prepared.source_reference:
+        case AudioChirpletConfig(), AudioChirpletSourceEvidence():
+            functional = recovered_audio_chirplet_functional(target.geometry)
+            coordinate_names = (
+                "window_family",
+                "time",
+                "signed_frequency",
+                "chirp_rate",
+            )
+            coordinate_operands = (
+                functional,
+                audio_chirplet_positions_by_packed_ordinal(
+                    functional.window_document_offsets,
+                    functional.window_family_ordinals,
+                ),
+                audio_chirplet_positions_by_packed_ordinal(
+                    functional.chirp_rate_document_offsets,
+                    functional.chirp_rate_ordinals,
+                ),
+            )
+            active_scalar_counts = functional.channel_counts * 2
+        case HaarTaskBasisConfig(), torch.Tensor():
+            geometry = haar_synthesis_geometry(target.geometry)
+            coordinate_names = (
+                "basis_round",
+                "row",
+                "column",
+                "orientation",
+            )
+            coordinate_operands = torch.stack(
+                (
+                    geometry.levels.clamp_min(1),
+                    geometry.heights.clamp_min(1),
+                    geometry.widths.clamp_min(1),
+                    torch.full_like(geometry.levels, 3),
+                ),
+                dim=1,
+            )
+            active_scalar_counts = geometry.channel_counts
+        case MotionChirpletConfig(), PackedSampledFieldSourceEvidence() as fields:
+            coordinate_names = (
+                "block_ordinal",
+                "time_frequency",
+                "vertical_frequency",
+                "horizontal_frequency",
+                "time_chirp_rate_q16",
+                "vertical_chirp_rate_q16",
+                "horizontal_chirp_rate_q16",
+            )
+            coordinate_operands = (
+                finite_product_chirplet_metric_coordinate_scales(
+                    complete_rows,
+                    document_count,
+                )
+            )
+            active_scalar_counts = fields.samples.geometry.runtime_scalar_counts * 2
+        case PulseEchoConfig(), PackedSampledFieldSourceEvidence() as fields:
+            coordinate_names = (
+                "block_ordinal",
+                "slow_frequency",
+                "fast_frequency",
+                "elevation_frequency",
+                "azimuth_frequency",
+                "slow_chirp_rate_q16",
+                "fast_chirp_rate_q16",
+                "elevation_chirp_rate_q16",
+                "azimuth_chirp_rate_q16",
+            )
+            coordinate_operands = (
+                finite_product_chirplet_metric_coordinate_scales(
+                    complete_rows,
+                    document_count,
+                )
+            )
+            active_scalar_counts = fields.samples.geometry.runtime_scalar_counts * 2
+        case unsupported:
+            raise TypeError(
+                f"unsupported task-basis metric source case {unsupported!r}"
+            )
+    return ConditionedTaskBasisMetricAccumulator(
+        allocate_task_basis_coefficient_metric_accumulator(
+            target,
+            target.rows,
+            target.retained_coefficient_energy,
+            prepared.encoder.complete_layout,
+            active_scalar_counts,
+            coordinate_count=len(coordinate_names),
+        ),
+        coordinate_names,
+        coordinate_operands,
+    )
+
+
+def accumulate_conditioned_task_basis_metric_span_(
+    source_case: TaskBasisSourceCase,
+    prepared: PreparedTaskBasisAutoencoding,
+    accumulator: ConditionedTaskBasisMetricAccumulator,
+    reconstruction_values: torch.Tensor,
+    reconstruction_layout: PackedBasisLayout,
+) -> None:
+    """Fold one decoder-owned row span into the common task metric state."""
+
+    cover = basis_coefficient_metric_cover_from_layout(
+        complete_task_basis_rows(prepared.target.complete),
+        reconstruction_values,
+        reconstruction_layout,
+    )
+    match source_case, accumulator.coordinate_operands:
+        case AudioChirpletConfig(), (functional, window_positions, rate_positions):
+            normalized_coordinates = normalized_audio_chirplet_metric_coordinates(
+                functional,
+                window_positions,
+                rate_positions,
+                cover.document_ids,
+                cover.addresses,
+            )
+        case (
+            HaarTaskBasisConfig() | MotionChirpletConfig() | PulseEchoConfig(),
+            torch.Tensor() as scales,
+        ):
+            normalized_coordinates = cover.addresses.to(torch.float64) / (
+                scales.index_select(0, cover.document_ids).to(torch.float64)
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported task-basis metric coordinate operands {unsupported!r}"
+            )
+    accumulate_task_basis_coefficient_metric_cover_(
+        accumulator.coefficient,
+        cover,
+        normalized_coordinates,
+    )
+
+
+def finalize_conditioned_task_basis_metric_accumulator(
+    accumulator: ConditionedTaskBasisMetricAccumulator,
+) -> TaskBasisCoefficientMetricSummary:
+    """Finalize common metrics after the decoder's disjoint span sweep."""
+
+    return finalize_task_basis_coefficient_metric_accumulator(
+        accumulator.coefficient,
+        accumulator.coordinate_names,
+    )
+
+
 def conditioned_task_basis_metric_relation(
     source_case: TaskBasisSourceCase,
     prepared: PreparedTaskBasisAutoencoding,
+    summary: TaskBasisCoefficientMetricSummary,
     reconstruction: PackedBasisRows,
 ) -> TaskMetricRelation:
     target = prepared.target
-    conditioning_rows = target.rows
     conditioning_energy = target.retained_coefficient_energy
     match source_case:
-        case AudioChirpletConfig() as basis:
+        case AudioChirpletConfig():
             measured = audio_chirplet_task_metric_relation(
-                basis,
                 prepared,
-                conditioning_rows,
                 conditioning_energy,
+                summary,
                 reconstruction,
             )
         case HaarTaskBasisConfig():
             measured = haar_task_metric_relation(
                 prepared,
-                conditioning_rows,
-                conditioning_energy,
-                reconstruction,
+                summary,
             )
         case MotionChirpletConfig() as basis:
             measured = motion_chirplet_task_metric_relation(
                 basis,
                 prepared,
-                conditioning_rows,
-                conditioning_energy,
+                summary,
                 reconstruction,
             )
         case PulseEchoConfig() as basis:
             measured = pulse_echo_task_metric_relation(
                 basis,
                 prepared,
-                conditioning_rows,
-                conditioning_energy,
+                summary,
                 reconstruction,
             )
         case unsupported:
@@ -511,12 +685,16 @@ def publish_task_basis_evaluation_artifacts(
 
 
 __all__ = [
+    "ConditionedTaskBasisMetricAccumulator",
+    "accumulate_conditioned_task_basis_metric_span_",
     "analyze_task_basis_source",
+    "allocate_conditioned_task_basis_metric_accumulator",
+    "conditioned_task_basis_metric_relation",
+    "finalize_conditioned_task_basis_metric_accumulator",
     "interpret_task_basis_output",
     "open_task_basis_source",
     "prepare_analyzed_task_basis_source_autoencoding",
     "prepare_task_basis_autoencoding_microbatch",
     "publish_task_basis_evaluation_artifacts",
-    "conditioned_task_basis_metric_relation",
     "task_basis_evaluation_context",
 ]

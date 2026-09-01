@@ -30,12 +30,20 @@ from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .basis_refinement_graph import critical_epsilon_field, refinement_topology
+from .basis_refinement_graph import (
+    PackedRefinementLogEpsilonRateCoordinates,
+    critical_epsilon_field,
+    minimum_refinement_coefficient_row_floor,
+    refinement_log_epsilon_rate_coordinates,
+    refinement_topology,
+)
 from .basis_rows import (
+    PackedBasisRateObservations,
     PackedBasisRowLayout,
     PackedBasisCriticalEpsilonField,
     PackedBasisRefinementTopology,
     PackedBasisRows,
+    RealizedTaskBasisSelectionRateReceipt,
     live_row_energy,
 )
 from .product_refinement import (
@@ -321,7 +329,6 @@ class SelectedTaskBasisDocumentLayout(NamedTuple):
 
     complete_row_storage_positions: torch.Tensor
     rows: PackedBasisRowLayout
-    geometry: PackedIntegerDescriptorRows
     realized_topology: PackedBasisRefinementTopology
 
 
@@ -338,14 +345,17 @@ class SelectedTaskBasisDocuments(NamedTuple):
 def materialize_selected_task_basis_documents(
     complete: CompleteTaskBasisDocuments,
     selected: SelectedTaskBasisDocumentLayout,
-) -> SelectedTaskBasisDocuments:
-    """Attach complete coefficient values to one realized selection layout."""
+    coefficient_row_budgets: torch.Tensor,
+) -> tuple[
+    SelectedTaskBasisDocuments,
+    RealizedTaskBasisSelectionRateReceipt,
+]:
+    """Attach post-analysis values, geometry, energy, and rate receipt once."""
 
     match selected:
         case SelectedTaskBasisDocumentLayout(
             complete_row_storage_positions,
             selected_rows,
-            selected_geometry,
             realized_topology,
         ):
             pass
@@ -360,12 +370,40 @@ def materialize_selected_task_basis_documents(
         selected_rows.document_ids,
         live_row_energy(rows.values, selected_rows.valid_counts),
     )
-    return SelectedTaskBasisDocuments(
+    selected_geometry = geometry_schema.basis_geometry_with_body_row_counts(
+        complete.geometry,
+        selected_rows.document_offsets.diff(),
+    )
+    target = SelectedTaskBasisDocuments(
         rows,
         complete,
         selected_geometry,
         realized_topology,
         retained_energy,
+    )
+    rate = refinement_log_epsilon_rate_coordinates(
+        complete.layout.topology,
+        complete.intrinsic_critical_epsilon,
+        coefficient_row_budgets,
+    )
+    match rate:
+        case PackedRefinementLogEpsilonRateCoordinates(
+            observed,
+            sampled_log_epsilon,
+            achieved_intrinsic_rows,
+        ):
+            rate_observations = PackedBasisRateObservations(
+                observed,
+                sampled_log_epsilon,
+            )
+    return target, RealizedTaskBasisSelectionRateReceipt(
+        coefficient_row_budgets=coefficient_row_budgets,
+        achieved_conditioning_rows=selected_rows.document_offsets.diff(),
+        mandatory_row_floor=minimum_refinement_coefficient_row_floor(
+            complete.layout.topology
+        ),
+        rate_observations=rate_observations,
+        achieved_intrinsic_rows=achieved_intrinsic_rows,
     )
 
 

@@ -119,14 +119,20 @@ class AudioOpusDonorTransportTelemetry(NamedTuple):
     decode_cpu_seconds: float
 
 
-class PackedDecodedAudioOpusDonor(NamedTuple):
-    refit_clips: PackedAudioClips
-    document_indices: torch.Tensor
-    configured_bitrate_indices: torch.Tensor
+class PackedAudioOpusRateEvidence(NamedTuple):
+    """Packed codec operating points and their acquisition telemetry."""
+
     encoded_byte_counts: torch.Tensor
     configured_bitrate_bits_per_second: torch.Tensor
     actual_bitrate_bits_per_second: torch.Tensor
     transport: AudioOpusDonorTransportTelemetry
+
+
+class PackedDecodedAudioOpusDonor(NamedTuple):
+    refit_clips: PackedAudioClips
+    document_indices: torch.Tensor
+    configured_bitrate_indices: torch.Tensor
+    rate_evidence: PackedAudioOpusRateEvidence
 
 
 class FFmpegRuntime(NamedTuple):
@@ -970,27 +976,31 @@ def decode_audio_opus_donor_selection(
         configured_bitrate_indices=(
             selection.configured_bitrate_indices.to(device=target)
         ),
-        encoded_byte_counts=encoded_counts,
-        configured_bitrate_bits_per_second=configured_bitrates,
-        actual_bitrate_bits_per_second=actual_bitrates,
-        transport=AudioOpusDonorTransportTelemetry(
-            range_count=int(_counter_delta(before, after, "range_count")),
-            range_retry_count=int(
-                _counter_delta(before, after, "range_retry_count")
+        rate_evidence=PackedAudioOpusRateEvidence(
+            encoded_byte_counts=encoded_counts,
+            configured_bitrate_bits_per_second=configured_bitrates,
+            actual_bitrate_bits_per_second=actual_bitrates,
+            transport=AudioOpusDonorTransportTelemetry(
+                range_count=int(_counter_delta(before, after, "range_count")),
+                range_retry_count=int(
+                    _counter_delta(before, after, "range_retry_count")
+                ),
+                bytes_received=int(
+                    _counter_delta(before, after, "bytes_received")
+                ),
+                range_wait_seconds=_counter_delta(
+                    before,
+                    after,
+                    "range_wait_seconds",
+                ),
+                range_cpu_seconds=_counter_delta(
+                    before,
+                    after,
+                    "range_cpu_seconds",
+                ),
+                decode_wall_seconds=decode_wall,
+                decode_cpu_seconds=decode_cpu,
             ),
-            bytes_received=int(_counter_delta(before, after, "bytes_received")),
-            range_wait_seconds=_counter_delta(
-                before,
-                after,
-                "range_wait_seconds",
-            ),
-            range_cpu_seconds=_counter_delta(
-                before,
-                after,
-                "range_cpu_seconds",
-            ),
-            decode_wall_seconds=decode_wall,
-            decode_cpu_seconds=decode_cpu,
         ),
     )
 
@@ -1005,6 +1015,7 @@ __all__ = [
     "FFmpegOpusDecoderLaw",
     "FFmpegRuntime",
     "PackedAudioOpusDonorSelection",
+    "PackedAudioOpusRateEvidence",
     "PackedDecodedAudioOpusDonor",
     "audio_opus_donor_manifest_mapping",
     "audio_opus_donor_manifest_from_mapping",

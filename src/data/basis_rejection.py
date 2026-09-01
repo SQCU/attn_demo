@@ -3,23 +3,15 @@
 from typing import NamedTuple
 
 import torch
-from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
-from .basis_geometry import basis_geometry_with_body_row_counts
 from .basis_refinement_graph import (
-    PackedRefinementLogEpsilonRateCoordinates,
     close_refinement_node_mask,
     induced_refinement_topology,
-    minimum_refinement_coefficient_row_floor,
-    refinement_log_epsilon_rate_coordinates,
     select_refinement_nodes_from_node_mask,
 )
 from .basis_rows import (
     PackedBasisGraphField,
-    PackedBasisRateObservations,
-    RealizedTaskBasisSelectionRateReceipt,
     BasisRefinementSelection,
-    PackedBasisCriticalEpsilonField,
     PackedBasisRefinementTopology,
     PackedBasisRowLayout,
     select_basis_row_layout_positions,
@@ -259,16 +251,11 @@ def _node_activation_ranks(
 
 def select_coefficient_row_pdf_budget(
     complete: CompleteTaskBasisDocumentLayout,
-    complete_geometry: PackedIntegerDescriptorRows,
-    intrinsic_critical_epsilon: PackedBasisCriticalEpsilonField,
     selection: CoefficientRowPDFSelection,
     source_identities: torch.Tensor,
     *,
     replay_seed: int,
-) -> tuple[
-    SelectedTaskBasisDocumentLayout,
-    RealizedTaskBasisSelectionRateReceipt,
-]:
+) -> SelectedTaskBasisDocumentLayout:
     """Select one complete-row PDF under a per-document row budget.
 
     The PDF has exactly one nonnegative weight per complete coefficient row.
@@ -282,10 +269,11 @@ def select_coefficient_row_pdf_budget(
     floor, including when that floor already exceeds the budget. Final rows and
     rejection intervals are gathered by the shared causal graph reduction.
 
-    This operation consumes no coefficient value or energy tensor. It returns
-    the selected complete-row storage positions, row layout, induced topology,
-    adjusted geometry, and document-aligned rate receipt. Value attachment is
-    the separate ``materialize_selected_task_basis_documents`` operation.
+    This operation consumes no coefficient geometry, value, intrinsic-epsilon,
+    or energy tensor. It returns only selected complete-row storage positions,
+    their row layout, and the induced topology. Geometry adjustment, value and
+    energy attachment, and the post-analysis rate receipt belong to the
+    separate ``materialize_selected_task_basis_documents`` operation.
     """
 
     rows = complete.prepared.rows
@@ -381,37 +369,9 @@ def select_coefficient_row_pdf_budget(
         topology,
         retained_nodes,
     )
-    realized = _realize_basis_selection_layout(
+    return _realize_basis_selection_layout(
         complete,
-        complete_geometry,
         selected,
-    )
-    rate = refinement_log_epsilon_rate_coordinates(
-        complete.topology,
-        intrinsic_critical_epsilon,
-        selection.coefficient_row_budget,
-    )
-    match rate:
-        case PackedRefinementLogEpsilonRateCoordinates(
-            observed,
-            sampled_log_epsilon,
-            achieved_intrinsic_rows,
-        ):
-            rate_observations = PackedBasisRateObservations(
-                observed,
-                sampled_log_epsilon,
-            )
-    return (
-        realized,
-        RealizedTaskBasisSelectionRateReceipt(
-            coefficient_row_budgets=selection.coefficient_row_budget,
-            achieved_conditioning_rows=realized.rows.document_offsets.diff(),
-            mandatory_row_floor=minimum_refinement_coefficient_row_floor(
-                complete.topology
-            ),
-            rate_observations=rate_observations,
-            achieved_intrinsic_rows=achieved_intrinsic_rows,
-        ),
     )
 
 
@@ -518,10 +478,9 @@ def epsilon_ztc_complete_coefficient_row_pdf(
 
 def _realize_basis_selection_layout(
     complete: CompleteTaskBasisDocumentLayout,
-    complete_geometry: PackedIntegerDescriptorRows,
     selected: BasisRefinementSelection,
 ) -> SelectedTaskBasisDocumentLayout:
-    """Restrict value-free row, topology, and geometry products once."""
+    """Restrict the value-free row and topology products once."""
 
     coefficient_positions = selected.coefficient_positions
     topology = induced_refinement_topology(complete.topology, selected)
@@ -529,7 +488,6 @@ def _realize_basis_selection_layout(
         complete.prepared.rows,
         coefficient_positions,
     )
-    document_counts = selected_layout.document_offsets.diff()
     nodes = topology.index.coefficient_node_positions
     selected_layout = selected_layout._replace(
         root_span_positions=topology.index.node_root_span_positions.index_select(
@@ -542,10 +500,6 @@ def _realize_basis_selection_layout(
     return SelectedTaskBasisDocumentLayout(
         coefficient_positions,
         selected_layout,
-        basis_geometry_with_body_row_counts(
-            complete_geometry,
-            document_counts,
-        ),
         topology,
     )
 

@@ -42,6 +42,9 @@ coefficient-specific embedding path.
   products.
 - `packed_causal_transformer.py` owns the shared packed causal transformer and
   its continuation/recomputation workspaces.
+- `projected_attention_config.py` owns the one projected-attention operand
+  product and construction used by both the shared backbone and epsilon-ZTC
+  estimator; neither redeclares or repacks that attention configuration.
 - `packed_literal_prefix.py` owns the ragged interleave of literal metadata
   tokens and continuous H-rank rows.
 - `epsilon_ztc_estimator.py` owns the rank-generic, label-censored causal

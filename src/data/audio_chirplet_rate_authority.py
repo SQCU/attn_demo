@@ -14,8 +14,8 @@ from .audio_chirplet_analysis import (
 from .audio_chirplet_types import AudioChirpletConfig
 from .audio_opus_donor import (
     AudioOpusDonorPopulation,
-    AudioOpusDonorTransportTelemetry,
     PackedAudioOpusDonorSelection,
+    PackedAudioOpusRateEvidence,
     PackedDecodedAudioOpusDonor,
     audio_opus_source_schedule,
     decode_audio_opus_donor_selection,
@@ -83,10 +83,7 @@ class PackedAudioChirpletDonorMetricReceipt(NamedTuple):
     comparator_coefficient_counts: torch.Tensor
     coefficient_distortion: torch.Tensor
     positive_distortion_reduction: torch.Tensor
-    encoded_byte_counts: torch.Tensor
-    configured_bitrate_bits_per_second: torch.Tensor
-    actual_bitrate_bits_per_second: torch.Tensor
-    transport: AudioOpusDonorTransportTelemetry
+    rate_evidence: PackedAudioOpusRateEvidence
 
 
 class AudioChirpletDonorPrior(NamedTuple):
@@ -307,7 +304,9 @@ def audio_chirplet_donor_prior(
 
     target_rows = complete_task_basis_rows(complete)
     document_count = target_rows.layout.document_offsets.shape[0] - 1
-    bitrate_count = observation.configured_bitrate_bits_per_second.shape[0]
+    bitrate_count = (
+        observation.rate_evidence.configured_bitrate_bits_per_second.shape[0]
+    )
     refit_plan = compile_audio_complete_frame_analysis_plan(
         observation.refit_clips.samples.geometry,
         observation.refit_clips.sample_ids,
@@ -351,7 +350,7 @@ def audio_chirplet_donor_prior(
         refit_values,
         target_positions,
         rate_positions,
-        observation.configured_bitrate_bits_per_second,
+        observation.rate_evidence.configured_bitrate_bits_per_second,
         target_rows.layout.document_ids,
     ):
         case RateDistortionPriorRows(
@@ -386,7 +385,7 @@ def audio_chirplet_donor_prior(
             ),
             coefficient_distortion,
             positive_distortion_reduction,
-            *observation[3:],
+            observation.rate_evidence,
         ),
     )
 

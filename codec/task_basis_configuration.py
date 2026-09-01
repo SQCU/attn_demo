@@ -12,6 +12,7 @@ from src.dnn.modules.task_basis_tokenizer_config import (
     TaskBasisTransformerConfig,
 )
 from src.dnn.modules.epsilon_ztc_estimator import EpsilonZTCEstimatorConfig
+from src.dnn.modules.projected_attention_config import ProjectedAttentionConfig
 from src.dnn.modules.task_basis_graph_field_rvq import GraphFieldRVQConfig
 
 
@@ -88,13 +89,11 @@ def _ffn(values: Mapping[str, object], hidden_dim: int) -> FFNConfig:
     )
 
 
-def _transformer(values: Mapping[str, object]) -> TaskBasisTransformerConfig:
-    hidden_dim = int(values["hidden_dim"])
-    return TaskBasisTransformerConfig(
-        num_layers=int(values["num_layers"]),
+def _attention(values: Mapping[str, object]) -> ProjectedAttentionConfig:
+    """Lower the one flat configuration grammar to its shared product."""
+
+    return ProjectedAttentionConfig(
         num_heads=int(values["num_heads"]),
-        hidden_dim=hidden_dim,
-        normalization_eps=float(values["normalization_eps"]),
         context_length=int(values["context_length"]),
         attention_backend=str(values["attention_backend"]),
         attention_native_kernel_target=_optional_string(
@@ -103,15 +102,25 @@ def _transformer(values: Mapping[str, object]) -> TaskBasisTransformerConfig:
         rope_native_kernel_target=_optional_string(
             values["rope_native_kernel_target"]
         ),
-        ffn_native_kernel_target=_optional_string(
-            values["ffn_native_kernel_target"]
-        ),
         rope_dims=tuple(int(value) for value in values["rope_dims"]),
         rope_kind=str(values["rope_kind"]),
         rope_theta=float(values["rope_theta"]),
         rotary_dims=int(values["rotary_dims"]),
+    )
+
+
+def _transformer(values: Mapping[str, object]) -> TaskBasisTransformerConfig:
+    hidden_dim = int(values["hidden_dim"])
+    return TaskBasisTransformerConfig(
+        num_layers=int(values["num_layers"]),
+        hidden_dim=hidden_dim,
+        normalization_eps=float(values["normalization_eps"]),
+        ffn_native_kernel_target=_optional_string(
+            values["ffn_native_kernel_target"]
+        ),
         projection=_projection(values["projection"]),
         ffn=_ffn(values["ffn"], hidden_dim),
+        attention=_attention(values),
     )
 
 
@@ -153,24 +162,12 @@ def task_basis_sit_config_from_mapping(
             codebook_size=int(realized["codebook_size"]),
         ),
         epsilon_ztc_estimator=EpsilonZTCEstimatorConfig(
-            num_heads=int(estimator["num_heads"]),
             normalization_eps=float(estimator["normalization_eps"]),
-            context_length=int(estimator["context_length"]),
-            attention_backend=str(estimator["attention_backend"]),
-            attention_native_kernel_target=_optional_string(
-                estimator["attention_native_kernel_target"]
-            ),
-            rope_native_kernel_target=_optional_string(
-                estimator["rope_native_kernel_target"]
-            ),
-            rope_dims=tuple(int(value) for value in estimator["rope_dims"]),
-            rope_kind=str(estimator["rope_kind"]),
-            rope_theta=float(estimator["rope_theta"]),
-            rotary_dims=int(estimator["rotary_dims"]),
             projection=_projection(estimator["projection"]),
             minimum_precision=float(estimator["minimum_precision"]),
             query_block_size=int(estimator["query_block_size"]),
             key_block_size=int(estimator["key_block_size"]),
+            attention=_attention(estimator),
         ),
         encoder_backbone=_transformer(values["encoder_backbone"]),
         decoder_backbone=_transformer(values["decoder_backbone"]),

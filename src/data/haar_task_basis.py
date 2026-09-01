@@ -15,8 +15,8 @@ from .header import (
     PackedCoefficientRowStatisticalCoordinates,
     PackedBasisRows,
     PreparedTaskBasisAutoencoding,
+    TaskBasisCoefficientMetricSummary,
     TaskMetricRelation,
-    complete_task_basis_rows,
     haar_synthesis_geometry,
     task_basis_coordinate_metric_relation,
 )
@@ -85,9 +85,7 @@ def haar_task_basis_config_from_mapping(
 
 def haar_task_metric_relation(
     prepared: PreparedTaskBasisAutoencoding,
-    conditioning_rows: PackedBasisRows,
-    conditioning_energy: torch.Tensor,
-    reconstruction: PackedBasisRows,
+    summary: TaskBasisCoefficientMetricSummary,
 ) -> TaskMetricRelation:
     target = prepared.target
     match prepared.source_reference:
@@ -98,32 +96,15 @@ def haar_task_metric_relation(
                 f"Haar metric has no source evidence {unsupported!r}"
             )
     match haar_synthesis_geometry(target.geometry):
-        case HaarSynthesisGeometry() as source_geometry:
+        case HaarSynthesisGeometry():
             pass
         case unsupported:
             raise TypeError(
                 f"Haar metric has no synthesis geometry {unsupported!r}"
             )
-    complete_rows = complete_task_basis_rows(target.complete)
-    coordinate_scales = torch.stack(
-        (
-            source_geometry.levels.clamp_min(1),
-            source_geometry.heights.clamp_min(1),
-            source_geometry.widths.clamp_min(1),
-            torch.full_like(source_geometry.levels, 3),
-        ),
-        dim=1,
-    )
     return task_basis_coordinate_metric_relation(
-        target,
-        conditioning_rows,
-        conditioning_energy,
-        reconstruction,
-        prepared.encoder.complete_layout,
+        summary,
         source_identities,
-        source_geometry.channel_counts,
-        coordinate_scales,
-        ("basis_round", "row", "column", "orientation"),
         basis_name="orthonormal_haar_2d_v1",
         scalar_axis_name="channel",
         retained_population_tables=(

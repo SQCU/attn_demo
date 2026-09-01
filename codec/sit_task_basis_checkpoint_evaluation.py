@@ -39,16 +39,20 @@ from codec.task_basis_selection_serialization import (
     task_basis_selection_coordinate_mapping,
 )
 from codec.task_basis_source_operations import (
+    accumulate_conditioned_task_basis_metric_span_,
     analyze_task_basis_source,
+    allocate_conditioned_task_basis_metric_accumulator,
     interpret_task_basis_output,
     open_task_basis_source,
     prepare_analyzed_task_basis_source_autoencoding,
     publish_task_basis_evaluation_artifacts,
     conditioned_task_basis_metric_relation,
+    finalize_conditioned_task_basis_metric_accumulator,
     task_basis_evaluation_context,
 )
 from src.data.header import (
     CoefficientRowSelectionPreparation,
+    TaskBasisCoefficientMetricSummary,
     accumulate_task_basis_document_span_receipt_relation,
     allocate_task_basis_document_receipt_relation,
     basis_rows_with_values,
@@ -176,42 +180,16 @@ def bound_checkpoint_training_contract(
             )
 
 
-class PhysicalContinuationWork(NamedTuple):
-    span_count: int
-    physical_input_row_total: int
-    physical_input_row_high_water: int
-
-
-def _physical_continuation_work(
-    physical_row_counts: tuple[int, ...],
-) -> PhysicalContinuationWork:
-    match physical_row_counts:
-        case ():
-            return PhysicalContinuationWork(0, 0, 0)
-        case (_first, *_remaining):
-            return PhysicalContinuationWork(
-                span_count=len(physical_row_counts),
-                physical_input_row_total=sum(physical_row_counts),
-                physical_input_row_high_water=max(physical_row_counts),
-            )
-
-
 class ExhaustiveTaskBasisDocumentEvaluation(NamedTuple):
     reconstruction_rows: object
     decoded_geometry: object
-    encoder_output: object
-    encoder_continuation: PhysicalContinuationWork
-    epsilon_ztc_encoder_continuation: PhysicalContinuationWork
-    encoder_dependency_replay: PhysicalContinuationWork
-    epsilon_ztc_dependency_replay: PhysicalContinuationWork
-    decoder_continuation: PhysicalContinuationWork
-    metadata_header_token_count: int
+    coefficient_metric_summary: TaskBasisCoefficientMetricSummary
 
 
 def _evaluate_complete_document(
     model,
+    source_case,
     prepared,
-    source_identity: int,
     physical_row_capacity: int,
 ) -> ExhaustiveTaskBasisDocumentEvaluation:
     packet = prepared.encoder
@@ -255,9 +233,6 @@ def _evaluate_complete_document(
     decoding = prepare_task_basis_document_decoding(
         encoder_output,
     )
-    metadata_header_token_count = int(
-        decoding.header_document_offsets.diff()[0].detach().to("cpu")
-    )
     decoder_layout = decoding.sequence_layout
     schedule = task_basis_document_continuation_schedule(
         decoder_layout.document_ids,
@@ -265,15 +240,17 @@ def _evaluate_complete_document(
         decoder_layout.continuous_positions,
         physical_row_capacity=physical_row_capacity,
         layer_count=model.decoder.backbone.config.num_layers,
-        local_window=model.decoder.backbone.config.context_length,
+        local_window=model.decoder.backbone.config.attention.context_length,
     )
     decoder_span_count = schedule.owned_body_starts.shape[0]
-    decoder_physical_row_counts = []
-    encoder_dependency_physical_row_counts = []
     receipts = allocate_task_basis_document_receipt_relation(
         prepared.target.complete.values,
         decoding.metadata.complete_layout,
         decoder_span_count,
+    )
+    coefficient_metrics = allocate_conditioned_task_basis_metric_accumulator(
+        source_case,
+        prepared,
     )
     for span_ordinal in range(decoder_span_count):
         document_span = task_basis_document_continuation_span(
@@ -290,10 +267,7 @@ def _evaluate_complete_document(
             document_span.available_logical_positions,
             document_span.owned_physical_positions,
             layer_count=model.decoder.backbone.config.num_layers,
-            local_window=model.decoder.backbone.config.context_length,
-        )
-        decoder_physical_row_counts.append(
-            recompute_span.input_logical_positions.shape[0]
+            local_window=model.decoder.backbone.config.attention.context_length,
         )
         dependency_spans = task_basis_decoder_encoder_dependency_spans(
             model,
@@ -313,9 +287,6 @@ def _evaluate_complete_document(
             )
             dependency_latent_parts.append(
                 encoded_dependency.content_latents
-            )
-            encoder_dependency_physical_row_counts.append(
-                encoded_dependency.physical_input_row_count
             )
             dependency_body_position_parts.append(
                 dependency_span.decoder_body_positions
@@ -343,6 +314,13 @@ def _evaluate_complete_document(
             selected_content_latents,
             selected_decoder_body_positions,
         )
+        accumulate_conditioned_task_basis_metric_span_(
+            source_case,
+            prepared,
+            coefficient_metrics,
+            span_output.values,
+            span_output.layout,
+        )
         accumulate_task_basis_document_span_receipt_relation(
             receipts,
             span_ordinal,
@@ -360,23 +338,11 @@ def _evaluate_complete_document(
     return ExhaustiveTaskBasisDocumentEvaluation(
         reconstruction_rows=reconstruction_rows,
         decoded_geometry=decoding.metadata.geometry,
-        encoder_output=encoder_output,
-        encoder_continuation=_physical_continuation_work(
-            encoding_execution.encoder_physical_row_counts
+        coefficient_metric_summary=(
+            finalize_conditioned_task_basis_metric_accumulator(
+                coefficient_metrics
+            )
         ),
-        epsilon_ztc_encoder_continuation=_physical_continuation_work(
-            encoding_execution.epsilon_ztc_encoder_physical_row_counts
-        ),
-        encoder_dependency_replay=_physical_continuation_work(
-            tuple(encoder_dependency_physical_row_counts)
-        ),
-        epsilon_ztc_dependency_replay=_physical_continuation_work(
-            epsilon_ztc_execution.dependency_physical_row_counts
-        ),
-        decoder_continuation=_physical_continuation_work(
-            tuple(decoder_physical_row_counts)
-        ),
-        metadata_header_token_count=metadata_header_token_count,
     )
 
 
@@ -486,14 +452,15 @@ def _evaluate_identity_selection(
     )
     document = _evaluate_complete_document(
         model,
+        source_case,
         prepared,
-        source_identity,
         physical_row_capacity,
     )
     reconstruction_rows = document.reconstruction_rows
     task_relation = conditioned_task_basis_metric_relation(
         source_case,
         prepared,
+        document.coefficient_metric_summary,
         reconstruction_rows,
     )
     interpretation = interpret_task_basis_output(

@@ -19,7 +19,6 @@ from de_fault_transformer.counted_terminal import (
     counted_add_layer_norm,
     counted_layer_norm,
 )
-from dc_attention import ProjectedAttention
 
 from src.data.header import exclusive_prefix_offsets, local_causal_reachable_rows
 
@@ -27,6 +26,7 @@ from .capacity_execution import (
     capacity_padded_span_operands,
     padded_row_capacity,
 )
+from .projected_attention_config import configured_projected_attention
 from .sparse_packed_attention import (
     build_capacity_padded_local_causal_block_mask,
 )
@@ -158,18 +158,12 @@ class _PackedCausalBlock(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.attention = ProjectedAttention(
-            head_dim=config.hidden_dim // config.num_heads,
-            num_heads=config.num_heads,
-            rope_dims=config.rope_dims,
-            context_length=config.context_length,
-            attention_backend=config.attention_backend,
-            native_kernel_target=config.attention_native_kernel_target,
-            rope_native_kernel_target=config.rope_native_kernel_target,
-            rope_kind=config.rope_kind,
-            rope_theta=config.rope_theta,
-            rotary_dims=config.rotary_dims,
-        ).to(device=device, dtype=dtype)
+        self.attention = configured_projected_attention(
+            config.attention,
+            config.hidden_dim,
+            device=device,
+            dtype=dtype,
+        )
         self.attention_output = ConfiguredProjection(
             config.hidden_dim,
             config.hidden_dim,
@@ -188,8 +182,8 @@ class _PackedCausalBlock(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.num_heads = config.num_heads
-        self.head_dim = config.hidden_dim // config.num_heads
+        self.num_heads = config.attention.num_heads
+        self.head_dim = config.hidden_dim // config.attention.num_heads
 
     def _attention_residual(
         self,
@@ -507,7 +501,7 @@ def continue_packed_causal_transformer(
                 document_offsets=operands.document_offsets,
                 document_ids=operands.document_ids,
                 positions=operands.logical_positions,
-                local_window=backbone.config.context_length,
+                local_window=backbone.config.attention.context_length,
                 row_terminal=operands.terminal,
             )
             states = backbone(
