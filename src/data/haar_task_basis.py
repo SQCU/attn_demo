@@ -18,7 +18,6 @@ from .header import (
     TaskMetricRelation,
     complete_task_basis_rows,
     haar_synthesis_geometry,
-    primary_task_basis_document_metrics,
     task_basis_coordinate_metric_relation,
 )
 from .haar_coefficient_source import (
@@ -105,13 +104,6 @@ def haar_task_metric_relation(
             raise TypeError(
                 f"Haar metric has no synthesis geometry {unsupported!r}"
             )
-    primary_metrics = primary_task_basis_document_metrics(
-        target,
-        conditioning_rows,
-        conditioning_energy,
-        reconstruction,
-        prepared.encoder.complete_layout,
-    )
     complete_rows = complete_task_basis_rows(target.complete)
     coordinate_scales = torch.stack(
         (
@@ -123,8 +115,9 @@ def haar_task_metric_relation(
         dim=1,
     )
     return task_basis_coordinate_metric_relation(
-        primary_metrics,
-        complete_rows,
+        target,
+        conditioning_rows,
+        conditioning_energy,
         reconstruction,
         prepared.encoder.complete_layout,
         source_identities,

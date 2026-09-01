@@ -18,18 +18,16 @@ from .header import (
     SelectedTaskBasisDocuments,
     TaskMetricRelation,
     TaskMetricTable,
+    accumulate_task_basis_coefficient_metric_cover_,
     accumulate_normalized_group_histogram_counts_,
-    accumulate_grouped_coordinate_covariance_,
-    allocate_grouped_coordinate_covariance_accumulator,
     allocate_normalized_group_histogram_counts,
+    allocate_task_basis_coefficient_metric_accumulator,
     basis_coefficient_metric_covers,
-    basis_scalar_histogram_kl,
     complete_task_basis_rows,
     exclusive_prefix_offsets,
+    finalize_task_basis_coefficient_metric_accumulator,
     finalize_normalized_group_histogram_kl,
-    finalize_grouped_coordinate_covariance,
     packed_owner_ids,
-    primary_task_basis_document_metrics,
     source_order_values,
 )
 
@@ -314,28 +312,6 @@ def _frame_relation(
     )
 
 
-def _component_histogram_relation(
-    functional: RecoveredAudioChirpletFunctional,
-    scalar_capacity: int,
-    target: PackedBasisRows,
-    reconstruction: PackedBasisRows,
-    complete_layout: PackedBasisLayout,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    document_ids, scalar_lanes, divergence = basis_scalar_histogram_kl(
-        target,
-        reconstruction,
-        complete_layout,
-        functional.channel_counts * 2,
-        scalar_capacity=scalar_capacity,
-    )
-    return (
-        document_ids,
-        torch.div(scalar_lanes, 2, rounding_mode="floor"),
-        torch.remainder(scalar_lanes, 2),
-        divergence,
-    )
-
-
 def _normalized_error_coordinates(
     functional: RecoveredAudioChirpletFunctional,
     window_positions_by_ordinal: torch.Tensor,
@@ -406,13 +382,6 @@ def measure_audio_chirplet_relation(
     """Measure support, values, and rate in the declared chirplet frame."""
 
     scalar_capacity = target.complete.values.shape[1]
-    primary = primary_task_basis_document_metrics(
-        target,
-        conditioning_rows,
-        conditioning_energy,
-        reconstruction,
-        complete_layout,
-    )
     complete_rows = complete_task_basis_rows(target.complete)
     window_positions_by_ordinal = _positions_by_packed_ordinal(
         functional.window_document_offsets,
@@ -429,25 +398,19 @@ def measure_audio_chirplet_relation(
         reconstruction,
         complete_layout,
     )
-    component_documents, channels, complex_parts, histogram_kl = (
-        _component_histogram_relation(
-            functional,
-            scalar_capacity,
-            complete_rows,
-            reconstruction,
-            complete_layout,
-        )
-    )
     coordinate_names = (
         "window_family",
         "time",
         "signed_frequency",
         "chirp_rate",
     )
-    covariance_accumulator = allocate_grouped_coordinate_covariance_accumulator(
-        complete_rows.values,
-        functional.sample_counts.shape[0],
-        len(coordinate_names),
+    accumulator = allocate_task_basis_coefficient_metric_accumulator(
+        target,
+        conditioning_rows,
+        conditioning_energy,
+        complete_layout,
+        functional.channel_counts * 2,
+        coordinate_count=len(coordinate_names),
     )
     for cover in basis_coefficient_metric_covers(
         complete_rows,
@@ -462,17 +425,23 @@ def measure_audio_chirplet_relation(
             cover.document_ids,
             cover.addresses,
         )
-        accumulate_grouped_coordinate_covariance_(
-            covariance_accumulator,
-            cover.squared_error,
-            cover.document_ids,
+        accumulate_task_basis_coefficient_metric_cover_(
+            accumulator,
+            cover,
             normalized_coordinates,
         )
-    covariance_names, covariance = finalize_grouped_coordinate_covariance(
-        covariance_accumulator,
+    summary = finalize_task_basis_coefficient_metric_accumulator(
+        accumulator,
         coordinate_names,
-        metric_name_prefix="coefficient_error_covariance_",
     )
+    primary = summary.primary
+    component_documents = summary.histogram_document_ids
+    channels = torch.div(
+        summary.histogram_scalar_lanes,
+        2,
+        rounding_mode="floor",
+    )
+    complex_parts = torch.remainder(summary.histogram_scalar_lanes, 2)
     duration_seconds = functional.sample_counts / functional.sample_rates
     audio_document_columns = torch.stack(
         (
@@ -554,14 +523,14 @@ def measure_audio_chirplet_relation(
                     dim=1,
                 ),
                 metric_names=("coefficient_histogram_kl",),
-                metric_columns=histogram_kl[:, None],
+                metric_columns=summary.histogram_kl[:, None],
             ),
             TaskMetricTable(
                 name="coefficient_error_covariance",
                 axis_names=("source_identity",),
                 axis_coordinates=source.sample_ids[:, None],
-                metric_names=covariance_names,
-                metric_columns=covariance,
+                metric_names=summary.covariance_metric_names,
+                metric_columns=summary.covariance,
             ),
         ),
     )

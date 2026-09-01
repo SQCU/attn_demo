@@ -316,6 +316,15 @@ def complete_task_basis_rows(
     return PackedBasisRows(documents.values, documents.layout.prepared.rows)
 
 
+class SelectedTaskBasisDocumentLayout(NamedTuple):
+    """Value-free result of the sole PDF-and-budget selection reduction."""
+
+    complete_row_storage_positions: torch.Tensor
+    rows: PackedBasisRowLayout
+    geometry: PackedIntegerDescriptorRows
+    realized_topology: PackedBasisRefinementTopology
+
+
 class SelectedTaskBasisDocuments(NamedTuple):
     """One complete target and its realized conditioning relation."""
 
@@ -324,6 +333,40 @@ class SelectedTaskBasisDocuments(NamedTuple):
     geometry: PackedIntegerDescriptorRows
     realized_topology: PackedBasisRefinementTopology
     retained_coefficient_energy: torch.Tensor
+
+
+def materialize_selected_task_basis_documents(
+    complete: CompleteTaskBasisDocuments,
+    selected: SelectedTaskBasisDocumentLayout,
+) -> SelectedTaskBasisDocuments:
+    """Attach complete coefficient values to one realized selection layout."""
+
+    match selected:
+        case SelectedTaskBasisDocumentLayout(
+            complete_row_storage_positions,
+            selected_rows,
+            selected_geometry,
+            realized_topology,
+        ):
+            pass
+    rows = PackedBasisRows(
+        complete.values.index_select(0, complete_row_storage_positions),
+        selected_rows,
+    )
+    retained_energy = complete.coefficient_energy.new_zeros(
+        selected_rows.document_offsets.shape[0] - 1
+    ).index_add(
+        0,
+        selected_rows.document_ids,
+        live_row_energy(rows.values, selected_rows.valid_counts),
+    )
+    return SelectedTaskBasisDocuments(
+        rows,
+        complete,
+        selected_geometry,
+        realized_topology,
+        retained_energy,
+    )
 
 
 def complete_task_basis_document_layout(
@@ -714,6 +757,7 @@ __all__ = [
     "PackedGeometryPayloadRows",
     "PreparedSourceDocumentLayout",
     "PreparedSourceDocumentValues",
+    "SelectedTaskBasisDocumentLayout",
     "SelectedTaskBasisDocuments",
     "TaskBasisGeometryLayout",
     "complete_task_basis_document_layout",
@@ -722,6 +766,7 @@ __all__ = [
     "concatenate_geometry_payload_rows",
     "lower_declared_document_layout",
     "materialize_prepared_source_documents",
+    "materialize_selected_task_basis_documents",
     "pack_geometry_payload_row_documents",
     "pack_explicit_coefficient_document_layouts",
     "pack_task_basis_geometry_layouts",

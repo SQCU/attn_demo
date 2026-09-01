@@ -32,6 +32,13 @@ class AudioMelRelationConfig(NamedTuple):
     distribution_floor: float
 
 
+class AudioWaveformSynthesisMeasurement(NamedTuple):
+    """Waveform metrics plus the source-owned presentation decision."""
+
+    relation: TaskMetricRelation
+    source_form_reconstruction: PackedAudioChirpletSynthesis | None
+
+
 def audio_mel_relation_config_from_mapping(
     values: Mapping[str, object],
 ) -> AudioMelRelationConfig:
@@ -117,7 +124,7 @@ def measure_audio_waveform_synthesis_relation(
     target: PackedAudioClips,
     reconstruction: PackedAudioChirpletSynthesis,
     mel: AudioMelRelationConfig,
-) -> TaskMetricRelation:
+) -> AudioWaveformSynthesisMeasurement:
     """Measure documents admitting an exact source-form coordinate join.
 
     Documents join by stable packed ordinal. Sample count, channel count, and
@@ -129,6 +136,17 @@ def measure_audio_waveform_synthesis_relation(
     samples = reconstruction.samples
     document_count = target_samples.geometry.domain_extents.shape[0]
     reconstruction_document_count = samples.geometry.domain_extents.shape[0]
+    source_forms_match = (
+        document_count == reconstruction_document_count
+        and tuple(target_samples.values.shape) == tuple(samples.values.shape)
+        and torch.equal(
+            reconstruction.sample_rates,
+            torch.full_like(
+                reconstruction.sample_rates,
+                target.sample_rate,
+            ),
+        )
+    )
     document_columns = []
     time_sample_ids = []
     time_seconds = []
@@ -160,6 +178,12 @@ def measure_audio_waveform_synthesis_relation(
                         samples.geometry.domain_extents[document],
                     )
                     and target_channel_count == reconstruction_channel_count
+                )
+                source_forms_match = (
+                    source_forms_match
+                    and target_begin == reconstruction_begin
+                    and target_end == reconstruction_end
+                    and coordinates_match
                 )
             case False:
                 reconstruction_begin = 0
@@ -275,62 +299,69 @@ def measure_audio_waveform_synthesis_relation(
             retained_time_sample_ids = torch.cat(time_sample_ids)
             retained_time_seconds = torch.cat(time_seconds)
             retained_time_columns = torch.cat(time_columns)
-    return TaskMetricRelation(
-        basis_name=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
-        retained_population_tables=("secondary_document",),
-        tables=(
-            TaskMetricTable(
-                name="secondary_document",
-                axis_names=("source_identity",),
-                axis_coordinates=target.sample_ids[:, None],
-                metric_names=(
-                    "error_after_source_assigned_chirplet_canonical_dual_mse_v2",
-                    (
-                        "source_assigned_chirplet_canonical_dual_target_"
-                        "amplitude_power_v2"
+    return AudioWaveformSynthesisMeasurement(
+        TaskMetricRelation(
+            basis_name=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
+            retained_population_tables=("secondary_document",),
+            tables=(
+                TaskMetricTable(
+                    name="secondary_document",
+                    axis_names=("source_identity",),
+                    axis_coordinates=target.sample_ids[:, None],
+                    metric_names=(
+                        (
+                            "error_after_source_assigned_chirplet_"
+                            "canonical_dual_mse_v2"
+                        ),
+                        (
+                            "source_assigned_chirplet_canonical_dual_target_"
+                            "amplitude_power_v2"
+                        ),
+                        (
+                            "error_after_source_assigned_chirplet_canonical_dual_"
+                            "normalized_mse_v2"
+                        ),
+                        (
+                            "error_after_source_assigned_chirplet_canonical_dual_"
+                            "snr_db_v2"
+                        ),
+                        "log_mel_spectrogram_mse",
+                        "mel_spectral_convergence",
+                        "mel_energy_symmetric_kl",
                     ),
-                    (
-                        "error_after_source_assigned_chirplet_canonical_dual_"
-                        "normalized_mse_v2"
+                    metric_columns=torch.stack(tuple(document_columns)),
+                ),
+                TaskMetricTable(
+                    name="secondary_mel_time",
+                    axis_names=(
+                        "source_identity",
+                        "mel_frame_center_nanoseconds",
                     ),
-                    (
-                        "error_after_source_assigned_chirplet_canonical_dual_"
-                        "snr_db_v2"
+                    axis_coordinates=torch.stack(
+                        (
+                            retained_time_sample_ids,
+                            torch.round(
+                                retained_time_seconds * 1_000_000_000
+                            ).to(torch.int64),
+                        ),
+                        dim=1,
                     ),
-                    "log_mel_spectrogram_mse",
-                    "mel_spectral_convergence",
-                    "mel_energy_symmetric_kl",
-                ),
-                metric_columns=torch.stack(tuple(document_columns)),
-            ),
-            TaskMetricTable(
-                name="secondary_mel_time",
-                axis_names=(
-                    "source_identity",
-                    "mel_frame_center_nanoseconds",
-                ),
-                axis_coordinates=torch.stack(
-                    (
-                        retained_time_sample_ids,
-                        torch.round(
-                            retained_time_seconds * 1_000_000_000
-                        ).to(torch.int64),
+                    metric_names=(
+                        "log_mel_spectrogram_mse",
+                        "mel_energy_symmetric_kl",
                     ),
-                    dim=1,
+                    metric_columns=retained_time_columns,
                 ),
-                metric_names=(
-                    "log_mel_spectrogram_mse",
-                    "mel_energy_symmetric_kl",
-                ),
-                metric_columns=retained_time_columns,
             ),
         ),
+        reconstruction if source_forms_match else None,
     )
 
 
 __all__ = [
     "AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL",
     "AudioMelRelationConfig",
+    "AudioWaveformSynthesisMeasurement",
     "audio_mel_relation_config_from_mapping",
     "measure_audio_waveform_synthesis_relation",
 ]

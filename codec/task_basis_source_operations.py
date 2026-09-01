@@ -53,7 +53,8 @@ from src.data.header import (
     epsilon_rate_observation_metric_table,
     pack_basis_autoencoding_packets,
     realized_coefficient_selection_metric_table,
-    realize_task_basis_documents,
+    materialize_selected_task_basis_documents,
+    select_coefficient_row_pdf_budget,
     task_basis_encoder_packet,
     task_basis_microbatch_source_groups,
     uniform_complete_coefficient_row_pdf,
@@ -292,14 +293,20 @@ def prepare_analyzed_task_basis_source_autoencoding(
                 "unsupported complete coefficient-row PDF producer and "
                 f"source relation {unsupported!r}"
             )
-    target, selection_rate = realize_task_basis_documents(
-        complete_documents,
+    selected_layout, selection_rate = select_coefficient_row_pdf_budget(
+        complete_documents.layout,
+        complete_documents.geometry,
+        complete_documents.intrinsic_critical_epsilon,
         CoefficientRowPDFSelection(
             coefficient_row_budget=budgets,
             complete_coefficient_pdf=complete_coefficient_pdf,
         ),
         source_identities,
         replay_seed=selection_replay_seed,
+    )
+    target = materialize_selected_task_basis_documents(
+        complete_documents,
+        selected_layout,
     )
     del complete_coefficient_pdf
     return PreparedTaskBasisAutoencoding(
@@ -312,7 +319,7 @@ def prepare_analyzed_task_basis_source_autoencoding(
             bind_configured_coefficient_preconditioning(
                 coefficient_preconditioning,
                 boundary,
-                complete_documents.values,
+                complete_documents.values.device,
             ),
         ),
     )

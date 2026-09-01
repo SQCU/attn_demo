@@ -48,9 +48,9 @@ AUDIO_OPUS_DONOR_MANIFEST_FORMAT = "audio_opus_rate_donor_v1"
 
 
 class FFmpegLibopusEncoderLaw(NamedTuple):
-    executable_sha256: str
-    version_output_sha256: str
-    libopus_help_sha256: str
+    ffmpeg_executable_sha256: str
+    ffmpeg_version_output_sha256: str
+    ffmpeg_libopus_help_sha256: str
     application: str
     vbr_mode: str
     frame_duration_milliseconds: int
@@ -174,11 +174,11 @@ def inspect_ffmpeg_libopus_runtime(
             return FFmpegRuntime(
                 resolved,
                 FFmpegLibopusEncoderLaw(
-                    executable_sha256=_file_sha256(resolved),
-                    version_output_sha256=hashlib.sha256(
+                    ffmpeg_executable_sha256=_file_sha256(resolved),
+                    ffmpeg_version_output_sha256=hashlib.sha256(
                         version.stdout
                     ).hexdigest(),
-                    libopus_help_sha256=hashlib.sha256(
+                    ffmpeg_libopus_help_sha256=hashlib.sha256(
                         encoder_help.stdout
                     ).hexdigest(),
                     application=application,
@@ -281,22 +281,19 @@ def _encoder_law_from_mapping(
     match values:
         case {
             "case": "ffmpeg_libopus_ogg_v1",
-            "ffmpeg_executable_sha256": str() as executable_sha256,
-            "ffmpeg_version_output_sha256": str() as version_output_sha256,
-            "ffmpeg_libopus_help_sha256": str() as libopus_help_sha256,
-            "application": str() as application,
-            "vbr_mode": str() as vbr_mode,
-            "frame_duration_milliseconds": int() as frame_duration,
-            "compression_level": int() as compression_level,
+            "ffmpeg_executable_sha256": str(),
+            "ffmpeg_version_output_sha256": str(),
+            "ffmpeg_libopus_help_sha256": str(),
+            "application": str(),
+            "vbr_mode": str(),
+            "frame_duration_milliseconds": int(),
+            "compression_level": int(),
         }:
             return FFmpegLibopusEncoderLaw(
-                executable_sha256,
-                version_output_sha256,
-                libopus_help_sha256,
-                application,
-                vbr_mode,
-                frame_duration,
-                compression_level,
+                **{
+                    field: values[field]
+                    for field in FFmpegLibopusEncoderLaw._fields
+                }
             )
         case unsupported:
             raise TypeError(f"unsupported Opus encoder law {unsupported!r}")
@@ -308,10 +305,15 @@ def _decoder_law_from_mapping(
     match values:
         case {
             "case": "ffmpeg_ogg_opus_to_f32le_v1",
-            "output_scalar_format": "float32_le_interleaved" as scalar_format,
-            "channel_order": "source_order" as channel_order,
+            "output_scalar_format": "float32_le_interleaved",
+            "channel_order": "source_order",
         }:
-            return FFmpegOpusDecoderLaw(scalar_format, channel_order)
+            return FFmpegOpusDecoderLaw(
+                **{
+                    field: values[field]
+                    for field in FFmpegOpusDecoderLaw._fields
+                }
+            )
         case unsupported:
             raise TypeError(f"unsupported Opus decoder law {unsupported!r}")
 
@@ -319,34 +321,25 @@ def _decoder_law_from_mapping(
 def _tile_from_mapping(values: Mapping[str, object]) -> AudioOpusDonorTile:
     match values:
         case {
-            "tile_identity": int() as tile_identity,
-            "source_artifact_id": int() as artifact_id,
-            "source_media_index": int() as media_index,
-            "source_media_start_sample": int() as media_start,
-            "source_corpus_start_sample": int() as corpus_start,
-            "source_sample_count": int() as sample_count,
-            "duration_class_samples": int() as duration_samples,
-            "configured_bitrate_bits_per_second": int() as bitrate,
-            "container_byte_offset": int() as byte_offset,
-            "container_byte_length": int() as byte_length,
-            "container_sha256": str() as container_sha256,
-            "decoded_sample_count": int() as decoded_sample_count,
-            "decoded_f32le_sha256": str() as decoded_sha256,
+            "tile_identity": int(),
+            "source_artifact_id": int(),
+            "source_media_index": int(),
+            "source_media_start_sample": int(),
+            "source_corpus_start_sample": int(),
+            "source_sample_count": int(),
+            "duration_class_samples": int(),
+            "configured_bitrate_bits_per_second": int(),
+            "container_byte_offset": int(),
+            "container_byte_length": int(),
+            "container_sha256": str(),
+            "decoded_sample_count": int(),
+            "decoded_f32le_sha256": str(),
         }:
             return AudioOpusDonorTile(
-                tile_identity,
-                artifact_id,
-                media_index,
-                media_start,
-                corpus_start,
-                sample_count,
-                duration_samples,
-                bitrate,
-                byte_offset,
-                byte_length,
-                container_sha256,
-                decoded_sample_count,
-                decoded_sha256,
+                **{
+                    field: values[field]
+                    for field in AudioOpusDonorTile._fields
+                }
             )
         case unsupported:
             raise TypeError(f"unsupported Opus donor tile {unsupported!r}")
@@ -419,45 +412,13 @@ def audio_opus_donor_manifest_mapping(
         "channel_count": manifest.channel_count,
         "encoder_law": {
             "case": "ffmpeg_libopus_ogg_v1",
-            "ffmpeg_executable_sha256": encoder.executable_sha256,
-            "ffmpeg_version_output_sha256": encoder.version_output_sha256,
-            "ffmpeg_libopus_help_sha256": encoder.libopus_help_sha256,
-            "application": encoder.application,
-            "vbr_mode": encoder.vbr_mode,
-            "frame_duration_milliseconds": (
-                encoder.frame_duration_milliseconds
-            ),
-            "compression_level": encoder.compression_level,
+            **encoder._asdict(),
         },
         "decoder_law": {
             "case": "ffmpeg_ogg_opus_to_f32le_v1",
-            "output_scalar_format": decoder.output_scalar_format,
-            "channel_order": decoder.channel_order,
+            **decoder._asdict(),
         },
-        "tiles": [
-            {
-                "tile_identity": tile.tile_identity,
-                "source_artifact_id": tile.source_artifact_id,
-                "source_media_index": tile.source_media_index,
-                "source_media_start_sample": (
-                    tile.source_media_start_sample
-                ),
-                "source_corpus_start_sample": (
-                    tile.source_corpus_start_sample
-                ),
-                "source_sample_count": tile.source_sample_count,
-                "duration_class_samples": tile.duration_class_samples,
-                "configured_bitrate_bits_per_second": (
-                    tile.configured_bitrate_bits_per_second
-                ),
-                "container_byte_offset": tile.container_byte_offset,
-                "container_byte_length": tile.container_byte_length,
-                "container_sha256": tile.container_sha256,
-                "decoded_sample_count": tile.decoded_sample_count,
-                "decoded_f32le_sha256": tile.decoded_f32le_sha256,
-            }
-            for tile in manifest.tiles
-        ],
+        "tiles": [tile._asdict() for tile in manifest.tiles],
     }
 
 

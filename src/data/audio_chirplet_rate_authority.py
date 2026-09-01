@@ -204,20 +204,20 @@ def select_audio_chirplet_rate_authority(
                 discovery_configuration=authority.donor_discovery,
                 decoder_timeout_seconds=authority.decoder_timeout_seconds,
             )
-            donor_selection = select_audio_opus_donor_tiles(
+            donor_selection = AudioChirpletDonorSelection(
                 donor,
-                sample_ids,
-                duration_classes_seconds=authority.duration_classes_seconds,
-                configured_bitrates=authority.configured_bitrates,
-                sampling_seed=authority.sampling_seed,
+                select_audio_opus_donor_tiles(
+                    donor,
+                    sample_ids,
+                    duration_classes_seconds=(
+                        authority.duration_classes_seconds
+                    ),
+                    configured_bitrates=authority.configured_bitrates,
+                    sampling_seed=authority.sampling_seed,
+                ),
             )
-            source_schedule = audio_opus_source_schedule(
-                donor,
-                donor_selection,
-            )
-            donor_selections = (
-                AudioChirpletDonorSelection(donor, donor_selection),
-            )
+            source_schedule = audio_opus_source_schedule(*donor_selection)
+            donor_selections = (donor_selection,)
         case unsupported:
             raise TypeError(
                 "unsupported audio complete coefficient-row PDF producer "
@@ -277,10 +277,9 @@ def sample_opus_packet_donor_observation(
     """Fetch and decode the Opus ladder from the same donor selection."""
 
     match selected:
-        case AudioChirpletDonorSelection(population, donor_selection):
+        case AudioChirpletDonorSelection():
             return decode_audio_opus_donor_selection(
-                population,
-                donor_selection,
+                *selected,
                 device=device,
             )
         case unsupported:
@@ -381,20 +380,13 @@ def audio_chirplet_donor_prior(
     return AudioChirpletDonorPrior(
         complete_coefficient_pdf=complete_coefficient_pdf,
         metrics=PackedAudioChirpletDonorMetricReceipt(
-            comparator_coefficient_counts=torch.bincount(
+            torch.bincount(
                 target_rows.layout.document_ids[positive_telescope_rows],
                 minlength=document_count,
             ),
-            coefficient_distortion=coefficient_distortion,
-            positive_distortion_reduction=positive_distortion_reduction,
-            encoded_byte_counts=observation.encoded_byte_counts,
-            configured_bitrate_bits_per_second=(
-                observation.configured_bitrate_bits_per_second
-            ),
-            actual_bitrate_bits_per_second=(
-                observation.actual_bitrate_bits_per_second
-            ),
-            transport=observation.transport,
+            coefficient_distortion,
+            positive_distortion_reduction,
+            *observation[3:],
         ),
     )
 

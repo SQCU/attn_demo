@@ -20,6 +20,8 @@ from typing import Literal, NamedTuple
 
 import torch
 
+from src.data.product_refinement import lexicographic_relation_order
+
 
 CoefficientPopulationPreconditioningLaw = Literal[
     "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
@@ -76,7 +78,6 @@ class PackedCoefficientPreconditioning(NamedTuple):
     """One exact complete-row foreign-key binding to a population relation."""
 
     population: PackedCoefficientPopulationSigma
-    complete_row_coordinates: PackedCoefficientRowStatisticalCoordinates
     complete_row_sigma_positions: torch.Tensor
 
 
@@ -162,7 +163,7 @@ def coefficient_population_preconditioning_from_mapping(
 
 def pack_coefficient_population_sigma(
     preconditioning: CoefficientPopulationPreconditioning,
-    reference_values: torch.Tensor,
+    device: torch.device,
 ) -> PackedCoefficientPopulationSigma:
     """Lower configured entry order verbatim onto the coefficient device."""
 
@@ -173,12 +174,12 @@ def pack_coefficient_population_sigma(
                 for entry in preconditioning.entries
             ),
             dtype=torch.int64,
-            device=reference_values.device,
+            device=device,
         ),
         resolution_band_ids=torch.tensor(
             tuple(entry.resolution_band_id for entry in preconditioning.entries),
             dtype=torch.int64,
-            device=reference_values.device,
+            device=device,
         ),
         population_root_mean_squares=torch.tensor(
             tuple(
@@ -186,7 +187,7 @@ def pack_coefficient_population_sigma(
                 for entry in preconditioning.entries
             ),
             dtype=torch.float64,
-            device=reference_values.device,
+            device=device,
         ),
     )
 
@@ -251,15 +252,68 @@ def bind_coefficient_population_preconditioning(
                 "must have identical shape"
             )
 
-    matches = complete_row_coordinates.statistical_class_ids[:, None].eq(
-        population.statistical_class_ids[None, :]
-    ) & complete_row_coordinates.resolution_band_ids[:, None].eq(
-        population.resolution_band_ids[None, :]
+    population_size = population.statistical_class_ids.shape[0]
+    complete_row_size = complete_row_coordinates.statistical_class_ids.shape[0]
+    relation_size = population_size + complete_row_size
+    relation_keys = torch.stack(
+        (
+            torch.cat(
+                (
+                    population.statistical_class_ids,
+                    complete_row_coordinates.statistical_class_ids,
+                )
+            ),
+            torch.cat(
+                (
+                    population.resolution_band_ids,
+                    complete_row_coordinates.resolution_band_ids,
+                )
+            ),
+        ),
+        dim=1,
     )
-    match_counts = matches.sum(1)
+    relation_order = lexicographic_relation_order(relation_keys)
+    ordered_keys = relation_keys.index_select(0, relation_order)
+    ordered_group_starts = torch.ones(
+        relation_size,
+        dtype=torch.bool,
+        device=relation_keys.device,
+    )
+    ordered_group_starts[1:] = ordered_keys[1:].ne(ordered_keys[:-1]).any(1)
+    ordered_group_ids = ordered_group_starts.to(torch.int64).cumsum(0) - 1
+    group_ids = torch.empty_like(ordered_group_ids)
+    group_ids.scatter_(0, relation_order, ordered_group_ids)
+
+    population_group_ids = group_ids[:population_size]
+    complete_row_group_ids = group_ids[population_size:]
+    population_counts_by_group = torch.bincount(
+        population_group_ids,
+        minlength=relation_size,
+    )
+    match_counts = population_counts_by_group.index_select(
+        0,
+        complete_row_group_ids,
+    )
     match match_counts.eq(1).all().item():
         case True:
-            sigma_positions = matches.to(torch.int64).argmax(1)
+            population_positions_by_group = torch.zeros(
+                relation_size,
+                dtype=torch.int64,
+                device=relation_keys.device,
+            )
+            population_positions_by_group.index_add_(
+                0,
+                population_group_ids,
+                torch.arange(
+                    population_size,
+                    dtype=torch.int64,
+                    device=relation_keys.device,
+                ),
+            )
+            sigma_positions = population_positions_by_group.index_select(
+                0,
+                complete_row_group_ids,
+            )
         case False:
             missing = torch.nonzero(match_counts.eq(0)).flatten().tolist()
             duplicated = torch.nonzero(match_counts.gt(1)).flatten().tolist()
@@ -272,7 +326,6 @@ def bind_coefficient_population_preconditioning(
 
     return PackedCoefficientPreconditioning(
         population=population,
-        complete_row_coordinates=complete_row_coordinates,
         complete_row_sigma_positions=sigma_positions,
     )
 
@@ -280,12 +333,12 @@ def bind_coefficient_population_preconditioning(
 def bind_configured_coefficient_preconditioning(
     configuration: CoefficientPopulationPreconditioning,
     boundary: PackedCoefficientRowBoundary,
-    reference_values: torch.Tensor,
+    device: torch.device,
 ) -> PackedCoefficientPreconditioning:
     """Bind fixed corpus RMS by the source-declared row foreign key."""
 
     return bind_coefficient_population_preconditioning(
-        pack_coefficient_population_sigma(configuration, reference_values),
+        pack_coefficient_population_sigma(configuration, device),
         boundary.statistical_coordinates,
     )
 

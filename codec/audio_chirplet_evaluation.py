@@ -8,10 +8,11 @@ import torch
 
 from codec.document_presentation import (
     SourceFormArtifactArrival,
+    SourceFormArtifactIdentity,
+    SourceFormAudioPresentation,
     publish_source_form_audio_artifacts,
 )
 from codec.field_temporal_metric_relation import (
-    packed_field_domains_match,
     selected_representative_packed_field_pairs,
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
@@ -37,20 +38,6 @@ _AUDIO_PRESENTATION_FUNCTIONAL = (
 )
 
 
-def _audio_source_forms_match(target, reconstruction) -> bool:
-    samples = reconstruction.samples
-    return (
-        torch.equal(
-            reconstruction.sample_rates,
-            torch.full_like(reconstruction.sample_rates, target.sample_rate),
-        )
-        and packed_field_domains_match(
-            target.samples,
-            samples,
-        )
-    )
-
-
 def interpret_audio_chirplet_output(
     evaluation_configuration: Mapping[str, object],
     prepared,
@@ -67,7 +54,7 @@ def interpret_audio_chirplet_output(
             raise TypeError(
                 f"audio interpretation has no source evidence {unsupported!r}"
             )
-    relation = measure_audio_waveform_synthesis_relation(
+    measurement = measure_audio_waveform_synthesis_relation(
         target,
         reconstruction,
         audio_mel_relation_config_from_mapping(
@@ -75,13 +62,9 @@ def interpret_audio_chirplet_output(
         ),
     )
     return TaskBasisInterpretation(
-        relation=relation,
+        relation=measurement.relation,
         target=target,
-        reconstruction=(
-            reconstruction
-            if _audio_source_forms_match(target, reconstruction)
-            else None
-        ),
+        reconstruction=measurement.source_form_reconstruction,
     )
 
 
@@ -117,22 +100,21 @@ def publish_audio_chirplet_evaluation_artifacts(
         selected,
         target_waveforms,
         reconstruction_waveforms,
-        source_case=source_case_identity,
-        selection=selection_preparation,
-        selection_replay_seed=selection_replay_seed,
-        representative_source_identities=representative_source_identities,
-        source_form_functional=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
-        presentation_functional=_AUDIO_PRESENTATION_FUNCTIONAL,
-        target_sample_rate=target.sample_rate,
-        reconstruction_sample_rate=int(reconstruction.sample_rates[0]),
-        difference_video_frame_count=int(
-            configuration["difference_video_frame_count"]
+        SourceFormArtifactIdentity(
+            source_case_identity,
+            AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
+            _AUDIO_PRESENTATION_FUNCTIONAL,
+            selection_preparation,
+            selection_replay_seed,
+            representative_source_identities,
         ),
-        difference_video_size=int(configuration["difference_video_size"]),
-        difference_video_frame_rate=int(
-            configuration["difference_video_frame_rate"]
+        SourceFormAudioPresentation(
+            target.sample_rate,
+            int(configuration["difference_video_frame_count"]),
+            int(configuration["difference_video_size"]),
+            int(configuration["difference_video_frame_rate"]),
+            4.0,
         ),
-        difference_magnification=4.0,
     )
 
 

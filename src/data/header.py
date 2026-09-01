@@ -33,17 +33,19 @@ The one concept-per-definition map:
   document relations and rebases every named foreign-key namespace. It does
   not reopen a source, reinterpret coefficient coordinates, or create a
   cross-document attention relation.
-- Selection: `realize_task_basis_documents` is THE selection reduction.
-  Every source supplies one complete-row PDF and scalar coefficient-row budget;
-  `coefficient_row_replay_uniforms` lowers operational replay identity without
-  adding a policy coordinate.
+- Selection: `select_coefficient_row_pdf_budget` is THE value-free selection
+  reduction. Every source supplies one complete-row PDF and scalar
+  coefficient-row budget; `coefficient_row_replay_uniforms` lowers operational
+  replay identity without adding a policy coordinate. The separate
+  `materialize_selected_task_basis_documents` operation attaches only the
+  selected values and retained-energy receipt.
 - Alignment: `align_basis_rows` uses the one source-authored identity join over
   `(document_ids, complete_row_positions)`.
 - Bounded causal execution: `local_causal_reachable_rows` is the one exact
   present-row cone union; document continuation schedules and receipts consume
   that same relation without an alternate offsets-bearing reachability API.
 - Support/value measurement: bounded `basis_coefficient_metric_covers` feed
-  compact `basis_coefficient_document_metrics` accumulators.
+  the one mergeable `TaskBasisCoefficientMetricAccumulator`.
 """
 
 from __future__ import annotations
@@ -86,11 +88,9 @@ from .basis_refinement_graph import (
 from .basis_rejection import (
     CoefficientRowPDFSelection,
     PackedDocumentLogEpsilonProbabilityMeasure,
-    RealizedBasisRejection,
     coefficient_row_replay_uniforms,
     document_coefficient_row_budgets,
     epsilon_ztc_complete_coefficient_row_pdf,
-    realize_task_basis_documents,
     select_coefficient_row_pdf_budget,
     uniform_complete_coefficient_row_pdf,
 )
@@ -138,6 +138,7 @@ from .document_lowering import (
     PackedGeometryPayloadRows,
     PreparedSourceDocumentLayout,
     PreparedSourceDocumentValues,
+    SelectedTaskBasisDocumentLayout,
     SelectedTaskBasisDocuments,
     TaskBasisGeometryLayout,
     complete_task_basis_document_layout,
@@ -147,6 +148,7 @@ from .document_lowering import (
     empty_geometry_payload_rows,
     lower_declared_document_layout,
     materialize_prepared_source_documents,
+    materialize_selected_task_basis_documents,
     pack_explicit_coefficient_document_layouts,
     pack_geometry_payload_row_documents,
     pack_task_basis_geometry_layouts,
@@ -294,20 +296,24 @@ from .task_metric_relation import (
     BasisCoefficientMetricCover,
     GroupedCoordinateCovarianceAccumulator,
     PrimaryTaskBasisDocumentMetrics,
+    TaskBasisCoefficientMetricAccumulator,
+    TaskBasisCoefficientMetricSummary,
     TaskMetricRelation,
     TaskMetricTable,
+    accumulate_task_basis_coefficient_metric_cover_,
     accumulate_grouped_coordinate_covariance_,
     accumulate_normalized_group_histogram_counts_,
+    allocate_task_basis_coefficient_metric_accumulator,
     allocate_grouped_coordinate_covariance_accumulator,
     allocate_normalized_group_histogram_counts,
     basis_coefficient_metric_covers,
-    basis_coefficient_document_metrics,
-    basis_scalar_histogram_kl,
     epsilon_rate_observation_metric_table,
+    finalize_task_basis_coefficient_metric_accumulator,
     finalize_normalized_group_histogram_kl,
     finalize_grouped_coordinate_covariance,
+    merge_grouped_coordinate_covariance_accumulator_,
+    merge_task_basis_coefficient_metric_accumulator_,
     normalized_group_histogram_kl,
-    primary_task_basis_document_metrics,
     realized_coefficient_selection_metric_table,
     task_metric_table,
     task_basis_coordinate_metric_relation,
@@ -494,8 +500,8 @@ __all__ = [
     "ImmutableCoefficientDocumentAuthority",
     "ImmutableSourceIntervalIdentity",
     "canonical_immutable_tensor_product_sha256",
-    "RealizedBasisRejection",
     "RealizedTaskBasisSelectionRateReceipt",
+    "SelectedTaskBasisDocumentLayout",
     "SelectedTaskBasisDocuments",
     "TaskMetricRelation",
     "TaskMetricTable",
@@ -545,12 +551,17 @@ __all__ = [
     "analyze_selected_finite_product_chirplets",
     "apply_finite_product_pyramid_requested_values",
     "apply_finite_product_pyramid_values",
-    "basis_coefficient_document_metrics",
     "basis_coefficient_metric_covers",
-    "basis_scalar_histogram_kl",
+    "TaskBasisCoefficientMetricAccumulator",
+    "TaskBasisCoefficientMetricSummary",
+    "accumulate_task_basis_coefficient_metric_cover_",
+    "allocate_task_basis_coefficient_metric_accumulator",
+    "finalize_task_basis_coefficient_metric_accumulator",
+    "merge_task_basis_coefficient_metric_accumulator_",
     "accumulate_grouped_coordinate_covariance_",
     "allocate_grouped_coordinate_covariance_accumulator",
     "finalize_grouped_coordinate_covariance",
+    "merge_grouped_coordinate_covariance_accumulator_",
     "epsilon_rate_observation_metric_table",
     "causal_product_order",
     "construct_product_refinement_index",
@@ -587,6 +598,7 @@ __all__ = [
     "lexicographic_relation_order",
     "lower_declared_document_layout",
     "materialize_prepared_source_documents",
+    "materialize_selected_task_basis_documents",
     "materialize_finite_product_task_basis_documents",
     "pack_explicit_coefficient_document_layouts",
     "pack_geometry_payload_row_documents",
@@ -600,8 +612,6 @@ __all__ = [
     "plane_morton_order",
     "restore_finite_product_requested_source_blocks",
     "requested_haar_raster_support",
-    "primary_task_basis_document_metrics",
-    "realize_task_basis_documents",
     "critical_epsilon_field",
     "refinement_topology",
     "realized_coefficient_selection_metric_table",

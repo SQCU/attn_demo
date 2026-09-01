@@ -24,7 +24,6 @@ from .header import (
     mixed_radix_coordinates,
     mixed_radix_ordinals,
     packed_owner_ids,
-    primary_task_basis_document_metrics,
     task_basis_coordinate_metric_relation,
 )
 
@@ -272,13 +271,6 @@ def finite_product_chirplet_task_metric_relation(
         field_geometry.runtime_scalar_counts * 2
     )
     complete_rows = complete_task_basis_rows(target.complete)
-    primary_metrics = primary_task_basis_document_metrics(
-        target,
-        conditioning_rows,
-        conditioning_energy,
-        reconstruction,
-        complete_layout,
-    )
     coordinate_scales = _document_coordinate_scales(
         complete_rows,
         document_count,
@@ -289,8 +281,9 @@ def finite_product_chirplet_task_metric_relation(
         device=complete_rows.values.device,
     )
     return task_basis_coordinate_metric_relation(
-        primary_metrics,
-        complete_rows,
+        target,
+        conditioning_rows,
+        conditioning_energy,
         reconstruction,
         complete_layout,
         source_identities,

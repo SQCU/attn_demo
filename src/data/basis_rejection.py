@@ -3,6 +3,7 @@
 from typing import NamedTuple
 
 import torch
+from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from .basis_geometry import basis_geometry_with_body_row_counts
 from .basis_refinement_graph import (
@@ -17,17 +18,15 @@ from .basis_rows import (
     PackedBasisGraphField,
     PackedBasisRateObservations,
     RealizedTaskBasisSelectionRateReceipt,
-    live_row_energy,
     BasisRefinementSelection,
+    PackedBasisCriticalEpsilonField,
     PackedBasisRefinementTopology,
     PackedBasisRowLayout,
-    PackedBasisRows,
     select_basis_row_layout_positions,
 )
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
-    CompleteTaskBasisDocuments,
-    SelectedTaskBasisDocuments,
+    SelectedTaskBasisDocumentLayout,
 )
 from .product_refinement import bounded_maximum_stage
 from .source_sampling import (
@@ -38,13 +37,6 @@ from .source_sampling import (
     unsigned_remainder,
 )
 from .task_basis_types import UniformIntegerCoefficientRowBudgetDistribution
-
-
-class RealizedBasisRejection(NamedTuple):
-    rows: PackedBasisRows
-    topology: PackedBasisRefinementTopology
-    retained_coefficient_energy: torch.Tensor
-    document_row_counts: torch.Tensor
 
 
 class CoefficientRowPDFSelection(NamedTuple):
@@ -267,10 +259,16 @@ def _node_activation_ranks(
 
 def select_coefficient_row_pdf_budget(
     complete: CompleteTaskBasisDocumentLayout,
+    complete_geometry: PackedIntegerDescriptorRows,
+    intrinsic_critical_epsilon: PackedBasisCriticalEpsilonField,
     selection: CoefficientRowPDFSelection,
+    source_identities: torch.Tensor,
     *,
-    replay_uniforms: torch.Tensor,
-) -> BasisRefinementSelection:
+    replay_seed: int,
+) -> tuple[
+    SelectedTaskBasisDocumentLayout,
+    RealizedTaskBasisSelectionRateReceipt,
+]:
     """Select one complete-row PDF under a per-document row budget.
 
     The PDF has exactly one nonnegative weight per complete coefficient row.
@@ -284,8 +282,10 @@ def select_coefficient_row_pdf_budget(
     floor, including when that floor already exceeds the budget. Final rows and
     rejection intervals are gathered by the shared causal graph reduction.
 
-    This operation consumes only complete row identity and topology. Coefficient
-    values and energies are attached later by ``realize_basis_selection``.
+    This operation consumes no coefficient value or energy tensor. It returns
+    the selected complete-row storage positions, row layout, induced topology,
+    adjusted geometry, and document-aligned rate receipt. Value attachment is
+    the separate ``materialize_selected_task_basis_documents`` operation.
     """
 
     rows = complete.prepared.rows
@@ -297,7 +297,11 @@ def select_coefficient_row_pdf_budget(
     )
     race_keys = _weighted_row_race_keys(
         normalized_pdf,
-        replay_uniforms,
+        coefficient_row_replay_uniforms(
+            rows,
+            source_identities,
+            replay_seed,
+        ),
     )
     row_race_ranks = _document_weighted_row_ranks(
         rows,
@@ -373,9 +377,41 @@ def select_coefficient_row_pdf_budget(
         < accepted_prefix_lengths.index_select(0, node_documents)
     )
 
-    return select_refinement_nodes_from_node_mask(
+    selected = select_refinement_nodes_from_node_mask(
         topology,
         retained_nodes,
+    )
+    realized = _realize_basis_selection_layout(
+        complete,
+        complete_geometry,
+        selected,
+    )
+    rate = refinement_log_epsilon_rate_coordinates(
+        complete.topology,
+        intrinsic_critical_epsilon,
+        selection.coefficient_row_budget,
+    )
+    match rate:
+        case PackedRefinementLogEpsilonRateCoordinates(
+            observed,
+            sampled_log_epsilon,
+            achieved_intrinsic_rows,
+        ):
+            rate_observations = PackedBasisRateObservations(
+                observed,
+                sampled_log_epsilon,
+            )
+    return (
+        realized,
+        RealizedTaskBasisSelectionRateReceipt(
+            coefficient_row_budgets=selection.coefficient_row_budget,
+            achieved_conditioning_rows=realized.rows.document_offsets.diff(),
+            mandatory_row_floor=minimum_refinement_coefficient_row_floor(
+                complete.topology
+            ),
+            rate_observations=rate_observations,
+            achieved_intrinsic_rows=achieved_intrinsic_rows,
+        ),
     )
 
 
@@ -411,8 +447,8 @@ def epsilon_ztc_complete_coefficient_row_pdf(
     Roots have zero weight because the shared selector retains them
     unconditionally.  No path product appears here: the edge field describes
     child survival conditional on its accepted-parent prefix, while
-    ``realize_task_basis_documents`` owns the one ancestor-closure and exact
-    node-cost reduction.
+    ``select_coefficient_row_pdf_budget`` owns the one ancestor-closure and
+    exact node-cost reduction.
 
     Edge/atom pairing is a packed ragged Cartesian product within each
     document.  All field evaluation, integration, scatter, and gather steps
@@ -480,78 +516,12 @@ def epsilon_ztc_complete_coefficient_row_pdf(
     )
 
 
-def realize_task_basis_documents(
-    complete: CompleteTaskBasisDocuments,
-    selection: CoefficientRowPDFSelection,
-    source_identities: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> tuple[
-    SelectedTaskBasisDocuments,
-    RealizedTaskBasisSelectionRateReceipt,
-]:
-    """Realize the one shared selected-document and rate-receipt products."""
-
-    selected = select_coefficient_row_pdf_budget(
-        complete.layout,
-        selection,
-        replay_uniforms=coefficient_row_replay_uniforms(
-            complete.layout.prepared.rows,
-            source_identities,
-            replay_seed,
-        ),
-    )
-    realized = realize_basis_selection(
-        complete.layout,
-        complete.values,
-        complete.coefficient_energy,
-        selected,
-    )
-    rate = refinement_log_epsilon_rate_coordinates(
-        complete.layout.topology,
-        complete.intrinsic_critical_epsilon,
-        selection.coefficient_row_budget,
-    )
-    match rate:
-        case PackedRefinementLogEpsilonRateCoordinates(
-            observed,
-            sampled_log_epsilon,
-            achieved_intrinsic_rows,
-        ):
-            rate_observations = PackedBasisRateObservations(
-                observed,
-                sampled_log_epsilon,
-            )
-    return (
-        SelectedTaskBasisDocuments(
-            rows=realized.rows,
-            complete=complete,
-            geometry=basis_geometry_with_body_row_counts(
-                complete.geometry,
-                realized.document_row_counts,
-            ),
-            realized_topology=realized.topology,
-            retained_coefficient_energy=realized.retained_coefficient_energy,
-        ),
-        RealizedTaskBasisSelectionRateReceipt(
-            coefficient_row_budgets=selection.coefficient_row_budget,
-            achieved_conditioning_rows=realized.document_row_counts,
-            mandatory_row_floor=minimum_refinement_coefficient_row_floor(
-                complete.layout.topology
-            ),
-            rate_observations=rate_observations,
-            achieved_intrinsic_rows=achieved_intrinsic_rows,
-        ),
-    )
-
-
-def realize_basis_selection(
+def _realize_basis_selection_layout(
     complete: CompleteTaskBasisDocumentLayout,
-    complete_values: torch.Tensor,
-    complete_coefficient_energy: torch.Tensor,
+    complete_geometry: PackedIntegerDescriptorRows,
     selected: BasisRefinementSelection,
-) -> RealizedBasisRejection:
-    """Restrict complete rows by one already-realized graph selection."""
+) -> SelectedTaskBasisDocumentLayout:
+    """Restrict value-free row, topology, and geometry products once."""
 
     coefficient_positions = selected.coefficient_positions
     topology = induced_refinement_topology(complete.topology, selected)
@@ -559,8 +529,6 @@ def realize_basis_selection(
         complete.prepared.rows,
         coefficient_positions,
     )
-    documents = selected_layout.document_ids
-    document_count = selected_layout.document_offsets.shape[0] - 1
     document_counts = selected_layout.document_offsets.diff()
     nodes = topology.index.coefficient_node_positions
     selected_layout = selected_layout._replace(
@@ -571,32 +539,23 @@ def realize_basis_selection(
         refinement_stages=topology.index.node_stages.index_select(0, nodes),
         refinement_node_positions=nodes,
     )
-    rows = PackedBasisRows(
-        complete_values.index_select(0, coefficient_positions),
+    return SelectedTaskBasisDocumentLayout(
+        coefficient_positions,
         selected_layout,
-    )
-    retained_energy = complete_coefficient_energy.new_zeros(document_count)
-    retained_energy.index_add_(
-        0,
-        documents,
-        live_row_energy(rows.values, rows.layout.valid_counts),
-    )
-    return RealizedBasisRejection(
-        rows=rows,
-        topology=topology,
-        retained_coefficient_energy=retained_energy,
-        document_row_counts=document_counts,
+        basis_geometry_with_body_row_counts(
+            complete_geometry,
+            document_counts,
+        ),
+        topology,
     )
 
 
 __all__ = [
     "CoefficientRowPDFSelection",
     "PackedDocumentLogEpsilonProbabilityMeasure",
-    "RealizedBasisRejection",
     "coefficient_row_replay_uniforms",
     "document_coefficient_row_budgets",
     "epsilon_ztc_complete_coefficient_row_pdf",
-    "realize_task_basis_documents",
     "select_coefficient_row_pdf_budget",
     "uniform_complete_coefficient_row_pdf",
 ]

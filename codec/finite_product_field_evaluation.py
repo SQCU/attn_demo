@@ -9,6 +9,8 @@ import torch
 
 from codec.document_presentation import (
     SourceFormArtifactArrival,
+    SourceFormArtifactIdentity,
+    SourceFormVideoPresentation,
     publish_source_form_video_artifacts,
 )
 from codec.field_temporal_metric_relation import (
@@ -192,16 +194,18 @@ def publish_finite_product_field_evaluation_artifacts(
         selected,
         presented_targets,
         presented_reconstructions,
-        source_case=source_case_identity,
-        selection=selection_preparation,
-        selection_replay_seed=selection_replay_seed,
-        representative_source_identities=representative_source_identities,
-        source_form_functional=source_form_functional,
-        presentation_functional=presentation_functional,
-        video_size=int(configuration["video_size"]),
-        video_frame_rate=int(configuration["video_frame_rate"]),
-        difference_magnification=float(
-            configuration["difference_magnification"]
+        SourceFormArtifactIdentity(
+            source_case_identity,
+            source_form_functional,
+            presentation_functional,
+            selection_preparation,
+            selection_replay_seed,
+            representative_source_identities,
+        ),
+        SourceFormVideoPresentation(
+            int(configuration["video_size"]),
+            int(configuration["video_frame_rate"]),
+            float(configuration["difference_magnification"]),
         ),
     )
 

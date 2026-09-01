@@ -8,6 +8,8 @@ import torch
 
 from codec.document_presentation import (
     SourceFormArtifactArrival,
+    SourceFormArtifactIdentity,
+    SourceFormImagePresentation,
     publish_source_form_image_artifacts,
 )
 from codec.field_temporal_metric_relation import (
@@ -135,17 +137,17 @@ def publish_haar_task_basis_evaluation_artifacts(
                 selected,
                 target_fields,
                 reconstruction_fields,
-                source_case=source_case_identity,
-                selection=selection_preparation,
-                selection_replay_seed=selection_replay_seed,
-                representative_source_identities=(
-                    representative_source_identities
+                SourceFormArtifactIdentity(
+                    source_case_identity,
+                    _HAAR_SOURCE_FORM_FUNCTIONAL,
+                    _HAAR_PRESENTATION_FUNCTIONAL,
+                    selection_preparation,
+                    selection_replay_seed,
+                    representative_source_identities,
                 ),
-                source_form_functional=_HAAR_SOURCE_FORM_FUNCTIONAL,
-                presentation_functional=_HAAR_PRESENTATION_FUNCTIONAL,
-                image_size=int(configuration["image_size"]),
-                difference_magnification=float(
-                    configuration["difference_magnification"]
+                SourceFormImagePresentation(
+                    int(configuration["image_size"]),
+                    float(configuration["difference_magnification"]),
                 ),
             )
         case _:

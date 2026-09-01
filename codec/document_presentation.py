@@ -37,29 +37,53 @@ from src.data.header import (
 from src.data.video_export import write_rgb_video
 
 
-class SourceFormArtifactLayout(NamedTuple):
-    """Host-only operands for one explicitly selected presentation."""
+class SourceFormArtifactIdentity(NamedTuple):
+    """Common identity of one explicitly selected source-form artifact."""
 
     source_case: str
-    presentation_case: str
     source_form_functional: str
     presentation_functional: str
     selection: CoefficientRowSelectionPreparation
     selection_replay_seed: int
     representative_source_identities: tuple[int, ...]
+
+
+class SourceFormImagePresentation(NamedTuple):
+    """Exact raster presentation operands; no inactive media fields."""
+
+    size: int
+    difference_magnification: float
+
+
+class SourceFormVideoPresentation(NamedTuple):
+    """Exact time-native video presentation operands."""
+
     size: int
     frame_rate: int
-    target_sample_rate: int
-    reconstruction_sample_rate: int
+    difference_magnification: float
+
+
+class SourceFormAudioPresentation(NamedTuple):
+    """Exact waveform and difference-video presentation operands."""
+
+    sample_rate: int
     difference_video_frame_count: int
     difference_video_size: int
     difference_video_frame_rate: int
     difference_magnification: float
 
 
+SourceFormPresentation = (
+    SourceFormImagePresentation
+    | SourceFormVideoPresentation
+    | SourceFormAudioPresentation
+)
+
+
 class SourceFormArtifactArrival(NamedTuple):
     values: Arrival[dict[str, tuple[float | int, ...]]]
-    layout: SourceFormArtifactLayout
+    identity: SourceFormArtifactIdentity
+    presentation: SourceFormPresentation
 
 
 def task_basis_selection_descriptor(
@@ -119,12 +143,11 @@ def _bounded_rgb_rasters(
 def source_form_image_stream(
     target_fields: tuple[torch.Tensor, ...],
     reconstruction_fields: tuple[torch.Tensor, ...],
-    *,
-    size: int,
-    difference_magnification: float,
+    presentation: SourceFormImagePresentation,
 ) -> tuple[tuple[str, torch.Tensor], ...]:
     """Bound selected raster forms and retain target/reconstruction/difference."""
 
+    size, difference_magnification = presentation
     target_images = _bounded_rgb_rasters(target_fields, size=size)
     reconstruction_images = _bounded_rgb_rasters(
         reconstruction_fields,
@@ -166,12 +189,16 @@ def source_form_video_stream(
     target_frame_documents: tuple[torch.Tensor, ...],
     reconstruction_frame_documents: tuple[torch.Tensor, ...],
     device: torch.device,
-    *,
-    size: int,
-    difference_magnification: float,
+    presentation: SourceFormVideoPresentation,
 ) -> tuple[tuple[str, torch.Tensor], ...]:
     """Retain separate time-native target/reconstruction/difference videos."""
 
+    match presentation:
+        case SourceFormVideoPresentation(
+            size=size,
+            difference_magnification=difference_magnification,
+        ):
+            pass
     target_videos = []
     reconstruction_videos = []
     difference_videos = []
@@ -182,14 +209,6 @@ def source_form_video_stream(
         reconstruction_frame_documents,
         strict=True,
     ):
-        match target_frames.shape[0] == reconstruction_frames.shape[0]:
-            case True:
-                pass
-            case False:
-                raise TypeError(
-                    "source-form video target and reconstruction have "
-                    "different frame counts"
-                )
         target_video = _bounded_source_form_video(target_frames, size=size)
         reconstruction_video = _bounded_source_form_video(
             reconstruction_frames,
@@ -231,21 +250,17 @@ def source_form_video_stream(
 def _waveform_difference_video(
     target: torch.Tensor,
     reconstruction: torch.Tensor,
-    *,
-    frame_count: int,
-    size: int,
-    difference_magnification: float,
+    presentation: SourceFormAudioPresentation,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Render a bounded, time-indexed signed waveform-difference video."""
 
-    match tuple(target.shape) == tuple(reconstruction.shape):
-        case True:
+    match presentation:
+        case SourceFormAudioPresentation(
+            difference_video_frame_count=frame_count,
+            difference_video_size=size,
+            difference_magnification=difference_magnification,
+        ):
             pass
-        case False:
-            raise TypeError(
-                "waveform target and reconstruction must share source-form "
-                "sample and channel extents"
-            )
     amplitude_denominator = target_amplitude_denominator(target)
     boundaries = torch.linspace(
         0,
@@ -289,10 +304,7 @@ def source_form_audio_stream(
     target_waveforms: tuple[torch.Tensor, ...],
     reconstruction_waveforms: tuple[torch.Tensor, ...],
     device: torch.device,
-    *,
-    difference_video_frame_count: int,
-    difference_video_size: int,
-    difference_magnification: float,
+    presentation: SourceFormAudioPresentation,
 ) -> tuple[tuple[str, torch.Tensor], ...]:
     """Retain source-form audio and its time-indexed false-colour difference."""
 
@@ -308,9 +320,7 @@ def source_form_audio_stream(
         difference_video, amplitude_denominator = _waveform_difference_video(
             target,
             reconstruction,
-            frame_count=difference_video_frame_count,
-            size=difference_video_size,
-            difference_magnification=difference_magnification,
+            presentation,
         )
         sample_counts.append(target.shape[0])
         channel_counts.append(target.shape[1])
@@ -354,36 +364,12 @@ def source_form_audio_stream(
     )
 
 
-def _artifact_layout(
-    *,
-    source_case: str,
-    presentation_case: str,
-    source_form_functional: str,
-    presentation_functional: str,
-    selection: CoefficientRowSelectionPreparation,
-    selection_replay_seed: int,
-    representative_source_identities: tuple[int, ...],
-    size: int = 0,
-    frame_rate: int = 0,
-    target_sample_rate: int = 0,
-    reconstruction_sample_rate: int = 0,
-    difference_video_frame_count: int = 0,
-    difference_video_size: int = 0,
-    difference_video_frame_rate: int = 0,
-    difference_magnification: float,
-) -> SourceFormArtifactLayout:
-    return SourceFormArtifactLayout(**locals())._replace(
-        representative_source_identities=tuple(
-            map(int, representative_source_identities)
-        )
-    )
-
-
 def _publish_source_form_stream(
     device: torch.device,
     selected_documents: torch.Tensor,
     stream: tuple[tuple[str, torch.Tensor], ...],
-    layout: SourceFormArtifactLayout,
+    identity: SourceFormArtifactIdentity,
+    presentation: SourceFormPresentation,
 ) -> SourceFormArtifactArrival | None:
     publisher = CudaNamedTensorArrivalPublisher(device, torch.float32)
     arrival = publisher.publish(
@@ -393,7 +379,11 @@ def _publish_source_form_stream(
         case None:
             return None
         case _:
-            return SourceFormArtifactArrival(arrival, layout)
+            return SourceFormArtifactArrival(
+                arrival,
+                identity,
+                presentation,
+            )
 
 
 def publish_source_form_image_artifacts(
@@ -401,15 +391,8 @@ def publish_source_form_image_artifacts(
     selected_documents: torch.Tensor,
     target_fields: tuple[torch.Tensor, ...],
     reconstruction_fields: tuple[torch.Tensor, ...],
-    *,
-    source_case: str,
-    selection: CoefficientRowSelectionPreparation,
-    selection_replay_seed: int,
-    representative_source_identities: tuple[int, ...],
-    source_form_functional: str,
-    presentation_functional: str,
-    image_size: int,
-    difference_magnification: float,
+    identity: SourceFormArtifactIdentity,
+    presentation: SourceFormImagePresentation,
 ) -> SourceFormArtifactArrival | None:
     """Publish an explicitly selected image source form."""
 
@@ -419,20 +402,10 @@ def publish_source_form_image_artifacts(
         source_form_image_stream(
             target_fields,
             reconstruction_fields,
-            size=image_size,
-            difference_magnification=difference_magnification,
+            presentation,
         ),
-        _artifact_layout(
-            source_case=source_case,
-            presentation_case="source_form_image_v1",
-            source_form_functional=source_form_functional,
-            presentation_functional=presentation_functional,
-            selection=selection,
-            selection_replay_seed=selection_replay_seed,
-            representative_source_identities=representative_source_identities,
-            size=image_size,
-            difference_magnification=difference_magnification,
-        ),
+        identity,
+        presentation,
     )
 
 
@@ -441,16 +414,8 @@ def publish_source_form_video_artifacts(
     selected_documents: torch.Tensor,
     target_frame_documents: tuple[torch.Tensor, ...],
     reconstruction_frame_documents: tuple[torch.Tensor, ...],
-    *,
-    source_case: str,
-    selection: CoefficientRowSelectionPreparation,
-    selection_replay_seed: int,
-    representative_source_identities: tuple[int, ...],
-    source_form_functional: str,
-    presentation_functional: str,
-    video_size: int,
-    video_frame_rate: int,
-    difference_magnification: float,
+    identity: SourceFormArtifactIdentity,
+    presentation: SourceFormVideoPresentation,
 ) -> SourceFormArtifactArrival | None:
     """Publish an explicitly selected time-native video source form."""
 
@@ -461,21 +426,10 @@ def publish_source_form_video_artifacts(
             target_frame_documents,
             reconstruction_frame_documents,
             device,
-            size=video_size,
-            difference_magnification=difference_magnification,
+            presentation,
         ),
-        _artifact_layout(
-            source_case=source_case,
-            presentation_case="source_form_video_v1",
-            source_form_functional=source_form_functional,
-            presentation_functional=presentation_functional,
-            selection=selection,
-            selection_replay_seed=selection_replay_seed,
-            representative_source_identities=representative_source_identities,
-            size=video_size,
-            frame_rate=video_frame_rate,
-            difference_magnification=difference_magnification,
-        ),
+        identity,
+        presentation,
     )
 
 
@@ -484,19 +438,8 @@ def publish_source_form_audio_artifacts(
     selected_documents: torch.Tensor,
     target_waveforms: tuple[torch.Tensor, ...],
     reconstruction_waveforms: tuple[torch.Tensor, ...],
-    *,
-    source_case: str,
-    selection: CoefficientRowSelectionPreparation,
-    selection_replay_seed: int,
-    representative_source_identities: tuple[int, ...],
-    source_form_functional: str,
-    presentation_functional: str,
-    target_sample_rate: int,
-    reconstruction_sample_rate: int,
-    difference_video_frame_count: int,
-    difference_video_size: int,
-    difference_video_frame_rate: int,
-    difference_magnification: float,
+    identity: SourceFormArtifactIdentity,
+    presentation: SourceFormAudioPresentation,
 ) -> SourceFormArtifactArrival | None:
     """Publish source-form audio and its time-indexed difference video."""
 
@@ -507,25 +450,10 @@ def publish_source_form_audio_artifacts(
             target_waveforms,
             reconstruction_waveforms,
             device,
-            difference_video_frame_count=difference_video_frame_count,
-            difference_video_size=difference_video_size,
-            difference_magnification=difference_magnification,
+            presentation,
         ),
-        _artifact_layout(
-            source_case=source_case,
-            presentation_case="source_form_audio_v1",
-            source_form_functional=source_form_functional,
-            presentation_functional=presentation_functional,
-            selection=selection,
-            selection_replay_seed=selection_replay_seed,
-            representative_source_identities=representative_source_identities,
-            target_sample_rate=target_sample_rate,
-            reconstruction_sample_rate=reconstruction_sample_rate,
-            difference_video_frame_count=difference_video_frame_count,
-            difference_video_size=difference_video_size,
-            difference_video_frame_rate=difference_video_frame_rate,
-            difference_magnification=difference_magnification,
-        ),
+        identity,
+        presentation,
     )
 
 
@@ -574,23 +502,24 @@ def _write_waveform(
 
 def _consume_image_representative(
     values: Mapping[str, Sequence[float | int]],
-    layout: SourceFormArtifactLayout,
+    identity: SourceFormArtifactIdentity,
+    presentation: SourceFormImagePresentation,
     output: Path,
     position: int,
     prefix: str,
 ) -> dict[str, object]:
-    scalar_count = 3 * layout.size * layout.size
+    scalar_count = 3 * presentation.size * presentation.size
     begin = position * scalar_count
     end = begin + scalar_count
     paths = {}
     for variant in ("target", "reconstruction", "difference"):
         output_path = output / (
-            f"{prefix}_{variant}_{layout.presentation_functional}.png"
+            f"{prefix}_{variant}_{identity.presentation_functional}.png"
         )
         _write_rgb_plane(
             output_path,
             values[f"{variant}_source_form_images"][begin:end],
-            size=layout.size,
+            size=presentation.size,
         )
         paths[variant] = repository_reference(output_path)
     return {"source_form_images": paths}
@@ -598,35 +527,41 @@ def _consume_image_representative(
 
 def _consume_video_representative(
     values: Mapping[str, Sequence[float | int]],
-    layout: SourceFormArtifactLayout,
+    identity: SourceFormArtifactIdentity,
+    presentation: SourceFormVideoPresentation,
     output: Path,
     position: int,
     prefix: str,
     frame_cursor: int,
 ) -> tuple[dict[str, object], int]:
     frame_count = int(values["frame_counts"][position])
-    scalar_count = 3 * layout.size * layout.size
+    scalar_count = 3 * presentation.size * presentation.size
     begin = frame_cursor * scalar_count
     end = begin + frame_count * scalar_count
     paths = {}
     for variant in ("target", "reconstruction", "difference"):
         output_path = output / (
-            f"{prefix}_{variant}_{layout.presentation_functional}.mp4"
+            f"{prefix}_{variant}_{identity.presentation_functional}.mp4"
         )
         write_rgb_video(
             output_path,
             torch.tensor(
                 values[f"{variant}_source_form_videos"][begin:end],
                 dtype=torch.float32,
-            ).view(frame_count, layout.size, layout.size, 3),
-            rate=layout.frame_rate,
+            ).view(
+                frame_count,
+                presentation.size,
+                presentation.size,
+                3,
+            ),
+            rate=presentation.frame_rate,
         )
         paths[variant] = repository_reference(output_path)
     return (
         {
             "source_form_videos": paths,
             "frame_count": frame_count,
-            "frame_rate": layout.frame_rate,
+            "frame_rate": presentation.frame_rate,
             "amplitude_denominator": float(
                 values["source_form_amplitude_denominators"][position]
             ),
@@ -637,7 +572,8 @@ def _consume_video_representative(
 
 def _consume_audio_representative(
     values: Mapping[str, Sequence[float | int]],
-    layout: SourceFormArtifactLayout,
+    identity: SourceFormArtifactIdentity,
+    presentation: SourceFormAudioPresentation,
     output: Path,
     position: int,
     prefix: str,
@@ -649,10 +585,10 @@ def _consume_audio_representative(
     channel_count = int(values["channel_counts"][position])
     scalar_count = sample_count * channel_count
     target_path = output / (
-        f"{prefix}_target_{layout.presentation_functional}.wav"
+        f"{prefix}_target_{identity.presentation_functional}.wav"
     )
     reconstruction_path = output / (
-        f"{prefix}_reconstruction_{layout.presentation_functional}.wav"
+        f"{prefix}_reconstruction_{identity.presentation_functional}.wav"
     )
     _write_waveform(
         target_path,
@@ -660,7 +596,7 @@ def _consume_audio_representative(
             target_cursor : target_cursor + scalar_count
         ],
         channel_count=channel_count,
-        sample_rate=layout.target_sample_rate,
+        sample_rate=presentation.sample_rate,
     )
     _write_waveform(
         reconstruction_path,
@@ -670,14 +606,14 @@ def _consume_audio_representative(
             )
         ],
         channel_count=channel_count,
-        sample_rate=layout.reconstruction_sample_rate,
+        sample_rate=presentation.sample_rate,
     )
-    difference_frame_count = layout.difference_video_frame_count
+    difference_frame_count = presentation.difference_video_frame_count
     difference_scalar_count = (
-        difference_frame_count * 3 * layout.difference_video_size**2
+        difference_frame_count * 3 * presentation.difference_video_size**2
     )
     difference_path = output / (
-        f"{prefix}_difference_{layout.presentation_functional}.mp4"
+        f"{prefix}_difference_{identity.presentation_functional}.mp4"
     )
     write_rgb_video(
         difference_path,
@@ -688,25 +624,27 @@ def _consume_audio_representative(
             dtype=torch.float32,
         ).view(
             difference_frame_count,
-            layout.difference_video_size,
-            layout.difference_video_size,
+            presentation.difference_video_size,
+            presentation.difference_video_size,
             3,
         ),
-        rate=layout.difference_video_frame_rate,
+        rate=presentation.difference_video_frame_rate,
     )
     return (
         {
             "target_audio": repository_reference(target_path),
             "reconstruction_audio": repository_reference(reconstruction_path),
             "difference_video": repository_reference(difference_path),
-            "target_sample_rate": layout.target_sample_rate,
-            "reconstruction_sample_rate": layout.reconstruction_sample_rate,
+            "target_sample_rate": presentation.sample_rate,
+            "reconstruction_sample_rate": presentation.sample_rate,
             "target_sample_count": sample_count,
             "reconstruction_sample_count": sample_count,
             "target_channel_count": channel_count,
             "reconstruction_channel_count": channel_count,
             "difference_video_frame_count": difference_frame_count,
-            "difference_video_frame_rate": layout.difference_video_frame_rate,
+            "difference_video_frame_rate": (
+                presentation.difference_video_frame_rate
+            ),
             "amplitude_denominator": float(
                 values["source_form_amplitude_denominators"][position]
             ),
@@ -726,7 +664,8 @@ def consume_source_form_artifacts(
     """Write only the explicitly selected source-form media and receipt."""
 
     values = arrival.values.wait_consume(dict)
-    layout = arrival.layout
+    identity = arrival.identity
+    presentation = arrival.presentation
     output = Path(output_directory)
     output.mkdir(parents=True, exist_ok=True)
     target_cursor = 0
@@ -735,37 +674,40 @@ def consume_source_form_artifacts(
     difference_cursor = 0
     records = []
     selection_descriptor = task_basis_selection_descriptor(
-        layout.selection,
-        layout.selection_replay_seed,
+        identity.selection,
+        identity.selection_replay_seed,
     )
     for position, source_identity in enumerate(
-        layout.representative_source_identities
+        identity.representative_source_identities
     ):
         name = f"source_identity_{source_identity}"
         prefix = f"{name}_{selection_descriptor}"
-        match layout.presentation_case:
-            case "source_form_image_v1":
+        match presentation:
+            case SourceFormImagePresentation():
                 media_record = _consume_image_representative(
                     values,
-                    layout,
+                    identity,
+                    presentation,
                     output,
                     position,
                     prefix,
                 )
-            case "source_form_video_v1":
+            case SourceFormVideoPresentation():
                 media_record, frame_advance = _consume_video_representative(
                     values,
-                    layout,
+                    identity,
+                    presentation,
                     output,
                     position,
                     prefix,
                     frame_cursor,
                 )
                 frame_cursor += frame_advance
-            case "source_form_audio_v1":
+            case SourceFormAudioPresentation():
                 media_record, advances = _consume_audio_representative(
                     values,
-                    layout,
+                    identity,
+                    presentation,
                     output,
                     position,
                     prefix,
@@ -793,14 +735,14 @@ def consume_source_form_artifacts(
         )
     return {
         "case": TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT,
-        "source_case": layout.source_case,
-        "source_form_functional": layout.source_form_functional,
-        "presentation_functional": layout.presentation_functional,
+        "source_case": identity.source_case,
+        "source_form_functional": identity.source_form_functional,
+        "presentation_functional": identity.presentation_functional,
         **task_basis_selection_coordinate_mapping(
-            layout.selection,
-            layout.selection_replay_seed,
+            identity.selection,
+            identity.selection_replay_seed,
         ),
-        "difference_magnification": layout.difference_magnification,
+        "difference_magnification": presentation.difference_magnification,
         "difference_law": (
             "four_times_target_minus_reconstruction_"
             "positive_red_absolute_green_negative_blue_v1"
@@ -811,6 +753,10 @@ def consume_source_form_artifacts(
 
 __all__ = [
     "SourceFormArtifactArrival",
+    "SourceFormArtifactIdentity",
+    "SourceFormAudioPresentation",
+    "SourceFormImagePresentation",
+    "SourceFormVideoPresentation",
     "consume_source_form_artifacts",
     "publish_source_form_audio_artifacts",
     "publish_source_form_image_artifacts",
