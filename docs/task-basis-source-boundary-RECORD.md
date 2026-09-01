@@ -1570,3 +1570,65 @@ allocates a complete reconstruction receipt. Therefore this revision exposes
 the correct pre-read and bounded-reduction boundaries but does not yet claim
 integrated pre-read selection or bounded target/reconstruction lifetime. No
 persistent test or fixture was created and pytest was not invoked.
+
+## R45 — 2026-09-01 — one complete layout and sampled-field evidence product
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records two literal duplicate-product deletions; it does not promote the
+still-partial pre-read or bounded-target frontiers.
+
+The committed shared autoencoding boundary now retains one packed complete
+layout on the encoder packet and one independently packed value tensor. It no
+longer packs a second copy of the complete address, root, stage, node,
+document, offset, valid-count, and local-ordinal columns beneath a
+`complete_rows` field:
+
+> ```python
+> class PackedBasisAutoencoding(NamedTuple):
+>     complete_values: torch.Tensor
+>     encoder: BasisEncoderTensorPacket
+> ```
+
+Each decoded span already carries the complete layout's stable packed storage
+positions. Training loss now gathers targets through that retained relation
+directly. The previous span-local `PackedBasisRows` repack followed by a global
+`(document_id, complete_row_position)` identity join is deleted.
+
+Motion and pulse-echo previously declared identical sampled-field evidence
+products. Both now use the one header-exported source-neutral product, while
+their distinct acquisition and presentation operations remain selected by the
+pure-data source case:
+
+> ```python
+> class PackedSampledFieldSourceEvidence(NamedTuple):
+>     samples: PackedSampledFields
+>     source_identities: torch.Tensor
+> ```
+
+Commit `dc2f6cecbfab6bd800a74a7bc7dc48b0577b36ae` (`Collapse complete layout
+and sampled-field carriers`) was pushed to `origin/main` and workstation branch
+`runtime/shared-representation-collapse` before workstation execution. A clean
+detached ws-2 worktree at `/home/user/attn_demo-runtime-dc2f6cec` compiled the
+repository and imported the shared header, central source integration,
+finite-product evaluation, and ordinary trainer under Torch 2.13.0+cu130.
+
+One non-persistent device reduction then prepared an actual motion document
+through the production source integration, selected a bounded span from its
+complete layout, applied a fixed normalized perturbation, and compared the
+direct storage-position loss with the explicit grouped perturbation energy:
+
+> ```text
+> PACKED_COMPLETE_VALUE_ROWS 12288
+> SOLE_COMPLETE_LAYOUT_ROWS 12288
+> HAS_OBSOLETE_COMPLETE_ROWS_FIELD False
+> STORAGE_POSITION_IDENTITY_MAX_ERROR 0
+> SPAN_ERROR_MAX_ABS_ERROR 2.5907678491421393e-07
+> SPAN_MATCHED_ROWS (4096,)
+> ```
+
+The remaining complete value tensor is still population-resident; only its
+duplicated layout and repeated span identity join were removed here. Checkpoint
+evaluation still owns a population-sized reconstruction receipt, metric
+relations still traverse complete covers repeatedly, and source integration
+still realizes complete values before applying PDF plus scalar budget. No
+persistent test or fixture was created and pytest was not invoked.
