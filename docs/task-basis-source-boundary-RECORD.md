@@ -2041,3 +2041,32 @@ boundary constructs the shared `TaskBasisInterpretation` directly. Audio mel
 configuration is lowered through one exact structural match which rejects
 unconsumed keys. No persistent test or fixture was created, and pytest was not
 invoked.
+
+## R55 — 2026-09-01 — pushed packed-route and grouped-metric import receipt
+
+Commit `c8ffe4410f2e93813a70d686dbb4a320bacb2db1` was compiled and its
+shared header and source-integration modules imported under the repository
+virtual environment on the MacBook. It was then pushed to `origin/main` and
+workstation branch `runtime/shared-representation-collapse` before any
+workstation execution.
+
+A clean detached ws-2 worktree at
+`/home/user/attn_demo-runtime-c8ffe441` resolved that exact revision. Its
+frozen environment compiled `src`, `codec`, and `tools` and imported the shared
+header, central source integration, checkpoint evaluator, ordinary trainer,
+and autoembedding trainer:
+
+> ```text
+> REMOTE_REVISION c8ffe4410f2e93813a70d686dbb4a320bacb2db1
+> REMOTE_TORCH 2.13.0+cu130
+> REMOTE_IMPORTS ok
+> ```
+
+The first import command named the deleted
+`tools.checkpoint_eval_task_basis` module and consequently stopped with
+`ModuleNotFoundError`; the corrected command imported the live
+`tools.eval_sit_task_basis_checkpoint` entrypoint on the same clean detached
+revision. This receipt claims compilation and importability only. It is not a
+numerical source round trip, pre-read acquisition measurement, task
+evaluation, training run, or four-source acceptance. No persistent test or
+fixture was created, and pytest was not invoked.
