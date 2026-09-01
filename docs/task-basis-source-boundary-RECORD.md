@@ -1303,3 +1303,53 @@ training:
 The detached workstation worktree remained clean. This is compile/import
 integration evidence only, not source-data execution, training, evaluation,
 pre-read rejection measurement, or four-source acceptance.
+
+## R38 — 2026-08-31 — one heterogeneous value pack and bounded prior lifetime
+
+Authority — the user-authored refactoring requirements are quoted in R26. This
+entry records removal of two more duplicated packing/retention paths under that
+authority.
+
+Every source now gives the header-owned document materializer its natural
+tuple of per-document coefficient tensors. The materializer derives the one
+physical scalar high-water width from those tensors, zero-extends each tensor
+once, concatenates once, and applies the sole source-to-serialized row swizzle
+once. Haar's private lane padder is deleted. Audio and finite-product analysis
+retain per-document tensors directly instead of concatenating them, recovering
+document boundaries through host scalar reads, and concatenating them again.
+The old packed finite-product analysis carrier is deleted.
+
+An analyzed source may also carry one transient source-produced complete-row
+PDF. The central integration consumes that output only to construct the exact
+two-field `CoefficientRowPDFSelection(pdf, budget)` and drops it after policy
+realization. It is not retained in prepared training or evaluation state and
+is not a third selector operand. The Opus producer now returns the transient
+PDF separately from its compact retained metric receipt; transport telemetry
+remains nested in that receipt. The audio-only analyzed-source wrapper and the
+combined donor PDF/evidence carrier are deleted.
+
+No test was created and pytest was not invoked.
+
+## R39 — 2026-08-31 — pushed value-pack/prior-lifetime integration receipt
+
+Commit `98616c5ba8a676661cd5617a9d6ee5236133db08` (`Centralize source values
+and prior lifetime`) was pushed to `origin/main` and workstation branch
+`runtime/shared-representation-collapse` before workstation execution. The
+committed Mac checkout compiled `codec`, `src`, and `tools`; the wider trainer
+import reached the Mac environment's absent Triton dependency.
+
+A fresh detached ws-2 worktree at
+`/home/user/attn_demo-runtime-98616c5b` resolved that exact pushed revision.
+Its frozen environment compiled `codec`, `src`, and `tools`, then imported the
+shared header, central source integration, all four source modules, checkpoint
+evaluation, ordinary training, and autoembedding training:
+
+> ```text
+> TORCH 2.13.0+cu130
+> frozen source/trainer/checkpoint import surface: ok
+> ```
+
+The detached workstation worktree remained clean. This is compile/import
+integration evidence only, not source-data execution, donor-service
+evaluation, pre-read rejection measurement, training, or four-source
+acceptance.
