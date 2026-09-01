@@ -39,7 +39,7 @@ def haar_coefficient_row_boundary(
 ) -> PackedCoefficientRowBoundary:
     """Declare Haar population statistical class and octave."""
 
-    basis_rounds = rows.addresses[:, 0].to(torch.int64)
+    basis_rounds = rows.layout.addresses[:, 0].to(torch.int64)
     refined = basis_rounds.ne(0)
     return PackedCoefficientRowBoundary(
         coordinate_law="basis_round_address_column_0",

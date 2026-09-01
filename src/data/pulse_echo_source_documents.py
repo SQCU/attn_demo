@@ -48,6 +48,7 @@ from .parametric_scenegraph import (
     sample_float,
     sample_parametric_scene,
 )
+from .sampled_fields import PackedSampledFieldGeometry
 from .task_basis_types import (
     PreparedTaskBasisAutoencoding,
 )
@@ -448,20 +449,6 @@ def _sample_pulse_echo_fields(
     """Acquire independently sampled ragged receiver fields."""
 
     samples = tuple(_pulse_sample(source, int(value)) for value in sample_ids)
-    value_parts: list[torch.Tensor] = []
-    for sample in samples:
-        pulse_count = sample.scene.support_extents[0]
-        value_parts.append(
-            _scan_pulse_field(
-                render_parametric_volume_sequence(
-                    sample.scene,
-                    pulse_count,
-                    source.device,
-                ),
-                sample,
-                source,
-            ).reshape(-1, 1)
-        )
     domain_extents = torch.tensor(
         tuple(sample.scene.support_extents for sample in samples),
         dtype=torch.int64,
@@ -480,17 +467,34 @@ def _sample_pulse_echo_fields(
         ),
         device=source.device,
     )
+    geometry = PackedSampledFieldGeometry(
+        document_offsets=exclusive_prefix_offsets(counts),
+        domain_extents=domain_extents,
+        runtime_scalar_counts=torch.full(
+            (len(samples),),
+            PULSE_ECHO_RUNTIME_SCALAR_COUNT,
+            dtype=torch.int64,
+            device=source.device,
+        ),
+    )
+    value_parts: list[torch.Tensor] = []
+    for sample in samples:
+        pulse_count = sample.scene.support_extents[0]
+        value_parts.append(
+            _scan_pulse_field(
+                render_parametric_volume_sequence(
+                    sample.scene,
+                    pulse_count,
+                    source.device,
+                ),
+                sample,
+                source,
+            ).reshape(-1, 1)
+        )
     return PackedPulseEchoFields(
         samples=PackedSampledFields(
             values=torch.cat(value_parts),
-            document_offsets=exclusive_prefix_offsets(counts),
-            domain_extents=domain_extents,
-            runtime_scalar_counts=torch.full(
-                (len(samples),),
-                PULSE_ECHO_RUNTIME_SCALAR_COUNT,
-                dtype=torch.int64,
-                device=source.device,
-            ),
+            geometry=geometry,
         ),
         source_identities=torch.tensor(
             tuple(sample.scene.source_identity for sample in samples),

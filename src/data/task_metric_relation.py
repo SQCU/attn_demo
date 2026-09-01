@@ -342,18 +342,21 @@ def basis_coefficient_union(
     wide ``(document, root, address...)`` coordinate tensors.
     """
 
-    target_row_count = target.complete_row_positions.shape[0]
+    target_row_count = target.layout.complete_row_positions.shape[0]
     union_identities, member_destinations = torch.unique(
         torch.cat(
             (
                 torch.stack(
-                    (target.document_ids, target.complete_row_positions),
+                    (
+                        target.layout.document_ids,
+                        target.layout.complete_row_positions,
+                    ),
                     dim=1,
                 ),
                 torch.stack(
                     (
-                        reconstruction.document_ids,
-                        reconstruction.complete_row_positions,
+                        reconstruction.layout.document_ids,
+                        reconstruction.layout.complete_row_positions,
                     ),
                     dim=1,
                 ),
@@ -406,8 +409,8 @@ def basis_coefficient_union(
         reconstruction.values[:, :scalar_capacity],
     )
     scalar_counts = _basis_union_carrier_column(
-        target.valid_counts,
-        reconstruction.valid_counts,
+        target.layout.valid_counts,
+        reconstruction.layout.valid_counts,
         target_destinations,
         reconstruction_only_sources,
         reconstruction_only_destinations,
@@ -416,16 +419,16 @@ def basis_coefficient_union(
     return BasisCoefficientUnion(
         document_ids=union_identities[:, 0],
         root_span_positions=_basis_union_carrier_column(
-            target.root_span_positions,
-            reconstruction.root_span_positions,
+            target.layout.root_span_positions,
+            reconstruction.layout.root_span_positions,
             target_destinations,
             reconstruction_only_sources,
             reconstruction_only_destinations,
             union_row_count,
         ),
         addresses=_basis_union_carrier_column(
-            target.addresses,
-            reconstruction.addresses,
+            target.layout.addresses,
+            reconstruction.layout.addresses,
             target_destinations,
             reconstruction_only_sources,
             reconstruction_only_destinations,
@@ -677,12 +680,12 @@ def primary_task_basis_document_metrics(
         document_count,
     )
     retained_coefficient_rows = torch.bincount(
-        conditioning_rows.document_ids,
+        conditioning_rows.layout.document_ids,
         minlength=document_count,
     )
     retained_scalar_counts = sum_by(
-        conditioning_rows.valid_counts,
-        conditioning_rows.document_ids,
+        conditioning_rows.layout.valid_counts,
+        conditioning_rows.layout.document_ids,
         document_count,
     )
     selection_rejection_squared_error = (

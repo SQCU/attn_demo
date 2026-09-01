@@ -535,3 +535,58 @@ The residual compares the float64 production reduction with independently
 formed float32 sigmoid reference scalars promoted to float64.  It is reference
 rounding, not a path-product or graph-order discrepancy.  No test file or
 fixture was created and pytest was not invoked.
+
+## R15 — 2026-08-31 — immutable frozen edge-field contract and topology binding
+
+Code — `src/data/frozen_epsilon_ztc_edge_field.py` defines an immutable
+source-neutral request whose binding names the exact frozen model and source
+operands, and a response whose payload is the versioned, content-addressed
+`E x 2` edge field. It deliberately carries no budget, PDF, selector, source
+tag, or copied graph.
+
+Code — the sole response-to-field lowering binds verified values to the
+caller-owned `ProductRefinementIndex` and its literal `child_positions` edge
+order:
+
+> ```python
+> return PackedBasisGraphField(
+>     response.payload.values,
+>     index,
+>     index.child_positions,
+> )
+> ```
+
+The contract products and operation are exported by `src/data/header.py`.
+This advances explicit immutable identity and topology alignment only. It does
+not establish full-frontier artifact production, service resolution, digest
+verification, runtime selector binding, or end-to-end evidence. No source or
+configuration was executed.
+
+## R16 — 2026-08-31 — value-free packed selection reduction
+
+Code — `src/data/basis_rejection.py` separates PDF/budget ranking and graph
+closure from coefficient materialization:
+
+> ```python
+> def select_coefficient_row_pdf_budget(
+>     complete: PackedBasisRowLayout,
+>     intrinsic_graph: PackedBasisRefinementGraph,
+>     selection: CoefficientRowPDFSelection,
+>     *,
+>     replay_uniforms: torch.Tensor,
+> ) -> BasisRefinementSelection:
+> ```
+
+The reduction normalizes the complete-row PDF, forms the replayable weighted
+race, reduces row ranks to node activation ranks, applies mandatory ancestor
+closure and scalar document budgets, and returns the shared selection product.
+Its row cardinality is read from `complete.document_ids`; it does not inspect a
+coefficient value tensor. `realize_coefficient_row_pdf_budget` calls this
+operation once and passes its result to `realize_basis_selection`, which remains
+the sole value/energy materializer.
+
+This sharpens the existing partial packed-selector evidence but does not close
+it. Current source integration constructs value-bearing complete documents
+before selection, and no frozen epsilon-ZTC service field is yet resolved into
+this operation before source read or coefficient analysis. No source or
+configuration was executed.

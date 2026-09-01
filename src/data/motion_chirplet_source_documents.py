@@ -37,6 +37,7 @@ from .parametric_scenegraph import (
     render_parametric_volume_sequence,
     sample_parametric_scene,
 )
+from .sampled_fields import PackedSampledFieldGeometry
 from .task_basis_types import (
     PreparedTaskBasisAutoencoding,
 )
@@ -228,27 +229,30 @@ def _sample_motion_chirplet_fields(
         )
         for source_identity in sample_ids
     )
-    values = tuple(
-        _motion_field(source, sample)
-        for sample in samples
-    )
     extents = torch.tensor(
         tuple(sample.support_extents for sample in samples),
         dtype=torch.int64,
         device=source.device,
     )
     counts = torch.prod(extents, dim=1)
+    geometry = PackedSampledFieldGeometry(
+        document_offsets=exclusive_prefix_offsets(counts),
+        domain_extents=extents,
+        runtime_scalar_counts=torch.full(
+            (len(samples),),
+            MOTION_RUNTIME_SCALAR_COUNT,
+            dtype=torch.int64,
+            device=source.device,
+        ),
+    )
+    values = tuple(
+        _motion_field(source, sample)
+        for sample in samples
+    )
     return PackedMotionFields(
         samples=PackedSampledFields(
             values=torch.cat(values),
-            document_offsets=exclusive_prefix_offsets(counts),
-            domain_extents=extents,
-            runtime_scalar_counts=torch.full(
-                (len(samples),),
-                MOTION_RUNTIME_SCALAR_COUNT,
-                dtype=torch.int64,
-                device=source.device,
-            ),
+            geometry=geometry,
         ),
         source_identities=torch.tensor(
             tuple(sample.source_identity for sample in samples),
@@ -259,16 +263,15 @@ def _sample_motion_chirplet_fields(
 
 
 def _axis_spacings(
-    fields: PackedMotionFields,
+    geometry: PackedSampledFieldGeometry,
     source: MotionChirpletSource,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    samples = fields.samples
-    document_count = fields.source_identities.shape[0]
+    document_count = geometry.document_offsets.shape[0] - 1
     numerators = torch.ones(
         document_count,
         MOTION_AXIS_COUNT,
         dtype=torch.int64,
-        device=samples.values.device,
+        device=geometry.domain_extents.device,
     )
     denominators = torch.stack(
         (
@@ -276,10 +279,10 @@ def _axis_spacings(
                 (document_count,),
                 source.frame_rate,
                 dtype=torch.int64,
-                device=samples.values.device,
+                device=geometry.domain_extents.device,
             ),
-            samples.domain_extents[:, 1],
-            samples.domain_extents[:, 2],
+            geometry.domain_extents[:, 1],
+            geometry.domain_extents[:, 2],
         ),
         dim=1,
     )
@@ -293,8 +296,12 @@ def analyze_motion_chirplets(
     *,
     descriptor_width: int,
 ) -> AnalyzedFiniteProductChirpletDocuments:
-    spacing_numerators, spacing_denominators = _axis_spacings(fields, source)
     samples = fields.samples
+    geometry = samples.geometry
+    spacing_numerators, spacing_denominators = _axis_spacings(
+        geometry,
+        source,
+    )
     task_basis = prepare_complete_finite_product_chirplet_documents(
         samples,
         torch.tensor(

@@ -37,6 +37,7 @@ from .header import (
     refinement_schedule_event_rows,
     stacked_axis_records,
 )
+from .sampled_fields import PackedSampledFieldGeometry
 
 
 class FiniteProductChirpletSourceEvidence(NamedTuple):
@@ -44,9 +45,8 @@ class FiniteProductChirpletSourceEvidence(NamedTuple):
 
     blocks: PackedFiniteProductBlockCoordinates
     block_extents: torch.Tensor
-    domain_extents: torch.Tensor
+    field_geometry: PackedSampledFieldGeometry
     padded_domain_extents: torch.Tensor
-    runtime_scalar_counts: torch.Tensor
 
 
 class AnalyzedFiniteProductChirpletDocuments(NamedTuple):
@@ -73,7 +73,7 @@ def finite_product_chirplet_coefficient_row_boundary(
     does not merge their populations or infer a source from graph stage.
     """
 
-    zeros = rows.addresses.new_zeros(rows.values.shape[0])
+    zeros = rows.layout.addresses.new_zeros(rows.values.shape[0])
     return PackedCoefficientRowBoundary(
         coordinate_law="declared_finite_product_analysis_band",
         statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
@@ -137,7 +137,7 @@ def _finite_product_synthesis_geometry(
 
 
 def _analysis_blocks_and_roots(
-    fields: PackedSampledFields,
+    geometry: PackedSampledFieldGeometry,
     block_extents: torch.Tensor,
     chirp_rates_q16: torch.Tensor,
     temporal_axis_count: int,
@@ -148,7 +148,7 @@ def _analysis_blocks_and_roots(
     torch.Tensor,
 ]:
     grid_extents = torch.div(
-        fields.domain_extents + block_extents[None] - 1,
+        geometry.domain_extents + block_extents[None] - 1,
         block_extents[None],
         rounding_mode="floor",
     )
@@ -164,7 +164,7 @@ def _analysis_blocks_and_roots(
     root_extent_parts: list[torch.Tensor] = []
     root_base = 0
     key_base = 0
-    document_count = fields.document_offsets.shape[0] - 1
+    document_count = geometry.document_offsets.shape[0] - 1
     for document in range(document_count):
         local_grid = grid_extents[document]
         block_count = int(torch.prod(local_grid))
@@ -229,7 +229,7 @@ def _analysis_blocks_and_roots(
                         * buffered_temporal_extents
                         * block_extents[:temporal_axis_count]
                     ),
-                    fields.domain_extents[
+                    geometry.domain_extents[
                         document,
                         :temporal_axis_count,
                     ],
@@ -243,7 +243,7 @@ def _analysis_blocks_and_roots(
         root_ordinals = torch.arange(
             root_count,
             dtype=torch.int64,
-            device=fields.values.device,
+            device=geometry.domain_extents.device,
         )
         refinement_parts.append(refinement_coordinates)
         rate_parts.append(
@@ -258,7 +258,7 @@ def _analysis_blocks_and_roots(
                     torch.zeros(
                         root_count + 1,
                         dtype=torch.int64,
-                        device=fields.values.device,
+                        device=geometry.domain_extents.device,
                     )
                 )
             case _:
@@ -268,7 +268,7 @@ def _analysis_blocks_and_roots(
                         root_count * temporal_axis_count + 1,
                         temporal_axis_count,
                         dtype=torch.int64,
-                        device=fields.values.device,
+                        device=geometry.domain_extents.device,
                     )
                     + key_base
                 )
@@ -281,7 +281,7 @@ def _analysis_blocks_and_roots(
     root_count_tensor = torch.tensor(
         root_counts,
         dtype=torch.int64,
-        device=fields.values.device,
+        device=geometry.domain_extents.device,
     )
     temporal_keys = torch.cat(key_parts)
     match temporal_axis_count:
@@ -304,7 +304,7 @@ def _analysis_blocks_and_roots(
                 torch.tensor(
                     block_counts,
                     dtype=torch.int64,
-                    device=fields.values.device,
+                    device=geometry.domain_extents.device,
                 )
             ),
         ),
@@ -320,25 +320,25 @@ def _analysis_blocks_and_roots(
 
 
 def _axis_geometry(
-    fields: PackedSampledFields,
+    geometry: PackedSampledFieldGeometry,
     root_extents: torch.Tensor,
     axis_digit_counts: tuple[torch.Tensor, ...],
     spacing_numerators: torch.Tensor,
     spacing_denominators: torch.Tensor,
 ) -> PackedGeometryPayloadRows:
-    document_count, rank = fields.domain_extents.shape
+    document_count, rank = geometry.domain_extents.shape
     parts: list[torch.Tensor] = []
     for document in range(document_count):
         axis_ordinals = torch.arange(
             rank,
             dtype=torch.int64,
-            device=fields.values.device,
+            device=geometry.domain_extents.device,
         )
         parts.append(
             stacked_axis_records(
                 (
                     axis_ordinals,
-                    fields.domain_extents[document],
+                    geometry.domain_extents[document],
                     root_extents[document],
                     torch.zeros_like(axis_ordinals),
                     torch.ones_like(axis_ordinals),
@@ -359,7 +359,7 @@ def _axis_geometry(
             document_count * rank + 1,
             rank,
             dtype=torch.int64,
-            device=fields.values.device,
+            device=geometry.domain_extents.device,
         ),
     )
 
@@ -380,9 +380,11 @@ def prepare_complete_finite_product_chirplet_documents(
 ) -> AnalyzedFiniteProductChirpletDocuments:
     """Apply one support-RMS-bound finite-product analysis/lowering."""
 
-    extents = block_extents.to(dtype=torch.int64, device=fields.values.device)
-    rates = chirp_rates_q16.to(dtype=torch.int64, device=fields.values.device)
-    document_count = fields.document_offsets.shape[0] - 1
+    field_geometry = fields.geometry
+    geometry_device = field_geometry.domain_extents.device
+    extents = block_extents.to(dtype=torch.int64, device=geometry_device)
+    rates = chirp_rates_q16.to(dtype=torch.int64, device=geometry_device)
+    document_count = field_geometry.document_offsets.shape[0] - 1
     match rates.ndim:
         case 1:
             rates = rates[None].expand(document_count, -1)
@@ -392,10 +394,10 @@ def prepare_complete_finite_product_chirplet_documents(
             raise TypeError(f"chirp-rate relation must have rank one or two, got {unsupported}")
     root_block_extents = temporal_root_block_extents.to(
         dtype=torch.int64,
-        device=fields.values.device,
+        device=geometry_device,
     )
     blocks, root_spans, root_extents = _analysis_blocks_and_roots(
-        fields,
+        field_geometry,
         extents,
         rates,
         temporal_axis_count,
@@ -431,17 +433,17 @@ def prepare_complete_finite_product_chirplet_documents(
         digit_counts.append(
             torch.bincount(
                 schedule.stage_event_axis_ids,
-                minlength=fields.domain_extents.shape[1],
+                minlength=field_geometry.domain_extents.shape[1],
             )
         )
     stage_count_tensor = torch.tensor(
         stage_counts,
         dtype=torch.int64,
-        device=fields.values.device,
+        device=geometry_device,
     )
     explicit = explicit_finite_product_chirplet_documents(
         analyzed,
-        fields.runtime_scalar_counts * 2,
+        field_geometry.runtime_scalar_counts * 2,
         address_column_count,
     )
     prepared = lower_declared_documents(
@@ -451,10 +453,10 @@ def prepare_complete_finite_product_chirplet_documents(
             (document_count,),
             temporal_axis_count,
             dtype=torch.int64,
-            device=fields.values.device,
+            device=geometry_device,
         ),
         _axis_geometry(
-            fields,
+            field_geometry,
             root_extents,
             tuple(digit_counts),
             axis_spacing_numerators,
@@ -467,7 +469,7 @@ def prepare_complete_finite_product_chirplet_documents(
                 torch.tensor(
                     event_counts,
                     dtype=torch.int64,
-                    device=fields.values.device,
+                    device=geometry_device,
                 )
             ),
         ),
@@ -487,7 +489,7 @@ def prepare_complete_finite_product_chirplet_documents(
                 (document_count,),
                 address_column_count,
                 dtype=torch.int64,
-                device=fields.values.device,
+                device=geometry_device,
             ),
             serialized_coefficient_mandatory=torch.zeros(
                 prepared.rows.values.shape[0],
@@ -498,9 +500,8 @@ def prepare_complete_finite_product_chirplet_documents(
         source_evidence=FiniteProductChirpletSourceEvidence(
             blocks=blocks,
             block_extents=extents,
-            domain_extents=fields.domain_extents,
+            field_geometry=field_geometry,
             padded_domain_extents=analyzed.padded_domain_extents,
-            runtime_scalar_counts=fields.runtime_scalar_counts,
         ),
     )
 

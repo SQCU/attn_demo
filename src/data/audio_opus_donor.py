@@ -42,6 +42,7 @@ from .dataset_service import (
     read_dataset_blob,
     read_dataset_ranges,
 )
+from .sampled_fields import PackedSampledFieldGeometry
 
 
 AUDIO_OPUS_DONOR_MANIFEST_FORMAT = "audio_opus_rate_donor_v1"
@@ -983,13 +984,15 @@ def decode_audio_opus_donor_selection(
                 device=target,
                 non_blocking=target.type == "cuda",
             ),
-            document_offsets=offsets.to(device=target),
-            domain_extents=sample_counts.to(device=target)[:, None],
-            runtime_scalar_counts=torch.full(
-                (sample_counts.shape[0],),
-                population.manifest.channel_count,
-                dtype=torch.int64,
-                device=target,
+            geometry=PackedSampledFieldGeometry(
+                document_offsets=offsets.to(device=target),
+                domain_extents=sample_counts.to(device=target)[:, None],
+                runtime_scalar_counts=torch.full(
+                    (sample_counts.shape[0],),
+                    population.manifest.channel_count,
+                    dtype=torch.int64,
+                    device=target,
+                ),
             ),
         ),
         sample_rate=population.manifest.sample_rate,

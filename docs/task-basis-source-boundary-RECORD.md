@@ -842,3 +842,159 @@ It is not a training run, task evaluation, source-data round trip, donor-data
 measurement, quality claim, or four-source acceptance result. No test or
 pytest invocation occurred. The unexecuted bounded-materialization frontier in
 R26 remains open.
+
+## R28 — 2026-08-31 — immutable frozen-field binding: unattended to partial
+
+Code — `src/data/frozen_epsilon_ztc_edge_field.py` binds one content-addressed
+frozen estimator artifact to its checkpoint, model configuration,
+preconditioning, immutable source intervals, basis functional configuration,
+and complete layout/topology digests. The response carries only the versioned
+`E x 2` threshold/precision tensor and its byte count and digest. The one
+source-neutral lowering reuses the caller-owned topology rather than copying
+or reconstructing it:
+
+> ```python
+> def bind_frozen_epsilon_ztc_edge_field(
+>     response: FrozenEpsilonZTCEdgeFieldResponse,
+>     index: ProductRefinementIndex,
+> ) -> PackedBasisGraphField:
+>     """Bind a verified payload to its caller-owned complete topology."""
+>
+>     return PackedBasisGraphField(
+>         response.payload.values,
+>         index,
+>         index.child_positions,
+>     )
+> ```
+
+`src/data/header.py` exports the contract products and this sole binding
+operation. This is static working-tree code evidence only. No artifact producer,
+service resolver, digest verifier, or runtime selector call exists yet, so the
+frontier is partial rather than full. No source or configuration was executed.
+
+## R29 — 2026-08-31 — value-free structure and selector split
+
+Code — `src/data/basis_rows.py` declares complete logical row identity once and
+nests it beneath the value relation instead of duplicating its fields:
+
+> ```python
+> class PackedBasisRowLayout(NamedTuple):
+>     """Value-free row identity and explicit model-boundary graph projection."""
+>
+>     addresses: torch.Tensor
+>     root_span_positions: torch.Tensor
+>     refinement_stages: torch.Tensor
+>     refinement_node_positions: torch.Tensor
+>     complete_row_positions: torch.Tensor
+>     valid_counts: torch.Tensor
+>     document_ids: torch.Tensor
+>     document_offsets: torch.Tensor
+> ```
+
+The exact value-bearing `PackedBasisRows` fields are:
+
+> ```python
+>     values: torch.Tensor
+>     layout: PackedBasisRowLayout
+> ```
+
+Code — `src/data/sampled_fields.py` likewise declares sampled-field geometry
+once and nests that exact product beside values:
+
+> ```python
+> class PackedSampledFieldGeometry(NamedTuple):
+>     """Value-free ragged sampled-field domain and codomain declaration."""
+>
+>     document_offsets: torch.Tensor
+>     domain_extents: torch.Tensor
+>     runtime_scalar_counts: torch.Tensor
+>
+>
+> class PackedSampledFields(NamedTuple):
+>     """Ragged sampled fields with runtime codomain width C."""
+>
+>     values: torch.Tensor
+>     geometry: PackedSampledFieldGeometry
+> ```
+
+Code — `src/data/basis_rejection.py` now owns one selection-only reduction. Its
+signature contains layout, graph, the exact two-field PDF/budget product, and
+operational replay uniforms, and its result contains no coefficient values or
+energy:
+
+> ```python
+> def select_coefficient_row_pdf_budget(
+>     complete: PackedBasisRowLayout,
+>     intrinsic_graph: PackedBasisRefinementGraph,
+>     selection: CoefficientRowPDFSelection,
+>     *,
+>     replay_uniforms: torch.Tensor,
+> ) -> BasisRefinementSelection:
+> ```
+
+The value-bearing realization calls that reduction and then the one existing
+materializer; it does not copy the ranking or closure algebra:
+
+> ```python
+> return realize_basis_selection(
+>     complete,
+>     intrinsic_graph,
+>     complete_coefficient_energy,
+>     select_coefficient_row_pdf_budget(
+>         complete.layout,
+>         intrinsic_graph,
+>         selection,
+>         replay_uniforms=replay_uniforms,
+>     ),
+> )
+> ```
+
+Code — `src/data/audio_chirplet_analysis.py` retains only frame-wide geometry,
+assignment phases, and lattice scalars in its global PCM-independent structure:
+
+> ```python
+> def _compile_complete_frame_structure(
+>     geometry: PackedSampledFieldGeometry,
+>     sample_ids: torch.Tensor,
+>     config: AudioChirpletConfig,
+> ) -> _AudioCompleteFrameStructure:
+>     """Compile frame-wide operands without reading PCM."""
+> ```
+
+Each bounded window-family support relation is compiled inside the existing
+generator immediately before that family's distinct PCM gather:
+
+> ```python
+> def _compile_window_structure(
+>     frame: _AudioCompleteFrameStructure,
+>     config: AudioChirpletConfig,
+>     window_family: int,
+>     length: int,
+>     hop: int,
+> ) -> _AudioWindowStructure:
+>     """Compile one window family's bounded support immediately before use."""
+> ```
+
+> ```python
+> def _gather_packed_windows(
+>     sample_values: torch.Tensor,
+>     structure: _AudioWindowStructure,
+> ) -> torch.Tensor:
+>     """Gather PCM only after the complete source-window support is compiled."""
+> ```
+
+These are structural seams, not completed bounded materialization or pre-read
+skipping. The active audio entry point receives `PackedAudioClips` with resident
+PCM; for each family it compiles the complete family support, gathers that
+family's complete windows, and applies `coarse_to_fine_pyramid_forward` before
+shared lowering. It bounds the positional high-water to one family but does not
+reject windows before reading PCM. Haar still analyzes complete source values
+before `complete_task_basis_documents`; motion and pulse still render complete
+sampled-field values before generic finite-product analysis; and
+`realize_task_basis_documents` still accepts a value-bearing
+`CompleteTaskBasisDocuments` and calls the selector through
+`complete.rows.layout`. Consequently rejected descendant intervals are not yet
+removed before source read, pyramid/transform work, device transfer, or complete
+value residency. Runtime integration and retained four-source evidence remain
+open. This entry records static working-tree evidence only; no source or
+configuration was executed.

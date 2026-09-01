@@ -160,7 +160,10 @@ def task_basis_population_normalized_row_error_at_positions(
         population_sigmas,
     )
     scalar_capacity = target.values.shape[1]
-    valid_counts = target.valid_counts.index_select(0, target_positions)
+    valid_counts = target.layout.valid_counts.index_select(
+        0,
+        target_positions,
+    )
     live = live_scalar_mask(target.values, valid_counts)
     normalized_output = normalized_reconstruction.values.index_select(
         0,
@@ -190,10 +193,13 @@ def task_basis_population_normalized_row_error_at_positions(
         (normalized_target - normalized_output).square(),
         zero,
     ).sum(1)
-    matched_documents = target.document_ids.index_select(0, target_positions)
-    document_count = target.document_offsets.shape[0] - 1
+    matched_documents = target.layout.document_ids.index_select(
+        0,
+        target_positions,
+    )
+    document_count = target.layout.document_offsets.shape[0] - 1
     reconstruction_row_counts = torch.bincount(
-        normalized_reconstruction.document_ids,
+        normalized_reconstruction.layout.document_ids,
         minlength=document_count,
     )
     return TaskBasisNormalizedRowError(
@@ -230,8 +236,8 @@ def task_basis_population_normalized_row_error_at_positions(
         target_scalar_counts=target_scalar_counts,
         reconstruction_row_counts=reconstruction_row_counts,
         reconstruction_scalar_counts=sum_by(
-            normalized_reconstruction.valid_counts,
-            normalized_reconstruction.document_ids,
+            normalized_reconstruction.layout.valid_counts,
+            normalized_reconstruction.layout.document_ids,
             document_count,
         ),
     )
@@ -253,10 +259,10 @@ def task_basis_complete_population_normalized_span_error(
     """
 
     identity_join = join_basis_complete_row_identity_positions(
-        normalized_span.document_ids,
-        normalized_span.complete_row_positions,
-        complete_target.document_ids,
-        complete_target.complete_row_positions,
+        normalized_span.layout.document_ids,
+        normalized_span.layout.complete_row_positions,
+        complete_target.layout.document_ids,
+        complete_target.layout.complete_row_positions,
     )
     return task_basis_population_normalized_row_error_at_positions(
         complete_target,
@@ -278,14 +284,16 @@ def allocate_task_basis_document_receipt_relation(
 
     return TaskBasisDocumentReceiptRelation(
         summed_values=reference_values.new_zeros(
-            complete_layout.addresses.shape[0],
+            complete_layout.rows.addresses.shape[0],
             reference_values.shape[1],
         ),
-        row_receipt_counts=complete_layout.complete_row_positions.new_zeros(
-            complete_layout.addresses.shape[0]
+        row_receipt_counts=(
+            complete_layout.rows.complete_row_positions.new_zeros(
+                complete_layout.rows.addresses.shape[0]
+            )
         ),
         span_receipt_counts=(
-            complete_layout.complete_row_positions.new_zeros(span_count)
+            complete_layout.rows.complete_row_positions.new_zeros(span_count)
         ),
     )
 

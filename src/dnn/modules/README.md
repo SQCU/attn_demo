@@ -1,160 +1,73 @@
-# DNN architectural source of truth
+# Task-basis DNN modules
 
-This package owns the reusable learned algebra for the post-III codec family.
-Codec files may compose these modules and give the composition a generation
-name. They may not quietly recreate parameters, projections, routing,
-coupling equations, or modality-specific feature kernels.
+This package contains the one shared SiT model for literal task-basis
+documents. Source configuration, source analysis, basis construction,
+generalized-Morton ordering, coefficient selection, and primary metrics remain
+outside the model. They reach the model through the coefficient-processing
+products exported by `src.data.header`.
 
-The package does not decide what a coordinate means. The caller supplies an
-already ordered field/coefficient sequence. In particular, a codec may supply
-its earned coarse-to-fine Morton coefficient order; none of these modules
-invent scale labels, image patches, square layouts, or a hidden second
-serialization. Vector prefixes preserve the caller's order.
+Every coefficient row crosses the neural boundary at model rank `H` through
+the shared task-basis embedding and unembedding. Runtime coefficient value
+width is a property of the row relation, not a model family, refinement axis,
+fixed brick width, or attention-context multiplier. Audio, Haar, motion, and
+pulse-echo documents therefore use the same encoder, decoder, transformer, and
+execution operations.
 
-## Endorsed runtime vocabulary
+## Public model surface
 
-Normalization:
+`src.dnn.modules` lazily exports:
 
-- `RMSPostNorm` applies affine RMS normalization along the final vector
-  dimension at an explicitly chosen pre- or post-update boundary.
-- `CausalSourceRelativeRMSGate` removes an update network's global scale gauge,
-  caps every update position in causal source-prefix RMS units, and keeps its
-  learned scalar strength inside an explicit near-identity trust region
-  without consulting future coefficients. Its denominator is floored by the
-  source scale, so a near-zero raw direction is never amplified into an
-  ill-conditioned normalized update. Its zero-preserving soft source RMS
-  prevents the numerical epsilon from inventing a branch scale for an exactly
-  zero coefficient prefix.
+- `TaskBasisSpectralTokenizer`, the single model containing the shared encoder
+  and decoder;
+- `TaskBasisEncoder` and `TaskBasisDecoder`;
+- `TaskBasisSITConfig` and `TaskBasisTransformerConfig`;
+- the public preparation, embedding, bounded execution, finalization, and
+  decoding operations listed in `src/dnn/modules/__init__.py`.
 
-Learned support and route geometry:
+`embed_task_basis_rows` is the public neural coefficient-row embedding
+identity. Model consumers must not introduce another source-specific or
+coefficient-specific embedding path.
 
-- `TopKRouting`, `topk_straight_through`, and `LearnedTopKRouter` provide a
-  fixed-support hard forward route with a dense straight-through gradient.
-- `VariableSupportRouting`, `variable_topk_straight_through`, and
-  `LearnedVariableSupportRouter` learn both route identities and a support
-  count from zero through a configured ceiling.
-- `RouterOutput` and `VariableSupportRouter` are the concise public aliases
-  for `VariableSupportRouting` and `LearnedVariableSupportRouter`.
+## Module ownership
 
-Sparse learned compute:
+- `task_basis_tokenizer.py` owns the one composed SiT model.
+- `task_basis_encoder.py` owns literal metadata, graph-field, and coefficient
+  row encoding modules.
+- `task_basis_decoder.py` owns literal-prefix decoding and coefficient-row
+  unembedding.
+- `task_basis_operations.py` owns named preparation and execution
+  transformations, including bounded continuation, epsilon-ZTC spans, and the
+  production embedding/unembedding path.
+- `task_basis_tokenizer_config.py` owns the immutable model configuration
+  products.
+- `packed_causal_transformer.py` owns the shared packed causal transformer and
+  its continuation/recomputation workspaces.
+- `packed_literal_prefix.py` owns the ragged interleave of literal metadata
+  tokens and continuous H-rank rows.
+- `epsilon_ztc_estimator.py` owns the rank-generic, label-censored causal
+  present-edge estimator and its field objectives.
+- `task_basis_graph_field_rvq.py` quantizes the two causal graph metadata
+  fields. It is not a coefficient codec or a second model path.
+- `task_basis_metadata_types.py` and `packed_token_documents.py` own the packed
+  discrete metadata-token relations.
+- `capacity_execution.py` and `sparse_packed_attention.py` lower bounded
+  ragged execution to compile-stable physical carriers and linear-storage
+  causal attention geometry.
+- `document_reductions.py` owns source-neutral packed document reductions.
+- `projection_initialization.py` owns shared coefficient-projection
+  initialization.
 
-- `LearnedRoutedSparseAttention` is the actual content-routed sparse
-  dot-product attention/indexer. It never creates an `N x N` score matrix;
-  fixed route and source capacities make score storage linear in sequence
-  length. It is strictly block-causal and exposes no bidirectional mode.
-  `SparseAttentionAux` exposes its routing losses and diagnostics.
-- `LearnedSparseExpertFFN` executes selected low-rank experts through
-  capacity-shaped batched matrix multiplies without materializing token-wise
-  expert weights. `SparseFFNAux` exposes routing losses and diagnostics.
-- `RoutedSparseSequenceUpdate` composes RMS-preconditioned sparse attention,
-  sparse expert compute, completed-residual post-normalization, and one
-  bounded source-relative output gate. Hidden post-normalization controls
-  routed compute; the source-relative gate separately controls coefficient
-  geometry.
+## Architecture boundary
 
-Conditioning, vocabulary, and one-token vector quantization:
+The package does not select a source, infer a basis from a modality or tensor
+shape, reconstruct coefficient order, or define source rendering and metrics.
+It does not admit alternate codec generations, source-specific models,
+fixed-channel or fixed-brick architectures, compatibility aliases, private
+Morton serializers, or parallel coefficient tokenizers. New source behavior
+belongs in the source/configuration integration boundary and must continue to
+lower to the existing literal geometry and `PackedBasisRows` relations.
 
-- `hard_identity_quantization` and `HardIdentityQuantization` preserve the
-  successful hard-row VQ estimator: the forward value is the selected row,
-  the encoder-vector derivative is exactly identity, and private row slices
-  sum to the same estimator without becoming public tokens.
-- `IdentityGatedOrthogonalFrames` supplies shared, exactly identity-initialized
-  learned coordinate changes without introducing a scale/shear gauge.
-- `IntercodeIV`, `IntercodeIVContext`, and `PackedDeltaReadout` are the
-  established paired radial map and private-slice readout, moved here
-  unchanged from the prior codec source.
-- `CodexIIIVocabulary`, `CodexIIITokenizer`, and
-  `CodexIIITokenization` are the established zero-inclusive factorized row
-  vocabulary and categorical STE, also moved here rather than rewritten.
-- `IntercodeVCore` composes those exact operators. `IntercodeVContext`,
-  `IntercodeVAux`, and `IntercodeVEncoding` expose their context,
-  already-computed routing statistics, and encoding record.
-- The compatibility names `FactorizedSparseVocabulary`, `FactorizedSliceReadout`,
-  `VariableSupportTokenizer`, and `FactorizedTokenization` alias those
-  canonical implementations; they do not name alternate numerical paths.
-
-Vector-rate boundary:
-
-- `TiedCoordinateBasis` generates resolution-independent learned spatial rows,
-  retracts their active runtime realization to an orthonormal frame, and uses
-  one shared row-orthogonal channel lift for analysis and exact-adjoint
-  synthesis. Runtime rectangle coordinates are caller-owned activations;
-  parameter shapes never depend on image height, width, or aspect ratio. Its
-  ordered QR is evaluated only for the requested token prefix. Coefficient
-  scales may retain the historical training EMA or freeze after calibration;
-  the frozen mode keeps analysis/synthesis algebra identical while preventing
-  near-unused axes from acquiring an unbounded inverse normalization gain.
-- `VectorPack` performs only a feature-axis reshape.
-- `VectorPrefix` selects the externally requested prefix.
-- `PrefixZeroUnpack` restores an omitted suffix with exact zeros.
-- `VectorAnalysisOutput` is the prefix-plus-auxiliary-loss record.
-
-Exact reversible geometry:
-
-- `ReversibleModule` is the shared-parameter forward/inverse contract.
-- `UpdateOutput` is the canonical updater-plus-scalar-loss record.
-- `StreamingHouseholder` represents an arbitrary-width orthogonal operator
-  only by its learned reflector directions. `HouseholderTilePlan` makes the
-  operand-row, coordinate, and reflector-panel workspace limits explicit.
-  Forward, inverse, left-multiply, and right-multiply stream those tiles
-  through compact WY products and never construct the dense operator.
-  `matrix_tile` and `iter_matrix_tiles` materialize bounded pieces only for
-  consumers that genuinely require matrix entries. Adjacent directions made
-  by `paired_identity_reflectors` initialize the complete transform at
-  algebraic identity while remaining independently learnable.
-- `AdditiveCouplingBlock` implements one exact two-update additive coupling.
-- `ReversibleCouplingStack` accepts two already-constructed updater modules
-  per block and composes their exact inverses in reverse order.
-- `ReversibleCouplingOutput` carries values and namespaced scalar auxiliary
-  losses.
-- `ReversibleVectorAnalysis` applies the reversible map and packs a vector
-  prefix. `ReversibleVectorSynthesis` shares that exact transform, zero-fills
-  a missing suffix, and applies its algebraic inverse.
-
-`SparseTokenBottleneck` remains a compatibility alias for `IntercodeVCore`;
-new codec compositions use the canonical name.
-
-## Algebra and loss contract
-
-For a split vector `(a, b)`, an `AdditiveCouplingBlock` computes
-`b' = b + f(a)` and `a' = a + g(b')`. Its inverse subtracts `g` and `f` in
-reverse order. Consequently analysis and synthesis are algebraic inverses at
-step zero and after every optimizer step. There is no separately initialized
-decoder that must learn to approximate an inverse.
-
-Updaters that implement `forward_with_aux` can return `UpdateOutput` or the
-conventional `(tensor, auxiliary-record)` pair. Coupling stacks collect scalar
-`*_loss` fields and namespace them by block and update side. The stack applies
-no hidden coefficients; the training objective owns all loss weighting.
-
-Truncation and quantization can still be lossy. The exact-inverse claim applies
-to the continuous reversible coordinate map, so degradation has an explicit
-location instead of being mixed with decoder drift.
-
-## Explicit exclusions
-
-This package does not endorse:
-
-- convolution, image patches, pixel shuffles, grids, or square-image logic;
-- dense full attention or the old kernel/linear-attention substitutes;
-- a fixed wavelet, frequency basis, Morton transform, or codec-specific
-  coefficient featurizer hidden inside a generic module;
-- separately parameterized encoder/decoder transforms where an exact shared
-  inverse is available;
-- direct parameter construction or coupling algebra inside codec generation
-  wrappers.
-
-## Enforcement
-
-`APPROVED_RUNTIME_EXPORTS` is the executable allowlist and must be kept in sync
-with the public package exports during review. `assert_composition_only`
-parses a source file with Python's AST: it requires public-boundary imports,
-rejects unapproved constructors and architectural kernels, and rejects direct
-tensor/scalar algebra in thin codec wrappers.
-
-`assert_composition_only_codec_tree` enforces the standing targets
-`encoder_iv.py`, `intercode_v.py`, and `decoder_iv.py` as soon as they exist.
-New endorsed runtime primitives require a generic definition, documentation
-here, and an explicit allowlist update. Repository tests are prohibited unless
-the one-test citation process in `AGENTS.md` and `TEST_AUTHORIZATIONS.md` has
-been satisfied.
+Implementation-only products and workspaces remain in their owning modules.
+The lazy package exports are the reviewable public model surface; adding a new
+public model concept requires changing that surface rather than bypassing it
+with an alternate import path.

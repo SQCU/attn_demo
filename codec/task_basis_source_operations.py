@@ -211,7 +211,8 @@ def prepare_task_basis_autoencoding_microbatch(
             group.member_name
             for group in prepared_groups
             for _ in range(
-                group.prepared.encoder.rows.document_offsets.shape[0] - 1
+                group.prepared.encoder.rows.layout.document_offsets.shape[0]
+                - 1
             )
         ),
     )
@@ -310,7 +311,9 @@ def prepare_analyzed_task_basis_source_autoencoding(
     ):
         case "uniform_complete_coefficient_rows_v1", _, _:
             complete_coefficient_pdf = (
-                uniform_complete_coefficient_row_pdf(complete_documents)
+                uniform_complete_coefficient_row_pdf(
+                    complete_documents.rows.layout
+                )
             )
         case (
             "opus_rate_telescope_complete_coefficient_rows_v1",

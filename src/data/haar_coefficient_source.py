@@ -397,7 +397,7 @@ def _haar_document_reductions_relation(
             support_rms,
             address_column_counts=explicit.address_column_counts,
             serialized_coefficient_mandatory=(
-                prepared.rows.refinement_stages.eq(0)
+                prepared.rows.layout.refinement_stages.eq(0)
             ),
         ),
         source_reference=HaarTaskBasisSourceEvidence(

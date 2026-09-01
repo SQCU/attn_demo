@@ -33,6 +33,7 @@ from . import basis_geometry as geometry_schema
 from .basis_refinement_graph import refinement_graph
 from .basis_rows import (
     CompleteTaskBasisDocuments,
+    PackedBasisRowLayout,
     PackedBasisRows,
     live_row_energy,
 )
@@ -157,18 +158,18 @@ def complete_task_basis_documents(
     """
 
     rows = prepared.rows
-    document_count = rows.document_offsets.shape[0] - 1
-    coefficient_counts = rows.document_offsets.diff()
-    row_energy = live_row_energy(rows.values, rows.valid_counts)
+    document_count = rows.layout.document_offsets.shape[0] - 1
+    coefficient_counts = rows.layout.document_offsets.diff()
+    row_energy = live_row_energy(rows.values, rows.layout.valid_counts)
     coefficient_energy = torch.zeros(
         document_count,
         dtype=row_energy.dtype,
         device=row_energy.device,
-    ).index_add(0, rows.document_ids, row_energy)
+    ).index_add(0, rows.layout.document_ids, row_energy)
     serialized_log_epsilon = torch.log(
         (
             row_energy.sqrt()
-            / support_rms.index_select(0, rows.document_ids)
+            / support_rms.index_select(0, rows.layout.document_ids)
         ).clamp_min(torch.finfo(row_energy.dtype).tiny)
     )
     source_positions = prepared.refinement_index.coefficient_row_positions
@@ -405,28 +406,30 @@ def lower_declared_documents(
     )
     document_offsets = exclusive_prefix_offsets(document_counts)
     rows = PackedBasisRows(
-        values=canonical_values.index_select(0, serialized_positions),
-        addresses=canonical_addresses.index_select(0, serialized_positions),
-        root_span_positions=serialized_roots,
-        refinement_stages=packed_index.node_stages.index_select(
-            0,
-            serialized_nodes,
+        canonical_values.index_select(0, serialized_positions),
+        PackedBasisRowLayout(
+            addresses=canonical_addresses.index_select(0, serialized_positions),
+            root_span_positions=serialized_roots,
+            refinement_stages=packed_index.node_stages.index_select(
+                0,
+                serialized_nodes,
+            ),
+            refinement_node_positions=serialized_nodes,
+            complete_row_positions=(
+                torch.arange(
+                    serialized_positions.shape[0],
+                    dtype=torch.int64,
+                    device=serialized_positions.device,
+                )
+                - document_offsets.index_select(0, serialized_documents)
+            ),
+            valid_counts=coefficients.runtime_scalar_counts.index_select(
+                0,
+                serialized_documents,
+            ),
+            document_ids=serialized_documents,
+            document_offsets=document_offsets,
         ),
-        refinement_node_positions=serialized_nodes,
-        complete_row_positions=(
-            torch.arange(
-                serialized_positions.shape[0],
-                dtype=torch.int64,
-                device=serialized_positions.device,
-            )
-            - document_offsets.index_select(0, serialized_documents)
-        ),
-        valid_counts=coefficients.runtime_scalar_counts.index_select(
-            0,
-            serialized_documents,
-        ),
-        document_ids=serialized_documents,
-        document_offsets=document_offsets,
     )
 
     root_counts = packed_index.root_spans.document_offsets.diff()

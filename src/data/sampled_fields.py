@@ -7,13 +7,19 @@ from typing import NamedTuple
 import torch
 
 
-class PackedSampledFields(NamedTuple):
-    """Ragged sampled fields with runtime codomain width C."""
+class PackedSampledFieldGeometry(NamedTuple):
+    """Value-free ragged sampled-field domain and codomain declaration."""
 
-    values: torch.Tensor
     document_offsets: torch.Tensor
     domain_extents: torch.Tensor
     runtime_scalar_counts: torch.Tensor
 
 
-__all__ = ["PackedSampledFields"]
+class PackedSampledFields(NamedTuple):
+    """Ragged sampled fields with runtime codomain width C."""
+
+    values: torch.Tensor
+    geometry: PackedSampledFieldGeometry
+
+
+__all__ = ["PackedSampledFieldGeometry", "PackedSampledFields"]

@@ -23,6 +23,7 @@ from .dataset_service import (
     read_dataset_blob,
     read_dataset_ranges,
 )
+from .sampled_fields import PackedSampledFieldGeometry
 
 
 class AudioMediaRecord(NamedTuple):
@@ -249,13 +250,15 @@ def pack_audio_clips(
     return PackedAudioClips(
         samples=PackedSampledFields(
             values=values,
-            document_offsets=offsets.to(device=device),
-            domain_extents=counts.to(device=device)[:, None],
-            runtime_scalar_counts=torch.full(
-                (counts.shape[0],),
-                population.channel_count,
-                dtype=torch.int64,
-                device=device,
+            geometry=PackedSampledFieldGeometry(
+                document_offsets=offsets.to(device=device),
+                domain_extents=counts.to(device=device)[:, None],
+                runtime_scalar_counts=torch.full(
+                    (counts.shape[0],),
+                    population.channel_count,
+                    dtype=torch.int64,
+                    device=device,
+                ),
             ),
         ),
         sample_rate=population.sample_rate,

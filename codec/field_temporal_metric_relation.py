@@ -34,13 +34,16 @@ def packed_field_domains_match(
     return (
         tuple(target.values.shape) == tuple(reconstruction.values.shape)
         and torch.equal(
-            target.document_offsets,
-            reconstruction.document_offsets,
+            target.geometry.document_offsets,
+            reconstruction.geometry.document_offsets,
         )
-        and torch.equal(target.domain_extents, reconstruction.domain_extents)
         and torch.equal(
-            target.runtime_scalar_counts,
-            reconstruction.runtime_scalar_counts,
+            target.geometry.domain_extents,
+            reconstruction.geometry.domain_extents,
+        )
+        and torch.equal(
+            target.geometry.runtime_scalar_counts,
+            reconstruction.geometry.runtime_scalar_counts,
         )
     )
 
@@ -174,11 +177,11 @@ def packed_field_temporal_metric_relation(
                 temporal_axis_names=temporal_axis_names,
                 support_axis_names=support_axis_names,
             )
-    document_count = target.domain_extents.shape[0]
+    document_count = target.geometry.domain_extents.shape[0]
     scalar_capacity = target.values.shape[1]
     document_ids, coordinates = _packed_field_coordinates(
-        target.document_offsets,
-        target.domain_extents,
+        target.geometry.document_offsets,
+        target.geometry.domain_extents,
     )
     target_values = target.values.to(torch.float32)
     reconstruction_values = reconstruction.values.to(torch.float32)
@@ -187,7 +190,7 @@ def packed_field_temporal_metric_relation(
         dtype=torch.int64,
         device=target.values.device,
     )
-    row_scalar_counts = target.runtime_scalar_counts.index_select(
+    row_scalar_counts = target.geometry.runtime_scalar_counts.index_select(
         0,
         document_ids,
     )
@@ -256,7 +259,10 @@ def packed_field_temporal_metric_relation(
     ).reshape(time_count, scalar_capacity)
     time_lane_live = (
         scalar_lanes[None, :]
-        < target.runtime_scalar_counts.index_select(0, time_documents)[:, None]
+        < target.geometry.runtime_scalar_counts.index_select(
+            0,
+            time_documents,
+        )[:, None]
     )
     mean_histogram_kl = (
         (histogram_kl * time_lane_live).sum(1)
@@ -269,7 +275,7 @@ def packed_field_temporal_metric_relation(
         device=target.values.device,
     )
     support_coordinates = coordinates.index_select(1, support_ordinals)
-    support_extents = target.domain_extents.index_select(
+    support_extents = target.geometry.domain_extents.index_select(
         0,
         document_ids,
     ).index_select(1, support_ordinals)
@@ -416,27 +422,32 @@ def _selected_packed_field_document_pairs(
     target_fields = []
     reconstruction_fields = []
     for document in selected_documents:
-        target_begin = int(target.document_offsets[document])
-        target_end = int(target.document_offsets[document + 1])
+        target_begin = int(target.geometry.document_offsets[document])
+        target_end = int(target.geometry.document_offsets[document + 1])
         target_extents = tuple(
-            int(value) for value in target.domain_extents[document]
+            int(value) for value in target.geometry.domain_extents[document]
         )
-        target_scalar_count = int(target.runtime_scalar_counts[document])
+        target_scalar_count = int(
+            target.geometry.runtime_scalar_counts[document]
+        )
         target_fields.append(
             target.values[
                 target_begin:target_end,
                 :target_scalar_count,
             ].reshape(*target_extents, target_scalar_count)
         )
-        reconstruction_begin = int(reconstruction.document_offsets[document])
+        reconstruction_begin = int(
+            reconstruction.geometry.document_offsets[document]
+        )
         reconstruction_end = int(
-            reconstruction.document_offsets[document + 1]
+            reconstruction.geometry.document_offsets[document + 1]
         )
         reconstruction_extents = tuple(
-            int(value) for value in reconstruction.domain_extents[document]
+            int(value)
+            for value in reconstruction.geometry.domain_extents[document]
         )
         reconstruction_scalar_count = int(
-            reconstruction.runtime_scalar_counts[document]
+            reconstruction.geometry.runtime_scalar_counts[document]
         )
         reconstruction_fields.append(
             reconstruction.values[

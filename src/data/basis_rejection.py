@@ -22,7 +22,9 @@ from .basis_rows import (
     live_row_energy,
     BasisRefinementSelection,
     PackedBasisRefinementGraph,
+    PackedBasisRowLayout,
     PackedBasisRows,
+    select_basis_row_layout_positions,
 )
 from .product_refinement import bounded_maximum_stage
 from .source_sampling import (
@@ -65,7 +67,7 @@ class PackedDocumentLogEpsilonProbabilityMeasure(NamedTuple):
 
 
 def coefficient_row_replay_uniforms(
-    complete: PackedBasisRows,
+    complete: PackedBasisRowLayout,
     source_identities: torch.Tensor,
     replay_seed: int,
 ) -> torch.Tensor:
@@ -138,7 +140,7 @@ def document_coefficient_row_budgets(
 
 
 def _document_normalized_row_pdf(
-    complete: PackedBasisRows,
+    complete: PackedBasisRowLayout,
     complete_coefficient_pdf: torch.Tensor,
 ) -> torch.Tensor:
     """Normalize complete-row weights within each independent document."""
@@ -188,7 +190,7 @@ def _weighted_row_race_keys(
 
 
 def _document_weighted_row_ranks(
-    complete: PackedBasisRows,
+    complete: PackedBasisRowLayout,
     race_keys: torch.Tensor,
     positive_support: torch.Tensor,
 ) -> torch.Tensor:
@@ -255,15 +257,14 @@ def _node_activation_ranks(
     return activation_ranks
 
 
-def realize_coefficient_row_pdf_budget(
-    complete: PackedBasisRows,
+def select_coefficient_row_pdf_budget(
+    complete: PackedBasisRowLayout,
     intrinsic_graph: PackedBasisRefinementGraph,
-    complete_coefficient_energy: torch.Tensor,
     selection: CoefficientRowPDFSelection,
     *,
     replay_uniforms: torch.Tensor,
-) -> RealizedBasisRejection:
-    """Realize one complete-row PDF under a per-document row budget.
+) -> BasisRefinementSelection:
+    """Select one complete-row PDF under a per-document row budget.
 
     The PDF has exactly one nonnegative weight per complete coefficient row.
     Each document is normalized and sampled independently by a replayable
@@ -275,6 +276,9 @@ def realize_coefficient_row_pdf_budget(
     Roots and the ancestor closure of source-mandatory nodes are the unavoidable
     floor, including when that floor already exceeds the budget. Final rows and
     rejection intervals are gathered by the shared causal graph reduction.
+
+    This operation consumes only complete row identity and topology. Coefficient
+    values and energies are attached later by ``realize_basis_selection``.
     """
 
     index = intrinsic_graph.index
@@ -312,7 +316,7 @@ def realize_coefficient_row_pdf_budget(
         node_row_counts[minimum_retained_nodes],
     )
 
-    row_count = complete.values.shape[0]
+    row_count = complete.document_ids.shape[0]
     activates_under_budget = (
         ~minimum_retained_nodes & (node_activation_ranks < row_count)
     )
@@ -346,7 +350,10 @@ def realize_coefficient_row_pdf_budget(
     accepted_rank_slots = (
         document_cumulative_costs
         + floor_row_counts.index_select(0, complete.document_ids)
-        <= effective_row_ceilings.index_select(0, complete.document_ids)
+        <= effective_row_ceilings.index_select(
+            0,
+            complete.document_ids,
+        )
     )
     accepted_prefix_lengths = torch.bincount(
         complete.document_ids[accepted_rank_slots],
@@ -357,31 +364,48 @@ def realize_coefficient_row_pdf_budget(
         < accepted_prefix_lengths.index_select(0, node_documents)
     )
 
+    return select_refinement_nodes_from_node_mask(
+        intrinsic_graph,
+        retained_nodes,
+    )
+
+
+def realize_coefficient_row_pdf_budget(
+    complete: PackedBasisRows,
+    intrinsic_graph: PackedBasisRefinementGraph,
+    complete_coefficient_energy: torch.Tensor,
+    selection: CoefficientRowPDFSelection,
+    *,
+    replay_uniforms: torch.Tensor,
+) -> RealizedBasisRejection:
+    """Select rows from layout and attach their existing values and energy."""
+
     return realize_basis_selection(
         complete,
         intrinsic_graph,
         complete_coefficient_energy,
-        select_refinement_nodes_from_node_mask(
+        select_coefficient_row_pdf_budget(
+            complete.layout,
             intrinsic_graph,
-            retained_nodes,
+            selection,
+            replay_uniforms=replay_uniforms,
         ),
     )
 
 
 def uniform_complete_coefficient_row_pdf(
-    complete: CompleteTaskBasisDocuments,
+    complete: PackedBasisRowLayout,
 ) -> torch.Tensor:
     """Return the uniform baseline weight aligned with every complete row."""
-
     return torch.ones(
-        complete.rows.values.shape[0],
+        complete.document_ids.shape[0],
         dtype=torch.float32,
-        device=complete.rows.values.device,
+        device=complete.document_ids.device,
     )
 
 
 def epsilon_ztc_complete_coefficient_row_pdf(
-    complete: CompleteTaskBasisDocuments,
+    complete: PackedBasisRowLayout,
     complete_edge_field: PackedBasisGraphField,
     rate_measure: PackedDocumentLogEpsilonProbabilityMeasure,
 ) -> torch.Tensor:
@@ -466,7 +490,7 @@ def epsilon_ztc_complete_coefficient_row_pdf(
     )
     return node_priority.index_select(
         0,
-        complete.rows.refinement_node_positions,
+        complete.refinement_node_positions,
     )
 
 
@@ -488,7 +512,7 @@ def realize_task_basis_documents(
         complete.coefficient_energy,
         selection,
         replay_uniforms=coefficient_row_replay_uniforms(
-            complete.rows,
+            complete.rows.layout,
             source_identities,
             replay_seed,
         ),
@@ -540,35 +564,31 @@ def realize_basis_selection(
 
     coefficient_positions = selected.coefficient_positions
     graph = induced_refinement_graph(intrinsic_graph, selected)
-    documents = complete.document_ids.index_select(0, coefficient_positions)
-    document_count = complete.document_offsets.shape[0] - 1
-    document_counts = torch.bincount(documents, minlength=document_count)
+    selected_layout = select_basis_row_layout_positions(
+        complete.layout,
+        coefficient_positions,
+    )
+    documents = selected_layout.document_ids
+    document_count = selected_layout.document_offsets.shape[0] - 1
+    document_counts = selected_layout.document_offsets.diff()
     nodes = graph.index.coefficient_node_positions
-    rows = PackedBasisRows(
-        values=complete.values.index_select(0, coefficient_positions),
-        addresses=complete.addresses.index_select(0, coefficient_positions),
+    selected_layout = selected_layout._replace(
         root_span_positions=graph.index.node_root_span_positions.index_select(
             0,
             nodes,
         ),
         refinement_stages=graph.index.node_stages.index_select(0, nodes),
         refinement_node_positions=nodes,
-        complete_row_positions=complete.complete_row_positions.index_select(
-            0,
-            coefficient_positions,
-        ),
-        valid_counts=complete.valid_counts.index_select(
-            0,
-            coefficient_positions,
-        ),
-        document_ids=documents,
-        document_offsets=exclusive_prefix_offsets(document_counts),
+    )
+    rows = PackedBasisRows(
+        complete.values.index_select(0, coefficient_positions),
+        selected_layout,
     )
     retained_energy = complete_coefficient_energy.new_zeros(document_count)
     retained_energy.index_add_(
         0,
         documents,
-        live_row_energy(rows.values, rows.valid_counts),
+        live_row_energy(rows.values, rows.layout.valid_counts),
     )
     return RealizedBasisRejection(
         rows=rows,
@@ -587,5 +607,6 @@ __all__ = [
     "epsilon_ztc_complete_coefficient_row_pdf",
     "realize_coefficient_row_pdf_budget",
     "realize_task_basis_documents",
+    "select_coefficient_row_pdf_budget",
     "uniform_complete_coefficient_row_pdf",
 ]

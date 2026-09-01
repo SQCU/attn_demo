@@ -28,8 +28,21 @@ COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID = 0
 REFINED_BASIS_ROW_PROJECTION_FAMILY_ID = 1
 
 
+class PackedBasisRowLayout(NamedTuple):
+    """Value-free row identity and explicit model-boundary graph projection."""
+
+    addresses: torch.Tensor
+    root_span_positions: torch.Tensor
+    refinement_stages: torch.Tensor
+    refinement_node_positions: torch.Tensor
+    complete_row_positions: torch.Tensor
+    valid_counts: torch.Tensor
+    document_ids: torch.Tensor
+    document_offsets: torch.Tensor
+
+
 class PackedBasisRows(NamedTuple):
-    """One ragged coefficient relation at the neural model boundary.
+    """One ragged coefficient value relation at the neural model boundary.
 
     ``values`` stores only the source coefficient's scalar coordinates.
     ``valid_counts`` names the meaningful prefix when documents have different
@@ -43,14 +56,31 @@ class PackedBasisRows(NamedTuple):
     """
 
     values: torch.Tensor
-    addresses: torch.Tensor
-    root_span_positions: torch.Tensor
-    refinement_stages: torch.Tensor
-    refinement_node_positions: torch.Tensor
-    complete_row_positions: torch.Tensor
-    valid_counts: torch.Tensor
-    document_ids: torch.Tensor
-    document_offsets: torch.Tensor
+    layout: PackedBasisRowLayout
+
+
+def select_basis_row_layout_positions(
+    layout: PackedBasisRowLayout,
+    row_positions: torch.Tensor,
+) -> PackedBasisRowLayout:
+    """Select aligned row identity columns and restore ragged owner offsets."""
+
+    document_ids = layout.document_ids.index_select(0, row_positions)
+    document_count = layout.document_offsets.shape[0] - 1
+    document_counts = torch.bincount(
+        document_ids,
+        minlength=document_count,
+    )
+    return PackedBasisRowLayout(
+        layout.addresses.index_select(0, row_positions),
+        layout.root_span_positions.index_select(0, row_positions),
+        layout.refinement_stages.index_select(0, row_positions),
+        layout.refinement_node_positions.index_select(0, row_positions),
+        layout.complete_row_positions.index_select(0, row_positions),
+        layout.valid_counts.index_select(0, row_positions),
+        document_ids,
+        exclusive_prefix_offsets(document_counts),
+    )
 
 
 def live_scalar_mask(
@@ -140,18 +170,26 @@ class PackedBasisLayout(NamedTuple):
     position used only for storage gathers and scatters.
     """
 
-    addresses: torch.Tensor
-    root_span_positions: torch.Tensor
-    refinement_stages: torch.Tensor
-    refinement_node_positions: torch.Tensor
-    complete_row_positions: torch.Tensor
+    rows: PackedBasisRowLayout
     complete_row_storage_positions: torch.Tensor
-    valid_counts: torch.Tensor
-    document_ids: torch.Tensor
-    document_offsets: torch.Tensor
     projection_family_ids: torch.Tensor
     population_sigma_positions: torch.Tensor
     population_sigma: PackedCoefficientPopulationSigma
+
+
+def select_basis_layout_positions(
+    layout: PackedBasisLayout,
+    row_positions: torch.Tensor,
+) -> PackedBasisLayout:
+    """Select every enriched row-layout operand through one row relation."""
+
+    return PackedBasisLayout(
+        select_basis_row_layout_positions(layout.rows, row_positions),
+        layout.complete_row_storage_positions.index_select(0, row_positions),
+        layout.projection_family_ids.index_select(0, row_positions),
+        layout.population_sigma_positions.index_select(0, row_positions),
+        layout.population_sigma,
+    )
 
 
 def basis_rows_with_values(
@@ -160,17 +198,7 @@ def basis_rows_with_values(
 ) -> PackedBasisRows:
     """Project one layout to coefficient rows without schema transcription."""
 
-    return PackedBasisRows(
-        values=values,
-        addresses=layout.addresses,
-        root_span_positions=layout.root_span_positions,
-        refinement_stages=layout.refinement_stages,
-        refinement_node_positions=layout.refinement_node_positions,
-        complete_row_positions=layout.complete_row_positions,
-        valid_counts=layout.valid_counts,
-        document_ids=layout.document_ids,
-        document_offsets=layout.document_offsets,
-    )
+    return PackedBasisRows(values, layout.rows)
 
 
 def coefficient_row_projection_family_ids(
@@ -179,13 +207,13 @@ def coefficient_row_projection_family_ids(
     """Scatter the admitted coarse/refined affine pair by graph stage."""
 
     return torch.where(
-        rows.refinement_stages.eq(0),
-        rows.refinement_stages.new_full(
-            rows.refinement_stages.shape,
+        rows.layout.refinement_stages.eq(0),
+        rows.layout.refinement_stages.new_full(
+            rows.layout.refinement_stages.shape,
             COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
         ),
-        rows.refinement_stages.new_full(
-            rows.refinement_stages.shape,
+        rows.layout.refinement_stages.new_full(
+            rows.layout.refinement_stages.shape,
             REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
         ),
     )
@@ -207,19 +235,12 @@ def select_basis_layout_rows(
 
     positions = basis_complete_row_storage_positions(
         complete_layout,
-        rows.document_ids,
-        rows.complete_row_positions,
+        rows.layout.document_ids,
+        rows.layout.complete_row_positions,
     )
     return PackedBasisLayout(
-        addresses=rows.addresses,
-        root_span_positions=rows.root_span_positions,
-        refinement_stages=rows.refinement_stages,
-        refinement_node_positions=rows.refinement_node_positions,
-        complete_row_positions=rows.complete_row_positions,
+        rows=rows.layout,
         complete_row_storage_positions=positions,
-        valid_counts=rows.valid_counts,
-        document_ids=rows.document_ids,
-        document_offsets=rows.document_offsets,
         projection_family_ids=(
             complete_layout.projection_family_ids.index_select(0, positions)
         ),
@@ -248,7 +269,7 @@ def basis_complete_row_storage_positions(
 ) -> torch.Tensor:
     """Resolve local ordinals into the layout's distinct storage namespace."""
 
-    layout_positions = complete_layout.document_offsets.index_select(
+    layout_positions = complete_layout.rows.document_offsets.index_select(
         0,
         document_ids,
     ) + complete_row_positions
@@ -350,10 +371,10 @@ def align_basis_rows(
 
     values = align_basis_values_by_complete_row_identity(
         source.values,
-        source.document_ids,
-        source.complete_row_positions,
-        layout.document_ids,
-        layout.complete_row_positions,
+        source.layout.document_ids,
+        source.layout.complete_row_positions,
+        layout.rows.document_ids,
+        layout.rows.complete_row_positions,
     )
     return basis_rows_with_values(layout, values)
 
@@ -441,6 +462,7 @@ __all__ = [
     "COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID",
     "PackedBasisGraphField",
     "PackedBasisLayout",
+    "PackedBasisRowLayout",
     "PackedBasisRefinementGraph",
     "PackedBasisRows",
     "PackedBasisRateObservations",
@@ -459,5 +481,7 @@ __all__ = [
     "basis_rows_with_values",
     "coefficient_row_projection_family_ids",
     "join_basis_complete_row_identity_positions",
+    "select_basis_layout_positions",
+    "select_basis_row_layout_positions",
     "select_basis_layout_rows",
 ]

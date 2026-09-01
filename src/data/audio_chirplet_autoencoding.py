@@ -48,7 +48,7 @@ def audio_chirplet_coefficient_row_boundary(
 ) -> PackedCoefficientRowBoundary:
     """Declare audio window-family population bands on the shared row path."""
 
-    window_families = rows.addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].to(
+    window_families = rows.layout.addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN].to(
         torch.int64
     )
     return PackedCoefficientRowBoundary(

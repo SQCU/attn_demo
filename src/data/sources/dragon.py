@@ -38,6 +38,14 @@ class DragonSource(NamedTuple):
     geometry: BoundedLogAreaDragonGeometry
 
 
+class DragonHaarDocumentRecipe(NamedTuple):
+    """Value-free identity, domain, and renderer operands for one document."""
+
+    source_identity: int
+    shape: tuple[int, int]
+    parameters: torch.Tensor
+
+
 def open_source(
     *,
     config: Mapping[str, object],
@@ -119,26 +127,41 @@ def dragon_haar_subband_documents(
 ) -> tuple[PackedSubbands, ...]:
     """Analyze every identity by the same named single-document Haar path."""
 
-    documents = []
-    for source_identity in source_identities:
-        shape = dragon_document_shape(source, source_identity)
-        parameters = dragonviews.draw_params(
-            1,
-            len(source.sheets),
-            _stream_seed(source.sampling_seed, source_identity, 1),
-        ).to(
-            device=source.device,
-            dtype=source.dtype,
-            non_blocking=source.device.type == "cuda",
+    return tuple(
+        analyze_haar_flat_values(
+            sample_dragon_document(source, recipe.parameters, recipe.shape),
+            shape=recipe.shape,
+            levels=levels,
         )
-        documents.append(
-            analyze_haar_flat_values(
-                sample_dragon_document(source, parameters, shape),
-                shape=shape,
-                levels=levels,
-            )
+        for recipe in dragon_haar_document_recipes(
+            source,
+            source_identities,
         )
-    return tuple(documents)
+    )
+
+
+def dragon_haar_document_recipes(
+    source: DragonSource,
+    source_identities: tuple[int, ...],
+) -> tuple[DragonHaarDocumentRecipe, ...]:
+    """Resolve all non-value analysis operands before field evaluation."""
+
+    return tuple(
+        DragonHaarDocumentRecipe(
+            source_identity=source_identity,
+            shape=dragon_document_shape(source, source_identity),
+            parameters=dragonviews.draw_params(
+                1,
+                len(source.sheets),
+                _stream_seed(source.sampling_seed, source_identity, 1),
+            ).to(
+                device=source.device,
+                dtype=source.dtype,
+                non_blocking=source.device.type == "cuda",
+            ),
+        )
+        for source_identity in source_identities
+    )
 
 
 def dragon_document_shape(

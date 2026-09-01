@@ -229,10 +229,10 @@ def _train_prepared_microbatch(
 
     packet = prepared.encoder
     rows = packet.rows
-    document_count = rows.document_offsets.shape[0] - 1
+    document_count = rows.layout.document_offsets.shape[0] - 1
     scalar_counts = _document_scalar_counts(
-        rows.document_ids,
-        rows.valid_counts,
+        rows.layout.document_ids,
+        rows.layout.valid_counts,
         document_count,
     )
     defined_documents = scalar_counts.gt(0)
@@ -272,8 +272,8 @@ def _train_prepared_microbatch(
         target_values = rows.values.index_select(0, row_positions).to(
             torch.float32
         )
-        valid_counts = rows.valid_counts.index_select(0, row_positions)
-        document_ids = rows.document_ids.index_select(0, row_positions)
+        valid_counts = rows.layout.valid_counts.index_select(0, row_positions)
+        document_ids = rows.layout.document_ids.index_select(0, row_positions)
         sigma_positions = (
             packet.content_layout.population_sigma_positions.index_select(
                 0,

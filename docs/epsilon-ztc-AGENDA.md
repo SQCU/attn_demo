@@ -32,10 +32,13 @@
 
 - [~] The sole realized selector consumes one document-aligned vector of scalar
   coefficient-row budgets and one complete row-aligned PDF, with budget/PDF
-  replay state outside the policy relation. (R1, R3, R8)
+  replay state outside the policy relation. Its ranking and graph-closure
+  reduction now consumes value-free complete-row layout and topology; active
+  source callers still materialize complete values first. (R1, R3, R8, R16)
 - [~] Proposal ranking, ancestor-closure cost, accepted-prefix length, and
-  causal gather are expressed as packed reductions rather than a proposal walk.
-  (R3)
+  causal gather are expressed as one value-free packed reduction rather than a
+  proposal walk. Pre-materialization runtime integration remains open. (R3,
+  R16)
 - [x] Prove that sampling the budget from a distribution does not remove the
   same-pass learned-input dependency cycle. (R5)
 - [x] Accept either a literal point-mass budget or a declared inclusive-uniform
@@ -47,9 +50,11 @@
   existing evaluation path.
 - [~] Define an epsilon-ZTC-to-complete-row-PDF producer that is exogenous to
   the pass it selects, or bind a previous/frozen estimator artifact explicitly.
-  The conditional transition-priority algebra and exact ragged budget-rate
-  quadrature are defined; immutable full-frontier deep/B artifact production,
-  service binding, and identity alignment remain open. (R13)
+  The conditional transition-priority algebra, exact ragged budget-rate
+  quadrature, immutable request/response identity, and sole caller-topology
+  binding are defined. Full-frontier deep/B artifact production, service
+  resolution and verification, and runtime selector integration remain open.
+  (R13, R15)
 
 ## Ragged and bounded execution
 

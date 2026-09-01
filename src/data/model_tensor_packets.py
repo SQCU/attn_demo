@@ -11,6 +11,7 @@ from .basis_refinement_graph import (
 from .basis_rows import (
     PackedBasisGraphField,
     PackedBasisLayout,
+    PackedBasisRowLayout,
     PackedBasisRateObservations,
     PackedBasisRows,
     SelectedTaskBasisDocuments,
@@ -38,6 +39,67 @@ def _right_zero_extend(
     return extended
 
 
+def _pack_basis_row_layouts(
+    layouts: tuple[PackedBasisRowLayout, ...],
+    root_bases: tuple[int, ...],
+    node_bases: tuple[int, ...],
+    document_bases: tuple[int, ...],
+) -> PackedBasisRowLayout:
+    """Pack and rebase the one value-free coefficient-row relation."""
+
+    address_width = max(layout.addresses.shape[1] for layout in layouts)
+    return PackedBasisRowLayout(
+        addresses=torch.cat(
+            tuple(
+                _right_zero_extend(layout.addresses, address_width)
+                for layout in layouts
+            )
+        ),
+        root_span_positions=torch.cat(
+            tuple(
+                layout.root_span_positions + root_base
+                for layout, root_base in zip(
+                    layouts,
+                    root_bases,
+                    strict=True,
+                )
+            )
+        ),
+        refinement_stages=torch.cat(
+            tuple(layout.refinement_stages for layout in layouts)
+        ),
+        refinement_node_positions=torch.cat(
+            tuple(
+                layout.refinement_node_positions + node_base
+                for layout, node_base in zip(
+                    layouts,
+                    node_bases,
+                    strict=True,
+                )
+            )
+        ),
+        complete_row_positions=torch.cat(
+            tuple(layout.complete_row_positions for layout in layouts)
+        ),
+        valid_counts=torch.cat(
+            tuple(layout.valid_counts for layout in layouts)
+        ),
+        document_ids=torch.cat(
+            tuple(
+                layout.document_ids + document_base
+                for layout, document_base in zip(
+                    layouts,
+                    document_bases,
+                    strict=True,
+                )
+            )
+        ),
+        document_offsets=concatenate_offsets(
+            tuple(layout.document_offsets for layout in layouts)
+        ),
+    )
+
+
 def _pack_basis_rows(
     relations: tuple[PackedBasisRows, ...],
     root_bases: tuple[int, ...],
@@ -45,61 +107,18 @@ def _pack_basis_rows(
     document_bases: tuple[int, ...],
 ) -> PackedBasisRows:
     value_width = max(relation.values.shape[1] for relation in relations)
-    address_width = max(relation.addresses.shape[1] for relation in relations)
     return PackedBasisRows(
-        values=torch.cat(
+        torch.cat(
             tuple(
                 _right_zero_extend(relation.values, value_width)
                 for relation in relations
             )
         ),
-        addresses=torch.cat(
-            tuple(
-                _right_zero_extend(relation.addresses, address_width)
-                for relation in relations
-            )
-        ),
-        root_span_positions=torch.cat(
-            tuple(
-                relation.root_span_positions + root_base
-                for relation, root_base in zip(
-                    relations,
-                    root_bases,
-                    strict=True,
-                )
-            )
-        ),
-        refinement_stages=torch.cat(
-            tuple(relation.refinement_stages for relation in relations)
-        ),
-        refinement_node_positions=torch.cat(
-            tuple(
-                relation.refinement_node_positions + node_base
-                for relation, node_base in zip(
-                    relations,
-                    node_bases,
-                    strict=True,
-                )
-            )
-        ),
-        complete_row_positions=torch.cat(
-            tuple(relation.complete_row_positions for relation in relations)
-        ),
-        valid_counts=torch.cat(
-            tuple(relation.valid_counts for relation in relations)
-        ),
-        document_ids=torch.cat(
-            tuple(
-                relation.document_ids + document_base
-                for relation, document_base in zip(
-                    relations,
-                    document_bases,
-                    strict=True,
-                )
-            )
-        ),
-        document_offsets=concatenate_offsets(
-            tuple(relation.document_offsets for relation in relations)
+        _pack_basis_row_layouts(
+            tuple(relation.layout for relation in relations),
+            root_bases,
+            node_bases,
+            document_bases,
         ),
     )
 
@@ -146,39 +165,12 @@ def _pack_basis_layouts(
     population: PackedCoefficientPopulationSigma,
     population_bases: tuple[int, ...],
 ) -> PackedBasisLayout:
-    address_width = max(layout.addresses.shape[1] for layout in layouts)
     return PackedBasisLayout(
-        addresses=torch.cat(
-            tuple(
-                _right_zero_extend(layout.addresses, address_width)
-                for layout in layouts
-            )
-        ),
-        root_span_positions=torch.cat(
-            tuple(
-                layout.root_span_positions + root_base
-                for layout, root_base in zip(
-                    layouts,
-                    root_bases,
-                    strict=True,
-                )
-            )
-        ),
-        refinement_stages=torch.cat(
-            tuple(layout.refinement_stages for layout in layouts)
-        ),
-        refinement_node_positions=torch.cat(
-            tuple(
-                layout.refinement_node_positions + node_base
-                for layout, node_base in zip(
-                    layouts,
-                    node_bases,
-                    strict=True,
-                )
-            )
-        ),
-        complete_row_positions=torch.cat(
-            tuple(layout.complete_row_positions for layout in layouts)
+        rows=_pack_basis_row_layouts(
+            tuple(layout.rows for layout in layouts),
+            root_bases,
+            node_bases,
+            document_bases,
         ),
         complete_row_storage_positions=torch.cat(
             tuple(
@@ -189,22 +181,6 @@ def _pack_basis_layouts(
                     strict=True,
                 )
             )
-        ),
-        valid_counts=torch.cat(
-            tuple(layout.valid_counts for layout in layouts)
-        ),
-        document_ids=torch.cat(
-            tuple(
-                layout.document_ids + document_base
-                for layout, document_base in zip(
-                    layouts,
-                    document_bases,
-                    strict=True,
-                )
-            )
-        ),
-        document_offsets=concatenate_offsets(
-            tuple(layout.document_offsets for layout in layouts)
         ),
         projection_family_ids=torch.cat(
             tuple(layout.projection_family_ids for layout in layouts)
@@ -254,19 +230,12 @@ def _complete_basis_layout(
     """Bind source rows to shared graph-stage and population operands."""
 
     return PackedBasisLayout(
-        addresses=rows.addresses,
-        root_span_positions=rows.root_span_positions,
-        refinement_stages=rows.refinement_stages,
-        refinement_node_positions=rows.refinement_node_positions,
-        complete_row_positions=rows.complete_row_positions,
+        rows=rows.layout,
         complete_row_storage_positions=torch.arange(
             rows.values.shape[0],
             dtype=torch.int64,
             device=rows.values.device,
         ),
-        valid_counts=rows.valid_counts,
-        document_ids=rows.document_ids,
-        document_offsets=rows.document_offsets,
         projection_family_ids=coefficient_row_projection_family_ids(rows),
         population_sigma_positions=population_sigma_positions,
         population_sigma=population_sigma,
@@ -280,13 +249,16 @@ def task_basis_encoder_packet(
 ) -> "BasisEncoderTensorPacket":
     """Apply graph-stage projection scatter in the one packet construction."""
 
-    rows = documents.rows._replace(
-        refinement_node_positions=(
-            documents.realized_graph.index.original_node_positions.index_select(
-                0,
-                documents.rows.refinement_node_positions,
+    rows = PackedBasisRows(
+        documents.rows.values,
+        documents.rows.layout._replace(
+            refinement_node_positions=(
+                documents.realized_graph.index.original_node_positions.index_select(
+                    0,
+                    documents.rows.layout.refinement_node_positions,
+                )
             )
-        )
+        ),
     )
     intrinsic = intrinsic_refinement_field(documents.complete.intrinsic_graph)
     realized = realized_refinement_field(
@@ -371,7 +343,7 @@ def pack_basis_autoencoding_packets(
     )
     complete_row_sizes = tuple(rows.values.shape[0] for rows in complete_rows)
     document_sizes = tuple(
-        rows.document_offsets.shape[0] - 1 for rows in complete_rows
+        rows.layout.document_offsets.shape[0] - 1 for rows in complete_rows
     )
     root_bases = leading_bases(root_sizes)
     node_bases = leading_bases(original_node_namespace_sizes)

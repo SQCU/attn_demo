@@ -33,6 +33,7 @@ from src.data.header import (
     precondition_coefficient_values,
     prepare_epsilon_ztc_relation,
     restore_coefficient_values,
+    select_basis_layout_positions,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
 )
@@ -228,7 +229,7 @@ def embed_task_basis_rows(
     """Apply explicit row ``c_in`` and shared graph-stage projection scatter."""
 
     coarsest_projection = model.encoder.coarsest_basis_row_embedding
-    live = live_scalar_mask(values, layout.valid_counts)
+    live = live_scalar_mask(values, layout.rows.valid_counts)
     population_sigmas = coefficient_population_sigmas(
         layout.population_sigma,
         layout.population_sigma_positions,
@@ -289,7 +290,7 @@ def autoembed_normalized_task_basis_row_span(
 ) -> PackedBasisRows:
     """Apply production ingress/egress to one bounded coefficient row span."""
 
-    layout = _select_task_basis_layout_positions(
+    layout = select_basis_layout_positions(
         packet.content_layout,
         row_positions,
     )
@@ -303,7 +304,7 @@ def autoembed_normalized_task_basis_row_span(
         layout,
         _select_task_basis_scalar_lanes(
             normalized,
-            layout.valid_counts,
+            layout.rows.valid_counts,
             torch.arange(values.shape[1], device=normalized.device),
         ),
     )
@@ -844,7 +845,7 @@ def materialize_task_basis_encoder_span(
             positions.literal_row_positions,
         )
     )
-    body_layout = _select_task_basis_layout_positions(
+    body_layout = select_basis_layout_positions(
         prepared.decoded_metadata.layout,
         positions.continuous_row_positions,
     )
@@ -934,7 +935,7 @@ def materialize_epsilon_ztc_key_rows(
             geometry_token_positions,
         )
     )
-    coefficient_layout = _select_task_basis_layout_positions(
+    coefficient_layout = select_basis_layout_positions(
         prepared.decoded_metadata.layout,
         coefficient_row_positions,
     )
@@ -1621,9 +1622,9 @@ def prepare_task_basis_document_decoding(
         metadata_tokens=metadata,
         sequence_layout=prepare_packed_literal_prefix_layout(
             metadata.document_token_offsets,
-            decoded.complete_layout.document_offsets,
+            decoded.complete_layout.rows.document_offsets,
         ),
-        selected_content_layout=_select_task_basis_layout_positions(
+        selected_content_layout=select_basis_layout_positions(
             decoded.layout,
             selected_order,
         ),
@@ -1788,55 +1789,6 @@ def materialize_task_basis_decoder_span(
             return raw_rows
 
 
-def _select_task_basis_layout_positions(
-    layout: PackedBasisLayout,
-    row_positions: torch.Tensor,
-) -> PackedBasisLayout:
-    """Select newly owned rows without changing complete-row identity."""
-
-    document_ids = layout.document_ids.index_select(0, row_positions)
-    document_counts = torch.bincount(
-        document_ids,
-        minlength=layout.document_offsets.shape[0] - 1,
-    )
-    document_offsets = exclusive_prefix_offsets(document_counts)
-    return PackedBasisLayout(
-        addresses=layout.addresses.index_select(0, row_positions),
-        root_span_positions=layout.root_span_positions.index_select(
-            0,
-            row_positions,
-        ),
-        refinement_stages=layout.refinement_stages.index_select(
-            0,
-            row_positions,
-        ),
-        refinement_node_positions=(
-            layout.refinement_node_positions.index_select(0, row_positions)
-        ),
-        complete_row_positions=layout.complete_row_positions.index_select(
-            0,
-            row_positions,
-        ),
-        complete_row_storage_positions=(
-            layout.complete_row_storage_positions.index_select(
-                0,
-                row_positions,
-            )
-        ),
-        valid_counts=layout.valid_counts.index_select(0, row_positions),
-        document_ids=document_ids,
-        document_offsets=document_offsets,
-        projection_family_ids=layout.projection_family_ids.index_select(
-            0,
-            row_positions,
-        ),
-        population_sigma_positions=(
-            layout.population_sigma_positions.index_select(0, row_positions)
-        ),
-        population_sigma=layout.population_sigma,
-    )
-
-
 def decode_task_basis_document_span(
     model: "TaskBasisSpectralTokenizer",
     prepared: TaskBasisDocumentDecoding,
@@ -1897,7 +1849,7 @@ def decode_task_basis_document_span(
                 0,
                 owned_positions.continuous_physical_positions,
             )
-            owned_layout = _select_task_basis_layout_positions(
+            owned_layout = select_basis_layout_positions(
                 complete_layout,
                 owned_positions.continuous_row_positions,
             )
@@ -1912,11 +1864,11 @@ def decode_task_basis_document_span(
             )
             source_lane_positions = lane_positions[
                 lane_positions
-                < complete_layout.valid_counts.max()
+                < complete_layout.rows.valid_counts.max()
             ]
             normalized_values = _select_task_basis_scalar_lanes(
                 normalized,
-                owned_layout.valid_counts,
+                owned_layout.rows.valid_counts,
                 source_lane_positions,
             )
             population_sigmas = coefficient_population_sigmas(

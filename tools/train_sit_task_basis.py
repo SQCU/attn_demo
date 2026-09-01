@@ -443,15 +443,15 @@ def _packed_training_cover_round(
     )
     decoder_span_count = schedule.owned_body_starts.shape[0]
     complete_document_row_counts = (
-        full.complete_rows.document_offsets.diff()
+        full.complete_rows.layout.document_offsets.diff()
     )
     complete_document_scalar_counts = (
         complete_document_row_counts.new_zeros(
             complete_document_row_counts.shape
         ).index_add(
             0,
-            full.complete_rows.document_ids,
-            full.complete_rows.valid_counts,
+            full.complete_rows.layout.document_ids,
+            full.complete_rows.layout.valid_counts,
         )
     )
     for span_ordinal in range(decoder_span_count):

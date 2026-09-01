@@ -132,7 +132,7 @@ def encoder_conditioning_omission_counts(
 ) -> PackedEncoderConditioningOmissionCounts:
     """Measure coefficient inputs omitted before H projection and attention."""
 
-    document_count = packet.rows.document_offsets.shape[0] - 1
+    document_count = packet.rows.layout.document_offsets.shape[0] - 1
     node_documents = _node_document_ids(packet)
     node_present = _present_node_mask(packet)
     skipped_node_counts = torch.zeros(
@@ -144,18 +144,18 @@ def encoder_conditioning_omission_counts(
         node_documents[~node_present],
         torch.ones_like(node_documents[~node_present]),
     )
-    complete_row_counts = packet.complete_layout.document_offsets.diff()
-    selected_row_counts = packet.rows.document_offsets.diff()
+    complete_row_counts = packet.complete_layout.rows.document_offsets.diff()
+    selected_row_counts = packet.rows.layout.document_offsets.diff()
     skipped_row_counts = complete_row_counts - selected_row_counts
     complete_scalar_counts = torch.zeros_like(complete_row_counts).index_add(
         0,
-        packet.complete_layout.document_ids,
-        packet.complete_layout.valid_counts.to(torch.int64),
+        packet.complete_layout.rows.document_ids,
+        packet.complete_layout.rows.valid_counts.to(torch.int64),
     )
     selected_scalar_counts = torch.zeros_like(selected_row_counts).index_add(
         0,
-        packet.rows.document_ids,
-        packet.rows.valid_counts.to(torch.int64),
+        packet.rows.layout.document_ids,
+        packet.rows.layout.valid_counts.to(torch.int64),
     )
     skipped_scalar_counts = complete_scalar_counts - selected_scalar_counts
     return PackedEncoderConditioningOmissionCounts(
@@ -257,7 +257,7 @@ def prepare_epsilon_ztc_relation(
     """
 
     index = packet.intrinsic_sparsity.index
-    document_count = packet.rows.document_offsets.shape[0] - 1
+    document_count = packet.rows.layout.document_offsets.shape[0] - 1
     node_documents = _node_document_ids(packet)
     node_present = _present_node_mask(packet)
     edge_parents = _candidate_edge_parents(packet)
@@ -274,7 +274,7 @@ def prepare_epsilon_ztc_relation(
         - index.child_offsets.index_select(0, selected_parents)
     )
 
-    selected_nodes = packet.rows.refinement_node_positions
+    selected_nodes = packet.rows.layout.refinement_node_positions
     node_count = index.node_stages.shape[0]
     coefficient_counts_by_node = torch.bincount(
         selected_nodes,
@@ -324,7 +324,7 @@ def prepare_epsilon_ztc_relation(
         coefficient_key_positions,
     ) = _packed_censored_positions(
         geometry_token_counts,
-        packet.rows.document_offsets,
+        packet.rows.layout.document_offsets,
         coefficient_sequence_positions,
     )
 

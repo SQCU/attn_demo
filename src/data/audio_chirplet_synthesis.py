@@ -26,7 +26,7 @@ from .basis_rows import PackedBasisRows
 from .finite_product_chirplet import (
     coarse_to_fine_pyramid_inverse,
 )
-from .sampled_fields import PackedSampledFields
+from .sampled_fields import PackedSampledFieldGeometry, PackedSampledFields
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
@@ -193,9 +193,9 @@ def synthesize_audio_chirplets(
                 raise TypeError(
                     f"unsupported recovered chirplet boundary {unsupported!r}"
                 )
-        row_begin = int(rows.document_offsets[document])
-        row_end = int(rows.document_offsets[document + 1])
-        local_addresses = rows.addresses[row_begin:row_end]
+        row_begin = int(rows.layout.document_offsets[document])
+        row_end = int(rows.layout.document_offsets[document + 1])
+        local_addresses = rows.layout.addresses[row_begin:row_end]
         local_coefficients = complex_values[row_begin:row_end]
         window_begin = int(functional.window_document_offsets[document])
         window_end = int(functional.window_document_offsets[document + 1])
@@ -368,9 +368,11 @@ def synthesize_audio_chirplets(
     return PackedAudioChirpletSynthesis(
         samples=PackedSampledFields(
             values=output,
-            document_offsets=output_offsets,
-            domain_extents=functional.sample_counts[:, None],
-            runtime_scalar_counts=functional.channel_counts,
+            geometry=PackedSampledFieldGeometry(
+                document_offsets=output_offsets,
+                domain_extents=functional.sample_counts[:, None],
+                runtime_scalar_counts=functional.channel_counts,
+            ),
         ),
         sample_rates=functional.sample_rates,
     )

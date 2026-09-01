@@ -30,9 +30,12 @@
   tensor and scalar-per-document budget tensor. Budget-law realization and
   replay identity remain outside that operand; uniform weighting is one named
   producer of the PDF tensor. (R15)
-- [ ] A frozen epsilon-ZTC field or another external prior can be lowered to
+- [~] A frozen epsilon-ZTC field or another external prior can be lowered to
   one immutable nonnegative weight per complete row and supplied through that
-  same selector seam without adding a source-specific selector.
+  same selector seam without adding a source-specific selector. The immutable
+  frozen-field identity and its sole caller-topology binding now exist;
+  production, resolution, verification, and runtime selector integration
+  remain open. (R28)
 - [x] The existing Opus multi-rate donor is telescoped to one nonnegative
   complete-row PDF, while codec transport/reanalysis remains source-owned and
   PDF normalization, budget admission, closure, ordering, and omission remain
@@ -93,10 +96,17 @@
 
 ## Bounded materialization
 
-- [ ] Complete logical target identity is separated from simultaneous target
-  value residency.
-- [ ] Rejected descendant intervals are removed before coefficient value
+- [~] Complete logical target identity has value-free row-layout and sampled-
+  field-geometry products, and audio compiles each window family's complete
+  support and row coordinates immediately before that family's PCM gather.
+  Active source analyses still construct complete coefficient values before
+  the shared selection caller. (R29)
+- [~] The complete-row PDF plus scalar-budget reduction can select the closed
+  refinement graph from layout and topology alone. Active callers still invoke
+  it through a value-bearing complete document, so rejected descendant
+  intervals are not yet removed before source read, coefficient
   materialization, transfer, embedding, sequence allocation, and attention.
+  (R29)
 - [ ] One retained four-source run demonstrates the shared boundary without a
   source-analysis allocation failure.
 

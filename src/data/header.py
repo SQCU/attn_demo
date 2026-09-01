@@ -88,6 +88,7 @@ from .basis_rejection import (
     epsilon_ztc_complete_coefficient_row_pdf,
     realize_coefficient_row_pdf_budget,
     realize_task_basis_documents,
+    select_coefficient_row_pdf_budget,
     uniform_complete_coefficient_row_pdf,
 )
 from .source_sampling import (
@@ -107,6 +108,7 @@ from .basis_rows import (
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
     PackedBasisLayout,
     PackedBasisGraphField,
+    PackedBasisRowLayout,
     PackedBasisRateObservations,
     PackedBasisRefinementGraph,
     document_coefficient_row_l2_rms,
@@ -121,6 +123,8 @@ from .basis_rows import (
     basis_rows_with_values,
     basis_graph_field_document_relation,
     join_basis_complete_row_identity_positions,
+    select_basis_layout_positions,
+    select_basis_row_layout_positions,
 )
 from .document_lowering import (
     ExplicitCoefficientDocuments,
@@ -144,7 +148,7 @@ from .coefficient_population_preconditioning import (
     precondition_coefficient_values,
     restore_coefficient_values,
 )
-from .sampled_fields import PackedSampledFields
+from .sampled_fields import PackedSampledFieldGeometry, PackedSampledFields
 from .finite_product_chirplet import (
     CHIRP_RATE_Q16_DENOMINATOR,
     FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD,
@@ -170,6 +174,17 @@ from .epsilon_ztc_estimator_relation import (
     PackedEpsilonZTCCensoredSequenceLayout,
     PreparedEpsilonZTCRelation,
     prepare_epsilon_ztc_relation,
+)
+from .frozen_epsilon_ztc_edge_field import (
+    FROZEN_EPSILON_ZTC_EDGE_FIELD_PAYLOAD_VERSION,
+    FrozenEpsilonZTCArtifactIdentity,
+    FrozenEpsilonZTCEdgeFieldBinding,
+    FrozenEpsilonZTCEdgeFieldPayload,
+    FrozenEpsilonZTCEdgeFieldRequest,
+    FrozenEpsilonZTCEdgeFieldResponse,
+    FrozenEpsilonZTCModelIdentity,
+    ImmutableSourceIntervalIdentity,
+    bind_frozen_epsilon_ztc_edge_field,
 )
 from .local_causal_cones import (
     local_causal_cone_starts,
@@ -374,9 +389,17 @@ __all__ = [
     "CoefficientPopulationPreconditioning",
     "CoefficientRowPopulationCoordinateLaw",
     "ExplicitCoefficientDocuments",
+    "FROZEN_EPSILON_ZTC_EDGE_FIELD_PAYLOAD_VERSION",
     "FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD",
     "FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD",
+    "FrozenEpsilonZTCArtifactIdentity",
+    "FrozenEpsilonZTCEdgeFieldBinding",
+    "FrozenEpsilonZTCEdgeFieldPayload",
+    "FrozenEpsilonZTCEdgeFieldRequest",
+    "FrozenEpsilonZTCEdgeFieldResponse",
+    "FrozenEpsilonZTCModelIdentity",
     "HaarSynthesisGeometry",
+    "ImmutableSourceIntervalIdentity",
     "RealizedBasisRejection",
     "RealizedTaskBasisSelectionRateReceipt",
     "SelectedTaskBasisDocuments",
@@ -390,6 +413,7 @@ __all__ = [
     "PackedBasisRateObservations",
     "PackedBasisLayout",
     "PackedBasisGraphField",
+    "PackedBasisRowLayout",
     "PackedBasisRefinementGraph",
     "PackedBasisRows",
     "PackedTaskBasisDocumentContinuationSchedule",
@@ -399,6 +423,7 @@ __all__ = [
     "PackedCoefficientRowBoundary",
     "PackedCoefficientRowStatisticalCoordinates",
     "PackedFiniteProductBlockCoordinates",
+    "PackedSampledFieldGeometry",
     "PackedSampledFields",
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "ProductRefinementSchedule",
@@ -409,6 +434,7 @@ __all__ = [
     "basis_complete_row_storage_positions",
     "basis_rows_with_values",
     "basis_graph_field_document_relation",
+    "bind_frozen_epsilon_ztc_edge_field",
     "bind_configured_coefficient_preconditioning",
     "analyze_finite_product_chirplets",
     "basis_coefficient_document_metrics",
@@ -462,6 +488,9 @@ __all__ = [
     "schedule_morton_digits",
     "schedule_morton_order",
     "select_records",
+    "select_basis_layout_positions",
+    "select_basis_row_layout_positions",
+    "select_coefficient_row_pdf_budget",
     "select_refinement_nodes_from_coefficient_mask",
     "synthesize_audio_chirplets",
     "synthesize_finite_product_chirplets",

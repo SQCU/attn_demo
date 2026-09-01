@@ -11,7 +11,7 @@ from . import basis_geometry as geometry_schema
 from .basis_rows import PackedBasisRows
 from .coefficients import coefficient_band_slices
 from .haar import haar_idwt2
-from .sampled_fields import PackedSampledFields
+from .sampled_fields import PackedSampledFieldGeometry, PackedSampledFields
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
@@ -133,9 +133,9 @@ def _document_mallat_plane(
     height = int(geometry.heights[document])
     width = int(geometry.widths[document])
     level_count = int(geometry.levels[document])
-    row_begin = int(rows.document_offsets[document])
-    row_end = int(rows.document_offsets[document + 1])
-    addresses = rows.addresses[row_begin:row_end]
+    row_begin = int(rows.layout.document_offsets[document])
+    row_end = int(rows.layout.document_offsets[document + 1])
+    addresses = rows.layout.addresses[row_begin:row_end]
     values = rows.values[row_begin:row_end, :channel_capacity].to(torch.float32)
     slices = coefficient_band_slices(height, width, level_count)
     plane = values.new_zeros(height * width, channel_capacity)
@@ -232,12 +232,14 @@ def synthesize_haar_raster_amplitudes(
     sample_counts = geometry.heights * geometry.widths
     return PackedSampledFields(
         values=torch.cat(tuple(documents)),
-        document_offsets=exclusive_prefix_offsets(sample_counts),
-        domain_extents=torch.stack(
-            (geometry.heights, geometry.widths),
-            dim=1,
+        geometry=PackedSampledFieldGeometry(
+            document_offsets=exclusive_prefix_offsets(sample_counts),
+            domain_extents=torch.stack(
+                (geometry.heights, geometry.widths),
+                dim=1,
+            ),
+            runtime_scalar_counts=geometry.channel_counts,
         ),
-        runtime_scalar_counts=geometry.channel_counts,
     )
 
 

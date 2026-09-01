@@ -748,9 +748,9 @@ def analyze_finite_product_chirplets(
 
     extents = block_extents.to(
         dtype=torch.int64,
-        device=fields.domain_extents.device,
+        device=fields.geometry.domain_extents.device,
     )
-    padded_extents = _padded_extents(fields.domain_extents, extents)
+    padded_extents = _padded_extents(fields.geometry.domain_extents, extents)
     frequency_count = int(torch.prod(extents))
     frequency_coordinates = mixed_radix_coordinates(
         torch.arange(
@@ -769,17 +769,17 @@ def analyze_finite_product_chirplets(
     root_span_parts: list[torch.Tensor] = []
     support_rms_parts: list[torch.Tensor] = []
     row_counts: list[int] = []
-    document_count = fields.document_offsets.shape[0] - 1
+    document_count = fields.geometry.document_offsets.shape[0] - 1
     for document in range(document_count):
-        field_begin = int(fields.document_offsets[document])
-        field_end = int(fields.document_offsets[document + 1])
+        field_begin = int(fields.geometry.document_offsets[document])
+        field_end = int(fields.geometry.document_offsets[document + 1])
         block_begin = int(blocks.document_offsets[document])
         block_end = int(blocks.document_offsets[document + 1])
         local_blocks = block_end - block_begin
         document_part_begin = len(value_parts)
         block_spectra = _analyze_document(
             fields.values[field_begin:field_end],
-            fields.domain_extents[document],
+            fields.geometry.domain_extents[document],
             padded_extents[document],
             extents,
             blocks.chirp_rates_q16[block_begin:block_end],
@@ -886,7 +886,7 @@ def analyze_finite_product_chirplets(
         support_rms_parts.append(
             _document_support_rms(
                 torch.cat(value_parts[document_part_begin:]),
-                fields.runtime_scalar_counts[document],
+                fields.geometry.runtime_scalar_counts[document],
             )
         )
         row_counts.append(coefficient_count)
@@ -1065,7 +1065,7 @@ def synthesize_finite_product_chirplets(
     output_parts: list[torch.Tensor] = []
     domain_parts: list[torch.Tensor] = []
     output_counts: list[torch.Tensor] = []
-    document_count = rows.document_offsets.shape[0] - 1
+    document_count = rows.layout.document_offsets.shape[0] - 1
     for document in range(document_count):
         axis_begin = int(functional.axis_document_offsets[document])
         axis_end = int(functional.axis_document_offsets[document + 1])
@@ -1084,13 +1084,13 @@ def synthesize_finite_product_chirplets(
             1,
             rank + 1,
             dtype=torch.int64,
-            device=rows.addresses.device,
+            device=rows.layout.addresses.device,
         )
         chirp_columns = torch.arange(
             rank + 1,
             2 * rank + 1,
             dtype=torch.int64,
-            device=rows.addresses.device,
+            device=rows.layout.addresses.device,
         )
         grid_extents = torch.div(
             domain_extents + block_extents - 1,
@@ -1099,10 +1099,10 @@ def synthesize_finite_product_chirplets(
         )
         padded_domain_extents = grid_extents * block_extents
         block_count = int(torch.prod(grid_extents))
-        row_begin = int(rows.document_offsets[document])
-        row_end = int(rows.document_offsets[document + 1])
+        row_begin = int(rows.layout.document_offsets[document])
+        row_end = int(rows.layout.document_offsets[document + 1])
         local_rows = rows.values[row_begin:row_end]
-        addresses = rows.addresses[row_begin:row_end]
+        addresses = rows.layout.addresses[row_begin:row_end]
         frequencies = addresses.index_select(1, frequency_columns)
         block_ordinals = addresses[
             :,
@@ -1267,9 +1267,13 @@ def synthesize_finite_product_chirplets(
     recovered_domain_extents = torch.stack(domain_parts)
     return sampled_fields.PackedSampledFields(
         values=torch.cat(output_parts),
-        document_offsets=exclusive_prefix_offsets(torch.stack(output_counts)),
-        domain_extents=recovered_domain_extents,
-        runtime_scalar_counts=functional.runtime_scalar_counts,
+        geometry=sampled_fields.PackedSampledFieldGeometry(
+            document_offsets=exclusive_prefix_offsets(
+                torch.stack(output_counts)
+            ),
+            domain_extents=recovered_domain_extents,
+            runtime_scalar_counts=functional.runtime_scalar_counts,
+        ),
     )
 
 

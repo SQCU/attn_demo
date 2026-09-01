@@ -124,28 +124,28 @@ def measure_audio_waveform_synthesis_relation(
 
     target_samples = target.samples
     samples = reconstruction.samples
-    document_count = target_samples.domain_extents.shape[0]
-    reconstruction_document_count = samples.domain_extents.shape[0]
+    document_count = target_samples.geometry.domain_extents.shape[0]
+    reconstruction_document_count = samples.geometry.domain_extents.shape[0]
     document_columns = []
     time_sample_ids = []
     time_seconds = []
     time_columns = []
     for document in range(document_count):
-        target_begin = int(target_samples.document_offsets[document])
-        target_end = int(target_samples.document_offsets[document + 1])
+        target_begin = int(target_samples.geometry.document_offsets[document])
+        target_end = int(target_samples.geometry.document_offsets[document + 1])
         target_channel_count = int(
-            target_samples.runtime_scalar_counts[document]
+            target_samples.geometry.runtime_scalar_counts[document]
         )
         match document < reconstruction_document_count:
             case True:
                 reconstruction_begin = int(
-                    samples.document_offsets[document]
+                    samples.geometry.document_offsets[document]
                 )
                 reconstruction_end = int(
-                    samples.document_offsets[document + 1]
+                    samples.geometry.document_offsets[document + 1]
                 )
                 reconstruction_channel_count = int(
-                    samples.runtime_scalar_counts[document]
+                    samples.geometry.runtime_scalar_counts[document]
                 )
                 reconstruction_sample_rate = int(
                     reconstruction.sample_rates[document]
@@ -153,8 +153,8 @@ def measure_audio_waveform_synthesis_relation(
                 coordinates_match = (
                     target.sample_rate == reconstruction_sample_rate
                     and torch.equal(
-                        target_samples.domain_extents[document],
-                        samples.domain_extents[document],
+                        target_samples.geometry.domain_extents[document],
+                        samples.geometry.domain_extents[document],
                     )
                     and target_channel_count == reconstruction_channel_count
                 )

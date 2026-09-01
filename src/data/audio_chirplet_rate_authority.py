@@ -228,7 +228,7 @@ def audio_chirplet_donor_evidence(
     """
 
     target_rows = complete.rows
-    document_count = target_rows.document_offsets.shape[0] - 1
+    document_count = target_rows.layout.document_offsets.shape[0] - 1
     bitrate_count = observation.configured_bitrate_bits_per_second.shape[0]
     complete_coefficient_pdf = torch.zeros(
         (target_rows.values.shape[0],),
@@ -260,11 +260,11 @@ def audio_chirplet_donor_evidence(
             0,
             complete_target_positions,
         )
-        valid_counts = target_rows.valid_counts.index_select(
+        valid_counts = target_rows.layout.valid_counts.index_select(
             0,
             complete_target_positions,
         )
-        target_documents = target_rows.document_ids.index_select(
+        target_documents = target_rows.layout.document_ids.index_select(
             0,
             complete_target_positions,
         )
@@ -300,18 +300,18 @@ def audio_chirplet_donor_evidence(
     document_pdf_mass = complete_coefficient_pdf.new_zeros(document_count)
     document_pdf_mass.index_add_(
         0,
-        target_rows.document_ids,
+        target_rows.layout.document_ids,
         complete_coefficient_pdf,
     )
     complete_coefficient_pdf = torch.where(
-        document_pdf_mass.index_select(0, target_rows.document_ids) > 0,
+        document_pdf_mass.index_select(0, target_rows.layout.document_ids) > 0,
         complete_coefficient_pdf,
         torch.ones_like(complete_coefficient_pdf),
     )
     return PackedAudioChirpletDonorEvidence(
         complete_coefficient_pdf=complete_coefficient_pdf,
         comparator_coefficient_counts=torch.bincount(
-            target_rows.document_ids[positive_telescope_rows],
+            target_rows.layout.document_ids[positive_telescope_rows],
             minlength=document_count,
         ),
         coefficient_distortion=coefficient_distortion,

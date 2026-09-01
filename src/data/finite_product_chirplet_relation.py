@@ -70,7 +70,7 @@ def finite_product_chirplet_temporal_metric_table(
     temporal_blocks = finite_product_block_coordinates(
         union.addresses[:, 0],
         union.document_ids,
-        source_evidence.domain_extents,
+        source_evidence.field_geometry.domain_extents,
         source_evidence.block_extents,
     )[:, :temporal_axis_count]
     temporal_samples = (
@@ -173,7 +173,7 @@ def finite_product_chirplet_task_metric_relation(
 
     scalar_capacity = conditioning_rows.values.shape[1]
     document_count = source_identities.shape[0]
-    active_scalar_counts = source_evidence.runtime_scalar_counts * 2
+    active_scalar_counts = source_evidence.field_geometry.runtime_scalar_counts * 2
     complete_scalar_counts = (
         target.complete.coefficient_counts * active_scalar_counts
     )
