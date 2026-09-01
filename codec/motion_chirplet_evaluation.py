@@ -63,6 +63,7 @@ def publish_motion_chirplet_evaluation_artifacts(
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
+    source_case_identity: str,
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:
     match interpretation.target, interpretation.reconstruction:
@@ -82,6 +83,7 @@ def publish_motion_chirplet_evaluation_artifacts(
                 selected,
                 target_fields,
                 reconstruction_fields,
+                source_case=source_case_identity,
                 selection=selection_preparation,
                 selection_replay_seed=selection_replay_seed,
                 representative_source_identities=(

@@ -236,24 +236,6 @@ def basis_rows_with_values(
     return PackedBasisRows(values, layout.rows)
 
 
-def coefficient_row_projection_family_ids(
-    rows: PackedBasisRows,
-) -> torch.Tensor:
-    """Scatter the admitted coarse/refined affine pair by graph stage."""
-
-    return torch.where(
-        rows.layout.refinement_stages.eq(0),
-        rows.layout.refinement_stages.new_full(
-            rows.layout.refinement_stages.shape,
-            COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
-        ),
-        rows.layout.refinement_stages.new_full(
-            rows.layout.refinement_stages.shape,
-            REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
-        ),
-    )
-
-
 def select_basis_layout_rows(
     complete_layout: PackedBasisLayout,
     rows: PackedBasisRows,
@@ -476,7 +458,6 @@ __all__ = [
     "basis_complete_row_storage_positions",
     "basis_row_layout_document_scalar_counts",
     "basis_rows_with_values",
-    "coefficient_row_projection_family_ids",
     "join_basis_complete_row_identity_positions",
     "select_basis_layout_positions",
     "select_basis_row_layout_positions",

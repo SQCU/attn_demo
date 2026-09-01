@@ -174,12 +174,20 @@ from .finite_product_chirplet import (
     PackedFiniteProductBlockCoordinates,
     PackedFiniteProductChirpletRows,
     analyze_finite_product_chirplets,
+    apply_finite_product_pyramid_inverse_values,
     apply_finite_product_pyramid_values,
-    coarse_to_fine_pyramid_inverse,
     compile_finite_product_chirplet_structure,
     compile_finite_product_pyramid_structure,
     finite_product_block_coordinates,
     synthesize_finite_product_chirplets,
+)
+from .audio_chirplet_frame import (
+    AudioChirpletPyramidGenerator,
+    AudioChirpletWindowPyramidStructure,
+    AudioChirpletWindowSupport,
+    audio_chirplet_root_time_extent,
+    compile_audio_chirplet_window_pyramid_structure,
+    compile_audio_chirplet_window_support,
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
@@ -245,6 +253,12 @@ from .task_basis_document_execution import (
     task_basis_complete_population_normalized_span_error,
     task_basis_document_continuation_schedule,
     task_basis_document_continuation_span,
+)
+from .task_basis_microbatch_sampling import (
+    TaskBasisMicrobatchSelection,
+    TaskBasisSourceDocumentGroup,
+    task_basis_microbatch_source_groups,
+    uniform_task_basis_microbatch_selections,
 )
 from .task_metric_relation import (
     BasisCoefficientUnion,
@@ -407,6 +421,9 @@ __all__ = [
     "CoefficientLayout",
     "CoefficientSubbands",
     "BasisEncoderTensorPacket",
+    "AudioChirpletPyramidGenerator",
+    "AudioChirpletWindowPyramidStructure",
+    "AudioChirpletWindowSupport",
     "BasisCompleteRowIdentityJoin",
     "BasisCoefficientUnion",
     "PrimaryTaskBasisDocumentMetrics",
@@ -446,6 +463,8 @@ __all__ = [
     "TaskBasisDocumentContinuationSpan",
     "TaskBasisDocumentReceiptRelation",
     "TaskBasisNormalizedRowError",
+    "TaskBasisMicrobatchSelection",
+    "TaskBasisSourceDocumentGroup",
     "PackedBasisAutoencoding",
     "PackedBasisRateObservations",
     "PackedBasisLayout",
@@ -493,9 +512,11 @@ __all__ = [
     "construct_product_refinement_index",
     "coefficient_population_sigmas",
     "coefficient_band_slices",
-    "coarse_to_fine_pyramid_inverse",
+    "apply_finite_product_pyramid_inverse_values",
     "compile_finite_product_chirplet_structure",
     "compile_finite_product_pyramid_structure",
+    "compile_audio_chirplet_window_pyramid_structure",
+    "compile_audio_chirplet_window_support",
     "coefficient_row_replay_uniforms",
     "complete_task_basis_document_layout",
     "complete_task_basis_documents",
@@ -555,6 +576,8 @@ __all__ = [
     "task_basis_complete_population_normalized_span_error",
     "task_basis_document_continuation_schedule",
     "task_basis_document_continuation_span",
+    "task_basis_microbatch_source_groups",
+    "uniform_task_basis_microbatch_selections",
     "uniform_complete_coefficient_row_pdf",
     "accumulate_normalized_group_histogram_counts_",
     "allocate_normalized_group_histogram_counts",
@@ -566,4 +589,5 @@ __all__ = [
     "task_basis_coordinate_metric_relation",
     "unsigned_remainder",
     "unpack_subbands",
+    "audio_chirplet_root_time_extent",
 ]

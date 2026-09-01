@@ -94,6 +94,7 @@ class FiniteProductPyramidEmission(NamedTuple):
 
     stage: int
     orientation: tuple[int, ...]
+    extents: tuple[int, ...]
     coordinates: torch.Tensor
 
 
@@ -376,6 +377,7 @@ def compile_finite_product_pyramid_structure(
         FiniteProductPyramidEmission(
             stage=0,
             orientation=(0,) * rank,
+            extents=tuple(count for _, count in stage_lattices[0]),
             coordinates=torch.stack(
                 tuple(grid.reshape(-1) for grid in root_grids),
                 dim=1,
@@ -389,10 +391,29 @@ def compile_finite_product_pyramid_structure(
             list(child_lattice),
             list(parent_lattice),
         ):
+            extents = []
+            for axis in range(rank):
+                child_first, child_count = child_lattice[axis]
+                parent_first, parent_count = parent_lattice[axis]
+                active = (child_count, child_first) != (
+                    parent_count,
+                    parent_first,
+                )
+                if orientation[axis]:
+                    _, pairs, _ = _axis_fold_split(
+                        child_first,
+                        child_count,
+                    )
+                    extents.append(pairs)
+                elif active:
+                    extents.append(parent_count)
+                else:
+                    extents.append(child_count)
             emissions.append(
                 FiniteProductPyramidEmission(
                     stage=stage,
                     orientation=orientation,
+                    extents=tuple(extents),
                     coordinates=_pyramid_emission_coordinates(
                         child_lattice,
                         parent_lattice,
@@ -475,19 +496,15 @@ def apply_finite_product_pyramid_values(
     return tuple(values)
 
 
-def coarse_to_fine_pyramid_inverse(
+def apply_finite_product_pyramid_inverse_values(
     slot_values: torch.Tensor,
-    root_extents: torch.Tensor,
-    declared_widths: list[int],
-    axis_offsets: torch.Tensor,
+    structure: FiniteProductPyramidStructure,
 ) -> torch.Tensor:
-    """Invert emitted coarse-to-fine pyramid slot values exactly."""
+    """Invert values through one already compiled pyramid structure."""
 
-    stage_lattices = _pyramid_stage_extents(
-        root_extents, declared_widths, axis_offsets
-    )
+    stage_lattices = structure.stage_lattices
     stage_count = len(stage_lattices) - 1
-    rank = root_extents.shape[0]
+    rank = structure.root_extents.shape[0]
     trailing = slot_values.shape[1:]
     root_count = 1
     for _, count in stage_lattices[0]:
@@ -495,53 +512,30 @@ def coarse_to_fine_pyramid_inverse(
     current = slot_values[0:root_count].reshape(
         *[count for _, count in stage_lattices[0]], *trailing
     )
-    per_stage: dict[int, list[tuple[tuple[int, ...], tuple[int, ...]]]] = {}
-    for stage in range(stage_count, 0, -1):
-        child_lattice = stage_lattices[stage]
-        parent_lattice = stage_lattices[stage - 1]
-        per_stage[stage] = []
-        for orientation in _pyramid_branch_orientations(
-            child_lattice, parent_lattice
-        ):
-            shape = []
-            for axis in range(rank):
-                child_first, child_count = child_lattice[axis]
-                parent_first, parent_count = parent_lattice[axis]
-                active = (child_count, child_first) != (
-                    parent_count,
-                    parent_first,
-                )
-                if orientation[axis]:
-                    _, pairs, _ = _axis_fold_split(child_first, child_count)
-                    shape.append(pairs)
-                elif active:
-                    shape.append(parent_count)
-                else:
-                    shape.append(child_count)
-            count = 1
-            for value in shape:
-                count *= value
-            if count:
-                per_stage[stage].append((orientation, tuple(shape)))
     cursor = root_count
     slices: dict[tuple[int, tuple[int, ...]], torch.Tensor] = {}
-    for stage in range(1, stage_count + 1):
-        for orientation, shape in per_stage[stage]:
-            count = 1
-            for value in shape:
-                count *= value
-            slices[(stage, orientation)] = slot_values[
-                cursor : cursor + count
-            ].reshape(*shape, *trailing)
-            cursor += count
+    for emission in structure.emissions[1:]:
+        count = 1
+        for value in emission.extents:
+            count *= value
+        slices[(emission.stage, emission.orientation)] = slot_values[
+            cursor : cursor + count
+        ].reshape(*emission.extents, *trailing)
+        cursor += count
     for stage in range(1, stage_count + 1):
         child_lattice = stage_lattices[stage]
         parent_lattice = stage_lattices[stage - 1]
         branches: dict[tuple[int, ...], torch.Tensor] = {
             (0,) * rank: current
         }
-        for orientation, shape in per_stage[stage]:
-            branches[orientation] = slices[(stage, orientation)]
+        for emission in structure.emissions:
+            match emission.stage == stage:
+                case True:
+                    branches[emission.orientation] = slices[
+                        (stage, emission.orientation)
+                    ]
+                case False:
+                    pass
         for axis in range(rank - 1, -1, -1):
             child_first, child_count = child_lattice[axis]
             parent_first, parent_count = parent_lattice[axis]
@@ -1254,14 +1248,17 @@ def synthesize_finite_product_chirplets(
                 )
             )
             root_block_count = int(torch.prod(effective))
-            root_tensor = coarse_to_fine_pyramid_inverse(
-                slot_spectra[slot_cursor : slot_cursor + root_block_count],
+            pyramid = compile_finite_product_pyramid_structure(
                 effective,
                 [
                     max(int(value) - 1, 0).bit_length()
                     for value in declared_root_extents
                 ],
                 torch.zeros_like(effective),
+            )
+            root_tensor = apply_finite_product_pyramid_inverse_values(
+                slot_spectra[slot_cursor : slot_cursor + root_block_count],
+                pyramid,
             )
             destination = tuple(
                 slice(
@@ -1359,8 +1356,8 @@ __all__ = [
     "PackedFiniteProductChirpletRows",
     "RecoveredFiniteProductChirpletFunctional",
     "analyze_finite_product_chirplets",
+    "apply_finite_product_pyramid_inverse_values",
     "apply_finite_product_pyramid_values",
-    "coarse_to_fine_pyramid_inverse",
     "compile_finite_product_chirplet_structure",
     "compile_finite_product_pyramid_structure",
     "finite_product_block_coordinates",

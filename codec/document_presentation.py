@@ -40,6 +40,7 @@ from src.data.video_export import write_rgb_video
 class SourceFormArtifactLayout(NamedTuple):
     """Host-only operands for one explicitly selected presentation."""
 
+    source_case: str
     presentation_case: str
     source_form_functional: str
     presentation_functional: str
@@ -375,6 +376,7 @@ def source_form_audio_stream(
 
 def _artifact_layout(
     *,
+    source_case: str,
     presentation_case: str,
     source_form_functional: str,
     presentation_functional: str,
@@ -391,6 +393,7 @@ def _artifact_layout(
     difference_magnification: float,
 ) -> SourceFormArtifactLayout:
     return SourceFormArtifactLayout(
+        source_case=source_case,
         presentation_case=presentation_case,
         source_form_functional=source_form_functional,
         presentation_functional=presentation_functional,
@@ -433,6 +436,7 @@ def publish_source_form_image_artifacts(
     target_fields: tuple[torch.Tensor, ...],
     reconstruction_fields: tuple[torch.Tensor, ...],
     *,
+    source_case: str,
     selection: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
@@ -453,6 +457,7 @@ def publish_source_form_image_artifacts(
             difference_magnification=difference_magnification,
         ),
         _artifact_layout(
+            source_case=source_case,
             presentation_case="source_form_image_v1",
             source_form_functional=source_form_functional,
             presentation_functional=presentation_functional,
@@ -471,6 +476,7 @@ def publish_source_form_video_artifacts(
     target_frame_documents: tuple[torch.Tensor, ...],
     reconstruction_frame_documents: tuple[torch.Tensor, ...],
     *,
+    source_case: str,
     selection: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
@@ -493,6 +499,7 @@ def publish_source_form_video_artifacts(
             difference_magnification=difference_magnification,
         ),
         _artifact_layout(
+            source_case=source_case,
             presentation_case="source_form_video_v1",
             source_form_functional=source_form_functional,
             presentation_functional=presentation_functional,
@@ -512,6 +519,7 @@ def publish_source_form_audio_artifacts(
     target_waveforms: tuple[torch.Tensor, ...],
     reconstruction_waveforms: tuple[torch.Tensor, ...],
     *,
+    source_case: str,
     selection: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
@@ -538,6 +546,7 @@ def publish_source_form_audio_artifacts(
             difference_magnification=difference_magnification,
         ),
         _artifact_layout(
+            source_case=source_case,
             presentation_case="source_form_audio_v1",
             source_form_functional=source_form_functional,
             presentation_functional=presentation_functional,
@@ -827,6 +836,7 @@ def consume_source_form_artifacts(
         )
     return {
         "case": TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT,
+        "source_case": layout.source_case,
         "source_form_functional": layout.source_form_functional,
         "presentation_functional": layout.presentation_functional,
         **task_basis_selection_coordinate_mapping(

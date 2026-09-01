@@ -8,13 +8,16 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
+from .audio_chirplet_frame import (
+    compile_audio_chirplet_window_pyramid_structure,
+    compile_audio_chirplet_window_support,
+)
 from .audio_chirplet_types import (
     CHIRPLET_BOUNDARY_RECORD,
     CHIRPLET_RATE_ASSIGNMENT_RECORD,
     CHIRPLET_RATE_RECORD,
     CHIRPLET_WINDOW_FAMILY_RECORD,
     SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
-    audio_chirplet_assigned_rate_indices,
     audio_chirplet_demodulations,
     audio_chirplet_window_values,
     CHIRP_RATE_ADDRESS_COLUMN,
@@ -24,7 +27,7 @@ from .audio_chirplet_types import (
 )
 from .basis_rows import PackedBasisRows
 from .finite_product_chirplet import (
-    coarse_to_fine_pyramid_inverse,
+    apply_finite_product_pyramid_inverse_values,
 )
 from .sampled_fields import PackedSampledFieldGeometry, PackedSampledFields
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
@@ -126,32 +129,6 @@ def recovered_audio_chirplet_functional(
     )
 
 
-def _window_relation(
-    sample_count: torch.Tensor,
-    *,
-    length: int,
-    hop: int,
-    first_window_start: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    window_count = torch.div(
-        sample_count - first_window_start + hop - 1,
-        hop,
-        rounding_mode="floor",
-    )
-    window_ordinals = torch.arange(
-        int(window_count),
-        dtype=torch.int64,
-        device=sample_count.device,
-    )
-    local_samples = (
-        first_window_start
-        + window_ordinals[:, None] * hop
-        + torch.arange(length, device=sample_count.device)[None, :]
-    )
-    live = (local_samples >= 0) & (local_samples < sample_count)
-    return window_ordinals, local_samples, live
-
-
 def synthesize_audio_chirplets(
     coefficient_rows: PackedBasisRows,
     recovered_geometry: PackedIntegerDescriptorRows,
@@ -212,36 +189,64 @@ def synthesize_audio_chirplets(
             first_window_start = int(
                 functional.first_window_start_samples[window_position]
             )
-            window_ordinals, local_samples, live = _window_relation(
-                functional.sample_counts[document],
+            document_geometry = PackedSampledFieldGeometry(
+                document_offsets=functional.sample_counts.new_tensor(
+                    (0, int(functional.sample_counts[document]))
+                ),
+                domain_extents=functional.sample_counts[
+                    document : document + 1,
+                    None,
+                ],
+                runtime_scalar_counts=functional.channel_counts[
+                    document : document + 1
+                ],
+            )
+            support = compile_audio_chirplet_window_support(
+                document_geometry,
+                functional.chirp_rate_assignment_phases[
+                    document : document + 1
+                ],
+                window_family=window_family,
                 length=length,
                 hop=hop,
                 first_window_start=first_window_start,
+                window_law_identifier=int(
+                    functional.window_law_identifiers[window_position]
+                ),
+                rate_count=rate_count,
+                root_epoch_samples=int(
+                    functional.root_epoch_samples[document]
+                ),
+                common_time_quantum=int(
+                    functional.common_time_quantum_samples[document]
+                ),
+            )
+            pyramid = compile_audio_chirplet_window_pyramid_structure(
+                support,
+                root_epoch_samples=int(
+                    functional.root_epoch_samples[document]
+                ),
+                common_time_quantum=int(
+                    functional.common_time_quantum_samples[document]
+                ),
             )
             window = audio_chirplet_window_values(
                 length,
-                int(functional.window_law_identifiers[window_position]),
+                support.window_law_identifier,
                 device=rows.values.device,
             )
             output_positions = (
                 output_offsets[document]
-                + local_samples.clamp_min(0).minimum(
+                + support.local_samples.clamp_min(0).minimum(
                     functional.sample_counts[document] - 1
                 )
             )
             denominator.index_add_(
                 0,
-                output_positions[live],
-                window.square()[None, :].expand_as(live)[live],
-            )
-            assigned_rate_ordinals = audio_chirplet_assigned_rate_indices(
-                functional.chirp_rate_assignment_phases[
-                    document : document + 1
-                ],
-                torch.zeros_like(window_ordinals),
-                window_family,
-                window_ordinals,
-                rate_count,
+                output_positions[support.source_live],
+                window.square()[None, :].expand_as(
+                    support.source_live
+                )[support.source_live],
             )
             rate_ordinals = functional.chirp_rate_ordinals[
                 rate_begin:rate_end
@@ -272,34 +277,7 @@ def synthesize_audio_chirplets(
             slot_ordinals = selected_addresses[
                 :, WINDOW_ORDINAL_ADDRESS_COLUMN
             ]
-            root_epoch_samples = int(
-                functional.root_epoch_samples[document]
-            )
-            common_time_quantum = int(
-                functional.common_time_quantum_samples[document]
-            )
-            time_stride = hop // common_time_quantum
-            stride_bits = time_stride.bit_length() - 1
-            root_time_extent = root_epoch_samples // common_time_quantum
-            declared_time_width = max(
-                root_time_extent - 1, 0
-            ).bit_length()
-            engaged_time_width = declared_time_width - stride_bits
-            engaged_frequency_width = max(length - 1, 0).bit_length()
-            availability = (
-                first_window_start + window_ordinals * hop + length
-            )
-            window_epochs = torch.div(
-                availability - 1,
-                root_epoch_samples,
-                rounding_mode="floor",
-            )
-            window_times = torch.div(
-                availability - 1 - window_epochs * root_epoch_samples,
-                common_time_quantum,
-                rounding_mode="floor",
-            )
-            slot_total = window_ordinals.shape[0] * length
+            slot_total = support.window_ordinals.shape[0] * length
             dense_slots = torch.zeros(
                 slot_total,
                 channel_capacity,
@@ -312,44 +290,31 @@ def synthesize_audio_chirplets(
                 local_coefficients.index_select(0, selected),
             )
             dense = torch.zeros(
-                window_ordinals.shape[0],
+                support.window_ordinals.shape[0],
                 length,
                 channel_capacity,
                 dtype=torch.complex64,
                 device=rows.values.device,
             )
-            epoch_values, epoch_counts = torch.unique_consecutive(
-                window_epochs,
-                return_counts=True,
-            )
             slot_cursor = 0
-            window_cursor = 0
-            for epoch_count in epoch_counts.tolist():
-                epoch_slot_count = epoch_count * length
-                time_offset = int(window_times[window_cursor]) >> stride_bits
-                dense[window_cursor : window_cursor + epoch_count] = (
-                    coarse_to_fine_pyramid_inverse(
-                        dense_slots[
-                            slot_cursor : slot_cursor + epoch_slot_count
-                        ],
-                        torch.tensor(
-                            (epoch_count, length),
-                            dtype=torch.int64,
-                            device=rows.values.device,
-                        ),
-                        [engaged_time_width, engaged_frequency_width],
-                        torch.tensor(
-                            (time_offset, 0),
-                            dtype=torch.int64,
-                            device=rows.values.device,
-                        ),
-                    )
+            for generator in pyramid.generators:
+                generator_slot_count = int(
+                    torch.prod(generator.pyramid.root_extents)
                 )
-                slot_cursor += epoch_slot_count
-                window_cursor += epoch_count
+                dense.index_copy_(
+                    0,
+                    generator.coefficient_positions,
+                    apply_finite_product_pyramid_inverse_values(
+                        dense_slots[
+                            slot_cursor : slot_cursor + generator_slot_count
+                        ],
+                        generator.pyramid,
+                    ),
+                )
+                slot_cursor += generator_slot_count
             remodulations = audio_chirplet_demodulations(
                 length,
-                rate_values.index_select(0, assigned_rate_ordinals),
+                rate_values.index_select(0, support.assigned_rate_indices),
                 int(functional.sample_rates[document]),
                 device=rows.values.device,
             ).conj()
@@ -360,8 +325,8 @@ def synthesize_audio_chirplets(
             ).real
             output.index_add_(
                 0,
-                output_positions[live],
-                synthesized[live],
+                output_positions[support.source_live],
+                synthesized[support.source_live],
             )
 
     output = output / denominator[:, None]

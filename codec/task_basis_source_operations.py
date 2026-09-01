@@ -44,6 +44,7 @@ from src.data.header import (
     PackedBasisRows,
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisMicrobatch,
+    TaskBasisMicrobatchSelection,
     TaskMetricRelation,
     complete_task_basis_rows,
     bind_configured_coefficient_preconditioning,
@@ -53,11 +54,8 @@ from src.data.header import (
     realized_coefficient_selection_metric_table,
     realize_task_basis_documents,
     task_basis_encoder_packet,
-    uniform_complete_coefficient_row_pdf,
-)
-from src.data.task_basis_microbatch_sampling import (
-    TaskBasisMicrobatchSelection,
     task_basis_microbatch_source_groups,
+    uniform_complete_coefficient_row_pdf,
 )
 from src.data.haar_task_basis import (
     HaarTaskBasisConfig,
@@ -86,6 +84,7 @@ from src.data.pulse_echo_source_documents import (
 from src.data.task_basis_source_case import (
     TaskBasisSourceCase,
     TaskBasisSourceMember,
+    task_basis_source_member_by_name,
 )
 
 
@@ -130,11 +129,11 @@ def prepare_task_basis_autoencoding_microbatch(
 
     autoencoding_packets = []
     document_member_names = []
-    for group in task_basis_microbatch_source_groups(
-        source_members,
-        selections,
-    ):
-        member = group.member
+    for group in task_basis_microbatch_source_groups(selections):
+        member = task_basis_source_member_by_name(
+            source_members,
+            group.member_name,
+        )
         analyzed = analyze_task_basis_source(
             member.source_case,
             sources[member.name],
@@ -465,6 +464,7 @@ def interpret_task_basis_output(
 
 def publish_task_basis_evaluation_artifacts(
     source_case: TaskBasisSourceCase,
+    source_case_identity: str,
     device: torch.device,
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
@@ -480,6 +480,7 @@ def publish_task_basis_evaluation_artifacts(
         selection_preparation,
         selection_replay_seed,
         representative_source_identities,
+        source_case_identity,
         configuration,
     )
     match source_case:

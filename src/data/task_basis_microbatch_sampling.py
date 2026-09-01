@@ -6,11 +6,6 @@ from collections.abc import Mapping
 import hashlib
 from typing import NamedTuple
 
-from .task_basis_source_case import (
-    TaskBasisSourceMember,
-    task_basis_source_member_by_name,
-)
-
 
 class TaskBasisMicrobatchSelection(NamedTuple):
     """One uniformly sampled source document for gradient accumulation."""
@@ -23,7 +18,7 @@ class TaskBasisMicrobatchSelection(NamedTuple):
 class TaskBasisSourceDocumentGroup(NamedTuple):
     """Independently drawn identities sharing one source preparation call."""
 
-    member: TaskBasisSourceMember
+    member_name: str
     source_identities: tuple[int, ...]
 
 
@@ -85,57 +80,51 @@ def _task_basis_source_identity_for_visit(
 
 def _uniform_task_basis_microbatch(
     population: Mapping[str, object],
-    members: tuple[TaskBasisSourceMember, ...],
+    member_names: tuple[str, ...],
     presented_documents_by_source: Mapping[str, int],
     microbatch_ordinal: int,
 ) -> TaskBasisMicrobatchSelection:
     """Select one source uniformly without constructing a source sequence."""
 
-    match population, members:
+    match population, member_names:
         case (
             {
                 "case": "uniform_task_basis_source_microbatches_v1",
                 "sampling_seed": int() as sampling_seed,
                 "members": Mapping() as population_members,
             },
-            (_first, *_rest) as declared_members,
+            (_first, *_rest) as declared_names,
         ):
-            declared_names = frozenset(
-                member.name for member in declared_members
-            )
+            declared_name_set = frozenset(declared_names)
             binding = (
                 frozenset(str(name) for name in population_members),
                 frozenset(str(name) for name in presented_documents_by_source),
             )
-            match binding == (declared_names, declared_names):
+            match binding == (declared_name_set, declared_name_set):
                 case True:
                     pass
                 case False:
                     raise ValueError(
                         "task-basis sampler operands name different source sets: "
-                        f"declared={declared_names!r}, operands={binding!r}"
+                        f"declared={declared_name_set!r}, operands={binding!r}"
                     )
             selected_score = min(
                 _source_draw_score(
                     sampling_seed,
                     microbatch_ordinal,
-                    member.name,
+                    member_name,
                 )
-                for member in declared_members
-            )
-            selected = task_basis_source_member_by_name(
-                declared_members,
-                selected_score.member_name,
+                for member_name in declared_names
             )
             visit_ordinal = int(
-                presented_documents_by_source[selected.name]
+                presented_documents_by_source[selected_score.member_name]
             )
             return TaskBasisMicrobatchSelection(
                 microbatch_ordinal=microbatch_ordinal,
-                member_name=selected.name,
+                member_name=selected_score.member_name,
                 source_identity=_task_basis_source_identity_for_visit(
                     population,
-                    selected.name,
+                    selected_score.member_name,
                     visit_ordinal,
                 ),
             )
@@ -147,7 +136,7 @@ def _uniform_task_basis_microbatch(
 
 def uniform_task_basis_microbatch_selections(
     population: Mapping[str, object],
-    members: tuple[TaskBasisSourceMember, ...],
+    member_names: tuple[str, ...],
     presented_documents_by_source: Mapping[str, int],
     first_microbatch_ordinal: int,
     document_count: int,
@@ -159,7 +148,7 @@ def uniform_task_basis_microbatch_selections(
     for local_ordinal in range(document_count):
         selection = _uniform_task_basis_microbatch(
             population,
-            members,
+            member_names,
             sampled_counts,
             first_microbatch_ordinal + local_ordinal,
         )
@@ -169,7 +158,6 @@ def uniform_task_basis_microbatch_selections(
 
 
 def task_basis_microbatch_source_groups(
-    members: tuple[TaskBasisSourceMember, ...],
     selections: tuple[TaskBasisMicrobatchSelection, ...],
 ) -> tuple[TaskBasisSourceDocumentGroup, ...]:
     """Group completed independent draws only for vectorized source analysis.
@@ -193,7 +181,7 @@ def task_basis_microbatch_source_groups(
         )
     return tuple(
         TaskBasisSourceDocumentGroup(
-            member=task_basis_source_member_by_name(members, member_name),
+            member_name=member_name,
             source_identities=tuple(identities_by_member[member_name]),
         )
         for member_name in member_names

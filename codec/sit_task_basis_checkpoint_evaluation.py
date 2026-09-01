@@ -403,6 +403,7 @@ class SelectionEvaluationAccumulator(NamedTuple):
 
 def _consume_required_source_form_artifact(
     source_case,
+    source_case_identity: str,
     device: torch.device,
     interpretation,
     relation,
@@ -414,6 +415,7 @@ def _consume_required_source_form_artifact(
 ) -> object:
     arrival = publish_task_basis_evaluation_artifacts(
         source_case,
+        source_case_identity,
         device,
         interpretation,
         relation,
@@ -462,6 +464,7 @@ def _consume_required_source_form_artifact(
 def _evaluate_identity_selection(
     model,
     source_case,
+    source_case_identity: str,
     analyzed,
     evaluation_configuration: Mapping[str, object],
     device: torch.device,
@@ -505,6 +508,7 @@ def _evaluate_identity_selection(
             reconstruction_artifact_receipt = (
                 _consume_required_source_form_artifact(
                     source_case,
+                    source_case_identity,
                     device,
                     interpretation,
                     task_relation,
@@ -699,6 +703,7 @@ def _evaluate_member(
         configuration["presentation"],
         member.name,
     )
+    source_case_identity = task_basis_source_case_name(member.source_case)
     match population:
         case {"source_identities": list() as source_identities}:
             evaluation_source_identities = tuple(
@@ -764,6 +769,7 @@ def _evaluate_member(
                 _evaluate_identity_selection(
                     model,
                     member.source_case,
+                    source_case_identity,
                     analyzed,
                     evaluation,
                     device,
@@ -801,7 +807,7 @@ def _evaluate_member(
                 "training_state": envelope["training_state"],
                 "basis_execution": "literal_metadata_coefficient_autoencoder",
                 "source_member": member.name,
-                "basis": task_basis_source_case_name(member.source_case),
+                "basis": source_case_identity,
                 "source_contract": source_contract,
                 "interpretation": dict(
                     task_basis_evaluation_context(member.source_case)

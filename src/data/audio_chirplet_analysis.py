@@ -19,21 +19,23 @@ from .audio_chirplet_types import (
     SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER,
     SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
     SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
-    audio_chirplet_assigned_rate_indices,
     audio_chirplet_demodulations,
     audio_chirplet_window_values,
 )
 from .audio_media import PackedAudioClips
 from .header import (
+    AudioChirpletWindowPyramidStructure,
+    AudioChirpletWindowSupport,
     CompleteTaskBasisDocuments,
     ExplicitCoefficientDocumentLayout,
-    FiniteProductPyramidStructure,
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
     PackedSampledFieldGeometry,
     TaskBasisGeometryLayout,
     apply_finite_product_pyramid_values,
-    compile_finite_product_pyramid_structure,
+    audio_chirplet_root_time_extent,
+    compile_audio_chirplet_window_pyramid_structure,
+    compile_audio_chirplet_window_support,
     complete_task_basis_document_layout,
     complete_task_basis_documents,
     document_coefficient_row_l2_rms,
@@ -58,20 +60,6 @@ PERIODIC_FREQUENCY_BOUNDARY_IDENTIFIER = 2
 SAMPLE_IDENTITY_PHASE_WINDOW_ROUND_ROBIN_IDENTIFIER = 1
 
 
-class _AudioWindowStructure(NamedTuple):
-    """Value-free window support and source-assigned row coordinates."""
-
-    window_family: int
-    length: int
-    hop: int
-    source_positions: torch.Tensor
-    source_live: torch.Tensor
-    window_documents: torch.Tensor
-    root_epochs: torch.Tensor
-    time_coordinates: torch.Tensor
-    assigned_rate_indices: torch.Tensor
-
-
 class _AudioCompleteFrameStructure(NamedTuple):
     """Frame-wide PCM-independent geometry and assignment operands."""
 
@@ -83,40 +71,13 @@ class _AudioCompleteFrameStructure(NamedTuple):
     root_time_extent: int
 
 
-class _AudioPyramidGenerator(NamedTuple):
-    """One document/epoch's positions and shared value-free pyramid."""
-
-    root_epoch: int
-    coefficient_positions: torch.Tensor
-    local_times: torch.Tensor
-    time_offset: int
-    pyramid: FiniteProductPyramidStructure
-
-
-class _AudioWindowPyramidStructure(NamedTuple):
-    """One family's shared pyramids compiled before PCM is gathered."""
-
-    declared_time_width: int
-    engaged_time_width: int
-    engaged_frequency_width: int
-    generators: tuple[_AudioPyramidGenerator, ...]
-    generator_document_offsets: torch.Tensor
-
-
-class _AudioWindowValuePlan(NamedTuple):
-    """Audio-owned window, demodulation assignment, and pyramid operands."""
-
-    window: _AudioWindowStructure
-    pyramid: _AudioWindowPyramidStructure
-
-
 class AudioCompleteFrameAnalysisPlan(NamedTuple):
     """Value-free generic layout plus audio-owned value synthesis operands."""
 
     structure: _AudioCompleteFrameStructure
     coefficients: ExplicitCoefficientDocumentLayout
     root_spans: PackedCausalRootSpans
-    window_values: tuple[_AudioWindowValuePlan, ...]
+    window_structures: tuple[AudioChirpletWindowPyramidStructure, ...]
 
 
 class AnalyzedAudioChirpletDocuments(NamedTuple):
@@ -157,20 +118,20 @@ def _first_window_start(length: int, law: str) -> int:
 
 def _gather_packed_windows(
     sample_values: torch.Tensor,
-    structure: _AudioWindowStructure,
+    support: AudioChirpletWindowSupport,
 ) -> torch.Tensor:
     """Gather PCM only after the complete source-window support is compiled."""
 
     gathered = sample_values.index_select(
         0,
-        structure.source_positions.reshape(-1),
+        support.source_positions.reshape(-1),
     ).view(
-        structure.window_documents.shape[0],
-        structure.length,
+        support.window_documents.shape[0],
+        support.length,
         sample_values.shape[1],
     )
     return torch.where(
-        structure.source_live[..., None],
+        support.source_live[..., None],
         gathered,
         torch.zeros_like(gathered),
     )
@@ -194,8 +155,9 @@ def _frame_lattice(config: AudioChirpletConfig) -> tuple[int, int, int]:
         math.gcd,
         config.window_lengths + config.hop_lengths,
     )
-    root_time_extent = (root_epoch_samples + common_time_quantum - 1) // (
-        common_time_quantum
+    root_time_extent = audio_chirplet_root_time_extent(
+        root_epoch_samples,
+        common_time_quantum,
     )
     return root_epoch_samples, common_time_quantum, root_time_extent
 
@@ -225,166 +187,6 @@ def _compile_complete_frame_structure(
     )
 
 
-def _compile_window_structure(
-    frame: _AudioCompleteFrameStructure,
-    config: AudioChirpletConfig,
-    window_family: int,
-    length: int,
-    hop: int,
-) -> _AudioWindowStructure:
-    """Compile one window family's bounded support immediately before use."""
-
-    geometry = frame.geometry
-    sample_counts = geometry.domain_extents[:, 0]
-    first_window_start = _first_window_start(length, config.window_law)
-    window_counts = torch.div(
-        sample_counts - first_window_start + hop - 1,
-        hop,
-        rounding_mode="floor",
-    )
-    window_offsets = exclusive_prefix_offsets(window_counts)
-    window_documents = packed_owner_ids(window_offsets)
-    window_ordinals = (
-        torch.arange(
-            int(window_offsets[-1]),
-            dtype=torch.int64,
-            device=geometry.domain_extents.device,
-        )
-        - window_offsets.index_select(0, window_documents)
-    )
-    local_samples = (
-        first_window_start
-        + window_ordinals[:, None] * hop
-        + torch.arange(
-            length,
-            device=geometry.domain_extents.device,
-        )[None, :]
-    )
-    source_live = (local_samples >= 0) & (
-        local_samples
-        < sample_counts.index_select(0, window_documents)[:, None]
-    )
-    source_positions = (
-        geometry.document_offsets.index_select(
-            0,
-            window_documents,
-        )[:, None]
-        + local_samples.clamp_min(0).minimum(
-            sample_counts.index_select(0, window_documents)[:, None] - 1
-        )
-    )
-    availability_samples = first_window_start + window_ordinals * hop + length
-    root_epochs = torch.div(
-        availability_samples - 1,
-        frame.root_epoch_samples,
-        rounding_mode="floor",
-    )
-    time_coordinates = torch.div(
-        availability_samples - 1 - root_epochs * frame.root_epoch_samples,
-        frame.common_time_quantum,
-        rounding_mode="floor",
-    )
-    return _AudioWindowStructure(
-        window_family=window_family,
-        length=length,
-        hop=hop,
-        source_positions=source_positions,
-        source_live=source_live,
-        window_documents=window_documents,
-        root_epochs=root_epochs,
-        time_coordinates=time_coordinates,
-        assigned_rate_indices=audio_chirplet_assigned_rate_indices(
-            frame.assignment_phases,
-            window_documents,
-            window_family,
-            window_ordinals,
-            len(config.chirp_rates_hz_per_second),
-        ),
-    )
-
-
-def _compile_window_pyramid_structure(
-    frame: _AudioCompleteFrameStructure,
-    window: _AudioWindowStructure,
-) -> _AudioWindowPyramidStructure:
-    """Compile every document/epoch pyramid without reading PCM values."""
-
-    time_stride = window.hop // frame.common_time_quantum
-    if time_stride & (time_stride - 1):
-        raise TypeError(
-            "audio pyramid requires power-of-two hop/quantum stride, "
-            f"got {time_stride!r}"
-        )
-    stride_bits = time_stride.bit_length() - 1
-    declared_time_width = max(frame.root_time_extent - 1, 0).bit_length()
-    engaged_time_width = declared_time_width - stride_bits
-    engaged_frequency_width = max(window.length - 1, 0).bit_length()
-    generators: list[_AudioPyramidGenerator] = []
-    generator_counts: list[int] = []
-    document_count = frame.geometry.domain_extents.shape[0]
-    for document in range(document_count):
-        in_document = torch.nonzero(
-            window.window_documents.eq(document)
-        ).flatten()
-        if in_document.shape[0] == 0:
-            generator_counts.append(0)
-            continue
-        document_epochs = window.root_epochs.index_select(0, in_document)
-        epoch_values, epoch_counts = torch.unique_consecutive(
-            document_epochs,
-            return_counts=True,
-        )
-        epoch_start = int(in_document[0])
-        for epoch_value, epoch_count in zip(
-            epoch_values.tolist(),
-            epoch_counts.tolist(),
-        ):
-            positions = torch.arange(
-                epoch_start,
-                epoch_start + epoch_count,
-                dtype=torch.int64,
-                device=window.window_documents.device,
-            )
-            epoch_start += epoch_count
-            local_times = window.time_coordinates.index_select(0, positions)
-            time_offset = int(local_times[0]) >> stride_bits
-            generators.append(
-                _AudioPyramidGenerator(
-                    root_epoch=epoch_value,
-                    coefficient_positions=positions,
-                    local_times=local_times,
-                    time_offset=time_offset,
-                    pyramid=compile_finite_product_pyramid_structure(
-                        torch.tensor(
-                            (epoch_count, window.length),
-                            dtype=torch.int64,
-                            device=window.window_documents.device,
-                        ),
-                        [engaged_time_width, engaged_frequency_width],
-                        torch.tensor(
-                            (time_offset, 0),
-                            dtype=torch.int64,
-                            device=window.window_documents.device,
-                        ),
-                    ),
-                )
-            )
-        generator_counts.append(epoch_values.shape[0])
-    return _AudioWindowPyramidStructure(
-        declared_time_width=declared_time_width,
-        engaged_time_width=engaged_time_width,
-        engaged_frequency_width=engaged_frequency_width,
-        generators=tuple(generators),
-        generator_document_offsets=exclusive_prefix_offsets(
-            torch.tensor(
-                generator_counts,
-                dtype=torch.int64,
-                device=window.window_documents.device,
-            )
-        ),
-    )
-
-
 def compile_audio_complete_frame_analysis_plan(
     geometry: PackedSampledFieldGeometry,
     sample_ids: torch.Tensor,
@@ -393,21 +195,32 @@ def compile_audio_complete_frame_analysis_plan(
     """Compile generic explicit rows and audio value operands without PCM."""
 
     structure = _compile_complete_frame_structure(geometry, sample_ids, config)
-    window_values = tuple(
-        _AudioWindowValuePlan(
-            window=window,
-            pyramid=_compile_window_pyramid_structure(structure, window),
+    window_structures = tuple(
+        compile_audio_chirplet_window_pyramid_structure(
+            window,
+            root_epoch_samples=structure.root_epoch_samples,
+            common_time_quantum=structure.common_time_quantum,
         )
         for window_family, (length, hop) in enumerate(
             zip(config.window_lengths, config.hop_lengths)
         )
         for window in (
-            _compile_window_structure(
-                structure,
-                config,
-                window_family,
-                length,
-                hop,
+            compile_audio_chirplet_window_support(
+                structure.geometry,
+                structure.assignment_phases,
+                window_family=window_family,
+                length=length,
+                hop=hop,
+                first_window_start=_first_window_start(
+                    length,
+                    config.window_law,
+                ),
+                window_law_identifier=_window_law_identifier(
+                    config.window_law,
+                ),
+                rate_count=len(config.chirp_rates_hz_per_second),
+                root_epoch_samples=structure.root_epoch_samples,
+                common_time_quantum=structure.common_time_quantum,
             ),
         )
     )
@@ -418,9 +231,8 @@ def compile_audio_complete_frame_analysis_plan(
     document_parts: list[torch.Tensor] = []
     document_count = geometry.domain_extents.shape[0]
     for document in range(document_count):
-        for value_plan in window_values:
-            window = value_plan.window
-            pyramid = value_plan.pyramid
+        for pyramid in window_structures:
+            window = pyramid.support
             generator_begin = int(
                 pyramid.generator_document_offsets[document]
             )
@@ -572,7 +384,7 @@ def compile_audio_complete_frame_analysis_plan(
             ),
         ),
         root_spans=root_spans,
-        window_values=window_values,
+        window_structures=window_structures,
     )
 
 
@@ -590,12 +402,12 @@ def materialize_audio_complete_frame_values(
         device=sample_values.device,
     )
     family_coefficients = []
-    for value_plan in plan.window_values:
-        window = value_plan.window
+    for structure in plan.window_structures:
+        window = structure.support
         gathered = _gather_packed_windows(sample_values, window)
         window_values = audio_chirplet_window_values(
             window.length,
-            _window_law_identifier(config.window_law),
+            window.window_law_identifier,
             device=sample_values.device,
         )
         demodulations = audio_chirplet_demodulations(
@@ -620,12 +432,12 @@ def materialize_audio_complete_frame_values(
     value_parts: list[torch.Tensor] = []
     document_count = plan.coefficients.document_offsets.shape[0] - 1
     for document in range(document_count):
-        for coefficients, value_plan in zip(
+        for coefficients, structure in zip(
             family_coefficients,
-            plan.window_values,
+            plan.window_structures,
             strict=True,
         ):
-            pyramid = value_plan.pyramid
+            pyramid = structure
             generator_begin = int(
                 pyramid.generator_document_offsets[document]
             )
@@ -714,11 +526,12 @@ def _source_geometry(
     sample_rate: int,
     root_epoch_samples: int,
     common_time_quantum: int,
-    config: AudioChirpletConfig,
+    window_structures: tuple[AudioChirpletWindowPyramidStructure, ...],
+    chirp_rates_hz_per_second: tuple[float, ...],
     device: torch.device,
 ) -> PackedGeometryPayloadRows:
     document_count = sample_counts.shape[0]
-    rate_count = len(config.chirp_rates_hz_per_second)
+    rate_count = len(chirp_rates_hz_per_second)
     row_width = 8
     header = torch.zeros(row_width, dtype=torch.int64, device=device)
     header[:] = header.new_tensor(
@@ -727,34 +540,31 @@ def _source_geometry(
             root_epoch_samples,
             common_time_quantum,
             sample_rate,
-            len(config.window_lengths),
+            len(window_structures),
             rate_count,
             0,
             0,
         )
     )
     family_parts: list[torch.Tensor] = []
-    for family, (length, hop) in enumerate(
-        zip(config.window_lengths, config.hop_lengths)
-    ):
+    for structure in window_structures:
+        support = structure.support
         family_parts.append(
             header.new_tensor(
                 (
                     CHIRPLET_WINDOW_FAMILY_RECORD,
-                    family,
-                    length,
-                    hop,
-                    _window_law_identifier(config.window_law),
-                    _first_window_start(length, config.window_law),
+                    support.window_family,
+                    support.length,
+                    support.hop,
+                    support.window_law_identifier,
+                    support.first_window_start,
                     0,
                     0,
                 )
             )
         )
     rate_parts: list[torch.Tensor] = []
-    for rate_index, chirp_rate in enumerate(
-        config.chirp_rates_hz_per_second
-    ):
+    for rate_index, chirp_rate in enumerate(chirp_rates_hz_per_second):
         rate_parts.append(
             header.new_tensor(
                 (
@@ -920,7 +730,8 @@ def analyze_audio_chirplet_complete_frame(
             clips.sample_rate,
             root_epoch_samples,
             common_time_quantum,
-            config,
+            plan.window_structures,
+            config.chirp_rates_hz_per_second,
             plan.coefficients.addresses.device,
         ),
         descriptor_width=descriptor_width,

@@ -330,11 +330,12 @@ def task_basis_artifact_receipt(
                 task_basis_formats.TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
                 as artifact_case
             ),
+            "source_case": str() as source_case,
             "publication_case": "model_reconstruction" as publication_case,
             "complete_coefficient_pdf": str() as selection_name,
             "selection_replay_seed": selection_replay_seed,
-            "source_form_functional": str() as source_form_functional,
-            "presentation_functional": str() as presentation_functional,
+            "source_form_functional": str(),
+            "presentation_functional": str(),
             "difference_magnification": difference_magnification_value,
             "difference_law": (
                 "four_times_target_minus_reconstruction_"
@@ -351,59 +352,13 @@ def task_basis_artifact_receipt(
                 coefficient_row_budget
             ):
                 raise TypeError(
-                    "source-selected artifact v2 has undeclared fields: "
+                    "source-selected artifact has undeclared fields: "
                     f"{remaining!r}"
                 )
             _four_times_difference_magnification(
                 difference_magnification_value,
                 "source-form difference magnification",
             )
-            match source_form_functional, presentation_functional:
-                case (
-                    (
-                        "orthonormal_haar_2d_inverse_synthesis_"
-                        "raster_amplitude"
-                    ),
-                    (
-                        "raster_amplitude_after_orthonormal_haar_2d_"
-                        "inverse_synthesis"
-                    ),
-                ):
-                    source_case = "orthonormal_haar_2d_v1"
-                case (
-                    "source_assigned_canonical_dual_audio_chirplet_synthesis_v2",
-                    (
-                        "sampled_waveform_amplitude_after_source_assigned_"
-                        "chirplet_canonical_dual"
-                    ),
-                ):
-                    source_case = (
-                        "source_assigned_complex_audio_chirplet_frame_v2"
-                    )
-                case (
-                    (
-                        "finite_product_motion_chirplet_exact_dual_"
-                        "chromatic_field"
-                    ),
-                    "chromatic_motion_field",
-                ):
-                    source_case = "finite_product_motion_chirplet_r3_t1_v1"
-                case (
-                    (
-                        "finite_product_pulse_echo_chirplet_exact_dual_"
-                        "receiver_field"
-                    ),
-                    (
-                        "slow_time_range_beam_maximum_projection_"
-                        "phase_false_color"
-                    ),
-                ):
-                    source_case = "finite_product_pulse_echo_chirplet_v1"
-                case unsupported:
-                    raise TypeError(
-                        "unsupported source-selected functional/presentation: "
-                        f"{unsupported!r}"
-                    )
         case malformed:
             raise TypeError(
                 f"evaluation artifact receipt is malformed: {malformed!r}"

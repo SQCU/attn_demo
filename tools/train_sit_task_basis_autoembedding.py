@@ -39,8 +39,6 @@ from src.data.header import (
     coefficient_population_sigmas,
     precondition_coefficient_values,
     restore_coefficient_values,
-)
-from src.data.task_basis_microbatch_sampling import (
     uniform_task_basis_microbatch_selections,
 )
 from src.data.task_basis_source_case import (
@@ -481,7 +479,7 @@ def train(configuration_path: str | Path) -> Path:
                 )
                 selections = uniform_task_basis_microbatch_selections(
                     population,
-                    members,
+                    tuple(member.name for member in members),
                     presented_documents_by_source,
                     first_document_ordinal,
                     shape.microbatch_size,

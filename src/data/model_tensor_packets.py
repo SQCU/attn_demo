@@ -9,17 +9,17 @@ from .basis_refinement_graph import (
     realized_refinement_field,
 )
 from .basis_rows import (
+    COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
     PackedBasisGraphField,
     PackedBasisLayout,
     PackedBasisRowLayout,
     PackedBasisRateObservations,
     PackedBasisRows,
-    coefficient_row_projection_family_ids,
+    REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
     select_basis_layout_rows,
 )
 from .document_lowering import (
     SelectedTaskBasisDocuments,
-    complete_task_basis_rows,
 )
 from .coefficient_population_preconditioning import (
     PackedCoefficientPopulationSigma,
@@ -226,20 +226,30 @@ def _pack_graph_field_values(
 
 
 def _complete_basis_layout(
-    rows: PackedBasisRows,
+    rows: PackedBasisRowLayout,
     population_sigma_positions: torch.Tensor,
     population_sigma: PackedCoefficientPopulationSigma,
 ) -> PackedBasisLayout:
     """Bind source rows to shared graph-stage and population operands."""
 
     return PackedBasisLayout(
-        rows=rows.layout,
+        rows=rows,
         complete_row_storage_positions=torch.arange(
-            rows.values.shape[0],
+            rows.addresses.shape[0],
             dtype=torch.int64,
-            device=rows.values.device,
+            device=rows.addresses.device,
         ),
-        projection_family_ids=coefficient_row_projection_family_ids(rows),
+        projection_family_ids=torch.where(
+            rows.refinement_stages.eq(0),
+            rows.refinement_stages.new_full(
+                rows.refinement_stages.shape,
+                COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
+            ),
+            rows.refinement_stages.new_full(
+                rows.refinement_stages.shape,
+                REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+            ),
+        ),
         population_sigma_positions=population_sigma_positions,
         population_sigma=population_sigma,
     )
@@ -271,9 +281,8 @@ def task_basis_encoder_packet(
         complete_topology,
         documents.realized_topology,
     )
-    complete_rows = complete_task_basis_rows(documents.complete)
     complete_layout = _complete_basis_layout(
-        complete_rows,
+        documents.complete.layout.prepared.rows,
         coefficient_preconditioning.complete_row_sigma_positions,
         coefficient_preconditioning.population,
     )

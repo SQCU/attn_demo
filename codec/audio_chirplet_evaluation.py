@@ -92,6 +92,7 @@ def publish_audio_chirplet_evaluation_artifacts(
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
+    source_case_identity: str,
     configuration: Mapping[str, object],
 ) -> SourceFormArtifactArrival | None:
     """Publish only selected waveform forms and their ``4 * difference``."""
@@ -116,6 +117,7 @@ def publish_audio_chirplet_evaluation_artifacts(
         selected,
         target_waveforms,
         reconstruction_waveforms,
+        source_case=source_case_identity,
         selection=selection_preparation,
         selection_replay_seed=selection_replay_seed,
         representative_source_identities=representative_source_identities,
