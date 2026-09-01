@@ -27,6 +27,8 @@ from src.data.header import (
     PackedEpsilonZTCCensoredSequenceLayout,
     PreparedEpsilonZTCRelation,
     exclusive_prefix_offsets,
+    packed_owner_ids,
+    packed_owner_local_positions,
 )
 
 
@@ -136,26 +138,16 @@ def _transpose_packed_block_relation(
         dtype=torch.int64,
         device=counts.device,
     )
-    pair_queries = torch.repeat_interleave(query_blocks, counts)
     pair_offsets = exclusive_prefix_offsets(counts)
-    pair_ordinals = (
-        torch.arange(pair_queries.shape[0], device=counts.device)
-        - pair_offsets.index_select(0, pair_queries)
-    )
+    pair_queries = packed_owner_ids(pair_offsets)
+    pair_ordinals = packed_owner_local_positions(pair_offsets)
     pair_keys = indices[pair_queries, pair_ordinals]
     order = torch.argsort(pair_keys, stable=True)
     ordered_keys = pair_keys.index_select(0, order)
     ordered_queries = pair_queries.index_select(0, order)
     key_counts = torch.bincount(ordered_keys, minlength=key_block_count)
     key_offsets = exclusive_prefix_offsets(key_counts)
-    pair_key_rows = torch.repeat_interleave(
-        torch.arange(
-            key_block_count,
-            dtype=torch.int64,
-            device=counts.device,
-        ),
-        key_counts,
-    )
+    pair_key_rows = packed_owner_ids(key_offsets)
     local_positions = (
         torch.arange(ordered_queries.shape[0], device=counts.device)
         - key_offsets.index_select(0, pair_key_rows)

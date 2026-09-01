@@ -19,7 +19,7 @@ from .header import (
     document_coefficient_row_l2_rms,
     dyadic_product_schedule,
     exclusive_prefix_offsets,
-    packed_document_ids,
+    packed_owner_ids,
     lower_declared_documents,
     plane_morton_order,
     refinement_schedule_event_rows,
@@ -285,7 +285,7 @@ def _haar_document_reductions_relation(
         device=device,
     )
     root_offsets = exclusive_prefix_offsets(root_counts)
-    root_document_ids = packed_document_ids(root_offsets)
+    root_document_ids = packed_owner_ids(root_offsets)
     root_span_positions = torch.cat(
         tuple(
             document.root_span_positions + root_offsets[position]

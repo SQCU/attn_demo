@@ -25,7 +25,7 @@ from .header import (
     coefficient_population_sigmas,
     exclusive_prefix_offsets,
     finalize_normalized_group_histogram_kl,
-    packed_document_ids,
+    packed_owner_ids,
     primary_task_basis_document_metrics,
     weighted_grouped_coordinate_covariance,
 )
@@ -176,7 +176,7 @@ def _compact_audio_time_bins(
         + occupied.to(torch.int64)
     )
     group_offsets = exclusive_prefix_offsets(group_counts)
-    document_ids = packed_document_ids(group_offsets)
+    document_ids = packed_owner_ids(group_offsets)
     group_positions = torch.arange(
         document_ids.shape[0],
         dtype=torch.int64,

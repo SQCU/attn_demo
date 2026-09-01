@@ -15,8 +15,8 @@ import torch
 
 from .source_sampling import (
     exclusive_prefix_offsets,
-    packed_document_ids,
-    packed_local_positions,
+    packed_owner_ids,
+    packed_owner_local_positions,
 )
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
@@ -154,11 +154,11 @@ def pack_basis_geometry(
     event_ends = event_begins + event_counts
     source_begins = event_ends
 
-    axis_documents = packed_document_ids(axis_document_offsets)
+    axis_documents = packed_owner_ids(axis_document_offsets)
     axis_positions = (
         document_row_offsets.index_select(0, axis_documents)
         + axis_begins.index_select(0, axis_documents)
-        + packed_local_positions(axis_document_offsets)
+        + packed_owner_local_positions(axis_document_offsets)
     )
     output[axis_positions, BASIS_GEOMETRY_RECORD_TAG_COLUMN] = (
         BASIS_GEOMETRY_AXIS_RECORD
@@ -168,13 +168,13 @@ def pack_basis_geometry(
         AXIS_LOCAL_ORDINAL_COLUMN : AXIS_DIGIT_COUNT_COLUMN + 1,
     ] = axis_rows.to(torch.int64)
 
-    event_documents = packed_document_ids(
+    event_documents = packed_owner_ids(
         refinement_stage_event_document_offsets
     )
     event_positions = (
         document_row_offsets.index_select(0, event_documents)
         + event_begins.index_select(0, event_documents)
-        + packed_local_positions(refinement_stage_event_document_offsets)
+        + packed_owner_local_positions(refinement_stage_event_document_offsets)
     )
     output[event_positions, BASIS_GEOMETRY_RECORD_TAG_COLUMN] = (
         BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD
@@ -185,11 +185,11 @@ def pack_basis_geometry(
         + 1,
     ] = refinement_stage_event_rows.to(torch.int64)
 
-    source_documents = packed_document_ids(source_document_offsets)
+    source_documents = packed_owner_ids(source_document_offsets)
     source_positions = (
         document_row_offsets.index_select(0, source_documents)
         + source_begins.index_select(0, source_documents)
-        + packed_local_positions(source_document_offsets)
+        + packed_owner_local_positions(source_document_offsets)
     )
     output[source_positions, BASIS_GEOMETRY_RECORD_TAG_COLUMN] = (
         BASIS_GEOMETRY_SOURCE_RECORD

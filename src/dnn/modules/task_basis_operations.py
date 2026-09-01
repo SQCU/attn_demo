@@ -29,7 +29,7 @@ from src.data.header import (
     live_scalar_mask,
     local_causal_cone_starts,
     maximal_capacity_partition,
-    packed_document_ids,
+    packed_owner_ids,
     precondition_coefficient_values,
     prepare_epsilon_ztc_relation,
     restore_coefficient_values,
@@ -329,7 +329,7 @@ def _concatenate_document_token_sequences(
         lengths,
         strict=True,
     ):
-        source_documents = packed_document_ids(sequence.document_offsets)
+        source_documents = packed_owner_ids(sequence.document_offsets)
         source_positions = torch.arange(
             source_documents.shape[0],
             device=token_ids.device,
@@ -360,7 +360,7 @@ def _geometry_token_documents(
 ) -> PackedTokenDocuments:
     """Recover the exact first prefix from its fixed RVQ framing token."""
 
-    documents = packed_document_ids(document_offsets)
+    documents = packed_owner_ids(document_offsets)
     local_ordinals = (
         torch.arange(token_ids.shape[0], device=token_ids.device)
         - document_offsets.index_select(0, documents)
@@ -397,7 +397,7 @@ def _metadata_field_token_documents(
     counts: torch.Tensor,
     namespace: int,
 ) -> PackedTokenDocuments:
-    documents = packed_document_ids(document_offsets)
+    documents = packed_owner_ids(document_offsets)
     local_ordinals = (
         torch.arange(token_ids.shape[0], device=token_ids.device)
         - document_offsets.index_select(0, documents)
@@ -472,7 +472,7 @@ def _geometry_rvq_fit_contribution(
         row_fit_numerator = row_fit_numerator + row_fit * active_float
         row_fit_count = row_fit_count + active_float
     document_count = rows.document_row_offsets.shape[0] - 1
-    document_ids = packed_document_ids(rows.document_row_offsets)
+    document_ids = packed_owner_ids(rows.document_row_offsets)
     document_fit_numerator = document_sum(
         row_fit_numerator,
         document_ids,
@@ -720,7 +720,7 @@ def _literal_token_document_prefix(
     document_offsets: torch.Tensor,
     prefix_counts: torch.Tensor,
 ) -> PackedTokenDocuments:
-    documents = packed_document_ids(document_offsets)
+    documents = packed_owner_ids(document_offsets)
     local_ordinals = (
         torch.arange(token_ids.shape[0], device=token_ids.device)
         - document_offsets.index_select(0, documents)

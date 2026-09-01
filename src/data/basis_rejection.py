@@ -28,6 +28,8 @@ from .product_refinement import bounded_maximum_stage
 from .source_sampling import (
     exclusive_prefix_offsets,
     mix_uint64,
+    packed_owner_ids,
+    packed_owner_local_positions,
     unsigned_remainder,
 )
 from .task_basis_types import UniformIntegerCoefficientRowBudgetDistribution
@@ -427,19 +429,8 @@ def epsilon_ztc_complete_coefficient_row_pdf(
         edge_documents,
     )
     edge_atom_offsets = exclusive_prefix_offsets(atom_counts)
-    edge_positions = torch.repeat_interleave(
-        torch.arange(
-            child_nodes.shape[0],
-            dtype=torch.int64,
-            device=child_nodes.device,
-        ),
-        atom_counts,
-    )
-    local_atom_positions = torch.arange(
-        edge_positions.shape[0],
-        dtype=torch.int64,
-        device=child_nodes.device,
-    ) - torch.repeat_interleave(edge_atom_offsets[:-1], atom_counts)
+    edge_positions = packed_owner_ids(edge_atom_offsets)
+    local_atom_positions = packed_owner_local_positions(edge_atom_offsets)
     paired_documents = edge_documents.index_select(0, edge_positions)
     atom_positions = rate_document_offsets.index_select(
         0,

@@ -12,7 +12,7 @@ from .basis_rows import PackedBasisRows
 from .coefficients import coefficient_band_slices
 from .haar import haar_idwt2
 from .sampled_fields import PackedSampledFields
-from .source_sampling import exclusive_prefix_offsets, packed_document_ids
+from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
 HAAR_SYNTHESIS_LEVEL_COUNT_RECORD = 7100
@@ -44,7 +44,7 @@ def haar_synthesis_geometry(
         geometry_schema.AXIS_RECORD_USED_COLUMN_COUNT,
     ]
     axis_counts = axis_records.document_row_offsets.diff()
-    axis_documents = packed_document_ids(axis_records.document_row_offsets)
+    axis_documents = packed_owner_ids(axis_records.document_row_offsets)
     axis_ordinals = axis_rows[:, geometry_schema.AXIS_VALUE_LOCAL_ORDINAL]
     admitted_axes = axis_ordinals.ge(0) & axis_ordinals.lt(2)
     admitted_documents = axis_documents[admitted_axes]
@@ -77,7 +77,7 @@ def haar_synthesis_geometry(
             :, geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN
         ].eq(HAAR_SYNTHESIS_LEVEL_COUNT_RECORD)
     ]
-    haar_record_documents = packed_document_ids(
+    haar_record_documents = packed_owner_ids(
         source_records.document_row_offsets
     )[
         source_records.values[

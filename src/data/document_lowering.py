@@ -26,7 +26,7 @@ from typing import NamedTuple
 
 import torch
 
-from .source_sampling import exclusive_prefix_offsets, packed_document_ids
+from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
@@ -86,7 +86,7 @@ def concatenate_geometry_payload_rows(
     )
     preceding = torch.zeros_like(total_counts)
     for relation, counts in zip(relations, relation_counts, strict=True):
-        row_documents = packed_document_ids(relation.document_offsets)
+        row_documents = packed_owner_ids(relation.document_offsets)
         local_positions = (
             torch.arange(
                 relation.values.shape[0],

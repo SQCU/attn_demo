@@ -27,7 +27,7 @@ from .finite_product_chirplet import (
     coarse_to_fine_pyramid_inverse,
 )
 from .sampled_fields import PackedSampledFields
-from .source_sampling import exclusive_prefix_offsets, packed_document_ids
+from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
 class RecoveredAudioChirpletFunctional(NamedTuple):
@@ -69,7 +69,7 @@ def recovered_audio_chirplet_functional(
         geometry,
         geometry_schema.BASIS_GEOMETRY_SOURCE_RECORD,
     )
-    documents = packed_document_ids(sources.document_row_offsets)
+    documents = packed_owner_ids(sources.document_row_offsets)
     tags = sources.values[
         :,
         geometry_schema.SOURCE_RECORD_LOCAL_TAG_COLUMN,

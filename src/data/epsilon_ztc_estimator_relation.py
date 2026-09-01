@@ -16,7 +16,7 @@ from typing import NamedTuple
 import torch
 
 from .model_tensor_packets import BasisEncoderTensorPacket
-from .source_sampling import exclusive_prefix_offsets, packed_document_ids
+from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
 class PackedEpsilonZTCCandidateEdges(NamedTuple):
@@ -204,8 +204,8 @@ def _packed_censored_positions(
     sequence_offsets = exclusive_prefix_offsets(
         geometry_counts + coefficient_counts
     )
-    geometry_documents = packed_document_ids(geometry_offsets)
-    coefficient_documents = packed_document_ids(coefficient_document_offsets)
+    geometry_documents = packed_owner_ids(geometry_offsets)
+    coefficient_documents = packed_owner_ids(coefficient_document_offsets)
     geometry_key_positions = (
         torch.arange(geometry_offsets[-1], device=geometry_counts.device)
         + coefficient_document_offsets.index_select(0, geometry_documents)
@@ -232,7 +232,7 @@ def _packed_censored_positions(
         coefficient_key_positions,
         coefficient_sequence_positions,
     )
-    document_ids = packed_document_ids(sequence_offsets)
+    document_ids = packed_owner_ids(sequence_offsets)
     return (
         sequence_offsets,
         document_ids,

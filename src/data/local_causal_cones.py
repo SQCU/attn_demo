@@ -33,7 +33,11 @@ from __future__ import annotations
 
 import torch
 
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import (
+    exclusive_prefix_offsets,
+    packed_owner_ids,
+    packed_owner_local_positions,
+)
 
 
 def local_causal_predecessor_starts(
@@ -159,13 +163,10 @@ def union_rows(
         )
     )
     run_lengths = run_stops - run_starts + 1
-    run_offsets = exclusive_prefix_offsets(run_lengths)[:-1]
-    within = torch.arange(
-        int(run_lengths.sum()),
-        dtype=torch.int64,
-        device=cone_starts.device,
-    ) - torch.repeat_interleave(run_offsets, run_lengths)
-    return torch.repeat_interleave(run_starts, run_lengths) + within
+    run_offsets = exclusive_prefix_offsets(run_lengths)
+    run_ids = packed_owner_ids(run_offsets)
+    within = packed_owner_local_positions(run_offsets)
+    return run_starts.index_select(0, run_ids) + within
 
 
 def local_causal_reachable_rows(

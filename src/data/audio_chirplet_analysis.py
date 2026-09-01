@@ -40,7 +40,7 @@ from .header import (
     live_row_energy,
     lower_declared_documents,
     mix_uint64,
-    packed_document_ids,
+    packed_owner_ids,
     refinement_schedule_event_rows,
     stacked_axis_records,
     unsigned_remainder,
@@ -137,7 +137,7 @@ def _packed_windows(
         rounding_mode="floor",
     )
     window_offsets = exclusive_prefix_offsets(window_counts)
-    documents = packed_document_ids(window_offsets)
+    documents = packed_owner_ids(window_offsets)
     ordinals = (
         torch.arange(
             int(window_offsets[-1]),

@@ -96,8 +96,8 @@ from .source_sampling import (
     integer_range,
     mix_uint64,
     mixed_stream_seed,
-    packed_document_ids,
-    packed_local_positions,
+    packed_owner_ids,
+    packed_owner_local_positions,
     unsigned_remainder,
 )
 from .basis_rows import (
@@ -332,8 +332,8 @@ def plane_morton_order(
 __all__ = [
     "stacked_axis_records",
     "source_order_values",
-    "packed_local_positions",
-    "packed_document_ids",
+    "packed_owner_local_positions",
+    "packed_owner_ids",
     "live_scalar_mask",
     "live_row_energy",
     "leading_bases",

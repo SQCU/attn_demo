@@ -20,7 +20,11 @@ from typing import NamedTuple
 
 import torch
 
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import (
+    exclusive_prefix_offsets,
+    packed_owner_ids,
+    packed_owner_local_positions,
+)
 
 
 class ProductRefinementSchedule(NamedTuple):
@@ -224,14 +228,7 @@ def _schedule_suffix_divisors(
     axis_digit_ordinals = schedule.stage_event_axis_digit_ordinals.to(device)
     radices = schedule.stage_event_radices.to(device)
     event_counts = schedule.stage_event_offsets.diff().to(device)
-    event_stages = torch.repeat_interleave(
-        torch.arange(
-            event_counts.shape[0],
-            dtype=torch.int64,
-            device=device,
-        ),
-        event_counts,
-    )
+    event_stages = packed_owner_ids(schedule.stage_event_offsets.to(device))
     declared_stages = torch.arange(
         event_counts.shape[0] + 1,
         dtype=torch.int64,
@@ -429,15 +426,9 @@ def _ragged_row_positions(
 
     lengths = offsets.diff().index_select(0, rows)
     output_offsets = exclusive_prefix_offsets(lengths)
-    output_rows = torch.repeat_interleave(
-        torch.arange(rows.shape[0], dtype=torch.int64, device=rows.device),
-        lengths,
-    )
+    output_rows = packed_owner_ids(output_offsets)
     source_rows = rows.index_select(0, output_rows)
-    local_positions = (
-        torch.arange(output_rows.shape[0], dtype=torch.int64, device=rows.device)
-        - output_offsets.index_select(0, output_rows)
-    )
+    local_positions = packed_owner_local_positions(output_offsets)
     source_positions = offsets.index_select(0, source_rows) + local_positions
     return source_positions, output_offsets
 
@@ -969,14 +960,7 @@ def refinement_schedule_event_rows(
     """Materialize the literal five-column stage/event metadata relation."""
 
     event_counts = schedule.stage_event_offsets.diff()
-    stage_ids = torch.repeat_interleave(
-        torch.arange(
-            event_counts.shape[0],
-            dtype=torch.int64,
-            device=event_counts.device,
-        ),
-        event_counts,
-    )
+    stage_ids = packed_owner_ids(schedule.stage_event_offsets)
     event_ordinals = (
         torch.arange(
             schedule.stage_event_axis_ids.shape[0],
@@ -1059,14 +1043,7 @@ def construct_product_refinement_index(
         )
     )
     event_counts = stage_offsets.diff()
-    event_stages = torch.repeat_interleave(
-        torch.arange(
-            event_counts.shape[0],
-            dtype=torch.int64,
-            device=coordinates.device,
-        ),
-        event_counts,
-    )
+    event_stages = packed_owner_ids(stage_offsets)
     document_count = packed_root_spans.document_offsets.shape[0] - 1
     event_count = event_stages.shape[0]
     schedules = PackedProductRefinementSchedules(

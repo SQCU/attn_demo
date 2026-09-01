@@ -14,8 +14,8 @@ from src.data.header import (
     TaskMetricTable,
     mixed_radix_coordinates,
     normalized_group_histogram_kl,
-    packed_document_ids,
-    packed_local_positions,
+    packed_owner_ids,
+    packed_owner_local_positions,
     sum_by,
     task_metric_table,
     weighted_grouped_coordinate_covariance,
@@ -52,8 +52,8 @@ def _packed_field_coordinates(
     """Apply the shared mixed-radix lowering to each ragged document."""
 
     document_count = domain_extents.shape[0]
-    document_ids = packed_document_ids(document_offsets)
-    local_positions = packed_local_positions(document_offsets)
+    document_ids = packed_owner_ids(document_offsets)
+    local_positions = packed_owner_local_positions(document_offsets)
     coordinates = torch.cat(
         tuple(
             mixed_radix_coordinates(

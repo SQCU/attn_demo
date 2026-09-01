@@ -28,7 +28,7 @@ from .product_refinement import (
     descendant_frontiers_for_nodes,
     reindex_product_refinement,
 )
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
 class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
@@ -47,14 +47,7 @@ class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
 def edge_parent_positions(index: ProductRefinementIndex) -> torch.Tensor:
     """THE per-edge parent-position relation over the present CSR children."""
 
-    return torch.repeat_interleave(
-        torch.arange(
-            index.node_stages.shape[0],
-            dtype=torch.int64,
-            device=index.child_positions.device,
-        ),
-        index.child_offsets.diff(),
-    )
+    return packed_owner_ids(index.child_offsets)
 
 
 def critical_refinement_field(

@@ -81,41 +81,29 @@ def unsigned_remainder(
     )
 
 
-__all__ = [
-    "exclusive_prefix_offsets",
-    "mix_uint64",
-    "mixed_stream_seed",
-    "unsigned_remainder",
-]
+def packed_owner_ids(owner_offsets: torch.Tensor) -> torch.Tensor:
+    """Row-aligned owner ids from one arbitrary exclusive-offset relation."""
 
-
-def packed_document_ids(document_offsets):
-    """Row-aligned document ids from one exclusive-offset relation."""
-
-    import torch
-
-    counts = document_offsets.diff()
+    counts = owner_offsets.diff()
     return torch.repeat_interleave(
         torch.arange(
             counts.shape[0],
             dtype=torch.int64,
-            device=document_offsets.device,
+            device=owner_offsets.device,
         ),
         counts,
     )
 
 
-def packed_local_positions(document_offsets):
-    """Row-aligned document-local ordinals from one offset relation."""
+def packed_owner_local_positions(owner_offsets: torch.Tensor) -> torch.Tensor:
+    """Row-aligned owner-local ordinals from one offset relation."""
 
-    import torch
-
-    documents = packed_document_ids(document_offsets)
+    owners = packed_owner_ids(owner_offsets)
     return torch.arange(
-        int(document_offsets[-1]),
+        int(owner_offsets[-1]),
         dtype=torch.int64,
-        device=document_offsets.device,
-    ) - document_offsets.index_select(0, documents)
+        device=owner_offsets.device,
+    ) - owner_offsets.index_select(0, owners)
 
 
 def integer_range(values):
@@ -139,3 +127,15 @@ def float_range(values):
             return float(minimum), float(maximum)
         case unsupported:
             raise TypeError(f"expected a float range, got {unsupported!r}")
+
+
+__all__ = [
+    "exclusive_prefix_offsets",
+    "float_range",
+    "integer_range",
+    "mix_uint64",
+    "mixed_stream_seed",
+    "packed_owner_ids",
+    "packed_owner_local_positions",
+    "unsigned_remainder",
+]
