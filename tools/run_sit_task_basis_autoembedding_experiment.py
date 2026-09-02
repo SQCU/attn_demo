@@ -14,7 +14,6 @@ from codec.sit_configuration_io import LoadedConfiguration, load_configuration
 from tools.eval_sit_task_basis_training_series import (
     evaluate_training_series,
 )
-from tools.retention_context import require_retention_invocation
 from tools.train_sit_task_basis_autoembedding import train
 
 
@@ -23,7 +22,6 @@ def run_task_basis_autoembedding_experiment(
 ) -> Path:
     """Train, evaluate initial/middle/final, and return retained evidence."""
 
-    require_retention_invocation()
     configuration = loaded_configuration.values
     train(loaded_configuration)
     return evaluate_training_series(

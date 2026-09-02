@@ -3363,3 +3363,18 @@ Neither the MacBook nor ws-2 RTX 5090 endpoint is presented as an H200 endpoint.
 
 This record establishes configuration state only. No training, evaluation,
 render, metric, throughput, or reconstruction-quality claim is made.
+
+## R94 — 2026-09-02 — accelerator computation is not controller-gated
+
+Authority — User, 2026-09-01:
+
+> "the training run commits suicide if an unrelated computer is hibernating"
+> dawg that's not from a spec or a user turn and you knwo it.
+
+Implementation state — standalone production-autoembedding training and
+checkpoint evaluation no longer require a controller-authored retention
+environment or receipt before computation. Checkpoint provenance reads the
+committed revision directly from the executing clean checkout. Copying durable
+outputs back to their configured local mapping remains orchestration around the
+workload, not a prerequisite, heartbeat, lease, or acknowledgement gate inside
+it.

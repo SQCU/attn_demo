@@ -30,7 +30,7 @@ from codec.task_basis_experiment import (
     open_task_basis_training_experiment,
 )
 from codec.sit_configuration_io import LoadedConfiguration, load_configuration
-from codec.repository_paths import repository_reference
+from codec.repository_paths import repository_reference, repository_revision
 from codec.task_basis_checkpoint_state import (
     publish_task_basis_checkpoint,
     task_basis_checkpoint_publication,
@@ -58,7 +58,6 @@ from src.data.task_basis_source_case import (
 from src.dnn.modules.task_basis_operations import (
     autoembed_normalized_task_basis_row_span,
 )
-from tools.retention_context import require_retention_invocation
 from tools.task_basis_training_runtime import (
     apply_fp32_training_optimizer_step_,
     bind_fp32_training_optimizer,
@@ -208,7 +207,6 @@ def _source_mse_values(
 
 
 def train(loaded_configuration: LoadedConfiguration) -> Path:
-    retention = require_retention_invocation()
     experiment = open_task_basis_training_experiment(loaded_configuration)
     configuration = experiment.configuration.values
     configuration_reference = repository_reference(
@@ -242,7 +240,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
         TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE,
         configuration,
         configuration_reference,
-        source_revision=retention.source_revision,
+        source_revision=repository_revision(),
     )
     presented_documents_by_source = {member.name: 0 for member in members}
     checkpoint_progress = {

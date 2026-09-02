@@ -12,7 +12,6 @@ sys.path.insert(0, str(ROOT))
 
 from codec.sit_task_basis_checkpoint_evaluation import evaluate_checkpoint
 from codec.sit_configuration_io import load_configuration, merge_configuration
-from tools.retention_context import require_retention_invocation
 
 
 def main() -> None:
@@ -25,7 +24,6 @@ def main() -> None:
     parser.add_argument("--source-identity", action="append", type=int)
     parser.add_argument("--omit-artifacts", action="store_true")
     arguments = parser.parse_args()
-    require_retention_invocation()
     loaded_configuration = load_configuration(arguments.configuration)
     match (arguments.source_member, arguments.source_identity):
         case (None, None):
