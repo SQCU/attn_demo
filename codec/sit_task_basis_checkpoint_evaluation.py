@@ -591,7 +591,9 @@ def _evaluate_selection_product(
     policy: TaskBasisCheckpointPolicy,
 ) -> None:
     active_members = tuple(
-        member for member in members if product in member.selection_products
+        member
+        for member in members
+        if product in member.population.selection_products
     )
     runtime = complete_coefficient_row_pdf_runtime(
         complete_coefficient_pdf_runtimes,
