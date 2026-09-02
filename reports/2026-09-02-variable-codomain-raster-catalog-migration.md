@@ -1,39 +1,52 @@
-# Variable-codomain immutable raster catalog migration
+# Variable-codomain packed raster catalog migration
 
-Publisher revision `1735f867` replaces the RGB-only raster catalog contract
-with the single `attn_demo_immutable_raster_catalog_v2` algebra. Every member
-now declares its positive `runtime_scalar_count`, exact Pillow image format and
-mode under `interleaved_uint8_divide_255_v1`, and the three source-authored
-scalar-lane positions used by the RGB presentation functional. There is no v1
-parser, compatibility alias, width-inferred decoder, or Haar/model-side RGB
-branch.
+The v2 singleton-blob publication described by the earlier version of this
+record is superseded and is not current configuration authority. Implementation
+revision `e6ad88d5` and configuration revision `85647310` establish the sole
+`attn_demo_immutable_raster_catalog_v3` algebra. No v1/v2 parser, source case,
+descriptor fragment, compatibility alias, or fallback remains active.
 
-The canonical catalogs were republished from their unchanged source PNGs by
-the committed publisher into durable external replicas:
+Each dataset now has exactly two immutable blobs: one compact catalog and one
+packed payload. The catalog stores one distinct encoding record, one distinct
+source-authored RGB presentation record, and member rows whose integer foreign
+keys reference those tables. Member byte offsets must equal the exclusive
+prefix of positive member lengths, the ranges must exactly cover the payload,
+and both every member range and the whole payload carry SHA-256 identities.
+Dataset-service materialization requests only selected ranges from the shared
+payload.
 
-- `/Users/mdot/dataset-runtime/attn_demo_animatrix_raster_catalog_v2`
-  contains 1,152 image members. Dataset digest
-  `659cafd413c8572117b0f8800651da1bca3f6cd46da54751dc1049e4ef68bebf`;
+The committed publisher produced these durable external replicas from the
+unchanged canonical PNG populations:
+
+- `/Users/mdot/dataset-runtime/attn_demo_animatrix_raster_catalog_v3` contains
+  1,152 members in a 1,274,502,188-byte payload. Dataset digest
+  `0af415e32599bd20b267b0777f594b7438336d2672781000d624ed15e8eff796`;
   catalog SHA-256
-  `99d9069dff47947394823019538a4cc75b89656ff7aba90997644506f1b25ec0`.
-- `/Users/mdot/dataset-runtime/attn_demo_utena_raster_catalog_v2`
-  contains 1,248 image members. Dataset digest
-  `b5d5627759a2197560020c7ed90ac5d6cb82e5d81f7a59e25cb0051bdb25c6f6`;
+  `caa66d21afa984bb50a881d67f8b60e133f42d337ad601ac0b321c74370592f9`;
+  payload SHA-256
+  `b6537672d8ac874e7398fa5e022ca031b1cb16ef24e7653c9027307088d8a32f`.
+- `/Users/mdot/dataset-runtime/attn_demo_utena_raster_catalog_v3` contains
+  1,248 members in a 7,266,147,314-byte payload. Dataset digest
+  `fa246234d9e18329a8760489c28a50ac3b64424e9c722f347837f47b9be07724`;
   catalog SHA-256
-  `c74a96d387f4f65623f444056871e2ffb17a309746dc6005b9644c28c8574eeb`.
+  `bc2fb27c3796e9d891ddcbe0977e85910ee0c56a4e701fa52f8c155805fbcfa5`;
+  payload SHA-256
+  `5b0456dba817dda854909449fea517c63879de566f09f5ce476e810b106f0149`.
 
-Both publications used hard links to the existing immutable member bytes.
-Their member order, names, byte counts, SHA-256 identities, native shapes,
-`uint8 / 255` sampled values, identity RGB lane functional `[0, 1, 2]`, Haar
-addresses, and measured RGB population preconditioning therefore remain
-unchanged. Only the catalog bytes, dataset identity/digest, and repository
-descriptor fragments change. The R90/R91 v1 records remain historical evidence
-for the byte-identical RGB populations; they are not current configuration
-authority.
+Complete mechanical verification traversed all 2,400 v3 member ranges. Every
+ordinal, byte length, member SHA-256, height, and width equals the corresponding
+v2 member, every offset equals the running exclusive prefix, every per-range
+hash matches its payload bytes, and both whole-payload hashes match their
+descriptors. Public dataset-service range reads and the v3 loader were also
+exercised at the first, middle, and last ordinal of each population. All six
+decoded float32 tensors exactly equal the prior `uint8 * (1 / 255)` numeric law;
+all six retain the explicit RGB lane functional `[0, 1, 2]`.
 
-Below source integration, `PackedSampledFields`, Haar analysis/synthesis,
-coefficient packets, model embedding/unembedding, and losses use the physical
-high-water tensor width together with per-document live scalar counts. RGB
-histograms, opponent chroma, and PNG presentation receive only fields produced
-by the explicit source-authored lane-to-RGB functional. Generic sampled-field
-MSE and spatial metrics continue to consume every live source lane.
+Every encoding record declares positive `runtime_scalar_count`, Pillow format
+and mode, and the exact interleaved unsigned-byte amplitude law. Below source
+integration, `PackedSampledFields`, Haar analysis/synthesis, coefficient
+packets, model embedding/unembedding, and losses remain source-neutral and use
+per-document live scalar counts. RGB histograms, opponent chroma, and display
+receive only fields produced by the explicit source-authored lane-to-RGB
+functional; generic sampled-field MSE and spatial metrics consume every live
+source lane.
