@@ -224,7 +224,7 @@ def open_task_basis_source(
                         pin_memory=device.type == "cuda",
                         device=device,
                     )
-                case {"case": "immutable_raster_catalog_v2"}:
+                case {"case": "immutable_raster_catalog_v3"}:
                     configuration = (
                         raster_catalog_source_configuration_from_mapping(
                             dataset_configuration,

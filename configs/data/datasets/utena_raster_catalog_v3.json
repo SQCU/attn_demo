@@ -1,0 +1,26 @@
+{
+  "task_basis_source_members": {
+    "haar_utena_raster": {
+      "dataset": {
+        "case": "content_addressed_blobs_v1",
+        "descriptor": {
+          "format": "attn_demo_dataset_v1",
+          "identity": "attn_demo_utena_raster_catalog_v3",
+          "digest": "fa246234d9e18329a8760489c28a50ac3b64424e9c722f347837f47b9be07724",
+          "blobs": [
+            {
+              "name": "raster_catalog.json",
+              "sha256": "bc2fb27c3796e9d891ddcbe0977e85910ee0c56a4e701fa52f8c155805fbcfa5",
+              "byte_length": 947292
+            },
+            {
+              "name": "raster_payload.bin",
+              "sha256": "5b0456dba817dda854909449fea517c63879de566f09f5ce476e810b106f0149",
+              "byte_length": 7266147314
+            }
+          ]
+        }
+      }
+    }
+  }
+}

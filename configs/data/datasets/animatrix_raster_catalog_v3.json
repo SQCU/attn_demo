@@ -1,0 +1,26 @@
+{
+  "task_basis_source_members": {
+    "haar_animatrix_raster": {
+      "dataset": {
+        "case": "content_addressed_blobs_v1",
+        "descriptor": {
+          "format": "attn_demo_dataset_v1",
+          "identity": "attn_demo_animatrix_raster_catalog_v3",
+          "digest": "0af415e32599bd20b267b0777f594b7438336d2672781000d624ed15e8eff796",
+          "blobs": [
+            {
+              "name": "raster_catalog.json",
+              "sha256": "caa66d21afa984bb50a881d67f8b60e133f42d337ad601ac0b321c74370592f9",
+              "byte_length": 861598
+            },
+            {
+              "name": "raster_payload.bin",
+              "sha256": "b6537672d8ac874e7398fa5e022ca031b1cb16ef24e7653c9027307088d8a32f",
+              "byte_length": 1274502188
+            }
+          ]
+        }
+      }
+    }
+  }
+}
