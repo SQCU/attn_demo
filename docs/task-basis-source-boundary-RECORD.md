@@ -3094,3 +3094,38 @@ empty; `git diff --check` passes. This is static integration evidence only.
 Repository source and configuration have not yet been executed at this dirty
 revision, no test or fixture was created, and pytest was not invoked. The exact
 revision must be committed and pushed before local or workstation execution.
+
+## R86 — 2026-09-01 — pushed whole-repository integration evidence
+
+Implementation evidence — revision
+`33bb6c6749665430d84e83895170bbed19aa6214` was committed with the complete
+non-ignored worktree and pushed to `origin/main` and
+`ws2hub/runtime/shared-representation-collapse` before any repository source or
+configuration was executed.
+
+On the Mac, whole-tree bytecode compilation completed for `src`, `codec`,
+`tools`, and the two retained procedural Among Us source assets. All 43 JSON
+configuration files then folded successfully through the one
+`LoadedConfiguration` import algebra. The wider shared import closure reached
+the known host-environment boundary in the pinned external
+`de_fault_transformer` package: its adaptive scalar projection imports Triton,
+which is not installed on this Mac. The failure occurred outside this
+repository before the changed accelerator modules were imported.
+
+On ws-2, the pushed workstation branch resolved to the exact same revision. A
+new clean detached worktree at `/home/user/attn_demo-runtime-33bb6c67` compiled
+the same complete source surface, folded all 43 configurations, and imported
+`src.data.header`, source operations, checkpoint state, typed evaluation
+reports, the shared checkpoint evaluator, the production-autoembedding
+binding, the shared training runtime, and the remote retention controller.
+Bytecode was redirected to an explicit temporary directory outside the
+checkout. The checkout remained clean and an exit trap removed both the
+temporary worktree and bytecode directory; a following read-only check
+confirmed that the worktree was absent and the workstation branch still named
+the exact revision.
+
+No test or fixture was created, pytest was not invoked, and no training,
+checkpoint evaluation, benchmark, artifact publication, or numerical-quality
+claim was made. This receipt establishes import/configuration integration and
+clean pushed-revision execution only; the retained four-source acceptance run
+remains a separate unfinished AGENDA item.
