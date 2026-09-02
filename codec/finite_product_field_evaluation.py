@@ -11,9 +11,11 @@ from codec.document_presentation import (
     SourceFormArtifactArrival,
     SourceFormArtifactIdentity,
     SourceFormVideoPresentation,
-    publish_source_form_video_artifacts,
+    publish_source_form_artifacts,
+    source_form_video_stream,
 )
 from codec.field_temporal_metric_relation import (
+    SampledFieldSourceFormFunctional,
     selected_representative_packed_field_pairs,
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
@@ -24,12 +26,14 @@ from src.data.header import (
 )
 
 
-MOTION_FIELD_SOURCE_FORM_FUNCTIONAL = (
-    "finite_product_motion_chirplet_exact_dual_chromatic_field"
+MOTION_FIELD_SOURCE_FORM_FUNCTIONAL = SampledFieldSourceFormFunctional(
+    "finite_product_motion_chirplet_exact_dual_chromatic_field",
+    "error_after_finite_product_motion_chirplet_exact_dual_chromatic_field_mse",
 )
 MOTION_FIELD_PRESENTATION_FUNCTIONAL = "chromatic_motion_field"
-PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL = (
-    "finite_product_pulse_echo_chirplet_exact_dual_receiver_field"
+PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL = SampledFieldSourceFormFunctional(
+    "finite_product_pulse_echo_chirplet_exact_dual_receiver_field",
+    "error_after_finite_product_pulse_echo_chirplet_exact_dual_receiver_field_mse",
 )
 PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL = (
     "slow_time_range_beam_maximum_projection_phase_false_color"
@@ -75,29 +79,34 @@ def _publish_finite_product_field_evaluation_artifacts(
     source_case_identity: str,
     configuration: Mapping[str, object],
     *,
-    source_form_functional: str,
+    source_form_functional: SampledFieldSourceFormFunctional,
     presentation_functional: str,
 ) -> SourceFormArtifactArrival | None:
     """Publish one explicitly presented finite-product field pair."""
 
-    return publish_source_form_video_artifacts(
+    presentation = SourceFormVideoPresentation(
+        int(configuration["video_size"]),
+        int(configuration["video_frame_rate"]),
+        float(configuration["difference_magnification"]),
+    )
+    return publish_source_form_artifacts(
         device,
         selected,
-        presented_targets,
-        presented_reconstructions,
+        source_form_video_stream(
+            presented_targets,
+            presented_reconstructions,
+            device,
+            presentation,
+        ),
         SourceFormArtifactIdentity(
             source_case_identity,
-            source_form_functional,
+            source_form_functional.basis_name,
             presentation_functional,
             selection_preparation,
             selection_replay_seed,
             representative_source_identities,
         ),
-        SourceFormVideoPresentation(
-            int(configuration["video_size"]),
-            int(configuration["video_frame_rate"]),
-            float(configuration["difference_magnification"]),
-        ),
+        presentation,
     )
 
 

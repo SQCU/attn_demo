@@ -4,8 +4,9 @@
     {"merge": "configs/data/sources/parametric_scene_motion_chirplet.json"},
     {"merge": "configs/data/populations/motion_chirplet_uniform_v1.json"},
     {"merge": "configs/evaluation/motion_chirplet_task_basis.json"},
+    {"merge": "configs/presentation/task_basis_metric_figures.json"},
     {"merge": "configs/presentation/motion_chirplet_training_evidence.json"},
-    {"merge": "configs/training/sit_task_basis_10min_h200.json"},
+    {"merge": "configs/training/sit_task_basis_10min.json"},
     {"apply_execution_recipe": "configs/execution/sit_bf16_portable.json"}
   ],
   "name": "sit_motion_chirplet_autoencoding_10min_h200",

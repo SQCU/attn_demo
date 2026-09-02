@@ -8,6 +8,8 @@ from dc_attention import lower_block_mask_to_csr
 
 from src.data.header import exclusive_prefix_offsets
 
+from .capacity_execution import ATTENTION_BLOCK_SIZE
+
 
 class SparseAttentionBandTensors(NamedTuple):
     """Exact O(K) operands for one packed local-causal BlockMask."""
@@ -147,7 +149,6 @@ def _sparse_packed_local_causal_block_tensors(
 
 def _build_sparse_packed_local_causal_block_mask_from_tensors(
     *,
-    document_offsets: torch.Tensor,
     positions: torch.Tensor,
     logical_row_terminal: torch.Tensor,
     local_window: int,
@@ -214,7 +215,7 @@ def build_capacity_padded_local_causal_block_mask(
     positions: torch.Tensor,
     local_window: int,
     row_terminal: torch.Tensor,
-    block_size: int = 128,
+    block_size: int = ATTENTION_BLOCK_SIZE,
 ) -> BlockMask:
     """Mask over one fixed-capacity padded relation, voided past the terminal.
 
@@ -231,7 +232,6 @@ def build_capacity_padded_local_causal_block_mask(
         block_size,
     )
     return _build_sparse_packed_local_causal_block_mask_from_tensors(
-        document_offsets=document_offsets,
         positions=positions,
         logical_row_terminal=row_terminal,
         local_window=local_window,

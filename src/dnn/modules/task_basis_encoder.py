@@ -14,11 +14,8 @@ from src.data.header import (
 )
 
 from .packed_causal_transformer import PackedCausalTransformer
-from .epsilon_ztc_estimator import EpsilonZTCEstimator, EpsilonZTCEstimatorPair
+from .epsilon_ztc_estimator import EpsilonZTCEstimator
 from .projection_initialization import initialize_identity_projection_
-from .packed_literal_prefix import (
-    PackedLiteralPrefixEmbedding,
-)
 from .task_basis_graph_field_rvq import GraphFieldResidualVQ
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import (
@@ -42,12 +39,6 @@ class PreparedEpsilonZTCEncoding(NamedTuple):
 
     relation: PreparedEpsilonZTCRelation
     geometry_token_ids: torch.Tensor
-
-
-class TaskBasisEncoderOutput(NamedTuple):
-    metadata_tokens: PackedTaskBasisMetadataTokens
-    decoded_metadata: DecodedTaskBasisMetadata
-    epsilon_ztc: EpsilonZTCEstimatorPair
 
 
 class TaskBasisEncoder(nn.Module):
@@ -74,10 +65,8 @@ class TaskBasisEncoder(nn.Module):
             config.realized_sparsity_rvq,
             device=device,
         )
-        self.metadata_embedding = PackedLiteralPrefixEmbedding(
-            self.metadata_rvq.token_layout.vocabulary_limit
-            + self.intrinsic_sparsity_rvq.vocabulary_size
-            + self.realized_sparsity_rvq.vocabulary_size,
+        self.metadata_embedding = nn.Embedding(
+            config.metadata_vocabulary_size,
             config.hidden_dim,
             device=device,
             dtype=dtype,

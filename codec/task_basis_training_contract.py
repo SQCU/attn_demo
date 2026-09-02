@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from src.data.header import canonical_json_sha256
-
 
 def task_basis_training_contract(
     configuration: Mapping[str, object],
@@ -23,11 +21,11 @@ def task_basis_training_contract(
         }:
             return {
                 "name": name,
-                "model": dict(model),
-                "training": dict(training),
-                "execution": dict(execution),
-                "task_basis_source_members": dict(source_members),
-                "population": dict(population),
+                "model": model,
+                "training": training,
+                "execution": execution,
+                "task_basis_source_members": source_members,
+                "population": population,
             }
         case malformed:
             raise TypeError(
@@ -35,13 +33,6 @@ def task_basis_training_contract(
             )
 
 
-def task_basis_training_contract_sha256(
-    contract: Mapping[str, object],
-) -> str:
-    return canonical_json_sha256(contract)
-
-
 __all__ = [
     "task_basis_training_contract",
-    "task_basis_training_contract_sha256",
 ]

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import shlex
 import subprocess
+from pathlib import Path
 from typing import NamedTuple, Sequence, TypeAlias
 
 
@@ -61,6 +62,27 @@ class RemoteJob(NamedTuple):
 class RemoteRepositoryState(NamedTuple):
     revision: str
     status: str
+
+
+def local_repository_state(repository: str | Path) -> RemoteRepositoryState:
+    """Read the exact committed revision and nonignored worktree state once."""
+
+    root = Path(repository)
+    revision = subprocess.run(
+        ("git", "rev-parse", "HEAD"),
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    status = subprocess.run(
+        ("git", "status", "--porcelain", "--untracked-files=normal"),
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    return RemoteRepositoryState(revision, status)
 
 
 class RunningJob(NamedTuple):
@@ -170,7 +192,7 @@ def resolve_transport(
     )
 
 
-def _producer_command(
+def _producer_launch_command(
     job: RemoteJob,
     command: Sequence[str],
 ) -> tuple[str, ...]:
@@ -212,7 +234,7 @@ def _launch_script(
     retained_directories = " ".join(
         shlex.quote(root) for root in job.retained_roots
     )
-    producer = shlex.join(_producer_command(job, command))
+    producer = shlex.join(_producer_launch_command(job, command))
     stale_state = shlex.join(
         (
             f"{job.directory}/exit",
@@ -414,6 +436,7 @@ __all__ = [
     "UnknownJob",
     "acknowledge_retention",
     "job_state",
+    "local_repository_state",
     "resolve_transport",
     "remote_repository_state",
     "remote_retained_files",

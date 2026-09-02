@@ -3020,3 +3020,77 @@ itself is not rejected.
 No source or configuration was changed during the review, no test or fixture
 was created, and pytest was not invoked. R84 makes no completion claim: every
 unchecked AGENDA row is an implementation/deletion ticket.
+
+## R85 — 2026-09-01 — whole-repository authority elimination
+
+Authority — User, 2026-09-01:
+
+> "code review the entire repository for inlining, code duplication, feature duplication, ambiguity of authority, or 'fallback' code."
+
+Continuation authority — User, 2026-09-01:
+
+> "wipe out these bihs. document this previous turn in repo. thereafter i want a total elimination of all 16 issues, then the 'additional concrete duplications' eliminated as well. there should be a substantial reduction in the volume of source code, documentation, 'tests', 'scripts', 'helpers', etcetera. this does not entail the removal of features and you and i both know it."
+
+Implementation — every R84 ticket now has one surviving owner. Value-free PDF
+producers select before source-value acquisition. Current/frozen learned
+producers use one bounded complete-value fold, evaluate the ragged batched
+epsilon-ZTC field from that temporary frontier, and seed the selected-row cache
+without rereading the source. Row energy is consumed into intrinsic epsilon and
+document statistics and is not retained. Source-owned, fine-to-coarse,
+current-frontier, and frozen-online producers are distinct literal cases; a
+source without an external prior refuses the source-owned case rather than
+silently using the fine-to-coarse law.
+
+One packed materialization and encoder packet now own each heterogeneous
+microbatch. Source groups retain compact spans instead of singleton packets,
+copied values, or per-document source strings. Audio source and donor analysis
+share one requested-row compiler; the Opus telescope transforms each terminal
+reference once per cover. Sampled-field error, metric identity, source-form
+publication, video publication, dataset publication, artifact digests, literal
+mapping reduction, checkpoint binding, report parsing, evidence references,
+and remote retention products each have one owner.
+
+The two training policies now share batch geometry, optimizer finalization,
+telemetry, checkpoint publication, output mapping, midpoint timing, and the
+initial/middle/final lifecycle. Production autoembedding binds exactly the four
+production coefficient-affine modules, never loads or executes either trunk,
+and closes the same task-space metric, source-form presentation, trajectory,
+evidence-reference, and Mac-side retention relation under its own strict
+checkpoint format. One loaded configuration product flows from each CLI
+boundary through runner, trainer, evaluator, and controller without repeating
+the import fold.
+
+The post-ledger sweep removed the detached epsilon-ZTC metric/training stack,
+repacked encoder receipts, an unreachable dense two-dimensional attention
+branch, repeated relation intersections, a metadata-embedding wrapper, dead
+FLOP and arrival-queue accounting, unused evaluation/checkpoint dispatchers,
+duplicated metric and retention carriers, product-only destructuring, and dead
+Dragon demonstration programs. No model-side source or modality branch,
+fixed-channel coefficient path, dataclass, function registry, `partial`
+dispatch, exact cross-file function-body clone, or tracked test remains.
+
+Configuration composition now has one joint H200 composition root, one
+deployment-neutral four-source population, one shared uniform-PDF/budget/ragged
+batch fragment, and policy-only training leaves. Four obsolete coequal design
+notes, one obsolete repository-local post-run skill, an empty submodule file,
+the old literal-lint program, text-era workers, TinyStories indexes, repair
+corpora, tracked partial transfers, and six byte-identical report copies were
+removed. Every remaining figure/report artifact is byte-unique; all unique
+retained evidence and the two live procedural Among Us source assets remain.
+
+Static inventory — the prospective committed tree contains 293 files: 121
+Python files totaling 40,076 lines, 75 JSON files, and 36 Markdown files. R84's
+reviewed tree contained 410 files and 41,326 Python lines. The feature-bearing
+Python surface therefore fell by 1,250 lines while adding the autoembedding
+runner/evaluator closure and shared lifecycle/configuration owners. Full-digest
+SHA-256 grouping found no duplicate among the 285 currently existing tracked
+files; removed duplicate media had already been reduced to their authoritative
+copies.
+
+Evidence boundary — all 121 prospective Python files parse as Python syntax;
+local-import resolution is complete; deleted-symbol, obsolete-path,
+dataclass/registry/partial, tracked-test, and exact AST-clone searches are
+empty; `git diff --check` passes. This is static integration evidence only.
+Repository source and configuration have not yet been executed at this dirty
+revision, no test or fixture was created, and pytest was not invoked. The exact
+revision must be committed and pushed before local or workstation execution.

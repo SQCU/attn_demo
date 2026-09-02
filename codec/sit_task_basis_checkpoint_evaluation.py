@@ -11,10 +11,13 @@ import torch
 from src.artifact_publication import write_json_atomic
 from codec.document_presentation import consume_source_form_artifacts
 from codec.task_basis_checkpoint_state import (
-    bind_task_basis_checkpoint_envelope,
-    checkpoint_model_state_finiteness_mapping as _finiteness_mapping,
-    finite_checkpoint_model_state as _finite_checkpoint_model_state,
-    load_task_basis_checkpoint_envelope,
+    BoundTaskBasisCheckpoint,
+    TaskBasisCheckpointPolicy,
+    load_task_basis_checkpoint,
+)
+from codec.task_basis_autoembedding import (
+    load_production_autoembedding_state_,
+    production_autoembedding_binding,
 )
 from codec.task_basis_configuration import DTYPES
 from codec.task_basis_experiment import (
@@ -24,7 +27,6 @@ from codec.task_basis_experiment import (
 )
 from codec.task_basis_training_contract import (
     task_basis_training_contract,
-    task_basis_training_contract_sha256,
 )
 from codec.task_basis_evaluation import (
     TaskMetricRelationArrivalQueue,
@@ -32,6 +34,8 @@ from codec.task_basis_evaluation import (
     serialize_task_basis_quality_relation,
 )
 from codec.task_basis_formats import (
+    TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
+    TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_EVALUATION_FORMAT,
 )
 from codec.literal_numeric import literal_integer
@@ -46,7 +50,7 @@ from codec.task_basis_selection_serialization import (
     task_basis_selection_coordinate_mapping,
 )
 from codec.task_basis_source_operations import (
-    ConditionedTaskBasisEvaluationSummary,
+    ConditionedTaskBasisMetricProduct,
     accumulate_packed_conditioned_task_basis_metric_span_,
     allocate_packed_conditioned_task_basis_metric_accumulators,
     analyze_task_basis_source,
@@ -63,8 +67,12 @@ from codec.task_basis_source_operations import (
 )
 from src.data.header import (
     CoefficientRowSelectionPreparation,
+    CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisSourceGroup,
+    canonical_json_sha256,
+    coefficient_population_sigmas,
+    restore_coefficient_values,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -73,6 +81,7 @@ from src.data.task_basis_source_case import (
 )
 from src.dnn.modules.task_basis_operations import (
     TaskBasisPackedForwardSpan,
+    autoembed_normalized_task_basis_row_span,
     execute_epsilon_ztc_candidate_spans,
     execute_packed_task_basis_forward,
     prepare_task_basis_document_encoding,
@@ -81,65 +90,81 @@ from src.dnn.modules.task_basis_operations import (
 
 ROOT = Path(__file__).resolve().parents[1]
 
-
-def bound_checkpoint_training_contract(
-    envelope: Mapping[str, object],
-    evaluation_configuration: Mapping[str, object],
-) -> Mapping[str, object]:
-    """Refuse evaluation under a training identity not bound by the checkpoint."""
-
-    bound = bind_task_basis_checkpoint_envelope(envelope)
-    retained = bound.training_contract
-    retained_digest = bound.training_contract_sha256
-    requested = task_basis_training_contract(evaluation_configuration)
-    requested_digest = task_basis_training_contract_sha256(requested)
-    match requested_digest == retained_digest:
-        case True:
-            return retained
-        case False:
-            raise ValueError(
-                "evaluation configuration does not match the checkpoint's "
-                f"resolved training contract: {requested_digest!r} != "
-                f"{retained_digest!r}"
-            )
-
-
 def _evaluate_complete_microbatch(
     model,
     prepared: PreparedTaskBasisEvaluationMicrobatch,
     physical_row_capacity: int,
-) -> tuple[ConditionedTaskBasisEvaluationSummary, ...]:
+    policy: TaskBasisCheckpointPolicy,
+) -> tuple[ConditionedTaskBasisMetricProduct, ...]:
     packet = prepared.microbatch.materialization.packed.encoder
-    encoding = prepare_task_basis_document_encoding(model, packet)
-    coefficient_metrics = allocate_packed_conditioned_task_basis_metric_accumulators(
-        prepared,
-        encoding.decoded_metadata.geometry,
-    )
+    match policy:
+        case "complete_autoencoder":
+            encoding = prepare_task_basis_document_encoding(model, packet)
+            coefficient_metrics = (
+                allocate_packed_conditioned_task_basis_metric_accumulators(
+                    prepared,
+                    encoding.decoded_metadata.geometry,
+                )
+            )
 
-    def epsilon_ztc_policy(model, prepared_encoding, workspace, row_capacity):
-        return execute_epsilon_ztc_candidate_spans(
-            model,
-            prepared_encoding,
-            workspace,
-            physical_row_capacity=row_capacity,
-        )
+            def epsilon_ztc_policy(model, prepared_encoding, workspace, row_capacity):
+                return execute_epsilon_ztc_candidate_spans(
+                    model,
+                    prepared_encoding,
+                    workspace,
+                    physical_row_capacity=row_capacity,
+                )
 
-    def accumulate_metrics(span: TaskBasisPackedForwardSpan) -> int:
-        accumulate_packed_conditioned_task_basis_metric_span_(
-            prepared,
-            coefficient_metrics,
-            span.output.values,
-            span.output.layout,
-        )
-        return 0
+            def accumulate_metrics(span: TaskBasisPackedForwardSpan) -> int:
+                accumulate_packed_conditioned_task_basis_metric_span_(
+                    prepared,
+                    coefficient_metrics,
+                    span.output.values,
+                    span.output.layout,
+                )
+                return 0
 
-    execute_packed_task_basis_forward(
-        model,
-        encoding,
-        epsilon_ztc_policy,
-        accumulate_metrics,
-        physical_row_capacity=physical_row_capacity,
-    )
+            execute_packed_task_basis_forward(
+                model,
+                encoding,
+                epsilon_ztc_policy,
+                accumulate_metrics,
+                physical_row_capacity=physical_row_capacity,
+            )
+        case "production_autoembedding":
+            coefficient_metrics = (
+                allocate_packed_conditioned_task_basis_metric_accumulators(
+                    prepared,
+                    packet.metadata_img,
+                )
+            )
+            row_count = packet.rows.values.shape[0]
+            for row_begin in range(0, row_count, physical_row_capacity):
+                row_positions = torch.arange(
+                    row_begin,
+                    min(row_begin + physical_row_capacity, row_count),
+                    dtype=torch.int64,
+                    device=packet.rows.values.device,
+                )
+                normalized_rows = autoembed_normalized_task_basis_row_span(
+                    model,
+                    packet,
+                    row_positions,
+                )
+                population_sigmas = coefficient_population_sigmas(
+                    normalized_rows.layout.population_sigma,
+                    normalized_rows.layout.population_sigma_positions,
+                    normalized_rows.values,
+                )
+                accumulate_packed_conditioned_task_basis_metric_span_(
+                    prepared,
+                    coefficient_metrics,
+                    restore_coefficient_values(
+                        normalized_rows.values,
+                        population_sigmas,
+                    ),
+                    normalized_rows.layout,
+                )
     return finalize_packed_conditioned_task_basis_metric_accumulators(
         prepared,
         coefficient_metrics,
@@ -234,7 +259,7 @@ def _source_group_selection_evaluation(
     source_case,
     source_case_identity: str,
     source_group: PreparedTaskBasisSourceGroup,
-    summary: ConditionedTaskBasisEvaluationSummary,
+    summary: ConditionedTaskBasisMetricProduct,
     device: torch.device,
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
@@ -242,14 +267,13 @@ def _source_group_selection_evaluation(
     representative_source_identities: tuple[int, ...],
     presentation_configuration: Mapping[str, object],
 ) -> SourceGroupSelectionEvaluation:
-    prepared = source_group.prepared
     task_relation = conditioned_task_basis_metric_relation(
         source_case_identity,
         summary,
     )
     interpretation = interpret_task_basis_output(
         source_case,
-        prepared,
+        source_group,
         summary,
     )
     match representative_source_identities:
@@ -416,7 +440,6 @@ def _checkpoint_output_name(path: Path, output_suffix: str | None) -> str:
 class MemberEvaluationPopulation(NamedTuple):
     member: TaskBasisSourceMember
     source_contract: Mapping[str, object]
-    evaluation: Mapping[str, object]
     presentation: Mapping[str, object]
     source_identities: tuple[int, ...]
     analyzed_source: object
@@ -504,15 +527,12 @@ def _prepare_member_evaluation_population(
     return MemberEvaluationPopulation(
         member=member,
         source_contract=source_contract,
-        evaluation=evaluation,
         presentation=presentation,
         source_identities=evaluation_source_identities,
         analyzed_source=analyze_task_basis_source(
             member,
             source,
             source_plan,
-            device,
-            maximum_rows_per_cover=physical_row_capacity,
         ),
         selection_products=selection_products,
     )
@@ -568,6 +588,7 @@ def _evaluate_selection_product(
     device: torch.device,
     publish_artifacts: bool,
     physical_row_capacity: int,
+    policy: TaskBasisCheckpointPolicy,
 ) -> None:
     active_members = tuple(
         member for member in members if product in member.selection_products
@@ -585,29 +606,27 @@ def _evaluate_selection_product(
         device,
         maximum_rows_per_cover=physical_row_capacity,
     )
-    source_groups = []
+    prepared_groups = []
     for state, realized_source in zip(
         active_members,
         realized_sources,
         strict=True,
     ):
-        source_groups.append(
-            PreparedTaskBasisSourceGroup(
-                member_name=state.population.member.name,
-                prepared=prepare_realized_task_basis_source_autoencoding(
+        prepared_groups.append(
+            (
+                state.population.member.name,
+                prepare_realized_task_basis_source_autoencoding(
                     realized_source,
-                    product.selection_preparation,
-                    product.selection_replay_seed,
                     state.population.member.coefficient_preconditioning,
-                    device=device,
                 ),
             )
         )
-    prepared = pack_prepared_task_basis_autoencodings(tuple(source_groups))
+    prepared = pack_prepared_task_basis_autoencodings(tuple(prepared_groups))
     summaries = _evaluate_complete_microbatch(
         model,
         prepared,
         physical_row_capacity,
+        policy,
     )
     for state, source_group, summary in zip(
         active_members,
@@ -650,9 +669,10 @@ def _evaluate_selection_product(
 
 def _write_member_evaluation(
     path: Path,
-    envelope: Mapping[str, object],
+    checkpoint: BoundTaskBasisCheckpoint,
     state: MemberEvaluationState,
     publish_artifacts: bool,
+    policy: TaskBasisCheckpointPolicy,
 ) -> Path:
     reports = [
         _complete_selection_evaluation(
@@ -663,20 +683,19 @@ def _write_member_evaluation(
     ]
     member = state.population.member
     report_path = state.output_directory / "eval.json"
+    checkpoint_format, basis_execution = _checkpoint_report_policy(policy)
     write_json_atomic(
         report_path,
         {
             "format": TASK_BASIS_EVALUATION_FORMAT,
-            "checkpoint_format": envelope["format"],
+            "checkpoint_format": checkpoint_format,
             "checkpoint": repository_reference(path),
-            "checkpoint_configuration_reference": envelope[
-                "configuration_reference"
-            ],
-            "training_contract_sha256": envelope[
-                "training_contract_sha256"
-            ],
-            "training_state": envelope["training_state"],
-            "basis_execution": "literal_metadata_coefficient_autoencoder",
+            "checkpoint_configuration_reference": (
+                checkpoint.configuration_reference
+            ),
+            "training_contract_sha256": checkpoint.training_contract_sha256,
+            "training_state": checkpoint.training_state,
+            "basis_execution": basis_execution,
             "source_member": member.name,
             "basis": task_basis_source_case_name(member.source_case),
             "source_contract": state.population.source_contract,
@@ -695,26 +714,64 @@ class TaskBasisCheckpointEvaluationSession(NamedTuple):
     configuration: Mapping[str, object]
     device: torch.device
     model: object
-    members: tuple[TaskBasisSourceMember, ...]
     populations: tuple[MemberEvaluationPopulation, ...]
     pdf_runtimes: tuple
     evaluation_scope: str
     physical_row_capacity: int
+    training_contract_sha256: str
+    model_configuration_sha256: str
+    policy: TaskBasisCheckpointPolicy
 
 
-def open_task_basis_checkpoint_evaluation_session(
-    envelope: Mapping[str, object],
+def _checkpoint_report_policy(
+    policy: TaskBasisCheckpointPolicy,
+) -> tuple[str, str]:
+    match policy:
+        case "complete_autoencoder":
+            return (
+                TASK_BASIS_CHECKPOINT_FORMAT,
+                "literal_metadata_coefficient_autoencoder",
+            )
+        case "production_autoembedding":
+            return (
+                TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
+                "production_coefficient_affine_autoembedding",
+            )
+
+
+def _open_task_basis_checkpoint_evaluation_session(
+    checkpoint: BoundTaskBasisCheckpoint,
     configuration: Mapping[str, object],
     *,
     device_name: str,
+    policy: TaskBasisCheckpointPolicy,
 ) -> TaskBasisCheckpointEvaluationSession:
     """Open immutable evaluation sources and PDF runtimes exactly once."""
 
-    retained_training_contract = bound_checkpoint_training_contract(
-        envelope,
-        configuration,
+    match checkpoint.policy == policy:
+        case True:
+            pass
+        case False:
+            raise TypeError(
+                f"checkpoint policy {checkpoint.policy!r} cannot open {policy!r}"
+            )
+    requested_training_contract_sha256 = canonical_json_sha256(
+        task_basis_training_contract(configuration)
     )
-    model_values = dict(retained_training_contract["model"])
+    match (
+        requested_training_contract_sha256
+        == checkpoint.training_contract_sha256
+    ):
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "evaluation configuration does not match the checkpoint's "
+                "resolved training contract: "
+                f"{requested_training_contract_sha256!r} != "
+                f"{checkpoint.training_contract_sha256!r}"
+            )
+    model_values = dict(checkpoint.training_contract["model"])
     device = torch.device(device_name)
     torch.cuda.set_device(device)
     model = build_task_basis_codec(
@@ -763,21 +820,69 @@ def open_task_basis_checkpoint_evaluation_session(
         open_complete_coefficient_row_pdf_runtime(producer, model, device)
         for producer in pdf_producers
     )
+    match policy, tuple(pdf_producers):
+        case "production_autoembedding", producers if any(
+            isinstance(
+                producer,
+                CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
+            )
+            for producer in producers
+        ):
+            raise ValueError(
+                "production autoembedding evaluation cannot use the unretained "
+                "current epsilon-ZTC model as a coefficient PDF"
+            )
+        case _:
+            pass
     return TaskBasisCheckpointEvaluationSession(
         configuration,
         device,
         model,
-        members,
         populations,
         pdf_runtimes,
         evaluation_scope,
         physical_row_capacity,
+        checkpoint.training_contract_sha256,
+        checkpoint.model_configuration_sha256,
+        policy,
+    )
+
+
+def open_task_basis_checkpoint_evaluation_session(
+    checkpoint: BoundTaskBasisCheckpoint,
+    configuration: Mapping[str, object],
+    *,
+    device_name: str,
+) -> TaskBasisCheckpointEvaluationSession:
+    """Open a strict complete-backbone checkpoint evaluation session."""
+
+    return _open_task_basis_checkpoint_evaluation_session(
+        checkpoint,
+        configuration,
+        device_name=device_name,
+        policy="complete_autoencoder",
+    )
+
+
+def open_task_basis_autoembedding_evaluation_session(
+    checkpoint: BoundTaskBasisCheckpoint,
+    configuration: Mapping[str, object],
+    *,
+    device_name: str,
+) -> TaskBasisCheckpointEvaluationSession:
+    """Open the production-affine policy without admitting a partial backbone."""
+
+    return _open_task_basis_checkpoint_evaluation_session(
+        checkpoint,
+        configuration,
+        device_name=device_name,
+        policy="production_autoembedding",
     )
 
 
 def evaluate_checkpoint_in_session(
     path: Path,
-    envelope: Mapping[str, object],
+    checkpoint: BoundTaskBasisCheckpoint,
     session: TaskBasisCheckpointEvaluationSession,
     *,
     output_suffix: str | None = None,
@@ -785,18 +890,41 @@ def evaluate_checkpoint_in_session(
 ) -> Path:
     """Evaluate one checkpoint against one opened immutable population."""
 
-    retained_training_contract = bound_checkpoint_training_contract(
-        envelope,
-        session.configuration,
-    )
-    checkpoint_finiteness = _finite_checkpoint_model_state(
-        envelope["model_state"]
+    match (
+        checkpoint.training_contract_sha256 == session.training_contract_sha256,
+        checkpoint.model_configuration_sha256
+        == session.model_configuration_sha256,
+    ):
+        case True, True:
+            pass
+        case _:
+            raise ValueError(
+                "checkpoint training or model identity differs from the "
+                "opened evaluation session"
     )
     model = session.model
-    model.load_state_dict(envelope["model_state"], strict=True)
-    model.eval()
+    match checkpoint, session.policy:
+        case (
+            BoundTaskBasisCheckpoint(policy="complete_autoencoder"),
+            "complete_autoencoder",
+        ):
+            model.load_state_dict(checkpoint.model_state, strict=True)
+        case (
+            BoundTaskBasisCheckpoint(policy="production_autoembedding"),
+            "production_autoembedding",
+        ):
+            load_production_autoembedding_state_(
+                production_autoembedding_binding(model, trainable=False),
+                checkpoint.model_state,
+            )
+        case malformed:
+            raise TypeError(
+                f"checkpoint and evaluation policy disagree: {malformed!r}"
+            )
     device = session.device
-    member_names = tuple(member.name for member in session.members)
+    member_names = tuple(
+        population.member.name for population in session.populations
+    )
     output_name = _checkpoint_output_name(path, output_suffix)
     with torch.no_grad():
         evaluation_members = tuple(
@@ -819,15 +947,17 @@ def evaluate_checkpoint_in_session(
                 device,
                 publish_artifacts,
                 session.physical_row_capacity,
+                session.policy,
             )
         member_reports = tuple(
             (
                 state.population.member.name,
                 _write_member_evaluation(
                     path,
-                    envelope,
+                    checkpoint,
                     state,
                     publish_artifacts,
+                    session.policy,
                 ),
             )
             for state in evaluation_members
@@ -839,30 +969,29 @@ def evaluate_checkpoint_in_session(
     )
     aggregate_directory.mkdir(parents=True, exist_ok=True)
     report_path = aggregate_directory / "eval.json"
+    checkpoint_format, basis_execution = _checkpoint_report_policy(
+        session.policy
+    )
     write_json_atomic(
         report_path,
         {
             "format": TASK_BASIS_EVALUATION_FORMAT,
-            "checkpoint_format": envelope["format"],
+            "checkpoint_format": checkpoint_format,
             "checkpoint": repository_reference(path),
-            "checkpoint_configuration_reference": envelope[
-                "configuration_reference"
-            ],
-            "training_contract_sha256": envelope[
-                "training_contract_sha256"
-            ],
-            "training_state": envelope["training_state"],
-            "basis_execution": "literal_metadata_coefficient_autoencoder",
+            "checkpoint_configuration_reference": (
+                checkpoint.configuration_reference
+            ),
+            "training_contract_sha256": checkpoint.training_contract_sha256,
+            "training_state": checkpoint.training_state,
+            "basis_execution": basis_execution,
             "basis": "task_basis_source_set_v1",
             "evaluation_scope": session.evaluation_scope,
             "source_member_names": list(member_names),
             "source_member_count": len(member_names),
-            "model_contract": retained_training_contract["model"],
-            "training_contract": retained_training_contract["training"],
-            "resolved_training_contract": retained_training_contract,
-            "checkpoint_model_state_finiteness": (
-                _finiteness_mapping(checkpoint_finiteness)
-            ),
+            "model_contract": checkpoint.training_contract["model"],
+            "training_contract": checkpoint.training_contract["training"],
+            "resolved_training_contract": checkpoint.training_contract,
+            "checkpoint_model_state_finiteness": checkpoint.finiteness._asdict(),
             "member_reports": {
                 name: repository_reference(member_report)
                 for name, member_report in member_reports
@@ -871,31 +1000,6 @@ def evaluate_checkpoint_in_session(
         indent=2,
     )
     return report_path
-
-
-def evaluate_checkpoint_envelope(
-    path: Path,
-    envelope: Mapping[str, object],
-    configuration: Mapping[str, object],
-    *,
-    device_name: str,
-    output_suffix: str | None = None,
-    publish_artifacts: bool = True,
-) -> Path:
-    """Open and evaluate one standalone checkpoint."""
-
-    session = open_task_basis_checkpoint_evaluation_session(
-        envelope,
-        configuration,
-        device_name=device_name,
-    )
-    return evaluate_checkpoint_in_session(
-        path,
-        envelope,
-        session,
-        output_suffix=output_suffix,
-        publish_artifacts=publish_artifacts,
-    )
 
 
 def evaluate_checkpoint(
@@ -907,12 +1011,16 @@ def evaluate_checkpoint(
     publish_artifacts: bool = True,
 ) -> Path:
     path = Path(checkpoint_path).expanduser().resolve()
-    envelope = load_task_basis_checkpoint_envelope(path)
-    return evaluate_checkpoint_envelope(
-        path,
-        envelope,
+    checkpoint = load_task_basis_checkpoint(path)
+    session = open_task_basis_checkpoint_evaluation_session(
+        checkpoint,
         configuration,
         device_name=device_name,
+    )
+    return evaluate_checkpoint_in_session(
+        path,
+        checkpoint,
+        session,
         output_suffix=output_suffix,
         publish_artifacts=publish_artifacts,
     )
@@ -920,9 +1028,8 @@ def evaluate_checkpoint(
 
 __all__ = [
     "TaskBasisCheckpointEvaluationSession",
-    "bound_checkpoint_training_contract",
     "evaluate_checkpoint",
-    "evaluate_checkpoint_envelope",
     "evaluate_checkpoint_in_session",
+    "open_task_basis_autoembedding_evaluation_session",
     "open_task_basis_checkpoint_evaluation_session",
 ]

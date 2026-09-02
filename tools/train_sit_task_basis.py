@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping
-import json
 import math
 import time
 from pathlib import Path
@@ -12,8 +10,6 @@ import sys
 from typing import NamedTuple
 
 import torch
-from de_fault_transformer.optimizer import FP32MasterAdamW
-from de_fault_transformer.train import OverlappedGradientAccumulator
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,11 +19,11 @@ from codec.task_basis_experiment import (
     complete_coefficient_row_pdf_runtime,
     open_task_basis_training_experiment,
 )
-from src.artifact_publication import flush_file_durable
-from codec.task_basis_checkpoint_state import publish_checkpoint_envelope
-from codec.task_basis_training_contract import (
-    task_basis_training_contract,
-    task_basis_training_contract_sha256,
+from codec.sit_configuration_io import LoadedConfiguration, load_configuration
+from codec.repository_paths import repository_reference
+from codec.task_basis_checkpoint_state import (
+    publish_task_basis_checkpoint,
+    task_basis_checkpoint_publication,
 )
 from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
@@ -41,7 +37,6 @@ from codec.task_basis_source_operations import (
 )
 from src.data.header import (
     task_basis_population_normalized_span_error,
-    uniform_task_basis_microbatch_selections,
 )
 from src.dnn.modules.task_basis_operations import (
     EpsilonZTCFieldExecution,
@@ -64,47 +59,17 @@ from src.dnn.modules.epsilon_ztc_estimator import (
     epsilon_ztc_shallow_span_objective,
 )
 from tools.retention_context import require_retention_invocation
-
-
-def _save_checkpoint(
-    path: Path,
-    model,
-    optimizer,
-    configuration,
-    configuration_reference: str,
-    *,
-    step: int,
-    training_seconds: float,
-    presented_documents: int,
-    presented_documents_by_source: Mapping[str, int],
-    optimizer_updates_with_source_by_source: Mapping[str, int],
-) -> None:
-    training_contract = task_basis_training_contract(configuration)
-    envelope = {
-        "format": TASK_BASIS_CHECKPOINT_FORMAT,
-        "model_state_scope": TASK_BASIS_MODEL_STATE_SCOPE,
-        "model_state": model.state_dict(),
-        "optimizer_state": optimizer.state_dict(),
-        "configuration": dict(configuration),
-        "configuration_reference": configuration_reference,
-        "training_contract": training_contract,
-        "training_contract_sha256": task_basis_training_contract_sha256(
-            training_contract
-        ),
-        "training_state": {
-            "step": step,
-            "training_seconds": training_seconds,
-            "presented_documents": presented_documents,
-            "presented_documents_by_source": dict(
-                presented_documents_by_source
-            ),
-            "optimizer_updates_with_source_by_source": dict(
-                optimizer_updates_with_source_by_source
-            ),
-            "next_microbatch_ordinal": presented_documents,
-        },
-    }
-    publish_checkpoint_envelope(path, envelope)
+from tools.task_basis_training_runtime import (
+    apply_fp32_training_optimizer_step_,
+    bind_fp32_training_optimizer,
+    draw_task_basis_training_batch,
+    emit_training_telemetry,
+    finalize_fp32_training_gradients_,
+    middle_checkpoint_due,
+    prepare_training_output_paths,
+    training_batch_geometry,
+    training_telemetry_record,
+)
 
 
 def _optimizer_parameter_groups(model, optimizer_values):
@@ -177,7 +142,6 @@ def _update_wallclock_learning_rate(
 class _PackedLogicalTrainingUpdate(NamedTuple):
     objective: torch.Tensor
     physical_backbone_call_count: int
-    preparation_seconds: float
     optimizer_router_load_counts: TaskBasisOptimizerRouterLoadCounts
 
 
@@ -465,8 +429,7 @@ def _gradient_accumulation_update(
     model_values,
     device,
     gradient_accumulator,
-    microbatch_selections,
-    physical_microbatch_size: int,
+    training_batch,
     optimizer_batch_size: int,
     selection_preparation,
     selection_replay_seed: int,
@@ -480,7 +443,6 @@ def _gradient_accumulation_update(
 ) -> _PackedLogicalTrainingUpdate:
     """Accumulate ragged physical covers from independent source draws."""
 
-    preparation_seconds = 0.0
     objective_parts = []
     physical_backbone_call_count = 0
     optimizer_router_load_counts = (
@@ -489,15 +451,7 @@ def _gradient_accumulation_update(
             device,
         )
     )
-    for cover_start in range(
-        0,
-        len(microbatch_selections),
-        physical_microbatch_size,
-    ):
-        cover = microbatch_selections[
-            cover_start : cover_start + physical_microbatch_size
-        ]
-        preparation_started = time.perf_counter()
+    for cover in training_batch.physical_microbatches:
         packed_cover = prepare_task_basis_autoencoding_microbatch(
             source_members,
             sources,
@@ -509,7 +463,6 @@ def _gradient_accumulation_update(
             complete_coefficient_pdf_runtime,
             maximum_rows_per_cover=physical_row_capacity,
         )
-        preparation_seconds += time.perf_counter() - preparation_started
         objective_part, model_call_count = _packed_training_cover_round(
             model,
             packed_cover,
@@ -529,25 +482,21 @@ def _gradient_accumulation_update(
     return _PackedLogicalTrainingUpdate(
         objective=torch.stack(tuple(objective_parts)).sum(),
         physical_backbone_call_count=physical_backbone_call_count,
-        preparation_seconds=preparation_seconds,
         optimizer_router_load_counts=optimizer_router_load_counts,
     )
 
 
-def train(configuration_path: str | Path) -> Path:
+def train(loaded_configuration: LoadedConfiguration) -> Path:
     require_retention_invocation()
-    experiment = open_task_basis_training_experiment(
-        configuration_path,
-        repository_root=ROOT,
+    experiment = open_task_basis_training_experiment(loaded_configuration)
+    configuration = experiment.configuration.values
+    configuration_reference = repository_reference(
+        experiment.configuration.path
     )
-    configuration_file = experiment.configuration_file
-    configuration_reference = experiment.configuration_reference
-    configuration = experiment.configuration
     model_values = configuration["model"]
     training = configuration["training"]
     training_population = configuration["population"]["training"]
     device = experiment.device
-    dtype = experiment.dtype
     model = experiment.model
     model.train()
     source_members = experiment.source_members
@@ -562,6 +511,10 @@ def train(configuration_path: str | Path) -> Path:
         case False:
             pass
     optimizer_values = training["optimizer"]
+    batch_geometry = training_batch_geometry(
+        training,
+        configuration["execution"],
+    )
     coefficient_value_weight = float(
         model_values["task_basis_loss"]["coefficient_value"]
     )
@@ -577,52 +530,26 @@ def train(configuration_path: str | Path) -> Path:
     epsilon_ztc_estimator_weight = float(
         model_values["task_basis_loss"]["epsilon_ztc_estimator"]
     )
-    gradient_accumulator = OverlappedGradientAccumulator(
-        model.parameters(),
-        world_size=1,
-        reduction_dtype=torch.float32,
-        overlap_final_backward=False,
-        bucket_bytes=(
-            int(optimizer_values["fp32_gradient_bucket_megabytes"])
-            * 1024
-            * 1024
-        ),
-    )
-    optimizer = FP32MasterAdamW(
+    training_optimizer = bind_fp32_training_optimizer(
         model,
-        gradient_accumulator.gradients(),
+        model.parameters(),
+        optimizer_values,
         parameter_groups=_optimizer_parameter_groups(
             model,
             optimizer_values,
         ),
-        lr=float(optimizer_values["learning_rate"]),
-        betas=tuple(float(value) for value in optimizer_values["betas"]),
-        eps=float(optimizer_values["epsilon"]),
-        weight_decay=float(optimizer_values["weight_decay"]),
     )
+    gradient_accumulator = training_optimizer.gradient_accumulator
+    optimizer = training_optimizer.optimizer
     maximum_seconds = float(training["maximum_training_seconds"])
-    physical_row_capacity = int(
-        document_execution["physical_row_capacity"]
+    output_paths = prepare_training_output_paths(ROOT, configuration)
+    checkpoint_publication = task_basis_checkpoint_publication(
+        output_paths.checkpoint_directory,
+        TASK_BASIS_CHECKPOINT_FORMAT,
+        TASK_BASIS_MODEL_STATE_SCOPE,
+        configuration,
+        configuration_reference,
     )
-    physical_microbatch_size = int(training["microbatch_size"])
-    optimizer_batch_size = int(training["batch_size"])
-    match (
-        physical_microbatch_size > 0,
-        optimizer_batch_size > 0,
-        optimizer_batch_size % physical_microbatch_size,
-    ):
-        case True, True, 0:
-            pass
-        case malformed:
-            raise ValueError(
-                "training requires positive batch sizes and a batch_size "
-                "divisible by microbatch_size: "
-                f"{malformed!r}"
-            )
-    checkpoint_directory = ROOT / str(configuration["checkpoint"]["directory"])
-    telemetry_path = ROOT / str(configuration["telemetry"]["path"])
-    checkpoint_directory.mkdir(parents=True, exist_ok=True)
-    telemetry_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
     step = 0
     presented = 0
@@ -634,22 +561,24 @@ def train(configuration_path: str | Path) -> Path:
     }
     saved_middle = False
     previous_loss = None
-    previous_loss_time = None
-    _save_checkpoint(
-        checkpoint_directory / "initial.pt",
-        model,
-        optimizer,
-        configuration,
-        configuration_reference,
-        step=0,
-        training_seconds=0.0,
-        presented_documents=0,
-        presented_documents_by_source=presented_documents_by_source,
-        optimizer_updates_with_source_by_source=(
+    checkpoint_progress = {
+        "step": 0,
+        "training_seconds": 0.0,
+        "presented_documents": 0,
+        "presented_documents_by_source": presented_documents_by_source,
+    }
+    publish_task_basis_checkpoint(
+        checkpoint_publication,
+        "initial",
+        model.state_dict(),
+        optimizer.state_dict(),
+        **checkpoint_progress,
+        optimizer_updates_with_source_by_source=dict(
             optimizer_updates_with_source_by_source
         ),
+        next_microbatch_ordinal=0,
     )
-    with telemetry_path.open("w") as telemetry:
+    with output_paths.telemetry_path.open("w") as telemetry:
         while True:
             elapsed = time.perf_counter() - started
             match elapsed >= maximum_seconds:
@@ -663,12 +592,12 @@ def train(configuration_path: str | Path) -> Path:
                     step,
                 )
             )
-            microbatch_selections = uniform_task_basis_microbatch_selections(
+            training_batch = draw_task_basis_training_batch(
                 training_population,
                 tuple(member.name for member in source_members),
                 presented_documents_by_source,
                 presented,
-                optimizer_batch_size,
+                batch_geometry,
             )
             torch.cuda.synchronize(device)
             update_started = time.perf_counter()
@@ -680,40 +609,23 @@ def train(configuration_path: str | Path) -> Path:
                 model_values,
                 device,
                 gradient_accumulator,
-                microbatch_selections,
-                physical_microbatch_size,
-                optimizer_batch_size,
+                training_batch,
+                batch_geometry.batch_size,
                 selection_preparation,
                 selection_replay_seed,
                 complete_coefficient_row_pdf_runtime(
                     (experiment.complete_coefficient_pdf_runtime,),
                     selection_preparation.complete_coefficient_pdf_producer,
                 ),
-                physical_row_capacity,
+                batch_geometry.physical_row_capacity,
                 coefficient_value_weight,
                 realized_support_weight,
                 intrinsic_sparsity_field_weight,
                 epsilon_ztc_estimator_weight,
                 metadata_rvq_weight,
             )
-            gradient_accumulator.finish()
-            gradient_norm, gradient_finite = (
-                gradient_accumulator.norm_and_finiteness()
-            )
-            finite_gradient_scale = (
-                gradient_norm.new_tensor(
-                    float(optimizer_values["maximum_gradient_norm"])
-                )
-                / gradient_norm.clamp_min(1.0e-12)
-            ).clamp_max(1.0)
-            gradient_scale = torch.where(
-                gradient_finite,
-                finite_gradient_scale,
-                torch.ones_like(finite_gradient_scale),
-            )
-            torch._foreach_mul_(
-                gradient_accumulator.gradients(),
-                gradient_scale,
+            found_inf = finalize_fp32_training_gradients_(
+                training_optimizer
             )
             _update_wallclock_learning_rate(
                 optimizer,
@@ -724,20 +636,18 @@ def train(configuration_path: str | Path) -> Path:
                 model,
                 logical_update.optimizer_router_load_counts,
             )
-            optimizer.step(
-                found_inf=(~gradient_finite).to(torch.int32),
+            apply_fp32_training_optimizer_step_(
+                training_optimizer,
+                found_inf,
             )
             torch.cuda.synchronize(device)
             update_seconds = time.perf_counter() - update_started
             step += 1
-            completed_documents_by_source = {
-                member.name: 0 for member in source_members
-            }
-            for selection in microbatch_selections:
-                completed_documents_by_source[selection.member_name] += 1
-            presented += len(microbatch_selections)
+            presented += batch_geometry.batch_size
             for member in source_members:
-                completed = completed_documents_by_source[member.name]
+                completed = training_batch.document_counts_by_source[
+                    member.name
+                ]
                 presented_documents_by_source[member.name] += completed
                 match completed:
                     case 0:
@@ -748,82 +658,57 @@ def train(configuration_path: str | Path) -> Path:
                         ] += 1
             loss = float(logical_update.objective)
             elapsed = time.perf_counter() - started
-            match previous_loss, previous_loss_time:
-                case None, None:
-                    loss_derivative = 0.0
-                case float() as retained_loss, float() as retained_time:
-                    loss_derivative = (loss - retained_loss) / max(
-                        elapsed - retained_time,
-                        1.0e-12,
-                    )
-                case malformed:
-                    raise RuntimeError(
-                        f"loss observation state split unexpectedly: {malformed!r}"
-                    )
-            telemetry.write(
-                json.dumps(
-                    {
-                        "format": TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
-                        "step": step,
-                        "training_seconds": elapsed,
-                        "presented_documents": presented,
-                        "documents_per_second": (
-                            len(microbatch_selections)
-                            / max(update_seconds, 1.0e-12)
-                        ),
-                        "loss": loss,
-                        "d_loss_d_second": loss_derivative,
-                    }
-                )
-                + "\n"
+            checkpoint_progress.update(
+                step=step,
+                training_seconds=elapsed,
+                presented_documents=presented,
             )
-            flush_file_durable(telemetry)
-            previous_loss = loss
-            previous_loss_time = elapsed
-            match saved_middle, elapsed >= maximum_seconds * 0.5:
-                case False, True:
-                    _save_checkpoint(
-                        checkpoint_directory / "middle.pt",
-                        model,
-                        optimizer,
-                        configuration,
-                        configuration_reference,
-                        step=step,
-                        training_seconds=elapsed,
-                        presented_documents=presented,
-                        presented_documents_by_source=(
-                            presented_documents_by_source
-                        ),
-                        optimizer_updates_with_source_by_source=(
+            record, previous_loss = training_telemetry_record(
+                TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
+                step=step,
+                training_seconds=elapsed,
+                presented_documents=presented,
+                completed_documents=batch_geometry.batch_size,
+                update_seconds=update_seconds,
+                loss=loss,
+                previous=previous_loss,
+            )
+            emit_training_telemetry(telemetry, record, echo=False)
+            match middle_checkpoint_due(saved_middle, elapsed, maximum_seconds):
+                case True:
+                    publish_task_basis_checkpoint(
+                        checkpoint_publication,
+                        "middle",
+                        model.state_dict(),
+                        optimizer.state_dict(),
+                        **checkpoint_progress,
+                        optimizer_updates_with_source_by_source=dict(
                             optimizer_updates_with_source_by_source
                         ),
+                        next_microbatch_ordinal=presented,
                     )
                     saved_middle = True
-                case _:
+                case False:
                     pass
-    final_path = checkpoint_directory / "final.pt"
-    _save_checkpoint(
-        final_path,
-        model,
-        optimizer,
-        configuration,
-        configuration_reference,
-        step=step,
-        training_seconds=time.perf_counter() - started,
-        presented_documents=presented,
-        presented_documents_by_source=presented_documents_by_source,
-        optimizer_updates_with_source_by_source=(
+    checkpoint_progress["training_seconds"] = time.perf_counter() - started
+    return publish_task_basis_checkpoint(
+        checkpoint_publication,
+        "final",
+        model.state_dict(),
+        optimizer.state_dict(),
+        **checkpoint_progress,
+        optimizer_updates_with_source_by_source=dict(
             optimizer_updates_with_source_by_source
         ),
+        next_microbatch_ordinal=presented,
     )
-    return final_path
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("configuration", type=Path)
     arguments = parser.parse_args()
-    print(train(arguments.configuration))
+    print(train(load_configuration(arguments.configuration)))
 
 
 match __name__:

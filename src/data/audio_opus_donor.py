@@ -10,14 +10,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 import hashlib
-from pathlib import Path
 import shutil
 import subprocess
-import time
 from typing import NamedTuple, TypeVar
 
 import torch
 
+from src.artifact_publication import file_sha256
 from src.literal_json import literal_json_loads
 
 from .audio_media import (
@@ -36,9 +35,8 @@ from .dataset_service import (
     DatasetByteRange,
     DatasetClient,
     DatasetDiscoveryConfig,
+    content_addressed_dataset_descriptor_from_mapping,
     cpu_tensor_byte_view,
-    dataset_client_metrics,
-    dataset_descriptor_from_mapping,
     open_dataset_client,
     read_dataset_blob,
     read_dataset_ranges,
@@ -108,32 +106,6 @@ class PackedAudioOpusDonorSelection(NamedTuple):
     configured_bitrate_indices: torch.Tensor
 
 
-class AudioOpusDonorTransportTelemetry(NamedTuple):
-    range_count: int
-    range_retry_count: int
-    bytes_received: int
-    range_wait_seconds: float
-    range_cpu_seconds: float
-    decode_wall_seconds: float
-    decode_cpu_seconds: float
-
-
-class PackedAudioOpusRateEvidence(NamedTuple):
-    """Packed codec operating points and their acquisition telemetry."""
-
-    encoded_byte_counts: torch.Tensor
-    configured_bitrate_bits_per_second: torch.Tensor
-    actual_bitrate_bits_per_second: torch.Tensor
-    transport: AudioOpusDonorTransportTelemetry
-
-
-class PackedDecodedAudioOpusDonor(NamedTuple):
-    refit_clips: PackedAudioClips
-    document_indices: torch.Tensor
-    configured_bitrate_indices: torch.Tensor
-    rate_evidence: PackedAudioOpusRateEvidence
-
-
 class FFmpegRuntime(NamedTuple):
     executable: str
     encoder_law: FFmpegLibopusEncoderLaw
@@ -171,15 +143,7 @@ def _named_product_json_mapping(
 ) -> dict[str, object]:
     """Serialize a product only at the manifest's JSON publication boundary."""
 
-    return dict(product._asdict())
-
-
-def _file_sha256(path: str | Path) -> str:
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as source:
-        while block := source.read(8 * 1024 * 1024):
-            digest.update(block)
-    return digest.hexdigest()
+    return product._asdict()
 
 
 def inspect_ffmpeg_libopus_runtime(
@@ -214,7 +178,7 @@ def inspect_ffmpeg_libopus_runtime(
             return FFmpegRuntime(
                 resolved,
                 FFmpegLibopusEncoderLaw(
-                    ffmpeg_executable_sha256=_file_sha256(resolved),
+                    ffmpeg_executable_sha256=file_sha256(resolved),
                     ffmpeg_version_output_sha256=hashlib.sha256(
                         version.stdout
                     ).hexdigest(),
@@ -643,14 +607,9 @@ def open_audio_opus_donor_population(
 ) -> AudioOpusDonorPopulation:
     """Open and validate one separately content-addressed donor dataset."""
 
-    match dataset_configuration:
-        case {
-            "case": "content_addressed_blobs_v1",
-            "descriptor": Mapping() as descriptor_values,
-        }:
-            descriptor = dataset_descriptor_from_mapping(descriptor_values)
-        case unsupported:
-            raise TypeError(f"unsupported Opus donor dataset {unsupported!r}")
+    descriptor = content_addressed_dataset_descriptor_from_mapping(
+        dataset_configuration
+    )
     dataset = open_dataset_client(
         descriptor,
         discovery_configuration,
@@ -841,20 +800,12 @@ def _tiles_at_positions(
     )
 
 
-def _counter_delta(
-    before: Mapping[str, float | int],
-    after: Mapping[str, float | int],
-    name: str,
-) -> float:
-    return float(after[name]) - float(before[name])
-
-
 def _decode_opus_tile(
     container: torch.Tensor,
     tile: AudioOpusDonorTile,
     manifest: AudioOpusDonorManifest,
     timeout_seconds: float,
-) -> tuple[torch.Tensor, float, float]:
+) -> torch.Tensor:
     """Apply the manifest-declared decoder and verify its exact PCM digest."""
 
     command = ffmpeg_opus_decoder_command(
@@ -863,8 +814,6 @@ def _decode_opus_tile(
         channel_count=manifest.channel_count,
         law=manifest.decoder_law,
     )
-    wall_started = time.perf_counter()
-    cpu_started = time.process_time()
     container_view = cpu_tensor_byte_view(container)
     completed = subprocess.run(
         command,
@@ -874,8 +823,6 @@ def _decode_opus_tile(
         timeout=timeout_seconds,
         check=False,
     )
-    wall_seconds = time.perf_counter() - wall_started
-    cpu_seconds = time.process_time() - cpu_started
     decoded = completed.stdout
     expected_bytes = (
         tile.decoded_sample_count
@@ -892,7 +839,7 @@ def _decode_opus_tile(
                 bytearray(decoded),
                 dtype=torch.float32,
             ).reshape(tile.decoded_sample_count, manifest.channel_count)
-            return values, wall_seconds, cpu_seconds
+            return values
         case _:
             raise RuntimeError(
                 "Opus donor decode violates its declared sample-count/digest "
@@ -906,7 +853,7 @@ def decode_audio_opus_donor_selection(
     selection: PackedAudioOpusDonorSelection,
     *,
     device: torch.device | str,
-) -> PackedDecodedAudioOpusDonor:
+) -> PackedAudioClips:
     """Decode the selected K-by-D rate ladder as one ragged refit pack."""
 
     tiles = _tiles_at_positions(population, selection.record_positions)
@@ -927,9 +874,7 @@ def decode_audio_opus_donor_selection(
         )
         for tile in tiles
     )
-    before = dataset_client_metrics(population.dataset)
     read_dataset_ranges(population.dataset, ranges, containers)
-    after = dataset_client_metrics(population.dataset)
     for tile, container in zip(tiles, containers, strict=True):
         container_view = cpu_tensor_byte_view(container)
         match (
@@ -953,40 +898,17 @@ def decode_audio_opus_donor_selection(
         dtype=torch.float32,
         pin_memory=target.type == "cuda",
     )
-    decode_wall = 0.0
-    decode_cpu = 0.0
     for document, (tile, container) in enumerate(
         zip(tiles, containers, strict=True)
     ):
-        decoded, wall_seconds, cpu_seconds = _decode_opus_tile(
+        decoded = _decode_opus_tile(
             container,
             tile,
             population.manifest,
             population.decoder_timeout_seconds,
         )
         packed[offsets[document] : offsets[document + 1]].copy_(decoded)
-        decode_wall += wall_seconds
-        decode_cpu += cpu_seconds
-    configured_bitrates = torch.tensor(
-        tuple(tile.configured_bitrate_bits_per_second for tile in tiles),
-        dtype=torch.int64,
-        device=target,
-    ).reshape(-1, selection.sample_ids.shape[0])
-    encoded_counts = torch.tensor(
-        tuple(tile.container_byte_length for tile in tiles),
-        dtype=torch.int64,
-        device=target,
-    ).reshape(-1, selection.sample_ids.shape[0])
-    actual_bitrates = (
-        encoded_counts.to(torch.float32)
-        * 8.0
-        * population.manifest.sample_rate
-        / sample_counts.to(device=target, dtype=torch.float32).reshape(
-            -1,
-            selection.sample_ids.shape[0],
-        )
-    )
-    refit = PackedAudioClips(
+    return PackedAudioClips(
         samples=PackedSampledFields(
             values=packed.to(
                 device=target,
@@ -1027,63 +949,6 @@ def decode_audio_opus_donor_selection(
             device=target,
         ),
     )
-    return PackedDecodedAudioOpusDonor(
-        refit_clips=refit,
-        document_indices=selection.document_indices.to(device=target),
-        configured_bitrate_indices=(
-            selection.configured_bitrate_indices.to(device=target)
-        ),
-        rate_evidence=PackedAudioOpusRateEvidence(
-            encoded_byte_counts=encoded_counts,
-            configured_bitrate_bits_per_second=configured_bitrates,
-            actual_bitrate_bits_per_second=actual_bitrates,
-            transport=AudioOpusDonorTransportTelemetry(
-                range_count=int(_counter_delta(before, after, "range_count")),
-                range_retry_count=int(
-                    _counter_delta(before, after, "range_retry_count")
-                ),
-                bytes_received=int(
-                    _counter_delta(before, after, "bytes_received")
-                ),
-                range_wait_seconds=_counter_delta(
-                    before,
-                    after,
-                    "range_wait_seconds",
-                ),
-                range_cpu_seconds=_counter_delta(
-                    before,
-                    after,
-                    "range_cpu_seconds",
-                ),
-                decode_wall_seconds=decode_wall,
-                decode_cpu_seconds=decode_cpu,
-            ),
-        ),
-    )
-
-
-def merge_audio_opus_rate_evidence(
-    evidence: tuple[PackedAudioOpusRateEvidence, ...],
-) -> PackedAudioOpusRateEvidence:
-    """Merge rate-cover receipts in unchanged configured-rate order."""
-
-    transports = tuple(item.transport for item in evidence)
-    return PackedAudioOpusRateEvidence(
-        encoded_byte_counts=torch.cat(
-            tuple(item.encoded_byte_counts for item in evidence)
-        ),
-        configured_bitrate_bits_per_second=torch.cat(
-            tuple(
-                item.configured_bitrate_bits_per_second for item in evidence
-            )
-        ),
-        actual_bitrate_bits_per_second=torch.cat(
-            tuple(item.actual_bitrate_bits_per_second for item in evidence)
-        ),
-        transport=AudioOpusDonorTransportTelemetry(
-            *(sum(values) for values in zip(*transports, strict=True))
-        ),
-    )
 
 
 __all__ = [
@@ -1091,13 +956,10 @@ __all__ = [
     "AudioOpusDonorManifest",
     "AudioOpusDonorPopulation",
     "AudioOpusDonorTile",
-    "AudioOpusDonorTransportTelemetry",
     "FFmpegLibopusEncoderLaw",
     "FFmpegOpusDecoderLaw",
     "FFmpegRuntime",
     "PackedAudioOpusDonorSelection",
-    "PackedAudioOpusRateEvidence",
-    "PackedDecodedAudioOpusDonor",
     "audio_opus_donor_rate_selection",
     "audio_opus_donor_manifest_mapping",
     "audio_opus_donor_manifest_from_mapping",
@@ -1105,7 +967,6 @@ __all__ = [
     "ffmpeg_libopus_encoder_command",
     "ffmpeg_opus_decoder_command",
     "inspect_ffmpeg_libopus_runtime",
-    "merge_audio_opus_rate_evidence",
     "open_audio_opus_donor_population",
     "select_audio_opus_donor_tiles_for_source_schedule",
     "select_audio_opus_source_schedule",

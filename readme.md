@@ -83,11 +83,11 @@ The executable boundary is deliberately small:
 
 - `tools/remote_experiment.py`
 - `tools/run_sit_task_basis_experiment.py`
-- `tools/train_sit_task_basis_autoembedding.py`
+- `tools/run_sit_task_basis_autoembedding_experiment.py`
 - `tools/eval_sit_task_basis_checkpoint.py`
 - `configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_h200.json`
 - `configs/sit_joint_task_basis_production_autoembedding_10min_h200.json`
-- `configs/training/sit_task_basis_10min_h200.json`
+- `configs/training/sit_task_basis_10min.json`
 - `configs/sit_continuous_model_default.json`
 
 Each run configuration is a shallow composition root. The same ordered
@@ -111,7 +111,6 @@ See:
 - `docs/chirplet-rate-autoembedding-authority-history.md`
 - `docs/coefficient-normalization-authority-history.md`
 - `docs/joint-source-acceptance-revision-plan.md`
-- `docs/evaluator-statistical-dataflow.md`
 - `docs/remote-experiment-evidence-durability.md`
 - `docs/dataset-service-and-replica-authority.md`
 
@@ -144,7 +143,9 @@ secondary explanatory projections.
 Training evidence is reportable only when the complete task-basis autoencoder
 has initial, middle, and final checkpoint evaluations with per-policy metric
 distributions and selected explanatory artifacts.  Embedding-only receipts do
-not constitute autoencoder evidence.
+not constitute autoencoder evidence. Standalone production-autoembedding
+evidence is labeled as that separate policy and is never presented as an
+autoencoder run.
 
 ## Repository policy
 

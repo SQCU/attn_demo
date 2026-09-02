@@ -52,7 +52,7 @@ def _bound_frozen_epsilon_ztc_checkpoint_contract(
         case True, True:
             return (
                 bound.training_contract,
-                bound.model_configuration,
+                bound.training_contract["model"],
                 bound.model_state,
             )
         case _:
@@ -104,7 +104,6 @@ def open_frozen_epsilon_ztc_online_runtime(
         )
         model.load_state_dict(model_state, strict=True)
     model.eval()
-    finite_checkpoint_model_state(model.state_dict())
     return FrozenEpsilonZTCOnlineRuntime(
         artifact.manifest.model,
         artifact,

@@ -231,9 +231,11 @@ python3 tools/build_audio_opus_donor_population.py \
   --source-member audio_chirplet \
   --output-directory <fresh-durable-replica-directory> \
   --dataset-identity ghost_in_the_shell_audio_opus_donor_v1 \
-  --duration-classes-seconds 2 8 16 \
   --source-intervals-per-duration 64 \
-  --bitrates-bits-per-second 16000 32000 64000 128000 \
+  --application audio \
+  --vbr-mode on \
+  --frame-duration-milliseconds 20 \
+  --compression-level 10 \
   --ffmpeg-timeout-seconds 120 \
   --maximum-pcm-bytes 6144000 \
   --maximum-packet-bytes 1048576
@@ -243,6 +245,9 @@ The builder writes the real `dataset_descriptor.json` last. Its printed digest
 and exact blob records are then imported into a separately authored donor
 dataset fragment and advertised by the normal dataset service. No digest or
 experiment configuration is authored before this construction completes.
+The duration classes and configured bitrate ladder are consumed directly from
+the selected source member; the CLI does not restate those source-owned
+operands.
 
 The completed artifact is advertised without reopening an experiment or
 source configuration:
@@ -251,6 +256,9 @@ source configuration:
 python3 tools/serve_dataset_replicas.py \
   --dataset-descriptor <fresh-durable-replica-directory>/dataset_descriptor.json \
   --replica-root <fresh-durable-replica-directory> \
+  --host 0.0.0.0 \
   --port 49752 \
-  --workers 2
+  --workers 2 \
+  --multicast-group 239.77.12.1 \
+  --multicast-port 49750
 ```

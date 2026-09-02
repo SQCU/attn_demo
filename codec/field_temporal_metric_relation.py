@@ -1,6 +1,7 @@
 """Named source-form MSE and terminal sampled-field presentation selection."""
 
 from collections.abc import Sequence
+from typing import NamedTuple
 
 import torch
 
@@ -18,13 +19,20 @@ from src.data.header import (
 from codec.task_basis_artifacts import representative_document_indices
 
 
+class SampledFieldSourceFormFunctional(NamedTuple):
+    """Exact sampled-field synthesis identity and its named error column."""
+
+    basis_name: str
+    metric_name: str
+
+
 def _source_form_mse_relation(
     source_identities: torch.Tensor,
     metric_columns: torch.Tensor,
-    functional_name: str,
+    functional: SampledFieldSourceFormFunctional,
 ) -> TaskMetricRelation:
     return TaskMetricRelation(
-        basis_name=functional_name,
+        basis_name=functional.basis_name,
         retained_population_tables=("secondary_document",),
         tables=(
             TaskMetricTable(
@@ -33,7 +41,7 @@ def _source_form_mse_relation(
                 axis_coordinates=packed_task_metric_coordinate_rows(
                     source_identities[:, None]
                 ),
-                metric_names=(f"error_after_{functional_name}_mse",),
+                metric_names=(functional.metric_name,),
                 metric_columns=metric_columns,
             ),
         ),
@@ -45,15 +53,19 @@ def packed_field_source_form_interpretation(
     target: PackedSampledFields,
     reconstruction: PackedSampledFields,
     *,
-    functional_name: str,
+    functional: SampledFieldSourceFormFunctional,
+    additional_compatibility: bool = True,
 ) -> TaskBasisInterpretation:
     """Measure only named source-form MSE after exact source synthesis."""
 
-    match sampled_field_domains_equal(target.geometry, reconstruction.geometry):
+    match (
+        sampled_field_domains_equal(target.geometry, reconstruction.geometry)
+        and additional_compatibility
+    ):
         case False:
             raise ValueError(
-                f"{functional_name} produced a reconstruction outside the "
-                "target sampled-field domain"
+                f"{functional.basis_name} produced an incompatible target and "
+                "reconstruction sampled-field relation"
             )
         case True:
             match sampled_field_document_error_energy(target, reconstruction):
@@ -70,7 +82,7 @@ def packed_field_source_form_interpretation(
         relation=_source_form_mse_relation(
             source_identities,
             metric_columns,
-            functional_name,
+            functional,
         ),
         target=target,
         reconstruction=reconstruction,
@@ -122,6 +134,7 @@ def selected_representative_packed_field_pairs(
 
 
 __all__ = [
+    "SampledFieldSourceFormFunctional",
     "packed_field_source_form_interpretation",
     "selected_representative_packed_field_pairs",
 ]

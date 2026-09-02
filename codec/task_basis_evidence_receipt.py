@@ -8,10 +8,12 @@ from typing import Literal, NamedTuple
 
 import codec.task_basis_formats as task_basis_formats
 from codec.task_basis_evaluation_reports import (
+    EVALUATION_SERIES_CHECKPOINT_NAMES,
     EvaluationAggregateReport,
+    QualityRelationReport,
+    RepresentativeArtifactPublicationReport,
     load_evaluation_aggregate_report,
     load_evaluation_member_report,
-    quality_relation_report,
 )
 from codec.literal_numeric import literal_integer, literal_real
 from codec.task_basis_formats import (
@@ -32,20 +34,15 @@ from src.data.header import (
 from src.literal_json import literal_json_loads
 
 
-CHECKPOINT_NAMES = ("initial", "middle", "final")
-
-
 class AggregateEvidence(NamedTuple):
     references: tuple[Path, ...]
     member_names: tuple[str, ...]
-    member_reports: tuple[Path, ...]
 
 
 class TaskBasisArtifactReceipt(NamedTuple):
     """Literal source case, selection coordinate, and retained artifact paths."""
 
     source_case: str
-    artifact_case: str
     publication_case: Literal["model_reconstruction"]
     complete_coefficient_pdf_producer: CompleteCoefficientRowPDFProducer
     coefficient_row_budget: (
@@ -76,25 +73,22 @@ def _four_times_difference_magnification(
 
 
 def _quality_relation_receipt(
-    relation: object,
+    relation: QualityRelationReport | None,
     *,
-    optional: bool,
     scope: str,
 ) -> None:
-    parsed = quality_relation_report(
-        relation,
-        optional=optional,
-        scope=scope,
-    )
-    match parsed:
+    match relation:
         case None:
             return
-        case _:
+        case QualityRelationReport() as parsed:
             pass
     retained_names = []
     retained_metric_cases = []
     for table in parsed.tables:
-        distribution_names = table.distribution_names
+        distribution_names = tuple(
+            distribution.name for distribution in table.distributions
+        )
+        column_names = table.column_names
         match distribution_names:
             case (_first, *_remaining):
                 retained_metric_cases.extend(
@@ -106,8 +100,8 @@ def _quality_relation_receipt(
                 )
         match (
             table.population_retained,
-            table.column_names == distribution_names,
-            table.column_names,
+            column_names == distribution_names,
+            column_names,
             table.coordinates,
         ):
             case True, True, _retained_columns, _coordinates:
@@ -376,7 +370,6 @@ def task_basis_artifact_receipt(
             raise ValueError("evaluation artifact receipt is empty")
     return TaskBasisArtifactReceipt(
         source_case=source_case,
-        artifact_case=artifact_case,
         publication_case=publication_case,
         complete_coefficient_pdf_producer=(
             complete_coefficient_pdf_producer
@@ -395,31 +388,16 @@ def task_basis_artifact_receipt(
 
 
 def _complete_representative_artifact_publication(
-    publication: object,
+    publication: RepresentativeArtifactPublicationReport,
 ) -> tuple[int, ...]:
     match publication:
-        case {
-            "status": "complete",
-            "requested_source_identities": list() as requested_values,
-            "published_source_identities": list() as published_values,
-            "source_form_artifact_cases": [
-                "model_reconstruction",
-            ],
-        }:
-            requested = tuple(
-                literal_integer(
-                    value,
-                    "requested representative source identity",
-                )
-                for value in requested_values
-            )
-            published = tuple(
-                literal_integer(
-                    value,
-                    "published representative source identity",
-                )
-                for value in published_values
-            )
+        case RepresentativeArtifactPublicationReport(
+            "complete",
+            requested,
+            published,
+            ("model_reconstruction",),
+        ):
+            pass
         case malformed:
             raise TypeError(
                 "representative artifact publication is not complete: "
@@ -443,7 +421,6 @@ def _member_report_paths(
     report_path: Path,
     aggregate: EvaluationAggregateReport,
     member_name: str,
-    checkpoint: Path,
     presentation_root: Path,
     repository_root: Path,
 ) -> tuple[Path, ...]:
@@ -452,70 +429,26 @@ def _member_report_paths(
         aggregate,
         member_name,
     )
-    match (
-        _repository_reference(report.checkpoint) == checkpoint,
-        report.source_member == member_name,
-    ):
-        case (True, True):
-            pass
-        case binding:
-            raise ValueError(
-                f"member evaluation report is not checkpoint/member bound: {binding!r}"
-            )
     retained = [report_path]
     artifact_receipt_count = 0
     for output in report.outputs:
-        match output:
-            case {
-                "complete_coefficient_pdf": complete_pdf_value,
-                "selection_replay_seed": selection_replay_seed_value,
-                "task_relation": task_relation,
-                "secondary_synthesis_relation": secondary_relation,
-                "representative_artifact_publication": publication,
-                "artifacts": list() as artifacts,
-            } as retained_output:
-                coefficient_row_budget = coefficient_row_budget_from_mapping(
-                    retained_output,
-                    "evaluation",
-                )
-                complete_pdf = complete_coefficient_row_pdf_producer_from_value(
-                    complete_pdf_value,
-                    "evaluation",
-                )
-                selection_replay_seed = literal_integer(
-                    selection_replay_seed_value,
-                    "evaluation selection replay seed",
-                )
-                requested_source_identities = (
-                    _complete_representative_artifact_publication(
-                        publication
-                    )
-                )
-                _quality_relation_receipt(
-                    task_relation,
-                    optional=False,
-                    scope="ordinary checkpoint task relation",
-                )
-                _quality_relation_receipt(
-                    secondary_relation,
-                    optional=True,
-                    scope="ordinary checkpoint secondary synthesis relation",
-                )
-                match (
-                    "coefficient_autoembedding_relation" in retained_output,
-                    "coefficient_autoembedding_density" in retained_output,
-                ):
-                    case False, False:
-                        pass
-                    case forbidden:
-                        raise ValueError(
-                            "ordinary checkpoint output retained standalone "
-                            f"autoembedding fields: {forbidden!r}"
-                        )
-            case malformed:
-                raise TypeError(
-                    f"member evaluation output is malformed: {malformed!r}"
-                )
+        coefficient_row_budget = output.coefficient_row_budget
+        complete_pdf = output.complete_coefficient_pdf
+        selection_replay_seed = output.selection_replay_seed
+        artifacts = output.artifacts
+        requested_source_identities = (
+            _complete_representative_artifact_publication(
+                output.representative_artifact_publication
+            )
+        )
+        _quality_relation_receipt(
+            output.task_relation,
+            scope="ordinary checkpoint task relation",
+        )
+        _quality_relation_receipt(
+            output.secondary_synthesis_relation,
+            scope="ordinary checkpoint secondary synthesis relation",
+        )
         artifact_publications = []
         for artifact in artifacts:
             receipt = task_basis_artifact_receipt(
@@ -588,7 +521,8 @@ def _aggregate_report_paths(
     names = aggregate.member_names
     member_reports = dict(aggregate.member_reports)
     match (
-        _repository_reference(aggregate.checkpoint) == checkpoint,
+        _repository_reference(aggregate.checkpoint_binding.checkpoint)
+        == checkpoint,
         tuple(member_reports) == names,
         names,
     ):
@@ -599,19 +533,16 @@ def _aggregate_report_paths(
                 f"aggregate report is not checkpoint/member bound: {binding!r}"
             )
     retained = [aggregate_path]
-    retained_member_reports = []
     for member_name in names:
         member_report = _presentation_reference(
             member_reports[member_name],
             presentation_root,
         )
-        retained_member_reports.append(member_report)
         retained.extend(
             _member_report_paths(
                 member_report,
                 aggregate,
                 member_name,
-                checkpoint,
                 presentation_root,
                 repository_root,
             )
@@ -619,7 +550,6 @@ def _aggregate_report_paths(
     return AggregateEvidence(
         tuple(retained),
         names,
-        tuple(retained_member_reports),
     )
 
 
@@ -856,9 +786,13 @@ def task_basis_evidence_references(
             pass
         case False:
             raise ValueError(f"unsupported evaluation series format {format_name!r}")
-    checkpoints = _mapping_paths(checkpoint_mapping, CHECKPOINT_NAMES)
+    checkpoints = _mapping_paths(
+        checkpoint_mapping,
+        EVALUATION_SERIES_CHECKPOINT_NAMES,
+    )
     expected_checkpoints = tuple(
-        checkpoints_root / f"{name}.pt" for name in CHECKPOINT_NAMES
+        checkpoints_root / f"{name}.pt"
+        for name in EVALUATION_SERIES_CHECKPOINT_NAMES
     )
     match checkpoints == expected_checkpoints:
         case True:
@@ -869,7 +803,10 @@ def task_basis_evidence_references(
             )
     reports = tuple(
         _presentation_reference(path, presentation)
-        for path in _mapping_paths(report_mapping, CHECKPOINT_NAMES)
+        for path in _mapping_paths(
+            report_mapping,
+            EVALUATION_SERIES_CHECKPOINT_NAMES,
+        )
     )
     retained = [series_path, telemetry, *checkpoints]
     aggregate_evidence = []

@@ -20,6 +20,13 @@ class ApplyExecutionRecipe(NamedTuple):
     path: Path
 
 
+class LoadedConfiguration(NamedTuple):
+    """One resolved repository path and its fully folded literal mapping."""
+
+    path: Path
+    values: Mapping[str, object]
+
+
 ConfigurationImport: TypeAlias = MergeConfiguration | ApplyExecutionRecipe
 
 
@@ -149,13 +156,15 @@ def _load_configuration(
             return dict(configuration)
 
 
-def load_configuration(path: Path) -> dict[str, object]:
-    """Fold repository-contained imports left-to-right without import cycles."""
+def load_configuration(path: Path) -> LoadedConfiguration:
+    """Bind a repository path to one left-to-right import fold."""
 
-    return _load_configuration(path, ())
+    resolved = path.expanduser().resolve()
+    return LoadedConfiguration(resolved, _load_configuration(resolved, ()))
 
 
 __all__ = [
+    "LoadedConfiguration",
     "load_configuration",
     "merge_configuration",
 ]

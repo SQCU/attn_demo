@@ -1,11 +1,31 @@
 # YAGNI: the positional doctrine
 
-Conclusion of the full positional analysis (see
-dual-metadata-header-design.md for the derivations): **you aren't gonna
-need it** — for ANY inductive bias applying spatial relations to
-embeddings. The implementation is: spatial relations explicitly
-in-channel as embeddings (the tokenized header code systems), plain
-attention, plain 1-D RoPE over canonical order. Nothing else.
+Status: historical inductive-bias analysis only. It is retained as algebraic
+rationale for the already-admitted plain-attention construction, not as a
+second architecture contract, migration plan, or license to add a mechanism
+listed here. Current implementation authority is `AGENTS.md` together with
+`docs/literal-metadata-coefficient-sequence-revision-plan.md` and its SML
+reduction.
+
+The historical conclusion was: **you aren't gonna need it** — for any
+additional inductive bias applying spatial relations to embeddings. The
+analyzed construction used spatial relations explicitly in the tokenized
+header, plain attention, and plain 1-D RoPE over canonical order.
+
+The non-commutation argument retained from the deleted duplicate note is
+`Q(content + address) - address != Q(content)`: an address added to a
+quantized value stream makes the codebook tile a content-address product.
+Literal generalized-Morton lowering already linearizes the declared causal
+order, so ordinary sequence RoPE acts on that linear extension without an
+audio, image, fixed-rank, or axis-specific branch.
+
+Two unattributed formulations preserved from the deleted, superseded
+provenance-lint proposal were:
+
+> **every constant on the model, loss, codec or data path declares its
+> provenance.**
+
+> **the tree states what is true now. git states what was true then.**
 
 ## Status of the derived mechanisms
 

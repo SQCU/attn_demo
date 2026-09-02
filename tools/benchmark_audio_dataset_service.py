@@ -28,9 +28,8 @@ from codec.metric_figure_rendering import (
     MetricSeries,
     write_metric_grid,
 )
-from codec.sit_configuration_io import load_configuration
 from tools.audio_rate_authority_configuration import (
-    audio_rate_authority_configurations,
+    load_audio_rate_authority_configurations,
 )
 
 
@@ -58,10 +57,10 @@ def _distribution(values: torch.Tensor) -> dict[str, object]:
 
 def _numeric_delta(before, after) -> dict[str, float]:
     delta = {}
-    for name, value in after.items():
-        match value:
-            case float() | int():
-                delta[name] = float(value) - float(before.get(name, 0))
+    for name in before.keys() & after.keys():
+        match before[name], after[name]:
+            case (float() | int()) as prior, (float() | int()) as current:
+                delta[name] = float(current) - float(prior)
             case _:
                 pass
     return delta
@@ -103,18 +102,20 @@ def _receive_audio_clip(
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--configuration", type=Path, required=True)
-    parser.add_argument("--source-member", default="audio_chirplet")
-    parser.add_argument("--device", default="cuda:0")
-    parser.add_argument("--concurrency", type=int, nargs="+", default=[1, 2, 4])
-    parser.add_argument("--rounds", type=int, default=4)
-    parser.add_argument("--first-source-identity", type=int, default=6000000)
+    parser.add_argument("--source-member", required=True)
+    parser.add_argument("--device", required=True)
+    parser.add_argument("--concurrency", type=int, nargs="+", required=True)
+    parser.add_argument("--rounds", type=int, required=True)
+    parser.add_argument("--first-source-identity", type=int, required=True)
     parser.add_argument("--output-directory", type=Path, required=True)
     arguments = parser.parse_args()
-    configuration = load_configuration(arguments.configuration)
-    media_dataset, source = audio_rate_authority_configurations(
-        configuration,
+    authority = load_audio_rate_authority_configurations(
+        arguments.configuration,
         arguments.source_member,
     )
+    match authority:
+        case _, source:
+            pass
     match source:
         case {
             "rate_authority": {
@@ -125,7 +126,7 @@ def main() -> None:
             pass
         case values:
             raise TypeError(f"unsupported benchmark configuration {values!r}")
-    population = load_audio_media_population(media_dataset, source)
+    population = load_audio_media_population(*authority)
     device = torch.device(arguments.device)
     durations = tuple(int(value) for value in durations_seconds)
     relations = []

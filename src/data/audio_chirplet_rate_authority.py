@@ -10,7 +10,6 @@ import torch
 from codec.literal_numeric import literal_integer, literal_real
 
 from .audio_chirplet_analysis import (
-    audio_chirplet_generator_requests_from_complete_rows,
     compile_audio_chirplet_pcm_request,
     compile_audio_chirplet_window_analysis_authority,
     compile_audio_complete_frame_document_layout,
@@ -19,12 +18,8 @@ from .audio_chirplet_analysis import (
 from .audio_chirplet_types import AudioChirpletConfig
 from .audio_opus_donor import (
     AudioOpusDonorPopulation,
-    PackedAudioOpusDonorSelection,
-    PackedAudioOpusRateEvidence,
-    PackedDecodedAudioOpusDonor,
     audio_opus_donor_rate_selection,
     decode_audio_opus_donor_selection,
-    merge_audio_opus_rate_evidence,
     open_audio_opus_donor_population,
     select_audio_opus_donor_tiles_for_source_schedule,
     select_audio_opus_source_schedule,
@@ -37,10 +32,8 @@ from .audio_media import (
 )
 from .header import (
     CompleteTaskBasisDocumentLayout,
-    RateDistortionPriorRows,
     accumulate_rate_distortion_prior_cover_,
     allocate_rate_distortion_prior_accumulator,
-    finalize_rate_distortion_prior_accumulator,
     initialize_rate_distortion_prior_reference_cover_,
 )
 from .dataset_service import (
@@ -65,28 +58,11 @@ class AudioChirpletRateAuthorityPopulation(NamedTuple):
     authority: OpusPacketReanalysisRateAuthorityConfig
 
 
-class AudioChirpletDonorSelection(NamedTuple):
-    """One immutable donor population and its selected packet ladder."""
-
-    population: AudioOpusDonorPopulation
-    selection: PackedAudioOpusDonorSelection
-
-
 class AudioChirpletRateAuthoritySelection(NamedTuple):
     """One source-owned schedule selected from the immutable donor catalog."""
 
     media: AudioMediaPopulation
     source_schedule: AudioClipSchedule
-
-
-class PackedAudioChirpletDonorMetricReceipt(NamedTuple):
-    """Compact highest-rate-donor-reference telescope reductions."""
-
-    terminal_reference_comparator_coefficient_counts: torch.Tensor
-    terminal_reference_zero_reconstruction_coefficient_distortion: torch.Tensor
-    operating_point_to_terminal_reference_coefficient_distortion: torch.Tensor
-    positive_terminal_reference_distortion_reduction: torch.Tensor
-    rate_evidence: PackedAudioOpusRateEvidence
 
 
 def audio_chirplet_rate_authority_from_source_configuration(
@@ -193,22 +169,6 @@ def select_audio_chirplet_rate_authority(
     return AudioChirpletRateAuthoritySelection(population.media, source_schedule)
 
 
-def select_audio_chirplet_donor_prior(
-    population: AudioChirpletRateAuthorityPopulation,
-    source_schedule: AudioClipSchedule,
-) -> AudioChirpletDonorSelection:
-    """Exact-join an external Opus prior to an already planned source."""
-
-    return AudioChirpletDonorSelection(
-        population.donor,
-        select_audio_opus_donor_tiles_for_source_schedule(
-            population.donor,
-            source_schedule,
-            configured_bitrates=population.authority.configured_bitrates,
-        ),
-    )
-
-
 def sample_audio_chirplet_source_clips(
     selected: AudioChirpletRateAuthoritySelection,
     *,
@@ -216,70 +176,25 @@ def sample_audio_chirplet_source_clips(
 ) -> PackedAudioClips:
     """Stream original PCM from one already-selected source interval."""
 
-    match selected:
-        case AudioChirpletRateAuthoritySelection(
-            media=media,
-            source_schedule=source_schedule,
-        ):
-            return pack_audio_clips(
-                media,
-                source_schedule,
-                device=device,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported audio rate selection {unsupported!r}")
-
-
-def _plan_audio_chirplet_donor_rate(
-    complete_layout: CompleteTaskBasisDocumentLayout,
-    chirplet: AudioChirpletConfig,
-    observation: PackedDecodedAudioOpusDonor,
-):
-    compilation = compile_audio_chirplet_window_analysis_authority(
-        observation.refit_clips.samples.geometry,
-        observation.refit_clips.sample_ids,
-        chirplet,
+    return pack_audio_clips(
+        selected.media,
+        selected.source_schedule,
+        device=device,
     )
-    layout = compile_audio_complete_frame_document_layout(
-        chirplet,
-        compilation,
-        sample_rate=observation.refit_clips.sample_rate,
-        descriptor_width=complete_layout.prepared.geometry.descriptor_width,
-    )
-    return compilation.analysis, layout
 
 
 def _materialize_audio_chirplet_donor_rate_rows(
     chirplet: AudioChirpletConfig,
-    observation: PackedDecodedAudioOpusDonor,
+    observation: PackedAudioClips,
     plan,
     layout: CompleteTaskBasisDocumentLayout,
     complete_row_storage_positions: torch.Tensor,
 ) -> torch.Tensor:
-    rows = layout.prepared.rows
-    documents = rows.document_ids.index_select(
-        0,
-        complete_row_storage_positions,
-    )
-    complete_positions = rows.complete_row_positions.index_select(
-        0,
-        complete_row_storage_positions,
-    )
-    document_generators, generator_rows = (
-        audio_chirplet_generator_requests_from_complete_rows(
-            plan,
-            layout.prepared.serialized_input_row_positions,
-            rows.document_offsets,
-            documents,
-            complete_positions,
-        )
-    )
     request = compile_audio_chirplet_pcm_request(
         plan,
-        observation.refit_clips.samples.geometry.document_offsets,
-        documents,
-        document_generators,
-        generator_rows,
+        layout,
+        observation.samples.geometry.document_offsets,
+        complete_row_storage_positions,
     )
     unique_source_positions, source_request_positions = torch.unique(
         request.source_sample_positions,
@@ -288,13 +203,13 @@ def _materialize_audio_chirplet_donor_rate_rows(
     )
     return materialize_audio_chirplet_requested_generator_rows(
         (
-            observation.refit_clips.samples.values.index_select(
+            observation.samples.values.index_select(
                 0,
                 unique_source_positions,
             ),
             source_request_positions,
         ),
-        observation.refit_clips.sample_rate,
+        observation.sample_rate,
         chirplet,
         plan,
         request,
@@ -304,44 +219,56 @@ def _materialize_audio_chirplet_donor_rate_rows(
 def audio_chirplet_donor_prior(
     complete_layout: CompleteTaskBasisDocumentLayout,
     chirplet: AudioChirpletConfig,
-    selected: AudioChirpletDonorSelection,
+    population: AudioChirpletRateAuthorityPopulation,
+    source_schedule: AudioClipSchedule,
     *,
     device: torch.device | str,
     maximum_rows_per_cover: int,
-) -> tuple[torch.Tensor, PackedAudioChirpletDonorMetricReceipt]:
+) -> torch.Tensor:
     """Stream an immutable Opus telescope to one complete-row PDF operand."""
 
+    donor_population = population.donor
+    selection = select_audio_opus_donor_tiles_for_source_schedule(
+        donor_population,
+        source_schedule,
+        configured_bitrates=population.authority.configured_bitrates,
+    )
     target_rows = complete_layout.prepared.rows
     document_count = target_rows.document_offsets.shape[0] - 1
-    bitrate_count = (
-        selected.selection.record_positions.shape[0] // document_count
-    )
+    bitrate_count = selection.record_positions.shape[0] // document_count
     rate_coordinates = torch.tensor(
         tuple(
-            selected.population.manifest.tiles[int(position)]
+            donor_population.manifest.tiles[int(position)]
             .configured_bitrate_bits_per_second
-            for position in selected.selection.record_positions
+            for position in selection.record_positions
         ),
         dtype=torch.int64,
         device=target_rows.addresses.device,
     ).view(bitrate_count, document_count)
     accumulator = allocate_rate_distortion_prior_accumulator(
         target_rows.addresses.shape[0],
-        target_rows.document_ids,
         rate_coordinates,
     )
-    terminal_observation = decode_audio_opus_donor_selection(
-        selected.population,
-        audio_opus_donor_rate_selection(
-            selected.selection,
-            bitrate_count - 1,
-        ),
-        device=device,
+    observations = tuple(
+        decode_audio_opus_donor_selection(
+            donor_population,
+            audio_opus_donor_rate_selection(selection, rate_position),
+            device=device,
+        )
+        for rate_position in range(bitrate_count)
     )
-    terminal_plan, terminal_layout = _plan_audio_chirplet_donor_rate(
-        complete_layout,
+    terminal_observation = observations[-1]
+    compilation = compile_audio_chirplet_window_analysis_authority(
+        terminal_observation.samples.geometry,
+        terminal_observation.sample_ids,
         chirplet,
-        terminal_observation,
+    )
+    donor_plan = compilation.analysis
+    donor_layout = compile_audio_complete_frame_document_layout(
+        chirplet,
+        compilation,
+        sample_rate=terminal_observation.sample_rate,
+        descriptor_width=complete_layout.prepared.geometry.descriptor_width,
     )
     row_count = target_rows.addresses.shape[0]
     for begin in range(0, row_count, maximum_rows_per_cover):
@@ -351,101 +278,54 @@ def audio_chirplet_donor_prior(
             dtype=torch.int64,
             device=target_rows.addresses.device,
         )
+        reference_values = _materialize_audio_chirplet_donor_rate_rows(
+            chirplet,
+            terminal_observation,
+            donor_plan,
+            donor_layout,
+            positions,
+        )
+        document_positions = target_rows.document_ids.index_select(0, positions)
+        valid_counts = target_rows.valid_counts.index_select(0, positions)
         initialize_rate_distortion_prior_reference_cover_(
             accumulator,
             positions,
-            _materialize_audio_chirplet_donor_rate_rows(
-                chirplet,
-                terminal_observation,
-                terminal_plan,
-                terminal_layout,
-                positions,
-            ),
-            target_rows.valid_counts.index_select(0, positions),
+            reference_values,
+            valid_counts,
         )
-    evidence = []
-    for rate_position in range(bitrate_count):
-        match rate_position == bitrate_count - 1:
-            case True:
-                observation = terminal_observation
-                plan, layout = terminal_plan, terminal_layout
-            case False:
-                observation = decode_audio_opus_donor_selection(
-                    selected.population,
-                    audio_opus_donor_rate_selection(
-                        selected.selection,
-                        rate_position,
-                    ),
-                    device=device,
-                )
-                plan, layout = _plan_audio_chirplet_donor_rate(
-                    complete_layout,
-                    chirplet,
-                    observation,
-                )
-        evidence.append(observation.rate_evidence)
-        for begin in range(0, row_count, maximum_rows_per_cover):
-            positions = torch.arange(
-                begin,
-                min(begin + maximum_rows_per_cover, row_count),
-                dtype=torch.int64,
-                device=target_rows.addresses.device,
-            )
-            reference_values = _materialize_audio_chirplet_donor_rate_rows(
-                chirplet,
-                terminal_observation,
-                terminal_plan,
-                terminal_layout,
-                positions,
-            )
+        for rate_position, observation in enumerate(observations):
+            match rate_position == bitrate_count - 1:
+                case True:
+                    reconstruction_values = reference_values
+                case False:
+                    reconstruction_values = (
+                        _materialize_audio_chirplet_donor_rate_rows(
+                            chirplet,
+                            observation,
+                            donor_plan,
+                            donor_layout,
+                            positions,
+                        )
+                    )
             accumulate_rate_distortion_prior_cover_(
                 accumulator,
                 rate_position,
                 positions,
+                document_positions,
                 reference_values,
-                _materialize_audio_chirplet_donor_rate_rows(
-                    chirplet,
-                    observation,
-                    plan,
-                    layout,
-                    positions,
-                ),
-                target_rows.valid_counts.index_select(0, positions),
+                reconstruction_values,
+                valid_counts,
             )
-    match finalize_rate_distortion_prior_accumulator(accumulator):
-        case RateDistortionPriorRows(
-            terminal_zero_distortion,
-            operating_point_distortion,
-            positive_distortion_reduction,
-            complete_coefficient_pdf,
-        ):
-            pass
-    positive_telescope_rows = complete_coefficient_pdf.gt(0)
-    return (
-        complete_coefficient_pdf,
-        PackedAudioChirpletDonorMetricReceipt(
-            torch.bincount(
-                target_rows.document_ids[positive_telescope_rows],
-                minlength=document_count,
-            ),
-            terminal_zero_distortion,
-            operating_point_distortion,
-            positive_distortion_reduction,
-            merge_audio_opus_rate_evidence(tuple(evidence)),
-        ),
-    )
+    return accumulator.raw_complete_coefficient_row_weights
 
 
 __all__ = [
-    "AudioChirpletDonorSelection",
     "AudioChirpletRateAuthorityPopulation",
     "AudioChirpletRateAuthoritySelection",
     "OpusPacketReanalysisRateAuthorityConfig",
-    "PackedAudioChirpletDonorMetricReceipt",
     "audio_chirplet_donor_prior",
     "audio_chirplet_rate_authority_from_source_configuration",
     "open_audio_chirplet_rate_authority",
     "sample_audio_chirplet_source_clips",
-    "select_audio_chirplet_donor_prior",
     "select_audio_chirplet_rate_authority",
 ]

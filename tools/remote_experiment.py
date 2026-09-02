@@ -27,22 +27,36 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.sit_configuration_io import load_configuration
-from src.artifact_publication import write_json_atomic, write_text_atomic
+from codec.sit_configuration_io import LoadedConfiguration, load_configuration
+from codec.repository_paths import repository_reference
+from codec.task_basis_formats import (
+    TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
+    TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
+)
+from src.artifact_publication import (
+    file_sha256,
+    write_json_atomic,
+    write_text_atomic,
+)
 from codec.task_basis_evidence_receipt import task_basis_evidence_references
 from src.literal_json import literal_json_loads
 from tools.direct_style import attempt
+from tools.retention_context import (
+    RetentionContract,
+    retention_contract_from_mapping,
+    retention_contract_mapping,
+)
 from tools.remote_session import (
     AbsentJob,
     AwaitingRetentionJob,
     ExitedJob,
     LostJob,
     RemoteJob,
-    RemoteRepositoryState,
     RunningJob,
     UnknownJob,
     acknowledge_retention,
     job_state,
+    local_repository_state,
     remote_repository_state,
     remote_retained_files,
     renew_retention_lease,
@@ -53,27 +67,25 @@ from tools.remote_session import (
 
 MANIFEST_SCHEMA = "attn-demo.remote-artifact-manifest/v1"
 RECEIPT_SCHEMA = "attn-demo.local-artifact-receipt/v1"
-RETENTION_CONTRACT_SCHEMA = "attn-demo.retention-contract/v1"
 RETENTION_LEASE_TIMEOUT_SECONDS = 30.0
 RETENTION_LEASE_EXPIRED = 123
 
 
 class RemoteWorkload(Enum):
     TASK_BASIS_EXPERIMENT = "tools/run_sit_task_basis_experiment.py"
-    TASK_BASIS_AUTOEMBEDDING = "tools/train_sit_task_basis_autoembedding.py"
+    TASK_BASIS_AUTOEMBEDDING = (
+        "tools/run_sit_task_basis_autoembedding_experiment.py"
+    )
 
 
 class ExperimentPaths(NamedTuple):
     name: str
-    configuration: Path
-    configuration_reference: Path
+    configuration: LoadedConfiguration
     workload_tool: RemoteWorkload
     checkpoint_directory: Path
     telemetry: Path
     presentation_directory: Path
     retained_roots: tuple[Path, ...]
-    configuration_payload: str
-    presentation: Mapping[str, object]
 
 
 class ArtifactDigest(NamedTuple):
@@ -82,34 +94,211 @@ class ArtifactDigest(NamedTuple):
     sha256: str
 
 
-def _sha256_path(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        while True:
-            block = source.read(1024 * 1024)
-            match block:
-                case b"":
-                    return digest.hexdigest()
-                case _:
-                    digest.update(block)
+class RemoteArtifactManifest(NamedTuple):
+    generated_at: str
+    job_directory: str
+    source_revision: str
+    source_worktree_status: str
+    machine_identity: str
+    invocation_sha256: str
+    command: tuple[str, ...]
+    producer_returncode: int
+    retained_roots: tuple[str, ...]
+    artifacts: tuple[ArtifactDigest, ...]
 
 
-def _repository_state() -> RemoteRepositoryState:
-    revision = subprocess.run(
-        ("git", "rev-parse", "HEAD"),
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    status = subprocess.run(
-        ("git", "status", "--porcelain", "--untracked-files=normal"),
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    return RemoteRepositoryState(revision, status)
+class RetainedMapping(NamedTuple):
+    remote: str
+    local: str
+
+
+class LocalArtifactReceipt(NamedTuple):
+    status: str
+    received_at: str
+    island: str
+    run_name: str
+    machine_identity: str
+    invocation_sha256: str
+    source_revision: str
+    configuration: str
+    manifest_sha256: str
+    producer_returncode: int
+    artifact_count: int
+    controller_artifacts: tuple[ArtifactDigest, ...]
+    retained_mappings: tuple[RetainedMapping, ...]
+
+
+def _artifact_digest(path: Path) -> ArtifactDigest:
+    """Bind one repository artifact to its exact retained bytes."""
+
+    return ArtifactDigest(
+        path.relative_to(ROOT).as_posix(),
+        path.stat().st_size,
+        file_sha256(path),
+    )
+
+
+def _artifact_digest_from_mapping(value: object) -> ArtifactDigest:
+    match value:
+        case {
+            "path": str() as path,
+            "size": int() as size,
+            "sha256": str() as sha256,
+            **remaining,
+        } if not remaining and type(size) is int:
+            return ArtifactDigest(path, size, sha256)
+        case malformed:
+            raise TypeError(f"unsupported artifact digest: {malformed!r}")
+
+
+def _artifact_digest_mapping(artifact: ArtifactDigest) -> dict[str, object]:
+    return dict(zip(ArtifactDigest._fields, artifact, strict=True))
+
+
+def _manifest_from_mapping(value: object) -> RemoteArtifactManifest:
+    """Parse the sole exact remote artifact-manifest schema."""
+
+    match value:
+        case {
+            "schema": MANIFEST_SCHEMA,
+            "generated_at": str() as generated_at,
+            "job_directory": str() as job_directory,
+            "source_revision": str() as source_revision,
+            "source_worktree_status": str() as source_worktree_status,
+            "machine_identity": str() as machine_identity,
+            "invocation_sha256": str() as invocation_sha256,
+            "command": list() as command,
+            "producer_returncode": int() as producer_returncode,
+            "retained_roots": list() as retained_roots,
+            "artifacts": list() as artifacts,
+            **remaining,
+        } if (
+            not remaining
+            and type(producer_returncode) is int
+            and all(type(part) is str for part in command)
+            and all(type(root) is str for root in retained_roots)
+        ):
+            return RemoteArtifactManifest(
+                generated_at,
+                job_directory,
+                source_revision,
+                source_worktree_status,
+                machine_identity,
+                invocation_sha256,
+                tuple(command),
+                producer_returncode,
+                tuple(retained_roots),
+                tuple(_artifact_digest_from_mapping(item) for item in artifacts),
+            )
+        case malformed:
+            raise TypeError(f"unsupported remote artifact manifest: {malformed!r}")
+
+
+def _manifest_product_mapping(
+    manifest: RemoteArtifactManifest,
+) -> dict[str, object]:
+    return {
+        "schema": MANIFEST_SCHEMA,
+        "generated_at": manifest.generated_at,
+        "job_directory": manifest.job_directory,
+        "source_revision": manifest.source_revision,
+        "source_worktree_status": manifest.source_worktree_status,
+        "machine_identity": manifest.machine_identity,
+        "invocation_sha256": manifest.invocation_sha256,
+        "command": list(manifest.command),
+        "producer_returncode": manifest.producer_returncode,
+        "retained_roots": list(manifest.retained_roots),
+        "artifacts": [
+            _artifact_digest_mapping(artifact) for artifact in manifest.artifacts
+        ],
+    }
+
+
+def _retained_mapping_from_mapping(value: object) -> RetainedMapping:
+    match value:
+        case {
+            "remote": str() as remote,
+            "local": str() as local,
+            **remaining,
+        } if not remaining:
+            return RetainedMapping(remote, local)
+        case malformed:
+            raise TypeError(f"unsupported retained mapping: {malformed!r}")
+
+
+def _receipt_from_mapping(value: object) -> LocalArtifactReceipt:
+    """Parse the sole exact Mac-side terminal receipt schema."""
+
+    match value:
+        case {
+            "schema": RECEIPT_SCHEMA,
+            "status": str() as status,
+            "received_at": str() as received_at,
+            "island": str() as island,
+            "run_name": str() as run_name,
+            "machine_identity": str() as machine_identity,
+            "invocation_sha256": str() as invocation_sha256,
+            "source_revision": str() as source_revision,
+            "configuration": str() as configuration,
+            "manifest_sha256": str() as manifest_sha256,
+            "producer_returncode": int() as producer_returncode,
+            "artifact_count": int() as artifact_count,
+            "controller_artifacts": list() as controller_artifacts,
+            "retained_mappings": list() as retained_mappings,
+            **remaining,
+        } if (
+            not remaining
+            and type(producer_returncode) is int
+            and type(artifact_count) is int
+        ):
+            return LocalArtifactReceipt(
+                status,
+                received_at,
+                island,
+                run_name,
+                machine_identity,
+                invocation_sha256,
+                source_revision,
+                configuration,
+                manifest_sha256,
+                producer_returncode,
+                artifact_count,
+                tuple(
+                    _artifact_digest_from_mapping(artifact)
+                    for artifact in controller_artifacts
+                ),
+                tuple(
+                    _retained_mapping_from_mapping(mapping)
+                    for mapping in retained_mappings
+                ),
+            )
+        case malformed:
+            raise TypeError(f"unsupported local retention receipt: {malformed!r}")
+
+
+def _receipt_mapping(receipt: LocalArtifactReceipt) -> dict[str, object]:
+    return {
+        "schema": RECEIPT_SCHEMA,
+        "status": receipt.status,
+        "received_at": receipt.received_at,
+        "island": receipt.island,
+        "run_name": receipt.run_name,
+        "machine_identity": receipt.machine_identity,
+        "invocation_sha256": receipt.invocation_sha256,
+        "source_revision": receipt.source_revision,
+        "configuration": receipt.configuration,
+        "manifest_sha256": receipt.manifest_sha256,
+        "producer_returncode": receipt.producer_returncode,
+        "artifact_count": receipt.artifact_count,
+        "controller_artifacts": [
+            _artifact_digest_mapping(artifact)
+            for artifact in receipt.controller_artifacts
+        ],
+        "retained_mappings": [
+            dict(zip(RetainedMapping._fields, mapping, strict=True))
+            for mapping in receipt.retained_mappings
+        ],
+    }
 
 
 def _repository_relative_path(reference: str | Path) -> Path:
@@ -159,10 +348,10 @@ def _path_rank(path: Path) -> int:
     return len(path.parts)
 
 
-def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
-    configuration_path = configuration_path.expanduser().resolve()
-    configuration_reference = configuration_path.relative_to(ROOT)
-    configuration = load_configuration(configuration_path)
+def _experiment_paths(
+    loaded_configuration: LoadedConfiguration,
+) -> ExperimentPaths:
+    configuration = loaded_configuration.values
     match configuration:
         case {
             "name": str() as name,
@@ -186,7 +375,7 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
     match workload_path.as_posix():
         case "tools/run_sit_task_basis_experiment.py":
             workload = RemoteWorkload.TASK_BASIS_EXPERIMENT
-        case "tools/train_sit_task_basis_autoembedding.py":
+        case "tools/run_sit_task_basis_autoembedding_experiment.py":
             workload = RemoteWorkload.TASK_BASIS_AUTOEMBEDDING
         case unsupported:
             raise ValueError(
@@ -238,22 +427,14 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
             presentation_path,
         )
     )
-    configuration_payload = json.dumps(
-        configuration,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
     return ExperimentPaths(
         name,
-        configuration_path,
-        configuration_reference,
+        loaded_configuration,
         workload,
         checkpoint_path,
         telemetry_path,
         presentation_path,
         retained_roots,
-        configuration_payload,
-        literal_json_loads(configuration_payload)["presentation"],
     )
 
 
@@ -265,8 +446,14 @@ def _invocation_sha256(
     payload = json.dumps(
         {
             "source_revision": source_revision,
-            "configuration_reference": paths.configuration_reference.as_posix(),
-            "configuration": paths.configuration_payload,
+            "configuration_reference": repository_reference(
+                paths.configuration.path
+            ),
+            "configuration": json.dumps(
+                paths.configuration.values,
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
             "command": list(command),
             "retained_roots": [
                 root.as_posix() for root in paths.retained_roots
@@ -295,24 +482,20 @@ def _artifact_paths(root: Path) -> tuple[Path, ...]:
 
 def _artifact_digests(roots: Sequence[Path]) -> tuple[ArtifactDigest, ...]:
     return tuple(
-        ArtifactDigest(
-            path.relative_to(ROOT).as_posix(),
-            path.stat().st_size,
-            _sha256_path(path),
-        )
+        _artifact_digest(path)
         for root in roots
         for path in _artifact_paths(ROOT / root)
     )
 
 
-def _manifest_mapping(
+def _remote_artifact_manifest(
     job_directory: Path,
     roots: tuple[Path, ...],
     command: tuple[str, ...],
     returncode: int,
     invocation_sha256: str,
-) -> dict[str, object]:
-    repository = _repository_state()
+) -> RemoteArtifactManifest:
+    repository = local_repository_state(ROOT)
     machine_identity = Path("/etc/machine-id").read_text().strip()
     job_artifacts = (
         ROOT / job_directory / "workload.log",
@@ -322,27 +505,22 @@ def _manifest_mapping(
     artifacts = (
         *_artifact_digests(roots),
         *(
-            ArtifactDigest(
-                path.relative_to(ROOT).as_posix(),
-                path.stat().st_size,
-                _sha256_path(path),
-            )
+            _artifact_digest(path)
             for path in job_artifacts
         ),
     )
-    return {
-        "schema": MANIFEST_SCHEMA,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "job_directory": job_directory.as_posix(),
-        "source_revision": repository.revision,
-        "source_worktree_status": repository.status,
-        "machine_identity": machine_identity,
-        "invocation_sha256": invocation_sha256,
-        "command": list(command),
-        "producer_returncode": returncode,
-        "retained_roots": [root.as_posix() for root in roots],
-        "artifacts": [artifact._asdict() for artifact in artifacts],
-    }
+    return RemoteArtifactManifest(
+        datetime.now(timezone.utc).isoformat(),
+        job_directory.as_posix(),
+        repository.revision,
+        repository.status,
+        machine_identity,
+        invocation_sha256,
+        command,
+        returncode,
+        tuple(root.as_posix() for root in roots),
+        artifacts,
+    )
 
 
 def _lease_is_current(
@@ -431,7 +609,7 @@ def _run_while_receipted(
                         return RETENTION_LEASE_EXPIRED
 
 
-def _producer_command(arguments: Sequence[str]) -> tuple[str, ...]:
+def _workload_command(arguments: Sequence[str]) -> tuple[str, ...]:
     match tuple(arguments):
         case ("--", *command):
             return tuple(command)
@@ -439,18 +617,17 @@ def _producer_command(arguments: Sequence[str]) -> tuple[str, ...]:
             return tuple(command)
 
 
-def _retention_contract_mapping(
+def _retention_contract(
     arguments: argparse.Namespace,
     job_directory: Path,
     lease_timeout_seconds: float,
-) -> dict[str, object]:
-    return {
-        "schema": RETENTION_CONTRACT_SCHEMA,
-        "invocation_sha256": arguments.invocation_sha256,
-        "job_directory": job_directory.as_posix(),
-        "source_revision": arguments.source_revision,
-        "lease_timeout_seconds": lease_timeout_seconds,
-    }
+) -> RetentionContract:
+    return RetentionContract(
+        arguments.invocation_sha256,
+        job_directory,
+        arguments.source_revision,
+        lease_timeout_seconds,
+    )
 
 
 def _produce(arguments: argparse.Namespace) -> int:
@@ -467,7 +644,7 @@ def _produce(arguments: argparse.Namespace) -> int:
             pass
         case False:
             raise ValueError("retention lease timeout must be positive")
-    command = _producer_command(arguments.command)
+    command = _workload_command(arguments.command)
     match command:
         case ():
             raise ValueError("remote producer requires a workload command")
@@ -478,13 +655,15 @@ def _produce(arguments: argparse.Namespace) -> int:
         for root in roots
         for path in _artifact_paths(ROOT / root)
     )
-    repository = _repository_state()
+    repository = local_repository_state(ROOT)
     write_json_atomic(
         job_path / "retention_contract.json",
-        _retention_contract_mapping(
-            arguments,
-            job_directory,
-            lease_timeout_seconds,
+        retention_contract_mapping(
+            _retention_contract(
+                arguments,
+                job_directory,
+                lease_timeout_seconds,
+            )
         ),
         indent=2,
     )
@@ -530,14 +709,17 @@ def _produce(arguments: argparse.Namespace) -> int:
             )
             returncode = 124
     write_text_atomic(job_path / "producer_exit", f"{returncode}\n")
-    manifest = _manifest_mapping(
+    manifest = _remote_artifact_manifest(
         job_directory,
         roots,
         command,
         returncode,
         arguments.invocation_sha256,
     )
-    manifest_payload = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+    manifest_payload = (
+        json.dumps(_manifest_product_mapping(manifest), indent=2, sort_keys=True)
+        + "\n"
+    )
     manifest_path = job_path / "artifact_manifest.json"
     write_text_atomic(manifest_path, manifest_payload)
     manifest_sha256 = hashlib.sha256(manifest_payload.encode()).hexdigest()
@@ -608,18 +790,14 @@ def _telemetry_signature(path: Path) -> tuple[int, int] | None:
             return None
 
 
-def _admit_controller_renderer(paths: ExperimentPaths) -> None:
-    match paths.workload_tool:
-        case RemoteWorkload.TASK_BASIS_AUTOEMBEDDING:
-            return
-        case RemoteWorkload.TASK_BASIS_EXPERIMENT:
-            try:
-                import codec.task_basis_training_trajectory
-            except ModuleNotFoundError as error:
-                raise RuntimeError(
-                    "the Mac receipt controller requires the repository viz "
-                    "environment; run it with `uv run --extra viz python`"
-                ) from error
+def _admit_controller_renderer() -> None:
+    try:
+        import codec.task_basis_training_trajectory
+    except ModuleNotFoundError as error:
+        raise RuntimeError(
+            "the Mac receipt controller requires the repository viz "
+            "environment; run it with `uv run --extra viz python`"
+        ) from error
 
 
 def _publish_live_overview(
@@ -629,12 +807,11 @@ def _publish_live_overview(
 ) -> tuple[int, int] | None:
     match paths.workload_tool:
         case RemoteWorkload.TASK_BASIS_EXPERIMENT:
-            pass
+            telemetry_record_format = TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT
         case RemoteWorkload.TASK_BASIS_AUTOEMBEDDING:
-            # Production autoembedding has a distinct, explicitly admitted
-            # telemetry relation which the task-basis trajectory renderer
-            # does not consume.
-            return previous_signature
+            telemetry_record_format = (
+                TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT
+            )
     telemetry_path = ROOT / paths.telemetry
     signature = _telemetry_signature(telemetry_path)
     match (signature, signature == previous_signature):
@@ -655,8 +832,9 @@ def _publish_live_overview(
             write_task_basis_training_overview(
                 telemetry_path,
                 ROOT / paths.presentation_directory,
-                paths.presentation,
+                paths.configuration.values["presentation"],
                 invocation_sha256=invocation_sha256,
+                telemetry_record_format=telemetry_record_format,
             )
             return signature
 
@@ -675,7 +853,7 @@ def _controller_command(
         "viz",
         "python",
         paths.workload_tool.value,
-        paths.configuration_reference.as_posix(),
+        repository_reference(paths.configuration.path),
     )
 
 
@@ -689,48 +867,31 @@ def _controller_local_preexisting(
     )
 
 
-def _controller_receipt_path(paths: ExperimentPaths) -> Path:
-    directory = ROOT / paths.presentation_directory / "remote_execution"
-    return directory / "retention_receipt.json"
+def _controller_publication_path(paths: ExperimentPaths, name: str) -> Path:
+    return ROOT / paths.presentation_directory / "remote_execution" / name
 
 
-def _controller_state_path(paths: ExperimentPaths) -> Path:
-    directory = ROOT / paths.presentation_directory / "remote_execution"
-    return directory / "controller_state.json"
+def _controller_event_mapping(
+    paths: ExperimentPaths,
+    job: RemoteJob,
+    schema: str,
+    **fields: object,
+) -> dict[str, object]:
+    """Compose common controller identity once for state and loss receipts."""
 
-
-def _controller_lost_path(paths: ExperimentPaths) -> Path:
-    directory = ROOT / paths.presentation_directory / "remote_execution"
-    return directory / "lost_without_receipt.json"
+    return {
+        "schema": schema,
+        "time": datetime.now(timezone.utc).isoformat(),
+        "island": job.island,
+        "run_name": job.name,
+        "invocation_sha256": job.invocation_sha256,
+        "configuration": repository_reference(paths.configuration.path),
+        **fields,
+    }
 
 
 def _manifest_path(job: RemoteJob) -> Path:
     return ROOT / Path(job.manifest_path)
-
-
-def _manifest_artifacts(
-    manifest: Mapping[str, object],
-) -> tuple[ArtifactDigest, ...]:
-    match manifest:
-        case {
-            "schema": "attn-demo.remote-artifact-manifest/v1",
-            "artifacts": list() as artifacts,
-        }:
-            pass
-        case malformed:
-            raise TypeError(f"unsupported remote artifact manifest: {malformed!r}")
-    retained = []
-    for artifact in artifacts:
-        match artifact:
-            case {
-                "path": str() as path,
-                "size": int() as size,
-                "sha256": str() as sha256,
-            }:
-                retained.append(ArtifactDigest(path, size, sha256))
-            case malformed:
-                raise TypeError(f"unsupported artifact digest: {malformed!r}")
-    return tuple(retained)
 
 
 def _verify_manifest_binding(
@@ -738,35 +899,24 @@ def _verify_manifest_binding(
     job: RemoteJob,
     command: tuple[str, ...],
     expected_machine_identity: str,
-    manifest: Mapping[str, object],
+    manifest: RemoteArtifactManifest,
 ) -> None:
-    match manifest:
-        case {
-            "job_directory": str() as job_directory,
-            "machine_identity": str() as machine_identity,
-            "invocation_sha256": str() as invocation_sha256,
-            "command": list() as retained_command,
-            "retained_roots": list() as retained_roots,
-        }:
-            pass
-        case malformed:
-            raise TypeError(f"manifest binding is incomplete: {malformed!r}")
     declared_roots = tuple(
-        _repository_relative_path(root) for root in retained_roots
+        _repository_relative_path(root) for root in manifest.retained_roots
     )
     expected_roots = paths.retained_roots
     match (
-        job_directory == job.directory,
-        machine_identity == expected_machine_identity,
-        invocation_sha256 == job.invocation_sha256,
-        tuple(str(part) for part in retained_command) == command,
+        manifest.job_directory == job.directory,
+        manifest.machine_identity == expected_machine_identity,
+        manifest.invocation_sha256 == job.invocation_sha256,
+        manifest.command == command,
         declared_roots == expected_roots,
     ):
         case (True, True, True, True, True):
             pass
         case binding:
             raise ValueError(f"manifest does not bind this invocation: {binding!r}")
-    artifacts = _manifest_artifacts(manifest)
+    artifacts = manifest.artifacts
     artifact_paths = tuple(artifact.path for artifact in artifacts)
     match len(set(artifact_paths)) == len(artifact_paths):
         case True:
@@ -786,25 +936,16 @@ def _verify_manifest_binding(
                 "manifest omits workload log, producer return code, or "
                 "retention contract"
             )
-    contract = literal_json_loads(
-        (ROOT / job.directory / "retention_contract.json").read_text()
+    contract = retention_contract_from_mapping(
+        literal_json_loads(
+            (ROOT / job.directory / "retention_contract.json").read_text()
+        )
     )
-    match contract:
-        case {
-            "schema": "attn-demo.retention-contract/v1",
-            "invocation_sha256": str() as contract_invocation,
-            "job_directory": str() as contract_job_directory,
-            "source_revision": str() as contract_source_revision,
-            "lease_timeout_seconds": float() | int() as contract_timeout,
-        }:
-            pass
-        case malformed:
-            raise TypeError(f"retention contract is malformed: {malformed!r}")
     match (
-        contract_invocation == job.invocation_sha256,
-        contract_job_directory == job.directory,
-        contract_source_revision == job.source_revision,
-        float(contract_timeout) == job.lease_timeout_seconds,
+        contract.invocation_sha256 == job.invocation_sha256,
+        contract.job_directory.as_posix() == job.directory,
+        contract.source_revision == job.source_revision,
+        contract.lease_timeout_seconds == job.lease_timeout_seconds,
     ):
         case (True, True, True, True):
             pass
@@ -838,7 +979,7 @@ def _verified_controller_manifest(
     command: tuple[str, ...],
     expected_machine_identity: str,
     expected_manifest_sha256: str | None,
-) -> tuple[Mapping[str, object], str]:
+) -> tuple[RemoteArtifactManifest, str]:
     manifest, manifest_sha256 = _verify_manifest(
         _manifest_path(job),
         expected_manifest_sha256,
@@ -858,7 +999,7 @@ def _verify_manifest(
     manifest_path: Path,
     expected_sha256: str | None,
     expected_source_revision: str,
-) -> tuple[Mapping[str, object], str]:
+) -> tuple[RemoteArtifactManifest, str]:
     payload = manifest_path.read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
     match expected_sha256:
@@ -872,20 +1013,10 @@ def _verify_manifest(
                     raise ValueError(
                         f"manifest digest {digest} does not match {expected}"
                     )
-    manifest = literal_json_loads(payload)
-    match manifest:
-        case {
-            "source_revision": str() as source_revision,
-            "source_worktree_status": str() as source_status,
-        }:
-            pass
-        case malformed:
-            raise TypeError(
-                f"manifest has no source identity: {malformed!r}"
-            )
+    manifest = _manifest_from_mapping(literal_json_loads(payload))
     match (
-        source_revision == expected_source_revision,
-        source_status,
+        manifest.source_revision == expected_source_revision,
+        manifest.source_worktree_status,
     ):
         case (True, ""):
             pass
@@ -894,7 +1025,7 @@ def _verify_manifest(
                 "artifact source is not the controller's clean committed "
                 f"revision: {source_state!r}"
             )
-    for artifact in _manifest_artifacts(manifest):
+    for artifact in manifest.artifacts:
         path = ROOT / _repository_relative_path(artifact.path)
         match path.is_file():
             case True:
@@ -903,60 +1034,40 @@ def _verify_manifest(
                 raise FileNotFoundError(
                     f"manifested artifact was not received: {artifact.path}"
                 )
-        match (path.stat().st_size, _sha256_path(path)):
+        match (path.stat().st_size, file_sha256(path)):
             case (artifact.size, artifact.sha256):
                 pass
             case received:
                 raise ValueError(
                     f"artifact receipt mismatch for {artifact.path}: {received!r}"
                 )
-    match manifest:
-        case {"producer_returncode": int() as producer_returncode}:
-            producer_exit = manifest_path.parent / "producer_exit"
-            match int(producer_exit.read_text().strip()) == producer_returncode:
-                case True:
-                    pass
-                case False:
-                    raise ValueError(
-                        "producer_exit does not equal the manifested return code"
-                    )
-        case malformed:
-            raise TypeError(f"manifest has no producer result: {malformed!r}")
+    producer_exit = manifest_path.parent / "producer_exit"
+    match int(producer_exit.read_text().strip()) == manifest.producer_returncode:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "producer_exit does not equal the manifested return code"
+            )
     return manifest, digest
 
 
 def _require_success_evidence(
     paths: ExperimentPaths,
-    manifest: Mapping[str, object],
+    manifest: RemoteArtifactManifest,
 ) -> None:
-    match manifest:
-        case {"producer_returncode": int() as returncode}:
-            pass
-        case malformed:
-            raise TypeError(f"manifest has no producer result: {malformed!r}")
-    match returncode:
+    match manifest.producer_returncode:
         case 0:
             manifested = {
-                artifact.path for artifact in _manifest_artifacts(manifest)
+                artifact.path for artifact in manifest.artifacts
             }
-            match paths.workload_tool:
-                case RemoteWorkload.TASK_BASIS_EXPERIMENT:
-                    required = task_basis_evidence_references(
-                        paths.presentation_directory
-                        / "evaluation_series.json",
-                        paths.presentation_directory,
-                        paths.checkpoint_directory,
-                        paths.telemetry,
-                        ROOT,
-                    )
-                case RemoteWorkload.TASK_BASIS_AUTOEMBEDDING:
-                    required = (
-                        paths.telemetry,
-                        *(
-                            paths.checkpoint_directory / name
-                            for name in ("initial.pt", "middle.pt", "final.pt")
-                        ),
-                    )
+            required = task_basis_evidence_references(
+                paths.presentation_directory / "evaluation_series.json",
+                paths.presentation_directory,
+                paths.checkpoint_directory,
+                paths.telemetry,
+                ROOT,
+            )
             missing_parts = []
             for path in required:
                 match (
@@ -977,11 +1088,6 @@ def _require_success_evidence(
                     )
         case _:
             pass
-    match paths.workload_tool:
-        case RemoteWorkload.TASK_BASIS_EXPERIMENT:
-            pass
-        case RemoteWorkload.TASK_BASIS_AUTOEMBEDDING:
-            return
     telemetry_path = ROOT / paths.telemetry
     match telemetry_path.is_file():
         case True:
@@ -1016,11 +1122,7 @@ def _controller_artifact_digests(
         match candidate.is_file():
             case True:
                 retained.append(
-                    ArtifactDigest(
-                        candidate.relative_to(ROOT).as_posix(),
-                        candidate.stat().st_size,
-                        _sha256_path(candidate),
-                    )
+                    _artifact_digest(candidate)
                 )
             case False:
                 pass
@@ -1029,45 +1131,29 @@ def _controller_artifact_digests(
 
 def _controller_evidence(
     paths: ExperimentPaths,
-    manifest: Mapping[str, object],
+    manifest: RemoteArtifactManifest,
 ) -> tuple[ArtifactDigest, ...]:
     _require_success_evidence(paths, manifest)
     return _controller_artifact_digests(paths)
 
 
 def _verify_controller_artifacts(
-    artifacts: object,
+    artifacts: tuple[ArtifactDigest, ...],
 ) -> tuple[ArtifactDigest, ...]:
-    match artifacts:
-        case list() as retained:
-            pass
-        case malformed:
-            raise TypeError(
-                f"receipt controller artifacts are malformed: {malformed!r}"
-            )
     verified = []
-    for artifact in retained:
-        match artifact:
-            case {
-                "path": str() as reference,
-                "size": int() as size,
-                "sha256": str() as sha256,
-            }:
-                path = ROOT / _repository_relative_path(reference)
-            case malformed:
-                raise TypeError(
-                    f"receipt controller artifact is malformed: {malformed!r}"
-                )
+    for expected in artifacts:
+        reference, size, sha256 = expected
+        path = ROOT / _repository_relative_path(reference)
         match path.is_file():
             case True:
-                received = (path.stat().st_size, _sha256_path(path))
+                received = (path.stat().st_size, file_sha256(path))
             case False:
                 raise FileNotFoundError(
                     f"controller artifact was not retained: {reference}"
                 )
         match received == (size, sha256):
             case True:
-                verified.append(ArtifactDigest(reference, size, sha256))
+                verified.append(expected)
             case False:
                 raise ValueError(
                     f"controller artifact receipt mismatch for {reference}: "
@@ -1076,69 +1162,45 @@ def _verify_controller_artifacts(
     return tuple(verified)
 
 
-def _receipt_evidence_mapping(
-    controller_artifacts: tuple[ArtifactDigest, ...],
-) -> dict[str, object]:
-    return {
-        "controller_artifacts": [
-            artifact._asdict()
-            for artifact in controller_artifacts
-        ]
-    }
-
-
 def _write_local_receipt(
     paths: ExperimentPaths,
     job: RemoteJob,
-    manifest: Mapping[str, object],
+    manifest: RemoteArtifactManifest,
     manifest_sha256: str,
     evidence: tuple[ArtifactDigest, ...],
 ) -> Path:
-    match manifest:
-        case {
-            "producer_returncode": int() as returncode,
-            "source_revision": str() as source_revision,
-            "machine_identity": str() as machine_identity,
-            "invocation_sha256": str() as invocation_sha256,
-            "artifacts": list() as artifacts,
-        }:
-            pass
-        case malformed:
-            raise TypeError(f"manifest cannot form a receipt: {malformed!r}")
-    match returncode:
+    match manifest.producer_returncode:
         case 0:
             status = "evidence_complete"
         case _:
             status = "failed_evidence_retained"
-    receipt = _controller_receipt_path(paths)
-    evidence_mapping = _receipt_evidence_mapping(evidence)
+    receipt = _controller_publication_path(paths, "retention_receipt.json")
+    retained_mappings = tuple(
+        RetainedMapping(root.as_posix(), root.as_posix())
+        for root in (
+            *paths.retained_roots,
+            Path(job.directory),
+        )
+    )
     write_json_atomic(
         receipt,
-        {
-            "schema": RECEIPT_SCHEMA,
-            "status": status,
-            "received_at": datetime.now(timezone.utc).isoformat(),
-            "island": job.island,
-            "run_name": job.name,
-            "machine_identity": machine_identity,
-            "invocation_sha256": invocation_sha256,
-            "source_revision": source_revision,
-            "configuration": paths.configuration_reference.as_posix(),
-            "manifest_sha256": manifest_sha256,
-            "producer_returncode": returncode,
-            "artifact_count": len(artifacts),
-            **evidence_mapping,
-            "retained_mappings": [
-                {
-                    "remote": root.as_posix(),
-                    "local": root.as_posix(),
-                }
-                for root in (
-                    *paths.retained_roots,
-                    Path(job.directory),
-                )
-            ],
-        },
+        _receipt_mapping(
+            LocalArtifactReceipt(
+                status,
+                datetime.now(timezone.utc).isoformat(),
+                job.island,
+                job.name,
+                manifest.machine_identity,
+                manifest.invocation_sha256,
+                manifest.source_revision,
+                repository_reference(paths.configuration.path),
+                manifest_sha256,
+                manifest.producer_returncode,
+                len(manifest.artifacts),
+                evidence,
+                retained_mappings,
+            )
+        ),
         indent=2,
     )
     return receipt
@@ -1150,19 +1212,16 @@ def _write_controller_state(
     state: str,
     detail: str,
 ) -> Path:
-    path = _controller_state_path(paths)
+    path = _controller_publication_path(paths, "controller_state.json")
     write_json_atomic(
         path,
-        {
-            "schema": "attn-demo.remote-controller-state/v1",
-            "state": state,
-            "time": datetime.now(timezone.utc).isoformat(),
-            "island": job.island,
-            "run_name": job.name,
-            "invocation_sha256": job.invocation_sha256,
-            "configuration": paths.configuration_reference.as_posix(),
-            "detail": detail,
-        },
+        _controller_event_mapping(
+            paths,
+            job,
+            "attn-demo.remote-controller-state/v1",
+            state=state,
+            detail=detail,
+        ),
         indent=2,
     )
     return path
@@ -1211,18 +1270,15 @@ def _retain_lost_state(
     )
     _mark_lost_relation(paths)
     write_json_atomic(
-        _controller_lost_path(paths),
-        {
-            "schema": "attn-demo.lost-without-receipt/v1",
-            "state": state,
-            "time": datetime.now(timezone.utc).isoformat(),
-            "island": job.island,
-            "run_name": job.name,
-            "invocation_sha256": job.invocation_sha256,
-            "configuration": paths.configuration_reference.as_posix(),
-            "sync_error": sync_error,
-            "render_error": render_error,
-        },
+        _controller_publication_path(paths, "lost_without_receipt.json"),
+        _controller_event_mapping(
+            paths,
+            job,
+            "attn-demo.lost-without-receipt/v1",
+            state=state,
+            sync_error=sync_error,
+            render_error=render_error,
+        ),
         indent=2,
     )
 
@@ -1234,7 +1290,7 @@ def _retain_final(
     telemetry_signature: tuple[int, int] | None,
     command: tuple[str, ...],
     expected_machine_identity: str,
-) -> tuple[Mapping[str, object], str]:
+) -> tuple[RemoteArtifactManifest, str]:
     manifest, manifest_sha256 = _verified_controller_manifest(
         paths,
         job,
@@ -1242,17 +1298,15 @@ def _retain_final(
         expected_machine_identity,
         expected_manifest_sha256,
     )
-    match manifest:
-        case {"producer_returncode": 0}:
+    match manifest.producer_returncode:
+        case 0:
             pass
-        case {"producer_returncode": int()}:
+        case _:
             _publish_live_overview(
                 paths,
                 telemetry_signature,
                 job.invocation_sha256,
             )
-        case malformed:
-            raise TypeError(f"manifest has no producer result: {malformed!r}")
     evidence = _controller_evidence(paths, manifest)
     _write_local_receipt(
         paths,
@@ -1265,21 +1319,17 @@ def _retain_final(
 
 
 def _verify_receipt_evidence(
-    receipt: Mapping[str, object],
+    receipt: LocalArtifactReceipt,
     expected_artifacts: tuple[ArtifactDigest, ...],
 ) -> None:
-    match receipt:
-        case {"controller_artifacts": list() as controller_artifacts}:
-            verified = _verify_controller_artifacts(controller_artifacts)
-            match verified == expected_artifacts:
-                case True:
-                    pass
-                case False:
-                    raise ValueError(
-                        "local receipt omits or adds controller-generated figures"
-                    )
-        case malformed:
-            raise TypeError(f"receipt evidence is malformed: {malformed!r}")
+    verified = _verify_controller_artifacts(receipt.controller_artifacts)
+    match verified == expected_artifacts:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "local receipt omits or adds controller-generated figures"
+            )
 
 
 def _local_receipt_returncode(
@@ -1288,46 +1338,32 @@ def _local_receipt_returncode(
     command: tuple[str, ...],
     expected_machine_identity: str,
 ) -> int:
-    receipt_path = _controller_receipt_path(paths)
+    receipt_path = _controller_publication_path(paths, "retention_receipt.json")
     match receipt_path.is_file():
         case True:
-            values = literal_json_loads(receipt_path.read_text())
+            receipt = _receipt_from_mapping(
+                literal_json_loads(receipt_path.read_text())
+            )
         case False:
             raise FileNotFoundError(
                 "remote job exited but this Mac has no retention receipt"
             )
-    match values:
-        case {
-            "schema": str() as schema,
-            "status": str() as status,
-            "island": str() as island,
-            "run_name": str() as run_name,
-            "machine_identity": str() as machine_identity,
-            "invocation_sha256": str() as invocation_sha256,
-            "source_revision": str() as source_revision,
-            "configuration": str() as configuration,
-            "manifest_sha256": str() as manifest_sha256,
-            "producer_returncode": int() as returncode,
-        }:
-            pass
-        case malformed:
-            raise TypeError(f"unsupported local retention receipt: {malformed!r}")
-    match returncode:
+    match receipt.producer_returncode:
         case 0:
             expected_status = "evidence_complete"
         case _:
             expected_status = "failed_evidence_retained"
     match (
-        schema == RECEIPT_SCHEMA,
-        status == expected_status,
-        run_name == job.name,
-        island == job.island,
-        machine_identity == expected_machine_identity,
-        invocation_sha256 == job.invocation_sha256,
-        source_revision == job.source_revision,
-        configuration == paths.configuration_reference.as_posix(),
+        receipt.status == expected_status,
+        receipt.run_name == job.name,
+        receipt.island == job.island,
+        receipt.machine_identity == expected_machine_identity,
+        receipt.invocation_sha256 == job.invocation_sha256,
+        receipt.source_revision == job.source_revision,
+        receipt.configuration
+        == repository_reference(paths.configuration.path),
     ):
-        case (True, True, True, True, True, True, True, True):
+        case (True, True, True, True, True, True, True):
             pass
         case binding:
             raise ValueError(
@@ -1338,16 +1374,17 @@ def _local_receipt_returncode(
         job,
         command,
         expected_machine_identity,
-        manifest_sha256,
+        receipt.manifest_sha256,
     )
     match (
-        int(manifest["producer_returncode"]) == returncode,
-        verified_manifest_sha256 == manifest_sha256,
+        manifest.producer_returncode == receipt.producer_returncode,
+        verified_manifest_sha256 == receipt.manifest_sha256,
+        receipt.artifact_count == len(manifest.artifacts),
     ):
-        case (True, True):
+        case (True, True, True):
             evidence = _controller_evidence(paths, manifest)
-            _verify_receipt_evidence(values, evidence)
-            return returncode
+            _verify_receipt_evidence(receipt, evidence)
+            return receipt.producer_returncode
         case binding:
             raise ValueError(
                 f"local receipt does not bind its manifest: {binding!r}"
@@ -1358,8 +1395,8 @@ def _run_controller(
     arguments: argparse.Namespace,
     paths: ExperimentPaths,
 ) -> int:
-    _admit_controller_renderer(paths)
-    local_repository = _repository_state()
+    _admit_controller_renderer()
+    local_repository = local_repository_state(ROOT)
     match local_repository.status:
         case "":
             pass
@@ -1607,7 +1644,7 @@ def _run_controller(
                         time.sleep(min(interval, 1.0))
                         continue
                     case None:
-                        return int(manifest["producer_returncode"])
+                        return manifest.producer_returncode
             case ExitedJob():
                 return _local_receipt_returncode(
                     paths,
@@ -1659,8 +1696,8 @@ def _recover_controller(
     command before attaching to the producer's awaiting-retention state.
     """
 
-    _admit_controller_renderer(paths)
-    local_repository = _repository_state()
+    _admit_controller_renderer()
+    local_repository = local_repository_state(ROOT)
     match local_repository.status:
         case "":
             pass
@@ -1724,7 +1761,7 @@ def _recover_controller(
                 job,
                 manifest_sha256,
             )
-            return int(manifest["producer_returncode"])
+            return manifest.producer_returncode
         case ExitedJob():
             return _local_receipt_returncode(
                 paths,
@@ -1774,14 +1811,18 @@ def main() -> None:
             raise SystemExit(
                 _run_controller(
                     arguments,
-                    _experiment_paths(arguments.configuration),
+                    _experiment_paths(
+                        load_configuration(arguments.configuration)
+                    ),
                 )
             )
         case "recover":
             raise SystemExit(
                 _recover_controller(
                     arguments,
-                    _experiment_paths(arguments.configuration),
+                    _experiment_paths(
+                        load_configuration(arguments.configuration)
+                    ),
                 )
             )
         case "produce":

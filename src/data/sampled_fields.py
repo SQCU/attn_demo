@@ -41,12 +41,9 @@ def sampled_field_live_row_squared_error(
 ) -> torch.Tensor:
     """Measure each row over exactly the target-declared live value lanes."""
 
-    match target, reconstruction:
-        case (
-            PackedSampledFields(values=target_storage, geometry=geometry),
-            PackedSampledFields(values=reconstruction_storage, geometry=_),
-        ):
-            pass
+    target_storage = target.values
+    reconstruction_storage = reconstruction.values
+    geometry = target.geometry
     scalar_capacity = target_storage.shape[1]
     scalar_lanes = torch.arange(
         scalar_capacity,
@@ -102,9 +99,8 @@ def sampled_field_document_error_energy(
 ) -> SampledFieldDocumentErrorEnergy:
     """Reduce a coordinate-aligned field pair by ragged document."""
 
-    match target:
-        case PackedSampledFields(values=target_storage, geometry=geometry):
-            pass
+    target_storage = target.values
+    geometry = target.geometry
     document_count = geometry.document_offsets.shape[0] - 1
     document_ids = packed_owner_ids(geometry.document_offsets)
     squared_error = torch.zeros(

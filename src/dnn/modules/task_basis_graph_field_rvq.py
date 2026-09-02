@@ -23,6 +23,10 @@ class GraphFieldRVQConfig(NamedTuple):
     stage_count: int
     codebook_size: int
 
+    @property
+    def vocabulary_size(self) -> int:
+        return self.stage_count * self.codebook_size
+
 
 class GraphFieldRVQEncoding(NamedTuple):
     """Codes plus one unreduced fit numerator per source field row."""
@@ -129,7 +133,7 @@ class GraphFieldResidualVQ(nn.Module):
 
     @property
     def vocabulary_size(self) -> int:
-        return self.config.stage_count * self.config.codebook_size
+        return self.config.vocabulary_size
 
     def forward(
         self,

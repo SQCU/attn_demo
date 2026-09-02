@@ -14,10 +14,7 @@ from .basis_rows import (
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
 )
-from .document_lowering import (
-    CompleteTaskBasisCoefficientStatistics,
-    SelectedTaskBasisDocuments,
-)
+from .document_lowering import CompleteTaskBasisCoefficientStatistics
 from .product_refinement import concatenate_offsets
 
 
@@ -216,36 +213,6 @@ def finalize_normalized_group_histogram_kl(
     ).sum(1)
 
 
-def normalized_group_histogram_kl(
-    target: torch.Tensor,
-    reconstruction: torch.Tensor,
-    groups: torch.Tensor,
-    normalization: torch.Tensor,
-    *,
-    group_count: int,
-    bin_count: int = _COEFFICIENT_HISTOGRAM_BIN_COUNT,
-    minimum: float = _COEFFICIENT_HISTOGRAM_MINIMUM,
-    maximum: float = _COEFFICIENT_HISTOGRAM_MAXIMUM,
-) -> torch.Tensor:
-    """Apply the coefficient histogram law to an already bounded relation."""
-
-    counts = allocate_normalized_group_histogram_counts(
-        target,
-        group_count,
-        bin_count=bin_count,
-    )
-    accumulate_normalized_group_histogram_counts_(
-        counts,
-        target,
-        reconstruction,
-        groups,
-        normalization,
-        minimum=minimum,
-        maximum=maximum,
-    )
-    return finalize_normalized_group_histogram_kl(counts)
-
-
 def _basis_cover_squared_error(
     target_values: torch.Tensor,
     reconstruction_values: torch.Tensor,
@@ -334,7 +301,7 @@ def _basis_coefficient_document_metrics(
 
 
 def allocate_task_basis_coefficient_metric_accumulator(
-    target: SelectedTaskBasisDocuments,
+    scalar_capacity: int,
     complete_statistics: CompleteTaskBasisCoefficientStatistics,
     complete_layout: PackedBasisLayout,
 ) -> TaskBasisCoefficientMetricAccumulator:
@@ -342,11 +309,10 @@ def allocate_task_basis_coefficient_metric_accumulator(
 
     complete_row_layout = complete_layout.rows
     document_count = complete_row_layout.document_offsets.shape[0] - 1
-    scalar_capacity = target.rows.values.shape[1]
     float64_zeros = torch.zeros(
         document_count,
         dtype=torch.float64,
-        device=complete_statistics.row_energy.device,
+        device=complete_statistics.document_energy.device,
     )
     return TaskBasisCoefficientMetricAccumulator(
         scalar_capacity=scalar_capacity,
@@ -361,7 +327,7 @@ def allocate_task_basis_coefficient_metric_accumulator(
             ).clone(),
             population_normalized_total_squared_error=float64_zeros.clone(),
             scalar_histogram=allocate_normalized_group_histogram_counts(
-                complete_statistics.row_energy,
+                complete_statistics.document_energy,
                 document_count * scalar_capacity,
             ),
         ),
@@ -371,7 +337,7 @@ def allocate_task_basis_coefficient_metric_accumulator(
         total_squared_error_delta=float64_zeros.clone(),
         population_normalized_total_squared_error_delta=float64_zeros.clone(),
         scalar_histogram_delta=allocate_normalized_group_histogram_counts(
-            complete_statistics.row_energy,
+            complete_statistics.document_energy,
             document_count * scalar_capacity,
         ),
     )
@@ -682,7 +648,6 @@ __all__ = [
     "basis_coefficient_metric_cover",
     "finalize_task_basis_coefficient_metric_accumulator",
     "finalize_normalized_group_histogram_kl",
-    "normalized_group_histogram_kl",
     "packed_task_metric_coordinate_rows",
     "concatenate_packed_task_metric_coordinate_rows",
     "task_basis_coordinate_metric_relation",

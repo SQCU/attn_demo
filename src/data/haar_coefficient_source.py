@@ -4,21 +4,23 @@ from __future__ import annotations
 
 import torch
 
-from .header import (
+from .basis_geometry import stacked_axis_records
+from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
     ExplicitCoefficientDocumentLayout,
-    PackedCausalRootSpans,
     PackedGeometryPayloadRows,
     TaskBasisGeometryLayout,
-    HAAR_SYNTHESIS_LEVEL_COUNT_RECORD,
     complete_task_basis_document_layout,
-    dyadic_product_schedule,
-    exclusive_prefix_offsets,
     lower_declared_document_layout,
+)
+from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
+from .product_refinement import (
+    PackedCausalRootSpans,
+    dyadic_product_schedule,
     plane_morton_order,
     refinement_schedule_event_rows,
-    stacked_axis_records,
 )
+from .source_sampling import exclusive_prefix_offsets
 
 
 # CONSOLIDATION (2026-08-28): root ordering comes from the one header-owned

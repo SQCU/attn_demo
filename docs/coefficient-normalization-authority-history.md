@@ -2,6 +2,12 @@
 
 Status: binding correction, 2026-08-28.
 
+Dated source, configuration, and evidence paths below identify historical
+revisions only. A deleted name is not a live import, fallback, or restoration
+instruction. Current coefficient-processing ownership is exposed through
+`src/data/header.py`; this history supplies the recovered normalization law,
+not a second module map.
+
 This note records the normalization contract recovered from the user
 transcripts and the former repository source.  It distinguishes the statistic
 used to define epsilon-ZTC significance from the statistic used to condition

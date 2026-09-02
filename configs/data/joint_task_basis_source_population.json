@@ -1,0 +1,12 @@
+{
+  "imports": [
+    {"merge": "configs/data/sources/haar_dragon.json"},
+    {"merge": "configs/data/sources/audio_chirplet_ghost_in_shell.json"},
+    {"merge": "configs/data/sources/parametric_scene_motion_chirplet.json"},
+    {"merge": "configs/data/sources/pulse_echo_wiggling_amongus.json"},
+    {"merge": "configs/data/populations/haar_dragon_uniform_v1.json"},
+    {"merge": "configs/data/populations/audio_chirplet_uniform_v1.json"},
+    {"merge": "configs/data/populations/motion_chirplet_uniform_v1.json"},
+    {"merge": "configs/data/populations/pulse_echo_wiggling_amongus_uniform_v1.json"}
+  ]
+}

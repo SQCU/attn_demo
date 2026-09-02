@@ -472,16 +472,6 @@ class PackedBasisRateObservations(NamedTuple):
     sampled_log_epsilon: torch.Tensor
 
 
-class RealizedTaskBasisSelectionRateReceipt(NamedTuple):
-    """Document-aligned selection realization and intrinsic rate coordinate."""
-
-    coefficient_row_budgets: torch.Tensor
-    achieved_conditioning_rows: torch.Tensor
-    mandatory_row_floor: torch.Tensor
-    rate_observations: PackedBasisRateObservations
-    achieved_intrinsic_rows: torch.Tensor
-
-
 __all__ = [
     "BasisCompleteRowMembership",
     "BasisCompleteRowMembershipIndex",
@@ -496,7 +486,6 @@ __all__ = [
     "PackedBasisRateObservations",
     "BasisRefinementSelection",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
-    "RealizedTaskBasisSelectionRateReceipt",
     "align_basis_rows",
     "live_row_energy",
     "live_scalar_mask",

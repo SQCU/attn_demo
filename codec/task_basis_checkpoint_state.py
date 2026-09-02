@@ -4,17 +4,30 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple, TypeAlias
 
 import torch
 
-from src.artifact_publication import publish_file_atomic
+from src.artifact_publication import atomic_binary_publication
 from codec.task_basis_formats import (
+    TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
+    TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE,
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_MODEL_STATE_SCOPE,
 )
-from codec.task_basis_training_contract import task_basis_training_contract_sha256
-from src.data.immutable_artifact_identity import canonical_json_sha256
+from codec.task_basis_autoembedding import (
+    PRODUCTION_AUTOEMBEDDING_STATE_PREFIXES,
+)
+from codec.task_basis_training_contract import (
+    task_basis_training_contract,
+)
+from src.data.header import canonical_json_sha256
+
+
+TaskBasisCheckpointPolicy: TypeAlias = Literal[
+    "complete_autoencoder",
+    "production_autoembedding",
+]
 
 
 class CheckpointModelStateFiniteness(NamedTuple):
@@ -27,33 +40,85 @@ class CheckpointModelStateFiniteness(NamedTuple):
 class BoundTaskBasisCheckpoint(NamedTuple):
     """One verified checkpoint envelope reduced to its live authorities."""
 
-    envelope: Mapping[str, object]
+    policy: TaskBasisCheckpointPolicy
+    configuration_reference: str
+    training_state: Mapping[str, object]
     training_contract: Mapping[str, object]
-    model_configuration: Mapping[str, object]
     model_state: Mapping[str, object]
     training_contract_sha256: str
     model_configuration_sha256: str
     finiteness: CheckpointModelStateFiniteness
 
 
-def publish_checkpoint_envelope(
-    path: str | Path,
-    envelope: Mapping[str, object],
-) -> None:
-    """Serialize any declared checkpoint envelope through one durable owner."""
+class TaskBasisCheckpointPublication(NamedTuple):
+    """Static checkpoint identity shared by one policy's three publications."""
 
-    publish_file_atomic(path, lambda stream: torch.save(envelope, stream))
+    directory: Path
+    envelope: Mapping[str, object]
 
 
-def checkpoint_model_state_finiteness_mapping(
-    receipt: CheckpointModelStateFiniteness,
-) -> dict[str, int]:
-    """Serialize the one retained checkpoint-finiteness receipt."""
+def task_basis_checkpoint_publication(
+    directory: str | Path,
+    checkpoint_format: str,
+    model_state_scope: str,
+    configuration: Mapping[str, object],
+    configuration_reference: str,
+    **additional_envelope: object,
+) -> TaskBasisCheckpointPublication:
+    """Bind one checkpoint series' immutable envelope fields once."""
 
-    return dict(receipt._asdict())
+    contract = task_basis_training_contract(configuration)
+    return TaskBasisCheckpointPublication(
+        Path(directory),
+        {
+            **additional_envelope,
+            "format": checkpoint_format,
+            "model_state_scope": model_state_scope,
+            "configuration": configuration,
+            "configuration_reference": configuration_reference,
+            "training_contract": contract,
+            "training_contract_sha256": canonical_json_sha256(contract),
+        },
+    )
 
 
-def finite_checkpoint_model_state(
+def publish_task_basis_checkpoint(
+    publication: TaskBasisCheckpointPublication,
+    checkpoint_label: str,
+    model_state: Mapping[str, object],
+    optimizer_state: Mapping[str, object],
+    *,
+    step: int,
+    training_seconds: float,
+    presented_documents: int,
+    presented_documents_by_source: Mapping[str, int],
+    **policy_state: object,
+) -> Path:
+    """Publish one initial, middle, or final checkpoint from shared identity."""
+
+    path = publication.directory / f"{checkpoint_label}.pt"
+    with atomic_binary_publication(path) as stream:
+        torch.save(
+            {
+                **publication.envelope,
+                "model_state": model_state,
+                "optimizer_state": optimizer_state,
+                "training_state": {
+                    **policy_state,
+                    "step": step,
+                    "training_seconds": training_seconds,
+                    "presented_documents": presented_documents,
+                    "presented_documents_by_source": dict(
+                        presented_documents_by_source
+                    ),
+                },
+            },
+            stream,
+        )
+    return path
+
+
+def _finite_checkpoint_model_state(
     model_state: Mapping[str, object],
 ) -> CheckpointModelStateFiniteness:
     """Return a compact receipt after validating every state value."""
@@ -103,24 +168,27 @@ def finite_checkpoint_model_state(
             )
 
 
-def bind_task_basis_checkpoint_envelope(
+def _bind_task_basis_checkpoint_envelope(
     envelope: Mapping[str, object],
+    policy: TaskBasisCheckpointPolicy,
 ) -> BoundTaskBasisCheckpoint:
-    """Bind format, contract, model configuration, and finite model state once."""
+    """Reduce common envelope identity before selecting its strict policy type."""
 
     match envelope:
         case {
             "format": str() as checkpoint_format,
             "model_state_scope": str() as model_state_scope,
             "model_state": Mapping() as model_state,
+            "configuration_reference": str() as configuration_reference,
+            "training_state": Mapping() as training_state,
             "training_contract": Mapping() as training_contract,
             "training_contract_sha256": str() as retained_contract_sha256,
         }:
             pass
         case malformed:
             raise TypeError(
-                "task-basis checkpoint lacks its model state and retained "
-                f"training contract: {malformed!r}"
+                "task-basis checkpoint lacks required report metadata, model "
+                f"state, or retained training contract: {malformed!r}"
             )
     match training_contract:
         case {"model": Mapping() as model_configuration}:
@@ -130,12 +198,17 @@ def bind_task_basis_checkpoint_envelope(
                 "task-basis checkpoint training contract has no model "
                 f"mapping: {malformed!r}"
             )
-    computed_contract_sha256 = task_basis_training_contract_sha256(
-        training_contract
-    )
+    computed_contract_sha256 = canonical_json_sha256(training_contract)
+    match policy:
+        case "complete_autoencoder":
+            expected_format = TASK_BASIS_CHECKPOINT_FORMAT
+            expected_scope = TASK_BASIS_MODEL_STATE_SCOPE
+        case "production_autoembedding":
+            expected_format = TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT
+            expected_scope = TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE
     match (
-        checkpoint_format == TASK_BASIS_CHECKPOINT_FORMAT,
-        model_state_scope == TASK_BASIS_MODEL_STATE_SCOPE,
+        checkpoint_format == expected_format,
+        model_state_scope == expected_scope,
         retained_contract_sha256 == computed_contract_sha256,
     ):
         case True, True, True:
@@ -145,40 +218,97 @@ def bind_task_basis_checkpoint_envelope(
                 "task-basis checkpoint format, model-state scope, or retained "
                 "training contract digest is invalid"
             )
-    return BoundTaskBasisCheckpoint(
-        envelope,
+    fields = (
+        configuration_reference,
+        training_state,
         training_contract,
-        model_configuration,
         model_state,
         computed_contract_sha256,
         canonical_json_sha256(model_configuration),
-        finite_checkpoint_model_state(model_state),
+        _finite_checkpoint_model_state(model_state),
     )
+    match policy:
+        case "complete_autoencoder":
+            return BoundTaskBasisCheckpoint(policy, *fields)
+        case "production_autoembedding":
+            covered_prefixes = tuple(
+                prefix
+                for prefix in PRODUCTION_AUTOEMBEDDING_STATE_PREFIXES
+                if any(
+                    name.startswith(f"{prefix}.") for name in model_state
+                )
+            )
+            unsupported_names = tuple(
+                name
+                for name in model_state
+                if not any(
+                    name.startswith(f"{prefix}.")
+                    for prefix in PRODUCTION_AUTOEMBEDDING_STATE_PREFIXES
+                )
+            )
+            match covered_prefixes, unsupported_names:
+                case prefixes, () if (
+                    prefixes == PRODUCTION_AUTOEMBEDDING_STATE_PREFIXES
+                ):
+                    return BoundTaskBasisCheckpoint(policy, *fields)
+                case malformed:
+                    raise ValueError(
+                        "production autoembedding state does not bind exactly "
+                        f"the four affine-module prefixes: {malformed!r}"
+                    )
 
 
-def load_task_basis_checkpoint_envelope(
+def bind_task_basis_checkpoint_envelope(
+    envelope: Mapping[str, object],
+) -> BoundTaskBasisCheckpoint:
+    """Strictly bind a complete-backbone checkpoint."""
+
+    match _bind_task_basis_checkpoint_envelope(envelope, "complete_autoencoder"):
+        case BoundTaskBasisCheckpoint(policy="complete_autoencoder") as checkpoint:
+            return checkpoint
+
+
+def _load_task_basis_checkpoint(
     path: str | Path,
-) -> Mapping[str, object]:
-    """Load a checkpoint through the sole safe envelope deserializer."""
+    policy: TaskBasisCheckpointPolicy,
+) -> BoundTaskBasisCheckpoint:
+    """Load one envelope once before its strict policy reduction."""
 
     source = Path(path).expanduser().resolve()
     envelope = torch.load(source, map_location="cpu", weights_only=True)
     match envelope:
         case Mapping():
-            bind_task_basis_checkpoint_envelope(envelope)
-            return envelope
+            return _bind_task_basis_checkpoint_envelope(envelope, policy)
         case malformed:
             raise TypeError(
                 f"task-basis checkpoint envelope is not a mapping: {malformed!r}"
             )
 
 
+def load_task_basis_checkpoint(
+    path: str | Path,
+) -> BoundTaskBasisCheckpoint:
+    """Load and bind one complete-backbone checkpoint."""
+
+    return _load_task_basis_checkpoint(path, "complete_autoencoder")
+
+
+def load_task_basis_autoembedding_checkpoint(
+    path: str | Path,
+) -> BoundTaskBasisCheckpoint:
+    """Load and bind one distinct production-affine checkpoint."""
+
+    return _load_task_basis_checkpoint(path, "production_autoembedding")
+
+
 __all__ = [
     "BoundTaskBasisCheckpoint",
     "CheckpointModelStateFiniteness",
+    "TaskBasisCheckpointPublication",
+    "TaskBasisCheckpointPolicy",
     "bind_task_basis_checkpoint_envelope",
-    "checkpoint_model_state_finiteness_mapping",
-    "finite_checkpoint_model_state",
-    "load_task_basis_checkpoint_envelope",
-    "publish_checkpoint_envelope",
+    "load_task_basis_autoembedding_checkpoint",
+    "load_task_basis_checkpoint",
+    "publish_task_basis_checkpoint",
+    "task_basis_checkpoint_publication",
 ]

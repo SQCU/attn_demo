@@ -192,7 +192,6 @@ class _PackedCausalBlock(nn.Module):
         position_basis: tuple[torch.Tensor, torch.Tensor] | None,
         block_mask: BlockMask,
         terminal: torch.Tensor,
-        route_storage: object,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         normalized = counted_layer_norm(
             states,
@@ -205,30 +204,16 @@ class _PackedCausalBlock(nn.Module):
             normalized,
             terminal,
         )
-        if positions.ndim == 2:
-            batch, tokens = positions.shape
-            qkv = qkv.view(
-                batch,
-                tokens,
-                3,
-                self.num_heads,
-                self.head_dim,
-            )
-            query, key, value = tuple(
-                component.permute(0, 2, 1, 3)
-                for component in qkv.unbind(2)
-            )
-        else:
-            qkv = qkv.view(
-                states.shape[0],
-                3,
-                self.num_heads,
-                self.head_dim,
-            )
-            query, key, value = tuple(
-                component.permute(1, 0, 2).unsqueeze(0)
-                for component in qkv.unbind(1)
-            )
+        qkv = qkv.view(
+            states.shape[0],
+            3,
+            self.num_heads,
+            self.head_dim,
+        )
+        query, key, value = tuple(
+            component.permute(1, 0, 2).unsqueeze(0)
+            for component in qkv.unbind(1)
+        )
         attended = self.attention(
             q=query,
             k=key,
@@ -266,7 +251,6 @@ class _PackedCausalBlock(nn.Module):
             position_basis,
             block_mask,
             terminal,
-            route_storage,
         )
         return counted_add(
             states,
@@ -482,36 +466,28 @@ def continue_packed_causal_transformer(
     no hidden state, KV state, or span-local position reset crosses calls.
     """
 
-    match span:
-        case PackedCausalRecomputeSpan(
-            input_physical_positions=_,
-            document_ids=document_ids,
-            document_offsets=document_offsets,
-            input_logical_positions=input_logical_positions,
-            owned_physical_positions=owned_physical_positions,
-        ):
-            operands = capacity_padded_span_operands(
-                raw_states,
-                document_ids,
-                input_logical_positions,
-                document_offsets.shape[0] - 1,
-                physical_row_capacity=workspace.row_capacity,
-            )
-            block_mask = build_capacity_padded_local_causal_block_mask(
-                document_offsets=operands.document_offsets,
-                document_ids=operands.document_ids,
-                positions=operands.logical_positions,
-                local_window=backbone.config.attention.context_length,
-                row_terminal=operands.terminal,
-            )
-            states = backbone(
-                operands.states,
-                operands.logical_positions,
-                block_mask,
-                operands.terminal,
-                workspace,
-            )
-            return states.index_select(0, owned_physical_positions)
+    operands = capacity_padded_span_operands(
+        raw_states,
+        span.document_ids,
+        span.input_logical_positions,
+        span.document_offsets.shape[0] - 1,
+        physical_row_capacity=workspace.row_capacity,
+    )
+    block_mask = build_capacity_padded_local_causal_block_mask(
+        document_offsets=operands.document_offsets,
+        document_ids=operands.document_ids,
+        positions=operands.logical_positions,
+        local_window=backbone.config.attention.context_length,
+        row_terminal=operands.terminal,
+    )
+    states = backbone(
+        operands.states,
+        operands.logical_positions,
+        block_mask,
+        operands.terminal,
+        workspace,
+    )
+    return states.index_select(0, span.owned_physical_positions)
 
 
 def recompute_packed_causal_transformer_without_load_receipt(

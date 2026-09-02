@@ -24,18 +24,20 @@ from codec.task_basis_formats import (
 )
 from codec.task_basis_evaluation_reports import (
     EvaluationAggregateReport,
+    EvaluationMemberReport,
+    EvaluationSelectionReport,
+    QualityDistributionReport,
+    QualityRelationReport,
     bind_evaluation_aggregate_reports,
     load_evaluation_member_report,
-    quality_relation_report,
+    quality_relation_schema,
 )
 from codec.task_basis_presentation import (
     coefficient_row_selection_preparation,
     task_basis_member_presentation,
 )
 from codec.task_basis_selection_serialization import (
-    complete_coefficient_row_pdf_producer_from_value,
     complete_coefficient_row_pdf_producer_mapping,
-    coefficient_row_budget_from_mapping,
     coefficient_row_budget_mapping,
 )
 from codec.repository_paths import repository_reference
@@ -72,15 +74,12 @@ class TelemetryMetricSeries(NamedTuple):
 
 
 def _distribution_moments(
-    distribution: Mapping[str, object],
+    distribution: QualityDistributionReport,
 ) -> tuple[float, float]:
-    match distribution:
-        case {
-            "mean": float() | int() as mean,
-            "variance": float() | int() as variance,
-        }:
-            return float(mean), float(variance)
-        case {"count": 0}:
+    match distribution.mean, distribution.variance:
+        case float() as mean, float() as variance:
+            return mean, variance
+        case None, None:
             return math.nan, math.nan
         case malformed:
             raise TypeError(f"unsupported metric distribution {malformed!r}")
@@ -119,55 +118,8 @@ def _telemetry_panel(series: TelemetryMetricSeries) -> MetricSeries:
     )
 
 
-def _append_evaluation_series(
-    retained: list[TrainingMetricSeries],
-    reports: tuple[Mapping[str, object], ...],
-    *,
-    output_index: int,
-    relation_key: str,
-    relation_name: str,
-    table_index: int,
-    metric: str,
-) -> None:
-    first = reports[0]["outputs"][output_index]
-    distributions = tuple(
-        report["outputs"][output_index][relation_key]["tables"][table_index][
-            "distributions"
-        ][metric]
-        for report in reports
-    )
-    moments = tuple(_distribution_moments(item) for item in distributions)
-    retained.append(
-        TrainingMetricSeries(
-            relation=relation_name,
-            table=first[relation_key]["tables"][table_index]["name"],
-            complete_coefficient_pdf=(
-                complete_coefficient_row_pdf_producer_from_value(
-                    first["complete_coefficient_pdf"],
-                    "evaluation",
-                )
-            ),
-            coefficient_row_budget=coefficient_row_budget_from_mapping(
-                first,
-                "evaluation",
-            ),
-            selection_replay_seed=literal_integer(
-                first["selection_replay_seed"],
-                "evaluation selection replay seed",
-            ),
-            metric=metric,
-            training_seconds=tuple(
-                float(report["training_state"]["training_seconds"])
-                for report in reports
-            ),
-            mean=tuple(mean for mean, _ in moments),
-            variance=tuple(variance for _, variance in moments),
-        )
-    )
-
-
 def _trajectory_output_index(
-    outputs: Sequence[Mapping[str, object]],
+    outputs: Sequence[EvaluationSelectionReport],
     complete_coefficient_pdf: CompleteCoefficientRowPDFProducer,
     coefficient_row_budget: (
         int | UniformIntegerCoefficientRowBudgetDistribution
@@ -176,31 +128,12 @@ def _trajectory_output_index(
 ) -> int:
     selected = []
     for index, output in enumerate(outputs):
-        match output:
-            case {
-                "complete_coefficient_pdf": candidate_pdf_value,
-                "selection_replay_seed": candidate_replay_seed_value,
-            } as retained_output:
-                candidate_pdf = complete_coefficient_row_pdf_producer_from_value(
-                    candidate_pdf_value,
-                    "evaluation",
-                )
-                candidate_budget = coefficient_row_budget_from_mapping(
-                    retained_output,
-                    "evaluation",
-                )
-                candidate_replay_seed = literal_integer(
-                    candidate_replay_seed_value,
-                    "evaluation selection replay seed",
-                )
-                if (
-                    candidate_pdf == complete_coefficient_pdf
-                    and candidate_budget == coefficient_row_budget
-                    and candidate_replay_seed == selection_replay_seed
-                ):
-                    selected.append(index)
-            case malformed:
-                raise TypeError(f"unsupported evaluation output {malformed!r}")
+        if (
+            output.complete_coefficient_pdf == complete_coefficient_pdf
+            and output.coefficient_row_budget == coefficient_row_budget
+            and output.selection_replay_seed == selection_replay_seed
+        ):
+            selected.append(index)
     match tuple(selected):
         case (output_index,):
             return output_index
@@ -213,73 +146,66 @@ def _trajectory_output_index(
             )
 
 
+def _selection_relation(
+    output: EvaluationSelectionReport,
+    relation_case: Literal["task", "secondary"],
+) -> QualityRelationReport | None:
+    match relation_case:
+        case "task":
+            return output.task_relation
+        case "secondary":
+            return output.secondary_synthesis_relation
+
+
 def _append_quality_relation_series(
     retained: list[TrainingMetricSeries],
-    reports: tuple[Mapping[str, object], ...],
+    reports: tuple[EvaluationMemberReport, ...],
     *,
     output_index: int,
-    relation_key: str,
+    relation_case: Literal["task", "secondary"],
     relation_name: str,
 ) -> None:
-    first = reports[0]["outputs"][output_index]
-    match first[relation_key]:
-        case {"tables": list() as tables}:
-            for table_index, table in enumerate(tables):
-                match table:
-                    case {
-                        "name": str(),
-                        "distributions": Mapping() as distributions,
-                    }:
-                        for metric in distributions:
-                            _append_evaluation_series(
-                                retained,
-                                reports,
-                                output_index=output_index,
-                                relation_key=relation_key,
-                                relation_name=relation_name,
-                                table_index=table_index,
-                                metric=str(metric),
-                            )
-                    case malformed:
-                        raise TypeError(
-                            f"unsupported retained metric table {malformed!r}"
-                        )
+    relations = tuple(
+        _selection_relation(report.outputs[output_index], relation_case)
+        for report in reports
+    )
+    match relations:
+        case (None, *_):
+            return
+        case (QualityRelationReport() as first, *remaining) if all(
+            isinstance(relation, QualityRelationReport) for relation in remaining
+        ):
+            typed_relations = (first, *remaining)
         case malformed:
-            raise TypeError(
-                f"unsupported retained metric relation {relation_key}: "
-                f"{malformed!r}"
+            raise TypeError(f"mixed quality-relation cases: {malformed!r}")
+    selection = reports[0].outputs[output_index]
+    training_seconds = tuple(
+        float(report.checkpoint_binding.training_state["training_seconds"])
+        for report in reports
+    )
+    for table_index, table in enumerate(first.tables):
+        for distribution_index, distribution in enumerate(table.distributions):
+            moments = tuple(
+                _distribution_moments(
+                    relation.tables[table_index].distributions[distribution_index]
+                )
+                for relation in typed_relations
             )
-
-
-def _append_optional_quality_relation_series(
-    retained: list[TrainingMetricSeries],
-    reports: tuple[Mapping[str, object], ...],
-    *,
-    output_index: int,
-    relation_key: str,
-    relation_name: str,
-) -> None:
-    first = reports[0]["outputs"][output_index]
-    match first[relation_key]:
-        case None:
-            pass
-        case {"tables": list()}:
-            _append_quality_relation_series(
-                retained,
-                reports,
-                output_index=output_index,
-                relation_key=relation_key,
-                relation_name=relation_name,
-            )
-        case malformed:
-            raise TypeError(
-                f"unsupported retained secondary relation {relation_key}: "
-                f"{malformed!r}"
+            retained.append(
+                TrainingMetricSeries(
+                    relation_name,
+                    table.name,
+                    *selection[:3],
+                    distribution.name,
+                    training_seconds,
+                    tuple(mean for mean, _ in moments),
+                    tuple(variance for _, variance in moments),
+                )
             )
 
 
 def _evaluation_series(
-    reports: tuple[Mapping[str, object], ...],
+    reports: tuple[EvaluationMemberReport, ...],
     trajectory: Mapping[str, object],
 ) -> tuple[TrainingMetricSeries, ...]:
     match trajectory:
@@ -301,32 +227,29 @@ def _evaluation_series(
                 f"unsupported training trajectory configuration {malformed!r}"
             )
     output_index = _trajectory_output_index(
-        reports[0]["outputs"],
+        reports[0].outputs,
         complete_pdf,
         coefficient_row_budget,
         selection_replay_seed,
     )
     retained = []
-    _append_quality_relation_series(
-        retained,
-        reports,
-        output_index=output_index,
-        relation_key="task_relation",
-        relation_name="task_autoencoder",
-    )
-    _append_optional_quality_relation_series(
-        retained,
-        reports,
-        output_index=output_index,
-        relation_key="secondary_synthesis_relation",
-        relation_name="secondary_synthesis",
-    )
+    for relation_case, relation_name in (
+        ("task", "task_autoencoder"),
+        ("secondary", "secondary_synthesis"),
+    ):
+        _append_quality_relation_series(
+            retained,
+            reports,
+            output_index=output_index,
+            relation_case=relation_case,
+            relation_name=relation_name,
+        )
     return tuple(retained)
 
 
 def _member_report_collections(
     reports: tuple[EvaluationAggregateReport, ...],
-) -> tuple[tuple[str, tuple[Mapping[str, object], ...]], ...]:
+) -> tuple[tuple[str, tuple[EvaluationMemberReport, ...]], ...]:
     collections = []
     for member_name in reports[0].member_names:
         retained = tuple(
@@ -334,7 +257,7 @@ def _member_report_collections(
                 ROOT / dict(report.member_reports)[member_name],
                 report,
                 member_name,
-            ).values
+            )
             for report in reports
         )
         schemas = tuple(_member_evaluation_schema(report) for report in retained)
@@ -354,39 +277,21 @@ def _member_report_collections(
 
 
 def _member_evaluation_schema(
-    report: Mapping[str, object],
+    report: EvaluationMemberReport,
 ) -> tuple[object, ...]:
     return tuple(
         (
-            complete_coefficient_row_pdf_producer_from_value(
-                output["complete_coefficient_pdf"],
-                "evaluation",
-            ),
-            coefficient_row_budget_from_mapping(
-                output,
-                "evaluation",
-            ),
-            literal_integer(
-                output["selection_replay_seed"],
-                "evaluation selection replay seed",
-            ),
-            quality_relation_report(
-                output["task_relation"],
-                optional=False,
-                scope="trajectory task relation",
-            ),
-            quality_relation_report(
-                output["secondary_synthesis_relation"],
-                optional=True,
-                scope="trajectory secondary relation",
-            ),
+            *output[:3],
+            quality_relation_schema(output.task_relation),
+            quality_relation_schema(output.secondary_synthesis_relation),
         )
-        for output in report["outputs"]
+        for output in report.outputs
     )
 
 
 def _telemetry_records(
     path: str | Path,
+    expected_record_format: str,
     incomplete_tail: Literal["reject", "ignore"] = "reject",
 ) -> tuple[Mapping[str, object], ...]:
     records = []
@@ -409,7 +314,7 @@ def _telemetry_records(
                             case {"format": str() as record_format}:
                                 match (
                                     record_format
-                                    == TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT
+                                    == expected_record_format
                                 ):
                                     case True:
                                         records.append(record)
@@ -544,6 +449,7 @@ def _write_training_overview(
     output_directory: str | Path,
     presentation: Mapping[str, object],
     *,
+    telemetry_record_format: str,
     status: Literal["in_progress", "complete"],
     incomplete_tail: Literal["reject", "ignore"],
     invocation_sha256: str | None,
@@ -558,6 +464,7 @@ def _write_training_overview(
             raise TypeError(f"unsupported training presentation {malformed!r}")
     telemetry_records = _telemetry_records(
         telemetry_path,
+        telemetry_record_format,
         incomplete_tail,
     )
     match telemetry_records:
@@ -617,6 +524,7 @@ def write_task_basis_training_overview(
     presentation: Mapping[str, object],
     *,
     invocation_sha256: str,
+    telemetry_record_format: str = TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
 ) -> Path:
     """Render the largest complete prefix of live device metric receipts."""
 
@@ -624,6 +532,7 @@ def write_task_basis_training_overview(
         telemetry_path,
         output_directory,
         presentation,
+        telemetry_record_format=telemetry_record_format,
         status="in_progress",
         incomplete_tail="ignore",
         invocation_sha256=invocation_sha256,
@@ -635,10 +544,13 @@ def write_task_basis_training_trajectory(
     output_directory: str | Path,
     presentation: Mapping[str, object],
     telemetry_path: str | Path,
+    *,
+    telemetry_record_format: str = TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
 ) -> Path:
     """Render compact views from the exact retained training/eval columns."""
 
     aggregate_reports = bind_evaluation_aggregate_reports(reports)
+    report_paths = tuple(report.path for report in aggregate_reports)
     match presentation:
         case {
             "metric_figures": Mapping() as layout_values,
@@ -706,6 +618,7 @@ def write_task_basis_training_trajectory(
         telemetry_path,
         output,
         presentation,
+        telemetry_record_format=telemetry_record_format,
         status="complete",
         incomplete_tail="reject",
         invocation_sha256=None,

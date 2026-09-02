@@ -14,15 +14,12 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Mapping
-import json
 from pathlib import Path
 import sys
 import time
 from typing import NamedTuple
 
 import torch
-from de_fault_transformer.optimizer import FP32MasterAdamW
-from de_fault_transformer.train import OverlappedGradientAccumulator
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,8 +29,16 @@ from codec.task_basis_experiment import (
     complete_coefficient_row_pdf_runtime,
     open_task_basis_training_experiment,
 )
-from src.artifact_publication import flush_file_durable
-from codec.task_basis_checkpoint_state import publish_checkpoint_envelope
+from codec.sit_configuration_io import LoadedConfiguration, load_configuration
+from codec.repository_paths import repository_reference
+from codec.task_basis_checkpoint_state import (
+    publish_task_basis_checkpoint,
+    task_basis_checkpoint_publication,
+)
+from codec.task_basis_autoembedding import (
+    production_autoembedding_binding,
+    production_autoembedding_state,
+)
 from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_formats import (
     TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
@@ -46,7 +51,6 @@ from codec.task_basis_source_operations import (
 from src.data.header import (
     basis_row_layout_document_scalar_counts,
     task_basis_population_normalized_span_error,
-    uniform_task_basis_microbatch_selections,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -55,13 +59,17 @@ from src.dnn.modules.task_basis_operations import (
     autoembed_normalized_task_basis_row_span,
 )
 from tools.retention_context import require_retention_invocation
-
-
-class _TrainingShape(NamedTuple):
-    microbatch_size: int
-    batch_size: int
-    physical_cover_count: int
-    row_capacity: int
+from tools.task_basis_training_runtime import (
+    apply_fp32_training_optimizer_step_,
+    bind_fp32_training_optimizer,
+    draw_task_basis_training_batch,
+    emit_training_telemetry,
+    finalize_fp32_training_gradients_,
+    middle_checkpoint_due,
+    prepare_training_output_paths,
+    training_batch_geometry,
+    training_telemetry_record,
+)
 
 
 class _MicrobatchTrainingReceipt(NamedTuple):
@@ -70,134 +78,10 @@ class _MicrobatchTrainingReceipt(NamedTuple):
     defined_documents: torch.Tensor
 
 
-class _LossObservation(NamedTuple):
-    training_seconds: float
-    loss: float
-
-
-class _ProductionAutoembeddingBinding(NamedTuple):
-    state_prefixes: tuple[str, ...]
-    modules: torch.nn.ModuleList
-
-
-def _training_shape(
-    training: Mapping[str, object],
-    execution: Mapping[str, object],
-) -> _TrainingShape:
-    microbatch_size = int(training["microbatch_size"])
-    batch_size = int(training["batch_size"])
-    row_capacity = int(
-        execution["task_basis_document_continuation"]["physical_row_capacity"]
-    )
-    match (
-        microbatch_size > 0,
-        batch_size > 0,
-        batch_size % microbatch_size,
-        row_capacity > 0,
-    ):
-        case True, True, 0, True:
-            return _TrainingShape(
-                microbatch_size=microbatch_size,
-                batch_size=batch_size,
-                physical_cover_count=(
-                    batch_size // microbatch_size
-                ),
-                row_capacity=row_capacity,
-            )
-        case malformed:
-            raise ValueError(
-                "autoembedding batch geometry requires positive sizes and an "
-                "optimizer batch divisible by the physical microbatch: "
-                f"{malformed!r}"
-            )
-
-
-def _production_autoembedding_binding(model) -> _ProductionAutoembeddingBinding:
-    """Bind the one production affine relation used by training and retention."""
-
-    model.requires_grad_(False)
-    entries = (
-        (
-            "encoder.coarsest_basis_row_embedding",
-            model.encoder.coarsest_basis_row_embedding,
-        ),
-        (
-            "encoder.refined_basis_row_embedding",
-            model.encoder.refined_basis_row_embedding,
-        ),
-        (
-            "decoder.coarsest_basis_row_unembedding",
-            model.decoder.coarsest_basis_row_unembedding,
-        ),
-        (
-            "decoder.refined_basis_row_unembedding",
-            model.decoder.refined_basis_row_unembedding,
-        ),
-    )
-    modules = torch.nn.ModuleList(module for _prefix, module in entries)
-    modules.requires_grad_(True)
-    return _ProductionAutoembeddingBinding(
-        tuple(prefix for prefix, _module in entries),
-        modules,
-    )
-
-
-def _production_autoembedding_state(
-    binding: _ProductionAutoembeddingBinding,
-) -> dict[str, torch.Tensor]:
-    """Retain only the actual production coefficient-module state."""
-
-    return {
-        f"{prefix}.{name}": value.detach().cpu().clone()
-        for prefix, module in zip(
-            binding.state_prefixes,
-            binding.modules,
-            strict=True,
-        )
-        for name, value in module.state_dict().items()
-    }
-
-
-def _save_checkpoint(
-    path: Path,
-    binding: _ProductionAutoembeddingBinding,
-    optimizer: FP32MasterAdamW,
-    configuration: Mapping[str, object],
-    configuration_reference: str,
-    source_revision: str,
-    *,
-    label: str,
-    step: int,
-    training_seconds: float,
-    presented_documents: int,
-    presented_documents_by_source: Mapping[str, int],
-) -> None:
-    envelope = {
-        "format": TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
-        "model_state_scope": TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE,
-        "model_state": _production_autoembedding_state(binding),
-        "optimizer_state": optimizer.state_dict(),
-        "configuration": dict(configuration),
-        "configuration_reference": configuration_reference,
-        "source_revision": source_revision,
-        "training_state": {
-            "label": label,
-            "step": step,
-            "training_seconds": training_seconds,
-            "presented_documents": presented_documents,
-            "presented_documents_by_source": dict(
-                presented_documents_by_source
-            ),
-            "next_document_ordinal": presented_documents,
-        },
-    }
-    publish_checkpoint_envelope(path, envelope)
-
-
 def _train_prepared_microbatch(
     model,
     packet,
-    gradient_accumulator: OverlappedGradientAccumulator,
+    gradient_accumulator,
     *,
     optimizer_batch_size: int,
     row_capacity: int,
@@ -280,18 +164,28 @@ def _train_prepared_microbatch(
 
 
 def _source_document_positions(
-    document_member_names: tuple[str, ...],
+    member_names: tuple[str, ...],
+    member_document_offsets: tuple[int, ...],
     member_name: str,
     device: torch.device,
 ) -> torch.Tensor:
-    positions = []
-    for position, name in enumerate(document_member_names):
-        match name == member_name:
-            case True:
-                positions.append(position)
-            case False:
-                pass
-    return torch.tensor(tuple(positions), dtype=torch.int64, device=device)
+    ranges = tuple(
+        torch.arange(begin, limit, dtype=torch.int64, device=device)
+        for name, begin, limit in zip(
+            member_names,
+            member_document_offsets[:-1],
+            member_document_offsets[1:],
+            strict=True,
+        )
+        if name == member_name
+    )
+    match ranges:
+        case ():
+            return torch.empty(0, dtype=torch.int64, device=device)
+        case (positions,):
+            return positions
+        case _:
+            return torch.cat(ranges)
 
 
 def _source_mse_values(
@@ -312,79 +206,58 @@ def _source_mse_values(
     return result
 
 
-def _loss_derivative(
-    previous: _LossObservation | None,
-    current: _LossObservation,
-) -> float | None:
-    match previous:
-        case None:
-            return 0.0
-        case _LossObservation(
-            training_seconds=previous_seconds,
-            loss=previous_loss,
-        ):
-            return (current.loss - previous_loss) / max(
-                current.training_seconds - previous_seconds,
-                1.0e-12,
-            )
-
-
-def train(configuration_path: str | Path) -> Path:
+def train(loaded_configuration: LoadedConfiguration) -> Path:
     retention = require_retention_invocation()
-    experiment = open_task_basis_training_experiment(
-        configuration_path,
-        repository_root=ROOT,
+    experiment = open_task_basis_training_experiment(loaded_configuration)
+    configuration = experiment.configuration.values
+    configuration_reference = repository_reference(
+        experiment.configuration.path
     )
-    configuration_file = experiment.configuration_file
-    configuration_reference = experiment.configuration_reference
-    configuration = experiment.configuration
     model_values = configuration["model"]
     training = configuration["training"]
     population = configuration["population"]["training"]
-    shape = _training_shape(training, configuration["execution"])
+    batch_geometry = training_batch_geometry(
+        training,
+        configuration["execution"],
+    )
     device = experiment.device
     model = experiment.model
-    autoembedding = _production_autoembedding_binding(model)
+    autoembedding = production_autoembedding_binding(model, trainable=True)
     model.train()
     members = experiment.source_members
     sources = experiment.sources
     optimizer_values = training["optimizer"]
-    gradient_accumulator = OverlappedGradientAccumulator(
-        autoembedding.modules.parameters(),
-        world_size=1,
-        reduction_dtype=torch.float32,
-        overlap_final_backward=False,
-        bucket_bytes=(
-            int(optimizer_values["fp32_gradient_bucket_megabytes"])
-            * 1024
-            * 1024
-        ),
-    )
-    optimizer = FP32MasterAdamW(
+    training_optimizer = bind_fp32_training_optimizer(
         autoembedding.modules,
-        gradient_accumulator.gradients(),
-        lr=float(optimizer_values["learning_rate"]),
-        betas=tuple(float(value) for value in optimizer_values["betas"]),
-        eps=float(optimizer_values["epsilon"]),
-        weight_decay=float(optimizer_values["weight_decay"]),
+        autoembedding.modules.parameters(),
+        optimizer_values,
     )
-    checkpoint_directory = ROOT / str(configuration["checkpoint"]["directory"])
-    telemetry_path = ROOT / str(configuration["telemetry"]["path"])
-    checkpoint_directory.mkdir(parents=True, exist_ok=True)
-    telemetry_path.parent.mkdir(parents=True, exist_ok=True)
-    presented_documents_by_source = {member.name: 0 for member in members}
-    _save_checkpoint(
-        checkpoint_directory / "initial.pt",
-        autoembedding,
-        optimizer,
+    gradient_accumulator = training_optimizer.gradient_accumulator
+    optimizer = training_optimizer.optimizer
+    output_paths = prepare_training_output_paths(ROOT, configuration)
+    checkpoint_publication = task_basis_checkpoint_publication(
+        output_paths.checkpoint_directory,
+        TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
+        TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE,
         configuration,
         configuration_reference,
-        retention.source_revision,
+        source_revision=retention.source_revision,
+    )
+    presented_documents_by_source = {member.name: 0 for member in members}
+    checkpoint_progress = {
+        "step": 0,
+        "training_seconds": 0.0,
+        "presented_documents": 0,
+        "presented_documents_by_source": presented_documents_by_source,
+    }
+    publish_task_basis_checkpoint(
+        checkpoint_publication,
+        "initial",
+        production_autoembedding_state(autoembedding),
+        optimizer.state_dict(),
+        **checkpoint_progress,
         label="initial",
-        step=0,
-        training_seconds=0.0,
-        presented_documents=0,
-        presented_documents_by_source=presented_documents_by_source,
+        next_document_ordinal=0,
     )
 
     maximum_training_seconds = float(training["maximum_training_seconds"])
@@ -395,7 +268,7 @@ def train(configuration_path: str | Path) -> Path:
     presented_documents = 0
     middle_saved = False
     previous_loss = None
-    with telemetry_path.open("w") as telemetry:
+    with output_paths.telemetry_path.open("w") as telemetry:
         while True:
             elapsed = time.perf_counter() - started
             match elapsed >= maximum_training_seconds:
@@ -428,24 +301,14 @@ def train(configuration_path: str | Path) -> Path:
                     step,
                 )
             )
-            for physical_microbatch_ordinal in range(
-                shape.physical_cover_count
-            ):
-                first_document_ordinal = (
-                    presented_documents
-                    + physical_microbatch_ordinal * shape.microbatch_size
-                )
-                selections = uniform_task_basis_microbatch_selections(
-                    population,
-                    tuple(member.name for member in members),
-                    presented_documents_by_source,
-                    first_document_ordinal,
-                    shape.microbatch_size,
-                )
-                for selection in selections:
-                    presented_documents_by_source[
-                        selection.member_name
-                    ] += 1
+            training_batch = draw_task_basis_training_batch(
+                population,
+                tuple(member.name for member in members),
+                presented_documents_by_source,
+                presented_documents,
+                batch_geometry,
+            )
+            for selections in training_batch.physical_microbatches:
                 prepared_microbatch = prepare_task_basis_autoencoding_microbatch(
                     members,
                     sources,
@@ -458,14 +321,16 @@ def train(configuration_path: str | Path) -> Path:
                         (experiment.complete_coefficient_pdf_runtime,),
                         selection_preparation.complete_coefficient_pdf_producer,
                     ),
-                    maximum_rows_per_cover=shape.row_capacity,
+                    maximum_rows_per_cover=(
+                        batch_geometry.physical_row_capacity
+                    ),
                 )
                 receipt = _train_prepared_microbatch(
                     model,
                     prepared_microbatch.materialization.packed.encoder,
                     gradient_accumulator,
-                    optimizer_batch_size=shape.batch_size,
-                    row_capacity=shape.row_capacity,
+                    optimizer_batch_size=batch_geometry.batch_size,
+                    row_capacity=batch_geometry.physical_row_capacity,
                 )
                 normalized_mse_sum = (
                     normalized_mse_sum
@@ -475,7 +340,8 @@ def train(configuration_path: str | Path) -> Path:
                 )
                 for member in members:
                     source_positions = _source_document_positions(
-                        prepared_microbatch.document_member_names,
+                        prepared_microbatch.member_names,
+                        prepared_microbatch.member_document_offsets,
                         member.name,
                         device,
                     )
@@ -498,47 +364,40 @@ def train(configuration_path: str | Path) -> Path:
                     )
                 del prepared_microbatch, receipt
 
-            gradient_accumulator.finish()
-            gradient_norm, gradient_finite = (
-                gradient_accumulator.norm_and_finiteness()
+            found_inf = finalize_fp32_training_gradients_(
+                training_optimizer
             )
-            gradient_scale = torch.where(
-                gradient_finite,
-                (
-                    gradient_norm.new_tensor(
-                        float(optimizer_values["maximum_gradient_norm"])
-                    )
-                    / gradient_norm.clamp_min(1.0e-12)
-                ).clamp_max(1.0),
-                torch.ones_like(gradient_norm),
+            apply_fp32_training_optimizer_step_(
+                training_optimizer,
+                found_inf,
             )
-            torch._foreach_mul_(
-                gradient_accumulator.gradients(),
-                gradient_scale,
-            )
-            optimizer.step(found_inf=(~gradient_finite).to(torch.int32))
             torch.cuda.synchronize(device)
             update_seconds = time.perf_counter() - update_started
             step += 1
-            presented_documents += shape.batch_size
+            presented_documents += batch_geometry.batch_size
+            for member_name, count in (
+                training_batch.document_counts_by_source.items()
+            ):
+                presented_documents_by_source[member_name] += count
             elapsed = time.perf_counter() - started
-            loss_value = float(
-                (normalized_mse_sum / shape.batch_size).item()
+            checkpoint_progress.update(
+                step=step,
+                training_seconds=elapsed,
+                presented_documents=presented_documents,
             )
-            loss_observation = _LossObservation(elapsed, loss_value)
-            record = {
-                "format": TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
-                "step": step,
-                "presented_documents": presented_documents,
-                "training_seconds": elapsed,
-                "documents_per_second": shape.batch_size
-                / max(update_seconds, 1.0e-12),
-                "loss": loss_value,
-                "d_loss_d_second": _loss_derivative(
-                    previous_loss,
-                    loss_observation,
-                ),
-                "mse": {
+            loss_value = float(
+                (normalized_mse_sum / batch_geometry.batch_size).item()
+            )
+            record, previous_loss = training_telemetry_record(
+                TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
+                step=step,
+                training_seconds=elapsed,
+                presented_documents=presented_documents,
+                completed_documents=batch_geometry.batch_size,
+                update_seconds=update_seconds,
+                loss=loss_value,
+                previous=previous_loss,
+                mse={
                     "task_coefficient_after_c_out_by_source": (
                         _source_mse_values(
                             members,
@@ -547,50 +406,39 @@ def train(configuration_path: str | Path) -> Path:
                         )
                     )
                 },
-            }
-            previous_loss = loss_observation
+            )
             match step % telemetry_every_steps:
                 case 0:
-                    telemetry.write(json.dumps(record) + "\n")
-                    flush_file_durable(telemetry)
-                    print(json.dumps(record), flush=True)
+                    emit_training_telemetry(telemetry, record, echo=True)
                 case _:
                     pass
-            match middle_saved, elapsed >= maximum_training_seconds * 0.5:
-                case False, True:
-                    _save_checkpoint(
-                        checkpoint_directory / "middle.pt",
-                        autoembedding,
-                        optimizer,
-                        configuration,
-                        configuration_reference,
-                        retention.source_revision,
-                        label="middle",
-                        step=step,
-                        training_seconds=elapsed,
-                        presented_documents=presented_documents,
-                        presented_documents_by_source=(
-                            presented_documents_by_source
-                        ),
-                    )
-                    middle_saved = True
-                case _:
-                    pass
-    final_path = checkpoint_directory / "final.pt"
-    _save_checkpoint(
-        final_path,
-        autoembedding,
-        optimizer,
-        configuration,
-        configuration_reference,
-        retention.source_revision,
+            if middle_checkpoint_due(
+                middle_saved,
+                elapsed,
+                maximum_training_seconds,
+            ):
+                publish_task_basis_checkpoint(
+                    checkpoint_publication,
+                    "middle",
+                    production_autoembedding_state(
+                        autoembedding
+                    ),
+                    optimizer.state_dict(),
+                    **checkpoint_progress,
+                    label="middle",
+                    next_document_ordinal=presented_documents,
+                )
+                middle_saved = True
+    checkpoint_progress["training_seconds"] = time.perf_counter() - started
+    return publish_task_basis_checkpoint(
+        checkpoint_publication,
+        "final",
+        production_autoembedding_state(autoembedding),
+        optimizer.state_dict(),
+        **checkpoint_progress,
         label="final",
-        step=step,
-        training_seconds=time.perf_counter() - started,
-        presented_documents=presented_documents,
-        presented_documents_by_source=presented_documents_by_source,
+        next_document_ordinal=presented_documents,
     )
-    return final_path
 
 
 def main() -> None:
@@ -605,7 +453,7 @@ def main() -> None:
         ),
     )
     arguments = parser.parse_args()
-    print(train(arguments.configuration), flush=True)
+    print(train(load_configuration(arguments.configuration)), flush=True)
 
 
 match __name__:

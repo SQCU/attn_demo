@@ -26,11 +26,11 @@ from src.data.header import (
     PackedEpsilonZTCCensoredSequenceLayout,
     PreparedEpsilonZTCRelation,
     exclusive_prefix_offsets,
-    grouped_mean,
     packed_owner_ids,
     packed_owner_local_positions,
 )
 
+from .packed_literal_prefix import packed_sorted_relation_intersection
 from .projected_attention_config import (
     ProjectedAttentionConfig,
     configured_projected_attention,
@@ -53,22 +53,6 @@ class ContinuousEpsilonZTCField(NamedTuple):
 
     log_critical_epsilon: torch.Tensor
     positive_precision: torch.Tensor
-
-
-class EpsilonZTCTrainingRelation(NamedTuple):
-    """Per-document estimator columns and their one shared scalar objective."""
-
-    metric_names: tuple[str, ...]
-    metric_columns: torch.Tensor
-    objective: torch.Tensor
-
-
-class EpsilonZTCEstimatorPair(NamedTuple):
-    """The identical shallow/deep operation and its shared training relation."""
-
-    shallow: ContinuousEpsilonZTCField
-    deep: ContinuousEpsilonZTCField
-    training: EpsilonZTCTrainingRelation
 
 
 def _numerical_rms_normalize(
@@ -488,22 +472,13 @@ def epsilon_ztc_deep_span_objective(
     deep_field_error = (deep.log_critical_epsilon - target_field).square()
 
     rate = targets.rate
-    insertion = torch.searchsorted(
+    observed = packed_sorted_relation_intersection(
         candidate_positions,
         rate.candidate_positions,
     )
-    searchable = torch.cat(
-        (candidate_positions, candidate_positions.new_full((1,), -1))
-    )
-    rate_present = searchable.index_select(
-        0,
-        insertion.clamp_max(candidate_positions.shape[0]),
-    ).eq(rate.candidate_positions)
-    rate_positions = torch.nonzero(rate_present).flatten()
-    local_rate_positions = insertion.index_select(0, rate_positions)
     observed_candidate_positions = rate.candidate_positions.index_select(
         0,
-        rate_positions,
+        observed.query_positions,
     )
     rate_documents = candidates.document_ids.index_select(
         0,
@@ -524,17 +499,20 @@ def epsilon_ztc_deep_span_objective(
     ).clamp_min(1).to(torch.float32)
     deep_rate_field = ContinuousEpsilonZTCField(
         *(
-            value.index_select(0, local_rate_positions)
+            value.index_select(0, observed.source_positions)
             for value in deep
         )
     )
     deep_rate_logits = epsilon_ztc_field_logits(
         deep_rate_field,
-        rate.sampled_log_epsilon.index_select(0, rate_positions),
+        rate.sampled_log_epsilon.index_select(0, observed.query_positions),
     )
     deep_realized_bce = F.binary_cross_entropy_with_logits(
         deep_rate_logits,
-        rate.realized_present.index_select(0, rate_positions).to(torch.float32),
+        rate.realized_present.index_select(
+            0,
+            observed.query_positions,
+        ).to(torch.float32),
         reduction="none",
     )
     return (deep_field_error / candidate_denominators).sum() + (
@@ -542,300 +520,14 @@ def epsilon_ztc_deep_span_objective(
     ).sum()
 
 
-def _causal_attention_pair_counts(
-    sequence: PackedEpsilonZTCCensoredSequenceLayout,
-    *,
-    encoder_context_length: int,
-    estimator_context_length: int,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Count exact self- and parent-bounded cross-attention pairs by document."""
-
-    candidates = sequence.candidates
-    document_count = sequence.document_offsets.shape[0] - 1
-    sequence_maxima = sequence.sequence_positions.new_zeros(document_count)
-    sequence_maxima.scatter_reduce_(
-        0,
-        sequence.document_ids,
-        sequence.sequence_positions,
-        reduce="amax",
-        include_self=True,
-    )
-    query_maxima = sequence.sequence_positions.new_zeros(document_count)
-    query_maxima.scatter_reduce_(
-        0,
-        candidates.document_ids,
-        candidates.query_sequence_positions,
-        reduce="amax",
-        include_self=True,
-    )
-    event_offsets = exclusive_prefix_offsets(
-        torch.maximum(sequence_maxima, query_maxima) + 1
-    )
-    global_sequence_positions = (
-        sequence.sequence_positions
-        + event_offsets.index_select(0, sequence.document_ids)
-    )
-    physical_positions = torch.arange(
-        global_sequence_positions.shape[0],
-        dtype=torch.int64,
-        device=global_sequence_positions.device,
-    )
-    encoder_first_positions = torch.maximum(
-        torch.searchsorted(
-            global_sequence_positions,
-            global_sequence_positions - encoder_context_length + 1,
-        ),
-        sequence.document_offsets.index_select(0, sequence.document_ids),
-    )
-    encoder_pairs = physical_positions - encoder_first_positions + 1
-    encoder_pairs_by_document = encoder_pairs.new_zeros(
-        document_count
-    ).index_add(0, sequence.document_ids, encoder_pairs)
-
-    estimator_first_positions = torch.maximum(
-        candidates.parent_key_positions - estimator_context_length + 1,
-        sequence.document_offsets.index_select(0, candidates.document_ids),
-    )
-    estimator_pairs = (
-        candidates.parent_key_positions - estimator_first_positions + 1
-    )
-    estimator_pairs_by_document = estimator_pairs.new_zeros(
-        document_count
-    ).index_add(0, candidates.document_ids, estimator_pairs)
-    return encoder_pairs_by_document, estimator_pairs_by_document
-
-
-def epsilon_ztc_training_relation(
-    shallow: ContinuousEpsilonZTCField,
-    deep: ContinuousEpsilonZTCField,
-    relation: PreparedEpsilonZTCRelation,
-    *,
-    hidden_dim: int,
-    encoder_layer_count: int,
-    encoder_context_length: int,
-    encoder_ffn_projection_flops_per_row: int,
-    estimator_context_length: int,
-) -> EpsilonZTCTrainingRelation:
-    """Fit B to source observations and A to source plus detached B agreement."""
-
-    candidates = relation.sequence.candidates
-    targets = relation.targets
-    rate = targets.rate
-    target_present = rate.realized_present.to(torch.float32)
-    shallow_rate_field = ContinuousEpsilonZTCField(
-        *(
-            value.index_select(0, rate.candidate_positions)
-            for value in shallow
-        )
-    )
-    deep_rate_field = ContinuousEpsilonZTCField(
-        *(
-            value.index_select(0, rate.candidate_positions)
-            for value in deep
-        )
-    )
-    shallow_logits = epsilon_ztc_field_logits(
-        shallow_rate_field,
-        rate.sampled_log_epsilon,
-    )
-    deep_logits = epsilon_ztc_field_logits(
-        deep_rate_field,
-        rate.sampled_log_epsilon,
-    )
-    shallow_field_error = (
-        shallow.log_critical_epsilon - targets.log_critical_epsilon
-    ).square()
-    deep_field_error = (
-        deep.log_critical_epsilon - targets.log_critical_epsilon
-    ).square()
-    shallow_realized_bce = F.binary_cross_entropy_with_logits(
-        shallow_logits,
-        target_present,
-        reduction="none",
-    )
-    deep_realized_bce = F.binary_cross_entropy_with_logits(
-        deep_logits,
-        target_present,
-        reduction="none",
-    )
-    shallow_deep_agreement = (
-        shallow.log_critical_epsilon
-        - deep.log_critical_epsilon.detach()
-    ).square() + (
-        shallow.positive_precision.log()
-        - deep.positive_precision.detach().log()
-    ).square()
-    shallow_accuracy = shallow_logits.ge(0).eq(rate.realized_present)
-    deep_accuracy = deep_logits.ge(0).eq(rate.realized_present)
-    document_count = candidates.document_offsets.shape[0] - 1
-    rate_documents = candidates.document_ids.index_select(
-        0,
-        rate.candidate_positions,
-    )
-    rate_offsets = exclusive_prefix_offsets(
-        torch.bincount(rate_documents, minlength=document_count)
-    )
-    shallow_field_document = grouped_mean(
-        shallow_field_error,
-        candidates.document_ids,
-        candidates.document_offsets,
-    )
-    shallow_realized_document = grouped_mean(
-        shallow_realized_bce,
-        rate_documents,
-        rate_offsets,
-    )
-    shallow_deep_document = grouped_mean(
-        shallow_deep_agreement,
-        candidates.document_ids,
-        candidates.document_offsets,
-    )
-    deep_field_document = grouped_mean(
-        deep_field_error,
-        candidates.document_ids,
-        candidates.document_offsets,
-    )
-    deep_realized_document = grouped_mean(
-        deep_realized_bce,
-        rate_documents,
-        rate_offsets,
-    )
-    shallow_accuracy_document = grouped_mean(
-        shallow_accuracy.to(torch.float32),
-        rate_documents,
-        rate_offsets,
-    )
-    deep_accuracy_document = grouped_mean(
-        deep_accuracy.to(torch.float32),
-        rate_documents,
-        rate_offsets,
-    )
-    shallow_precision_document = grouped_mean(
-        shallow.positive_precision,
-        candidates.document_ids,
-        candidates.document_offsets,
-    )
-    deep_precision_document = grouped_mean(
-        deep.positive_precision,
-        candidates.document_ids,
-        candidates.document_offsets,
-    )
-    candidate_counts = candidates.document_offsets.diff().to(torch.float32)
-    rate_observation_counts = rate_offsets.diff().to(torch.float32)
-    censored_sequence_rows = (
-        relation.sequence.document_offsets.diff().to(torch.float32)
-    )
-    encoder_pairs, estimator_pairs = _causal_attention_pair_counts(
-        relation.sequence,
-        encoder_context_length=encoder_context_length,
-        estimator_context_length=estimator_context_length,
-    )
-    encoder_pairs = encoder_pairs.to(torch.float32)
-    estimator_pairs = estimator_pairs.to(torch.float32)
-    hidden = float(hidden_dim)
-    encoder_dense_flops = float(encoder_layer_count) * (
-        censored_sequence_rows
-        * (
-            8.0 * hidden * hidden
-            + float(encoder_ffn_projection_flops_per_row)
-        )
-        + 4.0 * hidden * encoder_pairs
-    )
-    estimator_dense_flops = (
-        12.0 * censored_sequence_rows * hidden * hidden
-        + 4.0 * candidate_counts * hidden * hidden
-        + 8.0 * candidate_counts * hidden
-        + 8.0 * estimator_pairs * hidden
-    )
-    added_matmul_flops = encoder_dense_flops + estimator_dense_flops
-    conditioning_omissions = relation.conditioning_omissions
-    metric_columns = torch.stack(
-        (
-            shallow_field_document,
-            shallow_realized_document,
-            shallow_deep_document,
-            deep_field_document,
-            deep_realized_document,
-            shallow_accuracy_document,
-            deep_accuracy_document,
-            shallow_precision_document,
-            deep_precision_document,
-            candidate_counts,
-            rate_observation_counts,
-            censored_sequence_rows,
-            encoder_pairs,
-            estimator_pairs,
-            added_matmul_flops,
-            conditioning_omissions.rejected_refinement_node_counts.to(
-                torch.float64
-            ),
-            conditioning_omissions.omitted_coefficient_row_counts.to(
-                torch.float64
-            ),
-            conditioning_omissions.omitted_coefficient_scalar_counts.to(
-                torch.float64
-            ),
-            conditioning_omissions.omitted_coefficient_input_bytes.to(
-                torch.float64
-            ),
-        ),
-        dim=1,
-    )
-    active_documents = candidate_counts > 0
-    field_objective = (
-        (
-            shallow_field_document
-            + shallow_deep_document
-            + deep_field_document
-        )[active_documents].sum()
-        / active_documents.sum().clamp_min(1).to(
-            shallow_field_document.dtype
-        )
-    )
-    rate_documents_present = rate_observation_counts > 0
-    rate_objective = (
-        deep_realized_document[rate_documents_present].sum()
-        / rate_documents_present.sum().clamp_min(1).to(
-            shallow_field_document.dtype
-        )
-    )
-    objective = field_objective + rate_objective
-    return EpsilonZTCTrainingRelation(
-        metric_names=(
-            "epsilon_ztc_shallow_log_critical_epsilon_mse",
-            "epsilon_ztc_shallow_realized_edge_bce",
-            "epsilon_ztc_shallow_detached_deep_field_mse",
-            "epsilon_ztc_deep_log_critical_epsilon_mse",
-            "epsilon_ztc_deep_realized_edge_bce",
-            "epsilon_ztc_shallow_realized_edge_accuracy",
-            "epsilon_ztc_deep_realized_edge_accuracy",
-            "epsilon_ztc_shallow_positive_precision_mean",
-            "epsilon_ztc_deep_positive_precision_mean",
-            "epsilon_ztc_candidate_edge_count",
-            "epsilon_ztc_rate_observation_count",
-            "epsilon_ztc_censored_sequence_row_count",
-            "epsilon_ztc_censored_encoder_attention_pair_count",
-            "epsilon_ztc_estimator_attention_pair_count",
-            "epsilon_ztc_added_matmul_flops",
-            "rejected_refinement_node_count",
-            "encoder_conditioning_omitted_coefficient_row_count",
-            "encoder_conditioning_omitted_coefficient_scalar_count",
-            "encoder_conditioning_omitted_input_byte_count",
-        ),
-        metric_columns=metric_columns,
-        objective=objective,
-    )
 
 
 __all__ = [
     "ContinuousEpsilonZTCField",
     "EpsilonZTCEstimator",
     "EpsilonZTCEstimatorConfig",
-    "EpsilonZTCEstimatorPair",
-    "EpsilonZTCTrainingRelation",
     "build_epsilon_ztc_cross_attention_mask",
     "epsilon_ztc_field_logits",
     "epsilon_ztc_deep_span_objective",
     "epsilon_ztc_shallow_span_objective",
-    "epsilon_ztc_training_relation",
 ]

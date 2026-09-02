@@ -32,9 +32,7 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 
 from . import basis_geometry as geometry_schema
 from .basis_refinement_graph import (
-    PackedRefinementLogEpsilonRateCoordinates,
     critical_epsilon_field,
-    minimum_refinement_coefficient_row_floor,
     refinement_log_epsilon_rate_coordinates,
     refinement_topology,
 )
@@ -44,8 +42,7 @@ from .basis_rows import (
     PackedBasisCriticalEpsilonField,
     PackedBasisRefinementTopology,
     PackedBasisRows,
-    RealizedTaskBasisSelectionRateReceipt,
-    live_row_energy,
+    basis_rows_with_values,
 )
 from .product_refinement import (
     PackedCausalRootSpans,
@@ -178,42 +175,10 @@ class CompleteTaskBasisDocumentLayout(NamedTuple):
 
 
 class CompleteTaskBasisCoefficientStatistics(NamedTuple):
-    """Compact value authority shared by every coefficient source.
+    """The compact document reductions retained after intrinsic lowering."""
 
-    ``row_energy`` contains one live-lane squared L2 norm per complete row.
-    ``support_rms`` contains the declared row-L2 RMS per document. Geometry
-    Q16 and intrinsic critical epsilon are deterministic shared reductions of
-    this product and the complete layout. ``document_energy`` is the one
-    retained document reduction of ``row_energy``.
-    """
-
-    row_energy: torch.Tensor
     support_rms: torch.Tensor
     document_energy: torch.Tensor
-
-
-def complete_task_basis_coefficient_statistics(
-    row_energy: torch.Tensor,
-    layout: CompleteTaskBasisDocumentLayout,
-) -> CompleteTaskBasisCoefficientStatistics:
-    """Reduce complete live-row energy through the one support-RMS law."""
-
-    rows = layout.prepared.rows
-    document_energy = torch.zeros(
-        rows.document_offsets.shape[0] - 1,
-        dtype=row_energy.dtype,
-        device=row_energy.device,
-    ).index_add(0, rows.document_ids, row_energy)
-    return CompleteTaskBasisCoefficientStatistics(
-        row_energy=row_energy,
-        support_rms=(
-            document_energy
-            / rows.document_offsets.diff().to(row_energy.dtype).clamp_min(1.0)
-        )
-        .sqrt()
-        .clamp_min(torch.finfo(row_energy.dtype).tiny),
-        document_energy=document_energy,
-    )
 
 
 class CompleteTaskBasisDocuments(NamedTuple):
@@ -239,7 +204,6 @@ class SelectedTaskBasisDocuments(NamedTuple):
     rows: PackedBasisRows
     geometry: PackedIntegerDescriptorRows
     realized_topology: PackedBasisRefinementTopology
-    retained_coefficient_energy: torch.Tensor
 
 
 def materialize_selected_task_basis_documents(
@@ -249,58 +213,30 @@ def materialize_selected_task_basis_documents(
     coefficient_row_budgets: torch.Tensor,
 ) -> tuple[
     SelectedTaskBasisDocuments,
-    RealizedTaskBasisSelectionRateReceipt,
+    PackedBasisRateObservations,
 ]:
-    """Attach post-analysis values, geometry, energy, and rate receipt once."""
+    """Attach selected values and the encoder's intrinsic-rate observation."""
 
-    match selected:
-        case SelectedTaskBasisDocumentLayout(
-            rows=selected_rows,
-            realized_topology=realized_topology,
-        ):
-            pass
-    rows = PackedBasisRows(selected_values, selected_rows)
-    retained_energy = complete.statistics.document_energy.new_zeros(
-        selected_rows.document_offsets.shape[0] - 1
-    ).index_add(
-        0,
-        selected_rows.document_ids,
-        live_row_energy(rows.values, selected_rows.valid_counts),
-    )
+    rows = basis_rows_with_values(selected.rows, selected_values)
     selected_geometry = geometry_schema.basis_geometry_with_body_row_counts(
         complete.geometry,
-        selected_rows.document_offsets.diff(),
+        selected.rows.document_offsets.diff(),
     )
     target = SelectedTaskBasisDocuments(
         rows,
         selected_geometry,
-        realized_topology,
-        retained_energy,
+        selected.realized_topology,
     )
     rate = refinement_log_epsilon_rate_coordinates(
         complete.layout.topology,
         complete.intrinsic_critical_epsilon,
         coefficient_row_budgets,
     )
-    match rate:
-        case PackedRefinementLogEpsilonRateCoordinates(
-            observed,
-            sampled_log_epsilon,
-            achieved_intrinsic_rows,
-        ):
-            rate_observations = PackedBasisRateObservations(
-                observed,
-                sampled_log_epsilon,
-            )
-    return target, RealizedTaskBasisSelectionRateReceipt(
-        coefficient_row_budgets=coefficient_row_budgets,
-        achieved_conditioning_rows=selected_rows.document_offsets.diff(),
-        mandatory_row_floor=minimum_refinement_coefficient_row_floor(
-            complete.layout.topology
-        ),
-        rate_observations=rate_observations,
-        achieved_intrinsic_rows=achieved_intrinsic_rows,
+    rate_observations = PackedBasisRateObservations(
+        rate.observed,
+        rate.sampled_log_epsilon,
     )
+    return target, rate_observations
 
 
 def complete_task_basis_document_layout(
@@ -327,25 +263,34 @@ def complete_task_basis_document_layout(
     )
 
 
-def complete_task_basis_documents_from_statistics(
+def complete_task_basis_documents_from_row_energy(
     layout: CompleteTaskBasisDocumentLayout,
-    statistics: CompleteTaskBasisCoefficientStatistics,
+    row_energy: torch.Tensor,
 ) -> CompleteTaskBasisDocuments:
-    """Build metadata and intrinsic fields from compact complete statistics."""
+    """Consume complete row energy into intrinsic and document reductions.
 
-    match layout:
-        case CompleteTaskBasisDocumentLayout(
-            prepared=prepared_layout,
-            topology=topology,
-        ):
-            pass
+    The row-aligned O(N) operand is deliberately absent from the returned
+    product. Callers create it only while folding bounded complete-value
+    covers and release it after this lowering.
+    """
+
+    prepared_layout = layout.prepared
+    topology = layout.topology
     rows = prepared_layout.rows
     coefficient_counts = rows.document_offsets.diff()
-    row_energy = statistics.row_energy
+    document_energy = torch.zeros(
+        rows.document_offsets.shape[0] - 1,
+        dtype=row_energy.dtype,
+        device=row_energy.device,
+    ).index_add(0, rows.document_ids, row_energy)
+    support_rms = (
+        document_energy
+        / coefficient_counts.to(row_energy.dtype).clamp_min(1.0)
+    ).sqrt().clamp_min(torch.finfo(row_energy.dtype).tiny)
     serialized_log_epsilon = torch.log(
         (
             row_energy.sqrt()
-            / statistics.support_rms.index_select(0, rows.document_ids)
+            / support_rms.index_select(0, rows.document_ids)
         ).clamp_min(torch.finfo(row_energy.dtype).tiny)
     )
     source_positions = topology.index.coefficient_row_positions
@@ -357,14 +302,17 @@ def complete_task_basis_documents_from_statistics(
             coefficient_counts,
             prepared_layout.runtime_scalar_counts,
             root_counts,
-            support_rms_log2_q16(statistics.support_rms),
+            support_rms_log2_q16(support_rms),
             torch.zeros_like(coefficient_counts),
             torch.zeros_like(coefficient_counts),
         ),
         dim=1,
     )
     return CompleteTaskBasisDocuments(
-        statistics=statistics,
+        statistics=CompleteTaskBasisCoefficientStatistics(
+            support_rms=support_rms,
+            document_energy=document_energy,
+        ),
         layout=layout,
         geometry=geometry_schema.pack_basis_geometry(
             summary,
@@ -449,20 +397,12 @@ def lower_declared_document_layout(
     local graph namespaces and repacking them afterward.
     """
 
-    match geometry:
-        case TaskBasisGeometryLayout(
-            temporal_axis_counts=temporal_axis_counts,
-            axis_geometry=axis_geometry,
-            refinement_stage_counts=refinement_stage_counts,
-            refinement_schedule=refinement_schedule,
-        ):
-            pass
     document_count = coefficients.document_offsets.shape[0] - 1
-    temporal_counts = temporal_axis_counts.to(
+    temporal_counts = geometry.temporal_axis_counts.to(
         dtype=torch.int64,
         device=coefficients.addresses.device,
     )
-    declared_stage_counts = refinement_stage_counts.to(
+    declared_stage_counts = geometry.refinement_stage_counts.to(
         dtype=torch.int64,
         device=coefficients.addresses.device,
     )
@@ -488,7 +428,7 @@ def lower_declared_document_layout(
         canonical_input_positions,
     )
     canonical_events, packed_schedules = _packed_declared_schedules(
-        refinement_schedule
+        geometry.refinement_schedule
     )
     packed_index = construct_product_refinement_index(
         coefficients.root_span_positions.index_select(
@@ -503,7 +443,7 @@ def lower_declared_document_layout(
             canonical_input_positions,
         ),
         packed_schedules,
-        axis_geometry.document_offsets.diff(),
+        geometry.axis_geometry.document_offsets.diff(),
         declared_stage_counts,
     )
     serialized_positions = packed_index.coefficient_row_positions
@@ -548,11 +488,11 @@ def lower_declared_document_layout(
         rows=rows,
         geometry=geometry._replace(
             temporal_axis_counts=temporal_counts,
-            axis_geometry=axis_geometry._replace(
-                values=axis_geometry.values.to(torch.int64),
+            axis_geometry=geometry.axis_geometry._replace(
+                values=geometry.axis_geometry.values.to(torch.int64),
             ),
             refinement_stage_counts=declared_stage_counts,
-            refinement_schedule=refinement_schedule._replace(
+            refinement_schedule=geometry.refinement_schedule._replace(
                 values=canonical_events,
             ),
         ),
@@ -578,8 +518,7 @@ __all__ = [
     "SelectedTaskBasisDocuments",
     "TaskBasisGeometryLayout",
     "complete_task_basis_document_layout",
-    "complete_task_basis_coefficient_statistics",
-    "complete_task_basis_documents_from_statistics",
+    "complete_task_basis_documents_from_row_energy",
     "concatenate_geometry_payload_rows",
     "lower_declared_document_layout",
     "materialize_selected_task_basis_documents",

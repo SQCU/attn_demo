@@ -10,6 +10,7 @@ from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQConfig
 from codec.literal_numeric import (
     literal_boolean,
     literal_integer,
+    literal_mapping,
     literal_real,
     literal_string,
     optional_string,
@@ -30,14 +31,6 @@ DTYPES = {
     "float16": torch.float16,
     "bfloat16": torch.bfloat16,
 }
-
-
-def _literal_mapping(value: object, scope: str) -> Mapping[str, object]:
-    match value:
-        case Mapping() as mapping:
-            return mapping
-        case malformed:
-            raise TypeError(f"{scope} is not a mapping: {malformed!r}")
 
 
 def _literal_integer_list(value: object, scope: str) -> tuple[int, ...]:
@@ -118,8 +111,8 @@ _TRANSFORMER_FIELDS = {
     "normalization_eps": literal_real,
     "ffn_native_kernel_target": optional_string,
     **_ATTENTION_FIELDS,
-    "projection": _literal_mapping,
-    "ffn": _literal_mapping,
+    "projection": literal_mapping,
+    "ffn": literal_mapping,
 }
 
 _GRAPH_FIELDS = {
@@ -145,7 +138,7 @@ _ESTIMATOR_FIELDS = {
     "minimum_precision": literal_real,
     "query_block_size": literal_integer,
     "key_block_size": literal_integer,
-    "projection": _literal_mapping,
+    "projection": literal_mapping,
 }
 
 _MODEL_FIELDS = {
@@ -153,14 +146,14 @@ _MODEL_FIELDS = {
     "initialization_seed": literal_integer,
     "hidden_dim": literal_integer,
     "latent_dim": literal_integer,
-    "task_basis_loss": _literal_mapping,
-    "basis_row_embedding": _literal_mapping,
-    "basis_row_unembedding": _literal_mapping,
-    "metadata_rvq": _literal_mapping,
-    "metadata_sparsity_rvq": _literal_mapping,
-    "epsilon_ztc_estimator": _literal_mapping,
-    "encoder_backbone": _literal_mapping,
-    "decoder_backbone": _literal_mapping,
+    "task_basis_loss": literal_mapping,
+    "basis_row_embedding": literal_mapping,
+    "basis_row_unembedding": literal_mapping,
+    "metadata_rvq": literal_mapping,
+    "metadata_sparsity_rvq": literal_mapping,
+    "epsilon_ztc_estimator": literal_mapping,
+    "encoder_backbone": literal_mapping,
+    "decoder_backbone": literal_mapping,
 }
 
 
@@ -254,7 +247,7 @@ def task_basis_sit_config_from_mapping(
     )
     sparsity = reduce_typed_mapping(
         retained.pop("metadata_sparsity_rvq"),
-        {"intrinsic_field": _literal_mapping, "realized_graph": _literal_mapping},
+        {"intrinsic_field": literal_mapping, "realized_graph": literal_mapping},
         "metadata sparsity RVQ",
     )
     config = {

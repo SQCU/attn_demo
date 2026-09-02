@@ -9,23 +9,28 @@ from codec.document_presentation import (
     SourceFormArtifactArrival,
     SourceFormArtifactIdentity,
     SourceFormAudioPresentation,
-    publish_source_form_audio_artifacts,
+    publish_source_form_artifacts,
+    source_form_audio_stream,
 )
 from codec.field_temporal_metric_relation import (
+    SampledFieldSourceFormFunctional,
+    packed_field_source_form_interpretation,
     selected_representative_packed_field_pairs,
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
-    AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
     CoefficientRowSelectionPreparation,
     PackedAudioClips,
     PackedAudioChirpletSynthesis,
     TaskMetricRelation,
-    measure_audio_waveform_synthesis_relation,
 )
 
 
-_AUDIO_PRESENTATION_FUNCTIONAL = (
+AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL = SampledFieldSourceFormFunctional(
+    "source_assigned_canonical_dual_audio_chirplet_synthesis_v2",
+    "error_after_source_assigned_chirplet_canonical_dual_mse_v2",
+)
+AUDIO_CHIRPLET_PRESENTATION_FUNCTIONAL = (
     "sampled_waveform_amplitude_after_source_assigned_chirplet_canonical_dual"
 )
 
@@ -36,14 +41,20 @@ def interpret_audio_chirplet_output(
 ) -> TaskBasisInterpretation:
     """Measure one already-finalized streamed canonical-dual source form."""
 
-    relation, source_form_reconstruction = measure_audio_waveform_synthesis_relation(
-        target,
-        reconstruction,
+    sampled_field_interpretation = packed_field_source_form_interpretation(
+        target.sample_ids,
+        target.samples,
+        reconstruction.samples,
+        functional=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
+        additional_compatibility=torch.equal(
+            reconstruction.sample_rates,
+            torch.full_like(reconstruction.sample_rates, target.sample_rate),
+        ),
     )
     return TaskBasisInterpretation(
-        relation=relation,
-        target=target,
-        reconstruction=source_form_reconstruction,
+        sampled_field_interpretation.relation,
+        target,
+        reconstruction,
     )
 
 
@@ -74,30 +85,37 @@ def publish_audio_chirplet_evaluation_artifacts(
             representative_source_identities,
         )
     )
-    return publish_source_form_audio_artifacts(
+    presentation = SourceFormAudioPresentation(
+        target.sample_rate,
+        int(configuration["difference_video_frame_count"]),
+        int(configuration["difference_video_size"]),
+        int(configuration["difference_video_frame_rate"]),
+        4.0,
+    )
+    return publish_source_form_artifacts(
         device,
         selected,
-        target_waveforms,
-        reconstruction_waveforms,
+        source_form_audio_stream(
+            target_waveforms,
+            reconstruction_waveforms,
+            device,
+            presentation,
+        ),
         SourceFormArtifactIdentity(
             source_case_identity,
-            AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
-            _AUDIO_PRESENTATION_FUNCTIONAL,
+            AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL.basis_name,
+            AUDIO_CHIRPLET_PRESENTATION_FUNCTIONAL,
             selection_preparation,
             selection_replay_seed,
             representative_source_identities,
         ),
-        SourceFormAudioPresentation(
-            target.sample_rate,
-            int(configuration["difference_video_frame_count"]),
-            int(configuration["difference_video_size"]),
-            int(configuration["difference_video_frame_rate"]),
-            4.0,
-        ),
+        presentation,
     )
 
 
 __all__ = [
+    "AUDIO_CHIRPLET_PRESENTATION_FUNCTIONAL",
+    "AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL",
     "interpret_audio_chirplet_output",
     "publish_audio_chirplet_evaluation_artifacts",
 ]

@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
-import hashlib
 import ipaddress
 import json
 import math
@@ -17,6 +16,13 @@ from typing import NamedTuple
 import warnings
 
 import torch
+
+from src.artifact_publication import file_sha256, write_json_atomic
+
+from .immutable_artifact_identity import (
+    canonical_json_sha256,
+    valid_sha256_identity,
+)
 
 
 DATASET_DESCRIPTOR_FORMAT = "attn_demo_dataset_v1"
@@ -72,6 +78,14 @@ class LocalDatasetReplica(NamedTuple):
     blob_paths: Mapping[str, Path]
 
 
+class PublishedDatasetReplica(NamedTuple):
+    """One locally published content-addressed dataset replica."""
+
+    directory: Path
+    descriptor_path: Path
+    descriptor: DatasetDescriptor
+
+
 class CpuTensorByteView(NamedTuple):
     """A byte view whose owner keeps the referenced tensor storage alive."""
 
@@ -91,20 +105,7 @@ def _blob_payload(blobs: Sequence[DatasetBlobDescriptor]) -> list[dict[str, obje
 
 
 def _dataset_digest(blobs: Sequence[DatasetBlobDescriptor]) -> str:
-    encoded = json.dumps(
-        _blob_payload(blobs),
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode()
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def valid_sha256_identity(value: str) -> bool:
-    """Return whether text is one canonical lowercase SHA-256 identity."""
-
-    return len(value) == 64 and all(
-        character in "0123456789abcdef" for character in value
-    )
+    return canonical_json_sha256(_blob_payload(blobs))
 
 
 def _validated_dataset_descriptor(
@@ -178,6 +179,24 @@ def dataset_descriptor_from_mapping(
     )
 
 
+def content_addressed_dataset_descriptor_from_mapping(
+    values: Mapping[str, object],
+) -> DatasetDescriptor:
+    """Parse the sole exact configuration reference to an immutable dataset."""
+
+    match values:
+        case {
+            "case": "content_addressed_blobs_v1",
+            "descriptor": Mapping() as descriptor,
+            **remaining,
+        } if not remaining:
+            return dataset_descriptor_from_mapping(descriptor)
+        case malformed:
+            raise TypeError(
+                f"unsupported content-addressed dataset reference {malformed!r}"
+            )
+
+
 def dataset_discovery_config_from_mapping(
     values: Mapping[str, object],
 ) -> DatasetDiscoveryConfig:
@@ -245,14 +264,6 @@ def dataset_discovery_config_mapping(
     return values
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        while block := source.read(8 * 1024 * 1024):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def open_local_dataset_replica(
     descriptor: DatasetDescriptor,
     root: str | Path,
@@ -262,7 +273,10 @@ def open_local_dataset_replica(
     paths = {blob.name: directory / blob.name for blob in descriptor.blobs}
     for blob in descriptor.blobs:
         path = paths[blob.name]
-        if path.stat().st_size != blob.byte_length or _sha256(path) != blob.sha256:
+        if (
+            path.stat().st_size != blob.byte_length
+            or file_sha256(path) != blob.sha256
+        ):
             raise ValueError(
                 f"local dataset replica does not match {descriptor.identity}: {path}"
             )
@@ -289,6 +303,20 @@ def dataset_descriptor_mapping(
         "digest": descriptor.digest,
         "blobs": _blob_payload(descriptor.blobs),
     }
+
+
+def publish_dataset_descriptor(
+    directory: str | Path,
+    descriptor: DatasetDescriptor,
+    *,
+    filename: str = "dataset_descriptor.json",
+) -> PublishedDatasetReplica:
+    """Publish and return the one canonical local replica identity product."""
+
+    root = Path(directory)
+    path = root / filename
+    write_json_atomic(path, dataset_descriptor_mapping(descriptor), indent=2)
+    return PublishedDatasetReplica(root, path, descriptor)
 
 
 def cpu_tensor_byte_view(values: torch.Tensor) -> CpuTensorByteView:
@@ -945,6 +973,7 @@ def dataset_service_metrics(
 
 
 __all__ = [
+    "content_addressed_dataset_descriptor_from_mapping",
     "DATASET_DESCRIPTOR_FORMAT",
     "DATASET_SERVICE_PROTOCOL",
     "DatasetBlobDescriptor",
@@ -954,6 +983,7 @@ __all__ = [
     "DatasetDiscoveryConfig",
     "DatasetReplicaEndpoint",
     "LocalDatasetReplica",
+    "PublishedDatasetReplica",
     "CpuTensorByteView",
     "cpu_tensor_byte_view",
     "dataset_descriptor_from_mapping",
@@ -966,9 +996,9 @@ __all__ = [
     "make_dataset_descriptor",
     "open_dataset_client",
     "open_local_dataset_replica",
+    "publish_dataset_descriptor",
     "read_dataset_blob",
     "read_dataset_position_rows",
     "read_dataset_ranges",
     "serve_dataset_replicas",
-    "valid_sha256_identity",
 ]

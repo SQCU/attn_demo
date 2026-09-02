@@ -22,11 +22,16 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset-descriptor", type=Path, required=True)
     parser.add_argument("--replica-root", type=Path, required=True)
-    parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=49751)
-    parser.add_argument("--workers", type=int, default=2)
-    parser.add_argument("--multicast-group", default="239.77.12.1")
-    parser.add_argument("--multicast-port", type=int, default=49750)
+    parser.add_argument("--host", required=True)
+    parser.add_argument("--port", type=int, required=True)
+    parser.add_argument(
+        "--workers",
+        dest="worker_count",
+        type=int,
+        required=True,
+    )
+    parser.add_argument("--multicast-group", required=True)
+    parser.add_argument("--multicast-port", type=int, required=True)
     arguments = parser.parse_args()
     match literal_json_loads(arguments.dataset_descriptor.read_text()):
         case dict() as descriptor_values:
@@ -45,14 +50,10 @@ def main() -> None:
         ),
         flush=True,
     )
-    serve_dataset_replicas(
-        (replica,),
-        host=arguments.host,
-        port=arguments.port,
-        worker_count=arguments.workers,
-        multicast_group=arguments.multicast_group,
-        multicast_port=arguments.multicast_port,
-    )
+    deployment = vars(arguments).copy()
+    for name in ("dataset_descriptor", "replica_root"):
+        deployment.pop(name)
+    serve_dataset_replicas((replica,), **deployment)
 
 
 match __name__:

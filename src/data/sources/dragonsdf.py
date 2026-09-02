@@ -118,20 +118,3 @@ class DragonSheet:
         s = self.sdf(p)
         cover = ((BAND - s.abs()) / SOFT).clamp(0.0, 1.0)
         return torch.sign(s) * cover * self.inside_solid(p).to(p.dtype)
-
-
-if __name__ == "__main__":
-    sheet = DragonSheet()
-    g = torch.linspace(-1, 1, 48)
-    zz, yy, xx = torch.meshgrid(g, g, g, indexing="ij")
-    p = torch.stack([zz.reshape(-1), yy.reshape(-1), xx.reshape(-1)], dim=1)
-    s = sheet.sdf(p)
-    t = sheet.texture(p)
-    ins = sheet.inside_solid(p)
-    print(f"sdf range        {float(s.min()):+.3f} .. {float(s.max()):+.3f}")
-    print(f"inside the solid {100.0 * ins.float().mean():.1f}% of the sampled box")
-    shell = (t != 0)
-    print(f"tinted shell     {100.0 * shell.float().mean():.1f}% of the box, "
-          f"{100.0 * shell.float().sum() / ins.float().sum():.1f}% of the solid")
-    print(f"  of the shell: {100.0 * (t < 0).float().sum() / shell.float().sum():.1f}% "
-          f"radially inside (one colour), rest outside (the contrasting one)")

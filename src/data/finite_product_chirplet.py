@@ -1357,12 +1357,6 @@ def compile_finite_product_chirplet_requested_values(
     document_request_counts: list[int] = []
     frequency_count = int(torch.prod(plan.block_extents))
     for document, selection in enumerate(selections):
-        match selection:
-            case FiniteProductChirpletDocumentValueSelection(
-                generator_positions,
-                generator_row_positions,
-            ):
-                pass
         block_parts: list[torch.Tensor] = []
         generator_request_parts: list[torch.Tensor] = []
         generator_relations: list[
@@ -1372,9 +1366,9 @@ def compile_finite_product_chirplet_requested_values(
             plan.document_generators[document]
         ):
             request_positions = torch.nonzero(
-                generator_positions.eq(local_generator)
+                selection.generator_positions.eq(local_generator)
             ).flatten()
-            requested_rows = generator_row_positions.index_select(
+            requested_rows = selection.generator_row_positions.index_select(
                 0, request_positions
             )
             relation = compile_finite_product_pyramid_requested_values(
@@ -1392,7 +1386,7 @@ def compile_finite_product_chirplet_requested_values(
             )
         match block_parts:
             case []:
-                required.append(generator_positions.new_empty((0,)))
+                required.append(selection.generator_positions.new_empty((0,)))
             case _:
                 required.append(
                     torch.unique(torch.cat(block_parts), sorted=True)
@@ -1401,7 +1395,7 @@ def compile_finite_product_chirplet_requested_values(
             tuple(generator_request_parts)
         )
         document_generator_relations.append(tuple(generator_relations))
-        document_request_counts.append(generator_positions.shape[0])
+        document_request_counts.append(selection.generator_positions.shape[0])
     request_count_tensor = plan.document_chirp_rates_q16.new_tensor(
         document_request_counts
     )
@@ -1789,9 +1783,7 @@ def accumulate_finite_product_chirplet_synthesis_span_(
 ) -> None:
     """Fold one bounded decoder span into the sampled-field destination."""
 
-    match layout:
-        case PackedBasisLayout(rows=rows):
-            pass
+    rows = layout.rows
     functional = accumulator.functional
     document_count = functional.axis_document_offsets.shape[0] - 1
     for document in range(document_count):

@@ -1,12 +1,11 @@
 """Construction and configuration authority for the literal task-basis SiT."""
 
 from collections.abc import Mapping
-from pathlib import Path
 from typing import NamedTuple
 
 import torch
 
-from codec.sit_configuration_io import load_configuration as _load_configuration
+from codec.sit_configuration_io import LoadedConfiguration
 from codec.literal_numeric import literal_integer
 from codec.task_basis_configuration import (
     DTYPES as _DTYPES,
@@ -30,9 +29,7 @@ from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
 
 
 class OpenTaskBasisTrainingExperiment(NamedTuple):
-    configuration_file: Path
-    configuration_reference: str
-    configuration: Mapping[str, object]
+    configuration: LoadedConfiguration
     device: torch.device
     dtype: torch.dtype
     model: TaskBasisSpectralTokenizer
@@ -134,7 +131,7 @@ def build_task_basis_codec(
     device: torch.device | str,
     dtype: torch.dtype,
 ) -> TaskBasisSpectralTokenizer:
-    values = dict(model_configuration)
+    values = model_configuration
     model = task_basis_sit_config_from_mapping(values)
     torch.manual_seed(
         literal_integer(values["initialization_seed"], "model initialization seed")
@@ -155,14 +152,13 @@ def build_task_basis_codec(
 
 
 def open_task_basis_training_experiment(
-    configuration_path: str | Path,
-    *,
-    repository_root: Path,
+    loaded_configuration: LoadedConfiguration,
 ) -> OpenTaskBasisTrainingExperiment:
-    """Load, lower, and open the common task-basis training operands once."""
+    """Lower one already-folded configuration into common training operands."""
 
-    configuration_file = Path(configuration_path).resolve()
-    configuration = _load_configuration(configuration_file)
+    match loaded_configuration:
+        case LoadedConfiguration(_, configuration):
+            pass
     match configuration:
         case {
             "model": Mapping() as model_configuration,
@@ -208,11 +204,7 @@ def open_task_basis_training_experiment(
                     device=device,
                 )
     return OpenTaskBasisTrainingExperiment(
-        configuration_file=configuration_file,
-        configuration_reference=str(
-            configuration_file.relative_to(repository_root)
-        ),
-        configuration=configuration,
+        configuration=loaded_configuration,
         device=device,
         dtype=dtype,
         model=model,

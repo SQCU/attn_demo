@@ -10,35 +10,22 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.sit_configuration_io import load_configuration
 from src.data.audio_media import load_audio_media_population
 from src.data.audio_opus_donor_export import (
     AudioOpusDonorBuildConfig,
     build_audio_opus_donor_population,
 )
 from tools.audio_rate_authority_configuration import (
-    audio_rate_authority_configurations,
+    load_audio_rate_authority_configurations,
 )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--configuration", type=Path, required=True)
-    parser.add_argument("--source-member", default="audio_chirplet")
+    parser.add_argument("--source-member", required=True)
     parser.add_argument("--output-directory", type=Path, required=True)
     parser.add_argument("--dataset-identity", required=True)
-    parser.add_argument(
-        "--duration-classes-seconds",
-        type=int,
-        nargs="+",
-        required=True,
-    )
-    parser.add_argument(
-        "--bitrates-bits-per-second",
-        type=int,
-        nargs="+",
-        required=True,
-    )
     parser.add_argument(
         "--source-intervals-per-duration",
         type=int,
@@ -48,49 +35,52 @@ def main() -> None:
             "each duration class"
         ),
     )
-    parser.add_argument("--application", default="audio")
-    parser.add_argument("--vbr-mode", default="on")
-    parser.add_argument("--frame-duration-milliseconds", type=int, default=20)
-    parser.add_argument("--compression-level", type=int, default=10)
+    parser.add_argument("--application", required=True)
+    parser.add_argument("--vbr-mode", required=True)
+    parser.add_argument(
+        "--frame-duration-milliseconds",
+        type=int,
+        required=True,
+    )
+    parser.add_argument("--compression-level", type=int, required=True)
     parser.add_argument("--ffmpeg-timeout-seconds", type=float, required=True)
     parser.add_argument("--maximum-pcm-bytes", type=int, required=True)
     parser.add_argument("--maximum-packet-bytes", type=int, required=True)
     arguments = parser.parse_args()
-    configuration = load_configuration(arguments.configuration)
-    media_dataset_configuration, source_configuration = (
-        audio_rate_authority_configurations(
-            configuration,
-            arguments.source_member,
-        )
+    authority = load_audio_rate_authority_configurations(
+        arguments.configuration,
+        arguments.source_member,
     )
-    population = load_audio_media_population(
-        media_dataset_configuration,
-        source_configuration,
+    population = load_audio_media_population(*authority)
+    match authority:
+        case _, source:
+            pass
+    match source:
+        case {
+            "rate_authority": {
+                "duration_classes_seconds": list() as duration_classes,
+                "configured_bitrates_bits_per_second": list() as bitrates,
+            }
+        }:
+            pass
+        case unsupported:
+            raise TypeError(
+                "Opus donor build requires configured duration and bitrate "
+                f"ladders, got {unsupported!r}"
+            )
+    build_values = vars(arguments).copy()
+    for name in ("configuration", "source_member", "output_directory"):
+        build_values.pop(name)
+    build_values.update(
+        duration_classes_seconds=tuple(int(value) for value in duration_classes),
+        configured_bitrates_bits_per_second=tuple(
+            int(value) for value in bitrates
+        ),
     )
     built = build_audio_opus_donor_population(
         population,
         arguments.output_directory,
-        AudioOpusDonorBuildConfig(
-            dataset_identity=arguments.dataset_identity,
-            duration_classes_seconds=tuple(
-                arguments.duration_classes_seconds
-            ),
-            source_intervals_per_duration=(
-                arguments.source_intervals_per_duration
-            ),
-            configured_bitrates_bits_per_second=tuple(
-                arguments.bitrates_bits_per_second
-            ),
-            application=arguments.application,
-            vbr_mode=arguments.vbr_mode,
-            frame_duration_milliseconds=(
-                arguments.frame_duration_milliseconds
-            ),
-            compression_level=arguments.compression_level,
-            ffmpeg_timeout_seconds=arguments.ffmpeg_timeout_seconds,
-            maximum_pcm_bytes=arguments.maximum_pcm_bytes,
-            maximum_packet_bytes=arguments.maximum_packet_bytes,
-        ),
+        AudioOpusDonorBuildConfig(**build_values),
     )
     print(
         " ".join(

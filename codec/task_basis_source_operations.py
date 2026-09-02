@@ -8,10 +8,14 @@ from typing import NamedTuple
 import torch
 
 from codec.audio_chirplet_evaluation import (
+    AUDIO_CHIRPLET_PRESENTATION_FUNCTIONAL,
+    AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
     interpret_audio_chirplet_output,
     publish_audio_chirplet_evaluation_artifacts,
 )
 from codec.haar_task_basis_evaluation import (
+    HAAR_PRESENTATION_FUNCTIONAL,
+    HAAR_SOURCE_FORM_FUNCTIONAL,
     HaarTaskBasisInterpretationAccumulator,
     accumulate_haar_task_basis_interpretation_span_,
     accumulate_haar_task_basis_interpretation_target_cover_,
@@ -49,6 +53,7 @@ from src.data.audio_chirplet_types import (
 )
 from src.data.header import (
     AnalyzedTaskBasisSource,
+    CompleteTaskBasisDocuments,
     CompleteTaskBasisDocumentLayout,
     CoefficientPopulationPreconditioning,
     CoefficientRowSelectionPreparation,
@@ -60,7 +65,6 @@ from src.data.header import (
     FiniteProductSourceDocumentPlan,
     compile_finite_product_task_basis_source_blocks,
     compile_finite_product_task_basis_value_request,
-    PackedBasisCompleteRowRoute,
     PackedBasisEncoderPackets,
     PackedBasisLayout,
     PackedBasisGraphField,
@@ -70,6 +74,8 @@ from src.data.header import (
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisMicrobatch,
     PreparedTaskBasisSourceGroup,
+    PreparedTaskBasisTarget,
+    SelectedTaskBasisDocumentLayout,
     RealizedTaskBasisSource,
     FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
     SourceOwnedCompleteCoefficientRowPDFProducer,
@@ -88,8 +94,7 @@ from src.data.header import (
     coefficient_population_sigmas,
     coefficient_row_budget_distribution_log_epsilon_probability_measure,
     complete_coefficient_row_selection_layout,
-    complete_task_basis_coefficient_statistics,
-    complete_task_basis_documents_from_statistics,
+    complete_task_basis_documents_from_row_energy,
     bind_configured_coefficient_preconditioning,
     document_coefficient_row_budgets,
     epsilon_ztc_complete_coefficient_row_pdf,
@@ -211,8 +216,6 @@ def prepare_task_basis_autoencoding_microbatch(
             member,
             sources[member.name],
             planned,
-            device,
-            maximum_rows_per_cover=maximum_rows_per_cover,
         )
         analyzed_groups.append((member, analyzed))
 
@@ -232,63 +235,80 @@ def prepare_task_basis_autoencoding_microbatch(
         )
     )
 
-    source_groups = []
+    prepared_groups = []
     for member, realized in realized_groups:
         prepared = prepare_realized_task_basis_source_autoencoding(
             realized,
-            selection_preparation,
-            selection_replay_seed,
             member.coefficient_preconditioning,
-            device=device,
         )
-        source_groups.append(
-            PreparedTaskBasisSourceGroup(
-                member_name=member.name,
-                prepared=prepared,
-            )
-        )
+        prepared_groups.append((member.name, prepared))
     return pack_prepared_task_basis_autoencodings(
-        tuple(source_groups)
+        tuple(prepared_groups)
     ).microbatch
 
 
 def pack_prepared_task_basis_autoencodings(
-    source_groups: tuple[PreparedTaskBasisSourceGroup, ...],
+    prepared_groups: tuple[tuple[str, PreparedTaskBasisAutoencoding], ...],
 ) -> PreparedTaskBasisEvaluationMicrobatch:
     """Compose prepared source groups into the one heterogeneous model call."""
 
-    source_materializations = tuple(
-        source_group.prepared.materialization for source_group in source_groups
+    member_names = tuple(
+        member_name for member_name, _ in prepared_groups
     )
-    document_member_names = tuple(
-        source_group.member_name
-        for source_group, materialization in zip(
-            source_groups,
-            source_materializations,
-            strict=True,
-        )
-        for _ in range(
-            materialization.packed.encoder.rows.layout.document_offsets.shape[0]
-            - 1
-        )
+    prepared_autoencodings = tuple(
+        prepared for _, prepared in prepared_groups
+    )
+    document_counts = tuple(
+        prepared.encoder.rows.layout.document_offsets.shape[0] - 1
+        for prepared in prepared_autoencodings
+    )
+    document_limits = []
+    document_limit = 0
+    for document_count in document_counts:
+        document_limit += document_count
+        document_limits.append(document_limit)
+    member_document_offsets = (0, *document_limits)
+    packed = pack_basis_encoder_packets(
+        tuple(prepared.encoder for prepared in prepared_autoencodings)
     )
     materialization = TaskBasisValueMaterializationAuthority(
         source_authorities=tuple(
-            authority
-            for source_materialization in source_materializations
-            for authority in source_materialization.source_authorities
+            prepared.source_authority
+            for prepared in prepared_autoencodings
         ),
-        packed=pack_basis_encoder_packets(
-            tuple(
-                source_materialization.packed.encoder
-                for source_materialization in source_materializations
-            )
-        ),
+        packed=packed,
+    )
+    source_groups = tuple(
+        PreparedTaskBasisSourceGroup(
+            member_name=member_name,
+            source_authority=prepared.source_authority,
+            complete_layout=prepared.encoder.complete_layout,
+            complete_statistics=prepared.complete_statistics,
+            target=PreparedTaskBasisTarget(
+                geometry=prepared.target.geometry,
+                scalar_capacity=prepared.target.rows.values.shape[1],
+            ),
+            document_begin=document_begin,
+            document_limit=document_limit,
+        )
+        for (
+            member_name,
+            prepared,
+            document_begin,
+            document_limit,
+        ) in zip(
+            member_names,
+            prepared_autoencodings,
+            member_document_offsets[:-1],
+            member_document_offsets[1:],
+            strict=True,
+        )
     )
     return PreparedTaskBasisEvaluationMicrobatch(
         microbatch=PreparedTaskBasisMicrobatch(
             materialization=materialization,
-            document_member_names=document_member_names,
+            member_names=member_names,
+            member_document_offsets=member_document_offsets,
         ),
         source_groups=source_groups,
     )
@@ -386,59 +406,61 @@ def _task_basis_source_coefficient_row_boundary(
             )
 
 
-def _complete_frontier_task_basis_encoder_packet(
-    analyzed: AnalyzedTaskBasisSource,
-    coefficient_preconditioning: CoefficientPopulationPreconditioning,
-    device: torch.device,
-):
-    """Materialize one complete frontier for later heterogeneous packing."""
+class _MeasuredTaskBasisSource(NamedTuple):
+    """One complete-value fold and the explicitly retained row subset."""
 
-    match analyzed:
-        case AnalyzedTaskBasisSource(
-            TaskBasisSourceValueAuthority(
-                source_case,
-                source,
-                source_plan,
+    analyzed: AnalyzedTaskBasisSource
+    complete: CompleteTaskBasisDocuments
+    retained_complete_row_positions: torch.Tensor
+    retained_values: torch.Tensor
+
+
+def _complete_frontier_task_basis_encoder_packet(
+    measured: _MeasuredTaskBasisSource,
+    coefficient_preconditioning: CoefficientPopulationPreconditioning,
+):
+    """Present an already-folded complete frontier without another read."""
+
+    match measured:
+        case _MeasuredTaskBasisSource(
+            AnalyzedTaskBasisSource(
+                _,
+                _,
+                coefficient_row_boundary,
             ),
             complete,
-            coefficient_row_boundary,
+            complete_row_positions,
+            complete_values,
         ):
             pass
     rows = complete.layout.prepared.rows
-    complete_row_positions = torch.arange(
+    expected_positions = torch.arange(
         rows.addresses.shape[0],
         dtype=torch.int64,
         device=rows.addresses.device,
     )
-    full_layout = complete_coefficient_row_selection_layout(complete.layout)
-    match torch.equal(
-        full_layout.complete_row_storage_positions,
-        complete_row_positions,
-    ):
+    match torch.equal(complete_row_positions, expected_positions):
         case True:
             pass
         case False:
             raise ValueError(
-                "full-frontier epsilon-ZTC realization did not select every "
-                "complete coefficient row in source storage order"
+                "full-frontier epsilon-ZTC realization requires the complete "
+                "value fold in source storage order"
             )
+    full_layout = complete_coefficient_row_selection_layout(complete.layout)
     with torch.no_grad():
-        full_frontier, rate = materialize_selected_task_basis_documents(
-            complete,
-            full_layout,
-            _acquire_task_basis_source_values(
-                source_case,
-                source,
-                source_plan,
-                full_layout.complete_row_storage_positions,
-                device,
-            ),
-            rows.document_offsets.diff(),
+        full_frontier, rate_observations = (
+            materialize_selected_task_basis_documents(
+                complete,
+                full_layout,
+                complete_values,
+                rows.document_offsets.diff(),
+            )
         )
         return task_basis_encoder_packet(
             full_frontier,
             complete,
-            rate.rate_observations,
+            rate_observations,
             bind_configured_coefficient_preconditioning(
                 coefficient_preconditioning,
                 coefficient_row_boundary,
@@ -447,9 +469,9 @@ def _complete_frontier_task_basis_encoder_packet(
         )
 
 
-def complete_epsilon_ztc_edge_fields_from_full_frontiers(
+def _complete_epsilon_ztc_edge_fields_from_full_frontiers(
     estimator_model: TaskBasisSpectralTokenizer,
-    analyzed_sources: tuple[AnalyzedTaskBasisSource, ...],
+    measured_sources: tuple[_MeasuredTaskBasisSource, ...],
     coefficient_preconditionings: tuple[
         CoefficientPopulationPreconditioning, ...
     ],
@@ -468,12 +490,11 @@ def complete_epsilon_ztc_edge_fields_from_full_frontiers(
 
     packets = tuple(
         _complete_frontier_task_basis_encoder_packet(
-            analyzed,
+            measured,
             preconditioning,
-            device,
         )
-        for analyzed, preconditioning in zip(
-            analyzed_sources,
+        for measured, preconditioning in zip(
+            measured_sources,
             coefficient_preconditionings,
             strict=True,
         )
@@ -525,67 +546,29 @@ def complete_epsilon_ztc_edge_fields_from_full_frontiers(
         dim=1,
     )
     edge_counts = tuple(
-        analyzed.complete.layout.topology.index.child_positions.shape[0]
-        for analyzed in analyzed_sources
+        measured.complete.layout.topology.index.child_positions.shape[0]
+        for measured in measured_sources
     )
     return tuple(
         PackedBasisGraphField(
             values=field_values,
-            index=analyzed.complete.layout.topology.index,
+            index=measured.complete.layout.topology.index,
             field_node_positions=(
-                analyzed.complete.layout.topology.index.child_positions
+                measured.complete.layout.topology.index.child_positions
             ),
         )
-        for analyzed, field_values in zip(
-            analyzed_sources,
+        for measured, field_values in zip(
+            measured_sources,
             torch.split(values, edge_counts),
             strict=True,
         )
     )
 
 
-def epsilon_ztc_complete_coefficient_row_pdfs_from_full_frontiers(
-    estimator_model: TaskBasisSpectralTokenizer,
-    analyzed_sources: tuple[AnalyzedTaskBasisSource, ...],
-    coefficient_preconditionings: tuple[
-        CoefficientPopulationPreconditioning, ...
-    ],
-    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
-    *,
-    device: torch.device,
-    physical_row_capacity: int,
-) -> tuple[torch.Tensor, ...]:
-    """Integrate the one packed production-B field over each budget law."""
-
-    edge_fields = complete_epsilon_ztc_edge_fields_from_full_frontiers(
-        estimator_model,
-        analyzed_sources,
-        coefficient_preconditionings,
-        device=device,
-        physical_row_capacity=physical_row_capacity,
-    )
-    return tuple(
-        epsilon_ztc_complete_coefficient_row_pdf(
-            analyzed.complete.layout.prepared.rows,
-            edge_field,
-            coefficient_row_budget_distribution_log_epsilon_probability_measure(
-                analyzed.complete.layout.topology,
-                analyzed.complete.intrinsic_critical_epsilon,
-                configured_budget,
-            ),
-        )
-        for analyzed, edge_field in zip(
-            analyzed_sources,
-            edge_fields,
-            strict=True,
-        )
-    )
-
-
-def estimator_epsilon_ztc_complete_coefficient_row_pdfs(
+def _estimator_epsilon_ztc_complete_coefficient_row_pdfs(
     estimator: object,
     source_members: tuple[TaskBasisSourceMember, ...],
-    analyzed_sources: tuple[AnalyzedTaskBasisSource, ...],
+    measured_sources: tuple[_MeasuredTaskBasisSource, ...],
     configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
     *,
     device: torch.device,
@@ -634,13 +617,28 @@ def estimator_epsilon_ztc_complete_coefficient_row_pdfs(
                 "unsupported epsilon-ZTC estimator authority "
                 f"{unsupported!r}"
             )
-    return epsilon_ztc_complete_coefficient_row_pdfs_from_full_frontiers(
+    edge_fields = _complete_epsilon_ztc_edge_fields_from_full_frontiers(
         model,
-        analyzed_sources,
+        measured_sources,
         preconditionings,
-        configured_budget,
         device=device,
         physical_row_capacity=physical_row_capacity,
+    )
+    return tuple(
+        epsilon_ztc_complete_coefficient_row_pdf(
+            measured.complete.layout.prepared.rows,
+            edge_field,
+            coefficient_row_budget_distribution_log_epsilon_probability_measure(
+                measured.complete.layout.topology,
+                measured.complete.intrinsic_critical_epsilon,
+                configured_budget,
+            ),
+        )
+        for measured, edge_field in zip(
+            measured_sources,
+            edge_fields,
+            strict=True,
+        )
     )
 
 
@@ -713,16 +711,25 @@ def _acquire_task_basis_source_values(
             raise TypeError(f"unsupported planned task-basis source {unsupported!r}")
 
 
-def _measure_task_basis_source_complete_statistics(
-    source_case: TaskBasisSourceCase,
-    source: object,
-    planned: object,
+def _fold_task_basis_source_complete_values(
+    analyzed: AnalyzedTaskBasisSource,
+    retained_complete_row_positions: torch.Tensor,
     device: torch.device,
     maximum_rows_per_cover: int,
-):
-    """Sweep complete values into the one compact row-energy authority."""
+) -> _MeasuredTaskBasisSource:
+    """Read each complete row once, retaining only an explicit row subset."""
 
-    complete_layout = _task_basis_source_complete_layout(source_case, planned)
+    match analyzed:
+        case AnalyzedTaskBasisSource(
+            TaskBasisSourceValueAuthority(
+                source_case,
+                source,
+                planned,
+            ),
+            complete_layout,
+            _,
+        ):
+            pass
     rows = complete_layout.prepared.rows
     row_count = rows.addresses.shape[0]
     row_energy = torch.empty(
@@ -730,10 +737,13 @@ def _measure_task_basis_source_complete_statistics(
         dtype=torch.float32,
         device=rows.addresses.device,
     )
+    retained_values = None
+    scalar_capacity = int(rows.valid_counts.max().to(device="cpu"))
     for begin in range(0, row_count, maximum_rows_per_cover):
+        limit = min(begin + maximum_rows_per_cover, row_count)
         positions = torch.arange(
             begin,
-            min(begin + maximum_rows_per_cover, row_count),
+            limit,
             dtype=torch.int64,
             device=rows.addresses.device,
         )
@@ -752,9 +762,46 @@ def _measure_task_basis_source_complete_statistics(
                 rows.valid_counts.index_select(0, positions),
             ),
         )
-    return complete_task_basis_coefficient_statistics(
-        row_energy,
-        complete_layout,
+        retained_indices = torch.nonzero(
+            (retained_complete_row_positions >= begin)
+            & (retained_complete_row_positions < limit)
+        ).flatten()
+        match retained_values:
+            case None:
+                retained_values = values.new_zeros(
+                    (
+                        retained_complete_row_positions.shape[0],
+                        scalar_capacity,
+                    )
+                )
+            case torch.Tensor():
+                pass
+        match retained_indices.shape[0]:
+            case 0:
+                pass
+            case _:
+                requested_positions = (
+                    retained_complete_row_positions.index_select(
+                        0,
+                        retained_indices,
+                    )
+                )
+                requested_values = values.index_select(
+                    0,
+                    requested_positions - begin,
+                )
+                retained_values[
+                    retained_indices,
+                    : requested_values.shape[1],
+                ] = requested_values
+    return _MeasuredTaskBasisSource(
+        analyzed=analyzed,
+        complete=complete_task_basis_documents_from_row_energy(
+            complete_layout,
+            row_energy,
+        ),
+        retained_complete_row_positions=retained_complete_row_positions,
+        retained_values=retained_values,
     )
 
 
@@ -764,7 +811,7 @@ def _realize_task_basis_complete_coefficient_pdf(
     replay_seed: int,
     device: torch.device,
     maximum_rows_per_cover: int,
-) -> tuple[torch.Tensor, object]:
+) -> torch.Tensor:
     match analyzed:
         case AnalyzedTaskBasisSource(
             TaskBasisSourceValueAuthority(
@@ -772,26 +819,28 @@ def _realize_task_basis_complete_coefficient_pdf(
                 source,
                 planned,
             ),
-            complete,
+            complete_layout,
             _,
         ):
             pass
-    complete_layout = complete.layout
     producer = selection.complete_coefficient_pdf_producer
     match producer, source_case, source, planned:
         case UniformCompleteCoefficientRowPDFProducer(), _, _, _:
-            return (
-                uniform_complete_coefficient_row_pdf(
-                    complete_layout.prepared.rows
-                ),
-                (),
+            return uniform_complete_coefficient_row_pdf(
+                complete_layout.prepared.rows
             )
         case (
             FineToCoarseLogLinearCompleteCoefficientRowPDFProducer(),
             _,
             _,
             _,
-        ) | (
+        ):
+            return fine_to_coarse_log_linear_complete_coefficient_row_pdf(
+                complete_layout.prepared.rows,
+                _task_basis_source_identities(source_case, planned),
+                replay_seed=replay_seed,
+            )
+        case (
             SourceOwnedCompleteCoefficientRowPDFProducer(),
             (
                 HaarTaskBasisConfig()
@@ -801,13 +850,9 @@ def _realize_task_basis_complete_coefficient_pdf(
             _,
             _,
         ):
-            return (
-                fine_to_coarse_log_linear_complete_coefficient_row_pdf(
-                    complete_layout.prepared.rows,
-                    _task_basis_source_identities(source_case, planned),
-                    replay_seed=replay_seed,
-                ),
-                (),
+            raise TypeError(
+                "the selected source has no source-owned external prior; "
+                "fine-to-coarse is a separate explicit PDF producer"
             )
         case (
             SourceOwnedCompleteCoefficientRowPDFProducer(),
@@ -833,37 +878,94 @@ def analyze_task_basis_source(
     source_member: TaskBasisSourceMember,
     source: object,
     planned: object,
-    device: torch.device,
-    *,
-    maximum_rows_per_cover: int,
 ) -> AnalyzedTaskBasisSource:
-    """Bind selection-invariant layout and complete statistics once."""
+    """Bind selection-invariant value-free layout without acquiring values."""
 
     source_case = source_member.source_case
     complete_layout = _task_basis_source_complete_layout(source_case, planned)
-    statistics = _measure_task_basis_source_complete_statistics(
-        source_case,
-        source,
-        planned,
-        device,
-        maximum_rows_per_cover,
-    )
-    complete = complete_task_basis_documents_from_statistics(
-        complete_layout,
-        statistics,
-    )
     return AnalyzedTaskBasisSource(
         source_authority=TaskBasisSourceValueAuthority(
             source_case,
             source,
             planned,
         ),
-        complete=complete,
+        complete_layout=complete_layout,
         coefficient_row_boundary=(
             _task_basis_source_coefficient_row_boundary(
                 source_case,
                 complete_layout.prepared.rows,
             )
+        ),
+    )
+
+
+def _select_task_basis_source_layout(
+    analyzed: AnalyzedTaskBasisSource,
+    complete_coefficient_pdf: torch.Tensor,
+    selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
+) -> tuple[torch.Tensor, SelectedTaskBasisDocumentLayout]:
+    """Realize the exact PDF+scalar-budget contract without coefficient values."""
+
+    match analyzed:
+        case AnalyzedTaskBasisSource(
+            TaskBasisSourceValueAuthority(source_case, _, source_plan),
+            complete_layout,
+            _,
+        ):
+            pass
+    source_identities = _task_basis_source_identities(source_case, source_plan)
+    budgets = document_coefficient_row_budgets(
+        source_identities,
+        selection_preparation.coefficient_row_budget,
+        replay_seed=selection_replay_seed,
+        device=complete_layout.prepared.rows.addresses.device,
+    )
+    selected_layout = select_coefficient_row_pdf_budget(
+        complete_layout,
+        CoefficientRowPDFSelection(
+            coefficient_row_budget=budgets,
+            complete_coefficient_pdf=complete_coefficient_pdf,
+        ),
+        source_identities,
+        replay_seed=selection_replay_seed,
+    )
+    return budgets, selected_layout
+
+
+def _realized_task_basis_source(
+    measured: _MeasuredTaskBasisSource,
+    complete_coefficient_pdf: torch.Tensor,
+    selected_layout: SelectedTaskBasisDocumentLayout,
+    coefficient_row_budgets: torch.Tensor,
+) -> RealizedTaskBasisSource:
+    """Project selected values from the sole cache retained by the fold."""
+
+    retained_positions = measured.retained_complete_row_positions
+    selected_positions = selected_layout.complete_row_storage_positions
+    retained_indices = torch.searchsorted(
+        retained_positions,
+        selected_positions,
+    )
+    match torch.equal(
+        retained_positions.index_select(0, retained_indices),
+        selected_positions,
+    ):
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "the complete-value fold did not retain every selected row"
+            )
+    return RealizedTaskBasisSource(
+        analyzed=measured.analyzed,
+        complete=measured.complete,
+        complete_coefficient_pdf=complete_coefficient_pdf,
+        selected_layout=selected_layout,
+        coefficient_row_budgets=coefficient_row_budgets,
+        selected_values=measured.retained_values.index_select(
+            0,
+            retained_indices,
         ),
     )
 
@@ -878,46 +980,88 @@ def realize_analyzed_task_basis_sources(
     *,
     maximum_rows_per_cover: int,
 ) -> tuple[RealizedTaskBasisSource, ...]:
-    """Realize one packed source population without a singleton estimator API."""
+    """Select layouts, then perform each source's sole complete-value fold."""
 
     match selection_preparation.complete_coefficient_pdf_producer:
         case (
             CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer()
             | FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer()
         ):
-            complete_pdfs = estimator_epsilon_ztc_complete_coefficient_row_pdfs(
+            measured_sources = tuple(
+                _fold_task_basis_source_complete_values(
+                    analyzed,
+                    torch.arange(
+                        (
+                            analyzed.complete_layout.prepared.rows.addresses
+                            .shape[0]
+                        ),
+                        dtype=torch.int64,
+                        device=(
+                            analyzed.complete_layout.prepared.rows.addresses.device
+                        ),
+                    ),
+                    device,
+                    maximum_rows_per_cover,
+                )
+                for analyzed in analyzed_sources
+            )
+            complete_pdfs = _estimator_epsilon_ztc_complete_coefficient_row_pdfs(
                 complete_coefficient_pdf_runtime,
                 source_members,
-                analyzed_sources,
+                measured_sources,
                 selection_preparation.coefficient_row_budget,
                 device=device,
                 physical_row_capacity=maximum_rows_per_cover,
             )
-            return tuple(
-                RealizedTaskBasisSource(analyzed, complete_pdf, ())
-                for analyzed, complete_pdf in zip(
-                    analyzed_sources,
-                    complete_pdfs,
-                    strict=True,
+            realized = []
+            for measured, complete_pdf in zip(
+                measured_sources,
+                complete_pdfs,
+                strict=True,
+            ):
+                budgets, selected_layout = _select_task_basis_source_layout(
+                    measured.analyzed,
+                    complete_pdf,
+                    selection_preparation,
+                    selection_replay_seed,
                 )
-            )
+                realized.append(
+                    _realized_task_basis_source(
+                        measured,
+                        complete_pdf,
+                        selected_layout,
+                        budgets,
+                    )
+                )
+            return tuple(realized)
         case _:
             realized = []
             for analyzed in analyzed_sources:
-                complete_pdf, prior_evidence = (
-                    _realize_task_basis_complete_coefficient_pdf(
-                        analyzed,
-                        selection_preparation,
-                        selection_replay_seed,
-                        device,
-                        maximum_rows_per_cover,
-                    )
+                complete_pdf = _realize_task_basis_complete_coefficient_pdf(
+                    analyzed,
+                    selection_preparation,
+                    selection_replay_seed,
+                    device,
+                    maximum_rows_per_cover,
+                )
+                budgets, selected_layout = _select_task_basis_source_layout(
+                    analyzed,
+                    complete_pdf,
+                    selection_preparation,
+                    selection_replay_seed,
+                )
+                measured = _fold_task_basis_source_complete_values(
+                    analyzed,
+                    selected_layout.complete_row_storage_positions,
+                    device,
+                    maximum_rows_per_cover,
                 )
                 realized.append(
-                    RealizedTaskBasisSource(
-                        analyzed=analyzed,
-                        complete_coefficient_pdf=complete_pdf,
-                        prior_evidence=prior_evidence,
+                    _realized_task_basis_source(
+                        measured,
+                        complete_pdf,
+                        selected_layout,
+                        budgets,
                     )
                 )
             return tuple(realized)
@@ -925,91 +1069,45 @@ def realize_analyzed_task_basis_sources(
 
 def prepare_realized_task_basis_source_autoencoding(
     realized: RealizedTaskBasisSource,
-    selection_preparation: CoefficientRowSelectionPreparation,
-    selection_replay_seed: int,
     coefficient_preconditioning: CoefficientPopulationPreconditioning,
-    *,
-    device: torch.device,
 ) -> PreparedTaskBasisAutoencoding:
-    """Draw one scalar budget from an already-realized source authority."""
+    """Build the packet from the already-realized sole selected cache."""
 
     match realized:
         case RealizedTaskBasisSource(
             AnalyzedTaskBasisSource(
-                TaskBasisSourceValueAuthority(
-                    source_case,
-                    source,
-                    source_plan,
-                ) as source_authority,
-                complete,
+                TaskBasisSourceValueAuthority() as source_authority,
+                _,
                 coefficient_row_boundary,
             ),
-            complete_coefficient_pdf,
-            prior_evidence,
+            complete,
+            _,
+            selected_layout,
+            coefficient_row_budgets,
+            selected_values,
         ):
             pass
-    complete_layout = complete.layout
-    source_identities = _task_basis_source_identities(
-        source_case,
-        source_plan,
-    )
-    budgets = document_coefficient_row_budgets(
-        source_identities,
-        selection_preparation.coefficient_row_budget,
-        replay_seed=selection_replay_seed,
-        device=complete_layout.prepared.rows.addresses.device,
-    )
-    selection = CoefficientRowPDFSelection(
-        coefficient_row_budget=budgets,
-        complete_coefficient_pdf=complete_coefficient_pdf,
-    )
-    selected_layout = select_coefficient_row_pdf_budget(
-        complete_layout,
-        selection,
-        source_identities,
-        replay_seed=selection_replay_seed,
-    )
-    target, selection_rate = materialize_selected_task_basis_documents(
+    target, rate_observations = materialize_selected_task_basis_documents(
         complete,
         selected_layout,
-        _acquire_task_basis_source_values(
-            source_case,
-            source,
-            source_plan,
-            selected_layout.complete_row_storage_positions,
-            device,
-        ),
-        selection.coefficient_row_budget,
+        selected_values,
+        coefficient_row_budgets,
     )
     encoder = task_basis_encoder_packet(
         target,
         complete,
-        selection_rate.rate_observations,
+        rate_observations,
         bind_configured_coefficient_preconditioning(
             coefficient_preconditioning,
             coefficient_row_boundary,
             target.rows.values.device,
         ),
     )
-    complete_row_count = encoder.complete_layout.rows.addresses.shape[0]
     return PreparedTaskBasisAutoencoding(
-        materialization=TaskBasisValueMaterializationAuthority(
-            source_authorities=(source_authority,),
-            packed=PackedBasisEncoderPackets(
-                encoder=encoder,
-                complete_row_route=PackedBasisCompleteRowRoute(
-                    source_complete_row_offsets=torch.tensor(
-                        (0, complete_row_count),
-                        dtype=torch.int64,
-                        device=encoder.rows.values.device,
-                    )
-                ),
-            ),
-        ),
+        source_authority=source_authority,
+        encoder=encoder,
         complete_statistics=complete.statistics,
         target=target,
-        selection_rate=selection_rate,
-        prior_evidence=prior_evidence,
     )
 
 
@@ -1077,47 +1175,26 @@ def materialize_task_basis_values(
     )
 
 
-class ConditionedTaskBasisMetricAccumulator(NamedTuple):
-    """One common metric fold plus one source-owned evaluation fold."""
+class ConditionedTaskBasisMetricProduct(NamedTuple):
+    """One common metric fold and its opaque source-owned fold or product."""
 
-    coefficient: TaskBasisCoefficientMetricAccumulator
+    coefficient: (
+        TaskBasisCoefficientMetricAccumulator | TaskBasisCoefficientMetricSummary
+    )
     source_identities: torch.Tensor
     source_evaluation: object
-
-
-class ConditionedTaskBasisEvaluationSummary(NamedTuple):
-    """Final common coefficient metrics and opaque source-owned products."""
-
-    coefficient: TaskBasisCoefficientMetricSummary
-    source_identities: torch.Tensor
-    source_evaluation: object
-
-
-def _prepared_source_value_authority(
-    prepared: PreparedTaskBasisAutoencoding,
-) -> TaskBasisSourceValueAuthority:
-    """Project the sole source authority from a singleton prepared relation."""
-
-    match prepared.materialization.source_authorities:
-        case (TaskBasisSourceValueAuthority() as authority,):
-            return authority
-        case unsupported:
-            raise TypeError(
-                "source-group materialization must own exactly one source "
-                f"authority, got {unsupported!r}"
-            )
 
 
 def _allocate_conditioned_task_basis_metric_accumulator(
     source_case: TaskBasisSourceCase,
-    prepared: PreparedTaskBasisAutoencoding,
+    source_group: PreparedTaskBasisSourceGroup,
     decoded_geometry: object,
-) -> ConditionedTaskBasisMetricAccumulator:
+) -> ConditionedTaskBasisMetricProduct:
     """Allocate the one common and one source-owned decoder-span fold."""
 
-    target = prepared.target
-    packet = prepared.materialization.packed.encoder
-    match _prepared_source_value_authority(prepared):
+    target = source_group.target
+    complete_layout = source_group.complete_layout
+    match source_group.source_authority:
         case TaskBasisSourceValueAuthority(
             _,
             _,
@@ -1153,18 +1230,18 @@ def _allocate_conditioned_task_basis_metric_accumulator(
             source_evaluation = (
                 allocate_finite_product_chirplet_synthesis_accumulator(
                     decoded_geometry,
-                    packet.complete_layout,
+                    complete_layout,
                 )
             )
         case unsupported:
             raise TypeError(
                 f"unsupported task-basis metric source case {unsupported!r}"
             )
-    return ConditionedTaskBasisMetricAccumulator(
+    return ConditionedTaskBasisMetricProduct(
         allocate_task_basis_coefficient_metric_accumulator(
-            target,
-            prepared.complete_statistics,
-            packet.complete_layout,
+            target.scalar_capacity,
+            source_group.complete_statistics,
+            complete_layout,
         ),
         source_identities,
         source_evaluation,
@@ -1173,17 +1250,19 @@ def _allocate_conditioned_task_basis_metric_accumulator(
 
 def _accumulate_conditioned_task_basis_metric_span_(
     source_case: TaskBasisSourceCase,
-    prepared: PreparedTaskBasisAutoencoding,
-    accumulator: ConditionedTaskBasisMetricAccumulator,
+    source_group: PreparedTaskBasisSourceGroup,
+    materialization: TaskBasisValueMaterializationAuthority,
+    accumulator: ConditionedTaskBasisMetricProduct,
     reconstruction_values: torch.Tensor,
     reconstruction_layout: PackedBasisLayout,
+    global_complete_row_storage_positions: torch.Tensor,
 ) -> None:
     """Fold one decoder-owned row span into the common task metric state."""
 
     target_values = materialize_task_basis_values(
-        prepared.materialization,
-        reconstruction_layout.complete_row_storage_positions,
-    )
+        materialization,
+        global_complete_row_storage_positions,
+    )[:, : source_group.target.scalar_capacity]
     accumulate_task_basis_coefficient_metric_baseline_cover_(
         accumulator.coefficient,
         target_values,
@@ -1239,9 +1318,8 @@ def _accumulate_conditioned_task_basis_metric_span_(
 
 def _finalize_conditioned_task_basis_metric_accumulator(
     source_case: TaskBasisSourceCase,
-    prepared: PreparedTaskBasisAutoencoding,
-    accumulator: ConditionedTaskBasisMetricAccumulator,
-) -> ConditionedTaskBasisEvaluationSummary:
+    accumulator: ConditionedTaskBasisMetricProduct,
+) -> ConditionedTaskBasisMetricProduct:
     """Finalize both folds without rebuilding a coefficient packet."""
 
     match source_case, accumulator.source_evaluation:
@@ -1263,7 +1341,7 @@ def _finalize_conditioned_task_basis_metric_accumulator(
             raise TypeError(
                 f"unsupported task-basis source evaluation state {unsupported!r}"
             )
-    return ConditionedTaskBasisEvaluationSummary(
+    return ConditionedTaskBasisMetricProduct(
         finalize_task_basis_coefficient_metric_accumulator(
             accumulator.coefficient,
         ),
@@ -1275,27 +1353,22 @@ def _finalize_conditioned_task_basis_metric_accumulator(
 def _prepared_source_case(
     source_group: PreparedTaskBasisSourceGroup,
 ) -> TaskBasisSourceCase:
-    match _prepared_source_value_authority(source_group.prepared):
+    match source_group.source_authority:
         case TaskBasisSourceValueAuthority(source_case, _, _):
             return source_case
 
 
 def _split_contiguous_packed_descriptor_document_groups(
     rows,
-    document_counts: tuple[int, ...],
+    source_groups: tuple[PreparedTaskBasisSourceGroup, ...],
 ) -> tuple:
     """Project contiguous source groups without a row-sized routing relation."""
 
-    group_counts = torch.tensor(
-        document_counts,
+    document_group_offsets = torch.tensor(
+        tuple(group.document_begin for group in source_groups)
+        + tuple(group.document_limit for group in source_groups[-1:]),
         dtype=torch.int64,
         device=rows.document_row_offsets.device,
-    )
-    document_group_offsets = torch.cat(
-        (
-            group_counts.new_zeros(1),
-            group_counts.cumsum(0),
-        )
     )
     document_and_row_group_offsets = torch.stack(
         (
@@ -1332,19 +1405,13 @@ def _split_contiguous_packed_descriptor_document_groups(
 def allocate_packed_conditioned_task_basis_metric_accumulators(
     prepared: PreparedTaskBasisEvaluationMicrobatch,
     decoded_geometry: object,
-) -> tuple[ConditionedTaskBasisMetricAccumulator, ...]:
+) -> tuple[ConditionedTaskBasisMetricProduct, ...]:
     """Allocate terminal source-owned folds over one packed model relation."""
 
-    document_counts = tuple(
-        source_group.prepared.materialization.packed.encoder.rows.layout
-        .document_offsets.shape[0]
-        - 1
-        for source_group in prepared.source_groups
-    )
     decoded_source_geometry = (
         _split_contiguous_packed_descriptor_document_groups(
             decoded_geometry,
-            document_counts,
+            prepared.source_groups,
         )
     )
     accumulators = []
@@ -1353,11 +1420,10 @@ def allocate_packed_conditioned_task_basis_metric_accumulators(
         decoded_source_geometry,
         strict=True,
     ):
-        source_prepared = source_group.prepared
         accumulators.append(
             _allocate_conditioned_task_basis_metric_accumulator(
                 _prepared_source_case(source_group),
-                source_prepared,
+                source_group,
                 source_geometry,
             )
         )
@@ -1366,7 +1432,7 @@ def allocate_packed_conditioned_task_basis_metric_accumulators(
 
 def accumulate_packed_conditioned_task_basis_metric_span_(
     prepared: PreparedTaskBasisEvaluationMicrobatch,
-    accumulators: tuple[ConditionedTaskBasisMetricAccumulator, ...],
+    accumulators: tuple[ConditionedTaskBasisMetricProduct, ...],
     reconstruction_values: torch.Tensor,
     reconstruction_layout: PackedBasisLayout,
 ) -> None:
@@ -1389,39 +1455,41 @@ def accumulate_packed_conditioned_task_basis_metric_span_(
             case 0:
                 pass
             case _:
-                source_prepared = source_group.prepared
-                source_packet = source_prepared.materialization.packed.encoder
-                local_complete_positions = complete_positions.index_select(
+                global_complete_positions = complete_positions.index_select(
                     0,
                     span_positions,
-                ) - route.source_complete_row_offsets[source_position]
+                )
+                local_complete_positions = (
+                    global_complete_positions
+                    - route.source_complete_row_offsets[source_position]
+                )
                 local_layout = select_basis_layout_positions(
-                    source_packet.complete_layout,
+                    source_group.complete_layout,
                     local_complete_positions,
                 )
-                source_value_width = source_packet.rows.values.shape[1]
                 _accumulate_conditioned_task_basis_metric_span_(
                     _prepared_source_case(source_group),
-                    source_prepared,
+                    source_group,
+                    prepared.microbatch.materialization,
                     accumulator,
                     reconstruction_values.index_select(
                         0,
                         span_positions,
-                    )[:, :source_value_width],
+                    )[:, : source_group.target.scalar_capacity],
                     local_layout,
+                    global_complete_positions,
                 )
 
 
 def finalize_packed_conditioned_task_basis_metric_accumulators(
     prepared: PreparedTaskBasisEvaluationMicrobatch,
-    accumulators: tuple[ConditionedTaskBasisMetricAccumulator, ...],
-) -> tuple[ConditionedTaskBasisEvaluationSummary, ...]:
+    accumulators: tuple[ConditionedTaskBasisMetricProduct, ...],
+) -> tuple[ConditionedTaskBasisMetricProduct, ...]:
     """Finalize each terminal source fold after the one packed model call."""
 
     return tuple(
         _finalize_conditioned_task_basis_metric_accumulator(
             _prepared_source_case(source_group),
-            source_group.prepared,
             accumulator,
         )
         for source_group, accumulator in zip(
@@ -1434,7 +1502,7 @@ def finalize_packed_conditioned_task_basis_metric_accumulators(
 
 def conditioned_task_basis_metric_relation(
     source_case_identity: str,
-    evaluation: ConditionedTaskBasisEvaluationSummary,
+    evaluation: ConditionedTaskBasisMetricProduct,
 ) -> TaskMetricRelation:
     """Assemble the one source-neutral task-coefficient MSE/KL relation."""
 
@@ -1457,36 +1525,32 @@ def task_basis_evaluation_context(
         case AudioChirpletConfig():
             return {
                 "secondary_interpretation": (
-                    "source_assigned_canonical_dual_audio_chirplet_"
-                    "synthesis_v2"
+                    AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL.basis_name
                 ),
                 "presentation": (
-                    "sampled_waveform_amplitude_after_source_assigned_"
-                    "chirplet_canonical_dual"
+                    AUDIO_CHIRPLET_PRESENTATION_FUNCTIONAL
                 ),
             }
         case HaarTaskBasisConfig():
             return {
                 "secondary_interpretation": (
-                    "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
+                    HAAR_SOURCE_FORM_FUNCTIONAL.basis_name
                 ),
                 "presentation": (
-                    "raster_amplitude_after_orthonormal_haar_2d_"
-                    "inverse_synthesis"
+                    HAAR_PRESENTATION_FUNCTIONAL
                 ),
-                "transform": "haar",
             }
         case MotionChirpletConfig():
             return {
                 "secondary_interpretation": (
-                    MOTION_FIELD_SOURCE_FORM_FUNCTIONAL
+                    MOTION_FIELD_SOURCE_FORM_FUNCTIONAL.basis_name
                 ),
                 "presentation": MOTION_FIELD_PRESENTATION_FUNCTIONAL,
             }
         case PulseEchoConfig():
             return {
                 "secondary_interpretation": (
-                    PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL
+                    PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL.basis_name
                 ),
                 "presentation": (
                     PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL
@@ -1498,10 +1562,10 @@ def task_basis_evaluation_context(
 
 def interpret_task_basis_output(
     source_case: TaskBasisSourceCase,
-    prepared: PreparedTaskBasisAutoencoding,
-    evaluation: ConditionedTaskBasisEvaluationSummary,
+    source_group: PreparedTaskBasisSourceGroup,
+    evaluation: ConditionedTaskBasisMetricProduct,
 ) -> TaskBasisInterpretation:
-    source_authority = _prepared_source_value_authority(prepared)
+    source_authority = source_group.source_authority
     match source_case, evaluation.source_evaluation:
         case AudioChirpletConfig(), PackedAudioChirpletSynthesis() as source:
             match source_authority.source_plan:
@@ -1544,7 +1608,7 @@ def interpret_task_basis_output(
                 plan.source_identities,
                 target,
                 source,
-                functional_name=MOTION_FIELD_SOURCE_FORM_FUNCTIONAL,
+                functional=MOTION_FIELD_SOURCE_FORM_FUNCTIONAL,
             )
         case (
             PulseEchoConfig(),
@@ -1572,7 +1636,7 @@ def interpret_task_basis_output(
                 plan.source_identities,
                 target,
                 source,
-                functional_name=PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL,
+                functional=PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL,
             )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
@@ -1613,15 +1677,11 @@ def publish_task_basis_evaluation_artifacts(
 
 
 __all__ = [
-    "ConditionedTaskBasisEvaluationSummary",
-    "ConditionedTaskBasisMetricAccumulator",
+    "ConditionedTaskBasisMetricProduct",
     "accumulate_packed_conditioned_task_basis_metric_span_",
     "allocate_packed_conditioned_task_basis_metric_accumulators",
     "analyze_task_basis_source",
-    "complete_epsilon_ztc_edge_fields_from_full_frontiers",
     "conditioned_task_basis_metric_relation",
-    "epsilon_ztc_complete_coefficient_row_pdfs_from_full_frontiers",
-    "estimator_epsilon_ztc_complete_coefficient_row_pdfs",
     "finalize_packed_conditioned_task_basis_metric_accumulators",
     "interpret_task_basis_output",
     "open_task_basis_source",

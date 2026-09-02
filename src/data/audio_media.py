@@ -22,8 +22,8 @@ from .source_sampling import (
 from .dataset_service import (
     DatasetByteRange,
     DatasetClient,
+    content_addressed_dataset_descriptor_from_mapping,
     dataset_discovery_config_from_mapping,
-    dataset_descriptor_from_mapping,
     open_dataset_client,
     read_dataset_blob,
     read_dataset_ranges,
@@ -119,15 +119,9 @@ def load_audio_media_population(
 ) -> AudioMediaPopulation:
     """Resolve one normalized audio population from any fabric replica."""
 
-    match dataset_configuration:
-        case {
-            "case": "content_addressed_blobs_v1",
-            "descriptor": Mapping() as descriptor_values,
-            **remaining,
-        } if not remaining:
-            descriptor = dataset_descriptor_from_mapping(descriptor_values)
-        case values:
-            raise TypeError(f"unsupported audio dataset configuration {values!r}")
+    descriptor = content_addressed_dataset_descriptor_from_mapping(
+        dataset_configuration
+    )
     match source_configuration:
         case {
             "case": "audio_chirplet_codec_rate_authority_v1",

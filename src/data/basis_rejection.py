@@ -436,7 +436,9 @@ def select_coefficient_row_pdf_budget(
     or energy tensor. It returns only selected complete-row storage positions,
     their row layout, and the induced topology. Geometry adjustment, value and
     energy attachment, and the post-analysis rate receipt belong to the
-    separate ``materialize_selected_task_basis_documents`` operation.
+    separate ``materialize_selected_task_basis_documents`` operation; the
+    complete-value fold consumes row energy while constructing the intrinsic
+    field and retains no row-aligned energy product.
     """
 
     rows = complete.prepared.rows

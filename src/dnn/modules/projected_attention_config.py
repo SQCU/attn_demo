@@ -29,30 +29,14 @@ def configured_projected_attention(
 ) -> ProjectedAttention:
     """Construct the sole attention operation from its intact operand product."""
 
-    match config:
-        case ProjectedAttentionConfig(
-            num_heads,
-            context_length,
-            attention_backend,
-            attention_native_kernel_target,
-            rope_native_kernel_target,
-            rope_dims,
-            rope_kind,
-            rope_theta,
-            rotary_dims,
-        ):
-            return ProjectedAttention(
-                head_dim=hidden_dim // num_heads,
-                num_heads=num_heads,
-                rope_dims=rope_dims,
-                context_length=context_length,
-                attention_backend=attention_backend,
-                native_kernel_target=attention_native_kernel_target,
-                rope_native_kernel_target=rope_native_kernel_target,
-                rope_kind=rope_kind,
-                rope_theta=rope_theta,
-                rotary_dims=rotary_dims,
-            ).to(device=device, dtype=dtype)
+    operands = config._asdict()
+    operands["native_kernel_target"] = operands.pop(
+        "attention_native_kernel_target"
+    )
+    return ProjectedAttention(
+        head_dim=hidden_dim // config.num_heads,
+        **operands,
+    ).to(device=device, dtype=dtype)
 
 
 __all__ = ["ProjectedAttentionConfig", "configured_projected_attention"]

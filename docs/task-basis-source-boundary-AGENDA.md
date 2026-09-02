@@ -152,10 +152,11 @@
   only selected conditioning rows; each disjoint decoder span acquires absent
   values once and supplies its target comparison, baseline, and target
   presentation fold. (R50, R81)
-- [~] External PDF producers do not read target coefficient payloads. Audio's
+- [x] External PDF producers do not read target coefficient payloads. Audio's
   source-owned Opus telescope is target-value-clean and enters only as the
-  source-neutral packed PDF operand. Its donor ladder is still realized eagerly
-  rather than through a bounded PDF fold. (R50, R79)
+  source-neutral packed PDF operand. Its donor ladder is reduced in bounded row
+  covers and transforms each terminal reference once per cover. (R50, R79,
+  R85)
 - [ ] One retained four-source run demonstrates the shared boundary without a
   source-analysis allocation failure.
 - [x] Frozen-online artifact execution is decoupled from model publication:
@@ -208,8 +209,8 @@ feature.
 - [x] Coefficient-projection authority is singular. The model default owns the
   transcript-backed scalar-2:4 coefficient projection semantics and seeds;
   physical recipes no longer repeat or override either. (R73, R78)
-- [x] The restoration queue is a historical tombstone and cannot command
-  restoration of deleted metric/report families. (R73, R78)
+- [x] The obsolete restoration queue is absent and cannot command restoration
+  of deleted metric/report families. (R73, R78, R85)
 
 - [x] Representative receipts bind exact requested and published identity
   cardinality. (R73, R76)
@@ -251,19 +252,18 @@ feature.
   root-level Morton demonstration are absent; coefficient archive storage and
   orthonormal Haar analysis each have one canonical owner and are presented to
   consumers through `src.data.header`. (R13)
-- [~] Codec, tool, model, and source consumers import header-owned coefficient
+- [x] Codec, tool, model, and source consumers import header-owned coefficient
   concepts from `src.data.header`, not their implementation modules. The Haar
-  layout compiler remains a direct implementation-module import and must be
-  admitted through the header after its circular dependency is removed. (R13,
-  R84)
+  layout compiler and two-dimensional plane Morton order are exported by the
+  header and have one implementation owner. (R13, R84, R85)
 - [x] Codec synthesis consumers import exact audio/Haar duals and generic
   finite-product synthesis through the header; motion and pulse no longer
   publish argument-reversing synthesis aliases. (R22)
-- [~] Orphan CDF97, image-serialization, raster-geometry, CPU coefficient,
+- [x] Orphan CDF97, image-serialization, raster-geometry, CPU coefficient,
   source-sampling AOT, and AVC/video-bitstream alternatives are absent rather
   than retained as fallbacks. Unreferenced TinyStories indexes, text repair
-  corpora, and their worker scripts remain tracked and violate the repository
-  and dataset-service boundaries. (R26, R84)
+  corpora, and their worker scripts are likewise absent from this repository.
+  (R26, R84, R85)
 
 ## Second repository-wide elimination ledger, 2026-09-01
 
@@ -271,37 +271,64 @@ The following unchecked rows are the concrete defects retained by R84. A row
 becomes complete only after every caller uses the surviving authority and the
 competing carrier, implementation, configuration, or artifact is deleted.
 
-- [ ] Selection precedes source-value acquisition for value-free PDFs; learned
+- [x] Selection precedes source-value acquisition for value-free PDFs; learned
   full-frontier realization performs at most one bounded complete-value fold
-  and seeds the selected-row cache from that fold.
-- [ ] One packed materialization owns each microbatch; source groups retain
+  and seeds the selected-row cache from that fold. (R85)
+- [x] One packed materialization owns each microbatch; source groups retain
   compact spans rather than duplicate packets or per-document source strings.
-- [ ] `pack_basis_encoder_packets` owns singleton and plural packet routing.
-- [ ] A checkpoint envelope is bound and scanned for finiteness exactly once,
-  and the bound product flows through training-series evaluation.
-- [ ] Ordinary backbone and autoembedding policies share one optimizer,
+  (R85)
+- [x] `pack_basis_encoder_packets` owns singleton and plural packet routing.
+  (R85)
+- [x] A checkpoint envelope is bound and scanned for finiteness exactly once,
+  and the bound product flows through training-series evaluation. (R85)
+- [x] Ordinary backbone and autoembedding policies share one optimizer,
   telemetry, checkpoint-envelope, and initial/middle/final lifecycle owner.
-- [ ] Autoembedding closes the same retained initial/middle/final evaluation
-  and figure relation rather than bypassing evidence rendering.
-- [ ] Evaluation reports and representative-artifact receipts have one typed
+  (R85)
+- [x] Autoembedding closes the same retained initial/middle/final evaluation
+  and figure relation rather than bypassing evidence rendering. (R85)
+- [x] Evaluation reports and representative-artifact receipts have one typed
   parser/serializer authority; raw mappings are not retained and reparsed.
-- [ ] Dataset artifact publication and dataset-reference parsing each have one
+  (R85)
+- [x] Dataset artifact publication and dataset-reference parsing each have one
   source-neutral owner used by audio media, Opus donors, and frozen estimators.
-- [ ] Source-owned, fine-to-coarse, current-frontier, and frozen-online PDF
+  (R85)
+- [x] Source-owned, fine-to-coarse, current-frontier, and frozen-online PDF
   names denote distinct operations; no producer is a silent semantic alias.
-- [ ] Audio source and donor analysis use one complete-row request compiler;
+  (R85)
+- [x] Audio source and donor analysis use one complete-row request compiler;
   the Opus telescope does not repeatedly transform the terminal reference.
-- [ ] Selected-rate, row-energy, and prior-evidence products retain only fields
+  (R85)
+- [x] Selected-rate, row-energy, and prior-evidence products retain only fields
   consumed by an identified model, metric, or artifact boundary.
-- [ ] Sampled-field error reduction and evaluation-functional identity each
+  (R85)
+- [x] Sampled-field error reduction and evaluation-functional identity each
   have one owner, including audio compatibility as an explicit operand.
-- [ ] Video encoding completes through the neutral atomic path transaction;
+  (R85)
+- [x] Video encoding completes through the neutral atomic path transaction;
   source-form publishers do not add three transport-only wrappers.
-- [ ] Remote retention formats, repository references, artifact digests,
+  (R85)
+- [x] Remote retention formats, repository references, artifact digests,
   controller invocation binding, and terminal receipt handling are singular.
-- [ ] Repeated configuration imports/loads, literal reducers, file digests,
+  (R85)
+- [x] Repeated configuration imports/loads, literal reducers, file digests,
   clone callbacks, public one-call aliases, and dead implementations are
-  removed or subsumed into their actual owners.
-- [ ] Out-of-bound text-era data, worker scripts, tracked partial transfers,
+  removed or subsumed into their actual owners. (R85)
+- [x] Out-of-bound text-era data, worker scripts, tracked partial transfers,
   and duplicate report/figure media are removed without deleting the retained
-  authoritative evidence or any live task-basis feature.
+  authoritative evidence or any live task-basis feature. (R85)
+
+### Additional whole-tree sweep, 2026-09-01
+
+- [x] The shared model has no modality/source branch, fixed coefficient-channel
+  path, detached epsilon-ZTC metric stack, repacked encoder receipt, alternate
+  attention implementation, or metadata-embedding forwarding wrapper. (R85)
+- [x] Data/source modules have no duplicate header-owned lowering, refinement,
+  selection, coefficient-preconditioning, dataset digest, or product-only
+  transcription path; private archival `_format_v1_*` functions are the only
+  uncalled retained storage-format surface. (R85)
+- [x] Codec and tool modules have one checkpoint-policy binder, one
+  configuration binding, one report/evidence path, one retention contract
+  product, and no unused evaluation or telemetry wrapper. (R85)
+- [x] Obsolete competing design notes, an obsolete local post-run skill, an
+  empty submodule declaration, and dead Dragon demonstration programs are
+  absent; unique user quotations and unique retained evidence remain. (R85)

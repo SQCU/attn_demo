@@ -146,23 +146,6 @@ def critical_epsilon_field(
     )
 
 
-def _realize_refinement_node_mask(
-    topology: PackedBasisRefinementTopology,
-    retained: torch.Tensor,
-) -> BasisRefinementSelection:
-    """Realize one closed node mask over the present CSR frontier."""
-
-    index = topology.index
-    node_positions = torch.nonzero(retained).flatten()
-    coefficient_positions = torch.nonzero(
-        retained.index_select(0, index.coefficient_node_positions)
-    ).flatten()
-    return BasisRefinementSelection(
-        node_positions=node_positions,
-        coefficient_positions=coefficient_positions,
-    )
-
-
 def _ancestor_closed_node_mask(
     index: ProductRefinementIndex,
     retained: torch.Tensor,
@@ -212,9 +195,13 @@ def select_refinement_nodes_from_node_mask(
 ) -> BasisRefinementSelection:
     """Realize one node mask after the shared root/mandatory/ancestor closure."""
 
-    return _realize_refinement_node_mask(
-        topology,
-        close_refinement_node_mask(topology, retained_nodes),
+    retained = close_refinement_node_mask(topology, retained_nodes)
+    index = topology.index
+    return BasisRefinementSelection(
+        node_positions=torch.nonzero(retained).flatten(),
+        coefficient_positions=torch.nonzero(
+            retained.index_select(0, index.coefficient_node_positions)
+        ).flatten(),
     )
 
 

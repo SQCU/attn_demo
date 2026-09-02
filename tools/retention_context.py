@@ -6,16 +6,17 @@ import os
 from pathlib import Path
 import re
 import time
+from collections.abc import Mapping
 from typing import NamedTuple
 
 from src.literal_json import literal_json_loads
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTRACT_SCHEMA = "attn-demo.retention-contract/v1"
+RETENTION_CONTRACT_SCHEMA = "attn-demo.retention-contract/v1"
 
 
-class RetentionInvocation(NamedTuple):
+class RetentionContract(NamedTuple):
     invocation_sha256: str
     job_directory: Path
     source_revision: str
@@ -39,7 +40,52 @@ def _repository_relative_job_directory(reference: str) -> Path:
             )
 
 
-def require_retention_invocation() -> RetentionInvocation:
+def retention_contract_from_mapping(value: object) -> RetentionContract:
+    """Parse the sole exact persisted retention-contract schema."""
+
+    match value:
+        case {
+            "schema": RETENTION_CONTRACT_SCHEMA,
+            "invocation_sha256": str() as invocation_sha256,
+            "job_directory": str() as job_directory,
+            "source_revision": str() as source_revision,
+            "lease_timeout_seconds": float() | int() as lease_timeout,
+            **remaining,
+        } if not remaining:
+            timeout = float(lease_timeout)
+        case malformed:
+            raise RuntimeError(
+                f"accelerator retention contract is malformed: {malformed!r}"
+            )
+    match re.fullmatch(r"[0-9a-f]{64}", invocation_sha256), timeout > 0.0:
+        case re.Match(), True:
+            return RetentionContract(
+                invocation_sha256,
+                _repository_relative_job_directory(job_directory),
+                source_revision,
+                timeout,
+            )
+        case malformed:
+            raise RuntimeError(
+                f"accelerator retention contract is malformed: {malformed!r}"
+            )
+
+
+def retention_contract_mapping(
+    contract: RetentionContract,
+) -> Mapping[str, object]:
+    """Serialize the one persisted retention-contract product."""
+
+    return {
+        "schema": RETENTION_CONTRACT_SCHEMA,
+        "invocation_sha256": contract.invocation_sha256,
+        "job_directory": contract.job_directory.as_posix(),
+        "source_revision": contract.source_revision,
+        "lease_timeout_seconds": contract.lease_timeout_seconds,
+    }
+
+
+def require_retention_invocation() -> RetentionContract:
     match (
         os.environ.get("ATTN_DEMO_RETENTION_INVOCATION"),
         os.environ.get("ATTN_DEMO_RETENTION_JOB_DIRECTORY"),
@@ -65,25 +111,12 @@ def require_retention_invocation() -> RetentionInvocation:
             raise RuntimeError(
                 "accelerator work has no controller-issued retention contract"
             )
-    match contract:
-        case {
-            "schema": "attn-demo.retention-contract/v1",
-            "invocation_sha256": str() as retained_invocation,
-            "job_directory": str() as retained_job_directory,
-            "source_revision": str() as source_revision,
-            "lease_timeout_seconds": float() | int() as lease_timeout,
-        }:
-            pass
-        case malformed:
-            raise RuntimeError(
-                f"accelerator retention contract is malformed: {malformed!r}"
-            )
+    retained = retention_contract_from_mapping(contract)
     match (
-        retained_invocation == invocation_sha256,
-        retained_job_directory == job_directory.as_posix(),
-        float(lease_timeout) > 0.0,
+        retained.invocation_sha256 == invocation_sha256,
+        retained.job_directory == job_directory,
     ):
-        case (True, True, True):
+        case (True, True):
             pass
         case binding:
             raise RuntimeError(
@@ -98,19 +131,20 @@ def require_retention_invocation() -> RetentionInvocation:
             raise RuntimeError("accelerator retention lease is absent")
     match (
         lease_invocation == invocation_sha256,
-        lease_age <= float(lease_timeout),
+        lease_age <= retained.lease_timeout_seconds,
     ):
         case (True, True):
-            return RetentionInvocation(
-                invocation_sha256,
-                job_directory,
-                source_revision,
-                float(lease_timeout),
-            )
+            return retained
         case binding:
             raise RuntimeError(
                 f"accelerator retention lease is stale or foreign: {binding!r}"
             )
 
 
-__all__ = ["RetentionInvocation", "require_retention_invocation"]
+__all__ = [
+    "RETENTION_CONTRACT_SCHEMA",
+    "RetentionContract",
+    "retention_contract_from_mapping",
+    "retention_contract_mapping",
+    "require_retention_invocation",
+]

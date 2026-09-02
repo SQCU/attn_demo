@@ -114,13 +114,10 @@ def frozen_epsilon_ztc_model_artifact_reference_mapping(
 ) -> dict[str, object]:
     """Serialize the exact content-addressed model reference."""
 
-    authority = frozen_epsilon_ztc_model_authority_from_mapping(
-        reference.expected_model._asdict()
-    )
     return {
         "case": "content_addressed_blobs_v1",
         "descriptor": dataset_descriptor_mapping(reference.dataset),
-        "expected_model": dict(authority._asdict()),
+        "expected_model": reference.expected_model._asdict(),
     }
 
 
@@ -163,9 +160,6 @@ def frozen_epsilon_ztc_model_artifact_manifest_mapping(
 ) -> dict[str, object]:
     """Serialize the sole model-artifact manifest schema."""
 
-    authority = frozen_epsilon_ztc_model_authority_from_mapping(
-        manifest.model._asdict()
-    )
     if (
         manifest.checkpoint_blob != FROZEN_EPSILON_ZTC_MODEL_CHECKPOINT_BLOB
         or type(manifest.checkpoint_byte_length) is not int
@@ -177,7 +171,7 @@ def frozen_epsilon_ztc_model_artifact_manifest_mapping(
         )
     return {
         "format": FROZEN_EPSILON_ZTC_MODEL_MANIFEST_FORMAT,
-        "model": dict(authority._asdict()),
+        "model": manifest.model._asdict(),
         "checkpoint": {
             "blob": manifest.checkpoint_blob,
             "byte_length": manifest.checkpoint_byte_length,

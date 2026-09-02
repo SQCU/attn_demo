@@ -486,31 +486,6 @@ def _scan_pulse_coordinates(
     return (response + noise) * receiver_live
 
 
-def _acquire_requested_pulse_echo_source_values(
-    sample: PulseEchoSample,
-    source: PulseEchoSource,
-    unique_domain_coordinates: torch.Tensor,
-    device: torch.device,
-) -> torch.Tensor:
-    """Acquire one generic request's deduplicated receiver coordinates."""
-
-    domain_extents = torch.tensor(
-        sample.scene.support_extents,
-        dtype=torch.int64,
-        device=device,
-    )
-    coordinates = unique_domain_coordinates.to(
-        dtype=torch.int64,
-        device=device,
-    )
-    return _scan_pulse_coordinates(
-        sample,
-        source,
-        _pulse_echo_receiver_coordinates(domain_extents, coordinates),
-        device,
-    )[:, None]
-
-
 def _pulse_echo_receiver_coordinates(
     domain_extents: torch.Tensor,
     coordinates: torch.Tensor,
@@ -549,12 +524,21 @@ def acquire_requested_pulse_echo_source_values(
     for document, sample in enumerate(planned.source_authority):
         start = relation.unique_domain_offsets[document]
         stop = relation.unique_domain_offsets[document + 1]
-        values[start:stop] = _acquire_requested_pulse_echo_source_values(
+        domain_extents = torch.tensor(
+            sample.scene.support_extents,
+            dtype=torch.int64,
+            device=device,
+        )
+        coordinates = relation.unique_domain_coordinates[start:stop].to(
+            dtype=torch.int64,
+            device=device,
+        )
+        values[start:stop] = _scan_pulse_coordinates(
             sample,
             source,
-            relation.unique_domain_coordinates[start:stop],
+            _pulse_echo_receiver_coordinates(domain_extents, coordinates),
             device,
-        )
+        )[:, None]
     return PackedSampledFields(
         values=values,
         geometry=planned.field_geometry._replace(

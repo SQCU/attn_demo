@@ -1121,6 +1121,35 @@ def schedule_morton_digits(
     )
 
 
+def plane_morton_order(
+    height: int,
+    width: int,
+    device: torch.device | str | None = None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return rank-to-plane and plane-to-rank synchronized dyadic orders."""
+
+    schedule = dyadic_product_schedule(torch.tensor([height, width]), 0)
+    rows, columns = torch.meshgrid(
+        torch.arange(height, dtype=torch.int64, device=device),
+        torch.arange(width, dtype=torch.int64, device=device),
+        indexing="ij",
+    )
+    coordinates = torch.stack(
+        (rows.reshape(-1), columns.reshape(-1)),
+        dim=1,
+    )
+    order = lexicographic_relation_order(
+        schedule_morton_digits(coordinates, schedule)
+    )
+    inverse = torch.empty_like(order)
+    inverse.scatter_(
+        0,
+        order,
+        torch.arange(order.shape[0], dtype=torch.int64, device=order.device),
+    )
+    return order, inverse
+
+
 def construct_product_refinement_index(
     coefficient_root_span_positions: torch.Tensor,
     root_spans: PackedCausalRootSpans,
@@ -1432,6 +1461,7 @@ __all__ = [
     "dyadic_product_schedule",
     "lexicographic_relation_order",
     "pack_product_refinement_indices",
+    "plane_morton_order",
     "refinement_schedule_event_rows",
     "reindex_product_refinement",
     "schedule_morton_digits",

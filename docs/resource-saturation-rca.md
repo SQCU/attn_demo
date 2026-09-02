@@ -1,5 +1,11 @@
 # RCA: ws-1 resource saturation, 2026-08-13 evening
 
+Status: historical incident analysis, not a launcher or current execution
+contract. The commands and process topology described below explain the
+2026-08-13 failure and do not authorize direct accelerator execution. Current
+workloads enter through the committed controller and retention protocol in
+`docs/remote-experiment-evidence-durability.md`.
+
 Observed (by a concurrent session): ~31.9 GiB on GPU 0, ~25.3 GiB on
 GPU 1, swap fully consumed, nearly all system RAM used, on a box whose
 active workload was nominally one ten-second data-path instrument.

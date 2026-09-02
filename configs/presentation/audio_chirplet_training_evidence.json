@@ -1,19 +1,10 @@
 {
-  "imports": [
-    {"merge": "configs/presentation/task_basis_metric_figures.json"}
-  ],
   "presentation": {
     "members": {
       "audio_chirplet": {
-        "training_trajectory_selection": {
-          "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
-          "coefficient_row_budget": 4096
-        },
-        "training_trajectory_replay_seed": 92756,
         "difference_video_frame_count": 96,
         "difference_video_size": 256,
         "difference_video_frame_rate": 24,
-        "difference_magnification": 4.0,
         "cases": [
           {
             "selection": {

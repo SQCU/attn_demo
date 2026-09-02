@@ -13,7 +13,6 @@ import torch
 from src.artifact_publication import (
     atomic_binary_publication,
     write_bytes_atomic,
-    write_json_atomic,
 )
 
 from .audio_media import AudioClipSchedule, AudioMediaPopulation, pack_audio_clips
@@ -28,10 +27,10 @@ from .audio_opus_donor import (
 )
 from .dataset_service import (
     DatasetBlobDescriptor,
-    DatasetDescriptor,
+    PublishedDatasetReplica,
     cpu_tensor_byte_view,
-    dataset_descriptor_mapping,
     make_dataset_descriptor,
+    publish_dataset_descriptor,
 )
 
 
@@ -52,12 +51,6 @@ class AudioOpusDonorBuildConfig(NamedTuple):
     ffmpeg_timeout_seconds: float
     maximum_pcm_bytes: int
     maximum_packet_bytes: int
-
-
-class BuiltAudioOpusDonorArtifact(NamedTuple):
-    directory: Path
-    descriptor_path: Path
-    descriptor: DatasetDescriptor
 
 
 class _AudioOpusSourceInterval(NamedTuple):
@@ -180,7 +173,7 @@ def build_audio_opus_donor_population(
     population: AudioMediaPopulation,
     output_directory: str | Path,
     config: AudioOpusDonorBuildConfig,
-) -> BuiltAudioOpusDonorArtifact:
+) -> PublishedDatasetReplica:
     """Stream, encode, verify, and publish one fresh donor replica directory."""
 
     directory = Path(output_directory)
@@ -362,22 +355,15 @@ def build_audio_opus_donor_population(
             ),
         ),
     )
-    descriptor_path = directory / OPUS_DONOR_DESCRIPTOR_FILE
-    write_json_atomic(
-        descriptor_path,
-        dataset_descriptor_mapping(descriptor),
-        indent=2,
-    )
-    return BuiltAudioOpusDonorArtifact(
+    return publish_dataset_descriptor(
         directory,
-        descriptor_path,
         descriptor,
+        filename=OPUS_DONOR_DESCRIPTOR_FILE,
     )
 
 
 __all__ = [
     "AudioOpusDonorBuildConfig",
-    "BuiltAudioOpusDonorArtifact",
     "OPUS_DONOR_DESCRIPTOR_FILE",
     "OPUS_DONOR_MANIFEST_BLOB",
     "OPUS_DONOR_PACKET_BLOB",

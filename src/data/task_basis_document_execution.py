@@ -30,13 +30,6 @@ from .grouped_reductions import grouped_sum
 from .task_metric_relation import basis_coefficient_metric_cover
 
 
-class PackedTaskBasisDocumentContinuationSchedule(NamedTuple):
-    """Disjoint packed-body ownership inside ragged document sequences."""
-
-    owned_body_starts: torch.Tensor
-    owned_body_stops: torch.Tensor
-
-
 class TaskBasisNormalizedRowError(NamedTuple):
     """The consumed task/normalized errors and backward operand."""
 
@@ -54,7 +47,7 @@ def task_basis_document_continuation_schedule(
     physical_row_capacity: int,
     layer_count: int,
     local_window: int,
-) -> PackedTaskBasisDocumentContinuationSchedule:
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Partition packed ragged bodies while charging exact causal overlap.
 
     One cone computation and one prefix-union cut per span — the greedy
@@ -73,10 +66,7 @@ def task_basis_document_continuation_schedule(
         body_physical_positions,
         physical_row_capacity=physical_row_capacity,
     )
-    return PackedTaskBasisDocumentContinuationSchedule(
-        owned_body_starts=owned_body_starts,
-        owned_body_stops=owned_body_stops,
-    )
+    return owned_body_starts, owned_body_stops
 
 
 def task_basis_population_normalized_span_error(
@@ -153,7 +143,6 @@ def task_basis_population_normalized_span_error(
         ),
     )
 __all__ = [
-    "PackedTaskBasisDocumentContinuationSchedule",
     "TaskBasisNormalizedRowError",
     "task_basis_population_normalized_span_error",
     "task_basis_document_continuation_schedule",

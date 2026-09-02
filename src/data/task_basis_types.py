@@ -3,16 +3,20 @@
 from typing import NamedTuple, TypeAlias
 
 import torch
+from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
-from .basis_rows import (
-    RealizedTaskBasisSelectionRateReceipt,
-)
+from .basis_rows import PackedBasisLayout
 from .document_lowering import (
     CompleteTaskBasisCoefficientStatistics,
     CompleteTaskBasisDocuments,
+    CompleteTaskBasisDocumentLayout,
+    SelectedTaskBasisDocumentLayout,
     SelectedTaskBasisDocuments,
 )
-from .model_tensor_packets import PackedBasisEncoderPackets
+from .model_tensor_packets import (
+    BasisEncoderTensorPacket,
+    PackedBasisEncoderPackets,
+)
 from .dataset_service import DatasetDiscoveryConfig
 from .coefficient_population_preconditioning import PackedCoefficientRowBoundary
 from .frozen_epsilon_ztc_model_artifact import (
@@ -129,19 +133,22 @@ class TaskBasisSourceValueAuthority(NamedTuple):
 
 
 class AnalyzedTaskBasisSource(NamedTuple):
-    """Selection-invariant layout, row statistics, and population coordinates."""
+    """Selection-invariant value-free layout and population coordinates."""
 
     source_authority: TaskBasisSourceValueAuthority
-    complete: CompleteTaskBasisDocuments
+    complete_layout: CompleteTaskBasisDocumentLayout
     coefficient_row_boundary: PackedCoefficientRowBoundary
 
 
 class RealizedTaskBasisSource(NamedTuple):
-    """One planned source analysis and PDF for an exact selection preparation."""
+    """One PDF+budget selection with its sole selected-value cache."""
 
     analyzed: AnalyzedTaskBasisSource
+    complete: CompleteTaskBasisDocuments
     complete_coefficient_pdf: torch.Tensor
-    prior_evidence: object
+    selected_layout: SelectedTaskBasisDocumentLayout
+    coefficient_row_budgets: torch.Tensor
+    selected_values: torch.Tensor
 
 
 class TaskBasisValueMaterializationAuthority(NamedTuple):
@@ -157,25 +164,39 @@ class TaskBasisValueMaterializationAuthority(NamedTuple):
 
 
 class PreparedTaskBasisAutoencoding(NamedTuple):
-    materialization: TaskBasisValueMaterializationAuthority
+    """Transient singleton operands consumed by the sole packet packer."""
+
+    source_authority: TaskBasisSourceValueAuthority
+    encoder: BasisEncoderTensorPacket
     complete_statistics: CompleteTaskBasisCoefficientStatistics
     target: SelectedTaskBasisDocuments
-    selection_rate: RealizedTaskBasisSelectionRateReceipt
-    prior_evidence: object
+
+
+class PreparedTaskBasisTarget(NamedTuple):
+    """Value-free source-local target facts needed by terminal metrics."""
+
+    geometry: PackedIntegerDescriptorRows
+    scalar_capacity: int
 
 
 class PreparedTaskBasisSourceGroup(NamedTuple):
-    """One source-owned prepared relation retained inside a packed call."""
+    """Source-local metric semantics without a retained singleton packet."""
 
     member_name: str
-    prepared: PreparedTaskBasisAutoencoding
+    source_authority: TaskBasisSourceValueAuthority
+    complete_layout: PackedBasisLayout
+    complete_statistics: CompleteTaskBasisCoefficientStatistics
+    target: PreparedTaskBasisTarget
+    document_begin: int
+    document_limit: int
 
 
 class PreparedTaskBasisMicrobatch(NamedTuple):
     """One packed ragged relation plus its external sampling receipt."""
 
     materialization: TaskBasisValueMaterializationAuthority
-    document_member_names: tuple[str, ...]
+    member_names: tuple[str, ...]
+    member_document_offsets: tuple[int, ...]
 
 
 class PreparedTaskBasisEvaluationMicrobatch(NamedTuple):
@@ -191,6 +212,7 @@ __all__ = [
     "PreparedTaskBasisEvaluationMicrobatch",
     "PreparedTaskBasisMicrobatch",
     "PreparedTaskBasisSourceGroup",
+    "PreparedTaskBasisTarget",
     "RealizedTaskBasisSource",
     "TaskBasisSourceValueAuthority",
     "TaskBasisValueMaterializationAuthority",

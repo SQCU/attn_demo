@@ -178,8 +178,8 @@ def consume_named_tensor_arrival(
 ) -> dict[str, tuple[float | int, ...]]:
     """Consume both typed slabs and reconstruct the original named tensors."""
 
-    integers = arrival.integers.wait_consume(_clone_arrived_tensor).tolist()
-    floating = arrival.floating.wait_consume(_clone_arrived_tensor).tolist()
+    integers = arrival.integers.wait_consume(torch.Tensor.clone).tolist()
+    floating = arrival.floating.wait_consume(torch.Tensor.clone).tolist()
     return {
         span.name: tuple(
             int(value) if span.integer else float(value)
@@ -189,12 +189,6 @@ def consume_named_tensor_arrival(
         )
         for span in arrival.spans
     }
-
-
-def _clone_arrived_tensor(values: torch.Tensor) -> torch.Tensor:
-    return values.clone()
-
-
 __all__ = [
     "CudaNamedTensorArrivalPublisher",
     "CudaTypedTensorArrivalPublisher",

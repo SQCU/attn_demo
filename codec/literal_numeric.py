@@ -8,6 +8,14 @@ from collections.abc import Callable, Mapping
 FieldReduction = Callable[[object, str], object]
 
 
+def literal_mapping(value: object, scope: str) -> Mapping[str, object]:
+    match value:
+        case Mapping() as mapping:
+            return mapping
+        case malformed:
+            raise TypeError(f"{scope} is not a mapping: {malformed!r}")
+
+
 def literal_string(value: object, scope: str) -> str:
     match value:
         case str() as text:
@@ -99,6 +107,7 @@ __all__ = [
     "FieldReduction",
     "literal_boolean",
     "literal_integer",
+    "literal_mapping",
     "literal_real",
     "literal_string",
     "optional_string",

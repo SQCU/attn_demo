@@ -26,24 +26,26 @@ def main() -> None:
     parser.add_argument("--omit-artifacts", action="store_true")
     arguments = parser.parse_args()
     require_retention_invocation()
-    configuration = load_configuration(arguments.configuration)
+    loaded_configuration = load_configuration(arguments.configuration)
     match (arguments.source_member, arguments.source_identity):
         case (None, None):
             pass
         case (str() as source_member, list() as source_identities):
-            configuration = merge_configuration(
-                configuration,
-                {
-                    "population": {
-                        "evaluation": {
-                            "members": {
-                                source_member: {
-                                    "source_identities": source_identities,
-                                }
+            loaded_configuration = loaded_configuration._replace(
+                values=merge_configuration(
+                    loaded_configuration.values,
+                    {
+                        "population": {
+                            "evaluation": {
+                                "members": {
+                                    source_member: {
+                                        "source_identities": source_identities,
+                                    }
+                                },
                             },
-                        }
-                    }
-                },
+                        },
+                    },
+                ),
             )
         case malformed:
             raise ValueError(
@@ -58,7 +60,7 @@ def main() -> None:
     print(
         evaluate_checkpoint(
             arguments.checkpoint,
-            configuration,
+            loaded_configuration.values,
             device_name=arguments.device,
             output_suffix=arguments.output_suffix,
             publish_artifacts=publish_artifacts,

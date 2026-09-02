@@ -8,15 +8,11 @@ from de_fault_transformer.factorized_projection import (
     ConfiguredLatentEmbedding,
     ConfiguredProjection,
 )
-from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQTokenLayout
 from torch import nn
 from src.data.header import PackedBasisLayout, PackedLiteralPrefixLayout
 
 from .packed_causal_transformer import PackedCausalTransformer
 from .projection_initialization import initialize_identity_projection_
-from .packed_literal_prefix import (
-    PackedLiteralPrefixEmbedding,
-)
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import (
     DecodedTaskBasisMetadata,
@@ -66,15 +62,8 @@ class TaskBasisDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        metadata_layout = IntegerMetadataRVQTokenLayout.from_config(
-            config.metadata_rvq
-        )
-        self.metadata_embedding = PackedLiteralPrefixEmbedding(
-            metadata_layout.vocabulary_limit
-            + config.intrinsic_sparsity_rvq.stage_count
-            * config.intrinsic_sparsity_rvq.codebook_size
-            + config.realized_sparsity_rvq.stage_count
-            * config.realized_sparsity_rvq.codebook_size,
+        self.metadata_embedding = nn.Embedding(
+            config.metadata_vocabulary_size,
             config.hidden_dim,
             device=device,
             dtype=dtype,

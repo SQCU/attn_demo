@@ -2,22 +2,19 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 from pathlib import Path
 
 import torch
 
-from src.artifact_publication import publish_file_atomic
+from src.artifact_publication import atomic_path_publication
 
 
-class VideoSink:
+class _VideoSink:
     """Write an ordered square RGB relation to H.264."""
 
     def __init__(self, path: Path, size: int, rate: int = 24) -> None:
         self.size = size
-        self._path = path
-        self._pending = path.with_name(f".{path.stem}.pending{path.suffix}")
         self._child = subprocess.Popen(
             [
                 "ffmpeg",
@@ -40,7 +37,7 @@ class VideoSink:
                 "yuv420p",
                 "-crf",
                 "18",
-                str(self._pending),
+                str(path),
             ],
             stdin=subprocess.PIPE,
         )
@@ -56,27 +53,12 @@ class VideoSink:
         returncode = self._child.wait()
         match returncode:
             case 0:
-                try:
-                    with self._pending.open("rb") as source:
-                        publish_file_atomic(
-                            self._path,
-                            lambda destination: shutil.copyfileobj(
-                                source,
-                                destination,
-                            ),
-                        )
-                finally:
-                    self._pending.unlink(missing_ok=True)
+                pass
             case _:
-                self._pending.unlink(missing_ok=True)
                 raise subprocess.CalledProcessError(
                     returncode,
                     self._child.args,
                 )
-
-
-def open_video_sink(path: str | Path, size: int, rate: int = 24) -> VideoSink:
-    return VideoSink(Path(path), size, rate)
 
 
 def write_rgb_video(
@@ -87,10 +69,11 @@ def write_rgb_video(
 ) -> None:
     """Write host-resident ``[T,H,W,3]`` selected artifact frames."""
 
-    sink = open_video_sink(path, int(frames.shape[1]), rate)
-    for frame in frames:
-        sink.write_frame(frame)
-    sink.close()
+    with atomic_path_publication(path) as pending:
+        sink = _VideoSink(pending, int(frames.shape[1]), rate)
+        for frame in frames:
+            sink.write_frame(frame)
+        sink.close()
 
 
-__all__ = ["VideoSink", "open_video_sink", "write_rgb_video"]
+__all__ = ["write_rgb_video"]

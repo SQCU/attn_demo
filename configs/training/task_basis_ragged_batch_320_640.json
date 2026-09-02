@@ -1,6 +1,0 @@
-{
-  "training": {
-    "microbatch_size": 320,
-    "batch_size": 640
-  }
-}

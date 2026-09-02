@@ -11,9 +11,11 @@ from codec.document_presentation import (
     SourceFormArtifactArrival,
     SourceFormArtifactIdentity,
     SourceFormImagePresentation,
-    publish_source_form_image_artifacts,
+    publish_source_form_artifacts,
+    source_form_image_stream,
 )
 from codec.field_temporal_metric_relation import (
+    SampledFieldSourceFormFunctional,
     packed_field_source_form_interpretation,
     selected_representative_packed_field_pairs,
 )
@@ -33,10 +35,11 @@ from src.data.header import (
 )
 
 
-_HAAR_SOURCE_FORM_FUNCTIONAL = (
-    "orthonormal_haar_2d_inverse_synthesis_raster_amplitude"
+HAAR_SOURCE_FORM_FUNCTIONAL = SampledFieldSourceFormFunctional(
+    "orthonormal_haar_2d_inverse_synthesis_raster_amplitude",
+    "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse",
 )
-_HAAR_PRESENTATION_FUNCTIONAL = (
+HAAR_PRESENTATION_FUNCTIONAL = (
     "raster_amplitude_after_orthonormal_haar_2d_inverse_synthesis"
 )
 
@@ -144,7 +147,7 @@ def finalize_haar_task_basis_interpretation(
                 source_identities,
                 target,
                 source_form_reconstruction,
-                functional_name=_HAAR_SOURCE_FORM_FUNCTIONAL,
+                functional=HAAR_SOURCE_FORM_FUNCTIONAL,
             )
         case _:
             raise ValueError(
@@ -176,29 +179,35 @@ def publish_haar_task_basis_evaluation_artifacts(
                     representative_source_identities,
                 )
             )
-            return publish_source_form_image_artifacts(
+            presentation = SourceFormImagePresentation(
+                int(configuration["image_size"]),
+                float(configuration["difference_magnification"]),
+            )
+            return publish_source_form_artifacts(
                 device,
                 selected,
-                target_fields,
-                reconstruction_fields,
+                source_form_image_stream(
+                    target_fields,
+                    reconstruction_fields,
+                    presentation,
+                ),
                 SourceFormArtifactIdentity(
                     source_case_identity,
-                    _HAAR_SOURCE_FORM_FUNCTIONAL,
-                    _HAAR_PRESENTATION_FUNCTIONAL,
+                    HAAR_SOURCE_FORM_FUNCTIONAL.basis_name,
+                    HAAR_PRESENTATION_FUNCTIONAL,
                     selection_preparation,
                     selection_replay_seed,
                     representative_source_identities,
                 ),
-                SourceFormImagePresentation(
-                    int(configuration["image_size"]),
-                    float(configuration["difference_magnification"]),
-                ),
+                presentation,
             )
         case _:
             return None
 
 
 __all__ = [
+    "HAAR_PRESENTATION_FUNCTIONAL",
+    "HAAR_SOURCE_FORM_FUNCTIONAL",
     "HaarTaskBasisInterpretationAccumulator",
     "accumulate_haar_task_basis_interpretation_span_",
     "accumulate_haar_task_basis_interpretation_target_cover_",

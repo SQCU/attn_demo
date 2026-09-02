@@ -8,7 +8,6 @@ import torch
 from .audio_chirplet_analysis import (
     AudioChirpletPCMRequest,
     AudioChirpletWindowAnalysisAuthority,
-    audio_chirplet_generator_requests_from_complete_rows,
     compile_audio_chirplet_pcm_request,
     compile_audio_chirplet_window_analysis_authority,
     compile_audio_complete_frame_document_layout,
@@ -17,10 +16,8 @@ from .audio_chirplet_analysis import (
 from .audio_chirplet_rate_authority import (
     AudioChirpletRateAuthorityPopulation,
     AudioChirpletRateAuthoritySelection,
-    PackedAudioChirpletDonorMetricReceipt,
     audio_chirplet_donor_prior,
     open_audio_chirplet_rate_authority,
-    select_audio_chirplet_donor_prior,
     select_audio_chirplet_rate_authority,
 )
 from .audio_chirplet_types import (
@@ -41,17 +38,6 @@ from .header import (
 )
 
 
-def audio_chirplet_row_statistical_coordinates(
-    window_family_ids: torch.Tensor,
-) -> PackedCoefficientRowStatisticalCoordinates:
-    """Map explicit window-family ordinals to the configured population row."""
-
-    return PackedCoefficientRowStatisticalCoordinates(
-        statistical_class_ids=torch.zeros_like(window_family_ids),
-        resolution_band_ids=window_family_ids,
-    )
-
-
 def audio_chirplet_coefficient_row_boundary(
     rows: PackedBasisRowLayout,
 ) -> PackedCoefficientRowBoundary:
@@ -61,8 +47,9 @@ def audio_chirplet_coefficient_row_boundary(
         torch.int64
     )
     return PackedCoefficientRowBoundary(
-        statistical_coordinates=audio_chirplet_row_statistical_coordinates(
-            window_families
+        statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
+            statistical_class_ids=torch.zeros_like(window_families),
+            resolution_band_ids=window_families,
         ),
     )
 
@@ -157,16 +144,14 @@ def realize_audio_chirplet_complete_coefficient_pdf(
     chirplet: AudioChirpletConfig,
     device: torch.device,
     maximum_rows_per_cover: int,
-) -> tuple[torch.Tensor, PackedAudioChirpletDonorMetricReceipt]:
+) -> torch.Tensor:
     """Realize the external Opus prior against an unchanged source plan."""
 
     return audio_chirplet_donor_prior(
         planned.task_basis.complete_layout,
         chirplet,
-        select_audio_chirplet_donor_prior(
-            population,
-            planned.source_authority.source_schedule,
-        ),
+        population,
+        planned.source_authority.source_schedule,
         device=device,
         maximum_rows_per_cover=maximum_rows_per_cover,
     )
@@ -181,36 +166,11 @@ def compile_requested_audio_chirplet_task_basis_values(
 ) -> AudioChirpletPCMRequest:
     """Lower stable complete storage positions to an exact pre-read request."""
 
-    prepared = planned.task_basis.complete_layout.prepared
-    storage_positions = complete_row_storage_positions.to(
-        dtype=torch.int64,
-        device=prepared.rows.addresses.device,
-    )
-    document_positions = prepared.rows.document_ids.index_select(
-        0,
-        storage_positions,
-    )
-    complete_row_positions = prepared.rows.complete_row_positions.index_select(
-        0,
-        storage_positions,
-    )
-    document_generators, generator_rows = (
-        audio_chirplet_generator_requests_from_complete_rows(
-            planned.task_basis.analysis_plan,
-            prepared.serialized_input_row_positions,
-            prepared.rows.document_offsets,
-            document_positions,
-            complete_row_positions,
-        )
-    )
     return compile_audio_chirplet_pcm_request(
         planned.task_basis.analysis_plan,
-        planned.source_authority.source_schedule.corpus_start_samples.to(
-            device=storage_positions.device
-        ),
-        document_positions,
-        document_generators,
-        generator_rows,
+        planned.task_basis.complete_layout,
+        planned.source_authority.source_schedule.corpus_start_samples,
+        complete_row_storage_positions,
     )
 
 
@@ -245,7 +205,6 @@ def materialize_requested_audio_chirplet_task_basis_values(
 
 __all__ = [
     "audio_chirplet_coefficient_row_boundary",
-    "audio_chirplet_row_statistical_coordinates",
     "compile_requested_audio_chirplet_task_basis_values",
     "materialize_requested_audio_chirplet_task_basis_values",
     "open_audio_chirplet_source",

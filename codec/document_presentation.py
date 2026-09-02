@@ -368,13 +368,15 @@ def source_form_audio_stream(
     )
 
 
-def _publish_source_form_stream(
+def publish_source_form_artifacts(
     device: torch.device,
     selected_documents: torch.Tensor,
     stream: tuple[tuple[str, torch.Tensor], ...],
     identity: SourceFormArtifactIdentity,
     presentation: SourceFormPresentation,
 ) -> SourceFormArtifactArrival | None:
+    """Publish one already-constructed terminal source-form tensor stream."""
+
     publisher = CudaNamedTensorArrivalPublisher(device)
     arrival = publisher.publish(
         (("representative_document_indices", selected_documents),) + stream
@@ -388,77 +390,6 @@ def _publish_source_form_stream(
                 identity,
                 presentation,
             )
-
-
-def publish_source_form_image_artifacts(
-    device: torch.device,
-    selected_documents: torch.Tensor,
-    target_fields: tuple[torch.Tensor, ...],
-    reconstruction_fields: tuple[torch.Tensor, ...],
-    identity: SourceFormArtifactIdentity,
-    presentation: SourceFormImagePresentation,
-) -> SourceFormArtifactArrival | None:
-    """Publish an explicitly selected image source form."""
-
-    return _publish_source_form_stream(
-        device,
-        selected_documents,
-        source_form_image_stream(
-            target_fields,
-            reconstruction_fields,
-            presentation,
-        ),
-        identity,
-        presentation,
-    )
-
-
-def publish_source_form_video_artifacts(
-    device: torch.device,
-    selected_documents: torch.Tensor,
-    target_frame_documents: tuple[torch.Tensor, ...],
-    reconstruction_frame_documents: tuple[torch.Tensor, ...],
-    identity: SourceFormArtifactIdentity,
-    presentation: SourceFormVideoPresentation,
-) -> SourceFormArtifactArrival | None:
-    """Publish an explicitly selected time-native video source form."""
-
-    return _publish_source_form_stream(
-        device,
-        selected_documents,
-        source_form_video_stream(
-            target_frame_documents,
-            reconstruction_frame_documents,
-            device,
-            presentation,
-        ),
-        identity,
-        presentation,
-    )
-
-
-def publish_source_form_audio_artifacts(
-    device: torch.device,
-    selected_documents: torch.Tensor,
-    target_waveforms: tuple[torch.Tensor, ...],
-    reconstruction_waveforms: tuple[torch.Tensor, ...],
-    identity: SourceFormArtifactIdentity,
-    presentation: SourceFormAudioPresentation,
-) -> SourceFormArtifactArrival | None:
-    """Publish source-form audio and its time-indexed difference video."""
-
-    return _publish_source_form_stream(
-        device,
-        selected_documents,
-        source_form_audio_stream(
-            target_waveforms,
-            reconstruction_waveforms,
-            device,
-            presentation,
-        ),
-        identity,
-        presentation,
-    )
 
 
 def _write_rgb_plane(
@@ -769,7 +700,8 @@ __all__ = [
     "SourceFormImagePresentation",
     "SourceFormVideoPresentation",
     "consume_source_form_artifacts",
-    "publish_source_form_audio_artifacts",
-    "publish_source_form_image_artifacts",
-    "publish_source_form_video_artifacts",
+    "publish_source_form_artifacts",
+    "source_form_audio_stream",
+    "source_form_image_stream",
+    "source_form_video_stream",
 ]

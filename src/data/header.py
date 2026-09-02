@@ -20,9 +20,9 @@ The one concept-per-definition map:
   anyone may import.
 - Documents -> coefficients: each source compiles one value-free declared
   document layout through `lower_declared_document_layout`, completes the
-  shared topology through `complete_task_basis_document_layout`, and supplies
-  bounded row-energy covers to `complete_task_basis_coefficient_statistics`.
-  Selected values attach only through
+  shared topology through `complete_task_basis_document_layout`, and the
+  integration fold consumes bounded complete-value covers through
+  `complete_task_basis_documents_from_row_energy`. Selected values attach only through
   `materialize_selected_task_basis_documents`.
 - Coefficients -> model: `task_basis_encoder_packet` is the only
   presentation of coefficients and metadata to the transformer. Neural
@@ -67,8 +67,6 @@ The one concept-per-definition map:
 """
 
 from __future__ import annotations
-
-import torch
 
 from .haar import (
     analyze_requested_haar_support,
@@ -127,7 +125,6 @@ from .basis_rows import (
     live_row_energy,
     live_scalar_mask,
     PackedBasisRows,
-    RealizedTaskBasisSelectionRateReceipt,
     align_basis_rows,
     basis_complete_row_membership,
     basis_row_layout_document_runtime_scalar_counts,
@@ -151,8 +148,7 @@ from .document_lowering import (
     SelectedTaskBasisDocuments,
     TaskBasisGeometryLayout,
     complete_task_basis_document_layout,
-    complete_task_basis_coefficient_statistics,
-    complete_task_basis_documents_from_statistics,
+    complete_task_basis_documents_from_row_energy,
     concatenate_geometry_payload_rows,
     empty_geometry_payload_rows,
     lower_declared_document_layout,
@@ -160,7 +156,6 @@ from .document_lowering import (
 )
 from .immutable_artifact_identity import (
     FrozenEpsilonZTCModelAuthority,
-    canonical_immutable_tensor_product_sha256,
     canonical_json_sha256,
     immutable_source_member_authority_sha256,
 )
@@ -184,10 +179,8 @@ from .dataset_service import (
     dataset_discovery_config_mapping,
 )
 from .rate_distortion_prior import (
-    RateDistortionPriorRows,
     accumulate_rate_distortion_prior_cover_,
     allocate_rate_distortion_prior_accumulator,
-    finalize_rate_distortion_prior_accumulator,
     initialize_rate_distortion_prior_reference_cover_,
 )
 from .coefficient_population_preconditioning import (
@@ -276,6 +269,7 @@ from .task_basis_types import (
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisMicrobatch,
     PreparedTaskBasisSourceGroup,
+    PreparedTaskBasisTarget,
     RealizedTaskBasisSource,
     TaskBasisSourceValueAuthority,
     TaskBasisValueMaterializationAuthority,
@@ -307,6 +301,7 @@ from .product_refinement import (
     dyadic_product_schedule,
     lexicographic_relation_order,
     pack_product_refinement_indices,
+    plane_morton_order,
     refinement_schedule_event_rows,
     schedule_morton_digits,
 )
@@ -331,7 +326,6 @@ from .task_metric_relation import (
     allocate_task_basis_coefficient_metric_accumulator,
     basis_coefficient_metric_cover,
     finalize_task_basis_coefficient_metric_accumulator,
-    normalized_group_histogram_kl,
     task_metric_table,
     task_basis_coordinate_metric_relation,
     packed_task_metric_coordinate_rows,
@@ -353,10 +347,6 @@ from .audio_chirplet_synthesis import (
     recovered_audio_chirplet_functional,
 )
 from .audio_media import PackedAudioClips
-from .audio_waveform_relation import (
-    AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
-    measure_audio_waveform_synthesis_relation,
-)
 from .haar_source_form import (
     HAAR_SYNTHESIS_LEVEL_COUNT_RECORD,
     HaarRasterSynthesisAccumulator,
@@ -366,54 +356,10 @@ from .haar_source_form import (
     finalize_haar_raster_synthesis_accumulator,
     haar_synthesis_geometry,
 )
-
-
-def schedule_morton_order(
-    coordinates: torch.Tensor,
-    schedule: ProductRefinementSchedule,
-) -> torch.Tensor:
-    """Order finest-lattice coordinates by their declared-schedule digits."""
-
-    return lexicographic_relation_order(
-        schedule_morton_digits(coordinates, schedule)
-    )
-
-
-def plane_morton_order(
-    height: int,
-    width: int,
-    device: torch.device | str | None = None,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """The 2-D plane instance of the declared synchronized dyadic order.
-
-    Returns ``(order, inverse)``: ``order`` maps Morton rank to row-major
-    plane index; ``inverse`` maps plane index to rank. Identical to the
-    generic schedule order on two axes — there is no separate 2-D Morton
-    implementation in this repository.
-    """
-
-    schedule = dyadic_product_schedule(torch.tensor([height, width]), 0)
-    rows, columns = torch.meshgrid(
-        torch.arange(height, dtype=torch.int64, device=device),
-        torch.arange(width, dtype=torch.int64, device=device),
-        indexing="ij",
-    )
-    coordinates = torch.stack(
-        (rows.reshape(-1), columns.reshape(-1)),
-        dim=1,
-    )
-    order = schedule_morton_order(coordinates, schedule)
-    inverse = torch.empty_like(order)
-    inverse.scatter_(
-        0,
-        order,
-        torch.arange(order.shape[0], dtype=torch.int64, device=order.device),
-    )
-    return order, inverse
+from .haar_coefficient_source import compile_haar_task_basis_layout
 
 
 __all__ = [
-    "AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL",
     "box_muller_normal",
     "coordinate_uniforms",
     "counter_uniforms",
@@ -483,7 +429,6 @@ __all__ = [
     "HaarSynthesisGeometry",
     "HaarRasterSynthesisAccumulator",
     "HAAR_SYNTHESIS_LEVEL_COUNT_RECORD",
-    "RealizedTaskBasisSelectionRateReceipt",
     "SelectedTaskBasisDocumentLayout",
     "SelectedTaskBasisDocuments",
     "TaskMetricRelation",
@@ -522,6 +467,7 @@ __all__ = [
     "PreparedTaskBasisEvaluationMicrobatch",
     "PreparedTaskBasisMicrobatch",
     "PreparedTaskBasisSourceGroup",
+    "PreparedTaskBasisTarget",
     "RealizedTaskBasisSource",
     "TaskBasisSourceValueAuthority",
     "TaskBasisValueMaterializationAuthority",
@@ -534,7 +480,6 @@ __all__ = [
     "basis_rows_with_values",
     "basis_graph_field_document_relation",
     "bind_configured_coefficient_preconditioning",
-    "canonical_immutable_tensor_product_sha256",
     "canonical_json_sha256",
     "coefficient_row_budget_interval",
     "complete_coefficient_row_selection_layout",
@@ -578,8 +523,8 @@ __all__ = [
     "compile_audio_chirplet_window_pyramid_structure",
     "compile_audio_chirplet_window_support",
     "complete_task_basis_document_layout",
-    "complete_task_basis_coefficient_statistics",
-    "complete_task_basis_documents_from_statistics",
+    "compile_haar_task_basis_layout",
+    "complete_task_basis_documents_from_row_energy",
     "concatenate_geometry_payload_rows",
     "document_coefficient_row_budgets",
     "coefficient_row_budget_distribution_log_epsilon_probability_measure",
@@ -620,11 +565,9 @@ __all__ = [
     "right_closed_counter_uniforms",
     "refinement_schedule_event_rows",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
-    "RateDistortionPriorRows",
     "UniformIntegerCoefficientRowBudgetDistribution",
     "accumulate_rate_distortion_prior_cover_",
     "allocate_rate_distortion_prior_accumulator",
-    "finalize_rate_distortion_prior_accumulator",
     "initialize_rate_distortion_prior_reference_cover_",
     "precondition_coefficient_values",
     "prepare_epsilon_ztc_relation",
@@ -641,7 +584,6 @@ __all__ = [
     "task_basis_microbatch_source_groups",
     "uniform_task_basis_microbatch_selections",
     "uniform_complete_coefficient_row_pdf",
-    "normalized_group_histogram_kl",
     "open_frozen_epsilon_ztc_model_artifact_catalog",
     "grouped_mean",
     "grouped_sum",
@@ -653,5 +595,4 @@ __all__ = [
     "load_verified_frozen_epsilon_ztc_checkpoint_envelope",
     "unsigned_remainder",
     "audio_chirplet_root_time_extent",
-    "measure_audio_waveform_synthesis_relation",
 ]

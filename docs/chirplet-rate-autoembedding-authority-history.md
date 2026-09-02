@@ -2,6 +2,12 @@
 
 Status: binding recovered history and correction ledger, 2026-08-28.
 
+Dated module, configuration, figure, and receipt paths below identify the
+revision being discussed. They are not live import names, compatibility
+surfaces, or instructions to restore a deleted implementation. Current
+implementation ownership is determined by `src/data/header.py` and the current
+execution contract named immediately below.
+
 This note records the ordered backbone chirplet data flow and the separate
 trunk-free autoembedding data flow. They share population preconditioning and
 the production coefficient embedding/unembedding but not an objective,

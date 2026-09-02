@@ -1,0 +1,27 @@
+{
+  "imports": [
+    {
+      "merge": "configs/training/task_basis_uniform_4096_ragged_batch_320_640.json"
+    }
+  ],
+  "training": {
+    "maximum_training_seconds": 600.0,
+    "optimizer": {
+      "learning_rate": 0.00017,
+      "header_rvq_learning_rate_multiplier": 50.0,
+      "betas": [
+        0.9,
+        0.95
+      ],
+      "epsilon": 1e-08,
+      "weight_decay": 0.0001,
+      "fp32_gradient_bucket_megabytes": 32,
+      "wallclock_onecycle": {
+        "warmup_fraction": 0.05,
+        "initial_divisor": 10.0,
+        "final_divisor": 0.5
+      },
+      "maximum_gradient_norm": 8.0
+    }
+  }
+}

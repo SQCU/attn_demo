@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import math
-import time
 from typing import NamedTuple
 
 import torch
@@ -100,18 +99,6 @@ class TaskMetricRelationArrival(NamedTuple):
     layout: TaskMetricRelationArrivalLayout
     integers: Arrival[torch.Tensor]
     floating: Arrival[torch.Tensor]
-
-
-class TaskMetricRelationArrivalQueueStatistics(NamedTuple):
-    """Cumulative bounded-transport costs at a queue boundary."""
-
-    publication_count: int
-    backpressure_wait_count: int
-    backpressure_wait_seconds: float
-    terminal_drain_count: int
-    terminal_drain_seconds: float
-    pending_arrival_count: int
-    ready_receipt_count: int
 
 
 _TASK_METRIC_SUMMARY_CHUNK_ROWS = 65536
@@ -390,19 +377,13 @@ class TaskMetricRelationArrivalPublisher:
                 )
         arrivals = self._publisher.publish(writes, stream)
         return TaskMetricRelationArrival(layout, *arrivals)
-
-
-def _retain_arrived_metric_tensor(values: torch.Tensor) -> torch.Tensor:
-    return values.clone()
-
-
 def consume_task_metric_relation_arrival(
     arrival: TaskMetricRelationArrival,
 ) -> TaskMetricRelationHostReceipt:
     """Wait only at the terminal consumer and retain leased host values."""
 
-    integers = arrival.integers.wait_consume(_retain_arrived_metric_tensor)
-    floating = arrival.floating.wait_consume(_retain_arrived_metric_tensor)
+    integers = arrival.integers.wait_consume(torch.Tensor.clone)
+    floating = arrival.floating.wait_consume(torch.Tensor.clone)
     tables = []
     for layout in arrival.layout.tables:
         metric_count = len(layout.schema.metric_names)
@@ -455,25 +436,15 @@ class TaskMetricRelationArrivalQueue:
     """Retain at most two live arrivals and drain only under backpressure."""
 
     __slots__ = (
-        "_backpressure_wait_count",
-        "_backpressure_wait_seconds",
         "_pending",
-        "_publication_count",
         "_publisher",
         "_receipts",
-        "_terminal_drain_count",
-        "_terminal_drain_seconds",
     )
 
     def __init__(self, device: torch.device) -> None:
         self._publisher = TaskMetricRelationArrivalPublisher(device)
         self._pending: list[TaskMetricRelationArrival] = []
         self._receipts: list[TaskMetricRelationHostReceipt] = []
-        self._publication_count = 0
-        self._backpressure_wait_count = 0
-        self._backpressure_wait_seconds = 0.0
-        self._terminal_drain_count = 0
-        self._terminal_drain_seconds = 0.0
 
     def _consume_oldest(self) -> None:
         match self._pending:
@@ -489,10 +460,7 @@ class TaskMetricRelationArrivalQueue:
                 )
 
     def _consume_backpressure(self) -> None:
-        started = time.perf_counter()
         self._consume_oldest()
-        self._backpressure_wait_seconds += time.perf_counter() - started
-        self._backpressure_wait_count += 1
 
     def publish(self, relation: TaskMetricRelation) -> None:
         match self._publisher.publish(relation):
@@ -501,17 +469,13 @@ class TaskMetricRelationArrivalQueue:
                 self.publish(relation)
             case arrival:
                 self._pending.append(arrival)
-                self._publication_count += 1
 
     def _consume_remaining(self) -> None:
         match self._pending:
             case []:
                 pass
             case _:
-                started = time.perf_counter()
                 self._consume_oldest()
-                self._terminal_drain_seconds += time.perf_counter() - started
-                self._terminal_drain_count += 1
                 self._consume_remaining()
 
     def take_ready_receipts(
@@ -520,17 +484,6 @@ class TaskMetricRelationArrivalQueue:
         ready = tuple(self._receipts)
         self._receipts.clear()
         return ready
-
-    def statistics(self) -> TaskMetricRelationArrivalQueueStatistics:
-        return TaskMetricRelationArrivalQueueStatistics(
-            publication_count=self._publication_count,
-            backpressure_wait_count=self._backpressure_wait_count,
-            backpressure_wait_seconds=self._backpressure_wait_seconds,
-            terminal_drain_count=self._terminal_drain_count,
-            terminal_drain_seconds=self._terminal_drain_seconds,
-            pending_arrival_count=len(self._pending),
-            ready_receipt_count=len(self._receipts),
-        )
 
     def finish(self) -> tuple[TaskMetricRelationHostReceipt, ...]:
         self._consume_remaining()

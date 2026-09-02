@@ -1,16 +1,7 @@
 {
-  "imports": [
-    {"merge": "configs/presentation/task_basis_metric_figures.json"}
-  ],
   "presentation": {
     "members": {
       "motion_chirplet": {
-        "training_trajectory_selection": {
-          "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
-          "coefficient_row_budget": 4096
-        },
-        "training_trajectory_replay_seed": 92756,
-        "difference_magnification": 4.0,
         "video_size": 256,
         "video_frame_rate": 12,
         "cases": [

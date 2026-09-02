@@ -10,6 +10,28 @@ a navigation aid and may not establish or override behavior.
 >
 > — User, 2026-08-29
 
+## Historical post-run evidence direction
+
+The deleted `.claude/skills/post-run-review/SKILL.md` coupled the following
+user quotation to agent-authored instructions for obsolete
+`figures/evidence_mirror` and route-matrix paths. The quotation is preserved
+here as history; the agent checklist is not. Current run outputs and their
+Mac-side retention closure are defined by `AGENTS.md`,
+`docs/training-batch-autoembedding-and-presentation-requirements.md`, and
+`docs/remote-experiment-evidence-durability.md`.
+
+> if there's no figures from the run, the run did not happen.
+> if there is no mean and variance on a reported measure, no statistics
+> took place. yes, this includes MSE. yes, if you mean reduce the mean
+> reduced error of image statistics and don't know the variance of the
+> pre reduction mse, the run didn't happen.
+> if there is no measurement of autoencoding by rate, even text in text
+> out ocr recovery, the run did not happen. yes, that means you need to
+> know the variance of the rate measure and figures demonstrating what
+> this variation looks like or the run triply did not happen.
+>
+> — User, 2026-08-21
+
 ## No tests without one-test user authorization
 
 > “also delete every single test in the repository and update your agentfiles and memoryfiles and so on to articulate that you do not get to add any test to the repository without a specific block quoted user originated citation giving that one test permission to exist.”

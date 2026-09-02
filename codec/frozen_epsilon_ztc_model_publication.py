@@ -24,9 +24,9 @@ from codec.task_basis_checkpoint_state import (
 )
 from src.data.dataset_service import (
     DatasetBlobDescriptor,
-    DatasetDescriptor,
-    dataset_descriptor_mapping,
+    PublishedDatasetReplica,
     make_dataset_descriptor,
+    publish_dataset_descriptor,
 )
 from src.data.header import (
     FROZEN_EPSILON_ZTC_MODEL_CHECKPOINT_BLOB,
@@ -45,9 +45,7 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 
 class PublishedFrozenEpsilonZTCModelArtifact(NamedTuple):
-    directory: Path
-    descriptor_path: Path
-    descriptor: DatasetDescriptor
+    replica: PublishedDatasetReplica
     manifest: FrozenEpsilonZTCModelArtifactManifest
 
 
@@ -215,16 +213,13 @@ def publish_checkpoint_frozen_epsilon_ztc_model_artifact(
             ),
         ),
     )
-    descriptor_path = directory / FROZEN_EPSILON_ZTC_MODEL_DESCRIPTOR_FILE
-    descriptor_bytes = (
-        json.dumps(dataset_descriptor_mapping(descriptor), indent=2) + "\n"
-    ).encode("utf-8")
     _clean_committed_repository_revision(producer_revision)
-    write_bytes_atomic(descriptor_path, descriptor_bytes)
     return PublishedFrozenEpsilonZTCModelArtifact(
-        directory,
-        descriptor_path,
-        descriptor,
+        publish_dataset_descriptor(
+            directory,
+            descriptor,
+            filename=FROZEN_EPSILON_ZTC_MODEL_DESCRIPTOR_FILE,
+        ),
         manifest,
     )
 

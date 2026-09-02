@@ -14,8 +14,6 @@ from .header import (
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
     PackedBasisRowLayout,
-)
-from .haar_coefficient_source import (
     compile_haar_task_basis_layout,
 )
 from .sources.dragon import (
@@ -169,18 +167,15 @@ def materialize_requested_haar_task_basis_values(
 ) -> torch.Tensor:
     """Read and analyze only the compiled Haar support union."""
 
-    match request:
-        case HaarTaskBasisValueRequest(addresses, document_ids):
-            pass
     values = torch.empty(
-        addresses.shape[0],
+        request.addresses.shape[0],
         source.authority.channels,
         dtype=source.execution.dtype,
         device=source.execution.device,
     )
     for document_position, document in enumerate(plan.documents):
         requested_positions = torch.nonzero(
-            document_ids.eq(document_position)
+            request.document_ids.eq(document_position)
         ).flatten()
         match requested_positions.shape[0]:
             case 0:
@@ -189,7 +184,7 @@ def materialize_requested_haar_task_basis_values(
                 requested_values = analyze_requested_dragon_haar_rows(
                     source,
                     document,
-                    addresses.index_select(
+                    request.addresses.index_select(
                         0,
                         requested_positions,
                     ),

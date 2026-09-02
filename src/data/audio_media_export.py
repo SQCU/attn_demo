@@ -6,17 +6,31 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from src.artifact_publication import atomic_binary_publication, write_json_atomic
+from src.artifact_publication import (
+    atomic_binary_publication,
+    file_sha256,
+    write_json_atomic,
+)
+from .dataset_service import (
+    DatasetBlobDescriptor,
+    PublishedDatasetReplica,
+    make_dataset_descriptor,
+    publish_dataset_descriptor,
+)
+
+
+AUDIO_MEDIA_DESCRIPTOR_FILE = "dataset_descriptor.json"
 
 
 def extract_normalized_audio_population(
     source_paths: Sequence[str | Path],
     output_directory: str | Path,
     *,
+    dataset_identity: str,
     sample_rate: int,
     channel_count: int,
     stream_index: int,
-) -> Path:
+) -> PublishedDatasetReplica:
     """Decode media into one offset-addressed interleaved float32 corpus."""
 
     directory = Path(output_directory)
@@ -62,7 +76,6 @@ def extract_normalized_audio_population(
             records.append(
                 {
                     "artifact_id": artifact_id,
-                    "source_path": str(Path(source).resolve()),
                     "stream_index": stream_index,
                     "corpus_sample_offset": sample_offset,
                     "sample_count": sample_count,
@@ -83,7 +96,25 @@ def extract_normalized_audio_population(
         },
         indent=2,
     )
-    return manifest_path
+    descriptor = make_dataset_descriptor(
+        dataset_identity,
+        tuple(
+            DatasetBlobDescriptor(
+                path.name,
+                file_sha256(path),
+                path.stat().st_size,
+            )
+            for path in (manifest_path, corpus_path)
+        ),
+    )
+    return publish_dataset_descriptor(
+        directory,
+        descriptor,
+        filename=AUDIO_MEDIA_DESCRIPTOR_FILE,
+    )
 
 
-__all__ = ["extract_normalized_audio_population"]
+__all__ = [
+    "AUDIO_MEDIA_DESCRIPTOR_FILE",
+    "extract_normalized_audio_population",
+]

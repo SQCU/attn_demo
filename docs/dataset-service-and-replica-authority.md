@@ -54,8 +54,11 @@ an experiment or model configuration. For example:
 python3 tools/serve_dataset_replicas.py \
   --dataset-descriptor <durable-replica>/dataset_descriptor.json \
   --replica-root <durable-replica> \
+  --host 0.0.0.0 \
   --port 49751 \
-  --workers 2
+  --workers 2 \
+  --multicast-group 239.77.12.1 \
+  --multicast-port 49750
 ```
 
 The descriptor supplies dataset identity, digest, blob names, byte counts,

@@ -351,6 +351,22 @@ def pack_basis_encoder_packets(
     ``complete_row_storage_positions`` carries the distinct packed namespace.
     """
 
+    match packets:
+        case (packet,):
+            complete_row_count = packet.complete_layout.rows.addresses.shape[0]
+            return PackedBasisEncoderPackets(
+                encoder=packet,
+                complete_row_route=PackedBasisCompleteRowRoute(
+                    source_complete_row_offsets=torch.as_tensor(
+                        (0, complete_row_count),
+                        dtype=torch.int64,
+                        device=packet.complete_layout.rows.addresses.device,
+                    ),
+                ),
+            )
+        case _:
+            pass
+
     complete_layouts = tuple(packet.complete_layout for packet in packets)
     intrinsic_fields = tuple(packet.intrinsic_sparsity for packet in packets)
     realized_fields = tuple(packet.realized_sparsity for packet in packets)

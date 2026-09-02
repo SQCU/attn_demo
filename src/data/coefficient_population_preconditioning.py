@@ -197,17 +197,20 @@ def _pack_coefficient_population_sigma(
     )
 
 
-def _bind_coefficient_population_preconditioning(
-    population: PackedCoefficientPopulationSigma,
-    complete_row_coordinates: PackedCoefficientRowStatisticalCoordinates,
+def bind_configured_coefficient_preconditioning(
+    configuration: CoefficientPopulationPreconditioning,
+    boundary: PackedCoefficientRowBoundary,
+    device: torch.device,
 ) -> PackedCoefficientPreconditioning:
-    """Bind every complete row to exactly one sparse population table row.
+    """Bind configured corpus RMS to every complete row exactly once.
 
     Missing and duplicate matches are rejected at this source-side lowering
     boundary.  There is no identity sigma, nearest band, source-name branch,
     graph-stage inference, or other fallback.
     """
 
+    population = _pack_coefficient_population_sigma(configuration, device)
+    complete_row_coordinates = boundary.statistical_coordinates
     match (
         population.statistical_class_ids.ndim,
         population.resolution_band_ids.ndim,
@@ -332,19 +335,6 @@ def _bind_coefficient_population_preconditioning(
     return PackedCoefficientPreconditioning(
         population=population,
         complete_row_sigma_positions=sigma_positions,
-    )
-
-
-def bind_configured_coefficient_preconditioning(
-    configuration: CoefficientPopulationPreconditioning,
-    boundary: PackedCoefficientRowBoundary,
-    device: torch.device,
-) -> PackedCoefficientPreconditioning:
-    """Bind fixed corpus RMS by the source-declared row foreign key."""
-
-    return _bind_coefficient_population_preconditioning(
-        _pack_coefficient_population_sigma(configuration, device),
-        boundary.statistical_coordinates,
     )
 
 
