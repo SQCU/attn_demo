@@ -539,7 +539,7 @@ def _prepare_member_evaluation_population(
         presentation=presentation,
         source_identities=evaluation_source_identities,
         analyzed_source=analyze_task_basis_source(
-            member,
+            member.source_case,
             source,
             source_plan,
         ),

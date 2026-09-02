@@ -1,0 +1,8 @@
+{
+  "imports": [
+    {"merge": "configs/sit_continuous_model_default.json"},
+    {"merge": "configs/data/sources/haar_tinystories.json"},
+    {"merge": "configs/data/populations/haar_tinystories_uniform_v1.json"},
+    {"merge": "configs/deployment/nkcut2_tinystories_dataset_loopback_seed.json"}
+  ]
+}

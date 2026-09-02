@@ -1,0 +1,25 @@
+{
+  "imports": [
+    {"merge": "configs/data/populations/uniform_task_basis_source_microbatches_v1.json"}
+  ],
+  "population": {
+    "training": {
+      "members": {
+        "haar_tinystories": {
+          "first_source_identity": 0,
+          "source_identity_period": null
+        }
+      }
+    },
+    "evaluation": {
+      "members": {
+        "haar_tinystories": {
+          "source_identities": [
+            859, 735, 795, 1022, 924, 927, 892, 121,
+            1301, 1444, 1523, 1687, 1750, 1808, 1911, 2042
+          ]
+        }
+      }
+    }
+  }
+}

@@ -276,7 +276,7 @@ def prepare_task_basis_autoencoding_microbatch(
             group.source_identities,
         )
         analyzed = analyze_task_basis_source(
-            member,
+            member.source_case,
             sources[member.name],
             planned,
         )
@@ -368,7 +368,7 @@ def prepare_task_basis_autoembedding_microbatch(
                 shard_identities,
             )
             analyzed = analyze_task_basis_source(
-                member,
+                member.source_case,
                 sources[member.name],
                 planned,
             )
@@ -385,7 +385,7 @@ def prepare_task_basis_autoembedding_microbatch(
                 selection_preparation,
                 selection_replay_seed,
             )
-            selected_values = _acquire_task_basis_source_values(
+            selected_values = materialize_planned_task_basis_source_values(
                 member.source_case,
                 sources[member.name],
                 planned,
@@ -883,7 +883,7 @@ def _estimator_epsilon_ztc_complete_coefficient_row_pdfs(
     )
 
 
-def _acquire_task_basis_source_values(
+def materialize_planned_task_basis_source_values(
     source_case: TaskBasisSourceCase,
     source: object,
     planned: object,
@@ -1061,7 +1061,7 @@ def _fold_task_basis_source_complete_values(
             dtype=torch.int64,
             device=rows.addresses.device,
         )
-        values = _acquire_task_basis_source_values(
+        values = materialize_planned_task_basis_source_values(
             source_case,
             source,
             planned,
@@ -1189,13 +1189,12 @@ def _realize_task_basis_complete_coefficient_pdf(
 
 
 def analyze_task_basis_source(
-    source_member: TaskBasisSourceMember,
+    source_case: TaskBasisSourceCase,
     source: object,
     planned: object,
 ) -> AnalyzedTaskBasisSource:
     """Bind selection-invariant value-free layout without acquiring values."""
 
-    source_case = source_member.source_case
     complete_layout = _task_basis_source_complete_layout(source_case, planned)
     return AnalyzedTaskBasisSource(
         source_authority=TaskBasisSourceValueAuthority(
@@ -1471,7 +1470,7 @@ def materialize_task_basis_values(
                         source_plan,
                     ):
                         pass
-                member_values = _acquire_task_basis_source_values(
+                member_values = materialize_planned_task_basis_source_values(
                     source_case,
                     source,
                     source_plan,
@@ -1710,7 +1709,7 @@ def _materialize_haar_source_form_target(
                         f"a complete Haar synthesis domain: {malformed!r}"
                     )
             complete_layout = source_group.complete_layout
-            values = _acquire_task_basis_source_values(
+            values = materialize_planned_task_basis_source_values(
                 source_case,
                 source,
                 plan,
@@ -2071,6 +2070,7 @@ __all__ = [
     "finalize_packed_conditioned_task_basis_metric_accumulators",
     "interpret_task_basis_output",
     "open_task_basis_source",
+    "materialize_planned_task_basis_source_values",
     "materialize_task_basis_values",
     "pack_prepared_task_basis_autoencodings",
     "plan_task_basis_source",

@@ -1,0 +1,125 @@
+{
+  "imports": [
+    {"merge": "configs/data/datasets/tinystories_text_source_v1.json"}
+  ],
+  "task_basis_source_members": {
+    "haar_tinystories": {
+      "task_basis_source": {
+        "name": "orthonormal_haar_2d_v1",
+        "haar": {
+          "support_rms_law": "document_coefficient_row_l2_rms_v1"
+        }
+      },
+      "source": {
+        "case": "tinystories_text_source_v1",
+        "discovery": {
+          "multicast_group": "239.77.12.1",
+          "multicast_port": 49750,
+          "discovery_timeout_seconds": 2.0,
+          "range_timeout_seconds": 120.0,
+          "range_retry_count": 5,
+          "desired_replica_count": 1,
+          "range_worker_count": 8,
+          "seed_endpoints": []
+        },
+        "corpus": {
+          "manifest_blob": "tinystories_train_byte_spans_v4_manifest.json",
+          "mirror_blob": "TinyStories-train.txt",
+          "rewrite_blob": "scheherazade.jsonl"
+        },
+        "glyphs": {
+          "manifest_blob": "tinystories_glyph_coverage_pillow_basic_v1_manifest.json"
+        },
+        "sampling_seed": 20260803,
+        "layout": {
+          "policies": [
+            {
+              "name": "complete_column",
+              "mass": 1.0,
+              "origin": "pinned",
+              "wrapping": "greedy_words",
+              "content": "fit_complete",
+              "scale": "continuous_max_fit",
+              "coordinates": "scene",
+              "text_div": "column_count",
+              "padding": "domain_fraction",
+              "padding_fraction": 0.055,
+              "padding_units": 0.0,
+              "line_spacing": 1.25,
+              "text_area_fraction_range": [1.0, 1.0],
+              "minimum_line_em_count": 0.0,
+              "candidate_scales": [],
+              "candidate_column_counts": [1]
+            },
+            {
+              "name": "complete_story_negative_space",
+              "mass": 1.0,
+              "origin": "uniform_within_div",
+              "wrapping": "greedy_words",
+              "content": "fit_complete",
+              "scale": "continuous_max_fit",
+              "coordinates": "scene",
+              "text_div": "area_fraction",
+              "padding": "domain_fraction",
+              "padding_fraction": 0.055,
+              "padding_units": 0.0,
+              "line_spacing": 1.25,
+              "text_area_fraction_range": [0.05, 0.35],
+              "minimum_line_em_count": 0.0,
+              "candidate_scales": [],
+              "candidate_column_counts": [1]
+            },
+            {
+              "name": "complete_story_full_div",
+              "mass": 1.0,
+              "origin": "pinned",
+              "wrapping": "greedy_words",
+              "content": "fit_complete",
+              "scale": "continuous_max_fit",
+              "coordinates": "scene",
+              "text_div": "inset_domain",
+              "padding": "domain_fraction",
+              "padding_fraction": 0.055,
+              "padding_units": 0.0,
+              "line_spacing": 1.25,
+              "text_area_fraction_range": [1.0, 1.0],
+              "minimum_line_em_count": 0.0,
+              "candidate_scales": [],
+              "candidate_column_counts": [1]
+            }
+          ]
+        },
+        "geometry": {
+          "case": "open_dyadic_constant_budget_v1",
+          "minimum_aspect_ratio": 0.25,
+          "maximum_aspect_ratio": 4.0,
+          "depth_step_probability": 0.5
+        },
+        "query_depth": {
+          "case": "target_coarsest_minimum_levels_v1",
+          "target_coarsest_dimension": 16,
+          "minimum_levels": 3
+        },
+        "foreground_rgb": [
+          [12, 18, 25],
+          [25, 12, 31],
+          [8, 31, 24]
+        ],
+        "chromatic": {
+          "probability": 0.25,
+          "contrast": 1.5,
+          "delay_pixels": [0.75, 1.5, 3.0, 6.0]
+        },
+        "background": {
+          "case": "solid_v1",
+          "mass": 1.0,
+          "rgb": [
+            [250, 248, 242],
+            [238, 246, 252],
+            [247, 241, 252]
+          ]
+        }
+      }
+    }
+  }
+}
