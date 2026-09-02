@@ -241,11 +241,11 @@ def prepare_text_documents_out(
 
     face = (
         _draw(identity, sampling_seed, tl.full(identity.shape, 3, tl.int64))
-        % face_count
+        % face_count.to(tl.uint64)
     ).to(tl.int64)
     foreground_index = (
         _draw(identity, sampling_seed, tl.full(identity.shape, 6, tl.int64))
-        % foreground_count
+        % foreground_count.to(tl.uint64)
     ).to(tl.int64)
     red = tl.load(foreground_rgb + foreground_index * 3, mask=active, other=0)
     green = tl.load(foreground_rgb + foreground_index * 3 + 1, mask=active, other=0)
@@ -265,7 +265,7 @@ def prepare_text_documents_out(
     )
     delay_index = (
         _draw(identity, sampling_seed, tl.full(identity.shape, 11, tl.int64))
-        % tl.maximum(chromatic_delay_count, 1)
+        % tl.maximum(chromatic_delay_count, 1).to(tl.uint64)
     ).to(tl.int64)
     delay = tl.load(
         chromatic_delays + delay_index,
