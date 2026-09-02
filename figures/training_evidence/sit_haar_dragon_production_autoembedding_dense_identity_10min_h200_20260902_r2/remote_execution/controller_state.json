@@ -1,0 +1,10 @@
+{
+  "schema": "attn-demo.remote-controller-state/v1",
+  "time": "2026-09-02T07:04:49.787087+00:00",
+  "island": "ws-1",
+  "run_name": "sit_haar_dragon_production_autoembedding_dense_identity_10min_h200_20260902_r2-699f17d225b92234",
+  "invocation_sha256": "699f17d225b9223433b8f9e04fd0dbcb08ba8769e2c273b8620166c143f0ba13",
+  "configuration": "configs/sit_haar_dragon_production_autoembedding_dense_identity_10min_h200_20260902_r2.json",
+  "state": "invalid_retained_evidence",
+  "detail": "ValueError: artifact source is not the controller's clean committed revision: (True, '?? figures/training_evidence/sit_haar_dragon_production_autoembedding_dense_identity_10min_h200_20260902_r2/')"
+}
