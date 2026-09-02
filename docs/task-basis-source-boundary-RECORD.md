@@ -3557,3 +3557,61 @@ changed by 1.05135%, 1.46011%, 1.30921%, and 1.27577%. The source fragment now
 admits the final empirical table `[4.476907119483739,
 0.27194335227744065, 0.1062520718685909, 0.044935617752554745]`; these are
 declared 512-identity measurements, not exact continuous-law integrals.
+
+## R99 — 2026-09-02 — arbitrary raster control population restored
+
+Authority — User, 2026-09-02:
+
+> there's a third data loader which was specified and apaprently deleted, for
+> arbitrary images known only as raster sources, e.g. literally any image ever.
+> include this by using one of the canonical datasets for this package (e.g.
+> the anime reference datasets) sampled uniformly rather than over a distorted
+> a priori selection to ensure that neither text nor dragon curves end up
+> 'entangled' in implementation for the coefficient basis, embedding,
+> unembedding, etc.
+
+Implementation state — `immutable_raster_catalog_v3` is the sole arbitrary-
+raster loader. The Animatrix v3 immutable replica contains 1,152 unique native-
+geometry RGB members and pins both catalog and payload hashes. Conditional on
+an Animatrix draw, the configured coprime affine identity permutation visits
+every catalog member exactly once per 1,152 visits. The source emits
+`PackedSampledFields`; compact uniform or fine-to-coarse selection occurs before
+value acquisition, and the resulting rows use the same Haar lowering, encoder
+packet, production embedding, and production unembedding as text and
+continuous Dragon. No raster, Animatrix, or Utena branch exists in the neural
+modules.
+
+Execution state — clean pushed revision
+`85b5ca41bdea59cba6042d4a2d0d5ae37407a611` completed
+`configs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r2.json`
+on the H200. Three 640-document optimizer batches supplied 810.461 seconds of
+training over 1,920 independently drawn documents. Loss changed from 1.100803
+after the first update to 0.973211 after the third. The retained telemetry SHA-
+256 is `d51c031995cd95bb16fe3e2103bde35c61b95cb6024adb31b0abc46c944081a5`.
+
+Evaluation state — the complete local artifact tree is retained at
+`figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r2/`.
+Initial-to-final means at the shared 4,096-row uniform policy are:
+
+| source | coefficient MSE | spatial error | gradient error | RGB W1 | RGB KL |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TinyStories | 3.77925 to 2.89550 | 0.74800 to 0.27412 | 0.75385 to 0.43333 | 0.84889 to 0.75276 | 17.46108 to 16.62685 |
+| continuous Dragon | 0.24793 to 0.19327 | 1.16088 to 0.51913 | 1.04211 to 0.79846 | 0.42859 to 0.37941 | 16.29759 to 15.39075 |
+| Animatrix raster | 0.12944 to 0.10128 | 0.87472 to 0.20919 | 0.99906 to 0.97480 | 0.24725 to 0.22087 | 11.37004 to 10.12898 |
+
+TinyStories paired OCR character recovery changed from 0.03480 to 0.04008 and
+word support from 0.00294 to 0.01130. Final character recovery does not exceed
+its mismatched-document baseline of 0.04639; final word support does exceed its
+0.00945 mismatch baseline only narrowly.
+
+Visual limit — all eight target/reconstruction/histogram bundles were retained
+for TinyStories and Animatrix and all six for Dragon at initial, middle, and
+final checkpoints. Direct inspection finds text glyph geometry and Dragon/
+raster silhouettes in the final reconstructions, but the generic-raster and
+Dragon outputs remain severely under-amplitude and dark after only three joint
+updates. Therefore this run establishes that the restored arbitrary-raster
+source reaches the shared model and improves multiple independent metric
+spaces; it does not establish visually faithful reconstruction. The retained
+32-update single-Animatrix run produces recognizable coarse images through the
+same coefficient/model path, locating the immediate limitation in joint update
+count and throughput rather than a raster-specific neural implementation.
