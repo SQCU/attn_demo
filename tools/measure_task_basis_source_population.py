@@ -137,9 +137,11 @@ def main() -> None:
             maximum_rows_per_cover=arguments.maximum_rows_per_cover,
         )
         populations.append(population)
+        final_prefix = population.identity_prefixes[-1]
         print(
             f"member={member.name} documents={len(member.source_identities)} "
-            f"classes={len(population.entries)}",
+            f"prefixes={len(population.identity_prefixes)} "
+            f"classes={len(final_prefix.entries)}",
             flush=True,
         )
     output.parent.mkdir(parents=True, exist_ok=True)

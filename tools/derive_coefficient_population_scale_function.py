@@ -14,6 +14,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from codec import coefficient_resolution_band_population as population  # noqa: E402
 from src.artifact_publication import write_json_atomic  # noqa: E402
 from src.literal_json import literal_json_loads  # noqa: E402
 
@@ -85,17 +86,19 @@ def _derive(
 ) -> dict[str, object]:
     match receipt:
         case {
-            "format": "attn_demo_complete_coefficient_population_rms_v2",
+            "format": population.POPULATION_MEASUREMENT_FORMAT,
+            "configuration": str(),
             "repository_revision": str() as measured_revision,
+            "device": str(),
+            "input_relation": "complete_raw_coefficient_rows",
+            "scale_covariant_relation": (
+                "raw_coefficient_divided_by_source_declared_scale_factor"
+            ),
+            "scalar_relation": "source_declared_live_value_prefix",
+            "identity_prefix_law": population.IDENTITY_PREFIX_LAW,
             "members": list() as members,
             **remaining,
-        } if set(remaining).issuperset({
-            "configuration",
-            "device",
-            "input_relation",
-            "scale_covariant_relation",
-            "scalar_relation",
-        }):
+        } if not remaining:
             pass
         case malformed:
             raise TypeError(f"unsupported population receipt {malformed!r}")
@@ -104,12 +107,50 @@ def _derive(
         match member:
             case {
                 "source_member": str() as source_member,
-                "entries": list() as entries,
+                "source_identities": list() as source_identities,
+                "identity_prefixes": list() as identity_prefixes,
                 **remaining,
-            } if set(remaining).issuperset({"source_identities"}):
+            } if not remaining and source_identities and identity_prefixes:
                 pass
             case malformed:
                 raise TypeError(f"unsupported population member {malformed!r}")
+        expected_prefix_counts = list(
+            population.coefficient_population_identity_prefix_counts(
+                len(source_identities)
+            )
+        )
+        observed_prefix_counts = []
+        for prefix in identity_prefixes:
+            match prefix:
+                case {
+                    "source_identity_count": int() as source_identity_count,
+                    "entries": list(),
+                    **remaining,
+                } if not remaining:
+                    observed_prefix_counts.append(source_identity_count)
+                case malformed:
+                    raise TypeError(
+                        f"unsupported population identity prefix {malformed!r}"
+                    )
+        if observed_prefix_counts != expected_prefix_counts:
+            raise ValueError(
+                f"population member {source_member!r} has identity prefixes "
+                f"{observed_prefix_counts}, expected {expected_prefix_counts}"
+            )
+        match identity_prefixes[-1]:
+            case {
+                "source_identity_count": final_identity_count,
+                "entries": list() as entries,
+                **remaining,
+            } if (
+                not remaining
+                and final_identity_count == len(source_identities)
+            ):
+                pass
+            case malformed:
+                raise TypeError(
+                    f"unsupported final population identity prefix {malformed!r}"
+                )
         grouped: dict[int, list[Mapping[str, object]]] = {}
         for entry in entries:
             match entry:
@@ -120,6 +161,7 @@ def _derive(
                     raise TypeError(f"unsupported population entry {malformed!r}")
         derived_members.append({
             "source_member": source_member,
+            "source_identity_count": len(source_identities),
             "entries": [
                 _fit_class(
                     grouped[class_id],
