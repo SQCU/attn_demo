@@ -109,7 +109,9 @@
   population. Native raster acquisition is its only source-owned operation;
   Haar lowering, coefficient selection, embedding, unembedding, decoding,
   synthesis, metrics, and presentation remain the same shared operations used
-  by the procedural and analytic Haar sources. (R88)
+  by the procedural and analytic Haar sources. Complete Utena and Animatrix
+  descriptors, uniform populations, and measured normalization relations are
+  present; retained training/evaluation figures remain outstanding. (R88-R91)
 - [x] Domain matching, undefined named source-form MSE, representative
   selection, and packed-field extraction each have one source-neutral owner.
   The former mixed-radix temporal/covariance metric machinery is deleted, not

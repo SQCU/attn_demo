@@ -1,0 +1,15 @@
+{
+  "presentation": {
+    "members": {
+      "haar_animatrix_raster": {
+        "maximum_display_side": 512,
+        "cases": [
+          {
+            "selection": {"complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1", "coefficient_row_budget": 4096},
+            "source_identities": [0, 144, 288, 432, 576, 720, 864, 1008]
+          }
+        ]
+      }
+    }
+  }
+}

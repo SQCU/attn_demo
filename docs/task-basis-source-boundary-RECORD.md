@@ -3302,3 +3302,20 @@ training support. The measured population RMS relation is
 
 This receipt establishes source population normalization only. It makes no
 training or reconstruction-quality claim.
+
+## R91 — 2026-09-02 — complete Animatrix raster Haar population measurement
+
+Revision `82ac6612` measured every member of immutable dataset
+`attn_demo_animatrix_raster_catalog_v1`, digest
+`6d6f60e4c32fe2b4f9e914b466d4957876ba7021307515084e431556690d579d`.
+The 1,152 native frames retain their three declared rectangular geometries;
+the measurement neither resizes nor shape-buckets them. The retained receipt
+is `figures/data_evidence/animatrix_raster_haar_population_82ac6612.json`.
+
+The measured population RMS relation for resolution bands zero through six is
+`[25.133351227144782, 2.7676649506157784, 1.0350213761105043,
+0.43739301394739016, 0.17758943312797365, 0.06620582966929235,
+0.02000711339944162]`. Together with R90, these are two independent complete
+catalog priors over the same shared Haar coordinate contract. Dataset,
+source/preconditioning, population, evaluation, presentation, and deployment
+seed operands remain separate configuration fragments.

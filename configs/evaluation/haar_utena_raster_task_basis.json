@@ -1,0 +1,12 @@
+{
+  "evaluation": {
+    "members": {
+      "haar_utena_raster": {
+        "selection_replay_seed": 92756,
+        "selections": [
+          {"complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1", "coefficient_row_budget": 4096}
+        ]
+      }
+    }
+  }
+}

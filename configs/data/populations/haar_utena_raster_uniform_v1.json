@@ -1,0 +1,22 @@
+{
+  "imports": [
+    {"merge": "configs/data/populations/uniform_task_basis_source_microbatches_v1.json"}
+  ],
+  "population": {
+    "training": {
+      "members": {
+        "haar_utena_raster": {
+          "first_source_identity": 0,
+          "source_identity_period": 1248
+        }
+      }
+    },
+    "evaluation": {
+      "members": {
+        "haar_utena_raster": {
+          "source_identities": [0, 156, 312, 468, 624, 780, 936, 1092]
+        }
+      }
+    }
+  }
+}
