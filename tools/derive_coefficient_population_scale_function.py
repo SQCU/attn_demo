@@ -77,8 +77,14 @@ def _derive(receipt: object, degree: int) -> dict[str, object]:
             "format": "attn_demo_complete_coefficient_population_rms_v2",
             "repository_revision": str() as measured_revision,
             "members": list() as members,
-            **_,
-        }:
+            **remaining,
+        } if set(remaining).issuperset({
+            "configuration",
+            "device",
+            "input_relation",
+            "scale_covariant_relation",
+            "scalar_relation",
+        }):
             pass
         case malformed:
             raise TypeError(f"unsupported population receipt {malformed!r}")
@@ -88,8 +94,8 @@ def _derive(receipt: object, degree: int) -> dict[str, object]:
             case {
                 "source_member": str() as source_member,
                 "entries": list() as entries,
-                **_,
-            }:
+                **remaining,
+            } if set(remaining).issuperset({"source_identities"}):
                 pass
             case malformed:
                 raise TypeError(f"unsupported population member {malformed!r}")
@@ -143,4 +149,3 @@ match __name__:
         main()
     case _:
         pass
-
