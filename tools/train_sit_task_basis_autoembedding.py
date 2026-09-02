@@ -46,7 +46,7 @@ from codec.task_basis_formats import (
     TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
 )
 from codec.task_basis_source_operations import (
-    prepare_task_basis_autoencoding_microbatch,
+    prepare_task_basis_autoembedding_microbatch,
 )
 from src.data.header import (
     basis_row_layout_document_scalar_counts,
@@ -310,7 +310,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 batch_geometry,
             )
             for selections in training_batch.physical_microbatches:
-                prepared_microbatch = prepare_task_basis_autoencoding_microbatch(
+                prepared_microbatch = prepare_task_basis_autoembedding_microbatch(
                     members,
                     sources,
                     model_values,
@@ -328,7 +328,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 )
                 receipt = _train_prepared_microbatch(
                     model,
-                    prepared_microbatch.materialization.packed.encoder,
+                    prepared_microbatch.packet,
                     gradient_accumulator,
                     optimizer_batch_size=batch_geometry.batch_size,
                     row_capacity=batch_geometry.physical_row_capacity,

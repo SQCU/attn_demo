@@ -53,6 +53,7 @@ from src.data.audio_chirplet_types import (
 )
 from src.data.header import (
     AnalyzedTaskBasisSource,
+    BasisAutoembeddingTensorPacket,
     CompleteTaskBasisDocuments,
     CompleteTaskBasisDocumentLayout,
     CoefficientPopulationPreconditioning,
@@ -113,6 +114,7 @@ from src.data.header import (
     materialize_selected_task_basis_documents,
     materialize_basis_complete_row_value_overlay_,
     materialize_requested_finite_product_task_basis_values,
+    pack_basis_autoembedding_packets,
     pack_basis_encoder_packets,
     prepare_basis_complete_row_value_overlay,
     select_basis_layout_positions,
@@ -298,6 +300,84 @@ def prepare_task_basis_autoencoding_microbatch(
     return pack_prepared_task_basis_autoencodings(
         tuple(prepared_groups)
     ).microbatch
+
+
+class PreparedTaskBasisAutoembeddingMicrobatch(NamedTuple):
+    """One selected-only ragged packet and its source metric routing."""
+
+    packet: BasisAutoembeddingTensorPacket
+    member_names: tuple[str, ...]
+    member_document_offsets: tuple[int, ...]
+
+
+def prepare_task_basis_autoembedding_microbatch(
+    source_members: tuple[TaskBasisSourceMember, ...],
+    sources: Mapping[str, object],
+    model_configuration: Mapping[str, object],
+    device: torch.device,
+    selections: tuple[TaskBasisMicrobatchSelection, ...],
+    selection_preparation: CoefficientRowSelectionPreparation,
+    selection_replay_seed: int,
+    complete_coefficient_pdf_runtime: object,
+    *,
+    maximum_rows_per_cover: int,
+) -> PreparedTaskBasisAutoembeddingMicrobatch:
+    """Prepare selected affine-replay rows in bounded document shards.
+
+    Each document is planned, selected, measured, and projected to the minimal
+    autoembedding packet before the next document is opened. The final pack
+    therefore retains one heterogeneous ragged 320-document relation without
+    retaining any document's complete layout, metadata image, graph fields, or
+    lazy source route.
+    """
+
+    packets = []
+    member_names = []
+    for selection in selections:
+        member = task_basis_source_member_by_name(
+            source_members,
+            selection.member_name,
+        )
+        planned = plan_task_basis_source(
+            member.source_case,
+            sources[member.name],
+            model_configuration,
+            member.source_configuration,
+            device,
+            (selection.source_identity,),
+        )
+        analyzed = analyze_task_basis_source(
+            member,
+            sources[member.name],
+            planned,
+        )
+        (realized,) = realize_analyzed_task_basis_sources(
+            (member,),
+            (analyzed,),
+            selection_preparation,
+            selection_replay_seed,
+            complete_coefficient_pdf_runtime,
+            device,
+            maximum_rows_per_cover=maximum_rows_per_cover,
+        )
+        prepared = prepare_realized_task_basis_source_autoencoding(
+            realized,
+            member.coefficient_preconditioning,
+        )
+        packets.append(
+            BasisAutoembeddingTensorPacket(
+                rows=prepared.encoder.rows,
+                content_layout=prepared.encoder.content_layout,
+            )
+        )
+        member_names.append(member.name)
+        del prepared, realized, analyzed, planned
+    names = tuple(member_names)
+    return PreparedTaskBasisAutoembeddingMicrobatch(
+        packet=pack_basis_autoembedding_packets(tuple(packets)),
+        member_names=names,
+        member_document_offsets=tuple(range(len(names) + 1)),
+    )
 
 
 def pack_prepared_task_basis_autoencodings(
@@ -1871,6 +1951,7 @@ def publish_task_basis_evaluation_artifacts(
 
 __all__ = [
     "ConditionedTaskBasisMetricProduct",
+    "PreparedTaskBasisAutoembeddingMicrobatch",
     "accumulate_packed_conditioned_task_basis_metric_span_",
     "allocate_packed_conditioned_task_basis_metric_accumulators",
     "analyze_task_basis_source",
@@ -1882,6 +1963,7 @@ __all__ = [
     "pack_prepared_task_basis_autoencodings",
     "plan_task_basis_source",
     "prepare_realized_task_basis_source_autoencoding",
+    "prepare_task_basis_autoembedding_microbatch",
     "prepare_task_basis_autoencoding_microbatch",
     "publish_task_basis_evaluation_artifacts",
     "realize_analyzed_task_basis_sources",
