@@ -346,10 +346,28 @@ through 5,000,005 and reports:
 
 Six evaluator-selected identities do not establish the population moments of
 the unbounded continuous source law. These rows are diagnostic pilot values,
-not active preconditioning authority. The continuous Dragon source remains
-measurement-blocked until a population-scale identity interval supplies
-stable estimates. Checkpoints and evaluations carrying the old source identity
-or table remain historical.
+not active preconditioning authority.
+
+The population-scale measurement then executed source identities 5,000,000
+through 5,000,511 from clean pushed revision
+`eb73c820d00e188357bda829e4542a9f70a28b68`. Its retained receipt is
+`figures/data_evidence/dragon_continuous_sheet_population_eb73c820/coefficient_population.json`.
+It records cumulative sufficient statistics at identity counts 1, 2, 4, ...,
+512. The 256-to-512 relative raw-RMS changes are 1.05135%, 1.46011%,
+1.30921%, and 1.27577% for bands zero through three. The final measured table
+is:
+
+| source | statistical class | resolution band | population RMS |
+| --- | ---: | ---: | ---: |
+| continuous Dragon sheet | 0 | 0 | 4.476907119483739 |
+| continuous Dragon sheet | 1 | 1 | 0.27194335227744065 |
+| continuous Dragon sheet | 1 | 2 | 0.1062520718685909 |
+| continuous Dragon sheet | 1 | 3 | 0.044935617752554745 |
+
+These are explicit empirical moments of the declared 512-identity measurement,
+not a claim of exact integration over the continuous law. They supply the
+active Dragon preconditioning operand. Checkpoints and evaluations carrying an
+older source identity or table remain historical.
 
 ### Open-resolution text population
 

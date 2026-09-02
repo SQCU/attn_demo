@@ -14,8 +14,29 @@
         }
       },
       "coefficient_preconditioning": {
-        "law": "invalidated_continuous_dragon_population_measurement_required_v1",
-        "reason": "six_document_pilot_does_not_establish_unbounded_continuous_population_preconditioning"
+        "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+        "entries": [
+          {
+            "statistical_class_id": 0,
+            "resolution_band_id": 0,
+            "population_root_mean_square": 4.476907119483739
+          },
+          {
+            "statistical_class_id": 1,
+            "resolution_band_id": 1,
+            "population_root_mean_square": 0.27194335227744065
+          },
+          {
+            "statistical_class_id": 1,
+            "resolution_band_id": 2,
+            "population_root_mean_square": 0.1062520718685909
+          },
+          {
+            "statistical_class_id": 1,
+            "resolution_band_id": 3,
+            "population_root_mean_square": 0.044935617752554745
+          }
+        ]
       },
       "source": {
         "case": "procedural_dragon_continuous_sheet_sampled_field_v2",

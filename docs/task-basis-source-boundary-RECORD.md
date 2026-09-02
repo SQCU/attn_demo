@@ -3543,6 +3543,17 @@ It covers all 154,560 complete coefficient rows and 463,680 live RGB scalars
 for the six declared identities. Its diagnostic band-zero-through-three RMS
 values are `[3.923266652495121, 0.2604480815427298,
 0.09878336366318555, 0.04080264540322054]`. Six identities do not establish
-population preconditioning for the unbounded continuous law, so the source
-fragment remains explicitly measurement-blocked. The pilot makes no training
-or reconstruction-quality claim.
+population preconditioning for the unbounded continuous law. The pilot makes
+no training or reconstruction-quality claim.
+
+Population measurement state — clean pushed revision
+`eb73c820d00e188357bda829e4542a9f70a28b68` then measured 512 unique
+consecutive source identities and retained ten cumulative power-of-two
+identity prefixes at
+`figures/data_evidence/dragon_continuous_sheet_population_eb73c820/coefficient_population.json`.
+Every prefix's RMS values reconstruct its float64 sufficient statistics within
+floating-point roundoff. From 256 to 512 identities, bands zero through three
+changed by 1.05135%, 1.46011%, 1.30921%, and 1.27577%. The source fragment now
+admits the final empirical table `[4.476907119483739,
+0.27194335227744065, 0.1062520718685909, 0.044935617752554745]`; these are
+declared 512-identity measurements, not exact continuous-law integrals.
