@@ -87,6 +87,7 @@ from src.data.header import (
     FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
     SourceOwnedCompleteCoefficientRowPDFProducer,
     TaskBasisSourceValueAuthority,
+    TaskBasisDocumentLayoutTemplateCache,
     TaskBasisValueMaterializationAuthority,
     TaskBasisMicrobatchSelection,
     TaskMetricRelation,
@@ -326,6 +327,7 @@ def prepare_task_basis_autoembedding_microbatch(
     selections: tuple[TaskBasisMicrobatchSelection, ...],
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
+    layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
     *,
     maximum_documents_per_source_shard: int,
     maximum_rows_per_cover: int,
@@ -366,6 +368,7 @@ def prepare_task_basis_autoembedding_microbatch(
                 member.source_configuration,
                 device,
                 shard_identities,
+                layout_template_cache=layout_template_cache,
             )
             analyzed = analyze_task_basis_source(
                 member.source_case,
@@ -495,6 +498,8 @@ def plan_task_basis_source(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
+    *,
+    layout_template_cache: TaskBasisDocumentLayoutTemplateCache | None = None,
 ) -> object:
     descriptor_width = int(
         model_configuration["metadata_rvq"]["descriptor_width"]
@@ -527,6 +532,7 @@ def plan_task_basis_source(
                     dragon.authority.channels,
                     descriptor_width,
                     device,
+                    layout_template_cache,
                 ),
                 source_identities=torch.as_tensor(
                     identities,
@@ -569,6 +575,7 @@ def plan_task_basis_source(
                     3,
                     descriptor_width,
                     device,
+                    layout_template_cache,
                 ),
                 source_identities=identities.to(device=device),
             )

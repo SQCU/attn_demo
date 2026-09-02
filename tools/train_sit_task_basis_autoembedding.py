@@ -46,6 +46,7 @@ from codec.task_basis_source_operations import (
     prepare_task_basis_autoembedding_microbatch,
 )
 from src.data.header import (
+    TaskBasisDocumentLayoutTemplateCache,
     basis_row_layout_document_scalar_counts,
     task_basis_population_normalized_span_error,
 )
@@ -264,6 +265,13 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
     presented_documents = 0
     middle_saved = False
     previous_loss = None
+    layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
+        int(
+            configuration["execution"]
+            ["task_basis_document_continuation"]
+            ["source_preparation_document_capacity"]
+        )
+    )
     with output_paths.telemetry_path.open("w") as telemetry:
         while True:
             elapsed = time.perf_counter() - started
@@ -313,6 +321,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     selections,
                     selection_preparation,
                     selection_replay_seed,
+                    layout_template_cache,
                     maximum_documents_per_source_shard=int(
                         configuration["execution"]
                         ["task_basis_document_continuation"]

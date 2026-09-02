@@ -8,7 +8,7 @@ import torch
 
 from typing import TYPE_CHECKING
 
-from .product_refinement import ProductRefinementIndex
+from .product_refinement import concatenate_offsets, ProductRefinementIndex
 from .source_sampling import exclusive_prefix_offsets
 
 match TYPE_CHECKING:
@@ -38,6 +38,76 @@ class PackedBasisRowLayout(NamedTuple):
     valid_counts: torch.Tensor
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
+
+
+def _right_zero_extend(
+    values: torch.Tensor,
+    column_count: int,
+) -> torch.Tensor:
+    extended = values.new_zeros(values.shape[0], column_count)
+    extended[:, : values.shape[1]] = values
+    return extended
+
+
+def pack_basis_row_layouts(
+    layouts: tuple[PackedBasisRowLayout, ...],
+    root_bases: tuple[int, ...],
+    node_bases: tuple[int, ...],
+    document_bases: tuple[int, ...],
+) -> PackedBasisRowLayout:
+    """Pack and rebase the one value-free coefficient-row relation."""
+
+    address_width = max(layout.addresses.shape[1] for layout in layouts)
+    return layouts[0]._replace(
+        addresses=torch.cat(
+            tuple(
+                _right_zero_extend(layout.addresses, address_width)
+                for layout in layouts
+            )
+        ),
+        root_span_positions=torch.cat(
+            tuple(
+                layout.root_span_positions + root_base
+                for layout, root_base in zip(
+                    layouts,
+                    root_bases,
+                    strict=True,
+                )
+            )
+        ),
+        refinement_stages=torch.cat(
+            tuple(layout.refinement_stages for layout in layouts)
+        ),
+        refinement_node_positions=torch.cat(
+            tuple(
+                layout.refinement_node_positions + node_base
+                for layout, node_base in zip(
+                    layouts,
+                    node_bases,
+                    strict=True,
+                )
+            )
+        ),
+        complete_row_positions=torch.cat(
+            tuple(layout.complete_row_positions for layout in layouts)
+        ),
+        valid_counts=torch.cat(
+            tuple(layout.valid_counts for layout in layouts)
+        ),
+        document_ids=torch.cat(
+            tuple(
+                layout.document_ids + document_base
+                for layout, document_base in zip(
+                    layouts,
+                    document_bases,
+                    strict=True,
+                )
+            )
+        ),
+        document_offsets=concatenate_offsets(
+            tuple(layout.document_offsets for layout in layouts)
+        ),
+    )
 
 
 class PackedBasisRows(NamedTuple):
@@ -498,6 +568,7 @@ __all__ = [
     "basis_rows_with_values",
     "index_basis_complete_row_members",
     "prepare_basis_complete_row_value_overlay",
+    "pack_basis_row_layouts",
     "select_basis_layout_positions",
     "select_basis_row_layout_positions",
     "select_basis_layout_rows",

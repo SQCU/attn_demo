@@ -3435,3 +3435,53 @@ parameters. It replaces the pinned dependency's unconditional SM120 fused
 epilogue, which refused to construct on an H200 before any data was read. There
 is one optimizer construction and update path; no accelerator-name branch or
 fallback selector was added.
+
+## R97 — 2026-09-02 — TinyStories replica and coefficient population recovered
+
+Authority — User, 2026-09-02:
+
+> most critically you refused to enable the text dataset and have no reason
+> for this afaict?
+
+> text is also not raster ontologically so grow up. you cna describe all text
+> rendering applications in terms of coefficeint bases just as well as
+> rasterization ,and rasterization to densely materialize then convert a haar
+> image sounds stupid and backwards in like 3 ways.
+
+Dataset state — the exact 21-blob
+`attn_demo_tinystories_text_source_v1` replica is present on the nkcut2 runtime
+host with descriptor digest
+`56d83264beed8f059972e7ea8ab807c76713e58c44b1ed8ee5ac831a2eb9b8e5`.
+The dataset service launched from clean pushed revision `be97a1ac` and reported
+that identity, digest, and one reachable replica at `127.0.0.1:49763`.
+
+Measurement state — the source-neutral complete-row reducer measured all raw
+coefficient rows for the 16 identities declared by
+`configs/data/populations/haar_tinystories_uniform_v1.json`. The clean pushed
+runtime revision was `be97a1ac9fca1c7649bb93a8dc9b9f95d4e99f44`; its
+receipt is retained locally at
+`figures/data_evidence/tinystories_text_coefficient_population_be97a1ac/coefficient_population.json`.
+The measured RMS relation is `24.35928438793859` for statistical class zero,
+band zero, followed by `[1.0640820599681502, 1.0338964672521203,
+0.7700759936385434, 0.6833028705012314, 0.48681586965764034,
+0.28557754098423876]` for statistical class one, bands one through six. The
+receipt covers 457,555 complete coefficient rows and 1,372,665 live RGB
+scalars.
+
+Implementation state — `materialize_planned_task_basis_source_values` is the
+one public source-integration operation for acquiring values at planned row
+positions. The generic population reducer uses the same plan, analysis,
+source-authored complete-row boundary, and value materializer as every source;
+the former raster-only population tool is deleted. The measured relation now
+resides in the TinyStories source fragment, and
+`configs/sit_haar_tinystories_production_autoembedding_10min_h200_nkcut2_20260902.json`
+composes the default model, 320/640 ragged training policy, unbounded uniform
+identity population, text evaluation/presentation, loopback replica seed, and
+portable H200 execution recipe.
+
+Limit — this measurement makes no training or reconstruction-quality claim.
+The open-dyadic geometry law has no fixed resolution ceiling, while the current
+strict configured population relation contains only observed keyed bands. A
+future identity may therefore author a band beyond six. No fixed geometry cap,
+borrowed sigma, nearest-band fallback, or finite training pool is introduced to
+conceal that remaining unbounded-preconditioning requirement.

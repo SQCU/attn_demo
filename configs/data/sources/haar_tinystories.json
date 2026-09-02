@@ -10,6 +10,46 @@
           "support_rms_law": "document_coefficient_row_l2_rms_v1"
         }
       },
+      "coefficient_preconditioning": {
+        "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+        "entries": [
+          {
+            "statistical_class_id": 0,
+            "resolution_band_id": 0,
+            "population_root_mean_square": 24.35928438793859
+          },
+          {
+            "statistical_class_id": 1,
+            "resolution_band_id": 1,
+            "population_root_mean_square": 1.0640820599681502
+          },
+          {
+            "statistical_class_id": 1,
+            "resolution_band_id": 2,
+            "population_root_mean_square": 1.0338964672521203
+          },
+          {
+            "statistical_class_id": 1,
+            "resolution_band_id": 3,
+            "population_root_mean_square": 0.7700759936385434
+          },
+          {
+            "statistical_class_id": 1,
+            "resolution_band_id": 4,
+            "population_root_mean_square": 0.6833028705012314
+          },
+          {
+            "statistical_class_id": 1,
+            "resolution_band_id": 5,
+            "population_root_mean_square": 0.48681586965764034
+          },
+          {
+            "statistical_class_id": 1,
+            "resolution_band_id": 6,
+            "population_root_mean_square": 0.28557754098423876
+          }
+        ]
+      },
       "source": {
         "case": "tinystories_text_source_v1",
         "discovery": {

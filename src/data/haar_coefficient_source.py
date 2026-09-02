@@ -11,9 +11,12 @@ from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
     ExplicitCoefficientDocumentLayout,
     PackedGeometryPayloadRows,
+    TaskBasisDocumentLayoutTemplateCache,
+    TaskBasisDocumentLayoutTemplateKey,
     TaskBasisGeometryLayout,
     complete_task_basis_document_layout,
     lower_declared_document_layout,
+    pack_complete_task_basis_document_layouts,
 )
 from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
 from .product_refinement import (
@@ -513,15 +516,78 @@ def compile_haar_task_basis_layout(
     runtime_scalar_count: int,
     descriptor_width: int,
     device: torch.device | str,
+    template_cache: TaskBasisDocumentLayoutTemplateCache | None = None,
 ) -> CompleteTaskBasisDocumentLayout:
-    """Compile dense Haar support through the explicit-address lowering owner."""
+    """Pack dense Haar documents from immutable declared-layout templates.
 
-    return compile_explicit_haar_task_basis_layout(
-        complete_haar_document_support(source_shapes, level_counts, device),
-        runtime_scalar_count,
-        descriptor_width,
-        device,
+    A run-owned cache permits repeated geometry to reuse one value-free
+    lowering across independently drawn shards. Without one, the same
+    mechanism still deduplicates declarations within this call. Source
+    identities and coefficient values remain outside both template and key.
+    """
+
+    target_device = torch.device(device)
+    document_level_counts = _haar_document_level_counts(
+        source_shapes,
+        level_counts,
+        target_device,
     )
+    match template_cache:
+        case TaskBasisDocumentLayoutTemplateCache() as shared_templates:
+            pass
+        case None:
+            shared_templates = TaskBasisDocumentLayoutTemplateCache(
+                source_shapes.shape[0]
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported task-basis layout template cache {unsupported!r}"
+            )
+
+    layouts = []
+    for source_shape, level_count in zip(
+        source_shapes.tolist(),
+        document_level_counts.tolist(),
+        strict=True,
+    ):
+        height, width = map(int, source_shape)
+        levels = int(level_count)
+        key = TaskBasisDocumentLayoutTemplateKey(
+            geometry=(HAAR_SUPPORT_AXIS_COUNT, height, width),
+            refinement=(HAAR_SYNTHESIS_LEVEL_COUNT_RECORD, levels),
+            boundary=(
+                HAAR_TEMPORAL_AXIS_COUNT,
+                runtime_scalar_count,
+                descriptor_width,
+            ),
+            device=target_device,
+        )
+        match shared_templates.find(key):
+            case CompleteTaskBasisDocumentLayout() as layout:
+                pass
+            case None:
+                layout = shared_templates.retain(
+                    key,
+                    compile_explicit_haar_task_basis_layout(
+                        complete_haar_document_support(
+                            torch.tensor(
+                                ((height, width),),
+                                dtype=torch.int64,
+                            ),
+                            torch.tensor((levels,), dtype=torch.int64),
+                            target_device,
+                        ),
+                        runtime_scalar_count,
+                        descriptor_width,
+                        target_device,
+                    ),
+                )
+            case unsupported:
+                raise TypeError(
+                    f"unsupported cached task-basis layout {unsupported!r}"
+                )
+        layouts.append(layout)
+    return pack_complete_task_basis_document_layouts(tuple(layouts))
 
 
 def complete_haar_document_support(

@@ -17,6 +17,7 @@ from .basis_rows import (
     PackedBasisRateObservations,
     PackedBasisRows,
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+    pack_basis_row_layouts,
     select_basis_layout_rows,
 )
 from .document_lowering import (
@@ -44,67 +45,6 @@ def _right_zero_extend(
     return extended
 
 
-def _pack_basis_row_layouts(
-    layouts: tuple[PackedBasisRowLayout, ...],
-    root_bases: tuple[int, ...],
-    node_bases: tuple[int, ...],
-    document_bases: tuple[int, ...],
-) -> PackedBasisRowLayout:
-    """Pack and rebase the one value-free coefficient-row relation."""
-
-    address_width = max(layout.addresses.shape[1] for layout in layouts)
-    return layouts[0]._replace(
-        addresses=torch.cat(
-            tuple(
-                _right_zero_extend(layout.addresses, address_width)
-                for layout in layouts
-            )
-        ),
-        root_span_positions=torch.cat(
-            tuple(
-                layout.root_span_positions + root_base
-                for layout, root_base in zip(
-                    layouts,
-                    root_bases,
-                    strict=True,
-                )
-            )
-        ),
-        refinement_stages=torch.cat(
-            tuple(layout.refinement_stages for layout in layouts)
-        ),
-        refinement_node_positions=torch.cat(
-            tuple(
-                layout.refinement_node_positions + node_base
-                for layout, node_base in zip(
-                    layouts,
-                    node_bases,
-                    strict=True,
-                )
-            )
-        ),
-        complete_row_positions=torch.cat(
-            tuple(layout.complete_row_positions for layout in layouts)
-        ),
-        valid_counts=torch.cat(
-            tuple(layout.valid_counts for layout in layouts)
-        ),
-        document_ids=torch.cat(
-            tuple(
-                layout.document_ids + document_base
-                for layout, document_base in zip(
-                    layouts,
-                    document_bases,
-                    strict=True,
-                )
-            )
-        ),
-        document_offsets=concatenate_offsets(
-            tuple(layout.document_offsets for layout in layouts)
-        ),
-    )
-
-
 def _pack_basis_rows(
     relations: tuple[PackedBasisRows, ...],
     root_bases: tuple[int, ...],
@@ -119,7 +59,7 @@ def _pack_basis_rows(
                 for relation in relations
             )
         ),
-        layout=_pack_basis_row_layouts(
+        layout=pack_basis_row_layouts(
             tuple(relation.layout for relation in relations),
             root_bases,
             node_bases,
@@ -171,7 +111,7 @@ def _pack_basis_layouts(
     population_bases: tuple[int, ...],
 ) -> PackedBasisLayout:
     return layouts[0]._replace(
-        rows=_pack_basis_row_layouts(
+        rows=pack_basis_row_layouts(
             tuple(layout.rows for layout in layouts),
             root_bases,
             node_bases,

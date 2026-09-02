@@ -43,11 +43,15 @@ from .basis_rows import (
     PackedBasisRefinementTopology,
     PackedBasisRows,
     basis_rows_with_values,
+    pack_basis_row_layouts,
 )
 from .product_refinement import (
     PackedCausalRootSpans,
     PackedProductRefinementSchedules,
     ProductRefinementIndex,
+    concatenate_offsets,
+    leading_bases,
+    pack_product_refinement_indices,
     construct_product_refinement_index,
     lexicographic_relation_order,
     select_ragged_rows,
@@ -122,6 +126,25 @@ def concatenate_geometry_payload_rows(
     )
 
 
+def pack_geometry_payload_rows(
+    relations: tuple[PackedGeometryPayloadRows, ...],
+) -> PackedGeometryPayloadRows:
+    """Append independent ragged document relations in caller order."""
+
+    width = max(relation.values.shape[1] for relation in relations)
+    values = []
+    for relation in relations:
+        extended = relation.values.new_zeros(relation.values.shape[0], width)
+        extended[:, : relation.values.shape[1]] = relation.values
+        values.append(extended)
+    return relations[0]._replace(
+        values=torch.cat(tuple(values)),
+        document_offsets=concatenate_offsets(
+            tuple(relation.document_offsets for relation in relations)
+        ),
+    )
+
+
 class ExplicitCoefficientDocumentLayout(NamedTuple):
     """Value-free source coefficient relation before causal serialization.
 
@@ -172,6 +195,160 @@ class CompleteTaskBasisDocumentLayout(NamedTuple):
 
     prepared: PreparedSourceDocumentLayout
     topology: PackedBasisRefinementTopology
+
+
+class TaskBasisDocumentLayoutTemplateKey(NamedTuple):
+    """Source-neutral identity of a value-free one-document declaration."""
+
+    geometry: tuple[int, ...]
+    refinement: tuple[int, ...]
+    boundary: tuple[int, ...]
+    device: torch.device
+
+
+class TaskBasisDocumentLayoutTemplateCache:
+    """Run-owned immutable layouts indexed only by declared structure.
+
+    Source identities and coefficient values never enter either the key or the
+    retained template. Reusing a template therefore cannot change document
+    sampling or couple batch composition to shape.
+    """
+
+    def __init__(self, maximum_template_count: int) -> None:
+        if maximum_template_count <= 0:
+            raise ValueError("layout template capacity must be positive")
+        self._maximum_template_count = maximum_template_count
+        self._layouts: dict[
+            TaskBasisDocumentLayoutTemplateKey,
+            CompleteTaskBasisDocumentLayout,
+        ] = {}
+
+    def find(
+        self,
+        key: TaskBasisDocumentLayoutTemplateKey,
+    ) -> CompleteTaskBasisDocumentLayout | None:
+        match self._layouts.pop(key, None):
+            case CompleteTaskBasisDocumentLayout() as layout:
+                self._layouts[key] = layout
+                return layout
+            case None:
+                return None
+
+    def retain(
+        self,
+        key: TaskBasisDocumentLayoutTemplateKey,
+        layout: CompleteTaskBasisDocumentLayout,
+    ) -> CompleteTaskBasisDocumentLayout:
+        self._layouts.pop(key, None)
+        while len(self._layouts) >= self._maximum_template_count:
+            oldest = next(iter(self._layouts))
+            del self._layouts[oldest]
+        self._layouts[key] = layout
+        return layout
+
+
+def pack_complete_task_basis_document_layouts(
+    layouts: tuple[CompleteTaskBasisDocumentLayout, ...],
+) -> CompleteTaskBasisDocumentLayout:
+    """Pack immutable value-free templates in the caller's document order."""
+
+    match layouts:
+        case (layout,):
+            return layout
+        case (_first, *_rest):
+            pass
+        case ():
+            raise ValueError("at least one complete document layout is required")
+
+    prepared_layouts = tuple(layout.prepared for layout in layouts)
+    indices = tuple(prepared.refinement_index for prepared in prepared_layouts)
+    root_bases = leading_bases(
+        tuple(index.root_spans.source_root_ordinals.shape[0] for index in indices)
+    )
+    node_bases = leading_bases(
+        tuple(index.node_stages.shape[0] for index in indices)
+    )
+    document_bases = leading_bases(
+        tuple(
+            prepared.rows.document_offsets.shape[0] - 1
+            for prepared in prepared_layouts
+        )
+    )
+    coefficient_sizes = tuple(
+        prepared.rows.addresses.shape[0] for prepared in prepared_layouts
+    )
+    coefficient_bases = leading_bases(coefficient_sizes)
+    packed_index = pack_product_refinement_indices(
+        indices,
+        original_node_namespace_sizes=tuple(
+            index.original_node_positions.shape[0] for index in indices
+        ),
+        original_coefficient_namespace_sizes=coefficient_sizes,
+    )
+    first = prepared_layouts[0]
+    prepared = first._replace(
+        rows=pack_basis_row_layouts(
+            tuple(layout.rows for layout in prepared_layouts),
+            root_bases,
+            node_bases,
+            document_bases,
+        ),
+        geometry=first.geometry._replace(
+            temporal_axis_counts=torch.cat(
+                tuple(
+                    layout.geometry.temporal_axis_counts
+                    for layout in prepared_layouts
+                )
+            ),
+            axis_geometry=pack_geometry_payload_rows(
+                tuple(layout.geometry.axis_geometry for layout in prepared_layouts)
+            ),
+            refinement_stage_counts=torch.cat(
+                tuple(
+                    layout.geometry.refinement_stage_counts
+                    for layout in prepared_layouts
+                )
+            ),
+            refinement_schedule=pack_geometry_payload_rows(
+                tuple(
+                    layout.geometry.refinement_schedule
+                    for layout in prepared_layouts
+                )
+            ),
+            source_geometry=pack_geometry_payload_rows(
+                tuple(
+                    layout.geometry.source_geometry
+                    for layout in prepared_layouts
+                )
+            ),
+        ),
+        refinement_index=packed_index,
+        serialized_input_row_positions=torch.cat(
+            tuple(
+                layout.serialized_input_row_positions + coefficient_base
+                for layout, coefficient_base in zip(
+                    prepared_layouts,
+                    coefficient_bases,
+                    strict=True,
+                )
+            )
+        ),
+        address_column_counts=torch.cat(
+            tuple(layout.address_column_counts for layout in prepared_layouts)
+        ),
+        runtime_scalar_counts=torch.cat(
+            tuple(layout.runtime_scalar_counts for layout in prepared_layouts)
+        ),
+    )
+    return CompleteTaskBasisDocumentLayout(
+        prepared=prepared,
+        topology=layouts[0].topology._replace(
+            index=packed_index,
+            node_mandatory=torch.cat(
+                tuple(layout.topology.node_mandatory for layout in layouts)
+            ),
+        ),
+    )
 
 
 class CompleteTaskBasisCoefficientStatistics(NamedTuple):
@@ -517,10 +694,14 @@ __all__ = [
     "SelectedTaskBasisDocumentLayout",
     "SelectedTaskBasisDocuments",
     "TaskBasisGeometryLayout",
+    "TaskBasisDocumentLayoutTemplateCache",
+    "TaskBasisDocumentLayoutTemplateKey",
     "complete_task_basis_document_layout",
     "complete_task_basis_documents_from_row_energy",
     "concatenate_geometry_payload_rows",
     "lower_declared_document_layout",
     "materialize_selected_task_basis_documents",
+    "pack_complete_task_basis_document_layouts",
+    "pack_geometry_payload_rows",
     "support_rms_log2_q16",
 ]

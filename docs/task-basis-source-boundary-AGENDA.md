@@ -104,7 +104,12 @@
   authors one resolution-independent glyph/layout scene, sparse glyph and
   analytic-background contributions evaluate the requested multiscale basis
   directly, and rasterization exists only as an optional terminal
-  interpretation. (R87)
+  interpretation. The exact 21-blob replica, source-neutral complete-row
+  population reducer, measured bands zero through six, and composed standalone
+  source/population run configuration are present. The open-dyadic identity
+  population can still author deeper bands than this finite measured relation;
+  authority for that unbounded preconditioning relation remains open. (R87,
+  R97)
 - [~] A uniformly sampled generic raster corpus is again an enabled Haar
   population. Native raster acquisition is its only source-owned operation;
   Haar lowering, coefficient selection, embedding, unembedding, decoding,

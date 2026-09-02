@@ -1,0 +1,42 @@
+{
+  "imports": [
+    {
+      "merge": "configs/training/sit_task_basis_production_autoembedding_10min.json"
+    },
+    {
+      "merge": "configs/sit_continuous_model_default.json"
+    },
+    {
+      "merge": "configs/data/sources/haar_tinystories.json"
+    },
+    {
+      "merge": "configs/data/populations/haar_tinystories_uniform_v1.json"
+    },
+    {
+      "merge": "configs/evaluation/haar_tinystories_task_basis.json"
+    },
+    {
+      "merge": "configs/presentation/task_basis_metric_figures.json"
+    },
+    {
+      "merge": "configs/presentation/haar_tinystories_training_evidence.json"
+    },
+    {
+      "merge": "configs/deployment/nkcut2_tinystories_dataset_loopback_seed.json"
+    },
+    {
+      "apply_execution_recipe": "configs/execution/sit_bf16_portable.json"
+    }
+  ],
+  "name": "sit_haar_tinystories_production_autoembedding_10min_h200_nkcut2_20260902",
+  "checkpoint": {
+    "directory": "runs/sit_haar_tinystories_production_autoembedding_10min_h200_nkcut2_20260902"
+  },
+  "telemetry": {
+    "path": "runs/sit_haar_tinystories_production_autoembedding_10min_h200_nkcut2_20260902/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_haar_tinystories_production_autoembedding_10min_h200_nkcut2_20260902"
+  },
+  "workload_tool": "tools/run_sit_task_basis_autoembedding_experiment.py"
+}
