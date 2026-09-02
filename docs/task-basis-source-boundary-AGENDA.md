@@ -178,8 +178,8 @@ feature.
   R79)
 - [x] External prior evidence enters the source-neutral packed PDF operand;
   selecting a global producer cannot secretly admit only audio. (R73, R79)
-- [x] Remote leases renew only after Mac-side synchronization and figure
-  publication. (R73, R76)
+- [x] Remote receipt copying is independent of accelerator-workload lifetime;
+  no controller heartbeat or lease can stop training or evaluation. (R73, R76)
 - [x] Remote workload admission is an exact case relation; no arbitrary tool or
   generic evidence fallback remains. (R73, R76)
 - [x] `PackedSampledFields` replaces every per-document sampled-field tuple and

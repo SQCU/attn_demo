@@ -44,7 +44,6 @@ class RemoteJob(NamedTuple):
     retained_roots: tuple[str, ...]
     invocation_sha256: str
     source_revision: str
-    lease_timeout_seconds: float
 
     @property
     def directory(self) -> str:
@@ -214,8 +213,6 @@ def _producer_launch_command(
         job.invocation_sha256,
         "--source-revision",
         job.source_revision,
-        "--lease-timeout-seconds",
-        str(job.lease_timeout_seconds),
         *retained_arguments,
         "--",
         *command,
@@ -241,7 +238,6 @@ def _launch_script(
             f"{job.directory}/producer_exit",
             f"{job.directory}/awaiting_retention",
             f"{job.directory}/retention_ack",
-            f"{job.directory}/retention_lease",
             f"{job.directory}/retention_contract.json",
             f"{job.directory}/artifact_manifest.json",
             f"{job.directory}/pid",
@@ -343,30 +339,6 @@ def acknowledge_retention(
             )
 
 
-def renew_retention_lease(
-    transport: str,
-    job: RemoteJob,
-) -> None:
-    """Permit remote accelerator work only after a successful Mac receipt pass."""
-
-    directory = shlex.quote(f"{job.remote_root}/{job.directory}")
-    digest = shlex.quote(job.invocation_sha256)
-    completed = _ssh(
-        transport,
-        f"printf '%s\\n' {digest} > {directory}/.retention_lease.pending && "
-        f"mv {directory}/.retention_lease.pending "
-        f"{directory}/retention_lease",
-    )
-    match completed.returncode:
-        case 0:
-            pass
-        case _:
-            raise RuntimeError(
-                f"island {job.island}: retention lease renewal failed: "
-                f"{completed.stderr.strip()}"
-            )
-
-
 def remote_repository_state(
     transport: str,
     remote_root: str,
@@ -440,6 +412,5 @@ __all__ = [
     "resolve_transport",
     "remote_repository_state",
     "remote_retained_files",
-    "renew_retention_lease",
     "start_detached",
 ]

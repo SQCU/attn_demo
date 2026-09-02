@@ -17,7 +17,6 @@ import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import sys
 import time
@@ -59,7 +58,6 @@ from tools.remote_session import (
     local_repository_state,
     remote_repository_state,
     remote_retained_files,
-    renew_retention_lease,
     resolve_transport,
     start_detached,
 )
@@ -67,8 +65,6 @@ from tools.remote_session import (
 
 MANIFEST_SCHEMA = "attn-demo.remote-artifact-manifest/v1"
 RECEIPT_SCHEMA = "attn-demo.local-artifact-receipt/v1"
-RETENTION_LEASE_TIMEOUT_SECONDS = 30.0
-RETENTION_LEASE_EXPIRED = 123
 
 
 class RemoteWorkload(Enum):
@@ -523,92 +519,6 @@ def _remote_artifact_manifest(
     )
 
 
-def _lease_is_current(
-    lease_path: Path,
-    invocation_sha256: str,
-    timeout_seconds: float,
-) -> bool:
-    match lease_path.is_file():
-        case False:
-            return False
-        case True:
-            pass
-    match lease_path.read_text().strip() == invocation_sha256:
-        case False:
-            return False
-        case True:
-            return time.time() - lease_path.stat().st_mtime <= timeout_seconds
-
-
-def _wait_for_initial_lease(
-    lease_path: Path,
-    invocation_sha256: str,
-    timeout_seconds: float,
-) -> None:
-    while not _lease_is_current(
-        lease_path,
-        invocation_sha256,
-        timeout_seconds,
-    ):
-        time.sleep(0.25)
-
-
-def _terminate_workload(process: subprocess.Popen[bytes]) -> None:
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        process.wait()
-        return
-    try:
-        process.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        process.wait()
-
-
-def _run_while_receipted(
-    command: tuple[str, ...],
-    environment: Mapping[str, str],
-    lease_path: Path,
-    invocation_sha256: str,
-    timeout_seconds: float,
-) -> int:
-    _wait_for_initial_lease(
-        lease_path,
-        invocation_sha256,
-        timeout_seconds,
-    )
-    process = subprocess.Popen(
-        command,
-        cwd=ROOT,
-        env=environment,
-        start_new_session=True,
-    )
-    while True:
-        match process.poll():
-            case int() as returncode:
-                return returncode
-            case None:
-                match _lease_is_current(
-                    lease_path,
-                    invocation_sha256,
-                    timeout_seconds,
-                ):
-                    case True:
-                        time.sleep(0.25)
-                    case False:
-                        print(
-                            "retention lease expired; stopping unreceipted "
-                            "accelerator work",
-                            flush=True,
-                        )
-                        _terminate_workload(process)
-                        return RETENTION_LEASE_EXPIRED
-
-
 def _workload_command(arguments: Sequence[str]) -> tuple[str, ...]:
     match tuple(arguments):
         case ("--", *command):
@@ -620,13 +530,11 @@ def _workload_command(arguments: Sequence[str]) -> tuple[str, ...]:
 def _retention_contract(
     arguments: argparse.Namespace,
     job_directory: Path,
-    lease_timeout_seconds: float,
 ) -> RetentionContract:
     return RetentionContract(
         arguments.invocation_sha256,
         job_directory,
         arguments.source_revision,
-        lease_timeout_seconds,
     )
 
 
@@ -638,12 +546,6 @@ def _produce(arguments: argparse.Namespace) -> int:
     )
     job_path = ROOT / job_directory
     job_path.mkdir(parents=True, exist_ok=True)
-    lease_timeout_seconds = float(arguments.lease_timeout_seconds)
-    match lease_timeout_seconds > 0.0:
-        case True:
-            pass
-        case False:
-            raise ValueError("retention lease timeout must be positive")
     command = _workload_command(arguments.command)
     match command:
         case ():
@@ -662,7 +564,6 @@ def _produce(arguments: argparse.Namespace) -> int:
             _retention_contract(
                 arguments,
                 job_directory,
-                lease_timeout_seconds,
             )
         ),
         indent=2,
@@ -680,13 +581,11 @@ def _produce(arguments: argparse.Namespace) -> int:
             environment["ATTN_DEMO_RETENTION_JOB_DIRECTORY"] = (
                 job_directory.as_posix()
             )
-            returncode = _run_while_receipted(
+            returncode = subprocess.run(
                 command,
-                environment,
-                job_path / "retention_lease",
-                arguments.invocation_sha256,
-                lease_timeout_seconds,
-            )
+                cwd=ROOT,
+                env=environment,
+            ).returncode
         case (False, _, ()):
             print(
                 "remote workload refused because its source revision is not "
@@ -945,9 +844,8 @@ def _verify_manifest_binding(
         contract.invocation_sha256 == job.invocation_sha256,
         contract.job_directory.as_posix() == job.directory,
         contract.source_revision == job.source_revision,
-        contract.lease_timeout_seconds == job.lease_timeout_seconds,
     ):
-        case (True, True, True, True):
+        case (True, True, True):
             pass
         case binding:
             raise ValueError(
@@ -1448,7 +1346,6 @@ def _run_controller(
         tuple(root.as_posix() for root in retained_roots),
         invocation_sha256,
         local_repository.revision,
-        RETENTION_LEASE_TIMEOUT_SECONDS,
     )
     initial_state = job_state(transport, job)
     match initial_state:
@@ -1575,21 +1472,6 @@ def _run_controller(
                         )
                         time.sleep(min(interval, 1.0))
                         continue
-                _, lease_error = attempt(
-                    renew_retention_lease,
-                    transport,
-                    job,
-                )
-                match lease_error:
-                    case None:
-                        pass
-                    case str() as detail:
-                        _write_controller_state(
-                            paths,
-                            job,
-                            "lease_retry",
-                            detail,
-                        )
                 time.sleep(min(interval, 1.0))
             case AwaitingRetentionJob(expected_manifest_sha256):
                 _, sync_error = attempt(
@@ -1739,7 +1621,6 @@ def _recover_controller(
         tuple(root.as_posix() for root in paths.retained_roots),
         invocation_sha256,
         source_revision,
-        RETENTION_LEASE_TIMEOUT_SECONDS,
     )
     match job_state(transport, job):
         case AwaitingRetentionJob(expected_manifest_sha256):
@@ -1798,7 +1679,6 @@ def _parser() -> argparse.ArgumentParser:
     produce.add_argument("--job-directory", required=True)
     produce.add_argument("--invocation-sha256", required=True)
     produce.add_argument("--source-revision", required=True)
-    produce.add_argument("--lease-timeout-seconds", type=float, required=True)
     produce.add_argument("--retained-root", action="append", required=True)
     produce.add_argument("command", nargs=argparse.REMAINDER)
     return parser

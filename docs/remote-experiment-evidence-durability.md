@@ -91,9 +91,8 @@ uv run --extra viz python tools/remote_experiment.py run <experiment-config> \
 
 The trainer, complete-series evaluator, and their composition refuse execution
 at their public function boundaries without the controller-issued retention
-contract. The contract binds the invocation digest, source revision, remote job
-directory, and live-receipt lease; setting an arbitrary environment string is
-not an invocation.
+contract. The contract binds the invocation digest, source revision, and remote
+job directory; setting an arbitrary environment string is not an invocation.
 
 The detached remote producer itself starts through `uv run --frozen python`,
 not the workstation's system `python3`. The producer imports the evidence
@@ -116,12 +115,11 @@ largest newline-terminated training telemetry prefix
   -> MacBook training_telemetry_relation.json
 ```
 
-Each successful synchronization keeps a short remote lease alive. The
-controller renews it concurrently with long checkpoint/media transfers and
-again only after the local telemetry prefix renders successfully. If the Mac
-controller dies or receipt transport stops, the producer terminates further
-optimizer/evaluator work when that lease expires; it does not continue an
-unobserved detached training run.
+Synchronization is an independent best-effort consumer of committed runtime
+outputs. Controller, transport, or unrelated-machine liveness never changes
+the lifetime of the accelerator workload. The producer finishes its configured
+training and evaluation, publishes its manifest, and then waits for terminal
+retention acknowledgement.
 
 Checkpoint publication uses a flushed sibling followed by an atomic rename.
 Metric figures and local JSON receipts use the same publish-last rule. Rsync
