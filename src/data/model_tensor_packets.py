@@ -324,6 +324,19 @@ class BasisEncoderTensorPacket(NamedTuple):
     rate_observations: PackedBasisRateObservations
 
 
+class BasisAutoembeddingTensorPacket(NamedTuple):
+    """Selected coefficient rows sufficient for production affine replay.
+
+    Standalone autoembedding applies the encoder's actual coefficient-row
+    embedding and decoder's actual coefficient-row unembedding to the
+    realized rows.  It therefore retains their enriched content layout, but
+    no complete layout, graph field, metadata image, or lazy source route.
+    """
+
+    rows: PackedBasisRows
+    content_layout: PackedBasisLayout
+
+
 class PackedBasisCompleteRowRoute(NamedTuple):
     """Packing-owned map from packed complete rows to source-local rows."""
 
@@ -335,6 +348,73 @@ class PackedBasisEncoderPackets(NamedTuple):
 
     encoder: BasisEncoderTensorPacket
     complete_row_route: PackedBasisCompleteRowRoute
+
+
+def _selected_namespace_size(positions: torch.Tensor) -> int:
+    """Return the compact extent covering one selected foreign-key column."""
+
+    match positions.shape[0]:
+        case 0:
+            return 0
+        case _:
+            return int(positions.max().to(device="cpu")) + 1
+
+
+def pack_basis_autoembedding_packets(
+    packets: tuple[BasisAutoembeddingTensorPacket, ...],
+) -> BasisAutoembeddingTensorPacket:
+    """Pack selected affine-replay operands without complete authorities.
+
+    Root, node, complete-row, document, and population namespaces are rebased
+    exactly as for ordinary encoder packets.  Their compact extents derive
+    only from the selected foreign keys; this operation neither reconstructs
+    nor retains any complete layout, graph field, metadata image, or source
+    route.
+    """
+
+    match packets:
+        case (packet,):
+            return packet
+        case (_first, *_rest):
+            pass
+        case ():
+            raise ValueError("at least one autoembedding packet is required")
+
+    layouts = tuple(packet.content_layout for packet in packets)
+    root_bases = leading_bases(tuple(
+        _selected_namespace_size(layout.rows.root_span_positions)
+        for layout in layouts
+    ))
+    node_bases = leading_bases(tuple(
+        _selected_namespace_size(layout.rows.refinement_node_positions)
+        for layout in layouts
+    ))
+    complete_row_bases = leading_bases(tuple(
+        _selected_namespace_size(layout.complete_row_storage_positions)
+        for layout in layouts
+    ))
+    document_bases = leading_bases(tuple(
+        layout.rows.document_offsets.shape[0] - 1 for layout in layouts
+    ))
+    population, population_bases = _pack_population_sigma(layouts)
+    rows = _pack_basis_rows(
+        tuple(packet.rows for packet in packets),
+        root_bases,
+        node_bases,
+        document_bases,
+    )
+    return BasisAutoembeddingTensorPacket(
+        rows=rows,
+        content_layout=_pack_basis_layouts(
+            layouts,
+            root_bases,
+            node_bases,
+            complete_row_bases,
+            document_bases,
+            population,
+            population_bases,
+        ),
+    )
 
 
 def pack_basis_encoder_packets(
@@ -474,10 +554,12 @@ def pack_basis_encoder_packets(
 
 
 __all__ = [
+    "BasisAutoembeddingTensorPacket",
     "BasisEncoderTensorPacket",
     "PackedBasisCompleteRowRoute",
     "PackedBasisEncoderPackets",
     "PackedBasisRateObservations",
+    "pack_basis_autoembedding_packets",
     "pack_basis_encoder_packets",
     "task_basis_encoder_packet",
 ]

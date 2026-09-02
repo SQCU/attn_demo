@@ -265,9 +265,11 @@ from .audio_chirplet_frame import (
     compile_audio_chirplet_window_support,
 )
 from .model_tensor_packets import (
+    BasisAutoembeddingTensorPacket,
     BasisEncoderTensorPacket,
     PackedBasisCompleteRowRoute,
     PackedBasisEncoderPackets,
+    pack_basis_autoembedding_packets,
     pack_basis_encoder_packets,
     task_basis_encoder_packet,
 )
@@ -415,6 +417,7 @@ __all__ = [
     "SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN",
     "SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN",
     "CHIRP_RATE_Q16_DENOMINATOR",
+    "BasisAutoembeddingTensorPacket",
     "BasisEncoderTensorPacket",
     "AudioChirpletSynthesisAccumulator",
     "BasisCompleteRowMembershipIndex",
@@ -586,6 +589,7 @@ __all__ = [
     "index_basis_complete_row_members",
     "materialize_basis_complete_row_value_overlay_",
     "prepare_basis_complete_row_value_overlay",
+    "pack_basis_autoembedding_packets",
     "pack_basis_encoder_packets",
     "pack_basis_geometry",
     "pack_product_refinement_indices",
