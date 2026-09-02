@@ -3401,3 +3401,19 @@ Configuration state — the default execution recipe gives source preparation a
 after source grouping and is absent from every source identity, coefficient
 address, loss, and model relation. All shard outputs are repacked into the same
 320-document physical microbatch before the production affine path executes.
+
+## R96 — 2026-09-02 — FP32 optimizer execution is architecture-neutral
+
+Authority — User, 2026-08-26:
+
+> without any rampant excesses in allocation, performance, flops, runtime
+> complexity, or multiplicity of specially named and string-typed special
+> casing
+
+Implementation state — the shared task-basis training owner now uses ordinary
+PyTorch AdamW over FP32 master parameters and the existing FP32 accumulated
+gradient buffers, then publishes each master update back to the model-dtype
+parameters. It replaces the pinned dependency's unconditional SM120 fused
+epilogue, which refused to construct on an H200 before any data was read. There
+is one optimizer construction and update path; no accelerator-name branch or
+fallback selector was added.

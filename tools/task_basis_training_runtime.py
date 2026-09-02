@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import NamedTuple, TextIO
 
 import torch
-from de_fault_transformer.optimizer import FP32MasterAdamW
 from de_fault_transformer.train import OverlappedGradientAccumulator
 
 from src.artifact_publication import flush_file_durable
@@ -29,9 +28,94 @@ class TaskBasisTrainingBatch(NamedTuple):
     document_counts_by_source: Mapping[str, int]
 
 
+class _FP32MasterAdamW:
+    """Architecture-neutral FP32 AdamW state for model-dtype parameters."""
+
+    def __init__(
+        self,
+        model: torch.nn.Module,
+        gradients: Iterable[torch.Tensor],
+        *,
+        parameter_groups: Iterable[dict[str, object]] | None,
+        lr: float,
+        betas: tuple[float, float],
+        eps: float,
+        weight_decay: float,
+    ) -> None:
+        self.model_parameters = tuple(
+            parameter
+            for parameter in model.parameters()
+            if parameter.requires_grad
+        )
+        self.gradients = tuple(gradients)
+        self.master_parameters = tuple(
+            torch.nn.Parameter(
+                parameter.detach().to(torch.float32).clone(),
+                requires_grad=False,
+            )
+            for parameter in self.model_parameters
+        )
+        if len(self.gradients) != len(self.master_parameters):
+            raise ValueError(
+                "optimizer gradients must correspond to every trainable "
+                "parameter"
+            )
+        parameter_positions = {
+            id(parameter): position
+            for position, parameter in enumerate(self.model_parameters)
+        }
+        match parameter_groups:
+            case None:
+                optimizer_parameters = self.master_parameters
+            case groups:
+                optimizer_parameters = tuple(
+                    {
+                        **group,
+                        "params": tuple(
+                            self.master_parameters[
+                                parameter_positions[id(parameter)]
+                            ]
+                            for parameter in group["params"]
+                        ),
+                    }
+                    for group in groups
+                )
+        self.optimizer = torch.optim.AdamW(
+            optimizer_parameters,
+            lr=lr,
+            betas=betas,
+            eps=eps,
+            weight_decay=weight_decay,
+        )
+
+    @torch.no_grad()
+    def step(self, *, found_inf: torch.Tensor) -> None:
+        match bool(found_inf.item()):
+            case True:
+                return
+            case False:
+                pass
+        for master, gradient in zip(
+            self.master_parameters,
+            self.gradients,
+            strict=True,
+        ):
+            master.grad = gradient
+        self.optimizer.step()
+        for parameter, master in zip(
+            self.model_parameters,
+            self.master_parameters,
+            strict=True,
+        ):
+            parameter.copy_(master)
+
+    def state_dict(self) -> dict[str, object]:
+        return self.optimizer.state_dict()
+
+
 class FP32TrainingOptimizer(NamedTuple):
     gradient_accumulator: OverlappedGradientAccumulator
-    optimizer: FP32MasterAdamW
+    optimizer: _FP32MasterAdamW
     maximum_gradient_norm: float
 
 
@@ -113,7 +197,7 @@ def bind_fp32_training_optimizer(
         * 1024
         * 1024,
     )
-    optimizer = FP32MasterAdamW(
+    optimizer = _FP32MasterAdamW(
         model,
         accumulator.gradients(),
         parameter_groups=parameter_groups,
