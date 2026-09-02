@@ -5,7 +5,12 @@ from __future__ import annotations
 from typing import Literal
 
 
-QualityMetricCase = Literal["mse", "channel_histogram_kl"]
+QualityMetricCase = Literal[
+    "mse",
+    "channel_histogram_kl",
+    "spatial",
+    "color_distribution",
+]
 
 
 def quality_metric_case(
@@ -24,6 +29,18 @@ def quality_metric_case(
             return "channel_histogram_kl"
         case _, ("channel", "histogram", "kl", "after", *_):
             return "channel_histogram_kl"
+        case _, ("spatial", "correlation", "error", "after", *_):
+            return "spatial"
+        case _, ("gradient", "cosine", "error", "after", *_):
+            return "spatial"
+        case _, (
+            "color" | "chroma",
+            "histogram",
+            "kl" | "w1" | "conditioning",
+            "after",
+            *_,
+        ):
+            return "color_distribution"
         case unsupported:
             match required:
                 case False:

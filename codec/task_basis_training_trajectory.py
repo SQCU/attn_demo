@@ -580,12 +580,18 @@ def write_task_basis_training_trajectory(
     evaluation = tuple(evaluation_parts)
     mse_series = []
     histogram_series = []
+    spatial_series = []
+    color_distribution_series = []
     for series in evaluation:
         match quality_metric_case(series.metric):
             case "mse":
                 mse_series.append(series)
             case "channel_histogram_kl":
                 histogram_series.append(series)
+            case "spatial":
+                spatial_series.append(series)
+            case "color_distribution":
+                color_distribution_series.append(series)
     quality_figures = []
     for file_name, heading, selected in (
         (
@@ -595,8 +601,18 @@ def write_task_basis_training_trajectory(
         ),
         (
             "channel_histogram_kl_generalization_over_training.png",
-            "Channel histogram KL divergence over training",
+            "Coefficient-channel histogram KL divergence over training",
             tuple(histogram_series),
+        ),
+        (
+            "spatial_source_form_quality_over_training.png",
+            "Rendered spatial structure error over training",
+            tuple(spatial_series),
+        ),
+        (
+            "color_source_form_quality_over_training.png",
+            "Rendered colour-distribution quality over training",
+            tuple(color_distribution_series),
         ),
     ):
         match selected:
@@ -637,6 +653,13 @@ def write_task_basis_training_trajectory(
             ],
             "channel_histogram_kl_series": [
                 _training_series_mapping(item) for item in histogram_series
+            ],
+            "spatial_series": [
+                _training_series_mapping(item) for item in spatial_series
+            ],
+            "color_distribution_series": [
+                _training_series_mapping(item)
+                for item in color_distribution_series
             ],
             "figures": [
                 repository_reference(figure) for figure in quality_figures

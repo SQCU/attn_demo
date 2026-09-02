@@ -1,0 +1,245 @@
+"""Shared terminal metrics over synthesized ragged RGB sampled fields."""
+
+from __future__ import annotations
+
+import torch
+
+from codec.field_temporal_metric_relation import (
+    SampledFieldSourceFormFunctional,
+    packed_field_source_form_interpretation,
+    packed_sampled_field_documents,
+)
+from codec.task_basis_interpretation import TaskBasisInterpretation
+from src.data.header import PackedSampledFields
+
+
+RGB_HISTOGRAM_BIN_COUNT = 64
+IMAGE_METRIC_EPSILON = 1.0e-8
+
+
+def rgb_histogram_probabilities(
+    fields: tuple[torch.Tensor, ...],
+    *,
+    bin_count: int = RGB_HISTOGRAM_BIN_COUNT,
+) -> torch.Tensor:
+    """Measure one bounded RGB histogram for every ragged image document."""
+
+    histograms = []
+    for field in fields:
+        channel_count = field.shape[-1]
+        finite = torch.nan_to_num(
+            field.to(torch.float32),
+            nan=0.0,
+            posinf=1.0,
+            neginf=0.0,
+        ).clamp(0.0, 1.0)
+        indices = (finite * bin_count).to(torch.int64).clamp_max(
+            bin_count - 1
+        )
+        channels = []
+        for channel in range(channel_count):
+            counts = torch.bincount(
+                indices[..., channel].reshape(-1),
+                minlength=bin_count,
+            ).to(torch.float64)
+            channels.append(counts / counts.sum().clamp_min(1.0))
+        histograms.append(torch.stack(tuple(channels)))
+    return torch.stack(tuple(histograms))
+
+
+def _support_kl(
+    target: torch.Tensor,
+    reconstruction: torch.Tensor,
+) -> torch.Tensor:
+    present = target.gt(0.0)
+    return torch.where(
+        present,
+        target
+        * (
+            target.clamp_min(IMAGE_METRIC_EPSILON).log()
+            - reconstruction.clamp_min(IMAGE_METRIC_EPSILON).log()
+        ),
+        0.0,
+    ).sum(-1)
+
+
+def _spatial_correlation_error(
+    target: torch.Tensor,
+    reconstruction: torch.Tensor,
+) -> torch.Tensor:
+    target_values = target.reshape(-1, target.shape[-1]).to(torch.float64)
+    reconstruction_values = reconstruction.reshape(
+        -1, reconstruction.shape[-1]
+    ).to(torch.float64)
+    target_centered = target_values - target_values.mean(0, keepdim=True)
+    reconstruction_centered = (
+        reconstruction_values
+        - reconstruction_values.mean(0, keepdim=True)
+    )
+    numerator = (target_centered * reconstruction_centered).sum(0)
+    target_energy = target_centered.square().sum(0)
+    reconstruction_energy = reconstruction_centered.square().sum(0)
+    denominator = (target_energy * reconstruction_energy).sqrt()
+    correlation = torch.where(
+        denominator.gt(IMAGE_METRIC_EPSILON),
+        numerator / denominator.clamp_min(IMAGE_METRIC_EPSILON),
+        target_energy.le(IMAGE_METRIC_EPSILON)
+        & reconstruction_energy.le(IMAGE_METRIC_EPSILON),
+    ).to(torch.float64)
+    return 1.0 - correlation.mean()
+
+
+def _gradient_cosine_error(
+    target: torch.Tensor,
+    reconstruction: torch.Tensor,
+) -> torch.Tensor:
+    target_gradient = torch.cat(
+        (
+            (target[1:] - target[:-1]).reshape(-1),
+            (target[:, 1:] - target[:, :-1]).reshape(-1),
+        )
+    ).to(torch.float64)
+    reconstruction_gradient = torch.cat(
+        (
+            (reconstruction[1:] - reconstruction[:-1]).reshape(-1),
+            (reconstruction[:, 1:] - reconstruction[:, :-1]).reshape(-1),
+        )
+    ).to(torch.float64)
+    denominator = (
+        target_gradient.square().sum()
+        * reconstruction_gradient.square().sum()
+    ).sqrt()
+    cosine = torch.where(
+        denominator.gt(IMAGE_METRIC_EPSILON),
+        (target_gradient * reconstruction_gradient).sum()
+        / denominator.clamp_min(IMAGE_METRIC_EPSILON),
+        target_gradient.square().sum().le(IMAGE_METRIC_EPSILON)
+        & reconstruction_gradient.square().sum().le(IMAGE_METRIC_EPSILON),
+    ).to(torch.float64)
+    return 1.0 - cosine
+
+
+def _opponent_histogram_probabilities(
+    fields: tuple[torch.Tensor, ...],
+    *,
+    bin_count: int,
+) -> torch.Tensor:
+    histograms = []
+    for field in fields:
+        finite = torch.nan_to_num(
+            field.to(torch.float32),
+            nan=0.0,
+            posinf=1.0,
+            neginf=0.0,
+        ).clamp(0.0, 1.0)
+        red, green, blue = finite.unbind(-1)
+        red_green = (0.5 * (red - green + 1.0)).clamp(0.0, 1.0)
+        blue_green = (0.5 * (blue - green + 1.0)).clamp(0.0, 1.0)
+        indices = (
+            (red_green * bin_count).to(torch.int64).clamp_max(bin_count - 1)
+            * bin_count
+            + (blue_green * bin_count)
+            .to(torch.int64)
+            .clamp_max(bin_count - 1)
+        )
+        counts = torch.bincount(
+            indices.reshape(-1),
+            minlength=bin_count * bin_count,
+        ).to(torch.float64)
+        histograms.append(counts / counts.sum().clamp_min(1.0))
+    return torch.stack(tuple(histograms))
+
+
+def image_source_form_interpretation(
+    source_identities: torch.Tensor,
+    target: PackedSampledFields,
+    reconstruction: PackedSampledFields,
+    *,
+    functional: SampledFieldSourceFormFunctional,
+) -> TaskBasisInterpretation:
+    """Measure spatial and colour fidelity on native synthesized images."""
+
+    target_documents = packed_sampled_field_documents(target)
+    reconstruction_documents = packed_sampled_field_documents(reconstruction)
+    spatial_error = torch.stack(
+        tuple(
+            _spatial_correlation_error(target_field, reconstruction_field)
+            for target_field, reconstruction_field in zip(
+                target_documents,
+                reconstruction_documents,
+                strict=True,
+            )
+        )
+    )
+    gradient_error = torch.stack(
+        tuple(
+            _gradient_cosine_error(target_field, reconstruction_field)
+            for target_field, reconstruction_field in zip(
+                target_documents,
+                reconstruction_documents,
+                strict=True,
+            )
+        )
+    )
+    target_histograms = rgb_histogram_probabilities(target_documents)
+    reconstruction_histograms = rgb_histogram_probabilities(
+        reconstruction_documents
+    )
+    rgb_kl = _support_kl(
+        target_histograms,
+        reconstruction_histograms,
+    ).mean(-1)
+    rgb_w1 = (
+        (target_histograms - reconstruction_histograms)
+        .cumsum(-1)
+        .abs()
+        .sum(-1)
+        .mean(-1)
+        / RGB_HISTOGRAM_BIN_COUNT
+    )
+    target_chroma = _opponent_histogram_probabilities(
+        target_documents,
+        bin_count=RGB_HISTOGRAM_BIN_COUNT,
+    )
+    reconstruction_chroma = _opponent_histogram_probabilities(
+        reconstruction_documents,
+        bin_count=RGB_HISTOGRAM_BIN_COUNT,
+    )
+    chroma_kl = _support_kl(target_chroma, reconstruction_chroma)
+    document_count = source_identities.shape[0]
+    match document_count > 1:
+        case True:
+            mismatch_offset = max(document_count // 2, 1)
+            mismatched_rgb_kl = _support_kl(
+                target_histograms.roll(mismatch_offset, dims=0),
+                reconstruction_histograms,
+            ).mean(-1)
+            conditioning = (mismatched_rgb_kl - rgb_kl) / torch.maximum(
+                torch.maximum(mismatched_rgb_kl, rgb_kl),
+                torch.full_like(rgb_kl, IMAGE_METRIC_EPSILON),
+            )
+        case False:
+            conditioning = torch.full_like(rgb_kl, torch.nan)
+    suffix = f"after_{functional.basis_name}"
+    return packed_field_source_form_interpretation(
+        source_identities,
+        target,
+        reconstruction,
+        functional=functional,
+        additional_document_metrics=(
+            (f"spatial_correlation_error_{suffix}", spatial_error),
+            (f"gradient_cosine_error_{suffix}", gradient_error),
+            (f"color_histogram_w1_{suffix}", rgb_w1),
+            (f"color_histogram_kl_{suffix}", rgb_kl),
+            (f"chroma_histogram_kl_{suffix}", chroma_kl),
+            (f"color_histogram_conditioning_{suffix}", conditioning),
+        ),
+    )
+
+
+__all__ = [
+    "IMAGE_METRIC_EPSILON",
+    "RGB_HISTOGRAM_BIN_COUNT",
+    "image_source_form_interpretation",
+    "rgb_histogram_probabilities",
+]

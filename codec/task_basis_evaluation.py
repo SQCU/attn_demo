@@ -620,7 +620,7 @@ def _serialized_task_metric_coordinate_rows(
 def serialize_task_basis_quality_relation(
     relation: TaskMetricRelationHostReceipt,
 ) -> dict[str, object]:
-    """Retain only MSE and channel-histogram KL populations."""
+    """Retain every explicitly admitted end-to-end quality population."""
 
     match relation:
         case TaskMetricRelationHostReceipt(
@@ -642,7 +642,7 @@ def serialize_task_basis_quality_relation(
         selected_positions = []
         for position, name in enumerate(table.schema.metric_names):
             match quality_metric_case(name, required=False):
-                case "mse" | "channel_histogram_kl":
+                case str():
                     selected_positions.append(position)
                 case None:
                     pass

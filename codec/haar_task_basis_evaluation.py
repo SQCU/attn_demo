@@ -19,6 +19,7 @@ from codec.field_temporal_metric_relation import (
     packed_field_source_form_interpretation,
     selected_representative_packed_field_pairs,
 )
+from codec.image_source_form_metrics import image_source_form_interpretation
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
     CoefficientRowSelectionPreparation,
@@ -143,7 +144,7 @@ def finalize_haar_task_basis_interpretation(
             source_form_reconstruction = (
                 finalize_haar_raster_synthesis_accumulator(reconstruction)
             )
-            return packed_field_source_form_interpretation(
+            return image_source_form_interpretation(
                 source_identities,
                 target,
                 source_form_reconstruction,

@@ -667,9 +667,13 @@ def _trajectory_paths(
             "reports": list() as retained_reports,
             "mse_series": list() as mse_series,
             "channel_histogram_kl_series": list() as histogram_series,
+            "spatial_series": list() as spatial_series,
+            "color_distribution_series": list() as color_distribution_series,
             "figures": [
                 str() as mse_figure,
                 str() as histogram_figure,
+                str() as spatial_figure,
+                str() as color_distribution_figure,
             ] as figures,
             "training_telemetry_relation": str() as telemetry_relation,
         }:
@@ -693,14 +697,28 @@ def _trajectory_paths(
         "channel_histogram_kl",
         member_names,
     )
+    _trajectory_quality_series(
+        spatial_series,
+        "spatial",
+        member_names,
+    )
+    _trajectory_quality_series(
+        color_distribution_series,
+        "color_distribution",
+        member_names,
+    )
     match (
         tuple(_repository_reference(path) for path in retained_reports)
         == report_paths,
         Path(mse_figure).name == "mse_over_training.png",
         Path(histogram_figure).name
         == "channel_histogram_kl_generalization_over_training.png",
+        Path(spatial_figure).name
+        == "spatial_source_form_quality_over_training.png",
+        Path(color_distribution_figure).name
+        == "color_source_form_quality_over_training.png",
     ):
-        case True, True, True:
+        case True, True, True, True, True:
             pass
         case binding:
             raise ValueError(

@@ -30,7 +30,13 @@ def _source_form_mse_relation(
     source_identities: torch.Tensor,
     metric_columns: torch.Tensor,
     functional: SampledFieldSourceFormFunctional,
+    additional_document_metrics: tuple[tuple[str, torch.Tensor], ...],
 ) -> TaskMetricRelation:
+    additional_names = tuple(name for name, _ in additional_document_metrics)
+    additional_columns = tuple(
+        values.to(dtype=torch.float64)[:, None]
+        for _, values in additional_document_metrics
+    )
     return TaskMetricRelation(
         basis_name=functional.basis_name,
         retained_population_tables=("secondary_document",),
@@ -41,8 +47,11 @@ def _source_form_mse_relation(
                 axis_coordinates=packed_task_metric_coordinate_rows(
                     source_identities[:, None]
                 ),
-                metric_names=(functional.metric_name,),
-                metric_columns=metric_columns,
+                metric_names=(functional.metric_name, *additional_names),
+                metric_columns=torch.cat(
+                    (metric_columns, *additional_columns),
+                    dim=1,
+                ),
             ),
         ),
     )
@@ -55,8 +64,9 @@ def packed_field_source_form_interpretation(
     *,
     functional: SampledFieldSourceFormFunctional,
     additional_compatibility: bool = True,
+    additional_document_metrics: tuple[tuple[str, torch.Tensor], ...] = (),
 ) -> TaskBasisInterpretation:
-    """Measure only named source-form MSE after exact source synthesis."""
+    """Measure the named source-form relation after exact source synthesis."""
 
     match (
         sampled_field_domains_equal(target.geometry, reconstruction.geometry)
@@ -83,6 +93,7 @@ def packed_field_source_form_interpretation(
             source_identities,
             metric_columns,
             functional,
+            additional_document_metrics,
         ),
         target=target,
         reconstruction=reconstruction,
@@ -106,6 +117,17 @@ def _selected_packed_field_documents(
             int(fields.geometry.runtime_scalar_counts[document]),
         )
         for document in selected_documents
+    )
+
+
+def packed_sampled_field_documents(
+    fields: PackedSampledFields,
+) -> tuple[torch.Tensor, ...]:
+    """Expose every ragged sampled-field document at its native geometry."""
+
+    return _selected_packed_field_documents(
+        fields,
+        range(fields.geometry.domain_extents.shape[0]),
     )
 
 
@@ -136,5 +158,6 @@ def selected_representative_packed_field_pairs(
 __all__ = [
     "SampledFieldSourceFormFunctional",
     "packed_field_source_form_interpretation",
+    "packed_sampled_field_documents",
     "selected_representative_packed_field_pairs",
 ]

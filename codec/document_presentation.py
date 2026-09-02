@@ -5,10 +5,10 @@ calling this module. The operations below receive already-synthesized source
 forms; they never infer a renderer from temporal rank, support rank, runtime
 scalar width, coefficient addresses, or decoded target metadata.
 
-The retained media are exactly the selected source-form target,
-reconstruction, and ``4 * (target - reconstruction)`` false-colour report.
-Coefficient atlases and per-coordinate metric trajectories are intentionally
-absent.
+The retained media are the selected source-form target, reconstruction,
+``4 * (target - reconstruction)`` false-colour report, and for RGB images the
+paired per-image channel histograms used by the terminal metric functional.
+Coefficient atlases are intentionally absent.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from PIL import Image
+from PIL import Image, ImageDraw
 import torch
 import torch.nn.functional as torch_functional
 
@@ -39,6 +39,10 @@ from src.data.header import (
     CoefficientRowSelectionPreparation,
 )
 from codec.video_export import write_rgb_video
+from codec.image_source_form_metrics import (
+    RGB_HISTOGRAM_BIN_COUNT,
+    rgb_histogram_probabilities,
+)
 
 
 class SourceFormArtifactIdentity(NamedTuple):
@@ -160,6 +164,12 @@ def source_form_image_stream(
     difference_images = signed_difference_false_color(
         (target_images - reconstruction_images) * difference_magnification
     )
+    target_histograms = rgb_histogram_probabilities(
+        tuple(image for image in target_images)
+    )
+    reconstruction_histograms = rgb_histogram_probabilities(
+        tuple(image for image in reconstruction_images)
+    )
     return (
         (
             "target_source_form_images",
@@ -172,6 +182,19 @@ def source_form_image_stream(
         (
             "difference_source_form_images",
             difference_images.permute(0, 3, 1, 2).clamp(0.0, 1.0),
+        ),
+        (
+            "rgb_histogram_bin_count",
+            torch.tensor(
+                [RGB_HISTOGRAM_BIN_COUNT],
+                dtype=torch.int64,
+                device=target_images.device,
+            ),
+        ),
+        ("target_rgb_histogram_probability", target_histograms),
+        (
+            "reconstruction_rgb_histogram_probability",
+            reconstruction_histograms,
         ),
     )
 
@@ -415,6 +438,64 @@ def _write_rgb_plane(
     )
 
 
+def _draw_dashed_line(
+    draw: ImageDraw.ImageDraw,
+    points: tuple[tuple[float, float], ...],
+    fill: tuple[int, int, int],
+) -> None:
+    for position in range(0, len(points) - 1, 2):
+        draw.line((points[position], points[position + 1]), fill=fill, width=2)
+
+
+def _write_rgb_histogram_figure(
+    output_path: Path,
+    target: Sequence[float | int],
+    reconstruction: Sequence[float | int],
+    *,
+    bin_count: int,
+) -> None:
+    width, height = 640, 360
+    left, top, right, bottom = 48, 30, 620, 320
+    image = Image.new("RGB", (width, height), (14, 14, 18))
+    draw = ImageDraw.Draw(image)
+    draw.line(
+        ((left, top), (left, bottom), (right, bottom)),
+        fill=(190, 190, 190),
+    )
+    draw.text(
+        (left, 8),
+        "RGB histogram: target solid, reconstruction dashed",
+        fill=(240, 240, 240),
+    )
+    maximum = max((*target, *reconstruction, 1.0e-12))
+    colors = ((255, 92, 92), (90, 230, 120), (92, 150, 255))
+    for channel, color in enumerate(colors):
+        begin = channel * bin_count
+        target_points = tuple(
+            (
+                left + index * (right - left) / max(bin_count - 1, 1),
+                bottom - float(target[begin + index]) * (bottom - top) / maximum,
+            )
+            for index in range(bin_count)
+        )
+        reconstruction_points = tuple(
+            (
+                left + index * (right - left) / max(bin_count - 1, 1),
+                bottom
+                - float(reconstruction[begin + index])
+                * (bottom - top)
+                / maximum,
+            )
+            for index in range(bin_count)
+        )
+        draw.line(target_points, fill=color, width=3)
+        _draw_dashed_line(draw, reconstruction_points, color)
+    publish_file_atomic(
+        output_path,
+        lambda output: image.save(output, format="PNG"),
+    )
+
+
 def _write_waveform(
     output_path: Path,
     values: Sequence[float | int],
@@ -464,7 +545,27 @@ def _consume_image_representative(
             size=presentation.size,
         )
         paths[variant] = repository_reference(output_path)
-    return {"source_form_images": paths}
+    bin_count = int(values["rgb_histogram_bin_count"][0])
+    histogram_scalar_count = 3 * bin_count
+    histogram_begin = position * histogram_scalar_count
+    histogram_end = histogram_begin + histogram_scalar_count
+    histogram_path = output / (
+        f"{prefix}_rgb_histogram_{identity.presentation_functional}.png"
+    )
+    _write_rgb_histogram_figure(
+        histogram_path,
+        values["target_rgb_histogram_probability"][
+            histogram_begin:histogram_end
+        ],
+        values["reconstruction_rgb_histogram_probability"][
+            histogram_begin:histogram_end
+        ],
+        bin_count=bin_count,
+    )
+    return {
+        "source_form_images": paths,
+        "rgb_histogram_figure": repository_reference(histogram_path),
+    }
 
 
 def _consume_video_representative(
