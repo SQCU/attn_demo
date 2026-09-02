@@ -1,0 +1,19 @@
+{
+  "imports": [
+    {"merge": "configs/sit_continuous_model_default.json"},
+    {"merge": "configs/data/sources/haar_tinystories.json"},
+    {"merge": "configs/deployment/nkcut2_tinystories_dataset_loopback_seed.json"}
+  ],
+  "population": {
+    "evaluation": {
+      "members": {
+        "haar_tinystories": {
+          "source_identity_interval": {
+            "first_source_identity": 0,
+            "source_identity_count": 512
+          }
+        }
+      }
+    }
+  }
+}

@@ -166,6 +166,7 @@ def finite_product_chirplet_coefficient_row_boundary(
             statistical_class_ids=zeros,
             resolution_band_ids=zeros,
         ),
+        scale_covariant_factors=torch.ones_like(zeros, dtype=torch.float64),
     )
 
 

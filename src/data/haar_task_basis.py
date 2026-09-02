@@ -27,6 +27,7 @@ class HaarTaskBasisSourcePlan(NamedTuple):
     source_authority: object
     complete_layout: CompleteTaskBasisDocumentLayout
     source_identities: torch.Tensor
+    source_shapes: torch.Tensor
 
 
 class HaarTaskBasisValueRequest(NamedTuple):
@@ -38,15 +39,39 @@ class HaarTaskBasisValueRequest(NamedTuple):
 
 def haar_coefficient_row_boundary(
     rows: PackedBasisRowLayout,
+    source_shapes: torch.Tensor,
 ) -> PackedCoefficientRowBoundary:
-    """Declare Haar population statistical class and octave."""
+    """Declare Haar population coordinates and continuous-domain row scale.
+
+    A discrete orthonormal coefficient on an ``H x W`` query grid is
+    ``sqrt(H * W)`` times its coefficient under unit-domain quadrature.
+    Uniform 2-D Haar detail dilation contributes a further ``2 ** (1-b)``
+    at coarse-to-fine band ``b >= 1``.  Dividing by the returned factor
+    therefore preserves the continuous coefficient under uniform query-grid
+    refinement and expresses every detail octave in one dilation-covariant
+    coordinate.  The approximation band has no detail-dilation factor.
+    """
 
     basis_rounds = rows.addresses[:, 0].to(torch.int64)
     refined = basis_rounds.ne(0)
+    row_shapes = source_shapes.to(
+        dtype=torch.float64,
+        device=rows.addresses.device,
+    ).index_select(0, rows.document_ids)
+    quadrature_factors = torch.sqrt(row_shapes[:, 0] * row_shapes[:, 1])
+    detail_dilation_exponents = torch.where(
+        basis_rounds.gt(1),
+        1 - basis_rounds,
+        torch.zeros_like(basis_rounds),
+    )
     return PackedCoefficientRowBoundary(
         statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
             statistical_class_ids=refined.to(torch.int64),
             resolution_band_ids=basis_rounds,
+        ),
+        scale_covariant_factors=(
+            quadrature_factors
+            * torch.exp2(detail_dilation_exponents.to(torch.float64))
         ),
     )
 

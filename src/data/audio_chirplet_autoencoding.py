@@ -51,6 +51,10 @@ def audio_chirplet_coefficient_row_boundary(
             statistical_class_ids=torch.zeros_like(window_families),
             resolution_band_ids=window_families,
         ),
+        scale_covariant_factors=torch.ones_like(
+            window_families,
+            dtype=torch.float64,
+        ),
     )
 
 

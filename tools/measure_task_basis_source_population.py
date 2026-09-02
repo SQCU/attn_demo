@@ -38,6 +38,29 @@ class PopulationMeasurementMember(NamedTuple):
     source_identities: tuple[int, ...]
 
 
+def _measurement_source_identities(values: object) -> tuple[int, ...]:
+    """Realize one explicit list or contiguous measurement-only interval."""
+
+    match values:
+        case {"source_identities": list() as identities, **remaining} \
+                if not remaining:
+            return tuple(int(identity) for identity in identities)
+        case {
+            "source_identity_interval": {
+                "first_source_identity": int() as first,
+                "source_identity_count": int() as count,
+                **interval_remaining,
+            },
+            **remaining,
+        } if not interval_remaining and not remaining and count > 0:
+            return tuple(range(first, first + count))
+        case malformed:
+            raise TypeError(
+                "unsupported coefficient population measurement identities "
+                f"{malformed!r}"
+            )
+
+
 def _measurement_members(
     configuration: Mapping[str, object],
 ) -> tuple[PopulationMeasurementMember, ...]:
@@ -69,20 +92,13 @@ def _measurement_members(
                 raise TypeError(
                     f"unsupported source member {name!r}: {malformed!r}"
                 )
-        match population_members[name]:
-            case {"source_identities": list() as identities, **population_rest} \
-                    if not population_rest:
-                pass
-            case malformed:
-                raise TypeError(
-                    f"unsupported population member {name!r}: {malformed!r}"
-                )
+        identities = _measurement_source_identities(population_members[name])
         selected.append(PopulationMeasurementMember(
             str(name),
             task_basis_source_case_from_mapping(source_case),
             dataset,
             source,
-            tuple(int(identity) for identity in identities),
+            identities,
         ))
     return tuple(selected)
 

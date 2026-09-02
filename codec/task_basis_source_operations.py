@@ -405,6 +405,7 @@ def prepare_task_basis_autoembedding_microbatch(
                         member.coefficient_preconditioning,
                         _task_basis_source_coefficient_row_boundary(
                             member.source_case,
+                            planned,
                             selected_layout.rows,
                         ),
                         device,
@@ -521,13 +522,14 @@ def plan_task_basis_source(
                 identities,
                 levels=dragon.haar.levels,
             )
+            source_shapes = torch.tensor(
+                tuple(document.shape for document in documents),
+                dtype=torch.int64,
+            )
             return HaarTaskBasisSourcePlan(
                 source_authority=DragonHaarSourcePlan(documents),
                 complete_layout=compile_haar_task_basis_layout(
-                    torch.tensor(
-                        tuple(document.shape for document in documents),
-                        dtype=torch.int64,
-                    ),
+                    source_shapes,
                     dragon.haar.levels,
                     dragon.authority.channels,
                     descriptor_width,
@@ -539,6 +541,7 @@ def plan_task_basis_source(
                     dtype=torch.int64,
                     device=device,
                 ),
+                source_shapes=source_shapes,
             )
         case HaarTaskBasisConfig(), TinyStoriesSource() as text:
             identities = torch.as_tensor(
@@ -560,6 +563,7 @@ def plan_task_basis_source(
                     device,
                 ),
                 source_identities=identities.to(device=device),
+                source_shapes=query.query_grid_sizes,
             )
         case HaarTaskBasisConfig(), RasterCatalogSource() as raster:
             identities = torch.as_tensor(
@@ -578,6 +582,7 @@ def plan_task_basis_source(
                     layout_template_cache,
                 ),
                 source_identities=identities.to(device=device),
+                source_shapes=schedule.native_shapes,
             )
         case MotionChirpletConfig(), motion:
             return plan_motion_chirplet_source(
@@ -639,16 +644,20 @@ def _task_basis_source_identities(
 
 def _task_basis_source_coefficient_row_boundary(
     source_case: TaskBasisSourceCase,
+    planned: object,
     complete_rows,
 ):
     """Resolve the source-authored population foreign-key boundary once."""
 
-    match source_case:
-        case AudioChirpletConfig():
+    match source_case, planned:
+        case AudioChirpletConfig(), _:
             return audio_chirplet_coefficient_row_boundary(complete_rows)
-        case HaarTaskBasisConfig():
-            return haar_coefficient_row_boundary(complete_rows)
-        case MotionChirpletConfig() | PulseEchoConfig():
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisSourcePlan(source_shapes=source_shapes),
+        ):
+            return haar_coefficient_row_boundary(complete_rows, source_shapes)
+        case (MotionChirpletConfig() | PulseEchoConfig()), _:
             return finite_product_chirplet_coefficient_row_boundary(
                 complete_rows
             )
@@ -1213,6 +1222,7 @@ def analyze_task_basis_source(
         coefficient_row_boundary=(
             _task_basis_source_coefficient_row_boundary(
                 source_case,
+                planned,
                 complete_layout.prepared.rows,
             )
         ),

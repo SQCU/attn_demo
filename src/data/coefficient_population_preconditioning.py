@@ -63,9 +63,16 @@ class PackedCoefficientRowStatisticalCoordinates(NamedTuple):
 
 
 class PackedCoefficientRowBoundary(NamedTuple):
-    """Source-declared population coordinates for complete coefficient rows."""
+    """Source-declared population coordinates and covariant row measure.
+
+    ``scale_covariant_factors`` maps raw discrete coefficients to the
+    source-declared scale-covariant population coordinates.  It is evidence
+    for population measurement until a measured law is admitted; the current
+    exact class/band table binder does not consume it.
+    """
 
     statistical_coordinates: PackedCoefficientRowStatisticalCoordinates
+    scale_covariant_factors: torch.Tensor
 
 
 class PackedCoefficientPreconditioning(NamedTuple):

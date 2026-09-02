@@ -24,7 +24,7 @@ from src.data.task_basis_source_case import TaskBasisSourceCase
 
 
 POPULATION_MEASUREMENT_FORMAT = (
-    "attn_demo_complete_coefficient_population_rms_v1"
+    "attn_demo_complete_coefficient_population_rms_v2"
 )
 
 
@@ -36,15 +36,18 @@ class DeviceCoefficientPopulationMoments(NamedTuple):
     complete_row_counts: torch.Tensor
     live_scalar_counts: torch.Tensor
     sum_squares: torch.Tensor
+    scale_covariant_sum_squares: torch.Tensor
 
 
 class RetainedCoefficientPopulationEntry(NamedTuple):
     statistical_class_id: int
     resolution_band_id: int
     population_root_mean_square: float
+    scale_covariant_population_root_mean_square: float
     complete_row_count: int
     scalar_count: int
     sum_squares: float
+    scale_covariant_sum_squares: float
 
 
 class RetainedSourceCoefficientPopulation(NamedTuple):
@@ -59,6 +62,27 @@ def _coefficient_population_span_moments(
     boundary: PackedCoefficientRowBoundary,
 ) -> DeviceCoefficientPopulationMoments:
     coordinates = boundary.statistical_coordinates
+    scale_factors = boundary.scale_covariant_factors.to(
+        dtype=torch.float64,
+        device=values.device,
+    )
+    match scale_factors.shape == (values.shape[0],):
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "coefficient scale-covariant factors must align one-to-one "
+                "with measured rows"
+            )
+    match bool(
+        (torch.isfinite(scale_factors) & scale_factors.gt(0.0)).all().item()
+    ):
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "coefficient scale-covariant factors must be finite and positive"
+            )
     population_coordinates, inverse = torch.unique(
         torch.stack((
             coordinates.statistical_class_ids,
@@ -80,6 +104,9 @@ def _coefficient_population_span_moments(
         values.to(torch.float64).square(),
         torch.zeros((), dtype=torch.float64, device=values.device),
     ).sum(1)
+    scale_covariant_row_squared_sums = (
+        row_squared_sums / scale_factors.square()
+    )
     return DeviceCoefficientPopulationMoments(
         statistical_class_ids=population_coordinates[:, 0],
         resolution_band_ids=population_coordinates[:, 1],
@@ -97,6 +124,11 @@ def _coefficient_population_span_moments(
             dtype=torch.float64,
             device=values.device,
         ).index_add(0, inverse, row_squared_sums),
+        scale_covariant_sum_squares=torch.zeros(
+            population_count,
+            dtype=torch.float64,
+            device=values.device,
+        ).index_add(0, inverse, scale_covariant_row_squared_sums),
     )
 
 
@@ -129,6 +161,7 @@ def _combine_coefficient_population_moments(
         dtype=torch.float64,
         device=first.sum_squares.device,
     )
+    scale_covariant_sum_squares = torch.zeros_like(sum_squares)
     offset = 0
     for item in moments:
         count = item.statistical_class_ids.shape[0]
@@ -136,6 +169,11 @@ def _combine_coefficient_population_moments(
         row_counts.index_add_(0, destinations, item.complete_row_counts)
         scalar_counts.index_add_(0, destinations, item.live_scalar_counts)
         sum_squares.index_add_(0, destinations, item.sum_squares)
+        scale_covariant_sum_squares.index_add_(
+            0,
+            destinations,
+            item.scale_covariant_sum_squares,
+        )
         offset += count
     return DeviceCoefficientPopulationMoments(
         population_coordinates[:, 0],
@@ -143,6 +181,7 @@ def _combine_coefficient_population_moments(
         row_counts,
         scalar_counts,
         sum_squares,
+        scale_covariant_sum_squares,
     )
 
 
@@ -212,7 +251,10 @@ def measure_task_basis_source_coefficient_population(
                         resolution_band_ids=coordinates.resolution_band_ids[
                             row_begin:row_limit
                         ],
-                    )
+                    ),
+                    scale_covariant_factors=(
+                        boundary.scale_covariant_factors[row_begin:row_limit]
+                    ),
                 )
                 compact_moments.append(
                     _coefficient_population_span_moments(
@@ -224,29 +266,40 @@ def measure_task_basis_source_coefficient_population(
     combined = _combine_coefficient_population_moments(compact_moments)
     scalar_counts = combined.live_scalar_counts.to(torch.float64)
     root_mean_squares = torch.sqrt(combined.sum_squares / scalar_counts)
+    scale_covariant_root_mean_squares = torch.sqrt(
+        combined.scale_covariant_sum_squares / scalar_counts
+    )
     retained = tuple(
         RetainedCoefficientPopulationEntry(
             statistical_class_id=int(statistical_class_id),
             resolution_band_id=int(resolution_band_id),
             population_root_mean_square=float(root_mean_square),
+            scale_covariant_population_root_mean_square=float(
+                scale_covariant_root_mean_square
+            ),
             complete_row_count=int(row_count),
             scalar_count=int(scalar_count),
             sum_squares=float(sum_square),
+            scale_covariant_sum_squares=float(scale_covariant_sum_square),
         )
         for (
             statistical_class_id,
             resolution_band_id,
             root_mean_square,
+            scale_covariant_root_mean_square,
             row_count,
             scalar_count,
             sum_square,
+            scale_covariant_sum_square,
         ) in zip(
             combined.statistical_class_ids.to("cpu"),
             combined.resolution_band_ids.to("cpu"),
             root_mean_squares.to("cpu"),
+            scale_covariant_root_mean_squares.to("cpu"),
             combined.complete_row_counts.to("cpu"),
             combined.live_scalar_counts.to("cpu"),
             combined.sum_squares.to("cpu"),
+            combined.scale_covariant_sum_squares.to("cpu"),
             strict=True,
         )
     )
@@ -271,6 +324,9 @@ def coefficient_population_measurement_receipt(
         "repository_revision": repository_revision,
         "device": str(device),
         "input_relation": "complete_raw_coefficient_rows",
+        "scale_covariant_relation": (
+            "raw_coefficient_divided_by_source_declared_scale_factor"
+        ),
         "scalar_relation": "source_declared_live_value_prefix",
         "members": [
             {
