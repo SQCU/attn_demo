@@ -235,12 +235,12 @@ def select_basis_layout_positions(
 
 
 def basis_rows_with_values(
-    layout: PackedBasisLayout,
+    layout: PackedBasisRowLayout,
     values: torch.Tensor,
 ) -> PackedBasisRows:
-    """Project one layout to coefficient rows without schema transcription."""
+    """Attach values directly to their value-free row layout."""
 
-    return PackedBasisRows(values, layout.rows)
+    return PackedBasisRows(values, layout)
 
 
 def select_basis_layout_rows(
@@ -430,7 +430,7 @@ def align_basis_rows(
         source_layout,
         layout.complete_row_storage_positions,
     )
-    return basis_rows_with_values(layout, overlay.values)
+    return basis_rows_with_values(layout.rows, overlay.values)
 
 
 class BasisRefinementSelection(NamedTuple):

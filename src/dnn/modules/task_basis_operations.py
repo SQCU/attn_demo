@@ -258,7 +258,7 @@ def autoembed_normalized_task_basis_row_span(
         layout,
     )
     return basis_rows_with_values(
-        layout,
+        layout.rows,
         _select_task_basis_scalar_lanes(
             normalized,
             layout.rows.valid_counts,
