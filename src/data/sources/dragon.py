@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 import torch
 
+from codec.literal_numeric import literal_integer, literal_real
 from src.data.sources import dragonviews
 from src.data.header import (
     analyze_requested_haar_support,
@@ -70,25 +71,21 @@ def open_source(
 
     match config:
         case {
-            "mesh_pool_size": int() as mesh_pool_size,
-            "mesh_seed": int() as mesh_seed,
-            "crinkle_resolution": int() as crinkle_resolution,
-            "maximum_sampling_points_per_call": int() as maximum_points,
-            "channels": int() as channels,
-            "sampling_seed": int() as sampling_seed,
+            "mesh_pool_size": mesh_pool_size_value,
+            "mesh_seed": mesh_seed_value,
+            "crinkle_resolution": crinkle_resolution_value,
+            "maximum_sampling_points_per_call": maximum_points_value,
+            "channels": channels_value,
+            "sampling_seed": sampling_seed_value,
             "dtype": "float32",
             "geometry": {
                 "sampling": "bounded_log_area_v1",
                 "shapes": list() as shape_values,
-                "minimum_coefficients": int() as minimum_coefficients,
-                "maximum_coefficients": int() as maximum_coefficients,
-                "minimum_aspect_ratio": (
-                    int() | float()
-                ) as minimum_aspect_ratio,
-                "maximum_aspect_ratio": (
-                    int() | float()
-                ) as maximum_aspect_ratio,
-                "dimension_quantum": int() as dimension_quantum,
+                "minimum_coefficients": minimum_coefficients_value,
+                "maximum_coefficients": maximum_coefficients_value,
+                "minimum_aspect_ratio": minimum_aspect_ratio_value,
+                "maximum_aspect_ratio": maximum_aspect_ratio_value,
+                "dimension_quantum": dimension_quantum_value,
                 **geometry_remaining,
             },
             **remaining,
@@ -103,23 +100,72 @@ def open_source(
         case unsupported:
             raise TypeError(f"unsupported dragon source case {unsupported!r}")
 
+    mesh_pool_size = literal_integer(mesh_pool_size_value, "dragon mesh pool size")
+    mesh_seed = literal_integer(mesh_seed_value, "dragon mesh seed")
+    crinkle_resolution = literal_integer(
+        crinkle_resolution_value,
+        "dragon crinkle resolution",
+    )
+    maximum_points = literal_integer(
+        maximum_points_value,
+        "dragon maximum sampling points per call",
+    )
+    channels = literal_integer(channels_value, "dragon channel count")
+    sampling_seed = literal_integer(sampling_seed_value, "dragon sampling seed")
+    explicit_shapes = []
+    for ordinal, shape in enumerate(shape_values):
+        match shape:
+            case [height_value, width_value]:
+                explicit_shapes.append(
+                    (
+                        literal_integer(
+                            height_value,
+                            f"dragon shape {ordinal} height",
+                        ),
+                        literal_integer(
+                            width_value,
+                            f"dragon shape {ordinal} width",
+                        ),
+                    )
+                )
+            case malformed:
+                raise TypeError(
+                    f"dragon shape {ordinal} is not a literal pair: {malformed!r}"
+                )
+    minimum_coefficients = literal_integer(
+        minimum_coefficients_value,
+        "dragon minimum coefficient count",
+    )
+    maximum_coefficients = literal_integer(
+        maximum_coefficients_value,
+        "dragon maximum coefficient count",
+    )
+    minimum_aspect_ratio = literal_real(
+        minimum_aspect_ratio_value,
+        "dragon minimum aspect ratio",
+    )
+    maximum_aspect_ratio = literal_real(
+        maximum_aspect_ratio_value,
+        "dragon maximum aspect ratio",
+    )
+    dimension_quantum = literal_integer(
+        dimension_quantum_value,
+        "dragon dimension quantum",
+    )
+
     sheets = dragonviews.sheet_pool(
         mesh_pool_size,
         mesh_seed,
         device,
         crinkle_res=crinkle_resolution,
         dtype=torch.float32,
-        crinkle_cache_path=None,
     )
     geometry = BoundedLogAreaDragonGeometry(
-        explicit_shapes=tuple(
-            (int(shape[0]), int(shape[1]))
-            for shape in shape_values
-        ),
+        explicit_shapes=tuple(explicit_shapes),
         minimum_coefficients=minimum_coefficients,
         maximum_coefficients=maximum_coefficients,
-        minimum_aspect_ratio=float(minimum_aspect_ratio),
-        maximum_aspect_ratio=float(maximum_aspect_ratio),
+        minimum_aspect_ratio=minimum_aspect_ratio,
+        maximum_aspect_ratio=maximum_aspect_ratio,
         dimension_quantum=dimension_quantum,
     )
     return DragonSource(

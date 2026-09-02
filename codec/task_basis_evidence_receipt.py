@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-import json
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 import codec.task_basis_formats as task_basis_formats
+from codec.task_basis_evaluation_reports import (
+    EvaluationAggregateReport,
+    load_evaluation_aggregate_report,
+    load_evaluation_member_report,
+    quality_relation_report,
+)
 from codec.literal_numeric import literal_integer, literal_real
 from codec.task_basis_formats import (
-    TASK_BASIS_EVALUATION_FORMAT,
     TASK_BASIS_EVALUATION_SERIES_FORMAT,
     TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT,
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
@@ -25,6 +29,7 @@ from src.data.header import (
     CompleteCoefficientRowPDFProducer,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
+from src.literal_json import literal_json_loads
 
 
 CHECKPOINT_NAMES = ("initial", "middle", "final")
@@ -76,39 +81,20 @@ def _quality_relation_receipt(
     optional: bool,
     scope: str,
 ) -> None:
-    match relation, optional:
-        case None, True:
+    parsed = quality_relation_report(
+        relation,
+        optional=optional,
+        scope=scope,
+    )
+    match parsed:
+        case None:
             return
-        case {
-            "basis": str(),
-            "retained_population_tables": list() as retained_tables,
-            "tables": list() as tables,
-        }, _:
+        case _:
             pass
-        case malformed, _:
-            raise TypeError(f"{scope} is malformed: {malformed!r}")
     retained_names = []
     retained_metric_cases = []
-    for table in tables:
-        match table:
-            case {
-                "name": str() as table_name,
-                "axes": list(),
-                "population_retained": bool() as population_retained,
-                "population_row_count": population_row_count_value,
-                "coordinates": list() as coordinates,
-                "columns": Mapping() as columns,
-                "distributions": Mapping() as distributions,
-            }:
-                literal_integer(
-                    population_row_count_value,
-                    f"{scope} table population row count",
-                )
-            case malformed:
-                raise TypeError(
-                    f"{scope} contains a malformed table: {malformed!r}"
-                )
-        distribution_names = tuple(str(name) for name in distributions)
+    for table in parsed.tables:
+        distribution_names = table.distribution_names
         match distribution_names:
             case (_first, *_remaining):
                 retained_metric_cases.extend(
@@ -116,25 +102,25 @@ def _quality_relation_receipt(
                 )
             case ():
                 raise ValueError(
-                    f"{scope} table {table_name!r} has no quality metrics"
+                    f"{scope} table {table.name!r} has no quality metrics"
                 )
         match (
-            population_retained,
-            tuple(str(name) for name in columns) == distribution_names,
-            tuple(str(name) for name in columns),
-            coordinates,
+            table.population_retained,
+            table.column_names == distribution_names,
+            table.column_names,
+            table.coordinates,
         ):
             case True, True, _retained_columns, _coordinates:
-                retained_names.append(table_name)
-            case False, False, (), []:
+                retained_names.append(table.name)
+            case False, False, (), ():
                 pass
             case malformed:
                 raise ValueError(
-                    f"{scope} table {table_name!r} population materialization "
+                    f"{scope} table {table.name!r} population materialization "
                     f"is inconsistent with its distributions: {malformed!r}"
                 )
     match (
-        tuple(str(name) for name in retained_tables) == tuple(retained_names),
+        parsed.retained_population_tables == tuple(retained_names),
         tuple(retained_metric_cases),
     ):
         case True, (_first, *_remaining):
@@ -455,33 +441,20 @@ def _complete_representative_artifact_publication(
 
 def _member_report_paths(
     report_path: Path,
+    aggregate: EvaluationAggregateReport,
     member_name: str,
     checkpoint: Path,
     presentation_root: Path,
     repository_root: Path,
 ) -> tuple[Path, ...]:
-    report = json.loads((repository_root / report_path).read_text())
-    match report:
-        case {
-            "format": str() as report_format,
-            "checkpoint": str() as report_checkpoint,
-            "source_member": str() as retained_member,
-            "basis": str() as retained_basis,
-            "outputs": list() as outputs,
-        }:
-            pass
-        case malformed:
-            raise TypeError(f"member evaluation report is malformed: {malformed!r}")
-    match report_format == TASK_BASIS_EVALUATION_FORMAT:
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                f"unsupported member evaluation format {report_format!r}"
-            )
+    report = load_evaluation_member_report(
+        repository_root / report_path,
+        aggregate,
+        member_name,
+    )
     match (
-        _repository_reference(report_checkpoint) == checkpoint,
-        retained_member == member_name,
+        _repository_reference(report.checkpoint) == checkpoint,
+        report.source_member == member_name,
     ):
         case (True, True):
             pass
@@ -491,7 +464,7 @@ def _member_report_paths(
             )
     retained = [report_path]
     artifact_receipt_count = 0
-    for output in outputs:
+    for output in report.outputs:
         match output:
             case {
                 "complete_coefficient_pdf": complete_pdf_value,
@@ -553,7 +526,7 @@ def _member_report_paths(
                 receipt.complete_coefficient_pdf_producer == complete_pdf,
                 receipt.coefficient_row_budget == coefficient_row_budget,
                 receipt.selection_replay_seed == selection_replay_seed,
-                receipt.source_case == retained_basis,
+                receipt.source_case == report.basis,
                 receipt.source_identities,
                 receipt.paths,
             ):
@@ -611,28 +584,12 @@ def _aggregate_report_paths(
     presentation_root: Path,
     repository_root: Path,
 ) -> AggregateEvidence:
-    aggregate = json.loads((repository_root / aggregate_path).read_text())
-    match aggregate:
-        case {
-            "format": str() as report_format,
-            "checkpoint": str() as report_checkpoint,
-            "source_member_names": list() as member_names,
-            "member_reports": Mapping() as member_reports,
-        }:
-            pass
-        case malformed:
-            raise TypeError(f"aggregate evaluation report is malformed: {malformed!r}")
-    match report_format == TASK_BASIS_EVALUATION_FORMAT:
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                f"unsupported aggregate evaluation format {report_format!r}"
-            )
-    names = tuple(str(name) for name in member_names)
+    aggregate = load_evaluation_aggregate_report(repository_root / aggregate_path)
+    names = aggregate.member_names
+    member_reports = dict(aggregate.member_reports)
     match (
-        _repository_reference(report_checkpoint) == checkpoint,
-        tuple(str(name) for name in member_reports) == names,
+        _repository_reference(aggregate.checkpoint) == checkpoint,
+        tuple(member_reports) == names,
         names,
     ):
         case (True, True, (_first, *_remaining)):
@@ -652,6 +609,7 @@ def _aggregate_report_paths(
         retained.extend(
             _member_report_paths(
                 member_report,
+                aggregate,
                 member_name,
                 checkpoint,
                 presentation_root,
@@ -770,7 +728,9 @@ def _trajectory_paths(
     telemetry_path: Path,
     repository_root: Path,
 ) -> tuple[Path, ...]:
-    trajectory = json.loads((repository_root / trajectory_path).read_text())
+    trajectory = literal_json_loads(
+        (repository_root / trajectory_path).read_text()
+    )
     match trajectory:
         case {
             "format": str() as trajectory_format,
@@ -820,7 +780,7 @@ def _trajectory_paths(
         telemetry_relation,
         presentation_root,
     )
-    relation = json.loads((repository_root / relation_path).read_text())
+    relation = literal_json_loads((repository_root / relation_path).read_text())
     match relation:
         case {
             "format": str() as relation_format,
@@ -879,7 +839,7 @@ def task_basis_evidence_references(
     checkpoints_root = _repository_reference(checkpoint_directory)
     telemetry = _repository_reference(telemetry_path)
     series_path = _presentation_reference(evaluation_series_path, presentation)
-    series = json.loads((root / series_path).read_text())
+    series = literal_json_loads((root / series_path).read_text())
     match series:
         case {
             "format": str() as format_name,

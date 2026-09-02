@@ -69,7 +69,6 @@ from src.data.header import (
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisSourceGroup,
     RealizedTaskBasisSource,
-    task_basis_document_continuation_schedule,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -77,19 +76,10 @@ from src.data.task_basis_source_case import (
     task_basis_source_members_from_mapping,
 )
 from src.dnn.modules.task_basis_operations import (
-    decode_task_basis_document_span,
-    encode_task_basis_content_dependencies,
+    TaskBasisPackedForwardSpan,
     execute_epsilon_ztc_candidate_spans,
-    execute_epsilon_ztc_encoder_logical_receipt,
-    execute_task_basis_encoder_logical_receipt,
-    finalize_task_basis_document_encoding,
-    prepare_task_basis_document_decoding,
+    execute_packed_task_basis_forward,
     prepare_task_basis_document_encoding,
-    task_basis_document_execution_workspace,
-    task_basis_decoder_encoder_dependency_spans,
-)
-from src.dnn.modules.packed_causal_transformer import (
-    packed_causal_recompute_span,
 )
 
 
@@ -126,127 +116,37 @@ def _evaluate_complete_microbatch(
 ) -> tuple[ConditionedTaskBasisEvaluationSummary, ...]:
     packet = prepared.microbatch.packed.encoder
     encoding = prepare_task_basis_document_encoding(model, packet)
-    workspace = task_basis_document_execution_workspace(
-        model,
-        encoding,
-        physical_row_capacity=physical_row_capacity,
-    )
-    encoder_physical_row_counts = execute_task_basis_encoder_logical_receipt(
-        model,
-        encoding,
-        physical_row_capacity=physical_row_capacity,
-        workspace=workspace.encoder,
-    )
-    epsilon_ztc_encoder_physical_row_counts = (
-        execute_epsilon_ztc_encoder_logical_receipt(
-            model,
-            encoding,
-            physical_row_capacity=physical_row_capacity,
-            workspace=workspace.epsilon_ztc_encoder,
-        )
-    )
-    epsilon_ztc_execution = execute_epsilon_ztc_candidate_spans(
-        model,
-        encoding,
-        workspace.epsilon_ztc_encoder,
-        physical_row_capacity=physical_row_capacity,
-    )
-    encoding_execution = finalize_task_basis_document_encoding(
-        model,
-        encoding,
-        epsilon_ztc_execution.shallow,
-        epsilon_ztc_execution.deep,
-        encoder_physical_row_counts=encoder_physical_row_counts,
-        epsilon_ztc_encoder_physical_row_counts=(
-            epsilon_ztc_encoder_physical_row_counts
-        ),
-    )
-    encoder_output = encoding_execution.encoder
-    decoding = prepare_task_basis_document_decoding(
-        encoder_output,
-    )
-    decoder_layout = decoding.sequence_layout
-    schedule = task_basis_document_continuation_schedule(
-        decoder_layout.document_ids,
-        decoder_layout.local_ordinals,
-        decoder_layout.continuous_positions,
-        physical_row_capacity=physical_row_capacity,
-        layer_count=model.decoder.backbone.config.num_layers,
-        local_window=model.decoder.backbone.config.attention.context_length,
-    )
-    span_bounds = torch.stack(schedule, dim=1).detach().to("cpu").tolist()
     coefficient_metrics = allocate_packed_conditioned_task_basis_metric_accumulators(
         prepared,
-        decoding.metadata.geometry,
+        encoding.decoded_metadata.geometry,
         maximum_rows_per_cover=physical_row_capacity,
         device=device,
     )
-    for owned_body_start, owned_body_stop in span_bounds:
-        recompute_span = packed_causal_recompute_span(
-            decoder_layout.document_ids,
-            decoder_layout.document_offsets,
-            decoder_layout.local_ordinals,
-            decoder_layout.continuous_positions[
-                owned_body_start:owned_body_stop
-            ],
-            layer_count=model.decoder.backbone.config.num_layers,
-            local_window=model.decoder.backbone.config.attention.context_length,
-        )
-        dependency_spans = task_basis_decoder_encoder_dependency_spans(
+
+    def epsilon_ztc_policy(model, prepared_encoding, workspace, row_capacity):
+        return execute_epsilon_ztc_candidate_spans(
             model,
-            encoding,
-            decoding,
-            recompute_span,
-            physical_row_capacity=physical_row_capacity,
+            prepared_encoding,
+            workspace,
+            physical_row_capacity=row_capacity,
         )
-        dependency_latent_parts = []
-        dependency_body_position_parts = []
-        for dependency_span in dependency_spans:
-            encoded_dependency = encode_task_basis_content_dependencies(
-                model,
-                encoding,
-                dependency_span.encoder_content_row_positions,
-                workspace.encoder,
-            )
-            dependency_latent_parts.append(
-                encoded_dependency.content_latents
-            )
-            dependency_body_position_parts.append(
-                dependency_span.decoder_body_positions
-            )
-        match tuple(dependency_latent_parts):
-            case ():
-                selected_content_latents = (
-                    model.decoder.metadata_embedding.embedding.weight.new_empty(
-                        (0, model.config.latent_dim)
-                    )
-                )
-                selected_decoder_body_positions = (
-                    recompute_span.input_logical_positions.new_empty(0)
-                )
-            case latent_parts:
-                selected_content_latents = torch.cat(latent_parts)
-                selected_decoder_body_positions = torch.cat(
-                    tuple(dependency_body_position_parts)
-                )
-        span_output = decode_task_basis_document_span(
-            model,
-            decoding,
-            recompute_span,
-            workspace.decoder,
-            selected_content_latents,
-            selected_decoder_body_positions,
-        )
+
+    def accumulate_metrics(span: TaskBasisPackedForwardSpan) -> int:
         accumulate_packed_conditioned_task_basis_metric_span_(
             prepared,
             coefficient_metrics,
-            span_output.values,
-            span_output.layout,
+            span.output.values,
+            span.output.layout,
         )
-        del span_output, recompute_span, document_span
-        del dependency_spans, dependency_latent_parts
-        del dependency_body_position_parts, selected_content_latents
-        del selected_decoder_body_positions
+        return 0
+
+    execute_packed_task_basis_forward(
+        model,
+        encoding,
+        epsilon_ztc_policy,
+        accumulate_metrics,
+        physical_row_capacity=physical_row_capacity,
+    )
     return finalize_packed_conditioned_task_basis_metric_accumulators(
         prepared,
         coefficient_metrics,
@@ -520,26 +420,29 @@ def _checkpoint_output_name(path: Path, output_suffix: str | None) -> str:
             return f"{path.stem}_{suffix}"
 
 
-class MemberEvaluationState(NamedTuple):
+class MemberEvaluationPopulation(NamedTuple):
     member: TaskBasisSourceMember
     source_contract: Mapping[str, object]
     evaluation: Mapping[str, object]
     presentation: Mapping[str, object]
     source_identities: tuple[int, ...]
-    output_directory: Path
     analyzed_source: object
-    accumulators: tuple[SelectionEvaluationAccumulator, ...]
     selection_products: tuple[EvaluationSelectionProduct, ...]
 
 
-def _prepare_member_evaluation(
+class MemberEvaluationState(NamedTuple):
+    population: MemberEvaluationPopulation
+    output_directory: Path
+    accumulators: tuple[SelectionEvaluationAccumulator, ...]
+
+
+def _prepare_member_evaluation_population(
     member: TaskBasisSourceMember,
     configuration: Mapping[str, object],
     model_values: Mapping[str, object],
     device: torch.device,
-    output_name: str,
     physical_row_capacity: int,
-) -> MemberEvaluationState:
+) -> MemberEvaluationPopulation:
     match configuration:
         case {
             "task_basis_source_members": Mapping() as source_members,
@@ -580,13 +483,6 @@ def _prepare_member_evaluation(
                 f"unsupported evaluation population member {member.name!r}: "
                 f"{malformed!r}"
             )
-    output_directory = (
-        ROOT
-        / str(configuration["presentation"]["output_directory"])
-        / member.name
-        / output_name
-    )
-    output_directory.mkdir(parents=True, exist_ok=True)
     source = open_task_basis_source(
         member.source_case,
         dataset_configuration=member.dataset_configuration,
@@ -597,21 +493,12 @@ def _prepare_member_evaluation(
         evaluation["selection_replay_seed"],
         "evaluation selection replay seed",
     )
-    accumulators = tuple(
-        _selection_evaluation_accumulator(
-            coefficient_row_selection_preparation(values),
-            selection_replay_seed,
-            presentation,
-            device,
-        )
-        for values in evaluation["selections"]
-    )
     selection_products = tuple(
         EvaluationSelectionProduct(
-            accumulator.selection_preparation,
-            accumulator.selection_replay_seed,
+            coefficient_row_selection_preparation(values),
+            selection_replay_seed,
         )
-        for accumulator in accumulators
+        for values in evaluation["selections"]
     )
     source_plan = plan_task_basis_source(
         member.source_case,
@@ -621,13 +508,12 @@ def _prepare_member_evaluation(
         device,
         evaluation_source_identities,
     )
-    return MemberEvaluationState(
+    return MemberEvaluationPopulation(
         member=member,
         source_contract=source_contract,
         evaluation=evaluation,
         presentation=presentation,
         source_identities=evaluation_source_identities,
-        output_directory=output_directory,
         analyzed_source=analyze_task_basis_source(
             member,
             source,
@@ -635,8 +521,35 @@ def _prepare_member_evaluation(
             device,
             maximum_rows_per_cover=physical_row_capacity,
         ),
-        accumulators=accumulators,
         selection_products=selection_products,
+    )
+
+
+def _member_evaluation_state(
+    population: MemberEvaluationPopulation,
+    configuration: Mapping[str, object],
+    output_name: str,
+    device: torch.device,
+) -> MemberEvaluationState:
+    output_directory = (
+        ROOT
+        / str(configuration["presentation"]["output_directory"])
+        / population.member.name
+        / output_name
+    )
+    output_directory.mkdir(parents=True, exist_ok=True)
+    return MemberEvaluationState(
+        population,
+        output_directory,
+        tuple(
+            _selection_evaluation_accumulator(
+                product.selection_preparation,
+                product.selection_replay_seed,
+                population.presentation,
+                device,
+            )
+            for product in population.selection_products
+        ),
     )
 
 
@@ -645,7 +558,7 @@ def _distinct_evaluation_selection_products(
 ) -> tuple[EvaluationSelectionProduct, ...]:
     products = []
     for member in members:
-        for product in member.selection_products:
+        for product in member.population.selection_products:
             match product in products:
                 case True:
                     pass
@@ -678,8 +591,11 @@ def _evaluate_selection_product(
             complete_pdfs = (
                 estimator_epsilon_ztc_complete_coefficient_row_pdfs(
                     runtime,
-                    tuple(state.member for state in active_members),
-                    tuple(state.analyzed_source for state in active_members),
+                    tuple(state.population.member for state in active_members),
+                    tuple(
+                        state.population.analyzed_source
+                        for state in active_members
+                    ),
                     product.selection_preparation.coefficient_row_budget,
                     device=device,
                     physical_row_capacity=physical_row_capacity,
@@ -687,7 +603,7 @@ def _evaluate_selection_product(
             )
             realized_sources = tuple(
                 RealizedTaskBasisSource(
-                    state.analyzed_source,
+                    state.population.analyzed_source,
                     complete_pdf,
                     (),
                 )
@@ -700,8 +616,8 @@ def _evaluate_selection_product(
         case _:
             realized_sources = tuple(
                 realize_analyzed_task_basis_source(
-                    state.member,
-                    state.analyzed_source,
+                    state.population.member,
+                    state.population.analyzed_source,
                     product.selection_preparation,
                     product.selection_replay_seed,
                     runtime,
@@ -718,12 +634,12 @@ def _evaluate_selection_product(
     ):
         source_groups.append(
             PreparedTaskBasisSourceGroup(
-                member_name=state.member.name,
+                member_name=state.population.member.name,
                 prepared=prepare_realized_task_basis_source_autoencoding(
                     realized_source,
                     product.selection_preparation,
                     product.selection_replay_seed,
-                    state.member.coefficient_preconditioning,
+                    state.population.member.coefficient_preconditioning,
                     device=device,
                 ),
             )
@@ -745,7 +661,7 @@ def _evaluate_selection_product(
             accumulator
             for accumulator, accumulator_product in zip(
                 state.accumulators,
-                state.selection_products,
+                state.population.selection_products,
                 strict=True,
             )
             if accumulator_product == product
@@ -756,8 +672,8 @@ def _evaluate_selection_product(
             else ()
         )
         evaluation = _source_group_selection_evaluation(
-            state.member.source_case,
-            task_basis_source_case_name(state.member.source_case),
+            state.population.member.source_case,
+            task_basis_source_case_name(state.population.member.source_case),
             source_group,
             summary,
             device,
@@ -765,7 +681,7 @@ def _evaluate_selection_product(
             product.selection_replay_seed,
             state.output_directory,
             representative_source_identities,
-            state.presentation,
+            state.population.presentation,
         )
         for accumulator in matching_accumulators:
             _accumulate_source_group_selection_evaluation(
@@ -787,7 +703,7 @@ def _write_member_evaluation(
         )
         for accumulator in state.accumulators
     ]
-    member = state.member
+    member = state.population.member
     report_path = state.output_directory / "eval.json"
     write_json_atomic(
         report_path,
@@ -805,11 +721,11 @@ def _write_member_evaluation(
             "basis_execution": "literal_metadata_coefficient_autoencoder",
             "source_member": member.name,
             "basis": task_basis_source_case_name(member.source_case),
-            "source_contract": state.source_contract,
+            "source_contract": state.population.source_contract,
             "interpretation": dict(
                 task_basis_evaluation_context(member.source_case)
             ),
-            "source_identities": list(state.source_identities),
+            "source_identities": list(state.population.source_identities),
             "outputs": reports,
         },
         indent=2,
@@ -817,23 +733,28 @@ def _write_member_evaluation(
     return report_path
 
 
-def evaluate_checkpoint_envelope(
-    path: Path,
+class TaskBasisCheckpointEvaluationSession(NamedTuple):
+    configuration: Mapping[str, object]
+    device: torch.device
+    model: object
+    members: tuple[TaskBasisSourceMember, ...]
+    populations: tuple[MemberEvaluationPopulation, ...]
+    pdf_runtimes: tuple
+    evaluation_scope: str
+    physical_row_capacity: int
+
+
+def open_task_basis_checkpoint_evaluation_session(
     envelope: Mapping[str, object],
     configuration: Mapping[str, object],
     *,
     device_name: str,
-    output_suffix: str | None = None,
-    publish_artifacts: bool = True,
-) -> Path:
-    """Evaluate every configured source member against one checkpoint."""
+) -> TaskBasisCheckpointEvaluationSession:
+    """Open immutable evaluation sources and PDF runtimes exactly once."""
 
     retained_training_contract = bound_checkpoint_training_contract(
         envelope,
         configuration,
-    )
-    checkpoint_finiteness = _finite_checkpoint_model_state(
-        envelope["model_state"]
     )
     model_values = dict(retained_training_contract["model"])
     device = torch.device(device_name)
@@ -843,33 +764,8 @@ def evaluate_checkpoint_envelope(
         device=device,
         dtype=DTYPES[str(model_values["dtype"])],
     )
-    model.load_state_dict(envelope["model_state"], strict=True)
     model.eval()
     members = task_basis_source_members_from_mapping(configuration)
-    pdf_producers = []
-    for member in members:
-        evaluation = task_basis_member_configuration(
-            configuration["evaluation"],
-            member.name,
-            "evaluation",
-        )
-        for selection_values in evaluation["selections"]:
-            producer = coefficient_row_selection_preparation(
-                selection_values
-            ).complete_coefficient_pdf_producer
-            match producer in pdf_producers:
-                case True:
-                    pass
-                case False:
-                    pdf_producers.append(producer)
-    pdf_runtimes = tuple(
-        open_complete_coefficient_row_pdf_runtime(
-            producer,
-            model,
-            device,
-        )
-        for producer in pdf_producers
-    )
     member_names = tuple(member.name for member in members)
     match member_names:
         case (_,):
@@ -878,23 +774,81 @@ def evaluate_checkpoint_envelope(
             evaluation_scope = "joint_source"
         case ():
             raise ValueError("checkpoint evaluation has no source members")
-    output_name = _checkpoint_output_name(path, output_suffix)
     physical_row_capacity = int(
         configuration["execution"]["task_basis_document_continuation"][
             "physical_row_capacity"
         ]
     )
     with torch.no_grad():
-        evaluation_members = tuple(
-            _prepare_member_evaluation(
+        populations = tuple(
+            _prepare_member_evaluation_population(
                 member,
                 configuration,
                 model_values,
                 device,
-                output_name,
                 physical_row_capacity,
             )
             for member in members
+        )
+    pdf_producers = []
+    for population in populations:
+        for product in population.selection_products:
+            producer = (
+                product.selection_preparation.complete_coefficient_pdf_producer
+            )
+            match producer in pdf_producers:
+                case True:
+                    pass
+                case False:
+                    pdf_producers.append(producer)
+    pdf_runtimes = tuple(
+        open_complete_coefficient_row_pdf_runtime(producer, model, device)
+        for producer in pdf_producers
+    )
+    return TaskBasisCheckpointEvaluationSession(
+        configuration,
+        device,
+        model,
+        members,
+        populations,
+        pdf_runtimes,
+        evaluation_scope,
+        physical_row_capacity,
+    )
+
+
+def evaluate_checkpoint_in_session(
+    path: Path,
+    envelope: Mapping[str, object],
+    session: TaskBasisCheckpointEvaluationSession,
+    *,
+    output_suffix: str | None = None,
+    publish_artifacts: bool = True,
+) -> Path:
+    """Evaluate one checkpoint against one opened immutable population."""
+
+    retained_training_contract = bound_checkpoint_training_contract(
+        envelope,
+        session.configuration,
+    )
+    checkpoint_finiteness = _finite_checkpoint_model_state(
+        envelope["model_state"]
+    )
+    model = session.model
+    model.load_state_dict(envelope["model_state"], strict=True)
+    model.eval()
+    device = session.device
+    member_names = tuple(member.name for member in session.members)
+    output_name = _checkpoint_output_name(path, output_suffix)
+    with torch.no_grad():
+        evaluation_members = tuple(
+            _member_evaluation_state(
+                population,
+                session.configuration,
+                output_name,
+                device,
+            )
+            for population in session.populations
         )
         for product in _distinct_evaluation_selection_products(
             evaluation_members
@@ -903,14 +857,14 @@ def evaluate_checkpoint_envelope(
                 model,
                 evaluation_members,
                 product,
-                pdf_runtimes,
+                session.pdf_runtimes,
                 device,
                 publish_artifacts,
-                physical_row_capacity,
+                session.physical_row_capacity,
             )
         member_reports = tuple(
             (
-                state.member.name,
+                state.population.member.name,
                 _write_member_evaluation(
                     path,
                     envelope,
@@ -922,7 +876,7 @@ def evaluate_checkpoint_envelope(
         )
     aggregate_directory = (
         ROOT
-        / str(configuration["presentation"]["output_directory"])
+        / str(session.configuration["presentation"]["output_directory"])
         / output_name
     )
     aggregate_directory.mkdir(parents=True, exist_ok=True)
@@ -942,7 +896,7 @@ def evaluate_checkpoint_envelope(
             "training_state": envelope["training_state"],
             "basis_execution": "literal_metadata_coefficient_autoencoder",
             "basis": "task_basis_source_set_v1",
-            "evaluation_scope": evaluation_scope,
+            "evaluation_scope": session.evaluation_scope,
             "source_member_names": list(member_names),
             "source_member_count": len(member_names),
             "model_contract": retained_training_contract["model"],
@@ -959,6 +913,31 @@ def evaluate_checkpoint_envelope(
         indent=2,
     )
     return report_path
+
+
+def evaluate_checkpoint_envelope(
+    path: Path,
+    envelope: Mapping[str, object],
+    configuration: Mapping[str, object],
+    *,
+    device_name: str,
+    output_suffix: str | None = None,
+    publish_artifacts: bool = True,
+) -> Path:
+    """Open and evaluate one standalone checkpoint."""
+
+    session = open_task_basis_checkpoint_evaluation_session(
+        envelope,
+        configuration,
+        device_name=device_name,
+    )
+    return evaluate_checkpoint_in_session(
+        path,
+        envelope,
+        session,
+        output_suffix=output_suffix,
+        publish_artifacts=publish_artifacts,
+    )
 
 
 def evaluate_checkpoint(
@@ -982,7 +961,10 @@ def evaluate_checkpoint(
 
 
 __all__ = [
+    "TaskBasisCheckpointEvaluationSession",
     "bound_checkpoint_training_contract",
     "evaluate_checkpoint",
     "evaluate_checkpoint_envelope",
+    "evaluate_checkpoint_in_session",
+    "open_task_basis_checkpoint_evaluation_session",
 ]

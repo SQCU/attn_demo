@@ -7,6 +7,8 @@ from typing import NamedTuple
 
 import torch
 
+from codec.literal_numeric import literal_integer
+
 from .header import (
     CompleteTaskBasisDocumentLayout,
     PackedCoefficientRowBoundary,
@@ -70,17 +72,11 @@ def haar_task_basis_config_from_mapping(
                 "document_coefficient_row_l2_rms_v1" as support_rms_law
             ),
             **remaining,
-        }:
-            match tuple(remaining):
-                case ():
-                    return HaarTaskBasisConfig(
-                        levels=levels,
-                        support_rms_law=support_rms_law,
-                    )
-                case unsupported:
-                    raise TypeError(
-                        f"unsupported Haar task-basis operands {unsupported!r}"
-                    )
+        } if not remaining:
+            return HaarTaskBasisConfig(
+                levels=literal_integer(levels, "Haar level count"),
+                support_rms_law=support_rms_law,
+            )
         case unsupported:
             raise TypeError(
                 f"unsupported Haar task-basis configuration {unsupported!r}"
@@ -97,7 +93,8 @@ def open_haar_task_basis_source(
         case {
             "case": "procedural_source_v1",
             "identity": "procedural_dragon_v1",
-        }:
+            **remaining,
+        } if not remaining:
             pass
         case values:
             raise TypeError(f"unsupported Haar dataset configuration {values!r}")
@@ -105,7 +102,8 @@ def open_haar_task_basis_source(
         case {
             "case": "dragon_haar_v1",
             "parameters": Mapping() as source_values,
-        }:
+            **remaining,
+        } if not remaining:
             source = open_dragon_source(
                 config=source_values,
                 device=device,

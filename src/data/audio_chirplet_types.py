@@ -6,6 +6,8 @@ from typing import NamedTuple
 
 import torch
 
+from codec.literal_numeric import literal_integer, literal_real
+
 
 WINDOW_FAMILY_ADDRESS_COLUMN = 0
 WINDOW_ORDINAL_ADDRESS_COLUMN = 1
@@ -117,27 +119,25 @@ def audio_chirplet_config_from_mapping(
                 "document_coefficient_row_l2_rms_v1" as support_rms_law
             ),
             **remaining,
-        }:
-            match tuple(remaining):
-                case ():
-                    return AudioChirpletConfig(
-                        window_lengths=tuple(
-                            int(value) for value in window_lengths
-                        ),
-                        hop_lengths=tuple(int(value) for value in hop_lengths),
-                        chirp_rates_hz_per_second=tuple(
-                            float(value) for value in chirp_rates
-                        ),
-                        chirp_rate_assignment_law=chirp_rate_assignment_law,
-                        window_law=window_law,
-                        boundary_law=boundary_law,
-                        support_rms_law=support_rms_law,
-                    )
-                case unsupported:
-                    raise TypeError(
-                        "unsupported complete chirplet-frame operands "
-                        f"{unsupported!r}"
-                    )
+        } if not remaining:
+            return AudioChirpletConfig(
+                window_lengths=tuple(
+                    literal_integer(value, "audio window length")
+                    for value in window_lengths
+                ),
+                hop_lengths=tuple(
+                    literal_integer(value, "audio hop length")
+                    for value in hop_lengths
+                ),
+                chirp_rates_hz_per_second=tuple(
+                    literal_real(value, "audio chirp rate")
+                    for value in chirp_rates
+                ),
+                chirp_rate_assignment_law=chirp_rate_assignment_law,
+                window_law=window_law,
+                boundary_law=boundary_law,
+                support_rms_law=support_rms_law,
+            )
         case unsupported:
             raise TypeError(
                 f"unsupported complete chirplet-frame configuration "

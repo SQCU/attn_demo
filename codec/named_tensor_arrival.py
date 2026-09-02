@@ -28,15 +28,98 @@ class NamedTensorArrival(NamedTuple):
     floating: Arrival[torch.Tensor]
 
 
+class TypedTensorArrival(NamedTuple):
+    integers: Arrival[torch.Tensor]
+    floating: Arrival[torch.Tensor]
+
+
+class CudaTypedTensorArrivalPublisher:
+    """Own the two exact-typed CUDA arrival slabs used by every publisher."""
+
+    __slots__ = ("_device", "_floating_backend", "_floating_dtype", "_integer_backend")
+
+    def __init__(
+        self,
+        device: torch.device,
+        floating_dtype: torch.dtype,
+    ) -> None:
+        self._device = device
+        self._floating_dtype = floating_dtype
+        self._integer_backend = None
+        self._floating_backend = None
+
+    def _allocate(self, integer_length: int, floating_length: int) -> None:
+        self._integer_backend = CudaDoubleBufferedArrivalPublisher(
+            shape=(integer_length,),
+            dtype=torch.int64,
+            device=self._device,
+        )
+        self._floating_backend = CudaDoubleBufferedArrivalPublisher(
+            shape=(floating_length,),
+            dtype=self._floating_dtype,
+            device=self._device,
+        )
+
+    def acquire(self, integer_length: int, floating_length: int):
+        desired_shapes = (
+            torch.Size((integer_length,)),
+            torch.Size((floating_length,)),
+        )
+        match self._integer_backend, self._floating_backend:
+            case None, None:
+                self._allocate(integer_length, floating_length)
+            case (
+                CudaDoubleBufferedArrivalPublisher() as integers,
+                CudaDoubleBufferedArrivalPublisher() as floating,
+            ) if (integers.shape, floating.shape) != desired_shapes:
+                match integers.leased, floating.leased:
+                    case 0, 0:
+                        self._allocate(integer_length, floating_length)
+                    case _:
+                        return None
+            case (
+                CudaDoubleBufferedArrivalPublisher(),
+                CudaDoubleBufferedArrivalPublisher(),
+            ):
+                pass
+            case malformed:
+                raise RuntimeError(
+                    f"typed arrival publisher lost one backend {malformed!r}"
+                )
+        integer_write = self._integer_backend.try_acquire()
+        match integer_write:
+            case None:
+                return None
+            case _:
+                pass
+        floating_write = self._floating_backend.try_acquire()
+        match floating_write:
+            case None:
+                integer_write.cancel()
+                return None
+            case _:
+                return integer_write, floating_write
+
+    @staticmethod
+    def publish(writes, producer_stream) -> TypedTensorArrival:
+        integer_write, floating_write = writes
+        return TypedTensorArrival(
+            integer_write.publish(producer_stream=producer_stream),
+            floating_write.publish(producer_stream=producer_stream),
+        )
+
+
 class CudaNamedTensorArrivalPublisher:
     """Publish named integer and floating tensors without dtype erasure."""
 
-    __slots__ = ("_device", "_floating_backend", "_integer_backend")
+    __slots__ = ("_device", "_publisher")
 
     def __init__(self, device: torch.device) -> None:
         self._device = device
-        self._integer_backend = None
-        self._floating_backend = None
+        self._publisher = CudaTypedTensorArrivalPublisher(
+            device,
+            torch.float32,
+        )
 
     def publish(
         self,
@@ -66,23 +149,12 @@ class CudaNamedTensorArrivalPublisher:
                     spans.append(
                         _NamedTensorSpan(name, True, start, integer_length)
                     )
-        self._integer_backend = CudaDoubleBufferedArrivalPublisher(
-            shape=(integer_length,),
-            dtype=torch.int64,
-            device=self._device,
-        )
-        self._floating_backend = CudaDoubleBufferedArrivalPublisher(
-            shape=(floating_length,),
-            dtype=torch.float32,
-            device=self._device,
-        )
-        integer_write = self._integer_backend.try_acquire()
-        if integer_write is None:
-            return None
-        floating_write = self._floating_backend.try_acquire()
-        if floating_write is None:
-            integer_write.cancel()
-            return None
+        writes = self._publisher.acquire(integer_length, floating_length)
+        match writes:
+            case None:
+                return None
+            case (integer_write, floating_write):
+                pass
         stream = (
             producer_stream
             if producer_stream is not None
@@ -97,11 +169,8 @@ class CudaNamedTensorArrivalPublisher:
                 tuple(value.to(torch.float32) for value in floating_sources),
                 out=floating_write.tensor,
             )
-        return NamedTensorArrival(
-            tuple(spans),
-            integer_write.publish(producer_stream=stream),
-            floating_write.publish(producer_stream=stream),
-        )
+        arrivals = self._publisher.publish(writes, stream)
+        return NamedTensorArrival(tuple(spans), *arrivals)
 
 
 def consume_named_tensor_arrival(
@@ -128,6 +197,8 @@ def _clone_arrived_tensor(values: torch.Tensor) -> torch.Tensor:
 
 __all__ = [
     "CudaNamedTensorArrivalPublisher",
+    "CudaTypedTensorArrivalPublisher",
     "NamedTensorArrival",
+    "TypedTensorArrival",
     "consume_named_tensor_arrival",
 ]

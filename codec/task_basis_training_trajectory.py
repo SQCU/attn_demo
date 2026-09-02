@@ -18,10 +18,16 @@ from codec.metric_figure_rendering import (
     write_metric_grid,
 )
 from codec.task_basis_formats import (
-    TASK_BASIS_EVALUATION_FORMAT,
     TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
     TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT,
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
+)
+from codec.task_basis_evaluation_reports import (
+    EvaluationAggregateReport,
+    bind_evaluation_aggregate_reports,
+    load_evaluation_aggregate_report,
+    load_evaluation_member_report,
+    quality_relation_report,
 )
 from codec.task_basis_presentation import (
     coefficient_row_selection_preparation,
@@ -33,14 +39,12 @@ from codec.task_basis_selection_serialization import (
     coefficient_row_budget_from_mapping,
     coefficient_row_budget_mapping,
 )
-from codec.task_basis_training_contract import (
-    task_basis_training_contract_sha256,
-)
 from codec.repository_paths import repository_reference
 from src.data.header import (
     CompleteCoefficientRowPDFProducer,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
+from src.literal_json import literal_json_loads
 from codec.artifact_publication import write_json_atomic
 
 
@@ -322,79 +326,32 @@ def _evaluation_series(
 
 
 def _member_report_collections(
-    reports: tuple[Mapping[str, object], ...],
+    reports: tuple[EvaluationAggregateReport, ...],
 ) -> tuple[tuple[str, tuple[Mapping[str, object], ...]], ...]:
-    match reports[0]:
-        case {"member_reports": Mapping() as member_reports}:
-            collections = []
-            for member_name in member_reports:
-                name = str(member_name)
-                retained = tuple(
-                    _validated_member_report(
-                        json.loads(
-                            (
-                                ROOT
-                                / str(report["member_reports"][member_name])
-                            ).read_text()
-                        ),
-                        report,
-                        name,
-                    )
-                    for report in reports
+    collections = []
+    for member_name in reports[0].member_names:
+        retained = tuple(
+            load_evaluation_member_report(
+                ROOT / dict(report.member_reports)[member_name],
+                report,
+                member_name,
+            ).values
+            for report in reports
+        )
+        schemas = tuple(_member_evaluation_schema(report) for report in retained)
+        match schemas:
+            case (first_schema, *remaining_schemas) if all(
+                schema == first_schema for schema in remaining_schemas
+            ):
+                collections.append((member_name, retained))
+            case (_first, *_remaining):
+                raise ValueError(
+                    f"member {member_name!r} evaluation table schema changed "
+                    "across trajectory checkpoints"
                 )
-                schemas = tuple(
-                    _member_evaluation_schema(report) for report in retained
-                )
-                match schemas:
-                    case (first_schema, *remaining_schemas):
-                        match all(
-                            schema == first_schema
-                            for schema in remaining_schemas
-                        ):
-                            case True:
-                                collections.append((name, retained))
-                            case False:
-                                raise ValueError(
-                                    f"member {name!r} evaluation table schema "
-                                    "changed across trajectory checkpoints"
-                                )
-                    case ():
-                        raise ValueError(
-                            f"member {name!r} has no trajectory reports"
-                        )
-            return tuple(collections)
-        case malformed:
-            raise TypeError(f"unsupported evaluation report {malformed!r}")
-
-
-def _serialized_metric_relation_schema(
-    relation: object,
-) -> object:
-    match relation:
-        case None:
-            return None
-        case {
-            "basis": str() as basis,
-            "retained_population_tables": list() as retained_tables,
-            "tables": list() as tables,
-        }:
-            return (
-                basis,
-                tuple(str(name) for name in retained_tables),
-                tuple(
-                    (
-                        str(table["name"]),
-                        tuple(str(axis) for axis in table["axes"]),
-                        bool(table["population_retained"]),
-                        tuple(str(name) for name in table["distributions"]),
-                    )
-                    for table in tables
-                ),
-            )
-        case malformed:
-            raise TypeError(
-                f"unsupported serialized metric relation {malformed!r}"
-            )
+            case ():
+                raise ValueError(f"member {member_name!r} has no reports")
+    return tuple(collections)
 
 
 def _member_evaluation_schema(
@@ -414,124 +371,19 @@ def _member_evaluation_schema(
                 output["selection_replay_seed"],
                 "evaluation selection replay seed",
             ),
-            _serialized_metric_relation_schema(output["task_relation"]),
-            _serialized_metric_relation_schema(
-                output["secondary_synthesis_relation"]
+            quality_relation_report(
+                output["task_relation"],
+                optional=False,
+                scope="trajectory task relation",
+            ),
+            quality_relation_report(
+                output["secondary_synthesis_relation"],
+                optional=True,
+                scope="trajectory secondary relation",
             ),
         )
         for output in report["outputs"]
     )
-
-
-def _validated_member_report(
-    report: object,
-    aggregate: Mapping[str, object],
-    member_name: str,
-) -> Mapping[str, object]:
-    match aggregate:
-        case {
-            "checkpoint": str() as aggregate_checkpoint,
-            "training_contract_sha256": str() as aggregate_digest,
-            "training_state": Mapping() as aggregate_training_state,
-            "resolved_training_contract": {
-                "task_basis_source_members": Mapping() as source_members,
-            },
-        }:
-            source_contract = source_members[member_name]
-        case malformed:
-            raise TypeError(
-                f"unsupported aggregate evaluation report {malformed!r}"
-            )
-    match report:
-        case {
-            "format": str() as report_format,
-            "checkpoint": str() as checkpoint,
-            "training_contract_sha256": str() as digest,
-            "training_state": Mapping() as training_state,
-            "source_member": str() as retained_member,
-            "source_contract": Mapping() as retained_source_contract,
-            "outputs": list(),
-        } as retained:
-            match (
-                report_format == TASK_BASIS_EVALUATION_FORMAT,
-                checkpoint == aggregate_checkpoint,
-                digest == aggregate_digest,
-                training_state == aggregate_training_state,
-                retained_member == member_name,
-                retained_source_contract == source_contract,
-            ):
-                case (True, True, True, True, True, True):
-                    return retained
-                case binding:
-                    raise ValueError(
-                        f"member report {member_name!r} is not bound to its "
-                        f"aggregate/source contract: {binding!r}"
-                    )
-        case malformed:
-            raise TypeError(
-                f"unsupported member evaluation report {malformed!r}"
-            )
-
-
-def _validated_aggregate_reports(
-    reports: tuple[object, ...],
-) -> tuple[Mapping[str, object], ...]:
-    match reports:
-        case ():
-            raise ValueError("training trajectory requires evaluation reports")
-        case _:
-            pass
-    identities = []
-    retained = []
-    for report in reports:
-        match report:
-            case {
-                "format": str() as report_format,
-                "training_contract_sha256": str() as digest,
-                "resolved_training_contract": Mapping() as contract,
-                "source_member_names": list() as member_names,
-                "member_reports": Mapping() as member_reports,
-            } as aggregate:
-                computed_digest = task_basis_training_contract_sha256(contract)
-                match (
-                    report_format == TASK_BASIS_EVALUATION_FORMAT,
-                    digest == computed_digest,
-                    tuple(str(name) for name in member_names)
-                    == tuple(str(name) for name in member_reports),
-                ):
-                    case (True, True, True):
-                        identities.append(
-                            (
-                                digest,
-                                contract,
-                                tuple(str(name) for name in member_names),
-                            )
-                        )
-                        retained.append(aggregate)
-                    case binding:
-                        raise ValueError(
-                            "evaluation aggregate format/contract/member "
-                            f"binding is invalid: {binding!r}"
-                        )
-            case malformed:
-                raise TypeError(
-                    f"unsupported aggregate evaluation report {malformed!r}"
-                )
-    match tuple(identities):
-        case (first_identity, *remaining_identities):
-            match all(
-                identity == first_identity
-                for identity in remaining_identities
-            ):
-                case True:
-                    return tuple(retained)
-                case False:
-                    raise ValueError(
-                        "evaluation trajectory mixes training/source/"
-                        "normalization contracts"
-                    )
-        case ():
-            raise ValueError("training trajectory has no validated reports")
 
 
 def _telemetry_records(
@@ -553,7 +405,7 @@ def _telemetry_records(
                     case "":
                         pass
                     case content:
-                        record = json.loads(content)
+                        record = literal_json_loads(content)
                         match record:
                             case {"format": str() as record_format}:
                                 match (
@@ -787,8 +639,11 @@ def write_task_basis_training_trajectory(
 ) -> Path:
     """Render compact views from the exact retained training/eval columns."""
 
-    aggregate_reports = _validated_aggregate_reports(
-        tuple(json.loads(Path(path).read_text()) for path in report_paths)
+    aggregate_reports = bind_evaluation_aggregate_reports(
+        tuple(
+            load_evaluation_aggregate_report(Path(path))
+            for path in report_paths
+        )
     )
     match presentation:
         case {

@@ -102,6 +102,58 @@ class FiniteProductPyramidStructure(NamedTuple):
     emissions: tuple[FiniteProductPyramidEmission, ...]
 
 
+class PackedFiniteProductWindowSupport(NamedTuple):
+    """Packed variable-length windows and their source-read operands.
+
+    Explicit support, hop, and window law preserve overlapping window
+    geometry; fixed blocks are not an equivalent representation.
+    """
+
+    window_family: int
+    length: int
+    hop: int
+    first_window_start: int
+    window_law_identifier: int
+    window_offsets: torch.Tensor
+    window_documents: torch.Tensor
+    window_ordinals: torch.Tensor
+    local_samples: torch.Tensor
+    source_positions: torch.Tensor
+    source_live: torch.Tensor
+    root_epochs: torch.Tensor
+    time_coordinates: torch.Tensor
+    assigned_rate_indices: torch.Tensor
+
+
+class FiniteProductWindowPyramidGenerator(NamedTuple):
+    """One document/root window support and its finite-product pyramid."""
+
+    root_epoch: int
+    coefficient_positions: torch.Tensor
+    local_times: torch.Tensor
+    time_offset: int
+    pyramid: FiniteProductPyramidStructure
+
+
+class FiniteProductWindowGeneratorReference(NamedTuple):
+    """Stable document-local reference into packed window structures."""
+
+    document_position: int
+    window_structure_position: int
+    window_generator_position: int
+
+
+class PackedFiniteProductWindowPyramidStructure(NamedTuple):
+    """Packed window support with every document/root pyramid."""
+
+    support: PackedFiniteProductWindowSupport
+    declared_time_width: int
+    engaged_time_width: int
+    engaged_frequency_width: int
+    generators: tuple[FiniteProductWindowPyramidGenerator, ...]
+    generator_document_offsets: torch.Tensor
+
+
 class FiniteProductPyramidRequestedValueRelation(NamedTuple):
     """Request-local exact-dual support compiled from immutable topology."""
 
@@ -1796,6 +1848,10 @@ __all__ = [
     "FiniteProductPyramidRequestedValueRelation",
     "FiniteProductPyramidStructure",
     "PackedFiniteProductBlockCoordinates",
+    "PackedFiniteProductWindowSupport",
+    "PackedFiniteProductWindowPyramidStructure",
+    "FiniteProductWindowPyramidGenerator",
+    "FiniteProductWindowGeneratorReference",
     "RecoveredFiniteProductChirpletFunctional",
     "analyze_selected_finite_product_chirplets",
     "accumulate_finite_product_chirplet_synthesis_span_",

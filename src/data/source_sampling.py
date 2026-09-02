@@ -6,6 +6,8 @@ import math
 
 import torch
 
+from codec.literal_numeric import literal_integer, literal_real
+
 
 def exclusive_prefix_offsets(counts: torch.Tensor) -> torch.Tensor:
     """Lower one counted ragged relation to its exclusive prefix offsets."""
@@ -230,25 +232,28 @@ def packed_owner_local_positions(
     ) - owner_offsets.index_select(0, owners)
 
 
-def integer_range(values):
+def integer_range(values: object) -> tuple[int, int]:
     """Parse one declared inclusive [minimum, maximum] integer range."""
 
     match values:
-        case [int() as minimum, int() as maximum]:
-            return minimum, maximum
+        case [minimum, maximum]:
+            return (
+                literal_integer(minimum, "integer range minimum"),
+                literal_integer(maximum, "integer range maximum"),
+            )
         case unsupported:
             raise TypeError(f"expected an integer range, got {unsupported!r}")
 
 
-def float_range(values):
+def float_range(values: object) -> tuple[float, float]:
     """Parse one declared inclusive [minimum, maximum] float range."""
 
     match values:
-        case [
-            (float() | int()) as minimum,
-            (float() | int()) as maximum,
-        ]:
-            return float(minimum), float(maximum)
+        case [minimum, maximum]:
+            return (
+                literal_real(minimum, "real range minimum"),
+                literal_real(maximum, "real range maximum"),
+            )
         case unsupported:
             raise TypeError(f"expected a float range, got {unsupported!r}")
 

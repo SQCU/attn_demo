@@ -20,6 +20,7 @@ Current documentary authority is separated into:
 The sole coefficient selector is exported through `src/data/header.py`. It
 consumes one complete coefficient-row PDF and one scalar per-document row
 budget; replay state is operational and separate. The epsilon-ZTC estimator is
-a rank-generic ragged accepted-parent candidate-edge measurement relation. A future named
-producer may lower a prior estimator field to a complete-row PDF, but the
-current pass cannot use its own output to choose its input.
+a rank-generic ragged accepted-parent candidate-edge measurement relation.
+Producer availability, estimator integration state, and retained execution
+evidence belong only to the current AGENDA and append-only RECORD. This
+tombstone makes no claim that a producer is absent, future, cyclic, or current.

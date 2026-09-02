@@ -170,41 +170,50 @@ feature.
   estimator field; no singleton analyzed-source estimator API remains. (R73)
 - [ ] External prior evidence enters the source-neutral packed PDF operand;
   selecting a global producer cannot secretly admit only audio. (R73)
-- [ ] Remote leases renew only after Mac-side synchronization and figure
-  publication. (R73)
-- [ ] Remote workload admission is an exact case relation; no arbitrary tool or
-  generic evidence fallback remains. (R73)
-- [ ] `PackedSampledFields` replaces every per-document sampled-field tuple and
-  pack-back adapter. (R73)
-- [ ] Haar and finite-product planning emit plural packed schedules directly;
-  no compile-one-document-then-repack path remains. (R73)
-- [ ] Shared chirplet planning owns post-acquisition layout and request
-  semantics; audio-named duplicates are absent. (R73)
-- [ ] One continuation construction owns dependency spans and scalar boundary
-  data; forwarding continuation products are absent. (R73)
-- [ ] One packed model executor is shared by training and evaluation. (R73)
-- [ ] Initial, middle, and final checkpoint evaluation reuse one immutable
-  analyzed population rather than reopening it three times. (R73)
-- [ ] Incompatible source synthesis is refused at its functional boundary and
-  cannot become a publishable NaN metric. (R73)
-- [~] Literal configuration parsing refuses duplicate keys, undeclared fields,
-  coercive scalar aliases, repository escapes, and import cycles. Nested
-  source-specific parsers remain to be reconciled. (R73)
+- [x] Remote leases renew only after Mac-side synchronization and figure
+  publication. (R73, R76)
+- [x] Remote workload admission is an exact case relation; no arbitrary tool or
+  generic evidence fallback remains. (R73, R76)
+- [x] `PackedSampledFields` replaces every per-document sampled-field tuple and
+  pack-back adapter. (R73, R76)
+- [x] Haar and finite-product planning emit plural packed schedules directly;
+  no compile-one-document-then-repack path remains. (R73, R76)
+- [x] Shared chirplet planning owns post-acquisition layout and request
+  semantics; audio-named duplicates are absent. (R73, R76, R77)
+- [x] One continuation construction owns dependency spans and scalar boundary
+  data; forwarding continuation products are absent. (R73, R76)
+- [x] One packed model executor is shared by training and evaluation. (R73,
+  R76)
+- [x] Initial, middle, and final checkpoint evaluation reuse one immutable
+  analyzed population rather than reopening it three times. (R73, R76)
+- [x] Incompatible source synthesis is refused at its functional boundary and
+  cannot become a publishable NaN metric. (R73, R76)
+- [x] Literal configuration parsing refuses duplicate keys, undeclared fields,
+  coercive scalar aliases, repository escapes, and import cycles, including
+  nested source-specific schemas. (R73, R77, R78)
 - [x] The ignored audio log-Mel configuration surface is deleted and evaluation
-  members reject undeclared fields. (R73, R74)
+  members reject undeclared fields. (R73, R78)
 - [x] Obsolete 16/32 and 32/64 batch fragments and their imports are absent;
-  retained runnable joint configurations use the 320/640 authority. (R73, R74)
+  retained runnable joint configurations use the 320/640 authority. (R73, R78)
 - [x] Coefficient-projection authority is singular. The model default owns the
   transcript-backed scalar-2:4 coefficient projection semantics and seeds;
-  physical recipes no longer repeat or override either. (R73, R74)
+  physical recipes no longer repeat or override either. (R73, R78)
 - [x] The restoration queue is a historical tombstone and cannot command
-  restoration of deleted metric/report families. (R73, R74)
+  restoration of deleted metric/report families. (R73, R78)
 
-Additional concrete duplications remain in scope: representative receipt
-cardinality, trajectory/retention report parsing, singleton target-value
-materialization, checkpoint publication, integer presentation transport,
-unused DNN fields/exports, dead Dragon cache behavior, and out-of-bound tools.
-(R73)
+- [x] Representative receipts bind exact requested and published identity
+  cardinality. (R73, R76)
+- [x] Trajectory and retention consume one typed exact evaluation-report
+  parser/binder. (R73, R77)
+- [~] Target-value acquisition is request-local and deduplicated, but reuse of
+  one materialization across every consumer remains open. (R50, R73, R77)
+- [x] Checkpoint serialization and publication use one shared checkpoint-state
+  and atomic artifact authority. (R73, R76)
+- [x] Integer presentation identities retain integer transport rather than
+  passing through floating storage. (R73, R76)
+- [x] Unused DNN fields and duplicate export registries are absent. (R73, R76)
+- [x] Dead Dragon cache behavior and repository-out-of-bound helper tools are
+  absent. (R73, R76, R77)
 
 - [x] Disconnected alternate codec/model packages with private Morton, RVQ,
   transform, or NumPy evaluation paths are absent from `attn_demo`; preserved

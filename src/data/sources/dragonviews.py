@@ -1,8 +1,4 @@
-import os
-from pathlib import Path
-
 import torch
-from src.terminal_host import terminal_host_tensor
 
 from src.data.sources import dragonsdf
 from src.data.sources.dragonsdf import DragonSheet
@@ -263,25 +259,10 @@ def sheet_pool(
     device,
     crinkle_res=1024,
     dtype=torch.float32,
-    crinkle_cache_path=None,
 ):
     """n DragonSheets with drawn (turns, amp), built once per worker, crinkle gridded."""
     g = torch.Generator().manual_seed(seed)
     out = []
-    cached_grid = None
-    cache_path = (
-        None
-        if crinkle_cache_path is None
-        else Path(crinkle_cache_path).expanduser().resolve()
-    )
-    if cache_path is not None and cache_path.exists():
-        payload = torch.load(cache_path, map_location="cpu", weights_only=True)
-        if (
-            int(payload["resolution"]) != crinkle_res
-            or str(payload["dtype"]) != str(dtype)
-        ):
-            raise ValueError("dragon crinkle cache metadata does not match the source")
-        cached_grid = payload["grid"]
     shared_crinkle = None
     shared_grid = None
     for index in range(n):
@@ -294,24 +275,9 @@ def sheet_pool(
                 crinkle_res,
                 device,
                 dtype,
-                grid=cached_grid,
             )
             shared_crinkle = sheet.crinkle
             shared_grid = sheet.crinkle_grid
-            if cache_path is not None and cached_grid is None:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                pending = cache_path.with_name(
-                    f"{cache_path.name}.pending-{os.getpid()}"
-                )
-                torch.save(
-                    {
-                        "resolution": crinkle_res,
-                        "dtype": str(dtype),
-                        "grid": terminal_host_tensor(shared_grid),
-                    },
-                    pending,
-                )
-                os.replace(pending, cache_path)
         else:
             # DragonSheet.crinkle depends only on the common dragon polyline,
             # not on the sampled turns or amplitude.  Share its exact table.

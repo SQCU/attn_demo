@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from itertools import repeat
-import math
 from pathlib import Path
 import sys
 import time
@@ -23,7 +22,12 @@ from src.data.audio_media import (
     pack_audio_clips,
 )
 from src.data.dataset_service import dataset_client_metrics, dataset_service_metrics
-from codec.artifact_publication import write_json_atomic, write_text_atomic
+from codec.artifact_publication import write_json_atomic
+from codec.metric_figure_rendering import (
+    MetricFigureLayout,
+    MetricSeries,
+    write_metric_grid,
+)
 from codec.sit_configuration_io import load_configuration
 from tools.audio_rate_authority_configuration import (
     audio_rate_authority_configurations,
@@ -61,50 +65,6 @@ def _numeric_delta(before, after) -> dict[str, float]:
             case _:
                 pass
     return delta
-
-
-def _svg(points: list[tuple[int, float, float]]) -> str:
-    width = 960
-    height = 540
-    margin = 72
-    maximum = max(value + math.sqrt(variance) for _, value, variance in points)
-    xs = [
-        margin + index * (width - 2 * margin) / max(len(points) - 1, 1)
-        for index in range(len(points))
-    ]
-    ys = [
-        height - margin - value / maximum * (height - 2 * margin)
-        for _, value, _ in points
-    ]
-    path = " ".join(
-        _svg_path_point(index, x, y)
-        for index, (x, y) in enumerate(zip(xs, ys))
-    )
-    labels = "".join(
-        f'<text x="{x:.2f}" y="{height - 28}" text-anchor="middle" fill="white">'
-        f"{count} clients</text>"
-        for x, (count, _, _) in zip(xs, points)
-    )
-    circles = "".join(
-        f'<circle cx="{x:.2f}" cy="{y:.2f}" r="6" fill="#4fb3ff"/>'
-        for x, y in zip(xs, ys)
-    )
-    return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}"><rect width="100%" height="100%" fill="#111827"/>'
-        '<text x="72" y="42" fill="white" font-size="24">Audio dataset service goodput</text>'
-        f'<path d="{path}" fill="none" stroke="#4fb3ff" stroke-width="4"/>{circles}{labels}'
-        '<text transform="translate(22 360) rotate(-90)" fill="white">bytes / second</text></svg>'
-    )
-
-
-def _svg_path_point(index: int, x: float, y: float) -> str:
-    match index:
-        case 0:
-            operation = "M"
-        case _:
-            operation = "L"
-    return f"{operation} {x:.2f} {y:.2f}"
 
 
 def _receive_audio_clip(
@@ -251,15 +211,47 @@ def main() -> None:
     }
     report_path = output / "dataset_service.json"
     write_json_atomic(report_path, report, indent=2)
-    points = [
-        (
-            relation["concurrent_clients"],
-            relation["aggregate_goodput_bytes_per_second"],
-            relation["client_goodput_bytes_per_second"]["variance"],
-        )
+    x_values = tuple(
+        float(relation["concurrent_clients"]) for relation in relations
+    )
+    center_values = tuple(
+        float(relation["aggregate_goodput_bytes_per_second"])
         for relation in relations
-    ]
-    write_text_atomic(output / "dataset_service_goodput.svg", _svg(points))
+    )
+    deviations = tuple(
+        float(relation["client_goodput_bytes_per_second"]["variance"])
+        ** 0.5
+        for relation in relations
+    )
+    write_metric_grid(
+        output / "dataset_service_goodput.png",
+        (
+            MetricSeries(
+                "Audio dataset service goodput",
+                "concurrent clients",
+                x_values,
+                center_values,
+                tuple(
+                    center - deviation
+                    for center, deviation in zip(
+                        center_values,
+                        deviations,
+                        strict=True,
+                    )
+                ),
+                tuple(
+                    center + deviation
+                    for center, deviation in zip(
+                        center_values,
+                        deviations,
+                        strict=True,
+                    )
+                ),
+            ),
+        ),
+        MetricFigureLayout(1, 1, 960, 540),
+        heading="Real-loader dataset-service transport",
+    )
     print(report_path)
 
 

@@ -243,6 +243,7 @@ def write_metric_grid(
 
 
 __all__ = [
+    "MetricFigureLayout",
     "MetricSeries",
     "metric_figure_layout_from_mapping",
     "write_metric_grid",

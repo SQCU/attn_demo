@@ -20,6 +20,8 @@ from typing import Literal, NamedTuple
 
 import torch
 
+from codec.literal_numeric import literal_integer, literal_real
+
 from src.data.product_refinement import lexicographic_relation_order
 
 
@@ -78,13 +80,23 @@ def _population_sigma_entry(
 ) -> CoefficientPopulationSigmaEntry:
     match values:
         case {
-            "statistical_class_id": int() as statistical_class_id,
-            "resolution_band_id": int() as resolution_band_id,
-            "population_root_mean_square": (
-                int() | float() as population_root_mean_square
-            ),
-        }:
-            sigma = float(population_root_mean_square)
+            "statistical_class_id": statistical_class_value,
+            "resolution_band_id": resolution_band_value,
+            "population_root_mean_square": population_root_mean_square,
+            **remaining,
+        } if not remaining:
+            statistical_class_id = literal_integer(
+                statistical_class_value,
+                "coefficient statistical class",
+            )
+            resolution_band_id = literal_integer(
+                resolution_band_value,
+                "coefficient resolution band",
+            )
+            sigma = literal_real(
+                population_root_mean_square,
+                "coefficient population root mean square",
+            )
             match (sigma > 0.0, math.isfinite(sigma)):
                 case (True, True):
                     return CoefficientPopulationSigmaEntry(
@@ -115,7 +127,8 @@ def coefficient_population_preconditioning_from_mapping(
                 "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
             ),
             "entries": list() as entry_values,
-        }:
+            **remaining,
+        } if not remaining:
             entries = tuple(
                 _population_sigma_entry(entry) for entry in entry_values
             )

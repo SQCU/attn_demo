@@ -30,16 +30,16 @@ from codec.finite_product_field_evaluation import (
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.audio_chirplet_autoencoding import (
-    PlannedAudioChirpletSource,
     audio_chirplet_coefficient_row_boundary,
-    materialize_planned_audio_chirplet_rows,
+    compile_requested_audio_chirplet_task_basis_values,
+    materialize_requested_audio_chirplet_task_basis_values,
     open_audio_chirplet_source,
     plan_audio_chirplet_source,
-    realize_planned_audio_chirplet_complete_coefficient_pdf,
-    request_planned_audio_chirplet_rows,
+    realize_audio_chirplet_complete_coefficient_pdf,
 )
 from src.data.audio_chirplet_rate_authority import (
     AudioChirpletRateAuthorityPopulation,
+    AudioChirpletRateAuthoritySelection,
     sample_audio_chirplet_source_clips,
 )
 from src.data.audio_chirplet_types import (
@@ -56,6 +56,7 @@ from src.data.header import (
     AudioChirpletSynthesisAccumulator,
     FiniteProductChirpletSynthesisAccumulator,
     FiniteProductSourceDocumentPlan,
+    compile_finite_product_task_basis_source_blocks,
     compile_requested_finite_product_task_basis_values,
     PackedBasisLayout,
     PackedBasisGraphField,
@@ -349,12 +350,12 @@ def _task_basis_source_complete_layout(
     planned: object,
 ) -> CompleteTaskBasisDocumentLayout:
     match source_case, planned:
-        case AudioChirpletConfig(), PlannedAudioChirpletSource() as plan:
-            return plan.complete_layout
         case HaarTaskBasisConfig(), HaarTaskBasisSourcePlan() as plan:
             return plan.complete_layout
         case (
-            MotionChirpletConfig() | PulseEchoConfig(),
+            AudioChirpletConfig()
+            | MotionChirpletConfig()
+            | PulseEchoConfig(),
             FiniteProductSourceDocumentPlan() as plan,
         ):
             return plan.task_basis.complete_layout
@@ -369,12 +370,12 @@ def _task_basis_source_identities(
     """Project source identities through the one planned-source match."""
 
     match source_case, planned:
-        case AudioChirpletConfig(), PlannedAudioChirpletSource() as plan:
-            return plan.selection.source_schedule.sample_ids
         case HaarTaskBasisConfig(), HaarTaskBasisSourcePlan() as plan:
             return plan.source_identities
         case (
-            MotionChirpletConfig() | PulseEchoConfig(),
+            AudioChirpletConfig()
+            | MotionChirpletConfig()
+            | PulseEchoConfig(),
             FiniteProductSourceDocumentPlan() as plan,
         ):
             return plan.source_identities
@@ -667,10 +668,13 @@ def materialize_task_basis_source_values(
     """Request arbitrary complete rows through the selected source case."""
 
     match source_case, planned:
-        case AudioChirpletConfig() as chirplet, PlannedAudioChirpletSource() as plan:
-            return materialize_planned_audio_chirplet_rows(
+        case (
+            AudioChirpletConfig() as chirplet,
+            FiniteProductSourceDocumentPlan() as plan,
+        ):
+            return materialize_requested_audio_chirplet_task_basis_values(
                 plan,
-                request_planned_audio_chirplet_rows(
+                compile_requested_audio_chirplet_task_basis_values(
                     plan,
                     complete_row_storage_positions,
                 ),
@@ -694,23 +698,28 @@ def materialize_task_basis_source_values(
                 plan,
                 complete_row_storage_positions,
             )
+            source_blocks = compile_finite_product_task_basis_source_blocks(
+                plan,
+                request,
+            )
             match source_case:
                 case MotionChirpletConfig():
                     source_values = acquire_requested_motion_source_values(
                         plan,
-                        request,
+                        source_blocks,
                         device,
                     )
                 case PulseEchoConfig():
                     source_values = acquire_requested_pulse_echo_source_values(
                         source,
                         plan,
-                        request,
+                        source_blocks,
                         device,
                     )
             return materialize_requested_finite_product_task_basis_values(
                 plan,
                 request,
+                source_blocks,
                 source_values,
             )
         case unsupported:
@@ -810,9 +819,9 @@ def _realize_task_basis_complete_coefficient_pdf(
             OpusRateTelescopeCompleteCoefficientRowPDFProducer(),
             AudioChirpletConfig() as chirplet,
             AudioChirpletRateAuthorityPopulation() as population,
-            PlannedAudioChirpletSource() as audio,
+            FiniteProductSourceDocumentPlan() as audio,
         ):
-            return realize_planned_audio_chirplet_complete_coefficient_pdf(
+            return realize_audio_chirplet_complete_coefficient_pdf(
                 population,
                 audio,
                 chirplet,
@@ -1137,7 +1146,9 @@ def _allocate_conditioned_task_basis_metric_accumulator(
     match source_case, source_plan:
         case (
             AudioChirpletConfig(),
-            PlannedAudioChirpletSource(selection=selection),
+            FiniteProductSourceDocumentPlan(
+                source_authority=AudioChirpletRateAuthoritySelection() as selection,
+            ),
         ):
             source_identities = selection.source_schedule.sample_ids
             source_evaluation = allocate_audio_chirplet_synthesis_accumulator(
@@ -1542,7 +1553,11 @@ def interpret_task_basis_output(
     match source_case, evaluation.source_evaluation:
         case AudioChirpletConfig(), PackedAudioChirpletSynthesis() as source:
             match source_authority.source_plan:
-                case PlannedAudioChirpletSource(selection=selection):
+                case FiniteProductSourceDocumentPlan(
+                    source_authority=(
+                        AudioChirpletRateAuthoritySelection() as selection
+                    ),
+                ):
                     target = sample_audio_chirplet_source_clips(
                         selection,
                         device=source.samples.values.device,

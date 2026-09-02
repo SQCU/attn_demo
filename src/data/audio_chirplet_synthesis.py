@@ -9,7 +9,6 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 
 from . import basis_geometry as geometry_schema
 from .audio_chirplet_frame import (
-    AudioChirpletWindowSupport,
     compile_audio_chirplet_window_pyramid_structure,
     compile_audio_chirplet_window_support,
 )
@@ -26,6 +25,7 @@ from .audio_chirplet_types import (
 )
 from .basis_rows import PackedBasisLayout
 from .finite_product_chirplet import (
+    PackedFiniteProductWindowSupport,
     apply_finite_product_pyramid_inverse_values,
 )
 from .sampled_fields import (
@@ -84,7 +84,7 @@ class AudioChirpletSynthesisAccumulator(NamedTuple):
 class _AudioChirpletWindowSynthesisOperands(NamedTuple):
     window_family: int
     length: int
-    support: AudioChirpletWindowSupport
+    support: PackedFiniteProductWindowSupport
     window: torch.Tensor
     output_positions: torch.Tensor
 

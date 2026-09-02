@@ -7,10 +7,12 @@ from typing import NamedTuple
 
 import torch
 
+from codec.literal_numeric import literal_integer, literal_real
+
 from .audio_chirplet_analysis import (
     audio_chirplet_generator_requests_from_complete_rows,
-    compile_audio_chirplet_requested_analysis_plan,
-    compile_audio_complete_frame_analysis_plan,
+    compile_audio_chirplet_pcm_request,
+    compile_audio_chirplet_window_analysis_authority,
     compile_audio_complete_frame_document_layout,
     materialize_audio_chirplet_requested_generator_rows,
 )
@@ -109,16 +111,17 @@ def audio_chirplet_rate_authority_from_source_configuration(
                 "donor_discovery": Mapping() as donor_discovery,
                 "duration_classes_seconds": list() as duration_classes,
                 "configured_bitrates_bits_per_second": list() as bitrates,
-                "sampling_seed": int() as sampling_seed,
-                "decoder_timeout_seconds": (
-                    float() | int()
-                ) as decoder_timeout_seconds,
+                "sampling_seed": sampling_seed_value,
+                "decoder_timeout_seconds": decoder_timeout_seconds_value,
                 **remaining_rate_authority,
             },
         }:
             match tuple(remaining_rate_authority):
                 case ():
-                    configured_bitrates = tuple(int(value) for value in bitrates)
+                    configured_bitrates = tuple(
+                        literal_integer(value, "configured Opus bitrate")
+                        for value in bitrates
+                    )
                     if (
                         not configured_bitrates
                         or configured_bitrates[0] <= 0
@@ -138,10 +141,16 @@ def audio_chirplet_rate_authority_from_source_configuration(
                         packet_manifest_blob,
                         packet_blob,
                         dataset_discovery_config_from_mapping(donor_discovery),
-                        tuple(int(value) for value in duration_classes),
+                        tuple(
+                            literal_integer(value, "Opus duration class")
+                            for value in duration_classes
+                        ),
                         configured_bitrates,
-                        sampling_seed,
-                        float(decoder_timeout_seconds),
+                        literal_integer(sampling_seed_value, "Opus sampling seed"),
+                        literal_real(
+                            decoder_timeout_seconds_value,
+                            "Opus decoder timeout",
+                        ),
                     )
                 case unsupported:
                     raise TypeError(
@@ -233,18 +242,18 @@ def _plan_audio_chirplet_donor_rate(
     chirplet: AudioChirpletConfig,
     observation: PackedDecodedAudioOpusDonor,
 ):
-    plan = compile_audio_complete_frame_analysis_plan(
+    compilation = compile_audio_chirplet_window_analysis_authority(
         observation.refit_clips.samples.geometry,
         observation.refit_clips.sample_ids,
         chirplet,
     )
     layout = compile_audio_complete_frame_document_layout(
         chirplet,
-        plan,
+        compilation,
         sample_rate=observation.refit_clips.sample_rate,
         descriptor_width=complete_layout.prepared.geometry.descriptor_width,
     )
-    return plan, layout
+    return compilation.analysis, layout
 
 
 def _materialize_audio_chirplet_donor_rate_rows(
@@ -272,7 +281,7 @@ def _materialize_audio_chirplet_donor_rate_rows(
             complete_positions,
         )
     )
-    request = compile_audio_chirplet_requested_analysis_plan(
+    request = compile_audio_chirplet_pcm_request(
         plan,
         observation.refit_clips.samples.geometry.document_offsets,
         documents,

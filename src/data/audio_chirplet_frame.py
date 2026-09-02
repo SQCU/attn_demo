@@ -2,57 +2,17 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
-
 import torch
 
 from .audio_chirplet_types import audio_chirplet_assigned_rate_indices
 from .finite_product_chirplet import (
-    FiniteProductPyramidStructure,
+    FiniteProductWindowPyramidGenerator,
+    PackedFiniteProductWindowPyramidStructure,
+    PackedFiniteProductWindowSupport,
     compile_finite_product_pyramid_structure,
 )
 from .sampled_fields import PackedSampledFieldGeometry
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
-
-
-class AudioChirpletWindowSupport(NamedTuple):
-    """One literal window lattice shared by analysis and synthesis."""
-
-    window_family: int
-    length: int
-    hop: int
-    first_window_start: int
-    window_law_identifier: int
-    window_offsets: torch.Tensor
-    window_documents: torch.Tensor
-    window_ordinals: torch.Tensor
-    local_samples: torch.Tensor
-    source_positions: torch.Tensor
-    source_live: torch.Tensor
-    root_epochs: torch.Tensor
-    time_coordinates: torch.Tensor
-    assigned_rate_indices: torch.Tensor
-
-
-class AudioChirpletPyramidGenerator(NamedTuple):
-    """One document/epoch's window positions and compiled pyramid."""
-
-    root_epoch: int
-    coefficient_positions: torch.Tensor
-    local_times: torch.Tensor
-    time_offset: int
-    pyramid: FiniteProductPyramidStructure
-
-
-class AudioChirpletWindowPyramidStructure(NamedTuple):
-    """One window support with every value-free document/epoch pyramid."""
-
-    support: AudioChirpletWindowSupport
-    declared_time_width: int
-    engaged_time_width: int
-    engaged_frequency_width: int
-    generators: tuple[AudioChirpletPyramidGenerator, ...]
-    generator_document_offsets: torch.Tensor
 
 
 def audio_chirplet_root_time_extent(
@@ -78,7 +38,7 @@ def compile_audio_chirplet_window_support(
     rate_count: int,
     root_epoch_samples: int,
     common_time_quantum: int,
-) -> AudioChirpletWindowSupport:
+) -> PackedFiniteProductWindowSupport:
     """Compile one window lattice without reading sampled-field values."""
 
     sample_counts = geometry.domain_extents[:, 0]
@@ -123,7 +83,7 @@ def compile_audio_chirplet_window_support(
         common_time_quantum,
         rounding_mode="floor",
     )
-    return AudioChirpletWindowSupport(
+    return PackedFiniteProductWindowSupport(
         window_family,
         length,
         hop,
@@ -148,11 +108,11 @@ def compile_audio_chirplet_window_support(
 
 
 def compile_audio_chirplet_window_pyramid_structure(
-    support: AudioChirpletWindowSupport,
+    support: PackedFiniteProductWindowSupport,
     *,
     root_epoch_samples: int,
     common_time_quantum: int,
-) -> AudioChirpletWindowPyramidStructure:
+) -> PackedFiniteProductWindowPyramidStructure:
     """Compile every document/epoch pyramid over one window support."""
 
     time_stride = support.hop // common_time_quantum
@@ -172,7 +132,7 @@ def compile_audio_chirplet_window_pyramid_structure(
     ).bit_length()
     engaged_time_width = declared_time_width - stride_bits
     engaged_frequency_width = max(support.length - 1, 0).bit_length()
-    generators: list[AudioChirpletPyramidGenerator] = []
+    generators: list[FiniteProductWindowPyramidGenerator] = []
     generator_counts: list[int] = []
     document_count = support.window_offsets.shape[0] - 1
     for document in range(document_count):
@@ -202,7 +162,7 @@ def compile_audio_chirplet_window_pyramid_structure(
             local_times = support.time_coordinates.index_select(0, positions)
             time_offset = int(local_times[0]) >> stride_bits
             generators.append(
-                AudioChirpletPyramidGenerator(
+                FiniteProductWindowPyramidGenerator(
                     epoch_value,
                     positions,
                     local_times,
@@ -223,7 +183,7 @@ def compile_audio_chirplet_window_pyramid_structure(
                 )
             )
         generator_counts.append(epoch_values.shape[0])
-    return AudioChirpletWindowPyramidStructure(
+    return PackedFiniteProductWindowPyramidStructure(
         support,
         declared_time_width,
         engaged_time_width,
@@ -240,9 +200,6 @@ def compile_audio_chirplet_window_pyramid_structure(
 
 
 __all__ = [
-    "AudioChirpletPyramidGenerator",
-    "AudioChirpletWindowPyramidStructure",
-    "AudioChirpletWindowSupport",
     "audio_chirplet_root_time_extent",
     "compile_audio_chirplet_window_pyramid_structure",
     "compile_audio_chirplet_window_support",

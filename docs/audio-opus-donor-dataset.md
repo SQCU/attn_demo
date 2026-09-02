@@ -1,5 +1,10 @@
 # Audio Opus donor dataset
 
+Status: this document defines the immutable donor artifact and records
+historical telescope-algebra evidence. It is not a current evaluation-report
+or published-output contract. In particular, names of audio-only metric tables
+or receipt leaves in historical passages do not authorize restoring them.
+
 The Opus corpus is an immutable source-side allocation witness. It is not an
 audio model path, a coefficient target, or an alternate task representation.
 For every selected source identity the loader retrieves the exact original PCM
@@ -190,41 +195,22 @@ exercise used no test file or fixture and did not invoke pytest.  It does not
 claim that a particular immutable donor population improves task metrics; that
 claim still belongs to retained coefficient-native evaluation evidence.
 
-Selection has exactly two policy operands for each document: one scalar
-`coefficient_row_budget` and one nonnegative `complete_coefficient_pdf`
-aligned with every row of the already analyzed complete coefficient relation.
-Source preparation may realize that scalar from a declared inclusive-uniform
-integer distribution for every document; a literal integer is
-the point-mass case. The distribution and budget/PDF replay state are outside
-the realized two-field policy relation. The uniform producer and the explicitly
-configured `opus_rate_telescope_complete_coefficient_rows_v1` producer both
-supply that same operand. The Opus producer uses the row-aligned telescope
-above and still calls the one shared selector.
+## Current integration boundary
 
-The shared selector normalizes the PDF per document and computes every
-weighted-without-replacement exponential-race key, document-local rank, node
-activation rank, and closure cost as packed tensor reductions. The scalar
-budget admits the largest ranked cut before the first unaffordable activation
-group. This is not a serial draw or a knapsack fill. Roots and source-mandatory
-ancestor closure remain the unavoidable floor. Selected rows are finally
-gathered in unchanged generalized-Morton causal order. No epsilon threshold,
-child-tail mass, Bernoulli mask, donor-only selector, or post-hoc cap is another
-policy path.
+The telescope above is one source-owned way to produce nonnegative weights for
+the sole shared complete-row PDF plus scalar-budget selector. The selector,
+ordering, closure, and omission laws belong to `src/data/header.py` and the
+epsilon-ZTC SPEC/AGENDA/RECORD set, not to an audio-only policy path.
 
-The retained audio relation reports `coefficient_row_budgets`, achieved
-conditioning rows, mandatory row floors, and donor comparator counts. The
-supplied budget is also mapped into the complete intrinsic graph's epsilon
-coordinate for the swept epsilon-ZTC observation. This rate-coordinate
-inversion retains roots and mandatory closure, charges every coefficient row
-owned by a node indivisibly, and charges connector-only nodes zero. An interior
-discrete rate interval uses the midpoint between adjacent distinct finite
-critical values; the empty discretionary extreme uses
-`nextafter(max_finite, +infinity)`, and the all-finite extreme uses the
-inclusive minimum finite value. A document without a finite
-coefficient-bearing transition retains an `observed = false` document slot;
-its aligned scalar is storage-only and contributes no swept-rate target.
-Neither donor bitrate nor model context changes the complete coefficient
-target.
+Earlier revisions also described audio report leaves for row budgets,
+conditioning counts, mandatory floors, donor comparator counts, and swept-rate
+epsilon observations. Those descriptions are historical only. The
+source-shaped auxiliary metric relations were deleted, and this document does
+not command their restoration or promise them as current evaluator output.
+Published-output authority is
+`docs/training-batch-autoembedding-and-presentation-requirements.md`; current
+metric authority is
+`docs/representation-ontology-and-metric-authority.md`.
 
 ## Authorized execution boundary
 

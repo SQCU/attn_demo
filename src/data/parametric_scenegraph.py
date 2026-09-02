@@ -15,6 +15,8 @@ import math
 from typing import NamedTuple
 
 import torch
+
+from codec.literal_numeric import literal_integer
 import torch.nn.functional as torch_functional
 
 from data.amongus_volumes import opus_a_volume, opus_b_volume
@@ -133,10 +135,13 @@ def parametric_scene_config_from_mapping(
             "background_scale_ranges": list() as background_scale_ranges,
             "noise_standard_deviation_range": list() as noise_range,
             "receiver_dropout_probability_range": list() as dropout_range,
-            "sampling_seed": int() as sampling_seed,
-        }:
+            "sampling_seed": sampling_seed_value,
+            **remaining,
+        } if not remaining and all(
+            type(value) is str for value in volume_identities
+        ):
             return ParametricSceneConfig(
-                volume_identities=tuple(str(value) for value in volume_identities),
+                volume_identities=tuple(volume_identities),
                 volume_extent_ranges=_integer_triple_ranges(volume_extent_ranges),
                 target_translation_ranges=_float_triple_ranges(target_translation_ranges),
                 target_rotation_ranges=_float_triple_ranges(target_rotation_ranges),
@@ -154,7 +159,10 @@ def parametric_scene_config_from_mapping(
                 background_scale_ranges=_float_triple_ranges(background_scale_ranges),
                 noise_standard_deviation_range=float_range(noise_range),
                 receiver_dropout_probability_range=float_range(dropout_range),
-                sampling_seed=sampling_seed,
+                sampling_seed=literal_integer(
+                    sampling_seed_value,
+                    "parametric scene sampling seed",
+                ),
             )
         case unsupported:
             raise TypeError(f"unsupported parametric scene configuration {unsupported!r}")

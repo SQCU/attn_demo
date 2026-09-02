@@ -1,6 +1,6 @@
 # Task-basis source boundary RECORD
 
-## R74 — 2026-09-01 — configuration authority deletion pass
+## R78 — 2026-09-01 — configuration authority deletion pass
 
 User authority is the verbatim 2026-09-01 requirement added to the SPEC. This
 entry records implementation evidence only.
@@ -2731,3 +2731,41 @@ weight. Both detached worktrees were removed after execution.
 
 No persistent test or fixture was created, pytest was not invoked, and no
 training, checkpoint evaluation, or artifact publication was run.
+
+## R76 — 2026-09-01 — committed authority-collapse import evidence
+
+Implementation evidence — revision `6f3ca4fd` was pushed to `origin/main` and
+`ws2hub/runtime/shared-representation-collapse` before execution. Local
+whole-tree compilation and literal parsing of all 60 retained configurations
+succeeded. The Mac import closure was blocked only by the environment's
+missing Triton installation. A clean detached ws-2 worktree at the exact
+revision compiled successfully and imported the changed shared boundaries,
+including remote retention, artifact publication, checkpoint state, packed
+model execution, source operations, sampled-field transport, presentation,
+and configuration parsing.
+
+This receipt is implementation evidence, not a user quotation. No persistent
+test or fixture was created, pytest was not invoked, and no training,
+evaluation, numerical-quality, or four-source acceptance claim is made.
+
+## R77 — 2026-09-01 — exact report and nested-source schema collapse
+
+Implementation evidence — aggregate evaluation reports, member reports, and
+quality relations now have one typed exact parser and binder consumed by both
+training-trajectory construction and the terminal evidence receipt. The two
+transcribed report parsers and coercive Boolean interpretation are removed.
+Telemetry and report files use the one duplicate-key- and non-finite-rejecting
+literal JSON decoder.
+
+The audio chirplet frame, Opus rate authority, Haar, Dragon, motion, pulse
+echo, finite-product functional, parametric scenegraph, source-sampling range,
+and coefficient-population preconditioning schemas reject undeclared nested
+keys and coercive scalar aliases through the shared literal numeric authority.
+The evaluator statistical-dataflow proposal is now a historical tombstone;
+the Opus document no longer promises deleted audio-only report leaves; and the
+epsilon-ZTC algorithm tombstone no longer claims that a current producer is
+future, absent, or necessarily cyclic.
+
+Evidence boundary — this entry records working-tree source inspection and
+static syntax/diff checks only. Source and configuration were not executed, no
+test or fixture was created, and pytest was not invoked.

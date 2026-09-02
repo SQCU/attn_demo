@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, NamedTuple
 
 import torch
@@ -104,6 +105,24 @@ class TaskBasisDocumentEncodingOutput(NamedTuple):
     encoder: TaskBasisEncoderOutput
     encoder_physical_row_counts: tuple[int, ...]
     epsilon_ztc_encoder_physical_row_counts: tuple[int, ...]
+
+
+class TaskBasisPackedForwardSpan(NamedTuple):
+    """One decoded physical span and its exact encoder dependency relation."""
+
+    prepared_encoding: PreparedTaskBasisEncoding
+    workspace: TaskBasisExecutionWorkspace
+    dependency_spans: tuple[TaskBasisDecoderEncoderDependencySpan, ...]
+    decoder_content_leaf: torch.Tensor
+    output: TaskBasisDecoderSpanOutput
+
+
+class TaskBasisPackedForwardExecution(NamedTuple):
+    """Receipts retained after one packed coefficient forward execution."""
+
+    encoding: TaskBasisDocumentEncodingOutput
+    workspace: TaskBasisExecutionWorkspace
+    physical_backbone_call_count: int
 
 
 class _CapacityOwnedTransformerWorkspace(NamedTuple):
@@ -1875,6 +1894,168 @@ def task_basis_document_execution_workspace(
     )
 
 
+def execute_packed_task_basis_forward(
+    model: "TaskBasisSpectralTokenizer",
+    prepared: PreparedTaskBasisEncoding,
+    epsilon_ztc_policy: Callable[
+        [
+            "TaskBasisSpectralTokenizer",
+            PreparedTaskBasisEncoding,
+            PackedCausalTransformerWorkspace,
+            int,
+        ],
+        EpsilonZTCFieldExecution,
+    ],
+    terminal_consumer: Callable[[TaskBasisPackedForwardSpan], int],
+    *,
+    physical_row_capacity: int,
+) -> TaskBasisPackedForwardExecution:
+    """Execute the one packed encoder/estimator/decoder forward relation.
+
+    ``epsilon_ztc_policy`` owns estimator training versus evaluation. The
+    terminal consumer owns task loss, metric reduction, and any backward
+    replay; this operation owns every shared packed forward transformation.
+    """
+
+    workspace = task_basis_document_execution_workspace(
+        model,
+        prepared,
+        physical_row_capacity=physical_row_capacity,
+    )
+    reset_task_basis_execution_router_load_counts_(workspace)
+    with torch.no_grad():
+        encoder_physical_row_counts = execute_task_basis_encoder_logical_receipt(
+            model,
+            prepared,
+            physical_row_capacity=physical_row_capacity,
+            workspace=workspace.encoder,
+        )
+        epsilon_ztc_encoder_physical_row_counts = (
+            execute_epsilon_ztc_encoder_logical_receipt(
+                model,
+                prepared,
+                physical_row_capacity=physical_row_capacity,
+                workspace=workspace.epsilon_ztc_encoder,
+            )
+        )
+    epsilon_ztc = epsilon_ztc_policy(
+        model,
+        prepared,
+        workspace.epsilon_ztc_encoder,
+        physical_row_capacity,
+    )
+    encoding = finalize_task_basis_document_encoding(
+        model,
+        prepared,
+        epsilon_ztc.shallow,
+        epsilon_ztc.deep,
+        encoder_physical_row_counts=encoder_physical_row_counts,
+        epsilon_ztc_encoder_physical_row_counts=(
+            epsilon_ztc_encoder_physical_row_counts
+        ),
+    )
+    decoding = prepare_task_basis_document_decoding(encoding.encoder)
+    decoder_layout = decoding.sequence_layout
+    decoder_backbone = model.decoder.backbone
+    schedule = task_basis_document_continuation_schedule(
+        decoder_layout.document_ids,
+        decoder_layout.local_ordinals,
+        decoder_layout.continuous_positions,
+        physical_row_capacity=physical_row_capacity,
+        layer_count=decoder_backbone.config.num_layers,
+        local_window=decoder_backbone.config.attention.context_length,
+    )
+    physical_backbone_call_count = (
+        len(encoder_physical_row_counts)
+        + len(epsilon_ztc_encoder_physical_row_counts)
+        + len(epsilon_ztc.dependency_physical_row_counts)
+    )
+    for owned_body_start, owned_body_stop in torch.stack(
+        schedule,
+        dim=1,
+    ).detach().to("cpu").tolist():
+        decoder_span = packed_causal_recompute_span(
+            decoder_layout.document_ids,
+            decoder_layout.document_offsets,
+            decoder_layout.local_ordinals,
+            decoder_layout.continuous_positions[
+                owned_body_start:owned_body_stop
+            ],
+            layer_count=decoder_backbone.config.num_layers,
+            local_window=decoder_backbone.config.attention.context_length,
+        )
+        dependency_spans = task_basis_decoder_encoder_dependency_spans(
+            model,
+            prepared,
+            decoding,
+            decoder_span,
+            physical_row_capacity=physical_row_capacity,
+        )
+        dependency_latent_parts = []
+        dependency_body_position_parts = []
+        with torch.no_grad():
+            for dependency_span in dependency_spans:
+                dependency = encode_task_basis_content_dependencies(
+                    model,
+                    prepared,
+                    dependency_span.encoder_content_row_positions,
+                    workspace.encoder,
+                )
+                dependency_latent_parts.append(
+                    dependency.content_latents.detach()
+                )
+                dependency_body_position_parts.append(
+                    dependency_span.decoder_body_positions
+                )
+        match tuple(dependency_latent_parts):
+            case ():
+                selected_content_latents = (
+                    model.decoder.metadata_embedding.embedding.weight.new_empty(
+                        (0, model.config.latent_dim)
+                    )
+                )
+                selected_decoder_body_positions = (
+                    decoder_span.input_logical_positions.new_empty(0)
+                )
+            case latent_parts:
+                selected_content_latents = torch.cat(latent_parts)
+                selected_decoder_body_positions = torch.cat(
+                    tuple(dependency_body_position_parts)
+                )
+        decoder_content_leaf = selected_content_latents.detach().requires_grad_(
+            torch.is_grad_enabled()
+        )
+        output = decode_task_basis_document_span(
+            model,
+            decoding,
+            decoder_span,
+            workspace.decoder,
+            decoder_content_leaf,
+            selected_decoder_body_positions,
+        )
+        physical_backbone_call_count += (
+            len(dependency_spans)
+            + 1
+            + terminal_consumer(
+                TaskBasisPackedForwardSpan(
+                    prepared,
+                    workspace,
+                    dependency_spans,
+                    decoder_content_leaf,
+                    output,
+                )
+            )
+        )
+        del dependency_latent_parts, dependency_body_position_parts
+        del selected_content_latents, selected_decoder_body_positions
+        del decoder_content_leaf, output, decoder_span, dependency_spans
+    return TaskBasisPackedForwardExecution(
+        encoding,
+        workspace,
+        physical_backbone_call_count,
+    )
+
+
 def allocate_task_basis_optimizer_router_load_counts(
     model: "TaskBasisSpectralTokenizer",
     device: torch.device | str,
@@ -1940,9 +2121,12 @@ def install_task_basis_optimizer_router_loads_(
 
 
 __all__ = [
+    "EpsilonZTCFieldExecution",
     "TaskBasisExecutionWorkspace",
     "TaskBasisDocumentEncodingOutput",
     "TaskBasisOptimizerRouterLoadCounts",
+    "TaskBasisPackedForwardExecution",
+    "TaskBasisPackedForwardSpan",
     "accumulate_task_basis_optimizer_router_load_counts_",
     "allocate_task_basis_optimizer_router_load_counts",
     "autoembed_normalized_task_basis_row_span",
@@ -1952,6 +2136,7 @@ __all__ = [
     "encode_task_basis_content_dependencies",
     "epsilon_ztc_candidate_execution_spans",
     "estimate_deep_epsilon_ztc_candidate_span",
+    "execute_packed_task_basis_forward",
     "execute_epsilon_ztc_candidate_spans",
     "execute_epsilon_ztc_encoder_logical_receipt",
     "execute_shallow_epsilon_ztc_candidate_span",

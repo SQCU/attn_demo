@@ -12,8 +12,12 @@ from collections.abc import Mapping
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.sit_task_basis_checkpoint_evaluation import evaluate_checkpoint
+from codec.sit_task_basis_checkpoint_evaluation import (
+    evaluate_checkpoint_in_session,
+    open_task_basis_checkpoint_evaluation_session,
+)
 from codec.sit_configuration_io import load_configuration
+from codec.task_basis_checkpoint_state import load_task_basis_checkpoint_envelope
 from codec.task_basis_formats import (
     TASK_BASIS_EVALUATION_FORMAT,
     TASK_BASIS_EVALUATION_SERIES_FORMAT,
@@ -100,14 +104,23 @@ def evaluate_training_series(
                 f"final checkpoints in {checkpoint_directory}; retained "
                 f"availability is {availability!r}"
             )
+    envelopes = {
+        name: load_task_basis_checkpoint_envelope(checkpoint)
+        for name, checkpoint in checkpoints.items()
+    }
+    session = open_task_basis_checkpoint_evaluation_session(
+        envelopes["initial"],
+        configuration,
+        device_name=device_name,
+    )
     reports = {
-        name: evaluate_checkpoint(
-            checkpoint,
-            configuration,
-            device_name=device_name,
+        name: evaluate_checkpoint_in_session(
+            checkpoints[name],
+            envelope,
+            session,
             publish_artifacts=True,
         )
-        for name, checkpoint in checkpoints.items()
+        for name, envelope in envelopes.items()
     }
     trajectory = write_task_basis_training_trajectory(
         tuple(reports.values()),

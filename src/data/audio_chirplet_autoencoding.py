@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import NamedTuple
 import torch
 
 from .audio_chirplet_analysis import (
-    AudioChirpletRequestedAnalysisPlan,
-    AudioCompleteFrameAnalysisPlan,
+    AudioChirpletPCMRequest,
+    AudioChirpletWindowAnalysisAuthority,
     audio_chirplet_generator_requests_from_complete_rows,
-    compile_audio_chirplet_requested_analysis_plan,
-    compile_audio_complete_frame_analysis_plan,
+    compile_audio_chirplet_pcm_request,
+    compile_audio_chirplet_window_analysis_authority,
     compile_audio_complete_frame_document_layout,
     materialize_audio_chirplet_requested_generator_rows,
 )
@@ -35,19 +34,12 @@ from .audio_media import (
 )
 from .dataset_service import read_dataset_position_rows
 from .header import (
-    CompleteTaskBasisDocumentLayout,
+    FiniteProductSourceDocumentPlan,
+    FiniteProductTaskBasisDocumentPlan,
     PackedBasisRowLayout,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
 )
-
-
-class PlannedAudioChirpletSource(NamedTuple):
-    """Value-free source selection and coefficient-row plan."""
-
-    selection: AudioChirpletRateAuthoritySelection
-    analysis: AudioCompleteFrameAnalysisPlan
-    complete_layout: CompleteTaskBasisDocumentLayout
 
 
 def audio_chirplet_row_statistical_coordinates(
@@ -111,7 +103,10 @@ def plan_audio_chirplet_source(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-) -> PlannedAudioChirpletSource:
+) -> FiniteProductSourceDocumentPlan[
+    AudioChirpletRateAuthoritySelection,
+    AudioChirpletWindowAnalysisAuthority,
+]:
     """Compile immutable coefficient geometry without reading source PCM."""
 
     match source_configuration, population:
@@ -126,7 +121,7 @@ def plan_audio_chirplet_source(
         case values:
             raise TypeError(f"unsupported audio rate preparation {values!r}")
     schedule = selected.source_schedule
-    analysis_plan = compile_audio_complete_frame_analysis_plan(
+    compilation = compile_audio_chirplet_window_analysis_authority(
         audio_clip_schedule_geometry(
             selected.media,
             schedule,
@@ -137,20 +132,29 @@ def plan_audio_chirplet_source(
     )
     complete_layout = compile_audio_complete_frame_document_layout(
         chirplet,
-        analysis_plan,
+        compilation,
         sample_rate=selected.media.sample_rate,
         descriptor_width=descriptor_width,
     )
-    return PlannedAudioChirpletSource(
-        selection=selected,
-        analysis=analysis_plan,
-        complete_layout=complete_layout,
+    return FiniteProductSourceDocumentPlan(
+        source_authority=selected,
+        field_geometry=compilation.analysis.structure.geometry,
+        task_basis=FiniteProductTaskBasisDocumentPlan(
+            analysis_plan=compilation.analysis,
+            complete_layout=complete_layout,
+        ),
+        source_identities=selected.source_schedule.sample_ids.to(
+            device=device
+        ),
     )
 
 
-def realize_planned_audio_chirplet_complete_coefficient_pdf(
+def realize_audio_chirplet_complete_coefficient_pdf(
     population: AudioChirpletRateAuthorityPopulation,
-    planned: PlannedAudioChirpletSource,
+    planned: FiniteProductSourceDocumentPlan[
+        AudioChirpletRateAuthoritySelection,
+        AudioChirpletWindowAnalysisAuthority,
+    ],
     chirplet: AudioChirpletConfig,
     device: torch.device,
     maximum_rows_per_cover: int,
@@ -158,11 +162,11 @@ def realize_planned_audio_chirplet_complete_coefficient_pdf(
     """Realize the external Opus prior against an unchanged source plan."""
 
     donor = audio_chirplet_donor_prior(
-        planned.complete_layout,
+        planned.task_basis.complete_layout,
         chirplet,
         select_audio_chirplet_donor_prior(
             population,
-            planned.selection.source_schedule,
+            planned.source_authority.source_schedule,
         ),
         device=device,
         maximum_rows_per_cover=maximum_rows_per_cover,
@@ -172,13 +176,16 @@ def realize_planned_audio_chirplet_complete_coefficient_pdf(
             return complete_coefficient_pdf, metrics
 
 
-def request_planned_audio_chirplet_rows(
-    planned: PlannedAudioChirpletSource,
+def compile_requested_audio_chirplet_task_basis_values(
+    planned: FiniteProductSourceDocumentPlan[
+        AudioChirpletRateAuthoritySelection,
+        AudioChirpletWindowAnalysisAuthority,
+    ],
     complete_row_storage_positions: torch.Tensor,
-) -> AudioChirpletRequestedAnalysisPlan:
+) -> AudioChirpletPCMRequest:
     """Lower stable complete storage positions to an exact pre-read request."""
 
-    prepared = planned.complete_layout.prepared
+    prepared = planned.task_basis.complete_layout.prepared
     storage_positions = complete_row_storage_positions.to(
         dtype=torch.int64,
         device=prepared.rows.addresses.device,
@@ -193,16 +200,16 @@ def request_planned_audio_chirplet_rows(
     )
     document_generators, generator_rows = (
         audio_chirplet_generator_requests_from_complete_rows(
-            planned.analysis,
+            planned.task_basis.analysis_plan,
             prepared.serialized_input_row_positions,
             prepared.rows.document_offsets,
             document_positions,
             complete_row_positions,
         )
     )
-    return compile_audio_chirplet_requested_analysis_plan(
-        planned.analysis,
-        planned.selection.source_schedule.corpus_start_samples.to(
+    return compile_audio_chirplet_pcm_request(
+        planned.task_basis.analysis_plan,
+        planned.source_authority.source_schedule.corpus_start_samples.to(
             device=storage_positions.device
         ),
         document_positions,
@@ -211,9 +218,12 @@ def request_planned_audio_chirplet_rows(
     )
 
 
-def materialize_planned_audio_chirplet_rows(
-    planned: PlannedAudioChirpletSource,
-    requested: AudioChirpletRequestedAnalysisPlan,
+def materialize_requested_audio_chirplet_task_basis_values(
+    planned: FiniteProductSourceDocumentPlan[
+        AudioChirpletRateAuthoritySelection,
+        AudioChirpletWindowAnalysisAuthority,
+    ],
+    requested: AudioChirpletPCMRequest,
     chirplet: AudioChirpletConfig,
     *,
     device: torch.device | str,
@@ -221,29 +231,28 @@ def materialize_planned_audio_chirplet_rows(
     """Read and analyze only the selected request's required source samples."""
 
     source = read_dataset_position_rows(
-        planned.selection.media.dataset,
-        planned.selection.media.corpus_blob,
+        planned.source_authority.media.dataset,
+        planned.source_authority.media.corpus_blob,
         requested.source_sample_positions,
-        row_scalar_count=planned.selection.media.channel_count,
+        row_scalar_count=planned.source_authority.media.channel_count,
         scalar_dtype=torch.float32,
         device=device,
     )
     return materialize_audio_chirplet_requested_generator_rows(
         source,
-        planned.selection.media.sample_rate,
+        planned.source_authority.media.sample_rate,
         chirplet,
-        planned.analysis,
+        planned.task_basis.analysis_plan,
         requested,
     )
 
 
 __all__ = [
-    "PlannedAudioChirpletSource",
     "audio_chirplet_coefficient_row_boundary",
     "audio_chirplet_row_statistical_coordinates",
-    "materialize_planned_audio_chirplet_rows",
+    "compile_requested_audio_chirplet_task_basis_values",
+    "materialize_requested_audio_chirplet_task_basis_values",
     "open_audio_chirplet_source",
     "plan_audio_chirplet_source",
-    "realize_planned_audio_chirplet_complete_coefficient_pdf",
-    "request_planned_audio_chirplet_rows",
+    "realize_audio_chirplet_complete_coefficient_pdf",
 ]

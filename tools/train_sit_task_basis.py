@@ -39,36 +39,27 @@ from codec.task_basis_source_operations import (
 )
 from src.data.header import (
     task_basis_population_normalized_span_error,
-    task_basis_document_continuation_schedule,
     uniform_task_basis_microbatch_selections,
 )
 from src.dnn.modules.task_basis_operations import (
+    EpsilonZTCFieldExecution,
+    TaskBasisPackedForwardSpan,
     TaskBasisOptimizerRouterLoadCounts,
     accumulate_task_basis_optimizer_router_load_counts_,
     allocate_task_basis_optimizer_router_load_counts,
-    decode_task_basis_document_span,
     encode_deep_epsilon_ztc_candidate_span,
     encode_task_basis_content_dependencies,
     epsilon_ztc_candidate_execution_spans,
     estimate_deep_epsilon_ztc_candidate_span,
-    execute_epsilon_ztc_encoder_logical_receipt,
+    execute_packed_task_basis_forward,
     execute_shallow_epsilon_ztc_candidate_span,
-    execute_task_basis_encoder_logical_receipt,
-    finalize_task_basis_document_encoding,
-    prepare_task_basis_document_decoding,
     prepare_task_basis_document_encoding,
-    reset_task_basis_execution_router_load_counts_,
-    task_basis_document_execution_workspace,
-    task_basis_decoder_encoder_dependency_spans,
     install_task_basis_optimizer_router_loads_,
 )
 from src.dnn.modules.epsilon_ztc_estimator import (
     ContinuousEpsilonZTCField,
     epsilon_ztc_deep_span_objective,
     epsilon_ztc_shallow_span_objective,
-)
-from src.dnn.modules.packed_causal_transformer import (
-    packed_causal_recompute_span,
 )
 from tools.retention_context import require_retention_invocation
 
@@ -349,12 +340,6 @@ def _packed_training_cover_round(
 
     packet = prepared_microbatch.packed.encoder
     prepared_encoding = prepare_task_basis_document_encoding(model, packet)
-    workspace = task_basis_document_execution_workspace(
-        model,
-        prepared_encoding,
-        physical_row_capacity=physical_row_capacity,
-    )
-    reset_task_basis_execution_router_load_counts_(workspace)
     objective_parts = []
     objective_denominator = float(optimizer_batch_size)
     metadata = prepared_encoding.metadata_tokens
@@ -379,125 +364,31 @@ def _packed_training_cover_round(
     del sparsity_objective, metadata_rvq_objective
     del scaled_metadata_objective
 
-    with torch.no_grad():
-        encoder_physical_row_counts = (
-            execute_task_basis_encoder_logical_receipt(
-                model,
-                prepared_encoding,
-                physical_row_capacity=physical_row_capacity,
-                workspace=workspace.encoder,
-            )
-        )
-        epsilon_ztc_encoder_physical_row_counts = (
-            execute_epsilon_ztc_encoder_logical_receipt(
-                model,
-                prepared_encoding,
-                physical_row_capacity=physical_row_capacity,
-                workspace=workspace.epsilon_ztc_encoder,
-            )
-        )
-    bounded_epsilon_ztc = _train_bounded_epsilon_ztc(
+    def epsilon_ztc_policy(
         model,
-        prepared_encoding,
-        workspace.epsilon_ztc_encoder,
-        gradient_accumulator,
-        physical_row_capacity=physical_row_capacity,
-        objective_scale=(
-            epsilon_ztc_estimator_weight / objective_denominator
-        ),
-    )
-    objective_parts.extend(bounded_epsilon_ztc.scaled_objective_parts)
-    encoding_execution = finalize_task_basis_document_encoding(
-        model,
-        prepared_encoding,
-        bounded_epsilon_ztc.shallow,
-        bounded_epsilon_ztc.deep,
-        encoder_physical_row_counts=encoder_physical_row_counts,
-        epsilon_ztc_encoder_physical_row_counts=(
-            epsilon_ztc_encoder_physical_row_counts
-        ),
-    )
-    encoder_output = encoding_execution.encoder
-    physical_backbone_call_count = (
-        len(encoding_execution.encoder_physical_row_counts)
-        + len(encoding_execution.epsilon_ztc_encoder_physical_row_counts)
-        + len(bounded_epsilon_ztc.dependency_replay_physical_row_counts)
-    )
+        prepared,
+        epsilon_ztc_workspace,
+        row_capacity,
+    ) -> EpsilonZTCFieldExecution:
+        bounded = _train_bounded_epsilon_ztc(
+            model,
+            prepared,
+            epsilon_ztc_workspace,
+            gradient_accumulator,
+            physical_row_capacity=row_capacity,
+            objective_scale=(
+                epsilon_ztc_estimator_weight / objective_denominator
+            ),
+        )
+        objective_parts.extend(bounded.scaled_objective_parts)
+        return EpsilonZTCFieldExecution(
+            bounded.shallow,
+            bounded.deep,
+            bounded.dependency_replay_physical_row_counts,
+        )
 
-    prepared_decoding = prepare_task_basis_document_decoding(
-        encoder_output,
-    )
-    decoder_layout = prepared_decoding.sequence_layout
-    schedule = task_basis_document_continuation_schedule(
-        decoder_layout.document_ids,
-        decoder_layout.local_ordinals,
-        decoder_layout.continuous_positions,
-        physical_row_capacity=physical_row_capacity,
-        layer_count=model.decoder.backbone.config.num_layers,
-        local_window=model.decoder.backbone.config.context_length,
-    )
-    span_bounds = torch.stack(schedule, dim=1).detach().to("cpu").tolist()
-    for owned_body_start, owned_body_stop in span_bounds:
-        causal_span = packed_causal_recompute_span(
-            decoder_layout.document_ids,
-            decoder_layout.document_offsets,
-            decoder_layout.local_ordinals,
-            decoder_layout.continuous_positions[
-                owned_body_start:owned_body_stop
-            ],
-            layer_count=model.decoder.backbone.config.num_layers,
-            local_window=model.decoder.backbone.config.context_length,
-        )
-        dependency_spans = task_basis_decoder_encoder_dependency_spans(
-            model,
-            prepared_encoding,
-            prepared_decoding,
-            causal_span,
-            physical_row_capacity=physical_row_capacity,
-        )
-        dependency_latent_parts = []
-        dependency_body_position_parts = []
-        with torch.no_grad():
-            for dependency_span in dependency_spans:
-                encoded_dependency = encode_task_basis_content_dependencies(
-                    model,
-                    prepared_encoding,
-                    dependency_span.encoder_content_row_positions,
-                    workspace.encoder,
-                )
-                dependency_latent_parts.append(
-                    encoded_dependency.content_latents.detach()
-                )
-                dependency_body_position_parts.append(
-                    dependency_span.decoder_body_positions
-                )
-                physical_backbone_call_count += 1
-        match tuple(dependency_latent_parts):
-            case ():
-                selected_content_latents = (
-                    model.decoder.metadata_embedding.embedding.weight.new_empty(
-                        (0, model.config.latent_dim)
-                    )
-                )
-                selected_decoder_body_positions = (
-                    causal_span.input_logical_positions.new_empty(0)
-                )
-            case latent_parts:
-                selected_content_latents = torch.cat(latent_parts)
-                selected_decoder_body_positions = torch.cat(
-                    tuple(dependency_body_position_parts)
-                )
-        decoder_content_leaf = (
-            selected_content_latents.detach().requires_grad_(True)
-        )
-        decoder_output = decode_task_basis_document_span(
-            model,
-            prepared_decoding,
-            causal_span,
-            workspace.decoder,
-            decoder_content_leaf,
-            selected_decoder_body_positions,
-        )
+    def train_terminal(span: TaskBasisPackedForwardSpan) -> int:
+        decoder_output = span.output
         target_values = materialize_task_basis_values(
             prepared_microbatch,
             decoder_output.layout.complete_row_storage_positions,
@@ -507,7 +398,7 @@ def _packed_training_cover_round(
             target_values,
             decoder_output.normalized_values,
             decoder_output.layout,
-            prepared_decoding.metadata.complete_layout,
+            span.prepared_encoding.decoded_metadata.complete_layout,
             torch.ones_like(
                 decoder_output.layout.rows.valid_counts,
                 dtype=torch.bool,
@@ -525,25 +416,24 @@ def _packed_training_cover_round(
         scaled_coefficient_objective.backward()
         gradient_accumulator.accumulate()
         objective_parts.append(scaled_coefficient_objective.detach())
-        match decoder_content_leaf.grad:
+        match span.decoder_content_leaf.grad:
             case None:
                 decoder_content_cotangent = torch.zeros_like(
-                    decoder_content_leaf
+                    span.decoder_content_leaf
                 )
             case gradient:
                 decoder_content_cotangent = gradient.detach()
-        physical_backbone_call_count += 1
         dependency_start = 0
-        for dependency_span in dependency_spans:
+        for dependency_span in span.dependency_spans:
             dependency_stop = (
                 dependency_start
                 + dependency_span.encoder_content_row_positions.shape[0]
             )
             encoded_dependency = encode_task_basis_content_dependencies(
                 model,
-                prepared_encoding,
+                span.prepared_encoding,
                 dependency_span.encoder_content_row_positions,
-                workspace.encoder,
+                span.workspace.encoder,
             )
             torch.autograd.backward(
                 encoded_dependency.content_latents,
@@ -552,23 +442,24 @@ def _packed_training_cover_round(
                 ],
             )
             gradient_accumulator.accumulate()
-            physical_backbone_call_count += 1
             dependency_start = dependency_stop
             del encoded_dependency
-        del continuation, causal_span, decoder_output, target_values
-        del coefficient_error
-        del coefficient_objective, scaled_coefficient_objective
-        del dependency_spans, dependency_latent_parts
-        del dependency_body_position_parts, selected_content_latents
-        del selected_decoder_body_positions, decoder_content_leaf
-        del decoder_content_cotangent
+        return len(span.dependency_spans)
+
+    execution = execute_packed_task_basis_forward(
+        model,
+        prepared_encoding,
+        epsilon_ztc_policy,
+        train_terminal,
+        physical_row_capacity=physical_row_capacity,
+    )
     accumulate_task_basis_optimizer_router_load_counts_(
         optimizer_router_load_counts,
-        workspace,
+        execution.workspace,
     )
     return (
         torch.stack(tuple(objective_parts)).sum(),
-        physical_backbone_call_count,
+        execution.physical_backbone_call_count,
     )
 
 

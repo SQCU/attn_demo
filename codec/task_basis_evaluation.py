@@ -9,9 +9,7 @@ from typing import NamedTuple
 
 import torch
 from de_fault_transformer.arrival import Arrival
-from de_fault_transformer.cuda_arrival import (
-    CudaDoubleBufferedArrivalPublisher,
-)
+from codec.named_tensor_arrival import CudaTypedTensorArrivalPublisher
 
 from codec.task_basis_quality import quality_metric_case
 
@@ -323,97 +321,28 @@ def _tensor_from_arrival_span(
 class TaskMetricRelationArrivalPublisher:
     """Bounded exact-typed publisher for ragged task metric relations."""
 
-    __slots__ = (
-        "_device",
-        "_floating_backend",
-        "_integer_backend",
-    )
+    __slots__ = ("_device", "_publisher")
 
     def __init__(self, device: torch.device) -> None:
         self._device = device
-        self._integer_backend = None
-        self._floating_backend = None
-
-    def _allocate_backends(
-        self,
-        layout: TaskMetricRelationArrivalLayout,
-    ) -> None:
-        self._integer_backend = CudaDoubleBufferedArrivalPublisher(
-            shape=(layout.integer_length,),
-            dtype=torch.int64,
-            device=self._device,
+        self._publisher = CudaTypedTensorArrivalPublisher(
+            device,
+            torch.float64,
         )
-        self._floating_backend = CudaDoubleBufferedArrivalPublisher(
-            shape=(layout.floating_length,),
-            dtype=torch.float64,
-            device=self._device,
-        )
-
-    def _prepare_backends(
-        self,
-        layout: TaskMetricRelationArrivalLayout,
-    ) -> bool:
-        match self._integer_backend, self._floating_backend:
-            case None, None:
-                self._allocate_backends(layout)
-                return True
-            case (
-                CudaDoubleBufferedArrivalPublisher() as integer_backend,
-                CudaDoubleBufferedArrivalPublisher() as floating_backend,
-            ):
-                match (
-                    integer_backend.shape == torch.Size((layout.integer_length,)),
-                    floating_backend.shape
-                    == torch.Size((layout.floating_length,)),
-                ):
-                    case True, True:
-                        return True
-                    case _:
-                        match integer_backend.leased, floating_backend.leased:
-                            case 0, 0:
-                                self._allocate_backends(layout)
-                                return True
-                            case _:
-                                return False
-            case malformed:
-                raise RuntimeError(
-                    f"metric arrival publisher lost one typed backend {malformed!r}"
-                )
 
     def publish(
         self,
         relation: TaskMetricRelation,
     ) -> TaskMetricRelationArrival | None:
         layout = _task_metric_relation_arrival_layout(relation)
-        match self._prepare_backends(layout):
-            case False:
-                return None
-            case True:
-                pass
-        integer_backend = self._integer_backend
-        floating_backend = self._floating_backend
-        match integer_backend, floating_backend:
-            case (
-                CudaDoubleBufferedArrivalPublisher(),
-                CudaDoubleBufferedArrivalPublisher(),
-            ):
-                pass
-            case malformed:
-                raise RuntimeError(
-                    f"metric arrival publisher has no typed backends {malformed!r}"
-                )
-        integer_write = integer_backend.try_acquire()
-        match integer_write:
+        writes = self._publisher.acquire(
+            layout.integer_length,
+            layout.floating_length,
+        )
+        match writes:
             case None:
                 return None
-            case _:
-                pass
-        floating_write = floating_backend.try_acquire()
-        match floating_write:
-            case None:
-                integer_write.cancel()
-                return None
-            case _:
+            case (integer_write, floating_write):
                 pass
         stream = torch.cuda.current_stream(self._device)
         with torch.cuda.stream(stream):
@@ -459,11 +388,8 @@ class TaskMetricRelationArrivalPublisher:
                     table_layout.statistic_span,
                     statistics,
                 )
-        return TaskMetricRelationArrival(
-            layout,
-            integer_write.publish(producer_stream=stream),
-            floating_write.publish(producer_stream=stream),
-        )
+        arrivals = self._publisher.publish(writes, stream)
+        return TaskMetricRelationArrival(layout, *arrivals)
 
 
 def _retain_arrived_metric_tensor(values: torch.Tensor) -> torch.Tensor:

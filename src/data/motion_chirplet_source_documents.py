@@ -8,10 +8,13 @@ from typing import NamedTuple
 
 import torch
 
+from codec.literal_numeric import literal_integer
+
 from .header import (
     FiniteProductSourceDocumentPlan,
     FiniteProductChirpletFunctional,
-    FiniteProductTaskBasisValueRequest,
+    FiniteProductChirpletAnalysisPlan,
+    PackedFiniteProductRequestedSourceBlockRelation,
     PackedSampledFieldGeometry,
     PackedSampledFields,
     box_muller_normal,
@@ -68,8 +71,9 @@ def _motion_source_from_mapping(
             "scene": Mapping() as scene,
             "support_extent_ranges": list() as support_extent_ranges,
             "temporal_root_block_extents": list() as temporal_root_extents,
-            "frame_rate": int() as frame_rate,
-        }:
+            "frame_rate": frame_rate_value,
+            **remaining,
+        } if not remaining:
             pass
         case unsupported:
             raise TypeError(f"unsupported motion source {unsupported!r}")
@@ -78,7 +82,10 @@ def _motion_source_from_mapping(
     )
     match (
         selected_ranges,
-        tuple(int(value) for value in temporal_root_extents),
+        tuple(
+            literal_integer(value, "motion temporal root block extent")
+            for value in temporal_root_extents
+        ),
     ):
         case (
             (
@@ -92,7 +99,7 @@ def _motion_source_from_mapping(
                 scene=parametric_scene_config_from_mapping(scene),
                 support_extent_ranges=selected_ranges,
                 temporal_root_block_extents=(temporal_root_extent,),
-                frame_rate=frame_rate,
+                frame_rate=literal_integer(frame_rate_value, "motion frame rate"),
             )
         case unsupported:
             raise TypeError(
@@ -109,7 +116,8 @@ def open_motion_chirplet_source(
         case {
             "case": "procedural_source_v1",
             "identity": "parametric_scene_motion_v1",
-        }:
+            **remaining,
+        } if not remaining:
             return _motion_source_from_mapping(source_configuration)
         case unsupported:
             raise TypeError(f"unsupported motion dataset {unsupported!r}")
@@ -269,13 +277,15 @@ def _motion_field_positions(
 
 
 def acquire_requested_motion_source_values(
-    planned: FiniteProductSourceDocumentPlan[ParametricSceneSample],
-    request: FiniteProductTaskBasisValueRequest,
+    planned: FiniteProductSourceDocumentPlan[
+        tuple[ParametricSceneSample, ...],
+        FiniteProductChirpletAnalysisPlan,
+    ],
+    relation: PackedFiniteProductRequestedSourceBlockRelation,
     device: torch.device,
 ) -> PackedSampledFields:
     """Render only the generic request's deduplicated motion coordinates."""
 
-    relation = request.source_blocks
     values = torch.empty(
         (
             relation.unique_domain_ordinals.shape[0],
@@ -284,7 +294,7 @@ def acquire_requested_motion_source_values(
         dtype=torch.float32,
         device=device,
     )
-    for document, sample in enumerate(planned.source_samples):
+    for document, sample in enumerate(planned.source_authority):
         start = relation.unique_domain_offsets[document]
         stop = relation.unique_domain_offsets[document + 1]
         values[start:stop] = _motion_field_positions(
@@ -301,14 +311,17 @@ def acquire_requested_motion_source_values(
 
 
 def materialize_motion_evaluation_sampled_fields(
-    planned: FiniteProductSourceDocumentPlan[ParametricSceneSample],
+    planned: FiniteProductSourceDocumentPlan[
+        tuple[ParametricSceneSample, ...],
+        FiniteProductChirpletAnalysisPlan,
+    ],
     device: torch.device,
 ) -> PackedSampledFields:
     """Acquire the complete motion field at an explicit interpretation boundary."""
 
     counts = tuple(
         math.prod(sample.support_extents)
-        for sample in planned.source_samples
+        for sample in planned.source_authority
     )
     values = torch.empty(
         (sum(counts), MOTION_RUNTIME_SCALAR_COUNT),
@@ -316,7 +329,7 @@ def materialize_motion_evaluation_sampled_fields(
         device=device,
     )
     start = 0
-    for sample, count in zip(planned.source_samples, counts, strict=True):
+    for sample, count in zip(planned.source_authority, counts, strict=True):
         values[start:start + count] = _motion_field_positions(
             sample,
             torch.arange(count, dtype=torch.int64, device=device),
@@ -332,7 +345,10 @@ def plan_motion_chirplet_source(
     descriptor_width: int,
     sample_ids: Sequence[int],
     device: torch.device,
-) -> FiniteProductSourceDocumentPlan[ParametricSceneSample]:
+) -> FiniteProductSourceDocumentPlan[
+    tuple[ParametricSceneSample, ...],
+    FiniteProductChirpletAnalysisPlan,
+]:
     """Sample deterministic source authority and compile structure only."""
 
     samples = tuple(
@@ -361,7 +377,7 @@ def plan_motion_chirplet_source(
         source,
     )
     return FiniteProductSourceDocumentPlan(
-        source_samples=samples,
+        source_authority=samples,
         field_geometry=geometry,
         task_basis=compile_finite_product_task_basis_document_plan(
             geometry,

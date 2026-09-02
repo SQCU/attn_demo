@@ -16,10 +16,13 @@ from typing import NamedTuple
 
 import torch
 
+from codec.literal_numeric import literal_integer, literal_real
+
 from .header import (
     FiniteProductSourceDocumentPlan,
     FiniteProductChirpletFunctional,
-    FiniteProductTaskBasisValueRequest,
+    FiniteProductChirpletAnalysisPlan,
+    PackedFiniteProductRequestedSourceBlockRelation,
     PackedSampledFields,
     box_muller_normal,
     compile_finite_product_task_basis_document_plan,
@@ -110,13 +113,14 @@ def _pulse_source_from_mapping(
             "fast_time_sample_interval_seconds_range": list() as fast_interval_range,
             "elevation_pitch_range": list() as elevation_pitch_range,
             "azimuth_pitch_range": list() as azimuth_pitch_range,
-            "range_minimum": float() | int() as range_minimum,
-            "range_maximum": float() | int() as range_maximum,
-            "carrier_cycles_per_range_unit": float() | int() as carrier_cycles,
-            "transmit_chirp_cycles_per_window": float() | int() as transmit_chirp,
-            "transmit_window_fraction": float() | int() as transmit_fraction,
+            "range_minimum": range_minimum,
+            "range_maximum": range_maximum,
+            "carrier_cycles_per_range_unit": carrier_cycles,
+            "transmit_chirp_cycles_per_window": transmit_chirp,
+            "transmit_window_fraction": transmit_fraction,
             "sensor_rgb_response": list() as sensor_rgb_response,
-        }:
+            **remaining,
+        } if not remaining:
             pass
         case unsupported:
             raise TypeError(
@@ -129,7 +133,10 @@ def _pulse_source_from_mapping(
             raise TypeError(
                 f"pulse support ranges must have rank four: {unsupported!r}"
             )
-    match tuple(float(value) for value in sensor_rgb_response):
+    match tuple(
+        literal_real(value, "pulse sensor RGB response")
+        for value in sensor_rgb_response
+    ):
         case (float() as red, float() as green, float() as blue):
             selected_response = red, green, blue
         case unsupported:
@@ -137,7 +144,10 @@ def _pulse_source_from_mapping(
                 "pulse sensor RGB response must have width three: "
                 f"{unsupported!r}"
             )
-    match tuple(int(value) for value in temporal_root_extents):
+    match tuple(
+        literal_integer(value, "pulse temporal root block extent")
+        for value in temporal_root_extents
+    ):
         case (int() as slow_root_extent, int() as fast_root_extent):
             selected_root_extents = slow_root_extent, fast_root_extent
         case unsupported:
@@ -153,11 +163,17 @@ def _pulse_source_from_mapping(
         fast_time_sample_interval_seconds_range=float_range(fast_interval_range),
         elevation_pitch_range=float_range(elevation_pitch_range),
         azimuth_pitch_range=float_range(azimuth_pitch_range),
-        range_minimum=float(range_minimum),
-        range_maximum=float(range_maximum),
-        carrier_cycles_per_range_unit=float(carrier_cycles),
-        transmit_chirp_cycles_per_window=float(transmit_chirp),
-        transmit_window_fraction=float(transmit_fraction),
+        range_minimum=literal_real(range_minimum, "pulse minimum range"),
+        range_maximum=literal_real(range_maximum, "pulse maximum range"),
+        carrier_cycles_per_range_unit=literal_real(
+            carrier_cycles, "pulse carrier cycles per range unit"
+        ),
+        transmit_chirp_cycles_per_window=literal_real(
+            transmit_chirp, "pulse transmit chirp cycles per window"
+        ),
+        transmit_window_fraction=literal_real(
+            transmit_fraction, "pulse transmit window fraction"
+        ),
         sensor_rgb_response=selected_response,
     )
 
@@ -171,7 +187,8 @@ def open_pulse_echo_source(
         case {
             "case": "procedural_source_v1",
             "identity": "procedural_amongus_pulse_echo_v1",
-        }:
+            **remaining,
+        } if not remaining:
             return _pulse_source_from_mapping(source_configuration)
         case unsupported:
             raise TypeError(f"unsupported pulse dataset {unsupported!r}")
@@ -512,13 +529,15 @@ def _pulse_echo_receiver_coordinates(
 
 def acquire_requested_pulse_echo_source_values(
     source: PulseEchoSource,
-    planned: FiniteProductSourceDocumentPlan[PulseEchoSample],
-    request: FiniteProductTaskBasisValueRequest,
+    planned: FiniteProductSourceDocumentPlan[
+        tuple[PulseEchoSample, ...],
+        FiniteProductChirpletAnalysisPlan,
+    ],
+    relation: PackedFiniteProductRequestedSourceBlockRelation,
     device: torch.device,
 ) -> PackedSampledFields:
     """Scan only the generic request's deduplicated pulse coordinates."""
 
-    relation = request.source_blocks
     values = torch.empty(
         (
             relation.unique_domain_coordinates.shape[0],
@@ -527,7 +546,7 @@ def acquire_requested_pulse_echo_source_values(
         dtype=torch.float32,
         device=device,
     )
-    for document, sample in enumerate(planned.source_samples):
+    for document, sample in enumerate(planned.source_authority):
         start = relation.unique_domain_offsets[document]
         stop = relation.unique_domain_offsets[document + 1]
         values[start:stop] = _acquire_requested_pulse_echo_source_values(
@@ -546,14 +565,17 @@ def acquire_requested_pulse_echo_source_values(
 
 def materialize_pulse_echo_evaluation_sampled_fields(
     source: PulseEchoSource,
-    planned: FiniteProductSourceDocumentPlan[PulseEchoSample],
+    planned: FiniteProductSourceDocumentPlan[
+        tuple[PulseEchoSample, ...],
+        FiniteProductChirpletAnalysisPlan,
+    ],
     device: torch.device,
 ) -> PackedSampledFields:
     """Acquire the complete pulse field at an explicit interpretation boundary."""
 
     counts = tuple(
         math.prod(sample.scene.support_extents)
-        for sample in planned.source_samples
+        for sample in planned.source_authority
     )
     values = torch.empty(
         (sum(counts), PULSE_ECHO_RUNTIME_SCALAR_COUNT),
@@ -562,7 +584,7 @@ def materialize_pulse_echo_evaluation_sampled_fields(
     )
     start = 0
     for sample, extents, count in zip(
-        planned.source_samples,
+        planned.source_authority,
         planned.field_geometry.domain_extents,
         counts,
         strict=True,
@@ -587,7 +609,10 @@ def plan_pulse_echo_source(
     descriptor_width: int,
     sample_ids: Sequence[int],
     device: torch.device,
-) -> FiniteProductSourceDocumentPlan[PulseEchoSample]:
+) -> FiniteProductSourceDocumentPlan[
+    tuple[PulseEchoSample, ...],
+    FiniteProductChirpletAnalysisPlan,
+]:
     """Sample deterministic pulse authority and compile structure only."""
 
     samples = tuple(
@@ -618,7 +643,7 @@ def plan_pulse_echo_source(
         ),
     )
     return FiniteProductSourceDocumentPlan(
-        source_samples=samples,
+        source_authority=samples,
         field_geometry=geometry,
         task_basis=compile_finite_product_task_basis_document_plan(
             geometry,
