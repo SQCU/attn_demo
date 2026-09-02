@@ -328,11 +328,23 @@ The four Haar rows above are historical measurements of the rejected discrete
 Dragon-sheet population in `procedural_dragon_v1`. They are not valid
 preconditioning authority for `procedural_dragon_continuous_sheet_v2`, whose
 source identities draw turns and amplitude from continuous configured interval
-laws. The active Dragon source therefore carries an intentionally unrecognized
-measurement-required preconditioning law until a new complete-population
-receipt replaces it. Training configuration realization must fail in that
-intermediate state, while the population measurement projection remains able
-to read the source and dataset operands directly.
+laws.
+
+The replacement source was measured on the H200 from clean pushed revision
+`834b0b0be87d522e89eba9e5d1331b39f1c02e40`. The retained receipt is
+`figures/data_evidence/dragon_continuous_sheet_834b0b0b/coefficient_population.json`.
+Its complete raw coefficient relation over source identities 5,000,000 through
+5,000,005 supplies the active Dragon RMS table:
+
+| source | statistical class | resolution band | population RMS |
+| --- | ---: | ---: | ---: |
+| continuous Dragon sheet | 0 | 0 | 3.923266652495121 |
+| continuous Dragon sheet | 1 | 1 | 0.2604480815427298 |
+| continuous Dragon sheet | 1 | 2 | 0.09878336366318555 |
+| continuous Dragon sheet | 1 | 3 | 0.04080264540322054 |
+
+These rows replace rather than reinterpret the discrete-v1 rows. Checkpoints
+and evaluations carrying the old source identity or table remain historical.
 
 ### Open-resolution text population
 

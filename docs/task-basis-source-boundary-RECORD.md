@@ -3517,3 +3517,30 @@ strict configured population relation contains only observed keyed bands. A
 future identity may therefore author a band beyond six. No fixed geometry cap,
 borrowed sigma, nearest-band fallback, or finite training pool is introduced to
 conceal that remaining unbounded-preconditioning requirement.
+
+## R98 — 2026-09-02 — continuous Dragon identities replace the sheet pool
+
+Authority — User, 2026-09-02:
+
+> "a fixed pool of 12 Dragon mesh sheets;" this is also not to spec. dig
+> deeper, no matter how deep it takes.
+
+Implementation state — the deleted v1 source selected one of twelve startup-
+constructed `(turns, amplitude)` pairs through a categorical parameter. The v2
+source instead draws both continuous values from explicit half-open uniform
+intervals as part of every source identity's 28-scalar field description. One
+identity-independent execution geometry owns the Dragon crinkle grid and
+icosahedron planes; its Triton kernel is the sole renderer. The sheet pool,
+sheet index, pool seeds and arrays, stateful CPU SDF/texture renderer, and v1
+dataset identity are deleted rather than retained as aliases or fallbacks.
+
+Measurement state — the H200 executed clean pushed revision
+`834b0b0be87d522e89eba9e5d1331b39f1c02e40` through
+`configs/evaluation/haar_dragon_continuous_sheet_coefficient_population.json`.
+The retained receipt is
+`figures/data_evidence/dragon_continuous_sheet_834b0b0b/coefficient_population.json`.
+It covers all 154,560 complete coefficient rows and 463,680 live RGB scalars
+for the six declared identities. The active band-zero-through-three RMS values
+are `[3.923266652495121, 0.2604480815427298, 0.09878336366318555,
+0.04080264540322054]`. These values replace the invalid discrete-v1 table;
+they make no training or reconstruction-quality claim.

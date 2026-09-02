@@ -1,0 +1,64 @@
+{
+  "format": "attn_demo_complete_coefficient_population_rms_v2",
+  "configuration": "configs/evaluation/haar_dragon_continuous_sheet_coefficient_population.json",
+  "repository_revision": "834b0b0be87d522e89eba9e5d1331b39f1c02e40",
+  "device": "cuda:0",
+  "input_relation": "complete_raw_coefficient_rows",
+  "scale_covariant_relation": "raw_coefficient_divided_by_source_declared_scale_factor",
+  "scalar_relation": "source_declared_live_value_prefix",
+  "members": [
+    {
+      "source_member": "haar_dragon",
+      "source_identities": [
+        5000000,
+        5000001,
+        5000002,
+        5000003,
+        5000004,
+        5000005
+      ],
+      "entries": [
+        {
+          "statistical_class_id": 0,
+          "resolution_band_id": 0,
+          "population_root_mean_square": 3.923266652495121,
+          "scale_covariant_population_root_mean_square": 0.024694153528589537,
+          "complete_row_count": 2415,
+          "scalar_count": 7245,
+          "sum_squares": 111515.19378657406,
+          "scale_covariant_sum_squares": 4.418009827985778
+        },
+        {
+          "statistical_class_id": 1,
+          "resolution_band_id": 1,
+          "population_root_mean_square": 0.2604480815427298,
+          "scale_covariant_population_root_mean_square": 0.0016649904067956968,
+          "complete_row_count": 7245,
+          "scalar_count": 21735,
+          "sum_squares": 1474.3546711018344,
+          "scale_covariant_sum_squares": 0.060253616044376145
+        },
+        {
+          "statistical_class_id": 1,
+          "resolution_band_id": 2,
+          "population_root_mean_square": 0.09878336366318555,
+          "scale_covariant_population_root_mean_square": 0.001260354628486437,
+          "complete_row_count": 28980,
+          "scalar_count": 86940,
+          "sum_squares": 848.3738163091487,
+          "scale_covariant_sum_squares": 0.1381036500632322
+        },
+        {
+          "statistical_class_id": 1,
+          "resolution_band_id": 3,
+          "population_root_mean_square": 0.04080264540322054,
+          "scale_covariant_population_root_mean_square": 0.0010414648317895467,
+          "complete_row_count": 115920,
+          "scalar_count": 347760,
+          "sum_squares": 578.9702780122758,
+          "scale_covariant_sum_squares": 0.3771975347983362
+        }
+      ]
+    }
+  ]
+}
