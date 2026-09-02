@@ -27,6 +27,7 @@ from src.data.header import (
     HaarSynthesisGeometry,
     PackedBasisLayout,
     PackedSampledFields,
+    PackedScalarLaneToRGBPresentation,
     TaskMetricRelation,
     accumulate_haar_raster_synthesis_span_,
     allocate_haar_raster_synthesis_accumulator,
@@ -128,6 +129,7 @@ def interpret_haar_task_basis_output(
     source_identities: torch.Tensor,
     target: PackedSampledFields,
     reconstruction: PackedSampledFields,
+    rgb_presentation: PackedScalarLaneToRGBPresentation,
 ) -> TaskBasisInterpretation:
     """Compare the source-authored full field with model-row synthesis."""
 
@@ -136,6 +138,7 @@ def interpret_haar_task_basis_output(
         target,
         reconstruction,
         functional=HAAR_SOURCE_FORM_FUNCTIONAL,
+        rgb_presentation=rgb_presentation,
     )
 
 

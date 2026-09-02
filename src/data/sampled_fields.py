@@ -27,6 +27,26 @@ class PackedSampledFields(NamedTuple):
     geometry: PackedSampledFieldGeometry
 
 
+class PackedScalarLaneToRGBPresentation(NamedTuple):
+    """Per-document source-authored scalar-lane projection to display RGB."""
+
+    scalar_lane_positions: torch.Tensor
+
+
+def identity_scalar_lane_to_rgb_presentation(
+    document_count: int,
+    device: torch.device | str,
+) -> PackedScalarLaneToRGBPresentation:
+    """Declare the explicit identity RGB functional for an RGB source."""
+
+    return PackedScalarLaneToRGBPresentation(
+        torch.arange(3, dtype=torch.int64, device=device)[None].expand(
+            document_count,
+            3,
+        )
+    )
+
+
 class SampledFieldDocumentErrorEnergy(NamedTuple):
     """Compact per-document error, target energy, and live scalar counts."""
 
@@ -185,6 +205,8 @@ def sampled_field_domains_equal(
 __all__ = [
     "PackedSampledFieldGeometry",
     "PackedSampledFields",
+    "PackedScalarLaneToRGBPresentation",
+    "identity_scalar_lane_to_rgb_presentation",
     "SampledFieldDocumentErrorEnergy",
     "packed_sampled_field_geometry",
     "sampled_field_domains_equal",

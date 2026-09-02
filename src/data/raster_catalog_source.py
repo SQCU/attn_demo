@@ -29,17 +29,22 @@ from .dataset_service import (
 )
 from .header import (
     PackedSampledFields,
+    PackedScalarLaneToRGBPresentation,
     packed_sampled_field_geometry,
     unsigned_remainder,
 )
 from .immutable_artifact_identity import valid_sha256_identity
 
 
-RASTER_CATALOG_FORMAT = "attn_demo_immutable_raster_catalog_v1"
+RASTER_CATALOG_FORMAT = "attn_demo_immutable_raster_catalog_v2"
 RASTER_CATALOG_SAMPLE_MAPPING = (
     "source_identity_uint64_remainder_catalog_cardinality_v1"
 )
-RASTER_CATALOG_AMPLITUDE_LAW = "rgb_uint8_divide_255_v1"
+RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW = (
+    "interleaved_uint8_divide_255_v1"
+)
+RASTER_CATALOG_MEMBER_ENCODING = "pillow_interleaved_uint8_v1"
+RASTER_CATALOG_RGB_PRESENTATION = "scalar_lane_positions_to_rgb_v1"
 
 
 class RasterCatalogQueryDepth(NamedTuple):
@@ -58,6 +63,22 @@ class RasterCatalogSourceConfiguration(NamedTuple):
     query_depth: RasterCatalogQueryDepth
 
 
+class RasterCatalogMemberEncoding(NamedTuple):
+    """One member's immutable transport-to-scalar decoding declaration.
+
+    The admitted law is Pillow's native row-major ``image.tobytes()`` order
+    with exactly one unsigned byte per declared scalar lane at every pixel,
+    divided by 255 after decoding. The byte-cardinality equality is checked
+    before the tensor is reshaped, so packed or wider scalar modes are not
+    silently admitted under this law.
+    """
+
+    image_format: str
+    image_mode: str
+    amplitude_law: str
+    runtime_scalar_count: int
+
+
 class RasterCatalogSource(NamedTuple):
     """One opened immutable catalog with no checkout-relative identities."""
 
@@ -65,6 +86,9 @@ class RasterCatalogSource(NamedTuple):
     query_depth: RasterCatalogQueryDepth
     blobs: tuple[DatasetBlobDescriptor, ...]
     native_shapes: torch.Tensor
+    encodings: tuple[RasterCatalogMemberEncoding, ...]
+    runtime_scalar_counts: torch.Tensor
+    rgb_presentation: PackedScalarLaneToRGBPresentation
 
 
 class RasterCatalogSchedule(NamedTuple):
@@ -74,6 +98,8 @@ class RasterCatalogSchedule(NamedTuple):
     catalog_positions: torch.Tensor
     native_shapes: torch.Tensor
     query_depths: torch.Tensor
+    runtime_scalar_counts: torch.Tensor
+    rgb_presentation: PackedScalarLaneToRGBPresentation
 
 
 def raster_catalog_source_configuration_from_mapping(
@@ -84,7 +110,7 @@ def raster_catalog_source_configuration_from_mapping(
 
     match source_values:
         case {
-            "case": "immutable_raster_catalog_v1",
+            "case": "immutable_raster_catalog_v2",
             "catalog_blob": str() as catalog_blob,
             "discovery": Mapping() as discovery_values,
             "query_depth": {
@@ -162,6 +188,9 @@ def _raster_catalog_columns(
 ) -> tuple[
     tuple[DatasetBlobDescriptor, ...],
     torch.Tensor,
+    tuple[RasterCatalogMemberEncoding, ...],
+    torch.Tensor,
+    PackedScalarLaneToRGBPresentation,
 ]:
     """Validate the location-independent catalog and retain compact columns."""
 
@@ -169,7 +198,7 @@ def _raster_catalog_columns(
         raise ValueError("raster catalog transport identity differs")
     match literal_json_loads(payload):
         case {
-            "format": "attn_demo_immutable_raster_catalog_v1",
+            "format": "attn_demo_immutable_raster_catalog_v2",
             "dataset_identity": str() as dataset_identity,
             "source_manifest": {
                 "format": str() as source_manifest_format,
@@ -180,7 +209,7 @@ def _raster_catalog_columns(
             "sample_mapping": (
                 "source_identity_uint64_remainder_catalog_cardinality_v1"
             ),
-            "amplitude_law": "rgb_uint8_divide_255_v1",
+            "amplitude_law": "interleaved_uint8_divide_255_v1",
             "members": list() as member_values,
             **remaining,
         } if not remaining:
@@ -200,6 +229,9 @@ def _raster_catalog_columns(
     dataset_blobs = {blob.name: blob for blob in dataset.descriptor.blobs}
     blobs = []
     native_shapes = []
+    encodings = []
+    runtime_scalar_counts = []
+    rgb_lane_positions = []
     for expected_ordinal, values in enumerate(member_values):
         match values:
             case {
@@ -209,11 +241,58 @@ def _raster_catalog_columns(
                 "byte_length": byte_length_value,
                 "height": height_value,
                 "width": width_value,
-                "channels": 3,
+                "runtime_scalar_count": runtime_scalar_count_value,
+                "encoding": {
+                    "case": "pillow_interleaved_uint8_v1",
+                    "image_format": str() as image_format,
+                    "image_mode": str() as image_mode,
+                    **encoding_remaining,
+                },
+                "rgb_presentation": {
+                    "case": "scalar_lane_positions_to_rgb_v1",
+                    "scalar_lane_positions": [
+                        red_lane_value,
+                        green_lane_value,
+                        blue_lane_value,
+                    ],
+                    **presentation_remaining,
+                },
                 "provenance": Mapping() as provenance,
                 **member_remaining,
-            } if not member_remaining:
-                pass
+            } if (
+                not member_remaining
+                and not encoding_remaining
+                and not presentation_remaining
+            ):
+                runtime_scalar_count = _positive_integer(
+                    runtime_scalar_count_value,
+                    "raster runtime scalar count",
+                )
+                presentation_lanes = tuple(
+                    _nonnegative_integer(value, "raster RGB presentation lane")
+                    for value in (
+                        red_lane_value,
+                        green_lane_value,
+                        blue_lane_value,
+                    )
+                )
+                if (
+                    not image_format
+                    or not image_mode
+                    or any(
+                        lane >= runtime_scalar_count
+                        for lane in presentation_lanes
+                    )
+                ):
+                    raise ValueError(
+                        "raster member encoding or RGB presentation is invalid"
+                    )
+                encoding = RasterCatalogMemberEncoding(
+                    image_format,
+                    image_mode,
+                    RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW,
+                    runtime_scalar_count,
+                )
             case malformed:
                 raise TypeError(
                     f"unsupported raster catalog member {malformed!r}"
@@ -252,6 +331,9 @@ def _raster_catalog_columns(
                     f"raster catalog member differs from dataset blob {malformed!r}"
                 )
         native_shapes.append((height, width))
+        encodings.append(encoding)
+        runtime_scalar_counts.append(encoding.runtime_scalar_count)
+        rgb_lane_positions.append(presentation_lanes)
     blob_names = tuple(blob.name for blob in blobs)
     expected_blob_names = {catalog_blob.name, *blob_names}
     if (
@@ -264,6 +346,11 @@ def _raster_catalog_columns(
     return (
         tuple(blobs),
         torch.tensor(native_shapes, dtype=torch.int64),
+        tuple(encodings),
+        torch.tensor(runtime_scalar_counts, dtype=torch.int64),
+        PackedScalarLaneToRGBPresentation(
+            torch.tensor(rgb_lane_positions, dtype=torch.int64)
+        ),
     )
 
 
@@ -308,6 +395,10 @@ def compile_raster_catalog_schedule(
         torch.full_like(identities, len(source.blobs)),
     )
     shapes = source.native_shapes.index_select(0, positions)
+    runtime_scalar_counts = source.runtime_scalar_counts.index_select(
+        0,
+        positions,
+    )
     law = source.query_depth
     depths = torch.tensor(
         tuple(
@@ -332,6 +423,13 @@ def compile_raster_catalog_schedule(
         catalog_positions=positions,
         native_shapes=shapes,
         query_depths=depths,
+        runtime_scalar_counts=runtime_scalar_counts,
+        rgb_presentation=PackedScalarLaneToRGBPresentation(
+            source.rgb_presentation.scalar_lane_positions.index_select(
+                0,
+                positions,
+            )
+        ),
     )
 
 
@@ -350,19 +448,29 @@ def _decode_catalog_member(
     with Image.open(BytesIO(encoded)) as image:
         image.load()
         height, width = source.native_shapes[position].tolist()
+        encoding = source.encodings[position]
         if (
-            image.format != "PNG"
-            or image.mode != "RGB"
+            image.format != encoding.image_format
+            or image.mode != encoding.image_mode
             or image.height != height
             or image.width != width
         ):
             raise ValueError(
                 f"raster member {blob.name!r} differs from its catalog geometry"
             )
-        return torch.frombuffer(
+        values = torch.frombuffer(
             bytearray(image.tobytes()),
             dtype=torch.uint8,
-        ).reshape(height * width, 3)
+        )
+        expected_scalar_count = (
+            height * width * encoding.runtime_scalar_count
+        )
+        if values.shape[0] != expected_scalar_count:
+            raise ValueError(
+                f"raster member {blob.name!r} byte layout differs from its "
+                "declared interleaved scalar encoding"
+            )
+        return values.reshape(height * width, encoding.runtime_scalar_count)
 
 
 def materialize_raster_catalog_sampled_fields(
@@ -414,26 +522,40 @@ def materialize_raster_catalog_sampled_fields(
             device=target_device,
             non_blocking=target_device.type == "cuda",
         ),
-        torch.full(
-            (positions.shape[0],),
-            3,
-            dtype=torch.int64,
+        schedule.runtime_scalar_counts.index_select(0, documents).to(
             device=target_device,
+            non_blocking=target_device.type == "cuda",
         ),
     )
     match decoded:
         case ():
             values = torch.empty(
-                (0, 3),
+                (0, 0),
                 dtype=torch.float32,
                 device=target_device,
             )
         case _:
-            values = torch.cat(decoded).to(
-                device=target_device,
+            scalar_capacity = max(value.shape[1] for value in decoded)
+            values = torch.zeros(
+                sum(value.shape[0] for value in decoded),
+                scalar_capacity,
                 dtype=torch.float32,
-                non_blocking=target_device.type == "cuda",
-            ).mul_(1.0 / 255.0)
+                device=target_device,
+            )
+            row_bounds = geometry.document_offsets.to(device="cpu").tolist()
+            for begin, limit, document_values in zip(
+                row_bounds[:-1],
+                row_bounds[1:],
+                decoded,
+                strict=True,
+            ):
+                values[begin:limit, : document_values.shape[1]].copy_(
+                    document_values.to(
+                        device=target_device,
+                        dtype=torch.float32,
+                        non_blocking=target_device.type == "cuda",
+                    ).mul_(1.0 / 255.0)
+                )
     return PackedSampledFields(values, geometry)
 
 
@@ -441,11 +563,14 @@ __all__ = [
     "compile_raster_catalog_schedule",
     "materialize_raster_catalog_sampled_fields",
     "open_raster_catalog_source",
-    "RASTER_CATALOG_AMPLITUDE_LAW",
     "RASTER_CATALOG_FORMAT",
+    "RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW",
+    "RASTER_CATALOG_MEMBER_ENCODING",
+    "RASTER_CATALOG_RGB_PRESENTATION",
     "RASTER_CATALOG_SAMPLE_MAPPING",
     "raster_catalog_source_configuration_from_mapping",
     "RasterCatalogQueryDepth",
+    "RasterCatalogMemberEncoding",
     "RasterCatalogSchedule",
     "RasterCatalogSource",
     "RasterCatalogSourceConfiguration",

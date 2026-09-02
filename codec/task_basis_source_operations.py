@@ -77,6 +77,7 @@ from src.data.header import (
     PackedBasisGraphField,
     PackedAudioChirpletSynthesis,
     PackedSampledFields,
+    PackedScalarLaneToRGBPresentation,
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisMicrobatch,
@@ -108,6 +109,7 @@ from src.data.header import (
     document_coefficient_row_budgets,
     epsilon_ztc_complete_coefficient_row_pdf,
     finalize_task_basis_coefficient_metric_accumulator,
+    identity_scalar_lane_to_rgb_presentation,
     finalize_audio_chirplet_synthesis_accumulator,
     finalize_haar_raster_synthesis_accumulator,
     finite_product_chirplet_coefficient_row_boundary,
@@ -222,7 +224,7 @@ def open_task_basis_source(
                         pin_memory=device.type == "cuda",
                         device=device,
                     )
-                case {"case": "immutable_raster_catalog_v1"}:
+                case {"case": "immutable_raster_catalog_v2"}:
                     configuration = (
                         raster_catalog_source_configuration_from_mapping(
                             dataset_configuration,
@@ -542,6 +544,10 @@ def plan_task_basis_source(
                     device=device,
                 ),
                 source_shapes=source_shapes,
+                rgb_presentation=identity_scalar_lane_to_rgb_presentation(
+                    len(documents),
+                    device,
+                ),
             )
         case HaarTaskBasisConfig(), TinyStoriesSource() as text:
             identities = torch.as_tensor(
@@ -564,6 +570,10 @@ def plan_task_basis_source(
                 ),
                 source_identities=identities.to(device=device),
                 source_shapes=query.query_grid_sizes,
+                rgb_presentation=identity_scalar_lane_to_rgb_presentation(
+                    identities.shape[0],
+                    device,
+                ),
             )
         case HaarTaskBasisConfig(), RasterCatalogSource() as raster:
             identities = torch.as_tensor(
@@ -576,13 +586,18 @@ def plan_task_basis_source(
                 complete_layout=compile_haar_task_basis_layout(
                     schedule.native_shapes,
                     schedule.query_depths,
-                    3,
+                    schedule.runtime_scalar_counts,
                     descriptor_width,
                     device,
                     layout_template_cache,
                 ),
                 source_identities=identities.to(device=device),
                 source_shapes=schedule.native_shapes,
+                rgb_presentation=PackedScalarLaneToRGBPresentation(
+                    schedule.rgb_presentation.scalar_lane_positions.to(
+                        device=device,
+                    )
+                ),
             )
         case MotionChirpletConfig(), motion:
             return plan_motion_chirplet_source(
@@ -1993,6 +2008,7 @@ def interpret_task_basis_output(
                 evaluation.source_identities,
                 target,
                 reconstruction,
+                source_group.source_authority.source_plan.rgb_presentation,
             )
         case (
             MotionChirpletConfig(),

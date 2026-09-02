@@ -26,8 +26,10 @@ from src.data.dataset_service import (  # noqa: E402
     publish_dataset_descriptor,
 )
 from src.data.raster_catalog_source import (  # noqa: E402
-    RASTER_CATALOG_AMPLITUDE_LAW,
     RASTER_CATALOG_FORMAT,
+    RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW,
+    RASTER_CATALOG_MEMBER_ENCODING,
+    RASTER_CATALOG_RGB_PRESENTATION,
     RASTER_CATALOG_SAMPLE_MAPPING,
 )
 from src.data.immutable_artifact_identity import (  # noqa: E402
@@ -247,7 +249,16 @@ def _publish(
                 "byte_length": byte_length,
                 "height": height,
                 "width": width,
-                "channels": 3,
+                "runtime_scalar_count": 3,
+                "encoding": {
+                    "case": RASTER_CATALOG_MEMBER_ENCODING,
+                    "image_format": "PNG",
+                    "image_mode": "RGB",
+                },
+                "rgb_presentation": {
+                    "case": RASTER_CATALOG_RGB_PRESENTATION,
+                    "scalar_lane_positions": [0, 1, 2],
+                },
                 "provenance": {
                     "media_ordinal": frame.media_ordinal,
                     "media_sha256": frame.media_sha256,
@@ -280,7 +291,9 @@ def _publish(
                 "media_count": manifest["media_count"],
             },
             "sample_mapping": RASTER_CATALOG_SAMPLE_MAPPING,
-            "amplitude_law": RASTER_CATALOG_AMPLITUDE_LAW,
+            "amplitude_law": (
+                RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW
+            ),
             "members": members,
         },
         indent=2,

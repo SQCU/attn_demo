@@ -242,9 +242,35 @@ def _ancestor_closed_haar_addresses(
     return torch.unique(torch.cat(address_parts), dim=0, sorted=True)
 
 
+def _haar_runtime_scalar_counts(
+    runtime_scalar_count: int | torch.Tensor,
+    document_count: int,
+    device: torch.device | str,
+) -> torch.Tensor:
+    match runtime_scalar_count:
+        case int() as scalar_count if scalar_count > 0:
+            counts = torch.full(
+                (document_count,),
+                scalar_count,
+                dtype=torch.int64,
+                device=device,
+            )
+        case torch.Tensor() as declared:
+            counts = declared.to(dtype=torch.int64, device=device).reshape(-1)
+        case unsupported:
+            raise TypeError(
+                f"unsupported Haar runtime scalar declaration {unsupported!r}"
+            )
+    if counts.shape != (document_count,) or bool(counts.le(0).any()):
+        raise ValueError(
+            "Haar runtime scalar counts must be one positive value per document"
+        )
+    return counts
+
+
 def compile_explicit_haar_task_basis_layout(
     support: PackedHaarDocumentSupport,
-    runtime_scalar_count: int,
+    runtime_scalar_count: int | torch.Tensor,
     descriptor_width: int,
     device: torch.device | str,
 ) -> CompleteTaskBasisDocumentLayout:
@@ -257,6 +283,11 @@ def compile_explicit_haar_task_basis_layout(
     """
 
     source_shapes = support.source_shapes.to(dtype=torch.int64, device=device)
+    runtime_scalar_counts = _haar_runtime_scalar_counts(
+        runtime_scalar_count,
+        source_shapes.shape[0],
+        device,
+    )
     document_level_counts = _haar_document_level_counts(
         source_shapes,
         support.level_counts,
@@ -450,10 +481,7 @@ def compile_explicit_haar_task_basis_layout(
         document_offsets=exclusive_prefix_offsets(
             addresses.new_tensor(coefficient_counts)
         ),
-        runtime_scalar_counts=addresses.new_full(
-            (source_shapes.shape[0],),
-            runtime_scalar_count,
-        ),
+        runtime_scalar_counts=runtime_scalar_counts,
         address_column_counts=addresses.new_full(
             (source_shapes.shape[0],),
             addresses.shape[1],
@@ -513,7 +541,7 @@ def compile_explicit_haar_task_basis_layout(
 def compile_haar_task_basis_layout(
     source_shapes: torch.Tensor,
     level_counts: int | torch.Tensor,
-    runtime_scalar_count: int,
+    runtime_scalar_count: int | torch.Tensor,
     descriptor_width: int,
     device: torch.device | str,
     template_cache: TaskBasisDocumentLayoutTemplateCache | None = None,
@@ -532,6 +560,11 @@ def compile_haar_task_basis_layout(
         level_counts,
         target_device,
     )
+    runtime_scalar_counts = _haar_runtime_scalar_counts(
+        runtime_scalar_count,
+        source_shapes.shape[0],
+        target_device,
+    )
     match template_cache:
         case TaskBasisDocumentLayoutTemplateCache() as shared_templates:
             pass
@@ -545,19 +578,21 @@ def compile_haar_task_basis_layout(
             )
 
     layouts = []
-    for source_shape, level_count in zip(
+    for source_shape, level_count, document_scalar_count in zip(
         source_shapes.tolist(),
         document_level_counts.tolist(),
+        runtime_scalar_counts.tolist(),
         strict=True,
     ):
         height, width = map(int, source_shape)
         levels = int(level_count)
+        scalar_count = int(document_scalar_count)
         key = TaskBasisDocumentLayoutTemplateKey(
             geometry=(HAAR_SUPPORT_AXIS_COUNT, height, width),
             refinement=(HAAR_SYNTHESIS_LEVEL_COUNT_RECORD, levels),
             boundary=(
                 HAAR_TEMPORAL_AXIS_COUNT,
-                runtime_scalar_count,
+                scalar_count,
                 descriptor_width,
             ),
             device=target_device,
@@ -577,7 +612,7 @@ def compile_haar_task_basis_layout(
                             torch.tensor((levels,), dtype=torch.int64),
                             target_device,
                         ),
-                        runtime_scalar_count,
+                        scalar_count,
                         descriptor_width,
                         target_device,
                     ),

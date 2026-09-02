@@ -15,6 +15,7 @@ from .coefficient_population_preconditioning import (
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
 )
+from .sampled_fields import PackedScalarLaneToRGBPresentation
 
 
 HaarPopulationClassLaw = Literal[
@@ -35,6 +36,7 @@ class HaarTaskBasisSourcePlan(NamedTuple):
     complete_layout: CompleteTaskBasisDocumentLayout
     source_identities: torch.Tensor
     source_shapes: torch.Tensor
+    rgb_presentation: PackedScalarLaneToRGBPresentation
 
 
 class HaarTaskBasisValueRequest(NamedTuple):

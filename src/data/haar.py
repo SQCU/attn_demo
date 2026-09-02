@@ -447,7 +447,10 @@ def haar_population_band_statistics(
     approximation_values = values
     approximation_offsets = geometry.document_offsets
     approximation_shapes = geometry.domain_extents
-    channel_count = values.shape[1]
+    runtime_scalar_counts = geometry.runtime_scalar_counts.to(
+        dtype=torch.int64,
+        device=values.device,
+    )
     for analysis_step in range(maximum_level_count):
         active = levels.gt(analysis_step)
         before_documents = packed_owner_ids(approximation_offsets)
@@ -456,7 +459,7 @@ def haar_population_band_statistics(
             before_documents,
             approximation_values.to(torch.float64).square().sum(1),
         )
-        before_counts = approximation_offsets.diff() * channel_count
+        before_counts = approximation_offsets.diff() * runtime_scalar_counts
         (
             next_values,
             next_offsets,
@@ -473,7 +476,7 @@ def haar_population_band_statistics(
             after_documents,
             next_values.to(torch.float64).square().sum(1),
         )
-        after_counts = next_offsets.diff() * channel_count
+        after_counts = next_offsets.diff() * runtime_scalar_counts
         bands = levels[active] - analysis_step
         sum_squares.index_add_(
             0,
@@ -494,7 +497,9 @@ def haar_population_band_statistics(
         root_documents,
         approximation_values.to(torch.float64).square().sum(1),
     ).sum()
-    scalar_counts[0] = approximation_offsets.diff().sum() * channel_count
+    scalar_counts[0] = (
+        approximation_offsets.diff() * runtime_scalar_counts
+    ).sum()
     return HaarPopulationBandStatistics(sum_squares, scalar_counts)
 
 

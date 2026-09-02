@@ -10,12 +10,45 @@ from codec.field_temporal_metric_relation import (
     packed_sampled_field_documents,
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
-from src.data.header import PackedSampledFields
+from src.data.header import (
+    PackedSampledFields,
+    PackedScalarLaneToRGBPresentation,
+)
 
 
 RGB_HISTOGRAM_BIN_COUNT = 64
 IMAGE_METRIC_EPSILON = 1.0e-8
 IMAGE_HISTOGRAM_CHUNK_PIXELS = 262144
+
+
+def sampled_fields_after_scalar_lane_to_rgb(
+    fields: PackedSampledFields,
+    presentation: PackedScalarLaneToRGBPresentation,
+) -> PackedSampledFields:
+    """Apply one explicit per-document scalar-lane projection to display RGB."""
+
+    lane_positions = presentation.scalar_lane_positions.to(
+        dtype=torch.int64,
+        device=fields.values.device,
+    )
+    values = fields.values.new_empty(fields.values.shape[0], 3)
+    row_bounds = fields.geometry.document_offsets.to(device="cpu").tolist()
+    for document, (begin, limit) in enumerate(
+        zip(row_bounds[:-1], row_bounds[1:], strict=True)
+    ):
+        values[begin:limit] = fields.values[begin:limit].index_select(
+            1,
+            lane_positions[document],
+        )
+    return PackedSampledFields(
+        values,
+        fields.geometry._replace(
+            runtime_scalar_counts=torch.full_like(
+                fields.geometry.runtime_scalar_counts,
+                3,
+            )
+        ),
+    )
 
 
 def rgb_histogram_probabilities(
@@ -170,11 +203,24 @@ def image_source_form_interpretation(
     reconstruction: PackedSampledFields,
     *,
     functional: SampledFieldSourceFormFunctional,
+    rgb_presentation: PackedScalarLaneToRGBPresentation,
 ) -> TaskBasisInterpretation:
     """Measure spatial and colour fidelity against full source-authored images."""
 
     target_documents = packed_sampled_field_documents(target)
     reconstruction_documents = packed_sampled_field_documents(reconstruction)
+    rgb_target = sampled_fields_after_scalar_lane_to_rgb(
+        target,
+        rgb_presentation,
+    )
+    rgb_reconstruction = sampled_fields_after_scalar_lane_to_rgb(
+        reconstruction,
+        rgb_presentation,
+    )
+    rgb_target_documents = packed_sampled_field_documents(rgb_target)
+    rgb_reconstruction_documents = packed_sampled_field_documents(
+        rgb_reconstruction
+    )
     spatial_error = torch.stack(
         tuple(
             _spatial_correlation_error(target_field, reconstruction_field)
@@ -195,9 +241,9 @@ def image_source_form_interpretation(
             )
         )
     )
-    target_histograms = rgb_histogram_probabilities(target_documents)
+    target_histograms = rgb_histogram_probabilities(rgb_target_documents)
     reconstruction_histograms = rgb_histogram_probabilities(
-        reconstruction_documents
+        rgb_reconstruction_documents
     )
     rgb_kl = _support_kl(
         target_histograms,
@@ -212,11 +258,11 @@ def image_source_form_interpretation(
         / RGB_HISTOGRAM_BIN_COUNT
     )
     target_chroma = _opponent_histogram_probabilities(
-        target_documents,
+        rgb_target_documents,
         bin_count=RGB_HISTOGRAM_BIN_COUNT,
     )
     reconstruction_chroma = _opponent_histogram_probabilities(
-        reconstruction_documents,
+        rgb_reconstruction_documents,
         bin_count=RGB_HISTOGRAM_BIN_COUNT,
     )
     chroma_kl = _support_kl(target_chroma, reconstruction_chroma)
@@ -235,7 +281,7 @@ def image_source_form_interpretation(
         case False:
             conditioning = torch.full_like(rgb_kl, torch.nan)
     suffix = f"after_{functional.basis_name}"
-    return packed_field_source_form_interpretation(
+    interpretation = packed_field_source_form_interpretation(
         source_identities,
         target,
         reconstruction,
@@ -249,6 +295,10 @@ def image_source_form_interpretation(
             (f"color_histogram_conditioning_{suffix}", conditioning),
         ),
     )
+    return interpretation._replace(
+        target=rgb_target,
+        reconstruction=rgb_reconstruction,
+    )
 
 
 __all__ = [
@@ -257,4 +307,5 @@ __all__ = [
     "RGB_HISTOGRAM_BIN_COUNT",
     "image_source_form_interpretation",
     "rgb_histogram_probabilities",
+    "sampled_fields_after_scalar_lane_to_rgb",
 ]

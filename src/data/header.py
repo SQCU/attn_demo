@@ -218,7 +218,9 @@ from .coefficient_population_preconditioning import (
 from .sampled_fields import (
     PackedSampledFieldGeometry,
     PackedSampledFields,
+    PackedScalarLaneToRGBPresentation,
     SampledFieldDocumentErrorEnergy,
+    identity_scalar_lane_to_rgb_presentation,
     packed_sampled_field_geometry,
     sampled_field_domains_equal,
     sampled_field_document_error_energy,
@@ -502,6 +504,8 @@ __all__ = [
     "PackedFiniteProductWindowSupport",
     "PackedSampledFieldGeometry",
     "PackedSampledFields",
+    "PackedScalarLaneToRGBPresentation",
+    "identity_scalar_lane_to_rgb_presentation",
     "SampledFieldDocumentErrorEnergy",
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "ProductRefinementSchedule",
