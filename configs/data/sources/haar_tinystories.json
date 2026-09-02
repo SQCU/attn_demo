@@ -133,53 +133,12 @@
           "delay_pixels": [0.75, 1.5, 3.0, 6.0]
         },
         "background": {
-          "cases": [
-            {
-              "case": "solid_v1",
-              "mass": 2.0,
-              "rgb": [
-                [250, 248, 242],
-                [238, 246, 252],
-                [247, 241, 252]
-              ]
-            },
-            {
-              "case": "checkerboard_v1",
-              "mass": 1.0,
-              "rgb": [
-                [245, 224, 118],
-                [77, 204, 219]
-              ],
-              "cycles": [8, 16, 32, 64, 96]
-            },
-            {
-              "case": "dragon_sdf_v1",
-              "mass": 1.0,
-              "source": {
-                "case": "procedural_dragon_sampled_field_v1",
-                "parameters": {
-                  "mesh_pool_size": 12,
-                  "mesh_seed": 20260801,
-                  "crinkle_resolution": 1024,
-                  "maximum_sampling_points_per_call": 1048576,
-                  "channels": 3,
-                  "sampling_seed": 20260803,
-                  "dtype": "float32",
-                  "haar": {
-                    "levels": 3
-                  },
-                  "geometry": {
-                    "sampling": "bounded_log_area_v1",
-                    "shapes": [],
-                    "minimum_coefficients": 16384,
-                    "maximum_coefficients": 65536,
-                    "minimum_aspect_ratio": 0.25,
-                    "maximum_aspect_ratio": 4.0,
-                    "dimension_quantum": 8
-                  }
-                }
-              }
-            }
+          "case": "solid_v1",
+          "mass": 1.0,
+          "rgb": [
+            [250, 248, 242],
+            [238, 246, 252],
+            [247, 241, 252]
           ]
         }
       }

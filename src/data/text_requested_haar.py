@@ -16,13 +16,10 @@ import torch
 
 from .header import (
     aligned_ragged_cartesian_product_positions,
-    complete_haar_document_support,
     exclusive_prefix_offsets,
     packed_owner_ids,
     PackedHaarDocumentSupport,
     HaarTaskBasisValueRequest,
-    requested_haar_point_weights,
-    requested_haar_raster_support,
     requested_haar_rectangle_weights,
 )
 from .sparse_renderers.text import AuthoredTextScene
@@ -91,23 +88,6 @@ class TextBackgroundHaarEvaluation(NamedTuple):
 
     requested_values: torch.Tensor
     incidence_values: torch.Tensor
-
-
-class TextBackgroundHaarSamplePlan(NamedTuple):
-    """Sparse raster reads needed by nonconstant selected backgrounds."""
-
-    document_ids: torch.Tensor
-    flat_positions: torch.Tensor
-    request_positions: torch.Tensor
-    request_sample_positions: torch.Tensor
-    request_unique_row_positions: torch.Tensor
-    request_weights: torch.Tensor
-    request_to_unique_positions: torch.Tensor
-    request_unique_row_count: int
-    incidence_positions: torch.Tensor
-    incidence_sample_positions: torch.Tensor
-    incidence_owner_positions: torch.Tensor
-    incidence_weights: torch.Tensor
 
 
 def _authored_native_coverage_relation(
@@ -358,9 +338,8 @@ def compile_text_candidate_haar_addresses(
     artifact: TextSceneArtifact,
     query_grid_sizes: torch.Tensor,
     levels: torch.Tensor,
-    complete_background_documents: torch.Tensor,
 ) -> TextHaarAddressPlan:
-    """Compile glyph support plus exact support of selected backgrounds."""
+    """Compile nonzero native-cell and analytic-solid address support."""
 
     coverage = _authored_native_coverage_relation(scene, artifact)
     native_keys, coverage_cell_inverse = _native_cells(coverage)
@@ -563,7 +542,7 @@ def compile_text_candidate_haar_addresses(
     cell_positions = combined_cell_positions.index_select(
         0, live_rectangles
     )
-    sparse_address_keys, incidence_address_positions = torch.unique(
+    address_keys, incidence_address_positions = torch.unique(
         torch.cat((
             live_documents[nonzero, None],
             candidate_addresses[nonzero],
@@ -573,35 +552,6 @@ def compile_text_candidate_haar_addresses(
         return_inverse=True,
     )
     native = cell_positions.ge(0)
-    background_document_positions = torch.nonzero(
-        complete_background_documents
-    ).flatten()
-    if background_document_positions.shape[0] == 0:
-        background_address_keys = sparse_address_keys.new_empty(
-            (0, sparse_address_keys.shape[1])
-        )
-    else:
-        complete = complete_haar_document_support(
-            sizes.index_select(0, background_document_positions),
-            level_values.index_select(0, background_document_positions),
-            sizes.device,
-        )
-        complete_documents = background_document_positions.index_select(
-            0, packed_owner_ids(complete.address_offsets)
-        )
-        background_address_keys = torch.cat((
-            complete_documents[:, None],
-            complete.addresses,
-        ), dim=1)
-    address_keys, sparse_to_combined = torch.unique(
-        torch.cat((sparse_address_keys, background_address_keys)),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    incidence_address_positions = sparse_to_combined[
-        : sparse_address_keys.shape[0]
-    ].index_select(0, incidence_address_positions[native])
     address_documents = address_keys[:, 0]
     return TextHaarAddressPlan(
         coverage=coverage,
@@ -619,7 +569,7 @@ def compile_text_candidate_haar_addresses(
             ),
         ),
         incidence_cell_positions=cell_positions[native],
-        incidence_address_positions=incidence_address_positions,
+        incidence_address_positions=incidence_address_positions[native],
     )
 
 
@@ -762,249 +712,6 @@ def evaluate_solid_text_background(
     )
 
 
-def compile_text_background_haar_sample_plan(
-    plan: TextSelectedCellPlan,
-    sampled_documents: torch.Tensor,
-) -> TextBackgroundHaarSamplePlan:
-    """Compile only raster points required by selected nonconstant moments."""
-
-    device = plan.request_addresses.device
-    sampled = sampled_documents.to(device=device, dtype=torch.bool)
-    request_positions = torch.nonzero(
-        sampled.index_select(0, plan.request_document_ids)
-    ).flatten()
-    incidence_cells = plan.incidence_live_cell_positions
-    incidence_documents = plan.live_cell_document_ids.index_select(
-        0, incidence_cells
-    )
-    incidence_positions = torch.nonzero(
-        sampled.index_select(0, incidence_documents)
-    ).flatten()
-
-    request_sample_keys = []
-    request_row_positions = []
-    request_weights = []
-    request_to_unique_positions = torch.empty_like(request_positions)
-    incidence_sample_keys = []
-    incidence_owner_positions = []
-    incidence_weights = []
-    request_unique_row_count = 0
-    document_count = plan.query_grid_sizes.shape[0]
-    for document in range(document_count):
-        document_requests = torch.nonzero(
-            plan.request_document_ids.index_select(
-                0, request_positions
-            ).eq(document)
-        ).flatten()
-        if document_requests.shape[0] > 0:
-            local_request_positions = request_positions.index_select(
-                0, document_requests
-            )
-            height, width = map(
-                int,
-                plan.query_grid_sizes[document].to(device="cpu").tolist(),
-            )
-            levels = int(plan.level_counts[document].to(device="cpu"))
-            (
-                flat_positions,
-                local_row_positions,
-                weights,
-                row_offsets,
-                request_inverse,
-            ) = requested_haar_raster_support(
-                plan.request_addresses.index_select(
-                    0, local_request_positions
-                ),
-                raster_height=height,
-                raster_width=width,
-                levels=levels,
-            )
-            request_sample_keys.append(torch.stack((
-                torch.full_like(flat_positions, document),
-                flat_positions,
-            ), dim=1))
-            request_row_positions.append(
-                local_row_positions + request_unique_row_count
-            )
-            request_weights.append(weights)
-            request_to_unique_positions.index_copy_(
-                0,
-                document_requests,
-                request_inverse + request_unique_row_count,
-            )
-            request_unique_row_count += row_offsets.shape[0] - 1
-
-        document_incidences = torch.nonzero(
-            incidence_documents.index_select(
-                0, incidence_positions
-            ).eq(document)
-        ).flatten()
-        if document_incidences.shape[0] == 0:
-            continue
-        selected_incidences = incidence_positions.index_select(
-            0, document_incidences
-        )
-        address_positions = plan.incidence_unique_address_positions.index_select(
-            0, selected_incidences
-        )
-        addresses = plan.unique_address_keys.index_select(
-            0, address_positions
-        )[:, 1:]
-        cells = incidence_cells.index_select(0, selected_incidences)
-        levels = int(plan.level_counts[document].to(device="cpu"))
-        height, width = map(
-            int,
-            plan.query_grid_sizes[document].to(device="cpu").tolist(),
-        )
-        basis_rounds = addresses[:, 0]
-        analysis_depths = torch.where(
-            basis_rounds.eq(0),
-            torch.full_like(basis_rounds, levels),
-            levels - basis_rounds + 1,
-        )
-        extents = torch.bitwise_left_shift(
-            torch.ones_like(analysis_depths), analysis_depths
-        )
-        row_starts = torch.maximum(
-            plan.row_starts.index_select(0, cells),
-            addresses[:, 1] * extents,
-        )
-        row_stops = torch.minimum(
-            plan.row_stops.index_select(0, cells),
-            torch.minimum(
-                row_starts.new_full(row_starts.shape, height),
-                addresses[:, 1] * extents + extents,
-            ),
-        )
-        column_starts = torch.maximum(
-            plan.column_starts.index_select(0, cells),
-            addresses[:, 2] * extents,
-        )
-        column_stops = torch.minimum(
-            plan.column_stops.index_select(0, cells),
-            torch.minimum(
-                column_starts.new_full(column_starts.shape, width),
-                addresses[:, 2] * extents + extents,
-            ),
-        )
-        row_counts = (row_stops - row_starts).clamp_min(0)
-        column_counts = (column_stops - column_starts).clamp_min(0)
-        point_counts = row_counts * column_counts
-        point_offsets = exclusive_prefix_offsets(point_counts)
-        owners = packed_owner_ids(point_offsets)
-        ordinals = torch.arange(
-            point_offsets[-1], dtype=torch.int64, device=device
-        ) - point_offsets.index_select(0, owners)
-        live_column_counts = column_counts.index_select(0, owners)
-        rows = row_starts.index_select(0, owners) + torch.div(
-            ordinals, live_column_counts, rounding_mode="floor"
-        )
-        columns = column_starts.index_select(0, owners) + ordinals.remainder(
-            live_column_counts
-        )
-        incidence_sample_keys.append(torch.stack((
-            torch.full_like(rows, document),
-            rows * width + columns,
-        ), dim=1))
-        incidence_owner_positions.append(
-            document_incidences.index_select(0, owners)
-        )
-        incidence_weights.append(requested_haar_point_weights(
-            addresses.index_select(0, owners),
-            rows,
-            columns,
-            raster_height=height,
-            raster_width=width,
-            levels=levels,
-        ))
-
-    empty_keys = torch.empty((0, 2), dtype=torch.int64, device=device)
-    request_keys = (
-        torch.cat(request_sample_keys) if request_sample_keys else empty_keys
-    )
-    incidence_keys = (
-        torch.cat(incidence_sample_keys) if incidence_sample_keys else empty_keys
-    )
-    sample_keys, sample_inverse = torch.unique(
-        torch.cat((request_keys, incidence_keys)),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    request_sample_count = request_keys.shape[0]
-    empty_i64 = torch.empty(0, dtype=torch.int64, device=device)
-    empty_f32 = torch.empty(0, dtype=torch.float32, device=device)
-    return TextBackgroundHaarSamplePlan(
-        document_ids=sample_keys[:, 0],
-        flat_positions=sample_keys[:, 1],
-        request_positions=request_positions,
-        request_sample_positions=sample_inverse[:request_sample_count],
-        request_unique_row_positions=(
-            torch.cat(request_row_positions)
-            if request_row_positions else empty_i64
-        ),
-        request_weights=(
-            torch.cat(request_weights) if request_weights else empty_f32
-        ),
-        request_to_unique_positions=request_to_unique_positions,
-        request_unique_row_count=request_unique_row_count,
-        incidence_positions=incidence_positions,
-        incidence_sample_positions=sample_inverse[request_sample_count:],
-        incidence_owner_positions=(
-            torch.cat(incidence_owner_positions)
-            if incidence_owner_positions else empty_i64
-        ),
-        incidence_weights=(
-            torch.cat(incidence_weights) if incidence_weights else empty_f32
-        ),
-    )
-
-
-def evaluate_sampled_text_background(
-    plan: TextSelectedCellPlan,
-    sample_plan: TextBackgroundHaarSamplePlan,
-    sampled_rgb: torch.Tensor,
-) -> TextBackgroundHaarEvaluation:
-    """Reduce sparse source-authored point samples into background moments."""
-
-    requested_unique = sampled_rgb.new_zeros(
-        (sample_plan.request_unique_row_count, 3)
-    ).index_add(
-        0,
-        sample_plan.request_unique_row_positions,
-        sampled_rgb.index_select(
-            0, sample_plan.request_sample_positions
-        ) * sample_plan.request_weights[:, None].to(sampled_rgb.dtype),
-    )
-    incidence_channels = plan.live_cell_channels.index_select(
-        0,
-        plan.incidence_live_cell_positions.index_select(
-            0, sample_plan.incidence_positions
-        ),
-    )
-    incidence_samples = sampled_rgb.index_select(
-        0, sample_plan.incidence_sample_positions
-    ).gather(
-        1,
-        incidence_channels.index_select(
-            0, sample_plan.incidence_owner_positions
-        )[:, None],
-    ).flatten()
-    return TextBackgroundHaarEvaluation(
-        requested_values=requested_unique.index_select(
-            0, sample_plan.request_to_unique_positions
-        ),
-        incidence_values=sampled_rgb.new_zeros(
-            sample_plan.incidence_positions.shape[0]
-        ).index_add(
-            0,
-            sample_plan.incidence_owner_positions,
-            incidence_samples
-            * sample_plan.incidence_weights.to(sampled_rgb.dtype),
-        ),
-    )
-
-
 def materialize_requested_text_haar_values(
     scene: AuthoredTextScene,
     artifact: TextSceneArtifact,
@@ -1073,14 +780,11 @@ def materialize_requested_text_haar_values(
 
 
 __all__ = [
-    "compile_text_background_haar_sample_plan",
     "compile_text_candidate_haar_addresses",
     "compile_text_selected_cell_plan",
-    "evaluate_sampled_text_background",
     "evaluate_solid_text_background",
     "materialize_requested_text_haar_values",
     "TextBackgroundHaarEvaluation",
-    "TextBackgroundHaarSamplePlan",
     "TextHaarAddressPlan",
     "TextNativeCellRectangles",
     "TextNativeCoverageRelation",
