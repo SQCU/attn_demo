@@ -3319,3 +3319,19 @@ The measured population RMS relation for resolution bands zero through six is
 catalog priors over the same shared Haar coordinate contract. Dataset,
 source/preconditioning, population, evaluation, presentation, and deployment
 seed operands remain separate configuration fragments.
+
+## R92 — 2026-09-02 — finite populations use a complete keyed permutation
+
+Authority — User, 2026-09-02:
+
+> include this by using one of the canonical datasets for this package (e.g.
+> the anime reference datasets) sampled uniformly rather than over a distorted
+> a priori selection
+
+Implementation state — a finite source population no longer visits identities
+in catalog order. The shared population sampler derives one keyed affine
+permutation of the complete configured identity period from the population
+sampling seed and member name. Every identity occurs exactly once in every
+period, while a short training prefix no longer inherits media, filename, or
+timestamp order. This is population scheduling shared by all sources; the
+raster loader neither owns a sampling fork nor narrows either anime catalog.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import hashlib
+import math
 from typing import NamedTuple
 
 
@@ -50,6 +51,7 @@ def _task_basis_source_identity_for_visit(
     population: Mapping[str, object],
     member_name: str,
     visit_ordinal: int,
+    sampling_seed: int,
 ) -> int:
     match population:
         case {
@@ -71,7 +73,19 @@ def _task_basis_source_identity_for_visit(
             "first_source_identity": int() as first,
             "source_identity_period": int() as period,
         }:
-            return first + visit_ordinal % period
+            if period <= 0:
+                raise ValueError("source identity period must be positive")
+            permutation_key = hashlib.sha256(
+                (
+                    "task_basis_finite_population_permutation_v1\0"
+                    f"{sampling_seed}\0{member_name}"
+                ).encode("utf-8")
+            ).digest()
+            multiplier = int.from_bytes(permutation_key[:16], "big") % period
+            while math.gcd(multiplier, period) != 1:
+                multiplier = (multiplier + 1) % period
+            offset = int.from_bytes(permutation_key[16:], "big") % period
+            return first + (multiplier * (visit_ordinal % period) + offset) % period
         case unsupported:
             raise TypeError(
                 f"unsupported source identity population {unsupported!r}"
@@ -126,6 +140,7 @@ def _uniform_task_basis_microbatch(
                     population,
                     selected_score.member_name,
                     visit_ordinal,
+                    sampling_seed,
                 ),
             )
         case unsupported:
