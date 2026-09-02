@@ -13,6 +13,7 @@ from typing import NamedTuple
 import torch
 
 from codec.task_basis_source_operations import (
+    CompleteTaskBasisLayoutPreparation,
     analyze_task_basis_source,
     materialize_planned_task_basis_source_values,
     plan_task_basis_source,
@@ -216,6 +217,7 @@ def measure_task_basis_source_coefficient_population(
                 source_configuration,
                 device,
                 identities[document_begin:document_limit],
+                layout_preparation=CompleteTaskBasisLayoutPreparation(),
             )
             analyzed = analyze_task_basis_source(
                 source_case,

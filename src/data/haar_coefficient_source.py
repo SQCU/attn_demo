@@ -73,9 +73,10 @@ class PackedCompactHaarTaskBasisLayout(NamedTuple):
 
 
 class CompactHaarTaskBasisSelection(NamedTuple):
-    """Bounded candidate frontier and its retained shared-layout selection."""
+    """Bounded execution layout, source route, and retained selection."""
 
-    candidate_complete_layout: CompleteTaskBasisDocumentLayout
+    execution_layout: CompleteTaskBasisDocumentLayout
+    execution_row_source_positions: torch.Tensor
     selected_layout: SelectedTaskBasisDocumentLayout
 
 
@@ -464,20 +465,6 @@ def compile_compact_haar_task_basis_layout(
     )
 
 
-def compact_haar_uniform_coefficient_row_pdf(
-    layout: PackedCompactHaarTaskBasisLayout,
-) -> PackedCompactCoefficientRowPDF:
-    """Return one uniform row PDF over the complete implicit Haar layout."""
-
-    return PackedCompactCoefficientRowPDF(
-        torch.ones(
-            layout.blocks.row_counts.shape[0],
-            dtype=torch.float32,
-            device=layout.blocks.row_counts.device,
-        )
-    )
-
-
 def _compact_haar_complete_row_positions(
     layout: PackedCompactHaarTaskBasisLayout,
     addresses: torch.Tensor,
@@ -587,17 +574,11 @@ def select_compact_haar_task_basis_layout(
         layout.descriptor_width,
         layout.source_shapes.device,
     )
-    candidate_rows = candidate.prepared.rows
-    virtual_positions = _compact_haar_complete_row_positions(
+    execution_rows = candidate.prepared.rows
+    source_positions = _compact_haar_complete_row_positions(
         layout,
-        candidate_rows.addresses,
-        candidate_rows.document_ids,
-    )
-    candidate_rows = candidate_rows._replace(
-        complete_row_positions=virtual_positions
-    )
-    candidate = candidate._replace(
-        prepared=candidate.prepared._replace(rows=candidate_rows)
+        execution_rows.addresses,
+        execution_rows.document_ids,
     )
     prefix_global_positions = (
         layout.document_row_offsets.index_select(0, prefix.document_ids)
@@ -605,15 +586,15 @@ def select_compact_haar_task_basis_layout(
     )
     candidate_global_positions = (
         layout.document_row_offsets.index_select(
-            0, candidate_rows.document_ids
-        ) + virtual_positions
+            0, execution_rows.document_ids
+        ) + source_positions
     )
     prefix_order = torch.argsort(prefix_global_positions, stable=True)
     ordered_prefix_positions = prefix_global_positions.index_select(
         0, prefix_order
     )
     race_ranks = torch.full_like(
-        virtual_positions, candidate_rows.addresses.shape[0]
+        source_positions, execution_rows.addresses.shape[0]
     )
     match ordered_prefix_positions.shape[0]:
         case 0:
@@ -637,16 +618,14 @@ def select_compact_haar_task_basis_layout(
         race_ranks,
         coefficient_row_budgets,
     )
-    selected_global_positions = (
-        layout.document_row_offsets.index_select(
-            0, selected.rows.document_ids
-        ) + selected.rows.complete_row_positions
-    )
     return CompactHaarTaskBasisSelection(
-        candidate_complete_layout=candidate,
-        selected_layout=selected._replace(
-            complete_row_storage_positions=selected_global_positions
+        execution_layout=candidate,
+        execution_row_source_positions=(
+            layout.document_row_offsets.index_select(
+                0, execution_rows.document_ids
+            ) + source_positions
         ),
+        selected_layout=selected,
     )
 
 
@@ -1046,7 +1025,6 @@ def complete_haar_document_support(
 __all__ = [
     "CompactHaarTaskBasisSelection",
     "PackedCompactHaarTaskBasisLayout",
-    "compact_haar_uniform_coefficient_row_pdf",
     "compile_compact_haar_task_basis_layout",
     "compile_explicit_haar_task_basis_layout",
     "compile_haar_task_basis_layout",

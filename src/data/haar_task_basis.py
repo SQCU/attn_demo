@@ -15,6 +15,7 @@ from .coefficient_population_preconditioning import (
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
 )
+from .haar_coefficient_source import PackedCompactHaarTaskBasisLayout
 from .sampled_fields import PackedScalarLaneToRGBPresentation
 
 
@@ -33,7 +34,9 @@ class HaarTaskBasisSourcePlan(NamedTuple):
     """One common Haar layout around an opaque source-authored plan."""
 
     source_authority: object
-    complete_layout: CompleteTaskBasisDocumentLayout
+    coefficient_layout: (
+        CompleteTaskBasisDocumentLayout | PackedCompactHaarTaskBasisLayout
+    )
     source_identities: torch.Tensor
     source_shapes: torch.Tensor
     rgb_presentation: PackedScalarLaneToRGBPresentation
@@ -119,15 +122,49 @@ def compile_requested_haar_task_basis_values(
 ) -> HaarTaskBasisValueRequest:
     """Project stable complete storage positions to one pure source request."""
 
-    rows = plan.complete_layout.prepared.rows
-    positions = complete_row_storage_positions.to(
-        dtype=torch.int64,
-        device=rows.addresses.device,
-    )
-    return HaarTaskBasisValueRequest(
-        addresses=rows.addresses.index_select(0, positions),
-        document_ids=rows.document_ids.index_select(0, positions),
-    )
+    match plan.coefficient_layout:
+        case CompleteTaskBasisDocumentLayout() as complete:
+            rows = complete.prepared.rows
+            positions = complete_row_storage_positions.to(
+                dtype=torch.int64,
+                device=rows.addresses.device,
+            )
+            return HaarTaskBasisValueRequest(
+                addresses=rows.addresses.index_select(0, positions),
+                document_ids=rows.document_ids.index_select(0, positions),
+            )
+        case PackedCompactHaarTaskBasisLayout() as compact:
+            positions = complete_row_storage_positions.to(
+                dtype=torch.int64,
+                device=compact.document_row_offsets.device,
+            )
+            documents = torch.searchsorted(
+                compact.document_row_offsets[1:], positions, right=True
+            )
+            local_positions = positions - compact.document_row_offsets.index_select(
+                0, documents
+            )
+            plane_global_origins = (
+                compact.document_row_offsets.index_select(
+                    0, compact.plane_document_ids
+                ) + compact.plane_complete_row_origins
+            )
+            planes = torch.searchsorted(
+                plane_global_origins, positions, right=True
+            ) - 1
+            plane_local = local_positions - (
+                compact.plane_complete_row_origins.index_select(0, planes)
+            )
+            widths = compact.plane_widths.index_select(0, planes)
+            return HaarTaskBasisValueRequest(
+                addresses=torch.stack((
+                    compact.plane_basis_rounds.index_select(0, planes),
+                    torch.div(plane_local, widths, rounding_mode="floor"),
+                    torch.remainder(plane_local, widths),
+                    compact.plane_orientations.index_select(0, planes),
+                ), dim=1),
+                document_ids=documents,
+            )
 
 
 __all__ = [

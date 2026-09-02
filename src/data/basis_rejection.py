@@ -468,12 +468,11 @@ def compact_coefficient_row_race_prefix(
         raise ValueError("compact selection operands are not document-aligned")
 
     ceilings = torch.maximum(budgets, floors)
+    block_ceilings = ceilings.index_select(0, blocks.document_ids)
+    bounded_slots = torch.minimum(blocks.row_counts, block_ceilings)
     slot_counts = torch.where(
         weights.gt(0),
-        torch.minimum(
-            blocks.row_counts,
-            ceilings.index_select(0, blocks.document_ids) + 1,
-        ),
+        bounded_slots + bounded_slots.lt(blocks.row_counts).to(torch.int64),
         torch.zeros_like(blocks.row_counts),
     )
     slot_offsets = exclusive_prefix_offsets(slot_counts)
@@ -538,7 +537,7 @@ def compact_coefficient_row_race_prefix(
     ranks = ordered_positions - ordered_offsets.index_select(
         0, ordered_documents
     )
-    retained = ranks < ceilings.index_select(0, ordered_documents) + 1
+    retained = ranks <= ceilings.index_select(0, ordered_documents)
     retained_order = order[retained]
     retained_documents = documents.index_select(0, retained_order)
     return PackedCompactCoefficientRacePrefix(
@@ -824,6 +823,62 @@ def uniform_complete_coefficient_row_pdf(
         complete.document_ids.shape[0],
         dtype=torch.float32,
         device=complete.document_ids.device,
+    )
+
+
+def uniform_compact_coefficient_row_pdf(
+    blocks: PackedCompactCoefficientRowBlocks,
+) -> PackedCompactCoefficientRowPDF:
+    """Return one equal row-weight PDF over compact coefficient blocks."""
+
+    return PackedCompactCoefficientRowPDF(
+        torch.ones(
+            blocks.row_counts.shape[0],
+            dtype=torch.float32,
+            device=blocks.row_counts.device,
+        )
+    )
+
+
+def fine_to_coarse_log_linear_compact_coefficient_row_pdf(
+    blocks: PackedCompactCoefficientRowBlocks,
+    source_identities: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> PackedCompactCoefficientRowPDF:
+    """Evaluate the shared document-stage log-linear law per compact block."""
+
+    identities = source_identities.to(
+        dtype=torch.int64, device=blocks.row_counts.device
+    )
+    document_count = blocks.document_offsets.shape[0] - 1
+    if identities.shape != (document_count,):
+        raise ValueError("compact log-linear PDF identities are unaligned")
+    endpoints = right_closed_counter_uniforms(
+        0, replay_seed, 0x4C4F474C494E, identities
+    )
+    maximum_stage = torch.zeros(
+        document_count, dtype=torch.int64, device=blocks.row_counts.device
+    )
+    maximum_stage.scatter_reduce_(
+        0,
+        blocks.document_ids,
+        blocks.refinement_stages,
+        reduce="amax",
+        include_self=True,
+    )
+    block_maximum = maximum_stage.index_select(0, blocks.document_ids)
+    fractions = torch.where(
+        block_maximum.gt(0),
+        blocks.refinement_stages.to(torch.float64)
+        / block_maximum.to(torch.float64).clamp_min(1),
+        torch.zeros_like(blocks.refinement_stages, dtype=torch.float64),
+    )
+    return PackedCompactCoefficientRowPDF(
+        torch.exp(
+            fractions
+            * torch.log(endpoints).index_select(0, blocks.document_ids)
+        )
     )
 
 
@@ -1265,7 +1320,9 @@ __all__ = [
     "document_coefficient_row_budgets",
     "epsilon_ztc_complete_coefficient_row_pdf",
     "fine_to_coarse_log_linear_complete_coefficient_row_pdf",
+    "fine_to_coarse_log_linear_compact_coefficient_row_pdf",
     "select_coefficient_row_pdf_budget",
     "select_bounded_coefficient_row_race_prefix_budget",
     "uniform_complete_coefficient_row_pdf",
+    "uniform_compact_coefficient_row_pdf",
 ]

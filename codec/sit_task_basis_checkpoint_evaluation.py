@@ -51,6 +51,7 @@ from codec.task_basis_selection_serialization import (
     task_basis_selection_coordinate_mapping,
 )
 from codec.task_basis_source_operations import (
+    CompleteTaskBasisLayoutPreparation,
     ConditionedTaskBasisMetricProduct,
     accumulate_packed_conditioned_task_basis_metric_span_,
     allocate_packed_conditioned_task_basis_metric_accumulators,
@@ -532,6 +533,7 @@ def _prepare_member_evaluation_population(
         member.source_configuration,
         device,
         evaluation_source_identities,
+        layout_preparation=CompleteTaskBasisLayoutPreparation(),
     )
     return MemberEvaluationPopulation(
         member=member,

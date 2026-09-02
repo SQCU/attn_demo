@@ -112,9 +112,11 @@ from .basis_rejection import (
     document_coefficient_row_budgets,
     epsilon_ztc_complete_coefficient_row_pdf,
     fine_to_coarse_log_linear_complete_coefficient_row_pdf,
+    fine_to_coarse_log_linear_compact_coefficient_row_pdf,
     select_coefficient_row_pdf_budget,
     select_bounded_coefficient_row_race_prefix_budget,
     uniform_complete_coefficient_row_pdf,
+    uniform_compact_coefficient_row_pdf,
 )
 from .source_sampling import (
     aligned_ragged_cartesian_product_positions,
@@ -390,7 +392,6 @@ from .haar_source_form import (
 from .haar_coefficient_source import (
     CompactHaarTaskBasisSelection,
     PackedCompactHaarTaskBasisLayout,
-    compact_haar_uniform_coefficient_row_pdf,
     compile_compact_haar_task_basis_layout,
     complete_haar_document_support,
     compile_explicit_haar_task_basis_layout,
@@ -581,7 +582,6 @@ __all__ = [
     "compile_audio_chirplet_window_pyramid_structure",
     "compile_audio_chirplet_window_support",
     "compact_coefficient_row_race_prefix",
-    "compact_haar_uniform_coefficient_row_pdf",
     "compile_compact_haar_task_basis_layout",
     "complete_task_basis_document_layout",
     "compile_haar_task_basis_layout",
@@ -599,6 +599,7 @@ __all__ = [
     "coefficient_row_budget_distribution_log_epsilon_probability_measure",
     "epsilon_ztc_complete_coefficient_row_pdf",
     "fine_to_coarse_log_linear_complete_coefficient_row_pdf",
+    "fine_to_coarse_log_linear_compact_coefficient_row_pdf",
     "dyadic_product_schedule",
     "exclusive_prefix_offsets",
     "mix_uint64",
@@ -662,6 +663,7 @@ __all__ = [
     "task_basis_microbatch_source_groups",
     "uniform_task_basis_microbatch_selections",
     "uniform_complete_coefficient_row_pdf",
+    "uniform_compact_coefficient_row_pdf",
     "open_frozen_epsilon_ztc_model_artifact_catalog",
     "grouped_mean",
     "grouped_sum",
