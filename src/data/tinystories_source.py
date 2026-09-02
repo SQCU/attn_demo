@@ -513,7 +513,7 @@ def compile_tinystories_geometry_schedule(
     )
     aspects = torch.exp(
         log_minimum
-        + unsigned_aspect_draws / _UINT64_CARDINALITY * log_extent
+        + unsigned_aspect_draws / float(_UINT64_CARDINALITY) * log_extent
     )
     symmetric_aspects = torch.maximum(aspects, aspects.reciprocal())
     levels = sampled_levels + torch.round(
