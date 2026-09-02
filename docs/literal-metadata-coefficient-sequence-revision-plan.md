@@ -741,9 +741,9 @@ outcomes. Shallow A fits the exact field and detached agreement with B.
 ## Coefficient body
 
 For one coefficient value vector `c` of runtime codomain width C, shared model
-rank H, literal graph refinement stage `s`, and sparse population foreign key
-`(statistical_class, resolution_band) -> sigma`, the projection family is the
-total shared reduction
+rank H, literal graph refinement stage `s`, and population foreign key into a
+realized `(statistical_class, resolution_band, scale) -> sigma` relation, the
+projection family is the total shared reduction
 
 ```text
 p(s) = coarsest when s == 0, else refined
@@ -764,6 +764,22 @@ exact matching population `c_out`:
 c_hat_normalized = prefix_C(W_unembed[p(s)] h + b_unembed[p(s)])
 c_hat = sigma * c_hat_normalized
 ```
+
+Finite sources may configure the realized sigma by an exact sparse class/band
+table. An open-resolution source supplies a scale-covariant factor and a
+finite class function instead:
+
+```text
+x = 2 ** (2 - resolution_band) - 1
+log residual_sigma = sum_k theta[class,k] * T_k(x)
+sigma = source_scale * exp(log residual_sigma)
+```
+
+Every detail band maps into the bounded Chebyshev domain `(-1,1]`, including
+bands absent from the measurement receipt. Binding uniques realized
+class/band/scale triples into the existing population relation. It does not
+create a maximum band, missing-band fallback, table extrapolator, source model
+path, or row-aligned floating scale column.
 
 Encoder and decoder transformer trunks consume the same header/body lowering.
 Autoembedding applies these exact production affine modules and weights with

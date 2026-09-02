@@ -198,7 +198,8 @@ from the complete coefficient document before selection.  It is not `c_in`,
 
 Let `band(d,r)` be the source-declared coefficient statistical class and
 resolution band for row `r`, and let `sigma[band]` be its positive population
-root mean square measured from a declared corpus:
+root mean square measured from a declared corpus or materialized by its
+declared complete-domain population functional:
 
 ```text
 normalized[d,r]       = v[d,r] / sigma[band(d,r)]
@@ -214,11 +215,38 @@ The backbone loss compares `normalized_hat` with `normalized_target` before
 channel-histogram-KL generalization, and source synthesis consume `v_hat` after
 the exact matching `c_out`, never the normalized rows.
 
-The sigma table is fixed for a declared source population and retained in the
+The sigma relation is fixed for a declared source population and retained in the
 resolved source configuration and checkpoint contract.  It is never estimated
 from a selected document, selected support, continuation span, decoder output,
 or evaluation sample.  Changing the population statistic creates a new
 training and comparison series.
+
+An open-resolution source cannot encode this relation as an observed finite
+band table. Its source boundary instead supplies a positive scale-covariant
+factor `s[d,r]`, and configuration supplies one finite Chebyshev coefficient
+vector `theta[class]`. For every detail band `b >= 1`, including bands never
+enumerated during population measurement, the exact realized sigma is
+
+```text
+x(b) = 2 ** (2 - b) - 1
+log rho(class,b) = sum_k theta[class,k] * T_k(x(b))
+sigma[d,r] = s[d,r] * exp(log rho(class,b))
+```
+
+Because `x(b)` belongs to `(-1, 1]` and approaches `-1` as `b` increases,
+the basis remains bounded and has a finite algebraic fine-scale limit. There
+is no maximum band, missing-band fallback, nearest-band lookup, or tail
+extrapolation branch. Binding materializes only distinct realized
+`(class, band, s)` sigmas in the existing population relation; the existing
+row foreign key addresses them, so no row-aligned floating carrier is added.
+
+For two-dimensional orthonormal Haar on an `H x W` query grid, the source
+declares `s = sqrt(HW)` for the approximation row and
+`s = sqrt(HW) * 2 ** (1-b)` for detail band `b`. The first factor is the
+document-global quadrature correction: refining both query axes doubles a
+discrete orthonormal coefficient and also doubles `sqrt(HW)`. The second is
+the independent two-dimensional Haar dilation coordinate; it is not a
+row-support substitute for quadrature.
 
 ## Resolution band is explicit data, not model inference
 
@@ -288,6 +316,30 @@ not values estimated from a training example, selected support, or decoder
 output. The resolved source fragments carry these exact sparse tables.  The
 v3 population program now retains this RMS directly; its fresh receipt must
 use a new output mapping before another training result is admitted.
+
+### Open-resolution text population
+
+The exact TinyStories replica with immutable dataset digest
+`56d83264beed8f059972e7ea8ab807c76713e58c44b1ed8ee5ac831a2eb9b8e5`
+was measured over source identities 0 through 511 from pushed revision
+`20df7bba60a0bd02cb430521bbccff5df20a36ab`. The retained orientation receipt
+is
+`figures/data_evidence/tinystories_orientation_20df7bba/coefficient_population-512.json`.
+It contains 72,016 approximation rows and 59,638,480 detail rows through band
+11. After dividing by `sqrt(HW) * 2 ** (1-b)`, orientation classes 1 and 2
+approach approximately `0.0113` RMS while diagonal class 3 approaches
+approximately `0.0035`; coarse bands retain distinct measured transients.
+Orientation 2 divided by orientation 1 is `1.38`, `1.85`, and `1.30` at bands
+1, 2, and 3, so combining the two axis orientations would erase a measured
+within-source scale difference.
+
+The admitted degree-four Chebyshev derivation is retained at
+`figures/data_evidence/tinystories_orientation_20df7bba/scale-function-chebyshev-degree-4.json`.
+Maximum relative fit error / RMS log error is `8.64% / 4.30%` for orientation
+1, `6.59% / 3.25%` for orientation 2, and `16.67% / 9.03%` for orientation 3.
+Its coefficients have magnitude below `0.87`; the unbounded-band evaluator
+uses the float64 Clenshaw recurrence on the bounded coordinate rather than
+ill-conditioned monomials.
 
 ## Implemented source correction
 

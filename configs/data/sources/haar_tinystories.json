@@ -11,42 +11,23 @@
         }
       },
       "coefficient_preconditioning": {
-        "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+        "law": "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1",
         "entries": [
           {
             "statistical_class_id": 0,
-            "resolution_band_id": 0,
-            "population_root_mean_square": 24.35928438793859
+            "log_scale_covariant_population_root_mean_square_chebyshev_coefficients": [-2.5806307907893284]
           },
           {
             "statistical_class_id": 1,
-            "resolution_band_id": 1,
-            "population_root_mean_square": 1.0640820599681502
+            "log_scale_covariant_population_root_mean_square_chebyshev_coefficients": [-4.656413899413325, -0.27531562978715396, 0.09823212252833793, -0.4245017674345906, -0.6228671948342224]
           },
           {
-            "statistical_class_id": 1,
-            "resolution_band_id": 2,
-            "population_root_mean_square": 1.0338964672521203
+            "statistical_class_id": 2,
+            "log_scale_covariant_population_root_mean_square_chebyshev_coefficients": [-4.5793225322702416, -0.3239495936065581, -0.1292079592598693, -0.21455245492196556, -0.3112254012358533]
           },
           {
-            "statistical_class_id": 1,
-            "resolution_band_id": 3,
-            "population_root_mean_square": 0.7700759936385434
-          },
-          {
-            "statistical_class_id": 1,
-            "resolution_band_id": 4,
-            "population_root_mean_square": 0.6833028705012314
-          },
-          {
-            "statistical_class_id": 1,
-            "resolution_band_id": 5,
-            "population_root_mean_square": 0.48681586965764034
-          },
-          {
-            "statistical_class_id": 1,
-            "resolution_band_id": 6,
-            "population_root_mean_square": 0.28557754098423876
+            "statistical_class_id": 3,
+            "log_scale_covariant_population_root_mean_square_chebyshev_coefficients": [-4.873944646034739, 0.19451809029270348, -0.18176078635725262, -0.4733344956755489, -0.8666093704691579]
           }
         ]
       },
