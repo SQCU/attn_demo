@@ -815,28 +815,79 @@ def select_coefficient_row_pdf_budget(
     )
 
 
+def _uniform_coefficient_row_weights(document_ids: torch.Tensor) -> torch.Tensor:
+    """Evaluate the sole equal row-weight functional on one packed relation."""
+
+    return torch.ones(
+        document_ids.shape[0],
+        dtype=torch.float32,
+        device=document_ids.device,
+    )
+
+
 def uniform_complete_coefficient_row_pdf(
     complete: PackedBasisRowLayout,
 ) -> torch.Tensor:
-    """Return the uniform baseline weight aligned with every complete row."""
-    return torch.ones(
-        complete.document_ids.shape[0],
-        dtype=torch.float32,
-        device=complete.document_ids.device,
-    )
+    """Package uniform weights aligned with explicit complete rows."""
+
+    return _uniform_coefficient_row_weights(complete.document_ids)
 
 
 def uniform_compact_coefficient_row_pdf(
     blocks: PackedCompactCoefficientRowBlocks,
 ) -> PackedCompactCoefficientRowPDF:
-    """Return one equal row-weight PDF over compact coefficient blocks."""
+    """Package uniform weights aligned with compact coefficient blocks."""
 
     return PackedCompactCoefficientRowPDF(
-        torch.ones(
-            blocks.row_counts.shape[0],
-            dtype=torch.float32,
-            device=blocks.row_counts.device,
-        )
+        _uniform_coefficient_row_weights(blocks.document_ids)
+    )
+
+
+def _fine_to_coarse_log_linear_coefficient_row_weights(
+    document_offsets: torch.Tensor,
+    document_ids: torch.Tensor,
+    refinement_stages: torch.Tensor,
+    source_identities: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> torch.Tensor:
+    """Evaluate the sole document-stage log-linear row-weight functional."""
+
+    identities = source_identities.to(
+        dtype=torch.int64, device=document_ids.device
+    )
+    document_count = document_offsets.shape[0] - 1
+    match tuple(identities.shape):
+        case (count,) if count == document_count:
+            pass
+        case unsupported:
+            raise ValueError(
+                "log-linear coefficient-row PDF requires exactly one source "
+                f"identity per document, got shape {unsupported!r} for "
+                f"{document_count} documents"
+            )
+    endpoints = right_closed_counter_uniforms(
+        0, replay_seed, 0x4C4F474C494E, identities
+    )
+    maximum_stage = torch.zeros(
+        document_count, dtype=torch.int64, device=document_ids.device
+    )
+    maximum_stage.scatter_reduce_(
+        0,
+        document_ids,
+        refinement_stages,
+        reduce="amax",
+        include_self=True,
+    )
+    aligned_maximum = maximum_stage.index_select(0, document_ids)
+    fractions = torch.where(
+        aligned_maximum.gt(0),
+        refinement_stages.to(torch.float64)
+        / aligned_maximum.to(torch.float64).clamp_min(1),
+        torch.zeros_like(refinement_stages, dtype=torch.float64),
+    )
+    return torch.exp(
+        fractions * torch.log(endpoints).index_select(0, document_ids)
     )
 
 
@@ -846,38 +897,15 @@ def fine_to_coarse_log_linear_compact_coefficient_row_pdf(
     *,
     replay_seed: int,
 ) -> PackedCompactCoefficientRowPDF:
-    """Evaluate the shared document-stage log-linear law per compact block."""
+    """Package log-linear weights aligned with compact coefficient blocks."""
 
-    identities = source_identities.to(
-        dtype=torch.int64, device=blocks.row_counts.device
-    )
-    document_count = blocks.document_offsets.shape[0] - 1
-    if identities.shape != (document_count,):
-        raise ValueError("compact log-linear PDF identities are unaligned")
-    endpoints = right_closed_counter_uniforms(
-        0, replay_seed, 0x4C4F474C494E, identities
-    )
-    maximum_stage = torch.zeros(
-        document_count, dtype=torch.int64, device=blocks.row_counts.device
-    )
-    maximum_stage.scatter_reduce_(
-        0,
-        blocks.document_ids,
-        blocks.refinement_stages,
-        reduce="amax",
-        include_self=True,
-    )
-    block_maximum = maximum_stage.index_select(0, blocks.document_ids)
-    fractions = torch.where(
-        block_maximum.gt(0),
-        blocks.refinement_stages.to(torch.float64)
-        / block_maximum.to(torch.float64).clamp_min(1),
-        torch.zeros_like(blocks.refinement_stages, dtype=torch.float64),
-    )
     return PackedCompactCoefficientRowPDF(
-        torch.exp(
-            fractions
-            * torch.log(endpoints).index_select(0, blocks.document_ids)
+        _fine_to_coarse_log_linear_coefficient_row_weights(
+            blocks.document_offsets,
+            blocks.document_ids,
+            blocks.refinement_stages,
+            source_identities,
+            replay_seed=replay_seed,
         )
     )
 
@@ -906,53 +934,12 @@ def fine_to_coarse_log_linear_complete_coefficient_row_pdf(
     ``CoefficientRowPDFSelection``.
     """
 
-    identities = torch.as_tensor(
-        source_identities,
-        dtype=torch.int64,
-        device=complete.document_ids.device,
-    )
-    document_count = complete.document_offsets.shape[0] - 1
-    match tuple(identities.shape):
-        case (count,) if count == document_count:
-            pass
-        case unsupported:
-            raise ValueError(
-                "log-linear coefficient-row PDF requires exactly one source "
-                f"identity per document, got shape {unsupported!r} for "
-                f"{document_count} documents"
-            )
-    finest_retention = right_closed_counter_uniforms(
-        0,
-        replay_seed,
-        0x4C4F474C494E,
-        identities,
-    )
-
-    maximum_stage = torch.zeros(
-        document_count,
-        dtype=torch.int64,
-        device=complete.document_ids.device,
-    )
-    maximum_stage.scatter_reduce_(
-        0,
+    return _fine_to_coarse_log_linear_coefficient_row_weights(
+        complete.document_offsets,
         complete.document_ids,
         complete.refinement_stages,
-        reduce="amax",
-        include_self=True,
-    )
-    row_maximum_stage = maximum_stage.index_select(
-        0,
-        complete.document_ids,
-    )
-    stage_fraction = torch.where(
-        row_maximum_stage > 0,
-        complete.refinement_stages.to(torch.float64)
-        / row_maximum_stage.to(torch.float64).clamp_min(1.0),
-        torch.zeros_like(complete.refinement_stages, dtype=torch.float64),
-    )
-    return torch.exp(
-        stage_fraction
-        * torch.log(finest_retention).index_select(0, complete.document_ids)
+        source_identities,
+        replay_seed=replay_seed,
     )
 
 
