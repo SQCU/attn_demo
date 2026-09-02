@@ -38,7 +38,6 @@ from codec.task_basis_training_trajectory import (
     write_task_basis_training_trajectory,
 )
 from src.artifact_publication import write_json_atomic
-from tools.retention_context import require_retention_invocation
 
 
 def _load_series_checkpoint(
@@ -108,7 +107,6 @@ def evaluate_training_series(
 ) -> Path:
     """Publish one initial/middle/final evaluation into its configured mapping."""
 
-    require_retention_invocation()
     configuration = loaded_configuration.values
     checkpoint_directory = checkpoint_directory.expanduser().resolve()
     output_directory = (

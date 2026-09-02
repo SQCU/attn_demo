@@ -12,7 +12,6 @@ sys.path.insert(0, str(ROOT))
 
 from codec.sit_configuration_io import LoadedConfiguration, load_configuration
 from tools.eval_sit_task_basis_training_series import evaluate_training_series
-from tools.retention_context import require_retention_invocation
 from tools.train_sit_task_basis import train
 
 
@@ -21,7 +20,6 @@ def run_task_basis_experiment(
 ) -> Path:
     """Train, evaluate every retained checkpoint, and return the figure manifest."""
 
-    require_retention_invocation()
     configuration = loaded_configuration.values
     train(loaded_configuration)
     checkpoint_directory = ROOT / str(

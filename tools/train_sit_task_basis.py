@@ -58,7 +58,6 @@ from src.dnn.modules.epsilon_ztc_estimator import (
     epsilon_ztc_deep_span_objective,
     epsilon_ztc_shallow_span_objective,
 )
-from tools.retention_context import require_retention_invocation
 from tools.task_basis_training_runtime import (
     apply_fp32_training_optimizer_step_,
     bind_fp32_training_optimizer,
@@ -487,7 +486,6 @@ def _gradient_accumulation_update(
 
 
 def train(loaded_configuration: LoadedConfiguration) -> Path:
-    require_retention_invocation()
     experiment = open_task_basis_training_experiment(loaded_configuration)
     configuration = experiment.configuration.values
     configuration_reference = repository_reference(
