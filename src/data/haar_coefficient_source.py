@@ -32,7 +32,7 @@ from .product_refinement import (
     plane_morton_order,
     refinement_schedule_event_rows,
 )
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
 # CONSOLIDATION (2026-08-28): root ordering comes from the one header-owned
@@ -541,8 +541,9 @@ def select_compact_haar_task_basis_layout(
         0, mandatory_blocks
     )
     mandatory_offsets = exclusive_prefix_offsets(mandatory_counts)
+    mandatory_row_owners = packed_owner_ids(mandatory_offsets)
     mandatory_row_blocks = mandatory_blocks.index_select(
-        0, packed_owner_ids(mandatory_offsets)
+        0, mandatory_row_owners
     )
     mandatory_rows = torch.arange(
         int(mandatory_offsets[-1].to(device="cpu")),
@@ -550,7 +551,7 @@ def select_compact_haar_task_basis_layout(
         device=layout.source_shapes.device,
     )
     mandatory_local_positions = mandatory_rows - mandatory_offsets.index_select(
-        0, packed_owner_ids(mandatory_offsets)
+        0, mandatory_row_owners
     )
     mandatory_addresses, mandatory_documents = _compact_haar_block_addresses(
         layout, mandatory_row_blocks, mandatory_local_positions
