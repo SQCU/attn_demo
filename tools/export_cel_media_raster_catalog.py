@@ -7,9 +7,7 @@ import argparse
 from collections.abc import Mapping
 import hashlib
 import math
-import os
 from pathlib import Path
-import shutil
 import sys
 from typing import NamedTuple
 
@@ -19,7 +17,11 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.artifact_publication import file_sha256, write_json_atomic  # noqa: E402
+from src.artifact_publication import (  # noqa: E402
+    atomic_binary_publication,
+    file_sha256,
+    write_json_atomic,
+)
 from src.data.dataset_service import (  # noqa: E402
     DatasetBlobDescriptor,
     make_dataset_descriptor,
@@ -29,6 +31,7 @@ from src.data.raster_catalog_source import (  # noqa: E402
     RASTER_CATALOG_FORMAT,
     RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW,
     RASTER_CATALOG_MEMBER_ENCODING,
+    RASTER_CATALOG_PAYLOAD_BLOB,
     RASTER_CATALOG_RGB_PRESENTATION,
     RASTER_CATALOG_SAMPLE_MAPPING,
 )
@@ -196,87 +199,74 @@ def _source_path(value: str) -> Path:
     return (path if path.is_absolute() else ROOT / path).resolve(strict=True)
 
 
-def _flat_blob_name(ordinal: int, sha256: str) -> str:
-    return f"frame_{ordinal:08d}_{sha256[:16]}.png"
-
-
-def _materialize(source: Path, destination: Path, transfer: str) -> None:
-    match transfer:
-        case "hardlink":
-            os.link(source, destination)
-        case "copy":
-            shutil.copyfile(source, destination)
-        case unsupported:
-            raise ValueError(f"unsupported raster transfer {unsupported!r}")
-
-
 def _publish(
     manifest_path: Path,
     destination: Path,
     dataset_identity: str,
-    transfer: str,
 ) -> Path:
     manifest_payload = manifest_path.read_bytes()
     manifest = _manifest(manifest_payload)
     source_frames = _successful_frames(manifest)
     destination.mkdir(parents=True, exist_ok=False)
     members = []
-    blobs = []
-    for ordinal, frame in enumerate(source_frames):
-        source = _source_path(frame.source_name)
-        if source.suffix.lower() != ".png":
-            raise ValueError(f"cel-media frame is not PNG: {source}")
-        sha256 = file_sha256(source)
-        byte_length = source.stat().st_size
-        with Image.open(source) as image:
-            image.load()
-            if image.format != "PNG" or image.mode != "RGB":
-                raise ValueError(
-                    f"cel-media frame is not native RGB PNG: {source}"
-                )
-            width, height = image.size
-        blob_name = _flat_blob_name(ordinal, sha256)
-        output = destination / blob_name
-        _materialize(source, output, transfer)
-        if output.stat().st_size != byte_length or file_sha256(output) != sha256:
-            raise OSError(f"published raster blob differs: {output}")
-        blobs.append(DatasetBlobDescriptor(blob_name, sha256, byte_length))
-        members.append(
-            {
-                "ordinal": ordinal,
-                "blob_name": blob_name,
-                "sha256": sha256,
-                "byte_length": byte_length,
-                "height": height,
-                "width": width,
-                "runtime_scalar_count": 3,
-                "encoding": {
-                    "case": RASTER_CATALOG_MEMBER_ENCODING,
-                    "image_format": "PNG",
-                    "image_mode": "RGB",
-                },
-                "rgb_presentation": {
-                    "case": RASTER_CATALOG_RGB_PRESENTATION,
-                    "scalar_lane_positions": [0, 1, 2],
-                },
-                "provenance": {
-                    "media_ordinal": frame.media_ordinal,
-                    "media_sha256": frame.media_sha256,
-                    "media_byte_length": frame.media_byte_length,
-                    "media_duration_seconds": frame.media_duration_seconds,
-                    "video_stream": {
-                        "index": frame.video_stream_index,
-                        "width": frame.video_stream_width,
-                        "height": frame.video_stream_height,
-                        "pixel_format": frame.video_stream_pixel_format,
+    payload_path = destination / RASTER_CATALOG_PAYLOAD_BLOB
+    payload_digest = hashlib.sha256()
+    payload_byte_offset = 0
+    with atomic_binary_publication(payload_path) as payload:
+        for ordinal, frame in enumerate(source_frames):
+            source = _source_path(frame.source_name)
+            if source.suffix.lower() != ".png":
+                raise ValueError(f"cel-media frame is not PNG: {source}")
+            with Image.open(source) as image:
+                image.load()
+                if image.format != "PNG" or image.mode != "RGB":
+                    raise ValueError(
+                        f"cel-media frame is not native RGB PNG: {source}"
+                    )
+                width, height = image.size
+            member_digest = hashlib.sha256()
+            member_byte_length = 0
+            with source.open("rb") as source_payload:
+                while chunk := source_payload.read(1024 * 1024):
+                    payload.write(chunk)
+                    payload_digest.update(chunk)
+                    member_digest.update(chunk)
+                    member_byte_length += len(chunk)
+            members.append(
+                {
+                    "ordinal": ordinal,
+                    "byte_offset": payload_byte_offset,
+                    "byte_length": member_byte_length,
+                    "sha256": member_digest.hexdigest(),
+                    "height": height,
+                    "width": width,
+                    "encoding_ordinal": 0,
+                    "rgb_presentation_ordinal": 0,
+                    "provenance": {
+                        "media_ordinal": frame.media_ordinal,
+                        "media_sha256": frame.media_sha256,
+                        "media_byte_length": frame.media_byte_length,
+                        "media_duration_seconds": frame.media_duration_seconds,
+                        "video_stream": {
+                            "index": frame.video_stream_index,
+                            "width": frame.video_stream_width,
+                            "height": frame.video_stream_height,
+                            "pixel_format": frame.video_stream_pixel_format,
+                        },
+                        "requested_timestamp_seconds": (
+                            frame.requested_timestamp_seconds
+                        ),
+                        "sample_index": frame.sample_index,
                     },
-                    "requested_timestamp_seconds": (
-                        frame.requested_timestamp_seconds
-                    ),
-                    "sample_index": frame.sample_index,
-                },
-            }
-        )
+                }
+            )
+            payload_byte_offset += member_byte_length
+    payload_sha256 = payload_digest.hexdigest()
+    if (
+        payload_path.stat().st_size != payload_byte_offset
+        or file_sha256(payload_path) != payload_sha256
+    ):
+        raise OSError("published raster payload differs from streamed bytes")
     catalog_path = destination / CATALOG_BLOB
     write_json_atomic(
         catalog_path,
@@ -291,9 +281,30 @@ def _publish(
                 "media_count": manifest["media_count"],
             },
             "sample_mapping": RASTER_CATALOG_SAMPLE_MAPPING,
-            "amplitude_law": (
-                RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW
-            ),
+            "payload_blob": {
+                "name": RASTER_CATALOG_PAYLOAD_BLOB,
+                "sha256": payload_sha256,
+                "byte_length": payload_byte_offset,
+            },
+            "encodings": [
+                {
+                    "ordinal": 0,
+                    "case": RASTER_CATALOG_MEMBER_ENCODING,
+                    "image_format": "PNG",
+                    "image_mode": "RGB",
+                    "amplitude_law": (
+                        RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW
+                    ),
+                    "runtime_scalar_count": 3,
+                }
+            ],
+            "rgb_presentations": [
+                {
+                    "ordinal": 0,
+                    "case": RASTER_CATALOG_RGB_PRESENTATION,
+                    "scalar_lane_positions": [0, 1, 2],
+                }
+            ],
             "members": members,
         },
         indent=2,
@@ -305,7 +316,17 @@ def _publish(
     )
     published = publish_dataset_descriptor(
         destination,
-        make_dataset_descriptor(dataset_identity, (catalog_blob, *blobs)),
+        make_dataset_descriptor(
+            dataset_identity,
+            (
+                catalog_blob,
+                DatasetBlobDescriptor(
+                    RASTER_CATALOG_PAYLOAD_BLOB,
+                    payload_sha256,
+                    payload_byte_offset,
+                ),
+            ),
+        ),
     )
     return published.descriptor_path
 
@@ -315,11 +336,6 @@ def main() -> None:
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--destination", type=Path, required=True)
     parser.add_argument("--dataset-identity", required=True)
-    parser.add_argument(
-        "--transfer",
-        choices=("hardlink", "copy"),
-        required=True,
-    )
     arguments = parser.parse_args()
     manifest = arguments.manifest.expanduser().resolve(strict=True)
     destination = arguments.destination.expanduser().resolve()
@@ -332,7 +348,6 @@ def main() -> None:
             manifest,
             destination,
             arguments.dataset_identity,
-            arguments.transfer,
         )
     )
 

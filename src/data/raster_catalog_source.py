@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from io import BytesIO
 import hashlib
-from pathlib import Path
 from typing import NamedTuple
 
 from PIL import Image
@@ -30,13 +29,14 @@ from .dataset_service import (
 from .header import (
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,
+    exclusive_prefix_offsets,
     packed_sampled_field_geometry,
     unsigned_remainder,
 )
 from .immutable_artifact_identity import valid_sha256_identity
 
 
-RASTER_CATALOG_FORMAT = "attn_demo_immutable_raster_catalog_v2"
+RASTER_CATALOG_FORMAT = "attn_demo_immutable_raster_catalog_v3"
 RASTER_CATALOG_SAMPLE_MAPPING = (
     "source_identity_uint64_remainder_catalog_cardinality_v1"
 )
@@ -45,6 +45,7 @@ RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW = (
 )
 RASTER_CATALOG_MEMBER_ENCODING = "pillow_interleaved_uint8_v1"
 RASTER_CATALOG_RGB_PRESENTATION = "scalar_lane_positions_to_rgb_v1"
+RASTER_CATALOG_PAYLOAD_BLOB = "raster_payload.bin"
 
 
 class RasterCatalogQueryDepth(NamedTuple):
@@ -84,9 +85,13 @@ class RasterCatalogSource(NamedTuple):
 
     dataset: DatasetClient
     query_depth: RasterCatalogQueryDepth
-    blobs: tuple[DatasetBlobDescriptor, ...]
+    payload_blob: DatasetBlobDescriptor
+    byte_offsets: torch.Tensor
+    byte_lengths: torch.Tensor
+    member_sha256: tuple[str, ...]
     native_shapes: torch.Tensor
     encodings: tuple[RasterCatalogMemberEncoding, ...]
+    encoding_positions: torch.Tensor
     runtime_scalar_counts: torch.Tensor
     rgb_presentation: PackedScalarLaneToRGBPresentation
 
@@ -110,7 +115,7 @@ def raster_catalog_source_configuration_from_mapping(
 
     match source_values:
         case {
-            "case": "immutable_raster_catalog_v2",
+            "case": "immutable_raster_catalog_v3",
             "catalog_blob": str() as catalog_blob,
             "discovery": Mapping() as discovery_values,
             "query_depth": {
@@ -186,9 +191,13 @@ def _raster_catalog_columns(
     catalog_blob: DatasetBlobDescriptor,
     payload: bytes,
 ) -> tuple[
-    tuple[DatasetBlobDescriptor, ...],
+    DatasetBlobDescriptor,
+    torch.Tensor,
+    torch.Tensor,
+    tuple[str, ...],
     torch.Tensor,
     tuple[RasterCatalogMemberEncoding, ...],
+    torch.Tensor,
     torch.Tensor,
     PackedScalarLaneToRGBPresentation,
 ]:
@@ -198,7 +207,7 @@ def _raster_catalog_columns(
         raise ValueError("raster catalog transport identity differs")
     match literal_json_loads(payload):
         case {
-            "format": "attn_demo_immutable_raster_catalog_v2",
+            "format": "attn_demo_immutable_raster_catalog_v3",
             "dataset_identity": str() as dataset_identity,
             "source_manifest": {
                 "format": str() as source_manifest_format,
@@ -209,66 +218,109 @@ def _raster_catalog_columns(
             "sample_mapping": (
                 "source_identity_uint64_remainder_catalog_cardinality_v1"
             ),
-            "amplitude_law": "interleaved_uint8_divide_255_v1",
+            "payload_blob": {
+                "name": str() as payload_blob_name,
+                "sha256": str() as payload_blob_sha256,
+                "byte_length": payload_blob_byte_length_value,
+                **payload_blob_remaining,
+            },
+            "encodings": list() as encoding_values,
+            "rgb_presentations": list() as presentation_values,
             "members": list() as member_values,
             **remaining,
-        } if not remaining:
+        } if not remaining and not payload_blob_remaining:
             pass
         case malformed:
             raise TypeError(f"unsupported immutable raster catalog {malformed!r}")
+    payload_blob_byte_length = _positive_integer(
+        payload_blob_byte_length_value,
+        "raster payload byte length",
+    )
     if (
         dataset_identity != dataset.descriptor.identity
         or not source_manifest_format
         or not title
         or not valid_sha256_identity(source_manifest_sha256)
         or not source_manifest_metadata
+        or payload_blob_name != RASTER_CATALOG_PAYLOAD_BLOB
+        or not valid_sha256_identity(payload_blob_sha256)
+        or not encoding_values
+        or not presentation_values
         or not member_values
     ):
         raise ValueError("immutable raster catalog authority is invalid")
 
     dataset_blobs = {blob.name: blob for blob in dataset.descriptor.blobs}
-    blobs = []
-    native_shapes = []
+    match dataset_blobs.get(payload_blob_name):
+        case DatasetBlobDescriptor(
+            name=declared_name,
+            sha256=declared_sha256,
+            byte_length=declared_byte_length,
+        ) as payload_blob if (
+            declared_name == payload_blob_name
+            and declared_sha256 == payload_blob_sha256
+            and declared_byte_length == payload_blob_byte_length
+        ):
+            pass
+        case malformed:
+            raise ValueError(
+                f"raster payload differs from dataset blob {malformed!r}"
+            )
+    if set(dataset_blobs) != {catalog_blob.name, payload_blob.name}:
+        raise ValueError(
+            "dataset descriptor must contain exactly the catalog and payload"
+        )
+
     encodings = []
-    runtime_scalar_counts = []
-    rgb_lane_positions = []
-    for expected_ordinal, values in enumerate(member_values):
+    for expected_ordinal, values in enumerate(encoding_values):
         match values:
             case {
                 "ordinal": ordinal_value,
-                "blob_name": str() as blob_name,
-                "sha256": str() as sha256,
-                "byte_length": byte_length_value,
-                "height": height_value,
-                "width": width_value,
+                "case": "pillow_interleaved_uint8_v1",
+                "image_format": str() as image_format,
+                "image_mode": str() as image_mode,
+                "amplitude_law": "interleaved_uint8_divide_255_v1",
                 "runtime_scalar_count": runtime_scalar_count_value,
-                "encoding": {
-                    "case": "pillow_interleaved_uint8_v1",
-                    "image_format": str() as image_format,
-                    "image_mode": str() as image_mode,
-                    **encoding_remaining,
-                },
-                "rgb_presentation": {
-                    "case": "scalar_lane_positions_to_rgb_v1",
-                    "scalar_lane_positions": [
-                        red_lane_value,
-                        green_lane_value,
-                        blue_lane_value,
-                    ],
-                    **presentation_remaining,
-                },
-                "provenance": Mapping() as provenance,
-                **member_remaining,
-            } if (
-                not member_remaining
-                and not encoding_remaining
-                and not presentation_remaining
-            ):
-                runtime_scalar_count = _positive_integer(
-                    runtime_scalar_count_value,
-                    "raster runtime scalar count",
+                **encoding_remaining,
+            } if not encoding_remaining:
+                encoding = RasterCatalogMemberEncoding(
+                    image_format,
+                    image_mode,
+                    RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW,
+                    _positive_integer(
+                        runtime_scalar_count_value,
+                        "raster encoding scalar count",
+                    ),
                 )
-                presentation_lanes = tuple(
+            case malformed:
+                raise TypeError(
+                    f"unsupported raster catalog encoding {malformed!r}"
+                )
+        if (
+            _nonnegative_integer(ordinal_value, "raster encoding ordinal")
+            != expected_ordinal
+            or not image_format
+            or not image_mode
+        ):
+            raise ValueError("raster catalog encoding authority is invalid")
+        encodings.append(encoding)
+    if len(encodings) != len(set(encodings)):
+        raise ValueError("raster catalog encoding table contains duplicates")
+
+    presentation_lane_positions = []
+    for expected_ordinal, values in enumerate(presentation_values):
+        match values:
+            case {
+                "ordinal": ordinal_value,
+                "case": "scalar_lane_positions_to_rgb_v1",
+                "scalar_lane_positions": [
+                    red_lane_value,
+                    green_lane_value,
+                    blue_lane_value,
+                ],
+                **presentation_remaining,
+            } if not presentation_remaining:
+                lanes = tuple(
                     _nonnegative_integer(value, "raster RGB presentation lane")
                     for value in (
                         red_lane_value,
@@ -276,77 +328,111 @@ def _raster_catalog_columns(
                         blue_lane_value,
                     )
                 )
-                if (
-                    not image_format
-                    or not image_mode
-                    or any(
-                        lane >= runtime_scalar_count
-                        for lane in presentation_lanes
-                    )
-                ):
-                    raise ValueError(
-                        "raster member encoding or RGB presentation is invalid"
-                    )
-                encoding = RasterCatalogMemberEncoding(
-                    image_format,
-                    image_mode,
-                    RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW,
-                    runtime_scalar_count,
+            case malformed:
+                raise TypeError(
+                    f"unsupported raster RGB presentation {malformed!r}"
                 )
+        if (
+            _nonnegative_integer(
+                ordinal_value,
+                "raster RGB presentation ordinal",
+            )
+            != expected_ordinal
+        ):
+            raise ValueError("raster RGB presentation authority is invalid")
+        presentation_lane_positions.append(lanes)
+    if len(presentation_lane_positions) != len(set(presentation_lane_positions)):
+        raise ValueError(
+            "raster catalog RGB presentation table contains duplicates"
+        )
+
+    byte_offsets = []
+    byte_lengths = []
+    member_sha256 = []
+    native_shapes = []
+    encoding_positions = []
+    runtime_scalar_counts = []
+    rgb_lane_positions = []
+    for expected_ordinal, values in enumerate(member_values):
+        match values:
+            case {
+                "ordinal": ordinal_value,
+                "byte_offset": byte_offset_value,
+                "sha256": str() as sha256,
+                "byte_length": byte_length_value,
+                "height": height_value,
+                "width": width_value,
+                "encoding_ordinal": encoding_ordinal_value,
+                "rgb_presentation_ordinal": presentation_ordinal_value,
+                "provenance": Mapping() as provenance,
+                **member_remaining,
+            } if not member_remaining:
+                pass
             case malformed:
                 raise TypeError(
                     f"unsupported raster catalog member {malformed!r}"
                 )
         ordinal = _nonnegative_integer(ordinal_value, "catalog ordinal")
+        byte_offset = _nonnegative_integer(
+            byte_offset_value,
+            "raster payload byte offset",
+        )
         byte_length = _positive_integer(
             byte_length_value,
             "raster blob byte length",
         )
         height = _positive_integer(height_value, "raster height")
         width = _positive_integer(width_value, "raster width")
+        encoding_ordinal = _nonnegative_integer(
+            encoding_ordinal_value,
+            "raster encoding foreign key",
+        )
+        presentation_ordinal = _nonnegative_integer(
+            presentation_ordinal_value,
+            "raster presentation foreign key",
+        )
         if (
             ordinal != expected_ordinal
-            or not blob_name
-            or Path(blob_name).name != blob_name
-            or blob_name == catalog_blob.name
             or not valid_sha256_identity(sha256)
             or not provenance
+            or encoding_ordinal >= len(encodings)
+            or presentation_ordinal >= len(presentation_lane_positions)
         ):
             raise ValueError(
                 f"raster catalog member {expected_ordinal} authority is invalid"
             )
-        match dataset_blobs.get(blob_name):
-            case DatasetBlobDescriptor(
-                name=declared_name,
-                sha256=declared_sha256,
-                byte_length=declared_byte_length,
-            ) as blob if (
-                declared_name == blob_name
-                and declared_sha256 == sha256
-                and declared_byte_length == byte_length
-            ):
-                blobs.append(blob)
-            case malformed:
-                raise ValueError(
-                    f"raster catalog member differs from dataset blob {malformed!r}"
-                )
+        encoding = encodings[encoding_ordinal]
+        presentation_lanes = presentation_lane_positions[presentation_ordinal]
+        if any(
+            lane >= encoding.runtime_scalar_count
+            for lane in presentation_lanes
+        ):
+            raise ValueError(
+                "raster member presentation exceeds its scalar encoding"
+            )
+        byte_offsets.append(byte_offset)
+        byte_lengths.append(byte_length)
+        member_sha256.append(sha256)
         native_shapes.append((height, width))
-        encodings.append(encoding)
+        encoding_positions.append(encoding_ordinal)
         runtime_scalar_counts.append(encoding.runtime_scalar_count)
         rgb_lane_positions.append(presentation_lanes)
-    blob_names = tuple(blob.name for blob in blobs)
-    expected_blob_names = {catalog_blob.name, *blob_names}
-    if (
-        len(blob_names) != len(set(blob_names))
-        or set(dataset_blobs) != expected_blob_names
-    ):
+    offset_tensor = torch.tensor(byte_offsets, dtype=torch.int64)
+    length_tensor = torch.tensor(byte_lengths, dtype=torch.int64)
+    if not offset_tensor.eq(exclusive_prefix_offsets(length_tensor)[:-1]).all():
         raise ValueError(
-            "dataset descriptor and raster catalog have different blob members"
+            "raster member offsets are not the exact exclusive byte prefix"
         )
+    if int(length_tensor.sum()) != payload_blob.byte_length:
+        raise ValueError("raster member ranges do not cover the whole payload")
     return (
-        tuple(blobs),
+        payload_blob,
+        offset_tensor,
+        length_tensor,
+        tuple(member_sha256),
         torch.tensor(native_shapes, dtype=torch.int64),
         tuple(encodings),
+        torch.tensor(encoding_positions, dtype=torch.int64),
         torch.tensor(runtime_scalar_counts, dtype=torch.int64),
         PackedScalarLaneToRGBPresentation(
             torch.tensor(rgb_lane_positions, dtype=torch.int64)
@@ -392,7 +478,7 @@ def compile_raster_catalog_schedule(
             )
     positions = unsigned_remainder(
         identities,
-        torch.full_like(identities, len(source.blobs)),
+        torch.full_like(identities, source.native_shapes.shape[0]),
     )
     shapes = source.native_shapes.index_select(0, positions)
     runtime_scalar_counts = source.runtime_scalar_counts.index_select(
@@ -438,17 +524,18 @@ def _decode_catalog_member(
     position: int,
     payload: torch.Tensor,
 ) -> torch.Tensor:
-    blob = source.blobs[position]
     encoded = bytes(cpu_tensor_byte_view(payload).view)
     if (
-        len(encoded) != blob.byte_length
-        or hashlib.sha256(encoded).hexdigest() != blob.sha256
+        len(encoded) != int(source.byte_lengths[position])
+        or hashlib.sha256(encoded).hexdigest() != source.member_sha256[position]
     ):
-        raise ValueError(f"raster member {blob.name!r} transport identity differs")
+        raise ValueError(
+            f"raster member {position} transport identity differs"
+        )
     with Image.open(BytesIO(encoded)) as image:
         image.load()
         height, width = source.native_shapes[position].tolist()
-        encoding = source.encodings[position]
+        encoding = source.encodings[int(source.encoding_positions[position])]
         if (
             image.format != encoding.image_format
             or image.mode != encoding.image_mode
@@ -456,7 +543,7 @@ def _decode_catalog_member(
             or image.width != width
         ):
             raise ValueError(
-                f"raster member {blob.name!r} differs from its catalog geometry"
+                f"raster member {position} differs from its catalog geometry"
             )
         values = torch.frombuffer(
             bytearray(image.tobytes()),
@@ -467,7 +554,7 @@ def _decode_catalog_member(
         )
         if values.shape[0] != expected_scalar_count:
             raise ValueError(
-                f"raster member {blob.name!r} byte layout differs from its "
+                f"raster member {position} byte layout differs from its "
                 "declared interleaved scalar encoding"
             )
         return values.reshape(height * width, encoding.runtime_scalar_count)
@@ -492,7 +579,7 @@ def materialize_raster_catalog_sampled_fields(
     position_values = unique_positions.tolist()
     payloads = tuple(
         torch.empty(
-            source.blobs[position].byte_length,
+            int(source.byte_lengths[position]),
             dtype=torch.uint8,
             pin_memory=target_device.type == "cuda",
         )
@@ -502,9 +589,9 @@ def materialize_raster_catalog_sampled_fields(
         source.dataset,
         tuple(
             DatasetByteRange(
-                source.blobs[position].name,
-                0,
-                source.blobs[position].byte_length,
+                source.payload_blob.name,
+                int(source.byte_offsets[position]),
+                int(source.byte_lengths[position]),
             )
             for position in position_values
         ),
@@ -566,6 +653,7 @@ __all__ = [
     "RASTER_CATALOG_FORMAT",
     "RASTER_CATALOG_INTERLEAVED_UINT8_AMPLITUDE_LAW",
     "RASTER_CATALOG_MEMBER_ENCODING",
+    "RASTER_CATALOG_PAYLOAD_BLOB",
     "RASTER_CATALOG_RGB_PRESENTATION",
     "RASTER_CATALOG_SAMPLE_MAPPING",
     "raster_catalog_source_configuration_from_mapping",
