@@ -63,7 +63,7 @@ def task_basis_source_case_from_mapping(
             return audio_chirplet_config_from_mapping(configuration)
         case {
             "name": "orthonormal_haar_2d_v1",
-            "image_haar": Mapping() as configuration,
+            "haar": Mapping() as configuration,
             **remaining,
         } if not remaining:
             return haar_task_basis_config_from_mapping(configuration)

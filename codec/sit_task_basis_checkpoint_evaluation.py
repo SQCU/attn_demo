@@ -28,6 +28,7 @@ from codec.task_basis_experiment import (
 from codec.task_basis_training_contract import (
     task_basis_training_contract,
 )
+from codec.text_terminal_evaluation import consume_text_terminal_artifacts
 from codec.task_basis_evaluation import (
     TaskMetricRelationArrivalQueue,
     concatenate_task_metric_relation_receipts,
@@ -227,10 +228,18 @@ def _consume_required_source_form_artifacts(
                 f"source identities {source_identities!r} at {output_directory}"
             )
         case retained_arrival:
-            receipt = consume_source_form_artifacts(
-                retained_arrival,
-                str(output_directory),
-            )
+            match presentation_configuration:
+                case {"ocr": Mapping(), **_presentation_remaining}:
+                    receipt = consume_text_terminal_artifacts(
+                        retained_arrival,
+                        presentation_configuration,
+                        str(output_directory),
+                    )
+                case _:
+                    receipt = consume_source_form_artifacts(
+                        retained_arrival,
+                        str(output_directory),
+                    )
             match receipt:
                 case {"representatives": list() as representatives}:
                     retained_identities = tuple(

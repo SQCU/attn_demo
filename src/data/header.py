@@ -69,9 +69,12 @@ The one concept-per-definition map:
 from __future__ import annotations
 
 from .haar import (
+    analyze_requested_haar_sampled_fields,
     analyze_requested_haar_support,
     butterfly_fold,
     butterfly_unfold,
+    requested_haar_point_weights,
+    requested_haar_rectangle_weights,
     requested_haar_raster_support,
 )
 from .basis_geometry import (
@@ -99,6 +102,7 @@ from .basis_rejection import (
     uniform_complete_coefficient_row_pdf,
 )
 from .source_sampling import (
+    aligned_ragged_cartesian_product_positions,
     box_muller_normal,
     coordinate_uniforms,
     counter_uniforms,
@@ -356,11 +360,16 @@ from .haar_source_form import (
     finalize_haar_raster_synthesis_accumulator,
     haar_synthesis_geometry,
 )
-from .haar_coefficient_source import compile_haar_task_basis_layout
+from .haar_coefficient_source import (
+    compile_explicit_haar_task_basis_layout,
+    compile_haar_task_basis_layout,
+    PackedHaarDocumentSupport,
+)
 
 
 __all__ = [
     "box_muller_normal",
+    "aligned_ragged_cartesian_product_positions",
     "coordinate_uniforms",
     "counter_uniforms",
     "stacked_axis_records",
@@ -376,6 +385,7 @@ __all__ = [
     "integer_range",
     "float_range",
     "analyze_requested_haar_support",
+    "analyze_requested_haar_sampled_fields",
     "haar_synthesis_geometry",
     "concatenate_offsets",
     "butterfly_unfold",
@@ -524,6 +534,8 @@ __all__ = [
     "compile_audio_chirplet_window_support",
     "complete_task_basis_document_layout",
     "compile_haar_task_basis_layout",
+    "compile_explicit_haar_task_basis_layout",
+    "PackedHaarDocumentSupport",
     "complete_task_basis_documents_from_row_energy",
     "concatenate_geometry_payload_rows",
     "document_coefficient_row_budgets",
@@ -560,6 +572,8 @@ __all__ = [
     "plane_morton_order",
     "restore_finite_product_requested_source_blocks",
     "requested_haar_raster_support",
+    "requested_haar_point_weights",
+    "requested_haar_rectangle_weights",
     "critical_epsilon_field",
     "refinement_topology",
     "right_closed_counter_uniforms",

@@ -181,8 +181,12 @@ def publish_haar_task_basis_evaluation_artifacts(
                 )
             )
             presentation = SourceFormImagePresentation(
-                int(configuration["image_size"]),
-                float(configuration["difference_magnification"]),
+                maximum_display_side=int(
+                    configuration["maximum_display_side"]
+                ),
+                difference_magnification=float(
+                    configuration["difference_magnification"]
+                ),
             )
             return publish_source_form_artifacts(
                 device,

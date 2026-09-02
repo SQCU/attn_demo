@@ -22,7 +22,7 @@ HAAR_SYNTHESIS_LEVEL_COUNT_RECORD = 7100
 
 
 class HaarSynthesisGeometry(NamedTuple):
-    """Decoded-header operands of the two-dimensional Haar functional."""
+    """Decoded-header operands, including each document's Haar level count."""
 
     sampled_field: PackedSampledFieldGeometry
     levels: torch.Tensor
@@ -34,8 +34,8 @@ class HaarRasterSynthesisAccumulator(NamedTuple):
     Decoder coefficient spans are expanded through the orthonormal basis
     directly into ``samples.values``.  No Mallat plane or reconstructed
     coefficient population is retained beside this final raster accumulator.
-    ``levels`` is the one source-owned synthesis operand not represented by
-    the generic sampled-field geometry.
+    ``levels`` is the per-document source-owned synthesis operand not
+    represented by the generic sampled-field geometry.
     """
 
     samples: PackedSampledFields

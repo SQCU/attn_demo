@@ -100,6 +100,16 @@
   is not republished as Haar task semantics. (R11)
 - [x] Every sampled analysis/synthesis field uses one `PackedSampledFields`
   carrier; source products compose only genuinely additional evidence. (R26)
+- [~] TinyStories text is again an enabled Haar population: corpus selection
+  authors one resolution-independent glyph/layout scene, sparse glyph and
+  analytic-background contributions evaluate the requested multiscale basis
+  directly, and rasterization exists only as an optional terminal
+  interpretation. (R87)
+- [~] A uniformly sampled generic raster corpus is again an enabled Haar
+  population. Native raster acquisition is its only source-owned operation;
+  Haar lowering, coefficient selection, embedding, unembedding, decoding,
+  synthesis, metrics, and presentation remain the same shared operations used
+  by the procedural and analytic Haar sources. (R88)
 - [x] Domain matching, undefined named source-form MSE, representative
   selection, and packed-field extraction each have one source-neutral owner.
   The former mixed-radix temporal/covariance metric machinery is deleted, not

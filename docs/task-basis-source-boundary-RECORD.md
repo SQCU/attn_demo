@@ -3179,3 +3179,105 @@ checkpoint evaluation, benchmark, artifact publication, or numerical-quality
 claim was made. This receipt establishes import/configuration integration and
 clean pushed-revision execution only; the retained four-source acceptance run
 remains a separate unfinished AGENDA item.
+
+## R87 — 2026-09-02 — analytic text population recovery opened
+
+Authority — User, 2026-09-02:
+
+> most critically you refused to enable the text dataset and have no reason
+> for this afaict?
+
+> text is also not raster ontologically so grow up. you cna describe all text
+> rendering applications in terms of coefficeint bases just as well as
+> rasterization ,and rasterization to densely materialize then convert a haar
+> image sounds stupid and backwards in like 3 ways. reconcile this antinomy by
+> recovering the functional behavior of the old text renderer without
+> introducing performance pathologies or resolution limits by presuming image
+> fine frequency a priori
+
+Surviving specification evidence —
+`src/data/text_sparse_scene_functional.sml` separates scene authorship from a
+later basis query:
+
+> val authorScene : glyphMetrics -> layoutPolicy -> seed -> text -> scene
+>
+> (* Querying extends one immutable Morton tree; it never re-typesets. *)
+> val querySparseHaar : queryDepth -> scene -> coefficientRows
+
+Archaeology — Git object `e2f3a8c7` contains the last decomposed implementation
+of corpus selection, immutable glyph-coverage slabs, packed text layout, BVH
+construction, sparse glyph-point reduction, analytic background evaluation,
+and point-to-all-Haar-band scatter. Merge `af9b825b` selected the deletion-side
+tree, and `9d2b8d55` had deleted the public text implementation together with
+the old sparse architecture. The current shared task-basis replacement then
+integrated only the procedural Dragon Haar source. This is evidence of an
+unfinished migration, not authority to replace the text functional with a
+dense raster or a new renderer.
+
+State — partial. Recovery is restricted to the source-owned corpus, glyph,
+layout, scene, and direct-basis functionals. Old coefficient archives,
+selection/rejection machinery, Morton serializers, carriers, and model paths
+are not restoration authority. Completion requires the recovered source to
+join current `PackedBasisRows`, PDF-plus-budget selection, training,
+coefficient metrics, and optional terminal presentation in one retained
+end-to-end execution.
+
+## R88 — 2026-09-02 — generic raster population recovery opened
+
+Authority — User, 2026-09-02:
+
+> there's a third data loader which was specified and apaprently deleted, for
+> arbitrary images known only as raster sources, e.g. literally any image ever.
+> include this by using one of the canonical datasets for this package (e.g.
+> the anime reference datasets) sampled uniformly rather than over a distorted
+> a priori selection to ensure that neither text nor dragon curves end up
+> 'entangled' in implementation for the coefficient basis, embedding,
+> unembedding, etc.
+
+Archaeology — the pre-deletion tree contains both
+`src/data/sources/frame_directory.py` and later
+`src/data/sources/frame_sparse_documents.py`, with Sakugabooru and cel/anime
+configuration fragments. The former distorted every source by cover-resizing
+and center-cropping to one fixed square. The latter coupled a generic raster
+field to video-specific transport, sparse-publication, epsilon, and rejection
+machinery. Neither implementation is a second coefficient contract worth
+restoring.
+
+State — partial. Recovery retains only the source capability: a declared
+immutable raster catalog, uniform identity-to-member sampling, native geometry,
+and decoded sampled fields. The current shared Haar layout, PDF-plus-budget
+selection, coefficient preconditioning, model, synthesis, and metric paths are
+the sole downstream contract. A canonical corpus replica and retained
+end-to-end execution are still required.
+
+## R89 — 2026-09-02 — source-neutral Haar convergence implemented
+
+Authority — User, 2026-09-02:
+
+> include this by using one of the canonical datasets for this package (e.g.
+> the anime reference datasets) sampled uniformly rather than over a distorted
+> a priori selection to ensure that neither text nor dragon curves end up
+> 'entangled' in implementation for the coefficient basis, embedding,
+> unembedding, etc.
+
+Implementation state — the procedural Dragon field, coefficient-native text
+scene, and immutable native-raster catalog now meet one
+`PackedHaarDocumentSupport` layout and one shared Haar task-basis plan. Text
+candidate support is a packed ragged event × rectangle relation; selected glyph
+cells, exact rectangle moments, and solid-background moments remain packed and
+never become singleton document products. Raster members enter through the one
+`PackedSampledFields` carrier and the shared packed requested-Haar reduction;
+catalog identities are uniform unsigned remainders over the complete catalog,
+and duplicate member positions share one concurrent pinned dataset read and
+decode within an acquisition.
+
+The model embedding, unembedding, decoder, value loss, PDF-plus-budget
+selection, synthesis, and metric reducers contain no Dragon, text, anime, or
+raster-source branch. Pillow is now a production dependency because native
+raster decoding is part of the production source boundary rather than an
+optional plotting feature.
+
+Evidence state — implementation only. No repository source or configuration
+was executed while this tree was uncommitted. Immutable Utena/Animatrix
+descriptors, measured coefficient-population preconditioning, configuration
+fragments, remote execution, training, and retained figures remain pending.

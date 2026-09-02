@@ -1,39 +1,28 @@
-"""Atomic Haar coefficient documents lowered through the shared task basis."""
+"""Source-neutral Haar coefficient documents lowered through the task basis."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import NamedTuple
 
 import torch
 
-from codec.literal_numeric import literal_integer
-
 from .header import (
-    CompleteTaskBasisDocumentLayout,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
     PackedBasisRowLayout,
-    compile_haar_task_basis_layout,
-)
-from .sources.dragon import (
-    DragonHaarDocumentAuthority,
-    DragonSource,
-    analyze_requested_dragon_haar_rows,
-    dragon_haar_document_authorities,
-    open_source as open_dragon_source,
+    CompleteTaskBasisDocumentLayout,
 )
 
 
 class HaarTaskBasisConfig(NamedTuple):
-    levels: int
     support_rms_law: str
 
 
 class HaarTaskBasisSourcePlan(NamedTuple):
-    """Coefficient-value-free structure and immutable source identities."""
+    """One common Haar layout around an opaque source-authored plan."""
 
-    documents: tuple[DragonHaarDocumentAuthority, ...]
+    source_authority: object
     complete_layout: CompleteTaskBasisDocumentLayout
     source_identities: torch.Tensor
 
@@ -65,82 +54,16 @@ def haar_task_basis_config_from_mapping(
 ) -> HaarTaskBasisConfig:
     match values:
         case {
-            "levels": int() as levels,
             "support_rms_law": (
                 "document_coefficient_row_l2_rms_v1" as support_rms_law
             ),
             **remaining,
         } if not remaining:
-            return HaarTaskBasisConfig(
-                levels=literal_integer(levels, "Haar level count"),
-                support_rms_law=support_rms_law,
-            )
+            return HaarTaskBasisConfig(support_rms_law)
         case unsupported:
             raise TypeError(
                 f"unsupported Haar task-basis configuration {unsupported!r}"
             )
-
-
-def open_haar_task_basis_source(
-    *,
-    dataset_configuration: Mapping[str, object],
-    source_configuration: Mapping[str, object],
-    device: torch.device,
-) -> DragonSource:
-    match dataset_configuration:
-        case {
-            "case": "procedural_source_v1",
-            "identity": "procedural_dragon_v1",
-            **remaining,
-        } if not remaining:
-            pass
-        case values:
-            raise TypeError(f"unsupported Haar dataset configuration {values!r}")
-    match source_configuration:
-        case {
-            "case": "dragon_haar_v1",
-            "parameters": Mapping() as source_values,
-            **remaining,
-        } if not remaining:
-            source = open_dragon_source(
-                config=source_values,
-                device=device,
-            )
-        case values:
-            raise TypeError(f"unsupported Haar source configuration {values!r}")
-    return source
-
-
-def plan_haar_task_basis_source(
-    source: DragonSource,
-    task_basis: HaarTaskBasisConfig,
-    descriptor_width: int,
-    sample_ids: Sequence[int],
-) -> HaarTaskBasisSourcePlan:
-    """Compile complete structure before any coefficient analysis."""
-
-    identities = tuple(int(value) for value in sample_ids)
-    documents = dragon_haar_document_authorities(
-        source,
-        identities,
-        levels=task_basis.levels,
-    )
-    complete_layout = compile_haar_task_basis_layout(
-        tuple(document.shape for document in documents),
-        task_basis.levels,
-        source.authority.channels,
-        descriptor_width,
-        source.execution.device,
-    )
-    return HaarTaskBasisSourcePlan(
-        documents=documents,
-        complete_layout=complete_layout,
-        source_identities=torch.as_tensor(
-            identities,
-            dtype=torch.int64,
-            device=source.execution.device,
-        ),
-    )
 
 
 def compile_requested_haar_task_basis_values(
@@ -160,43 +83,6 @@ def compile_requested_haar_task_basis_values(
     )
 
 
-def materialize_requested_haar_task_basis_values(
-    source: DragonSource,
-    plan: HaarTaskBasisSourcePlan,
-    request: HaarTaskBasisValueRequest,
-) -> torch.Tensor:
-    """Read and analyze only the compiled Haar support union."""
-
-    values = torch.empty(
-        request.addresses.shape[0],
-        source.authority.channels,
-        dtype=source.execution.dtype,
-        device=source.execution.device,
-    )
-    for document_position, document in enumerate(plan.documents):
-        requested_positions = torch.nonzero(
-            request.document_ids.eq(document_position)
-        ).flatten()
-        match requested_positions.shape[0]:
-            case 0:
-                continue
-            case _:
-                requested_values = analyze_requested_dragon_haar_rows(
-                    source,
-                    document,
-                    request.addresses.index_select(
-                        0,
-                        requested_positions,
-                    ),
-                )
-                values.index_copy_(
-                    0,
-                    requested_positions,
-                    requested_values,
-                )
-    return values
-
-
 __all__ = [
     "HaarTaskBasisConfig",
     "HaarTaskBasisSourcePlan",
@@ -204,7 +90,4 @@ __all__ = [
     "compile_requested_haar_task_basis_values",
     "haar_task_basis_config_from_mapping",
     "haar_coefficient_row_boundary",
-    "materialize_requested_haar_task_basis_values",
-    "open_haar_task_basis_source",
-    "plan_haar_task_basis_source",
 ]

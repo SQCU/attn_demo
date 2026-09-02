@@ -1,0 +1,32 @@
+{
+  "presentation": {
+    "members": {
+      "haar_tinystories": {
+        "maximum_display_side": 512,
+        "ocr": {
+          "executable": "tesseract",
+          "page_segmentation_mode": 6,
+          "timeout_seconds": 2.0
+        },
+        "cases": [
+          {
+            "selection": {
+              "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+              "coefficient_row_budget": 4096
+            },
+            "source_identities": [
+              859,
+              735,
+              795,
+              1022,
+              924,
+              927,
+              892,
+              121
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

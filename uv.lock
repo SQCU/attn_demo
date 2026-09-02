@@ -80,6 +80,7 @@ dependencies = [
     { name = "de-fault-transformer", extra = ["quack"] },
     { name = "numpy" },
     { name = "pandas" },
+    { name = "pillow" },
     { name = "tiktoken" },
     { name = "torch", version = "2.13.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux' and sys_platform != 'win32'" },
     { name = "torch", version = "2.13.0+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
@@ -94,7 +95,6 @@ cuda = [
 ]
 viz = [
     { name = "matplotlib" },
-    { name = "pillow" },
 ]
 
 [package.metadata]
@@ -106,7 +106,7 @@ requires-dist = [
     { name = "ninja", marker = "sys_platform == 'linux' and extra == 'cuda'", specifier = ">=1.13" },
     { name = "numpy", specifier = ">=2.2.2" },
     { name = "pandas", specifier = ">=2.2.3" },
-    { name = "pillow", marker = "extra == 'viz'", specifier = ">=10.0" },
+    { name = "pillow", specifier = ">=10.0" },
     { name = "pynvvideocodec", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = "==2.2.0" },
     { name = "tiktoken", specifier = ">=0.8.0" },
     { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32'", specifier = "==2.13.0" },

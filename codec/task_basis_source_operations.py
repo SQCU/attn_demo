@@ -63,8 +63,11 @@ from src.data.header import (
     AudioChirpletSynthesisAccumulator,
     FiniteProductChirpletSynthesisAccumulator,
     FiniteProductSourceDocumentPlan,
+    analyze_requested_haar_sampled_fields,
     compile_finite_product_task_basis_source_blocks,
     compile_finite_product_task_basis_value_request,
+    compile_explicit_haar_task_basis_layout,
+    compile_haar_task_basis_layout,
     PackedBasisEncoderPackets,
     PackedBasisLayout,
     PackedBasisGraphField,
@@ -122,9 +125,6 @@ from src.data.haar_task_basis import (
     HaarTaskBasisConfig,
     compile_requested_haar_task_basis_values,
     haar_coefficient_row_boundary,
-    materialize_requested_haar_task_basis_values,
-    open_haar_task_basis_source,
-    plan_haar_task_basis_source,
 )
 from src.data.motion_chirplet_source_documents import (
     MotionChirpletConfig,
@@ -146,6 +146,31 @@ from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
     task_basis_source_member_by_name,
 )
+from src.data.sources.dragon import (
+    DragonHaarSourcePlan,
+    DragonSource,
+    analyze_requested_dragon_haar_rows,
+    dragon_haar_document_authorities,
+    dragon_source_configuration_from_mapping,
+    materialize_requested_dragon_haar_values,
+    open_source as open_dragon_source,
+)
+from src.data.raster_catalog_source import (
+    RasterCatalogHaarSourcePlan,
+    RasterCatalogSource,
+    compile_raster_catalog_schedule,
+    materialize_raster_catalog_sampled_fields,
+    open_raster_catalog_source,
+    raster_catalog_source_configuration_from_mapping,
+)
+from src.data.tinystories_source import (
+    TinyStoriesHaarSourcePlan,
+    TinyStoriesSource,
+    materialize_requested_tinystories_haar_values,
+    open_tinystories_source,
+    plan_tinystories_haar_source,
+    tinystories_source_configuration_from_mapping,
+)
 from src.dnn.modules.task_basis_operations import (
     execute_epsilon_ztc_candidate_spans,
     prepare_task_basis_document_encoding,
@@ -161,10 +186,6 @@ def open_task_basis_source(
     source_configuration: Mapping[str, object],
     device: torch.device,
 ) -> object:
-    source_operands = {
-        "dataset_configuration": dataset_configuration,
-        "source_configuration": source_configuration,
-    }
     match source_case:
         case AudioChirpletConfig():
             return open_audio_chirplet_source(
@@ -172,14 +193,48 @@ def open_task_basis_source(
                 source_configuration=source_configuration,
             )
         case HaarTaskBasisConfig():
-            return open_haar_task_basis_source(
-                **source_operands,
-                device=device,
-            )
+            match source_configuration:
+                case {"case": "procedural_dragon_sampled_field_v1"}:
+                    configuration = dragon_source_configuration_from_mapping(
+                        dataset_configuration,
+                        source_configuration,
+                    )
+                    return open_dragon_source(
+                        configuration,
+                        device=device,
+                    )
+                case {"case": "tinystories_text_source_v1"}:
+                    configuration = tinystories_source_configuration_from_mapping(
+                        dataset_configuration,
+                        source_configuration,
+                    )
+                    return open_tinystories_source(
+                        configuration,
+                        pin_memory=device.type == "cuda",
+                        device=device,
+                    )
+                case {"case": "immutable_raster_catalog_v1"}:
+                    configuration = (
+                        raster_catalog_source_configuration_from_mapping(
+                            dataset_configuration,
+                            source_configuration,
+                        )
+                    )
+                    return open_raster_catalog_source(configuration)
+                case unsupported:
+                    raise TypeError(
+                        f"unsupported Haar source configuration {unsupported!r}"
+                    )
         case MotionChirpletConfig():
-            return open_motion_chirplet_source(**source_operands)
+            return open_motion_chirplet_source(
+                dataset_configuration=dataset_configuration,
+                source_configuration=source_configuration,
+            )
         case PulseEchoConfig():
-            return open_pulse_echo_source(**source_operands)
+            return open_pulse_echo_source(
+                dataset_configuration=dataset_configuration,
+                source_configuration=source_configuration,
+            )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
@@ -325,28 +380,95 @@ def plan_task_basis_source(
     descriptor_width = int(
         model_configuration["metadata_rvq"]["descriptor_width"]
     )
-    operands = (
-        source,
-        source_case,
-        descriptor_width,
-        sample_ids,
-    )
-    match source_case:
-        case AudioChirpletConfig():
+    match source_case, source:
+        case AudioChirpletConfig(), audio:
             return plan_audio_chirplet_source(
-                source,
+                audio,
                 source_case,
                 descriptor_width,
                 source_configuration,
                 device,
                 sample_ids,
             )
-        case HaarTaskBasisConfig():
-            return plan_haar_task_basis_source(*operands)
-        case MotionChirpletConfig():
-            return plan_motion_chirplet_source(*operands, device)
-        case PulseEchoConfig():
-            return plan_pulse_echo_source(*operands, device)
+        case HaarTaskBasisConfig(), DragonSource() as dragon:
+            identities = tuple(int(value) for value in sample_ids)
+            documents = dragon_haar_document_authorities(
+                dragon,
+                identities,
+                levels=dragon.haar.levels,
+            )
+            return HaarTaskBasisSourcePlan(
+                source_authority=DragonHaarSourcePlan(documents),
+                complete_layout=compile_haar_task_basis_layout(
+                    torch.tensor(
+                        tuple(document.shape for document in documents),
+                        dtype=torch.int64,
+                    ),
+                    dragon.haar.levels,
+                    dragon.authority.channels,
+                    descriptor_width,
+                    device,
+                ),
+                source_identities=torch.as_tensor(
+                    identities,
+                    dtype=torch.int64,
+                    device=device,
+                ),
+            )
+        case HaarTaskBasisConfig(), TinyStoriesSource() as text:
+            identities = torch.as_tensor(
+                tuple(int(value) for value in sample_ids),
+                dtype=torch.int64,
+            )
+            text_plan = plan_tinystories_haar_source(
+                text,
+                identities,
+                device,
+            )
+            query = text_plan.schedule.geometry.initial_query
+            return HaarTaskBasisSourcePlan(
+                source_authority=text_plan,
+                complete_layout=compile_explicit_haar_task_basis_layout(
+                    text_plan.addresses.support,
+                    3,
+                    descriptor_width,
+                    device,
+                ),
+                source_identities=identities.to(device=device),
+            )
+        case HaarTaskBasisConfig(), RasterCatalogSource() as raster:
+            identities = torch.as_tensor(
+                tuple(int(value) for value in sample_ids),
+                dtype=torch.int64,
+            )
+            schedule = compile_raster_catalog_schedule(raster, identities)
+            return HaarTaskBasisSourcePlan(
+                source_authority=RasterCatalogHaarSourcePlan(schedule),
+                complete_layout=compile_haar_task_basis_layout(
+                    schedule.native_shapes,
+                    schedule.query_depths,
+                    3,
+                    descriptor_width,
+                    device,
+                ),
+                source_identities=identities.to(device=device),
+            )
+        case MotionChirpletConfig(), motion:
+            return plan_motion_chirplet_source(
+                motion,
+                source_case,
+                descriptor_width,
+                sample_ids,
+                device,
+            )
+        case PulseEchoConfig(), pulse_echo:
+            return plan_pulse_echo_source(
+                pulse_echo,
+                source_case,
+                descriptor_width,
+                sample_ids,
+                device,
+            )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
@@ -665,14 +787,87 @@ def _acquire_task_basis_source_values(
                 chirplet,
                 device=device,
             )
-        case HaarTaskBasisConfig(), HaarTaskBasisSourcePlan() as plan:
-            return materialize_requested_haar_task_basis_values(
-                source,
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisSourcePlan(
+                source_authority=DragonHaarSourcePlan() as dragon_plan,
+            ) as plan,
+        ):
+            match source:
+                case DragonSource() as dragon:
+                    return materialize_requested_dragon_haar_values(
+                        dragon,
+                        dragon_plan,
+                        compile_requested_haar_task_basis_values(
+                            plan,
+                            complete_row_storage_positions,
+                        ),
+                    )
+                case unsupported:
+                    raise TypeError(
+                        "Dragon Haar plan is paired with another source "
+                        f"{unsupported!r}"
+                    )
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisSourcePlan(
+                source_authority=TinyStoriesHaarSourcePlan() as text_plan,
+            ) as plan,
+        ):
+            match source:
+                case TinyStoriesSource() as text:
+                    return materialize_requested_tinystories_haar_values(
+                        text,
+                        text_plan,
+                        compile_requested_haar_task_basis_values(
+                            plan,
+                            complete_row_storage_positions,
+                        ),
+                        device,
+                    )
+                case unsupported:
+                    raise TypeError(
+                        "TinyStories Haar plan is paired with another source "
+                        f"{unsupported!r}"
+                    )
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisSourcePlan(
+                source_authority=RasterCatalogHaarSourcePlan() as raster_plan,
+            ) as plan,
+        ):
+            match source:
+                case RasterCatalogSource() as raster:
+                    pass
+                case unsupported:
+                    raise TypeError(
+                        "raster Haar plan is paired with another source "
+                        f"{unsupported!r}"
+                    )
+            request = compile_requested_haar_task_basis_values(
                 plan,
-                compile_requested_haar_task_basis_values(
-                    plan,
-                    complete_row_storage_positions,
-                ),
+                complete_row_storage_positions,
+            )
+            documents = torch.unique(request.document_ids, sorted=True)
+            sampled = materialize_raster_catalog_sampled_fields(
+                raster,
+                raster_plan.schedule,
+                documents,
+                device,
+            )
+            local_document_ids = torch.searchsorted(
+                documents,
+                request.document_ids,
+            )
+            cpu_documents = documents.to(device="cpu")
+            return analyze_requested_haar_sampled_fields(
+                sampled,
+                request.addresses,
+                local_document_ids,
+                raster_plan.schedule.query_depths.index_select(
+                    0,
+                    cpu_documents,
+                ).to(device=device),
             )
         case (
             MotionChirpletConfig() | PulseEchoConfig(),

@@ -27,6 +27,10 @@ from codec.task_basis_selection_serialization import (
     coefficient_row_budget_mapping,
 )
 from codec.task_basis_quality import quality_metric_case
+from codec.text_terminal_evaluation import (
+    TextTerminalMetricsReceipt,
+    text_terminal_metrics_receipt,
+)
 from src.data.header import (
     CompleteCoefficientRowPDFProducer,
     UniformIntegerCoefficientRowBudgetDistribution,
@@ -51,6 +55,7 @@ class TaskBasisArtifactReceipt(NamedTuple):
     selection_replay_seed: int
     source_identities: tuple[int, ...]
     paths: tuple[Path, ...]
+    terminal_text_metrics: TextTerminalMetricsReceipt | None
 
 
 class _RepresentativeArtifactReceipt(NamedTuple):
@@ -166,6 +171,20 @@ def _mapping_paths(
             )
 
 
+def _image_shape(value: object, scope: str) -> tuple[int, int]:
+    match value:
+        case [height_value, width_value]:
+            height = literal_integer(height_value, f"{scope} height")
+            width = literal_integer(width_value, f"{scope} width")
+        case malformed:
+            raise TypeError(f"{scope} is not a two-axis shape: {malformed!r}")
+    match height > 0 and width > 0:
+        case True:
+            return height, width
+        case False:
+            raise ValueError(f"{scope} is not positive: {(height, width)!r}")
+
+
 def _representative_artifact_receipt(
     artifact_case: str,
     representative: object,
@@ -180,12 +199,21 @@ def _representative_artifact_receipt(
                 "source_identity": source_identity_value,
                 "document_index": document_index_value,
                 "source_form_images": Mapping() as images,
+                "native_shape": native_shape_value,
+                "display_shape": display_shape_value,
+                "rgb_histogram_figure": str() as histogram_figure,
+                **remaining,
             },
-        ):
-            references = _mapping_paths(
-                images,
-                ("target", "reconstruction", "difference"),
+        ) if not remaining:
+            references = (
+                *_mapping_paths(
+                    images,
+                    ("target", "reconstruction", "difference"),
+                ),
+                _repository_reference(histogram_figure),
             )
+            _image_shape(native_shape_value, "native image shape")
+            _image_shape(display_shape_value, "display image shape")
             literal_integer_fields = (
                 (document_index_value, "image representative document index"),
             )
@@ -326,31 +354,56 @@ def task_basis_artifact_receipt(
             "representatives": list() as representatives,
             **remaining,
         }:
-            coefficient_row_budget = coefficient_row_budget_from_mapping(
-                remaining,
-                "artifact",
-            )
-            complete_coefficient_pdf_producer = (
-                complete_coefficient_row_pdf_producer_from_value(
-                    selection_value,
-                    "artifact",
-                )
-            )
-            if dict(remaining) != coefficient_row_budget_mapping(
-                coefficient_row_budget
-            ):
-                raise TypeError(
-                    "source-selected artifact has undeclared fields: "
-                    f"{remaining!r}"
-                )
-            _four_times_difference_magnification(
-                difference_magnification_value,
-                "source-form difference magnification",
-            )
+            pass
         case malformed:
             raise TypeError(
                 f"evaluation artifact receipt is malformed: {malformed!r}"
             )
+    match remaining:
+        case {
+            "terminal_text_metrics": terminal_text_metric_value,
+            **budget_values,
+        }:
+            has_terminal_text_metrics = True
+        case {"coefficient_row_budget": _, **budget_remaining} if (
+            not budget_remaining
+        ):
+            terminal_text_metric_value = None
+            has_terminal_text_metrics = False
+            budget_values = remaining
+        case {
+            "coefficient_row_budget_distribution": _,
+            **budget_remaining,
+        } if not budget_remaining:
+            terminal_text_metric_value = None
+            has_terminal_text_metrics = False
+            budget_values = remaining
+        case malformed:
+            raise TypeError(
+                "source-selected artifact has neither an exact budget nor "
+                f"OCR-plus-budget product: {malformed!r}"
+            )
+    coefficient_row_budget = coefficient_row_budget_from_mapping(
+        budget_values,
+        "artifact",
+    )
+    complete_coefficient_pdf_producer = (
+        complete_coefficient_row_pdf_producer_from_value(
+            selection_value,
+            "artifact",
+        )
+    )
+    if dict(budget_values) != coefficient_row_budget_mapping(
+        coefficient_row_budget
+    ):
+        raise TypeError(
+            "source-selected artifact has undeclared fields: "
+            f"{budget_values!r}"
+        )
+    _four_times_difference_magnification(
+        difference_magnification_value,
+        "source-form difference magnification",
+    )
     match representatives:
         case [_first, *_remaining]:
             retained_representatives = tuple(
@@ -368,6 +421,18 @@ def task_basis_artifact_receipt(
             )
         case []:
             raise ValueError("evaluation artifact receipt is empty")
+    source_identities = tuple(
+        representative.source_identity
+        for representative in retained_representatives
+    )
+    match has_terminal_text_metrics, terminal_text_metric_value:
+        case False, _:
+            terminal_text_metrics = None
+        case True, metric_value:
+            terminal_text_metrics = text_terminal_metrics_receipt(
+                metric_value,
+                source_identities,
+            )
     return TaskBasisArtifactReceipt(
         source_case=source_case,
         publication_case=publication_case,
@@ -379,11 +444,9 @@ def task_basis_artifact_receipt(
             selection_replay_seed,
             "artifact selection replay seed",
         ),
-        source_identities=tuple(
-            representative.source_identity
-            for representative in retained_representatives
-        ),
+        source_identities=source_identities,
         paths=paths,
+        terminal_text_metrics=terminal_text_metrics,
     )
 
 

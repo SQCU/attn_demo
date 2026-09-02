@@ -91,3 +91,31 @@
 > priors is a point of extreme confusion which is more important than 'not
 > knowing how to use our eps ztc estimaor field like a prior over probability
 > of inclusion of coefficient blocks'
+
+## User, 2026-09-02 — restore the text population from the commit tree
+
+> most critically you refused to enable the text dataset and have no reason
+> for this afaict?
+
+> why is there an implementatino boundary instead of reimplementing and
+> undisabling things that were in the commit tree and then mangled later?
+
+## User, 2026-09-02 — text is an analytic scene, not a compulsory raster
+
+> text is also not raster ontologically so grow up. you cna describe all text
+> rendering applications in terms of coefficeint bases just as well as
+> rasterization ,and rasterization to densely materialize then convert a haar
+> image sounds stupid and backwards in like 3 ways. reconcile this antinomy by
+> recovering the functional behavior of the old text renderer without
+> introducing performance pathologies or resolution limits by presuming image
+> fine frequency a priori
+
+## User, 2026-09-02 — restore the generic raster-source control population
+
+> there's a third data loader which was specified and apaprently deleted, for
+> arbitrary images known only as raster sources, e.g. literally any image ever.
+> include this by using one of the canonical datasets for this package (e.g.
+> the anime reference datasets) sampled uniformly rather than over a distorted
+> a priori selection to ensure that neither text nor dragon curves end up
+> 'entangled' in implementation for the coefficient basis, embedding,
+> unembedding, etc.

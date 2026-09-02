@@ -42,7 +42,7 @@
     "training_trajectory_replay_seed": 92758,
     "members": {
       "haar_dragon": {
-        "image_size": 512,
+        "maximum_display_side": 512,
         "cases": [
           {
             "selection": {

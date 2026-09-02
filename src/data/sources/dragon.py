@@ -12,6 +12,7 @@ from src.data.header import (
     analyze_requested_haar_support,
     requested_haar_raster_support,
 )
+from src.data.haar_task_basis import HaarTaskBasisValueRequest
 
 
 class BoundedLogAreaDragonGeometry(NamedTuple):
@@ -34,8 +35,22 @@ class DragonAcquisitionAuthority(NamedTuple):
     crinkle_resolution: int
     channels: int
     sampling_seed: int
-    scalar_dtype: str
+    scalar_dtype: torch.dtype
     geometry: BoundedLogAreaDragonGeometry
+
+
+class FixedDragonHaarLevelLaw(NamedTuple):
+    """Source-owned fixed hierarchy depth for procedural Dragon documents."""
+
+    levels: int
+
+
+class DragonSourceConfiguration(NamedTuple):
+    """Pure configuration realized before disposable renderer construction."""
+
+    authority: DragonAcquisitionAuthority
+    haar: FixedDragonHaarLevelLaw
+    maximum_sampling_points_per_call: int
 
 
 class DragonExecutionContext(NamedTuple):
@@ -51,6 +66,7 @@ class DragonSource(NamedTuple):
     """One immutable acquisition authority paired with disposable execution."""
 
     authority: DragonAcquisitionAuthority
+    haar: FixedDragonHaarLevelLaw
     execution: DragonExecutionContext
 
 
@@ -62,13 +78,40 @@ class DragonHaarDocumentAuthority(NamedTuple):
     levels: int
 
 
-def open_source(
-    *,
-    config: Mapping[str, object],
-    device: torch.device,
-) -> DragonSource:
-    """Open the one declared dragon sampling case without behavior capture."""
+class DragonHaarSourcePlan(NamedTuple):
+    """Aligned procedural documents behind the common Haar source plan."""
 
+    documents: tuple[DragonHaarDocumentAuthority, ...]
+
+
+def dragon_source_configuration_from_mapping(
+    dataset_configuration: Mapping[str, object],
+    source_configuration: Mapping[str, object],
+) -> DragonSourceConfiguration:
+    """Realize the exact procedural Dragon source and its Haar depth law."""
+
+    match dataset_configuration:
+        case {
+            "case": "procedural_source_v1",
+            "identity": "procedural_dragon_v1",
+            **remaining,
+        } if not remaining:
+            pass
+        case malformed:
+            raise TypeError(
+                f"unsupported Dragon dataset configuration {malformed!r}"
+            )
+    match source_configuration:
+        case {
+            "case": "procedural_dragon_sampled_field_v1",
+            "parameters": Mapping() as config,
+            **remaining,
+        } if not remaining:
+            pass
+        case malformed:
+            raise TypeError(
+                f"unsupported Dragon source configuration {malformed!r}"
+            )
     match config:
         case {
             "mesh_pool_size": mesh_pool_size_value,
@@ -78,6 +121,10 @@ def open_source(
             "channels": channels_value,
             "sampling_seed": sampling_seed_value,
             "dtype": "float32",
+            "haar": {
+                "levels": levels_value,
+                **haar_remaining,
+            },
             "geometry": {
                 "sampling": "bounded_log_area_v1",
                 "shapes": list() as shape_values,
@@ -90,8 +137,8 @@ def open_source(
             },
             **remaining,
         }:
-            match tuple(remaining), tuple(geometry_remaining):
-                case (), ():
+            match tuple(remaining), tuple(haar_remaining), tuple(geometry_remaining):
+                case (), (), ():
                     pass
                 case unsupported:
                     raise TypeError(
@@ -112,6 +159,7 @@ def open_source(
     )
     channels = literal_integer(channels_value, "dragon channel count")
     sampling_seed = literal_integer(sampling_seed_value, "dragon sampling seed")
+    levels = literal_integer(levels_value, "Dragon Haar level count")
     explicit_shapes = []
     for ordinal, shape in enumerate(shape_values):
         match shape:
@@ -153,13 +201,6 @@ def open_source(
         "dragon dimension quantum",
     )
 
-    sheets = dragonviews.sheet_pool(
-        mesh_pool_size,
-        mesh_seed,
-        device,
-        crinkle_res=crinkle_resolution,
-        dtype=torch.float32,
-    )
     geometry = BoundedLogAreaDragonGeometry(
         explicit_shapes=tuple(explicit_shapes),
         minimum_coefficients=minimum_coefficients,
@@ -168,7 +209,9 @@ def open_source(
         maximum_aspect_ratio=maximum_aspect_ratio,
         dimension_quantum=dimension_quantum,
     )
-    return DragonSource(
+    if levels < 0:
+        raise ValueError("Dragon Haar level count must be nonnegative")
+    return DragonSourceConfiguration(
         authority=DragonAcquisitionAuthority(
             dataset_identity="procedural_dragon_v1",
             mesh_pool_size=mesh_pool_size,
@@ -176,14 +219,38 @@ def open_source(
             crinkle_resolution=crinkle_resolution,
             channels=channels,
             sampling_seed=sampling_seed,
-            scalar_dtype="float32",
+            scalar_dtype=torch.float32,
             geometry=geometry,
         ),
+        haar=FixedDragonHaarLevelLaw(levels),
+        maximum_sampling_points_per_call=maximum_points,
+    )
+
+
+def open_source(
+    configuration: DragonSourceConfiguration,
+    *,
+    device: torch.device,
+) -> DragonSource:
+    """Construct disposable renderer state from one pure Dragon product."""
+
+    authority = configuration.authority
+    return DragonSource(
+        authority=authority,
+        haar=configuration.haar,
         execution=DragonExecutionContext(
-            sheets=sheets,
-            maximum_sampling_points_per_call=maximum_points,
+            sheets=dragonviews.sheet_pool(
+                authority.mesh_pool_size,
+                authority.mesh_seed,
+                device,
+                crinkle_res=authority.crinkle_resolution,
+                dtype=authority.scalar_dtype,
+            ),
+            maximum_sampling_points_per_call=(
+                configuration.maximum_sampling_points_per_call
+            ),
             device=device,
-            dtype=torch.float32,
+            dtype=authority.scalar_dtype,
         ),
     )
 
@@ -365,6 +432,40 @@ def analyze_requested_dragon_haar_rows(
         support_offsets,
         requested_row_inverse,
     )
+
+
+def materialize_requested_dragon_haar_values(
+    source: DragonSource,
+    plan: DragonHaarSourcePlan,
+    request: HaarTaskBasisValueRequest,
+) -> torch.Tensor:
+    """Evaluate one common Haar request through procedural Dragon fields."""
+
+    values = torch.empty(
+        request.addresses.shape[0],
+        source.authority.channels,
+        dtype=source.execution.dtype,
+        device=source.execution.device,
+    )
+    for document_position, document in enumerate(plan.documents):
+        requested_positions = torch.nonzero(
+            request.document_ids.eq(document_position)
+        ).flatten()
+        match requested_positions.shape[0]:
+            case 0:
+                continue
+            case _:
+                requested_values = analyze_requested_dragon_haar_rows(
+                    source,
+                    document,
+                    request.addresses.index_select(0, requested_positions),
+                )
+                values.index_copy_(
+                    0,
+                    requested_positions,
+                    requested_values,
+                )
+    return values
 
 
 def sample_dragon_points(

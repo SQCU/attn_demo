@@ -15,6 +15,7 @@ from src.data.header import PackedSampledFields
 
 RGB_HISTOGRAM_BIN_COUNT = 64
 IMAGE_METRIC_EPSILON = 1.0e-8
+IMAGE_HISTOGRAM_CHUNK_PIXELS = 262144
 
 
 def rgb_histogram_probabilities(
@@ -27,23 +28,36 @@ def rgb_histogram_probabilities(
     histograms = []
     for field in fields:
         channel_count = field.shape[-1]
-        finite = torch.nan_to_num(
-            field.to(torch.float32),
-            nan=0.0,
-            posinf=1.0,
-            neginf=0.0,
-        ).clamp(0.0, 1.0)
-        indices = (finite * bin_count).to(torch.int64).clamp_max(
-            bin_count - 1
+        pixels = field.reshape(-1, channel_count)
+        counts = torch.zeros(
+            (channel_count, bin_count),
+            dtype=torch.int64,
+            device=field.device,
         )
-        channels = []
-        for channel in range(channel_count):
-            counts = torch.bincount(
-                indices[..., channel].reshape(-1),
-                minlength=bin_count,
-            ).to(torch.float64)
-            channels.append(counts / counts.sum().clamp_min(1.0))
-        histograms.append(torch.stack(tuple(channels)))
+        for begin in range(0, pixels.shape[0], IMAGE_HISTOGRAM_CHUNK_PIXELS):
+            chunk = torch.nan_to_num(
+                pixels[
+                    begin : begin + IMAGE_HISTOGRAM_CHUNK_PIXELS
+                ].to(torch.float32),
+                nan=0.0,
+                posinf=1.0,
+                neginf=0.0,
+            ).clamp(0.0, 1.0)
+            indices = (chunk * bin_count).to(torch.int64).clamp_max(
+                bin_count - 1
+            )
+            for channel in range(channel_count):
+                counts[channel].add_(
+                    torch.bincount(
+                        indices[:, channel],
+                        minlength=bin_count,
+                    )
+                )
+        floating_counts = counts.to(torch.float64)
+        histograms.append(
+            floating_counts
+            / floating_counts.sum(-1, keepdim=True).clamp_min(1.0)
+        )
     return torch.stack(tuple(histograms))
 
 
@@ -238,6 +252,7 @@ def image_source_form_interpretation(
 
 
 __all__ = [
+    "IMAGE_HISTOGRAM_CHUNK_PIXELS",
     "IMAGE_METRIC_EPSILON",
     "RGB_HISTOGRAM_BIN_COUNT",
     "image_source_form_interpretation",

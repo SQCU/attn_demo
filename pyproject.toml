@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.2.2",
     "pandas>=2.2.3",
+    "pillow>=10.0",
     "tiktoken>=0.8.0",
     "torch==2.13.0",
     "dc-attention",
@@ -28,8 +29,6 @@ cuda = [
 # plotting is not needed to train or sample. `uv sync --extra viz` if you want figures.
 viz = [
     "matplotlib>=3.8",
-    # tools/render_sample_pages.py sets the stand-in text through FreeType.
-    "pillow>=10.0",
 ]
 
 [[tool.uv.index]]

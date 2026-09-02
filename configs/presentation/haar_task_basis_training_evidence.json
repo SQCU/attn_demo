@@ -2,7 +2,7 @@
   "presentation": {
     "members": {
       "haar_dragon": {
-        "image_size": 512,
+        "maximum_display_side": 512,
         "cases": [
           {
             "selection": {

@@ -8,8 +8,7 @@
     "haar_dragon": {
       "task_basis_source": {
         "name": "orthonormal_haar_2d_v1",
-        "image_haar": {
-          "levels": 3,
+        "haar": {
           "support_rms_law": "document_coefficient_row_l2_rms_v1"
         }
       },
@@ -39,7 +38,7 @@
         ]
       },
       "source": {
-        "case": "dragon_haar_v1",
+        "case": "procedural_dragon_sampled_field_v1",
         "parameters": {
           "mesh_pool_size": 12,
           "mesh_seed": 20260826,
@@ -48,6 +47,9 @@
           "channels": 3,
           "sampling_seed": 20260826,
           "dtype": "float32",
+          "haar": {
+            "levels": 3
+          },
           "geometry": {
             "sampling": "bounded_log_area_v1",
             "shapes": [],

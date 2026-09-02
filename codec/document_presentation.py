@@ -59,7 +59,7 @@ class SourceFormArtifactIdentity(NamedTuple):
 class SourceFormImagePresentation(NamedTuple):
     """Exact raster presentation operands; no inactive media fields."""
 
-    size: int
+    maximum_display_side: int
     difference_magnification: float
 
 
@@ -129,23 +129,38 @@ def target_amplitude_denominator(target: torch.Tensor) -> torch.Tensor:
     return target.abs().amax().clamp_min(torch.finfo(torch.float32).tiny)
 
 
-def _bounded_rgb_rasters(
-    fields: tuple[torch.Tensor, ...],
+def _bounded_rgb_raster(
+    field: torch.Tensor,
     *,
-    size: int,
+    maximum_display_side: int,
 ) -> torch.Tensor:
-    rasters = []
-    for field in fields:
-        raster = field.permute(2, 0, 1)
-        rasters.append(
-            torch_functional.interpolate(
+    """Bound one terminal raster without changing its native aspect ratio."""
+
+    height, width, _ = field.shape
+    longest = max(height, width)
+    match longest > maximum_display_side:
+        case True:
+            display_height = max(
+                1,
+                round(height * maximum_display_side / longest),
+            )
+            display_width = max(
+                1,
+                round(width * maximum_display_side / longest),
+            )
+        case False:
+            display_height, display_width = height, width
+    raster = field.permute(2, 0, 1)
+    match (display_height, display_width) == (height, width):
+        case True:
+            return raster
+        case False:
+            return torch_functional.interpolate(
                 raster[None],
-                size=(size, size),
+                size=(display_height, display_width),
                 mode="bilinear",
                 align_corners=False,
-            )[0].permute(1, 2, 0)
-        )
-    return torch.stack(tuple(rasters))
+            )[0]
 
 
 def source_form_image_stream(
@@ -153,48 +168,90 @@ def source_form_image_stream(
     reconstruction_fields: tuple[torch.Tensor, ...],
     presentation: SourceFormImagePresentation,
 ) -> tuple[tuple[str, torch.Tensor], ...]:
-    """Bound selected raster forms and retain target/reconstruction/difference."""
+    """Pack rectangular terminal pages and native-field RGB histograms."""
 
-    size, difference_magnification = presentation
-    target_images = _bounded_rgb_rasters(target_fields, size=size)
-    reconstruction_images = _bounded_rgb_rasters(
-        reconstruction_fields,
-        size=size,
+    maximum_display_side, difference_magnification = presentation
+    target_images = tuple(
+        _bounded_rgb_raster(
+            field,
+            maximum_display_side=maximum_display_side,
+        )
+        for field in target_fields
     )
-    difference_images = signed_difference_false_color(
-        (target_images - reconstruction_images) * difference_magnification
+    reconstruction_images = tuple(
+        _bounded_rgb_raster(
+            field,
+            maximum_display_side=maximum_display_side,
+        )
+        for field in reconstruction_fields
     )
-    target_histograms = rgb_histogram_probabilities(
-        tuple(image for image in target_images)
+    difference_images = tuple(
+        signed_difference_false_color(
+            (target.permute(1, 2, 0) - reconstruction.permute(1, 2, 0))
+            * difference_magnification
+        ).permute(2, 0, 1)
+        for target, reconstruction in zip(
+            target_images,
+            reconstruction_images,
+            strict=True,
+        )
     )
-    reconstruction_histograms = rgb_histogram_probabilities(
-        tuple(image for image in reconstruction_images)
+    device = target_images[0].device
+    image_shapes = torch.tensor(
+        tuple((image.shape[1], image.shape[2]) for image in target_images),
+        dtype=torch.int64,
+        device=device,
+    )
+    native_shapes = torch.tensor(
+        tuple((field.shape[0], field.shape[1]) for field in target_fields),
+        dtype=torch.int64,
+        device=device,
+    )
+    scalar_counts = image_shapes.prod(1) * 3
+    scalar_offsets = torch.cat(
+        (
+            scalar_counts.new_zeros((1,)),
+            scalar_counts.cumsum(0),
+        )
     )
     return (
+        ("source_form_image_native_shapes", native_shapes),
+        ("source_form_image_display_shapes", image_shapes),
+        ("source_form_image_scalar_offsets", scalar_offsets),
         (
             "target_source_form_images",
-            target_images.permute(0, 3, 1, 2).clamp(0.0, 1.0),
+            torch.cat(tuple(image.reshape(-1) for image in target_images)).clamp(
+                0.0,
+                1.0,
+            ),
         ),
         (
             "reconstruction_source_form_images",
-            reconstruction_images.permute(0, 3, 1, 2).clamp(0.0, 1.0),
+            torch.cat(
+                tuple(image.reshape(-1) for image in reconstruction_images)
+            ).clamp(0.0, 1.0),
         ),
         (
             "difference_source_form_images",
-            difference_images.permute(0, 3, 1, 2).clamp(0.0, 1.0),
+            torch.cat(
+                tuple(image.reshape(-1) for image in difference_images)
+            ).clamp(0.0, 1.0),
         ),
         (
             "rgb_histogram_bin_count",
             torch.tensor(
                 [RGB_HISTOGRAM_BIN_COUNT],
                 dtype=torch.int64,
-                device=target_images.device,
+                device=device,
             ),
         ),
-        ("target_rgb_histogram_probability", target_histograms),
+        (
+            "target_rgb_histogram_probability",
+            rgb_histogram_probabilities(target_fields),
+        ),
         (
             "reconstruction_rgb_histogram_probability",
-            reconstruction_histograms,
+            rgb_histogram_probabilities(reconstruction_fields),
         ),
     )
 
@@ -419,11 +476,12 @@ def _write_rgb_plane(
     output_path: Path,
     values: Sequence[float | int],
     *,
-    size: int,
+    height: int,
+    width: int,
 ) -> None:
     pixels = (
         torch.tensor(values, dtype=torch.float32)
-        .view(3, size, size)
+        .view(3, height, width)
         .permute(1, 2, 0)
         .clamp(0.0, 1.0)
         .mul(255.0)
@@ -526,14 +584,29 @@ def _write_waveform(
 def _consume_image_representative(
     values: Mapping[str, Sequence[float | int]],
     identity: SourceFormArtifactIdentity,
-    presentation: SourceFormImagePresentation,
     output: Path,
     position: int,
     prefix: str,
 ) -> dict[str, object]:
-    scalar_count = 3 * presentation.size * presentation.size
-    begin = position * scalar_count
-    end = begin + scalar_count
+    shape_begin = 2 * position
+    native_shape = tuple(
+        int(value)
+        for value in values["source_form_image_native_shapes"][
+            shape_begin : shape_begin + 2
+        ]
+    )
+    display_shape = tuple(
+        int(value)
+        for value in values["source_form_image_display_shapes"][
+            shape_begin : shape_begin + 2
+        ]
+    )
+    begin, end = (
+        int(value)
+        for value in values["source_form_image_scalar_offsets"][
+            position : position + 2
+        ]
+    )
     paths = {}
     for variant in ("target", "reconstruction", "difference"):
         output_path = output / (
@@ -542,7 +615,8 @@ def _consume_image_representative(
         _write_rgb_plane(
             output_path,
             values[f"{variant}_source_form_images"][begin:end],
-            size=presentation.size,
+            height=display_shape[0],
+            width=display_shape[1],
         )
         paths[variant] = repository_reference(output_path)
     bin_count = int(values["rgb_histogram_bin_count"][0])
@@ -564,6 +638,8 @@ def _consume_image_representative(
     )
     return {
         "source_form_images": paths,
+        "native_shape": list(native_shape),
+        "display_shape": list(display_shape),
         "rgb_histogram_figure": repository_reference(histogram_path),
     }
 
@@ -730,7 +806,6 @@ def consume_source_form_artifacts(
                 media_record = _consume_image_representative(
                     values,
                     identity,
-                    presentation,
                     output,
                     position,
                     prefix,
