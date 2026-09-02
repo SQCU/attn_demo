@@ -361,6 +361,7 @@ from .haar_source_form import (
     haar_synthesis_geometry,
 )
 from .haar_coefficient_source import (
+    complete_haar_document_support,
     compile_explicit_haar_task_basis_layout,
     compile_haar_task_basis_layout,
     PackedHaarDocumentSupport,
@@ -534,6 +535,7 @@ __all__ = [
     "compile_audio_chirplet_window_support",
     "complete_task_basis_document_layout",
     "compile_haar_task_basis_layout",
+    "complete_haar_document_support",
     "compile_explicit_haar_task_basis_layout",
     "PackedHaarDocumentSupport",
     "complete_task_basis_documents_from_row_energy",

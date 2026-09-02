@@ -516,6 +516,21 @@ def compile_haar_task_basis_layout(
 ) -> CompleteTaskBasisDocumentLayout:
     """Compile dense Haar support through the explicit-address lowering owner."""
 
+    return compile_explicit_haar_task_basis_layout(
+        complete_haar_document_support(source_shapes, level_counts, device),
+        runtime_scalar_count,
+        descriptor_width,
+        device,
+    )
+
+
+def complete_haar_document_support(
+    source_shapes: torch.Tensor,
+    level_counts: int | torch.Tensor,
+    device: torch.device | str,
+) -> PackedHaarDocumentSupport:
+    """Enumerate one dense packed Haar relation for arbitrary rectangles."""
+
     document_level_counts = _haar_document_level_counts(
         source_shapes,
         level_counts,
@@ -533,25 +548,21 @@ def compile_haar_task_basis_layout(
             strict=True,
         )
     )
-    return compile_explicit_haar_task_basis_layout(
-        PackedHaarDocumentSupport(
-            source_shapes.to(dtype=torch.int64, device=device),
-            document_level_counts,
-            torch.cat(address_documents),
-            exclusive_prefix_offsets(
-                document_level_counts.new_tensor(
-                    tuple(address.shape[0] for address in address_documents)
-                )
-            ),
+    return PackedHaarDocumentSupport(
+        source_shapes.to(dtype=torch.int64, device=device),
+        document_level_counts,
+        torch.cat(address_documents),
+        exclusive_prefix_offsets(
+            document_level_counts.new_tensor(
+                tuple(address.shape[0] for address in address_documents)
+            )
         ),
-        runtime_scalar_count,
-        descriptor_width,
-        device,
     )
 
 
 __all__ = [
     "compile_explicit_haar_task_basis_layout",
     "compile_haar_task_basis_layout",
+    "complete_haar_document_support",
     "PackedHaarDocumentSupport",
 ]
