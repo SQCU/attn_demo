@@ -1,0 +1,56 @@
+{
+  "imports": [
+    {
+      "merge": "configs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902.json"
+    }
+  ],
+  "name": "sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2",
+  "training": {
+    "coefficient_selection": {
+      "complete_coefficient_pdf": "fine_to_coarse_log_linear_complete_coefficient_rows_v1"
+    }
+  },
+  "evaluation": {
+    "members": {
+      "haar_animatrix_raster": {
+        "selections": [
+          {
+            "complete_coefficient_pdf": "fine_to_coarse_log_linear_complete_coefficient_rows_v1",
+            "coefficient_row_budget": 4096
+          }
+        ]
+      }
+    }
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2",
+    "members": {
+      "haar_animatrix_raster": {
+        "cases": [
+          {
+            "selection": {
+              "complete_coefficient_pdf": "fine_to_coarse_log_linear_complete_coefficient_rows_v1",
+              "coefficient_row_budget": 4096
+            },
+            "source_identities": [
+              0,
+              144,
+              288,
+              432,
+              576,
+              720,
+              864,
+              1008
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2"
+  },
+  "telemetry": {
+    "path": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/training.jsonl"
+  }
+}
