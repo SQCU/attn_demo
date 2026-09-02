@@ -3382,6 +3382,38 @@ Neither the MacBook nor ws-2 RTX 5090 endpoint is presented as an H200 endpoint.
 This record establishes configuration state only. No training, evaluation,
 render, metric, throughput, or reconstruction-quality claim is made.
 
+## R93a — 2026-09-02 — three-source Haar control population composed
+
+Authority — User, 2026-09-02:
+
+> there's a third data loader which was specified and apaprently deleted, for
+> arbitrary images known only as raster sources, e.g. literally any image ever.
+> include this by using one of the canonical datasets for this package (e.g.
+> the anime reference datasets) sampled uniformly rather than over a distorted
+> a priori selection to ensure that neither text nor dragon curves end up
+> 'entangled' in implementation for the coefficient basis, embedding,
+> unembedding, etc.
+
+Configuration state —
+`configs/data/haar_text_dragon_animatrix_control_population.json` composes the
+coefficient-native TinyStories scene, procedural Dragon field, and generic
+immutable-raster loader bound to the complete Animatrix catalog. The existing
+order-independent source sampler assigns the three named members equal
+probability. TinyStories and Dragon retain unbounded source identities;
+Animatrix visits one keyed affine permutation of all 1,152 catalog members per
+period. No training subset, shape bucket, quota, source weight, or source-order
+schedule is introduced.
+
+`configs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902.json`
+binds those three sources to the same production embedding/unembedding pair,
+PDF-plus-budget policy, coefficient loss, checkpoint evaluator, and terminal
+presentation machinery. The arbitrary-raster source changes only source-side
+analysis, acquisition, and synthesis authority; it does not add a raster-,
+text-, or Dragon-specific coefficient or model path.
+
+This record establishes configuration state only. Execution evidence must name
+the clean pushed revision and retain all three source reports and artifacts.
+
 ## R94 — 2026-09-02 — accelerator computation is not controller-gated
 
 Authority — User, 2026-09-01:

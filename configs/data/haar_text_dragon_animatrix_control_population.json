@@ -1,0 +1,10 @@
+{
+  "imports": [
+    {"merge": "configs/data/sources/haar_tinystories.json"},
+    {"merge": "configs/data/sources/haar_dragon.json"},
+    {"merge": "configs/data/sources/haar_animatrix_raster.json"},
+    {"merge": "configs/data/populations/haar_tinystories_uniform_v1.json"},
+    {"merge": "configs/data/populations/haar_dragon_uniform_v1.json"},
+    {"merge": "configs/data/populations/haar_animatrix_raster_uniform_v1.json"}
+  ]
+}
