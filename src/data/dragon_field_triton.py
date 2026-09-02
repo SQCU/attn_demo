@@ -46,6 +46,22 @@ def _dragon_field_packed_kernel(
     output,
     point_count: tl.constexpr,
     parameter_stride: tl.constexpr,
+    turns_position: tl.constexpr,
+    amplitude_position: tl.constexpr,
+    quaternion_position: tl.constexpr,
+    offset_position: tl.constexpr,
+    angle_position: tl.constexpr,
+    scale_position: tl.constexpr,
+    shear_position: tl.constexpr,
+    translation_position: tl.constexpr,
+    colors_position: tl.constexpr,
+    phase_position: tl.constexpr,
+    sheet_height: tl.constexpr,
+    roll_inner_radius: tl.constexpr,
+    roll_outer_radius: tl.constexpr,
+    shell_half_thickness: tl.constexpr,
+    shell_softness: tl.constexpr,
+    icosahedron_inradius: tl.constexpr,
     crinkle_resolution: tl.constexpr,
     winding_count: tl.constexpr,
     plane_count: tl.constexpr,
@@ -82,12 +98,12 @@ def _dragon_field_packed_kernel(
     document = document + tl.zeros((block,), tl.int32)
     parameter = parameters + document * parameter_stride
 
-    selected_turns = tl.load(parameter + _TURNS)
-    selected_amplitude = tl.load(parameter + _AMPLITUDE)
-    qw = tl.load(parameter + _QUATERNION)
-    qx = tl.load(parameter + _QUATERNION + 1)
-    qy = tl.load(parameter + _QUATERNION + 2)
-    qz = tl.load(parameter + _QUATERNION + 3)
+    selected_turns = tl.load(parameter + turns_position)
+    selected_amplitude = tl.load(parameter + amplitude_position)
+    qw = tl.load(parameter + quaternion_position)
+    qx = tl.load(parameter + quaternion_position + 1)
+    qy = tl.load(parameter + quaternion_position + 2)
+    qz = tl.load(parameter + quaternion_position + 3)
     inverse_qnorm = tl.rsqrt(
         qw * qw + qx * qx + qy * qy + qz * qz
     )
@@ -95,13 +111,13 @@ def _dragon_field_packed_kernel(
     qx *= inverse_qnorm
     qy *= inverse_qnorm
     qz *= inverse_qnorm
-    offset = tl.load(parameter + _OFFSET)
-    angle = tl.load(parameter + _ANGLE)
-    scale_x = tl.load(parameter + _SCALE)
-    scale_y = tl.load(parameter + _SCALE + 1)
-    shear = tl.load(parameter + _SHEAR)
-    translate_x = tl.load(parameter + _TRANSLATION)
-    translate_y = tl.load(parameter + _TRANSLATION + 1)
+    offset = tl.load(parameter + offset_position)
+    angle = tl.load(parameter + angle_position)
+    scale_x = tl.load(parameter + scale_position)
+    scale_y = tl.load(parameter + scale_position + 1)
+    shear = tl.load(parameter + shear_position)
+    translate_x = tl.load(parameter + translation_position)
+    translate_y = tl.load(parameter + translation_position + 1)
     sine = tl.sin(angle)
     cosine = tl.cos(angle)
     plane_x = (
@@ -133,7 +149,7 @@ def _dragon_field_packed_kernel(
     theta = tl.where(theta < 0.0, theta + 6.283185307179586, theta)
     vertical = tl.maximum(
         0.0,
-        tl.minimum(1.0, pz / DRAGON_SHEET_HEIGHT + 0.5),
+        tl.minimum(1.0, pz / sheet_height + 0.5),
     )
     best = tl.full((block,), float("inf"), tl.float32)
     grid_scale = crinkle_resolution - 1
@@ -168,8 +184,8 @@ def _dragon_field_packed_kernel(
             + bottom * row_fraction
         )
         radius = (
-            DRAGON_ROLL_INNER_RADIUS
-            + (DRAGON_ROLL_OUTER_RADIUS - DRAGON_ROLL_INNER_RADIUS)
+            roll_inner_radius
+            + (roll_outer_radius - roll_inner_radius)
             * bounded_u
             + selected_amplitude * crinkle_value
         )
@@ -180,8 +196,7 @@ def _dragon_field_packed_kernel(
         0.0,
         tl.minimum(
             1.0,
-            (DRAGON_SHELL_HALF_THICKNESS - tl.abs(best))
-            / DRAGON_SHELL_SOFTNESS,
+            (shell_half_thickness - tl.abs(best)) / shell_softness,
         ),
     )
     inside = live_point
@@ -192,7 +207,7 @@ def _dragon_field_packed_kernel(
             + py * tl.load(normal + 1)
             + pz * tl.load(normal + 2)
         )
-        inside &= projection <= DRAGON_ICOSAHEDRON_INRADIUS
+        inside &= projection <= icosahedron_inradius
     signed_coverage = (
         tl.where(best > 0.0, 1.0, tl.where(best < 0.0, -1.0, 0.0))
         * coverage
@@ -200,18 +215,18 @@ def _dragon_field_packed_kernel(
     )
 
     phase = (
-        tl.load(parameter + _PHASE)
-        + x * tl.load(parameter + _PHASE + 1)
-        + y * tl.load(parameter + _PHASE + 2)
+        tl.load(parameter + phase_position)
+        + x * tl.load(parameter + phase_position + 1)
+        + y * tl.load(parameter + phase_position + 2)
     )
     blend = 0.5 + 0.5 * tl.sin(phase)
     alpha = tl.minimum(1.0, tl.abs(signed_coverage))
     positive = signed_coverage > 0.0
     for channel in range(3):
-        positive_color = tl.load(parameter + _COLORS + channel)
-        negative_color = tl.load(parameter + _COLORS + 3 + channel)
-        background0 = tl.load(parameter + _COLORS + 6 + channel)
-        background1 = tl.load(parameter + _COLORS + 9 + channel)
+        positive_color = tl.load(parameter + colors_position + channel)
+        negative_color = tl.load(parameter + colors_position + 3 + channel)
+        background0 = tl.load(parameter + colors_position + 6 + channel)
+        background1 = tl.load(parameter + colors_position + 9 + channel)
         background = background0 * (1.0 - blend) + background1 * blend
         foreground = tl.where(positive, positive_color, negative_color)
         value = background * (1.0 - alpha) + foreground * alpha
@@ -246,6 +261,22 @@ def sample_at_packed(
         output,
         point_count=xy.shape[0],
         parameter_stride=parameters.shape[1],
+        turns_position=_TURNS,
+        amplitude_position=_AMPLITUDE,
+        quaternion_position=_QUATERNION,
+        offset_position=_OFFSET,
+        angle_position=_ANGLE,
+        scale_position=_SCALE,
+        shear_position=_SHEAR,
+        translation_position=_TRANSLATION,
+        colors_position=_COLORS,
+        phase_position=_PHASE,
+        sheet_height=DRAGON_SHEET_HEIGHT,
+        roll_inner_radius=DRAGON_ROLL_INNER_RADIUS,
+        roll_outer_radius=DRAGON_ROLL_OUTER_RADIUS,
+        shell_half_thickness=DRAGON_SHELL_HALF_THICKNESS,
+        shell_softness=DRAGON_SHELL_SOFTNESS,
+        icosahedron_inradius=DRAGON_ICOSAHEDRON_INRADIUS,
         crinkle_resolution=geometry.crinkle_grid.shape[0],
         winding_count=geometry.winding_count,
         plane_count=geometry.planes.shape[0],
