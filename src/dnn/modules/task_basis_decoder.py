@@ -12,7 +12,6 @@ from torch import nn
 from src.data.header import PackedBasisLayout, PackedLiteralPrefixLayout
 
 from .packed_causal_transformer import PackedCausalTransformer
-from .projection_initialization import initialize_identity_projection_
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import (
     DecodedTaskBasisMetadata,
@@ -89,10 +88,6 @@ class TaskBasisDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        initialize_identity_projection_(self.coarsest_basis_row_unembedding)
-        initialize_identity_projection_(self.refined_basis_row_unembedding)
-
-
 __all__ = [
     "TaskBasisDecoder",
 ]

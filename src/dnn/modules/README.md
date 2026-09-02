@@ -57,8 +57,6 @@ coefficient-specific embedding path.
   ragged execution to compile-stable physical carriers and linear-storage
   causal attention geometry.
 - `document_reductions.py` owns source-neutral packed document reductions.
-- `projection_initialization.py` owns shared coefficient-projection
-  initialization.
 
 ## Architecture boundary
 

@@ -15,7 +15,6 @@ from src.data.header import (
 
 from .packed_causal_transformer import PackedCausalTransformer
 from .epsilon_ztc_estimator import EpsilonZTCEstimator
-from .projection_initialization import initialize_identity_projection_
 from .task_basis_graph_field_rvq import GraphFieldResidualVQ
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import (
@@ -87,13 +86,6 @@ class TaskBasisEncoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        # The production affine pair starts at the exact identity round
-        # trip (partial isometry; bias zero): step 0 is lossless and
-        # training explores from there. A random init leaves the pair's
-        # constant component stamped per basis block — a lattice no
-        # amount of doctrine survives.
-        initialize_identity_projection_(self.coarsest_basis_row_embedding)
-        initialize_identity_projection_(self.refined_basis_row_embedding)
         self.backbone = PackedCausalTransformer(
             config.encoder_backbone,
             device=device,
