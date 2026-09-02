@@ -42,6 +42,18 @@ exercised at the first, middle, and last ordinal of each population. All six
 decoded float32 tensors exactly equal the prior `uint8 * (1 / 255)` numeric law;
 all six retain the explicit RGB lane functional `[0, 1, 2]`.
 
+After verification, the local Animatrix and Utena v2 replica directories were
+removed from `/Users/mdot/dataset-runtime` and moved to the local Trash under
+their exact `*-superseded-20260902` names. The unchanged raw PNG populations
+and both verified v3 payloads remain durable, so no member content was made
+unrecoverable. On `ws-2`, the Animatrix v3 catalog and payload were copied and
+their complete hashes verified; the public loader then read the first and last
+member through the replacement service. That service runs from clean revision
+`e6f8ae53` at `/home/user/attn-demo-raster-v3-e6f8ae53`. The superseded v1
+replica and old server checkout were moved to
+`/home/user/.local/share/Trash/files` under exact `*-superseded-20260902`
+names. No v1/v2 raster replica remains active in either runtime location.
+
 Every encoding record declares positive `runtime_scalar_count`, Pillow format
 and mode, and the exact interleaved unsigned-byte amplitude law. Below source
 integration, `PackedSampledFields`, Haar analysis/synthesis, coefficient
