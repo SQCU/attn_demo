@@ -313,6 +313,11 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     selections,
                     selection_preparation,
                     selection_replay_seed,
+                    maximum_documents_per_source_shard=int(
+                        configuration["execution"]
+                        ["task_basis_document_continuation"]
+                        ["source_preparation_document_capacity"]
+                    ),
                     maximum_rows_per_cover=(
                         batch_geometry.physical_row_capacity
                     ),

@@ -321,81 +321,97 @@ def prepare_task_basis_autoembedding_microbatch(
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
     *,
+    maximum_documents_per_source_shard: int,
     maximum_rows_per_cover: int,
 ) -> PreparedTaskBasisAutoembeddingMicrobatch:
     """Prepare selected affine-replay rows in bounded document shards.
 
-    Each document is planned and selected before its requested values are read.
-    The selected rows bind directly to their declared population
-    preconditioning and the minimal autoembedding packet before the next
-    document is opened. The final pack therefore retains one heterogeneous
+    Independently drawn documents are grouped by source, then split only for
+    bounded execution. Each shard is planned and selected before its requested
+    values are read. The selected rows bind directly to their declared
+    population preconditioning and the minimal autoembedding packet before the
+    next shard is opened. The final pack therefore retains one heterogeneous
     ragged 320-document relation without complete-value measurement, metadata,
     graph fields, complete layouts, or lazy source routes.
     """
 
+    if maximum_documents_per_source_shard <= 0:
+        raise ValueError("source preparation document capacity must be positive")
     packets = []
     member_names = []
-    for selection in selections:
+    member_document_offsets = [0]
+    for group in task_basis_microbatch_source_groups(selections):
         member = task_basis_source_member_by_name(
             source_members,
-            selection.member_name,
+            group.member_name,
         )
-        planned = plan_task_basis_source(
-            member.source_case,
-            sources[member.name],
-            model_configuration,
-            member.source_configuration,
-            device,
-            (selection.source_identity,),
-        )
-        analyzed = analyze_task_basis_source(
-            member,
-            sources[member.name],
-            planned,
-        )
-        complete_pdf = _realize_task_basis_complete_coefficient_pdf(
-            analyzed,
-            selection_preparation,
-            selection_replay_seed,
-            device,
-            maximum_rows_per_cover,
-        )
-        _, selected_layout = _select_task_basis_source_layout(
-            analyzed,
-            complete_pdf,
-            selection_preparation,
-            selection_replay_seed,
-        )
-        selected_values = _acquire_task_basis_source_values(
-            member.source_case,
-            sources[member.name],
-            planned,
-            selected_layout.complete_row_storage_positions,
-            device,
-        )
-        packets.append(
-            task_basis_autoembedding_packet(
-                basis_rows_with_values(
-                    selected_layout.rows,
-                    selected_values,
-                ),
-                bind_configured_coefficient_preconditioning(
-                    member.coefficient_preconditioning,
-                    _task_basis_source_coefficient_row_boundary(
-                        member.source_case,
-                        selected_layout.rows,
-                    ),
-                    device,
-                ),
+        for begin in range(
+            0,
+            len(group.source_identities),
+            maximum_documents_per_source_shard,
+        ):
+            shard_identities = group.source_identities[
+                begin : begin + maximum_documents_per_source_shard
+            ]
+            planned = plan_task_basis_source(
+                member.source_case,
+                sources[member.name],
+                model_configuration,
+                member.source_configuration,
+                device,
+                shard_identities,
             )
-        )
-        member_names.append(member.name)
-        del selected_values, selected_layout, complete_pdf, analyzed, planned
+            analyzed = analyze_task_basis_source(
+                member,
+                sources[member.name],
+                planned,
+            )
+            complete_pdf = _realize_task_basis_complete_coefficient_pdf(
+                analyzed,
+                selection_preparation,
+                selection_replay_seed,
+                device,
+                maximum_rows_per_cover,
+            )
+            _, selected_layout = _select_task_basis_source_layout(
+                analyzed,
+                complete_pdf,
+                selection_preparation,
+                selection_replay_seed,
+            )
+            selected_values = _acquire_task_basis_source_values(
+                member.source_case,
+                sources[member.name],
+                planned,
+                selected_layout.complete_row_storage_positions,
+                device,
+            )
+            packets.append(
+                task_basis_autoembedding_packet(
+                    basis_rows_with_values(
+                        selected_layout.rows,
+                        selected_values,
+                    ),
+                    bind_configured_coefficient_preconditioning(
+                        member.coefficient_preconditioning,
+                        _task_basis_source_coefficient_row_boundary(
+                            member.source_case,
+                            selected_layout.rows,
+                        ),
+                        device,
+                    ),
+                )
+            )
+            member_names.append(member.name)
+            member_document_offsets.append(
+                member_document_offsets[-1] + len(shard_identities)
+            )
+            del selected_values, selected_layout, complete_pdf, analyzed, planned
     names = tuple(member_names)
     return PreparedTaskBasisAutoembeddingMicrobatch(
         packet=pack_basis_autoembedding_packets(tuple(packets)),
         member_names=names,
-        member_document_offsets=tuple(range(len(names) + 1)),
+        member_document_offsets=tuple(member_document_offsets),
     )
 
 

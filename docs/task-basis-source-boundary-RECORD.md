@@ -3395,3 +3395,9 @@ longer performs the complete coefficient-energy fold used to produce intrinsic
 epsilon fields, metadata, and decoder targets that this backbone-free policy
 does not consume. The ordinary backbone autoencoder retains that complete
 measurement because its decoder and source-form evaluation do consume it.
+
+Configuration state — the default execution recipe gives source preparation a
+32-document capacity. The capacity shards already-completed independent draws
+after source grouping and is absent from every source identity, coefficient
+address, loss, and model relation. All shard outputs are repacked into the same
+320-document physical microbatch before the production affine path executes.

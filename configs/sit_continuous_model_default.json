@@ -3,6 +3,7 @@
   "execution": {
     "task_basis_document_continuation": {
       "physical_row_capacity": 65536,
+      "source_preparation_document_capacity": 32,
       "backbone_activation_recomputation": false
     }
   },
