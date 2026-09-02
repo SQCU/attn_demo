@@ -617,7 +617,7 @@ def write_task_basis_training_trajectory(
     ):
         match selected:
             case ():
-                raise ValueError(f"{heading} has no retained series")
+                pass
             case _:
                 quality_figures.append(
                     write_metric_grid(
