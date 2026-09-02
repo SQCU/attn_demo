@@ -204,6 +204,7 @@ from .rate_distortion_prior import (
 )
 from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
+    CoefficientPopulationScaleFunctionEntry,
     PackedCoefficientPopulationSigma,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
@@ -212,6 +213,7 @@ from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
     precondition_coefficient_values,
     restore_coefficient_values,
+    SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW,
 )
 from .sampled_fields import (
     PackedSampledFieldGeometry,
@@ -451,6 +453,7 @@ __all__ = [
     "PackedEpsilonZTCCandidateEdges",
     "PackedEpsilonZTCCensoredSequenceLayout",
     "CoefficientPopulationPreconditioning",
+    "CoefficientPopulationScaleFunctionEntry",
     "ExplicitCoefficientDocumentLayout",
     "FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD",
     "FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD",
@@ -493,6 +496,7 @@ __all__ = [
     "PackedCoefficientRowBoundary",
     "PackedCoefficientRowStatisticalCoordinates",
     "PackedCoefficientPopulationSigma",
+    "SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW",
     "PackedFiniteProductBlockCoordinates",
     "PackedFiniteProductWindowPyramidStructure",
     "PackedFiniteProductWindowSupport",

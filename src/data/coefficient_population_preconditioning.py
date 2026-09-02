@@ -1,11 +1,11 @@
-"""Sparse population preconditioning for explicit coefficient row classes.
+"""Population preconditioning for explicit coefficient row classes.
 
-The source configuration declares only observed ``(statistical class,
-resolution band)`` rows and one measured population root-mean-square for
-each row.  Complete coefficient rows carry the two declared coordinates, and
-binding lowers those coordinates to a foreign key into the sparse population
-relation.  Neither graph refinement stage nor any model-visible source tag is
-used to construct this relation.
+Finite sources may declare observed ``(statistical class, resolution band)``
+rows. Open-resolution sources instead declare one finite Chebyshev log-scale
+function for each statistical class. Complete coefficient rows carry the two
+declared coordinates and an analytic scale-covariant factor; binding lowers
+either law to the same compact realized population relation and row foreign
+key. Neither graph refinement stage nor any model-visible source tag is used.
 
 Document-local support RMS is deliberately absent.  It belongs to
 epsilon-ZTC significance and cannot supply the population ``c_in``/``c_out``
@@ -26,11 +26,16 @@ from src.data.product_refinement import lexicographic_relation_order
 
 
 CoefficientPopulationPreconditioningLaw = Literal[
-    "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
+    "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+    "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1",
 ]
 COEFFICIENT_POPULATION_PRECONDITIONING_LAW = (
     "edm_population_root_mean_square_by_"
     "statistical_class_and_resolution_band_v1"
+)
+SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW = (
+    "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_"
+    "statistical_class_v1"
 )
 class CoefficientPopulationSigmaEntry(NamedTuple):
     """One observed statistical class and resolution-band population."""
@@ -40,11 +45,23 @@ class CoefficientPopulationSigmaEntry(NamedTuple):
     population_root_mean_square: float
 
 
+class CoefficientPopulationScaleFunctionEntry(NamedTuple):
+    """One complete-domain population law for a statistical class."""
+
+    statistical_class_id: int
+    log_scale_covariant_population_root_mean_square_chebyshev_coefficients: tuple[
+        float, ...
+    ]
+
+
 class CoefficientPopulationPreconditioning(NamedTuple):
     """One fixed source-population conditioning relation."""
 
     law: CoefficientPopulationPreconditioningLaw
-    entries: tuple[CoefficientPopulationSigmaEntry, ...]
+    entries: tuple[
+        CoefficientPopulationSigmaEntry | CoefficientPopulationScaleFunctionEntry,
+        ...,
+    ]
 
 
 class PackedCoefficientPopulationSigma(NamedTuple):
@@ -66,9 +83,9 @@ class PackedCoefficientRowBoundary(NamedTuple):
     """Source-declared population coordinates and covariant row measure.
 
     ``scale_covariant_factors`` maps raw discrete coefficients to the
-    source-declared scale-covariant population coordinates.  It is evidence
-    for population measurement until a measured law is admitted; the current
-    exact class/band table binder does not consume it.
+    source-declared scale-covariant population coordinates. A complete-domain
+    functional law consumes it while the finite sparse-table law remains in
+    its already-measured raw coefficient coordinates.
     """
 
     statistical_coordinates: PackedCoefficientRowStatisticalCoordinates
@@ -123,6 +140,51 @@ def _population_sigma_entry(
             )
 
 
+def _finite_real_tuple(values: object, name: str) -> tuple[float, ...]:
+    match values:
+        case list() as items:
+            result = tuple(literal_real(item, name) for item in items)
+        case unsupported:
+            raise TypeError(f"unsupported {name} {unsupported!r}")
+    if not all(math.isfinite(value) for value in result):
+        raise ValueError(f"{name} must contain only finite values")
+    return result
+
+
+def _population_scale_function_entry(
+    values: object,
+) -> CoefficientPopulationScaleFunctionEntry:
+    match values:
+        case {
+            "statistical_class_id": statistical_class_value,
+            "log_scale_covariant_population_root_mean_square_chebyshev_coefficients": (
+                coefficient_values
+            ),
+            **remaining,
+        } if not remaining:
+            statistical_class_id = literal_integer(
+                statistical_class_value,
+                "coefficient statistical class",
+            )
+            coefficients = _finite_real_tuple(
+                coefficient_values,
+                "log scale-covariant population RMS Chebyshev coefficients",
+            )
+        case unsupported:
+            raise TypeError(
+                "unsupported coefficient population scale-function entry "
+                f"{unsupported!r}"
+            )
+    if not coefficients:
+        raise ValueError(
+            "scale-function entry requires at least one Chebyshev coefficient"
+        )
+    return CoefficientPopulationScaleFunctionEntry(
+        statistical_class_id,
+        coefficients,
+    )
+
+
 def coefficient_population_preconditioning_from_mapping(
     values: Mapping[str, object],
 ) -> CoefficientPopulationPreconditioning:
@@ -139,6 +201,28 @@ def coefficient_population_preconditioning_from_mapping(
             entries = tuple(
                 _population_sigma_entry(entry) for entry in entry_values
             )
+            law: CoefficientPopulationPreconditioningLaw = (
+                "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
+            )
+            keys = tuple(
+                (entry.statistical_class_id, entry.resolution_band_id)
+                for entry in entries
+            )
+        case {
+            "law": (
+                "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1"
+            ),
+            "entries": list() as entry_values,
+            **remaining,
+        } if not remaining:
+            entries = tuple(
+                _population_scale_function_entry(entry)
+                for entry in entry_values
+            )
+            law = (
+                "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1"
+            )
+            keys = tuple(entry.statistical_class_id for entry in entries)
         case unsupported:
             raise TypeError(
                 "unsupported coefficient population preconditioning "
@@ -154,16 +238,10 @@ def coefficient_population_preconditioning_from_mapping(
         case _:
             pass
 
-    keys = tuple(
-        (entry.statistical_class_id, entry.resolution_band_id)
-        for entry in entries
-    )
     match len(keys) == len(set(keys)):
         case True:
             return CoefficientPopulationPreconditioning(
-                law=(
-                    "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1"
-                ),
+                law=law,
                 entries=entries,
             )
         case False:
@@ -204,6 +282,139 @@ def _pack_coefficient_population_sigma(
     )
 
 
+def _chebyshev_log_population_scale(
+    bands: torch.Tensor,
+    coefficients: tuple[float, ...],
+) -> torch.Tensor:
+    """Evaluate one bounded-basis log scale by the Clenshaw recurrence."""
+
+    if len(coefficients) > 1 and bool(torch.any(bands < 1)):
+        raise ValueError(
+            "nonconstant dyadic Chebyshev population functions require "
+            "resolution bands >= 1"
+        )
+    coordinates = torch.exp2(2.0 - bands.to(torch.float64)) - 1.0
+    coefficient_values = torch.tensor(
+        coefficients,
+        dtype=torch.float64,
+        device=bands.device,
+    )
+    following = torch.zeros_like(coordinates)
+    second_following = torch.zeros_like(coordinates)
+    for index in range(len(coefficients) - 1, 0, -1):
+        coefficient = coefficient_values[index]
+        current = (
+            2.0 * coordinates * following
+            - second_following
+            + coefficient
+        )
+        second_following = following
+        following = current
+    return (
+        coordinates * following
+        - second_following
+        + coefficient_values[0]
+    )
+
+
+def _bind_scale_covariant_coefficient_preconditioning(
+    configuration: CoefficientPopulationPreconditioning,
+    boundary: PackedCoefficientRowBoundary,
+    device: torch.device,
+) -> PackedCoefficientPreconditioning:
+    """Materialize unique realized sigma rows from one complete-domain law."""
+
+    coordinates = boundary.statistical_coordinates
+    factors = boundary.scale_covariant_factors.to(
+        dtype=torch.float64,
+        device=device,
+    )
+    match (
+        coordinates.statistical_class_ids.shape,
+        coordinates.resolution_band_ids.shape,
+        factors.shape,
+    ):
+        case (shape_a, shape_b, shape_c) if shape_a == shape_b == shape_c:
+            pass
+        case malformed:
+            raise ValueError(
+                "complete-row statistical coordinates and scale factors must "
+                f"have identical shape, received {malformed!r}"
+            )
+    if not bool((torch.isfinite(factors) & factors.gt(0.0)).all().item()):
+        raise ValueError(
+            "complete-row scale-covariant factors must be finite and positive"
+        )
+    distinct_factors, factor_positions = torch.unique(
+        factors,
+        sorted=True,
+        return_inverse=True,
+    )
+    realized, sigma_positions = torch.unique(
+        torch.stack((
+            coordinates.statistical_class_ids.to(
+                dtype=torch.int64,
+                device=device,
+            ),
+            coordinates.resolution_band_ids.to(
+                dtype=torch.int64,
+                device=device,
+            ),
+            factor_positions,
+        ), dim=1),
+        dim=0,
+        sorted=True,
+        return_inverse=True,
+    )
+    class_ids = realized[:, 0]
+    bands = realized[:, 1]
+    realized_factors = distinct_factors.index_select(0, realized[:, 2])
+    log_scales = torch.empty_like(realized_factors)
+    matched = torch.zeros_like(class_ids, dtype=torch.bool)
+    for entry in configuration.entries:
+        match entry:
+            case CoefficientPopulationScaleFunctionEntry(
+                statistical_class_id=class_id,
+                log_scale_covariant_population_root_mean_square_chebyshev_coefficients=(
+                    coefficients
+                ),
+            ):
+                positions = torch.nonzero(class_ids.eq(class_id)).flatten()
+                log_scales.index_copy_(
+                    0,
+                    positions,
+                    _chebyshev_log_population_scale(
+                        bands.index_select(0, positions),
+                        coefficients,
+                    ),
+                )
+                matched.index_fill_(0, positions, True)
+            case malformed:
+                raise TypeError(
+                    "scale-covariant population law received a sparse-table "
+                    f"entry {malformed!r}"
+                )
+    if not bool(matched.all().item()):
+        missing_classes = torch.unique(class_ids[~matched]).to("cpu").tolist()
+        raise ValueError(
+            "complete coefficient rows lack a population scale function for "
+            f"statistical classes {missing_classes!r}"
+        )
+    sigmas = torch.exp(log_scales) * realized_factors
+    if not bool((torch.isfinite(sigmas) & sigmas.gt(0.0)).all().item()):
+        raise ValueError(
+            "realized coefficient population sigmas must be finite and positive"
+        )
+    return PackedCoefficientPreconditioning(
+        population=PackedCoefficientPopulationSigma(
+            statistical_class_ids=class_ids,
+            resolution_band_ids=bands,
+            population_root_mean_squares=sigmas,
+        ),
+        complete_row_sigma_positions=sigma_positions,
+    )
+
+
 def bind_configured_coefficient_preconditioning(
     configuration: CoefficientPopulationPreconditioning,
     boundary: PackedCoefficientRowBoundary,
@@ -215,6 +426,20 @@ def bind_configured_coefficient_preconditioning(
     boundary.  There is no identity sigma, nearest band, source-name branch,
     graph-stage inference, or other fallback.
     """
+
+    match configuration.law:
+        case "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1":
+            return _bind_scale_covariant_coefficient_preconditioning(
+                configuration,
+                boundary,
+                device,
+            )
+        case "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1":
+            pass
+        case unsupported:
+            raise ValueError(
+                f"unsupported coefficient population law {unsupported!r}"
+            )
 
     population = _pack_coefficient_population_sigma(configuration, device)
     complete_row_coordinates = boundary.statistical_coordinates
@@ -378,8 +603,10 @@ def restore_coefficient_values(
 
 __all__: Sequence[str] = (
     "COEFFICIENT_POPULATION_PRECONDITIONING_LAW",
+    "SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW",
     "CoefficientPopulationPreconditioning",
     "CoefficientPopulationPreconditioningLaw",
+    "CoefficientPopulationScaleFunctionEntry",
     "CoefficientPopulationSigmaEntry",
     "PackedCoefficientPopulationSigma",
     "PackedCoefficientPreconditioning",
