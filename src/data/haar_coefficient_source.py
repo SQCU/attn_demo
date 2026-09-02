@@ -7,6 +7,12 @@ from typing import NamedTuple
 import torch
 
 from .basis_geometry import stacked_axis_records
+from .basis_rejection import (
+    PackedCompactCoefficientRowBlocks,
+    PackedCompactCoefficientRowPDF,
+    compact_coefficient_row_race_prefix,
+    select_bounded_coefficient_row_race_prefix_budget,
+)
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
     ExplicitCoefficientDocumentLayout,
@@ -14,6 +20,7 @@ from .document_lowering import (
     TaskBasisDocumentLayoutTemplateCache,
     TaskBasisDocumentLayoutTemplateKey,
     TaskBasisGeometryLayout,
+    SelectedTaskBasisDocumentLayout,
     complete_task_basis_document_layout,
     lower_declared_document_layout,
     pack_complete_task_basis_document_layouts,
@@ -44,6 +51,32 @@ class PackedHaarDocumentSupport(NamedTuple):
     level_counts: torch.Tensor
     addresses: torch.Tensor
     address_offsets: torch.Tensor
+
+
+class PackedCompactHaarTaskBasisLayout(NamedTuple):
+    """Implicit dense Haar planes and their dyadic row-interval lowering."""
+
+    source_shapes: torch.Tensor
+    level_counts: torch.Tensor
+    runtime_scalar_counts: torch.Tensor
+    descriptor_width: int
+    document_row_offsets: torch.Tensor
+    mandatory_row_counts: torch.Tensor
+    plane_document_ids: torch.Tensor
+    plane_basis_rounds: torch.Tensor
+    plane_orientations: torch.Tensor
+    plane_widths: torch.Tensor
+    plane_complete_row_origins: torch.Tensor
+    block_plane_positions: torch.Tensor
+    block_plane_local_origins: torch.Tensor
+    blocks: PackedCompactCoefficientRowBlocks
+
+
+class CompactHaarTaskBasisSelection(NamedTuple):
+    """Bounded candidate frontier and its retained shared-layout selection."""
+
+    candidate_complete_layout: CompleteTaskBasisDocumentLayout
+    selected_layout: SelectedTaskBasisDocumentLayout
 
 
 def _haar_document_level_counts(
@@ -266,6 +299,355 @@ def _haar_runtime_scalar_counts(
             "Haar runtime scalar counts must be one positive value per document"
         )
     return counts
+
+
+def compile_compact_haar_task_basis_layout(
+    source_shapes: torch.Tensor,
+    level_counts: int | torch.Tensor,
+    runtime_scalar_count: int | torch.Tensor,
+    descriptor_width: int,
+    device: torch.device | str,
+) -> PackedCompactHaarTaskBasisLayout:
+    """Compile dense Haar planes without enumerating their coefficient rows."""
+
+    target_device = torch.device(device)
+    shapes = source_shapes.to(dtype=torch.int64, device=target_device)
+    levels = _haar_document_level_counts(shapes, level_counts, target_device)
+    scalar_counts = _haar_runtime_scalar_counts(
+        runtime_scalar_count, shapes.shape[0], target_device
+    )
+    if bool(levels.gt(62).any().to(device="cpu")):
+        raise ValueError("compact Haar depth must fit exact int64 dyadic extents")
+    maximum_level = int(levels.max().to(device="cpu"))
+    basis_rounds = torch.cat((
+        levels.new_zeros(1),
+        torch.arange(
+            1, maximum_level + 1, dtype=torch.int64, device=target_device
+        ).repeat_interleave(3),
+    ))
+    orientations = torch.cat((
+        levels.new_zeros(1),
+        torch.arange(1, 4, dtype=torch.int64, device=target_device).repeat(
+            maximum_level
+        ),
+    ))
+    plane_count = basis_rounds.shape[0]
+    document_count = shapes.shape[0]
+    plane_basis = basis_rounds[None].expand(document_count, plane_count)
+    plane_orientation = orientations[None].expand_as(plane_basis)
+    plane_documents = torch.arange(
+        document_count, dtype=torch.int64, device=target_device
+    )[:, None].expand_as(plane_basis)
+
+    root_divisors = torch.bitwise_left_shift(
+        torch.ones_like(levels), levels
+    )
+    root_heights = torch.div(
+        shapes[:, 0] + root_divisors - 1,
+        root_divisors,
+        rounding_mode="floor",
+    )
+    root_widths = torch.div(
+        shapes[:, 1] + root_divisors - 1,
+        root_divisors,
+        rounding_mode="floor",
+    )
+    detail_shift = (levels[:, None] - plane_basis).clamp_min(0)
+    detail_divisors = torch.bitwise_left_shift(
+        torch.ones_like(detail_shift), detail_shift
+    )
+    input_heights = torch.div(
+        shapes[:, 0, None] + detail_divisors - 1,
+        detail_divisors,
+        rounding_mode="floor",
+    )
+    input_widths = torch.div(
+        shapes[:, 1, None] + detail_divisors - 1,
+        detail_divisors,
+        rounding_mode="floor",
+    )
+    low_heights = torch.div(input_heights + 1, 2, rounding_mode="floor")
+    low_widths = torch.div(input_widths + 1, 2, rounding_mode="floor")
+    high_heights = torch.div(input_heights, 2, rounding_mode="floor")
+    high_widths = torch.div(input_widths, 2, rounding_mode="floor")
+    detail_heights = torch.where(
+        plane_orientation.eq(1), low_heights, high_heights
+    )
+    detail_widths = torch.where(
+        plane_orientation.eq(2), low_widths, high_widths
+    )
+    plane_heights = torch.where(
+        plane_basis.eq(0), root_heights[:, None], detail_heights
+    )
+    plane_widths = torch.where(
+        plane_basis.eq(0), root_widths[:, None], detail_widths
+    )
+    valid_planes = plane_basis.le(levels[:, None]) & plane_heights.gt(0) & (
+        plane_widths > 0
+    )
+    plane_row_counts = torch.where(
+        valid_planes,
+        plane_heights * plane_widths,
+        torch.zeros_like(plane_heights),
+    )
+    plane_origins = plane_row_counts.cumsum(1) - plane_row_counts
+    document_row_counts = plane_row_counts.sum(1)
+    document_row_offsets = exclusive_prefix_offsets(document_row_counts)
+    plane_stages = torch.where(
+        plane_basis.le(1), torch.zeros_like(plane_basis), plane_basis - 1
+    )
+    mandatory_row_counts = torch.where(
+        plane_stages.eq(0), plane_row_counts, torch.zeros_like(plane_row_counts)
+    ).sum(1)
+
+    live = valid_planes.flatten()
+    live_documents = plane_documents.flatten()[live]
+    live_basis = plane_basis.flatten()[live]
+    live_orientations = plane_orientation.flatten()[live]
+    live_widths = plane_widths.flatten()[live]
+    live_origins = plane_origins.flatten()[live]
+    live_stages = plane_stages.flatten()[live]
+    live_counts = plane_row_counts.flatten()[live]
+    live_plane_positions = torch.arange(
+        live_counts.shape[0], dtype=torch.int64, device=target_device
+    )
+
+    bit_ordinals = torch.arange(
+        62, -1, -1, dtype=torch.int64, device=target_device
+    )
+    bit_sizes = torch.bitwise_left_shift(
+        torch.ones_like(bit_ordinals), bit_ordinals
+    )
+    chunk_present = torch.bitwise_and(
+        live_counts[:, None], bit_sizes[None]
+    ).gt(0)
+    chunk_sizes = torch.where(
+        chunk_present, bit_sizes[None], torch.zeros_like(bit_sizes)[None]
+    )
+    chunk_origins = chunk_sizes.cumsum(1) - chunk_sizes
+    block_plane_positions = live_plane_positions[:, None].expand_as(
+        chunk_sizes
+    )[chunk_present]
+    block_counts = chunk_sizes[chunk_present]
+    block_plane_origins = chunk_origins[chunk_present]
+    block_documents = live_documents.index_select(0, block_plane_positions)
+    block_complete_origins = (
+        live_origins.index_select(0, block_plane_positions)
+        + block_plane_origins
+    )
+    block_stages = live_stages.index_select(0, block_plane_positions)
+    block_document_offsets = exclusive_prefix_offsets(
+        torch.bincount(block_documents, minlength=document_count)
+    )
+    return PackedCompactHaarTaskBasisLayout(
+        source_shapes=shapes,
+        level_counts=levels,
+        runtime_scalar_counts=scalar_counts,
+        descriptor_width=descriptor_width,
+        document_row_offsets=document_row_offsets,
+        mandatory_row_counts=mandatory_row_counts,
+        plane_document_ids=live_documents,
+        plane_basis_rounds=live_basis,
+        plane_orientations=live_orientations,
+        plane_widths=live_widths,
+        plane_complete_row_origins=live_origins,
+        block_plane_positions=block_plane_positions,
+        block_plane_local_origins=block_plane_origins,
+        blocks=PackedCompactCoefficientRowBlocks(
+            document_offsets=block_document_offsets,
+            document_row_counts=document_row_counts,
+            document_ids=block_documents,
+            row_counts=block_counts,
+            complete_row_origins=block_complete_origins,
+            refinement_stages=block_stages,
+        ),
+    )
+
+
+def compact_haar_uniform_coefficient_row_pdf(
+    layout: PackedCompactHaarTaskBasisLayout,
+) -> PackedCompactCoefficientRowPDF:
+    """Return one uniform row PDF over the complete implicit Haar layout."""
+
+    return PackedCompactCoefficientRowPDF(
+        torch.ones(
+            layout.blocks.row_counts.shape[0],
+            dtype=torch.float32,
+            device=layout.blocks.row_counts.device,
+        )
+    )
+
+
+def _compact_haar_complete_row_positions(
+    layout: PackedCompactHaarTaskBasisLayout,
+    addresses: torch.Tensor,
+    document_ids: torch.Tensor,
+) -> torch.Tensor:
+    maximum_level = int(layout.level_counts.max().to(device="cpu"))
+    key_stride = 4 * (maximum_level + 1)
+    plane_keys = (
+        layout.plane_document_ids * key_stride
+        + layout.plane_basis_rounds * 4
+        + layout.plane_orientations
+    )
+    address_keys = (
+        document_ids * key_stride + addresses[:, 0] * 4 + addresses[:, 3]
+    )
+    plane_positions = torch.searchsorted(plane_keys, address_keys)
+    return (
+        layout.plane_complete_row_origins.index_select(0, plane_positions)
+        + addresses[:, 1]
+        * layout.plane_widths.index_select(0, plane_positions)
+        + addresses[:, 2]
+    )
+
+
+def _compact_haar_block_addresses(
+    layout: PackedCompactHaarTaskBasisLayout,
+    block_positions: torch.Tensor,
+    block_local_positions: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Unrank compact block-local rows to Haar addresses and documents."""
+
+    planes = layout.block_plane_positions.index_select(0, block_positions)
+    plane_positions = (
+        layout.block_plane_local_origins.index_select(0, block_positions)
+        + block_local_positions
+    )
+    widths = layout.plane_widths.index_select(0, planes)
+    return (
+        torch.stack((
+            layout.plane_basis_rounds.index_select(0, planes),
+            torch.div(plane_positions, widths, rounding_mode="floor"),
+            torch.remainder(plane_positions, widths),
+            layout.plane_orientations.index_select(0, planes),
+        ), dim=1),
+        layout.plane_document_ids.index_select(0, planes),
+    )
+
+
+def select_compact_haar_task_basis_layout(
+    layout: PackedCompactHaarTaskBasisLayout,
+    pdf: PackedCompactCoefficientRowPDF,
+    source_identities: torch.Tensor,
+    coefficient_row_budgets: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> CompactHaarTaskBasisSelection:
+    """Unrank a bounded Haar candidate frontier, then apply the shared cut."""
+
+    prefix = compact_coefficient_row_race_prefix(
+        layout.blocks,
+        pdf,
+        source_identities,
+        coefficient_row_budgets,
+        layout.mandatory_row_counts,
+        replay_seed=replay_seed,
+    )
+    prefix_addresses, prefix_documents = _compact_haar_block_addresses(
+        layout, prefix.block_positions, prefix.block_local_positions
+    )
+    mandatory_blocks = torch.nonzero(
+        layout.blocks.refinement_stages.eq(0)
+    ).flatten()
+    mandatory_counts = layout.blocks.row_counts.index_select(
+        0, mandatory_blocks
+    )
+    mandatory_offsets = exclusive_prefix_offsets(mandatory_counts)
+    mandatory_row_blocks = mandatory_blocks.index_select(
+        0, packed_owner_ids(mandatory_offsets)
+    )
+    mandatory_rows = torch.arange(
+        int(mandatory_offsets[-1].to(device="cpu")),
+        dtype=torch.int64,
+        device=layout.source_shapes.device,
+    )
+    mandatory_local_positions = mandatory_rows - mandatory_offsets.index_select(
+        0, packed_owner_ids(mandatory_offsets)
+    )
+    mandatory_addresses, mandatory_documents = _compact_haar_block_addresses(
+        layout, mandatory_row_blocks, mandatory_local_positions
+    )
+    addresses = torch.cat((prefix_addresses, mandatory_addresses))
+    address_documents = torch.cat((prefix_documents, mandatory_documents))
+    document_order = torch.argsort(address_documents, stable=True)
+    addresses = addresses.index_select(0, document_order)
+    address_documents = address_documents.index_select(0, document_order)
+    candidate = compile_explicit_haar_task_basis_layout(
+        PackedHaarDocumentSupport(
+            source_shapes=layout.source_shapes,
+            level_counts=layout.level_counts,
+            addresses=addresses,
+            address_offsets=exclusive_prefix_offsets(torch.bincount(
+                address_documents,
+                minlength=layout.source_shapes.shape[0],
+            )),
+        ),
+        layout.runtime_scalar_counts,
+        layout.descriptor_width,
+        layout.source_shapes.device,
+    )
+    candidate_rows = candidate.prepared.rows
+    virtual_positions = _compact_haar_complete_row_positions(
+        layout,
+        candidate_rows.addresses,
+        candidate_rows.document_ids,
+    )
+    candidate_rows = candidate_rows._replace(
+        complete_row_positions=virtual_positions
+    )
+    candidate = candidate._replace(
+        prepared=candidate.prepared._replace(rows=candidate_rows)
+    )
+    prefix_global_positions = (
+        layout.document_row_offsets.index_select(0, prefix.document_ids)
+        + prefix.complete_row_positions
+    )
+    candidate_global_positions = (
+        layout.document_row_offsets.index_select(
+            0, candidate_rows.document_ids
+        ) + virtual_positions
+    )
+    prefix_order = torch.argsort(prefix_global_positions, stable=True)
+    ordered_prefix_positions = prefix_global_positions.index_select(
+        0, prefix_order
+    )
+    race_ranks = torch.full_like(
+        virtual_positions, candidate_rows.addresses.shape[0]
+    )
+    match ordered_prefix_positions.shape[0]:
+        case 0:
+            pass
+        case _:
+            lookups = torch.searchsorted(
+                ordered_prefix_positions, candidate_global_positions
+            )
+            safe_lookups = lookups.clamp_max(
+                ordered_prefix_positions.shape[0] - 1
+            )
+            matched = lookups.lt(ordered_prefix_positions.shape[0]) & (
+                ordered_prefix_positions.index_select(0, safe_lookups)
+                == candidate_global_positions
+            )
+            race_ranks[matched] = prefix.race_ranks.index_select(
+                0, prefix_order.index_select(0, safe_lookups[matched])
+            )
+    selected = select_bounded_coefficient_row_race_prefix_budget(
+        candidate,
+        race_ranks,
+        coefficient_row_budgets,
+    )
+    selected_global_positions = (
+        layout.document_row_offsets.index_select(
+            0, selected.rows.document_ids
+        ) + selected.rows.complete_row_positions
+    )
+    return CompactHaarTaskBasisSelection(
+        candidate_complete_layout=candidate,
+        selected_layout=selected._replace(
+            complete_row_storage_positions=selected_global_positions
+        ),
+    )
 
 
 def compile_explicit_haar_task_basis_layout(
@@ -662,8 +1044,13 @@ def complete_haar_document_support(
 
 
 __all__ = [
+    "CompactHaarTaskBasisSelection",
+    "PackedCompactHaarTaskBasisLayout",
+    "compact_haar_uniform_coefficient_row_pdf",
+    "compile_compact_haar_task_basis_layout",
     "compile_explicit_haar_task_basis_layout",
     "compile_haar_task_basis_layout",
     "complete_haar_document_support",
     "PackedHaarDocumentSupport",
+    "select_compact_haar_task_basis_layout",
 ]

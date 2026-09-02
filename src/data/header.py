@@ -102,13 +102,18 @@ from .basis_refinement_graph import (
 )
 from .basis_rejection import (
     CoefficientRowPDFSelection,
+    PackedCompactCoefficientRacePrefix,
+    PackedCompactCoefficientRowBlocks,
+    PackedCompactCoefficientRowPDF,
     PackedDocumentLogEpsilonProbabilityMeasure,
     coefficient_row_budget_distribution_log_epsilon_probability_measure,
+    compact_coefficient_row_race_prefix,
     complete_coefficient_row_selection_layout,
     document_coefficient_row_budgets,
     epsilon_ztc_complete_coefficient_row_pdf,
     fine_to_coarse_log_linear_complete_coefficient_row_pdf,
     select_coefficient_row_pdf_budget,
+    select_bounded_coefficient_row_race_prefix_budget,
     uniform_complete_coefficient_row_pdf,
 )
 from .source_sampling import (
@@ -383,10 +388,15 @@ from .haar_source_form import (
     haar_synthesis_geometry,
 )
 from .haar_coefficient_source import (
+    CompactHaarTaskBasisSelection,
+    PackedCompactHaarTaskBasisLayout,
+    compact_haar_uniform_coefficient_row_pdf,
+    compile_compact_haar_task_basis_layout,
     complete_haar_document_support,
     compile_explicit_haar_task_basis_layout,
     compile_haar_task_basis_layout,
     PackedHaarDocumentSupport,
+    select_compact_haar_task_basis_layout,
 )
 
 
@@ -570,11 +580,19 @@ __all__ = [
     "compile_finite_product_pyramid_requested_values",
     "compile_audio_chirplet_window_pyramid_structure",
     "compile_audio_chirplet_window_support",
+    "compact_coefficient_row_race_prefix",
+    "compact_haar_uniform_coefficient_row_pdf",
+    "compile_compact_haar_task_basis_layout",
     "complete_task_basis_document_layout",
     "compile_haar_task_basis_layout",
     "complete_haar_document_support",
     "compile_explicit_haar_task_basis_layout",
     "PackedHaarDocumentSupport",
+    "CompactHaarTaskBasisSelection",
+    "PackedCompactHaarTaskBasisLayout",
+    "PackedCompactCoefficientRacePrefix",
+    "PackedCompactCoefficientRowBlocks",
+    "PackedCompactCoefficientRowPDF",
     "complete_task_basis_documents_from_row_energy",
     "concatenate_geometry_payload_rows",
     "document_coefficient_row_budgets",
@@ -636,6 +654,8 @@ __all__ = [
     "select_basis_layout_positions",
     "select_basis_row_layout_positions",
     "select_coefficient_row_pdf_budget",
+    "select_bounded_coefficient_row_race_prefix_budget",
+    "select_compact_haar_task_basis_layout",
     "task_basis_encoder_packet",
     "task_basis_population_normalized_span_error",
     "task_basis_document_continuation_schedule",

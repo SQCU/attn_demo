@@ -46,6 +46,34 @@ class CoefficientRowPDFSelection(NamedTuple):
     complete_coefficient_pdf: torch.Tensor
 
 
+class PackedCompactCoefficientRowBlocks(NamedTuple):
+    """Power-of-two implicit row intervals for packed documents."""
+
+    document_offsets: torch.Tensor
+    document_row_counts: torch.Tensor
+    document_ids: torch.Tensor
+    row_counts: torch.Tensor
+    complete_row_origins: torch.Tensor
+    refinement_stages: torch.Tensor
+
+
+class PackedCompactCoefficientRowPDF(NamedTuple):
+    """One constant nonnegative row weight per compact interval."""
+
+    block_weights: torch.Tensor
+
+
+class PackedCompactCoefficientRacePrefix(NamedTuple):
+    """Bounded weighted-race prefix unranked from compact intervals."""
+
+    document_offsets: torch.Tensor
+    document_ids: torch.Tensor
+    block_positions: torch.Tensor
+    block_local_positions: torch.Tensor
+    complete_row_positions: torch.Tensor
+    race_ranks: torch.Tensor
+
+
 class PackedDocumentLogEpsilonProbabilityMeasure(NamedTuple):
     """One ragged probability measure over log-epsilon for each document.
 
@@ -281,6 +309,254 @@ def document_coefficient_row_budgets(
             )
 
 
+def _compact_dyadic_permutation(
+    positions: torch.Tensor,
+    counts: torch.Tensor,
+    keys: torch.Tensor,
+) -> torch.Tensor:
+    """Directly permute counters inside aligned power-of-two domains."""
+
+    masks = counts - 1
+    shifts = torch.clamp(
+        torch.round(torch.log2(counts.to(torch.float64))).to(torch.int64) // 2,
+        min=1,
+    )
+    add_0 = mix_uint64(keys ^ keys.new_tensor(0x5052505F41444430))
+    multiplier = mix_uint64(keys ^ keys.new_tensor(0x5052505F4D554C54)) | 1
+    add_1 = mix_uint64(keys ^ keys.new_tensor(0x5052505F41444431))
+    values = torch.bitwise_and(positions + add_0, masks)
+    values = torch.bitwise_and(values ^ (values >> shifts), masks)
+    values = torch.bitwise_and(values * multiplier, masks)
+    values = torch.bitwise_and(values ^ (values >> shifts), masks)
+    values = torch.bitwise_and(values + add_1, masks)
+    return torch.bitwise_and(values ^ (values >> shifts), masks)
+
+
+def _ragged_equal_length_bucket_cumsum(
+    values: torch.Tensor,
+    offsets: torch.Tensor,
+) -> torch.Tensor:
+    """Run isolated parallel scans over equal-length ragged buckets."""
+
+    counts = offsets.diff()
+    result = torch.empty_like(values)
+    for length in torch.unique(counts[counts > 0], sorted=True).tolist():
+        owners = torch.nonzero(counts.eq(length)).flatten()
+        local = torch.arange(
+            length, dtype=torch.int64, device=offsets.device
+        )[None]
+        positions = offsets.index_select(0, owners)[:, None] + local
+        result.index_copy_(
+            0,
+            positions.flatten(),
+            values.index_select(0, positions.flatten())
+            .reshape_as(positions)
+            .cumsum(1)
+            .flatten(),
+        )
+    return result
+
+
+def compact_coefficient_row_race_prefix(
+    blocks: PackedCompactCoefficientRowBlocks,
+    pdf: PackedCompactCoefficientRowPDF,
+    source_identities: torch.Tensor,
+    coefficient_row_budgets: torch.Tensor,
+    mandatory_row_counts: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> PackedCompactCoefficientRacePrefix:
+    """Materialize only the sufficient prefix of an implicit weighted race.
+
+    For block ``g`` this constructs ``min(n_g, E_d + 1)`` exponential order
+    statistics by one segmented prefix sum of independent order-statistic gaps.
+    A separate counter stream drives a direct dyadic permutation, hence every
+    emitted block-local row is distinct without random state, collision repair,
+    cycle walking, a heap, or a per-arrival loop. Stable tensor sorts merge the
+    arrivals by document before retaining the first ``E_d + 1`` ranks, where
+    ``E_d = max(mandatory_floor_d, budget_d)``.
+
+    Replay equivalence is to the repository counter-random abstraction, not
+    literal equality with the old fully materialized row-hash order. Equal-
+    length ragged buckets isolate each block scan while retaining storage
+    proportional to ``sum_g min(n_g, E_document(g) + 1)``.
+    """
+
+    block_count = blocks.row_counts.shape[0]
+    document_count = blocks.document_offsets.shape[0] - 1
+    block_columns = (
+        blocks.document_ids,
+        blocks.row_counts,
+        blocks.complete_row_origins,
+        blocks.refinement_stages,
+    )
+    if any(
+        column.dtype != torch.int64
+        for column in (blocks.document_offsets, blocks.document_row_counts)
+        + block_columns
+    ):
+        raise TypeError("compact coefficient-row indices must be int64")
+    if blocks.document_row_counts.shape != (document_count,) or any(
+        column.shape != (block_count,) for column in block_columns
+    ):
+        raise ValueError("compact coefficient-row block columns are unaligned")
+    if not torch.equal(
+        blocks.document_ids,
+        packed_owner_ids(blocks.document_offsets),
+    ):
+        raise ValueError("compact coefficient-row blocks must be document-major")
+    invalid_counts = blocks.row_counts.le(0) | torch.bitwise_and(
+        blocks.row_counts,
+        blocks.row_counts - 1,
+    ).ne(0)
+    if bool(invalid_counts.any().to(device="cpu")):
+        raise ValueError("compact coefficient-row block sizes must be powers of two")
+    block_positions = torch.arange(
+        block_count, dtype=torch.int64, device=blocks.row_counts.device
+    )
+    document_starts = block_positions.eq(
+        blocks.document_offsets.index_select(0, blocks.document_ids)
+    )
+    preceding_ends = torch.cat((
+        blocks.complete_row_origins.new_zeros(1),
+        blocks.complete_row_origins[:-1] + blocks.row_counts[:-1],
+    ))
+    contiguous = torch.where(
+        document_starts,
+        blocks.complete_row_origins.eq(0),
+        blocks.complete_row_origins.eq(preceding_ends),
+    )
+    document_limits = blocks.document_offsets[1:] - 1
+    exact_limits = (
+        blocks.complete_row_origins.index_select(0, document_limits)
+        + blocks.row_counts.index_select(0, document_limits)
+    ).eq(blocks.document_row_counts)
+    if bool(
+        (
+            blocks.document_offsets.diff().le(0).any()
+            | ~contiguous.all()
+            | ~exact_limits.all()
+        ).to(device="cpu")
+    ):
+        raise ValueError(
+            "compact blocks must ordered-disjointly cover each row domain"
+        )
+
+    weights = pdf.block_weights.to(
+        dtype=torch.float64,
+        device=blocks.row_counts.device,
+    )
+    if weights.shape != (block_count,) or bool(
+        (~torch.isfinite(weights) | weights.lt(0)).any().to(device="cpu")
+    ):
+        raise ValueError("compact coefficient-row PDF weights are invalid")
+    identities = source_identities.to(
+        dtype=torch.int64,
+        device=blocks.row_counts.device,
+    )
+    budgets = coefficient_row_budgets.to(
+        dtype=torch.int64,
+        device=blocks.row_counts.device,
+    )
+    floors = mandatory_row_counts.to(
+        dtype=torch.int64,
+        device=blocks.row_counts.device,
+    )
+    if identities.shape != (document_count,) or not (
+        budgets.shape == floors.shape == identities.shape
+    ):
+        raise ValueError("compact selection operands are not document-aligned")
+
+    ceilings = torch.maximum(budgets, floors)
+    slot_counts = torch.where(
+        weights.gt(0),
+        torch.minimum(
+            blocks.row_counts,
+            ceilings.index_select(0, blocks.document_ids) + 1,
+        ),
+        torch.zeros_like(blocks.row_counts),
+    )
+    slot_offsets = exclusive_prefix_offsets(slot_counts)
+    slot_blocks = packed_owner_ids(slot_offsets)
+    slots = torch.arange(
+        int(slot_offsets[-1].to(device="cpu")),
+        dtype=torch.int64,
+        device=blocks.row_counts.device,
+    )
+    local_ranks = slots - slot_offsets.index_select(0, slot_blocks)
+    documents = blocks.document_ids.index_select(0, slot_blocks)
+    counts = blocks.row_counts.index_select(0, slot_blocks)
+    origins = blocks.complete_row_origins.index_select(0, slot_blocks)
+    block_keys = mix_uint64(
+        mix_uint64(identities.index_select(0, documents))
+        ^ mix_uint64(origins)
+        ^ origins.new_tensor(replay_seed)
+    )
+    gap_uniforms = right_closed_counter_uniforms(
+        0,
+        replay_seed,
+        0x474150,
+        mix_uint64(
+            block_keys
+            ^ local_ranks
+            ^ local_ranks.new_tensor(0x4741505F5354524D)
+        ),
+    )
+    gaps = -torch.log(
+        gap_uniforms.clamp_min(torch.finfo(torch.float64).tiny)
+    ) / (
+        (counts - local_ranks).to(torch.float64)
+        * weights.index_select(0, slot_blocks)
+    )
+    arrivals = _ragged_equal_length_bucket_cumsum(gaps, slot_offsets)
+    block_local_positions = _compact_dyadic_permutation(
+        local_ranks,
+        counts,
+        mix_uint64(block_keys ^ block_keys.new_tensor(0x5052505F5354524D)),
+    )
+    complete_positions = origins + block_local_positions
+
+    order = torch.arange(slots.shape[0], dtype=torch.int64, device=slots.device)
+    for key in (
+        block_local_positions,
+        slot_blocks,
+        complete_positions,
+        arrivals,
+        documents,
+    ):
+        order = order.index_select(
+            0,
+            torch.argsort(key.index_select(0, order), stable=True),
+        )
+    ordered_documents = documents.index_select(0, order)
+    ordered_offsets = exclusive_prefix_offsets(
+        torch.bincount(ordered_documents, minlength=document_count)
+    )
+    ordered_positions = torch.arange(
+        order.shape[0], dtype=torch.int64, device=order.device
+    )
+    ranks = ordered_positions - ordered_offsets.index_select(
+        0, ordered_documents
+    )
+    retained = ranks < ceilings.index_select(0, ordered_documents) + 1
+    retained_order = order[retained]
+    retained_documents = documents.index_select(0, retained_order)
+    return PackedCompactCoefficientRacePrefix(
+        document_offsets=exclusive_prefix_offsets(
+            torch.bincount(retained_documents, minlength=document_count)
+        ),
+        document_ids=retained_documents,
+        block_positions=slot_blocks.index_select(0, retained_order),
+        block_local_positions=block_local_positions.index_select(
+            0, retained_order
+        ),
+        complete_row_positions=complete_positions.index_select(
+            0, retained_order
+        ),
+        race_ranks=ranks[retained],
+    )
+
+
 def _document_normalized_row_pdf(
     complete: PackedBasisRowLayout,
     complete_coefficient_pdf: torch.Tensor,
@@ -412,6 +688,80 @@ def _node_activation_ranks(
     return activation_ranks
 
 
+def select_bounded_coefficient_row_race_prefix_budget(
+    complete: CompleteTaskBasisDocumentLayout,
+    row_race_ranks: torch.Tensor,
+    document_budgets: torch.Tensor,
+) -> SelectedTaskBasisDocumentLayout:
+    """Apply the sole ranked cut to an already-bounded candidate topology.
+
+    Compact callers first unrank at most ``E + 1`` race rows and their
+    ancestors. This reduction allocates only against that bounded explicit
+    frontier; it never accepts or constructs an implicit complete layout.
+    """
+
+    rows = complete.prepared.rows
+    topology = complete.topology
+    index = topology.index
+    if row_race_ranks.shape != (rows.addresses.shape[0],):
+        raise ValueError("coefficient-row race ranks are not row-aligned")
+    node_activation_ranks = _node_activation_ranks(
+        topology,
+        row_race_ranks.to(dtype=torch.int64, device=rows.addresses.device),
+    )
+    minimum_retained_nodes = close_refinement_node_mask(
+        topology,
+        torch.zeros_like(topology.node_mandatory),
+    )
+    node_row_counts = index.node_coefficient_offsets.diff()
+    node_documents = index.root_spans.document_ids.index_select(
+        0, index.node_root_span_positions
+    )
+    document_count = rows.document_offsets.shape[0] - 1
+    floor_row_counts = node_row_counts.new_zeros(document_count)
+    floor_row_counts.index_add_(
+        0,
+        node_documents[minimum_retained_nodes],
+        node_row_counts[minimum_retained_nodes],
+    )
+    row_count = rows.document_ids.shape[0]
+    activates = ~minimum_retained_nodes & node_activation_ranks.lt(row_count)
+    activation_slots = rows.document_offsets.index_select(
+        0, node_documents[activates]
+    ) + node_activation_ranks[activates]
+    activation_costs = node_row_counts.new_zeros(row_count)
+    activation_costs.index_add_(
+        0, activation_slots, node_row_counts[activates]
+    )
+    cumulative_costs = activation_costs.cumsum(0)
+    cumulative_origins = exclusive_prefix_offsets(activation_costs).index_select(
+        0, rows.document_offsets[:-1]
+    )
+    document_cumulative_costs = cumulative_costs - cumulative_origins.index_select(
+        0, rows.document_ids
+    )
+    budgets = document_budgets.to(
+        dtype=torch.int64, device=floor_row_counts.device
+    )
+    ceilings = torch.maximum(floor_row_counts, budgets)
+    accepted_slots = (
+        document_cumulative_costs
+        + floor_row_counts.index_select(0, rows.document_ids)
+        <= ceilings.index_select(0, rows.document_ids)
+    )
+    accepted_prefix_lengths = torch.bincount(
+        rows.document_ids[accepted_slots], minlength=document_count
+    )
+    retained_nodes = minimum_retained_nodes | (
+        node_activation_ranks
+        < accepted_prefix_lengths.index_select(0, node_documents)
+    )
+    return _realize_basis_selection_layout(
+        complete,
+        select_refinement_nodes_from_node_mask(topology, retained_nodes),
+    )
+
+
 def select_coefficient_row_pdf_budget(
     complete: CompleteTaskBasisDocumentLayout,
     selection: CoefficientRowPDFSelection,
@@ -442,8 +792,6 @@ def select_coefficient_row_pdf_budget(
     """
 
     rows = complete.prepared.rows
-    topology = complete.topology
-    index = topology.index
     normalized_pdf = _document_normalized_row_pdf(
         rows,
         selection.complete_coefficient_pdf,
@@ -461,82 +809,10 @@ def select_coefficient_row_pdf_budget(
         race_keys,
         normalized_pdf > 0,
     )
-    node_activation_ranks = _node_activation_ranks(
-        topology,
-        row_race_ranks,
-    )
-    minimum_retained_nodes = close_refinement_node_mask(
-        topology,
-        torch.zeros_like(topology.node_mandatory),
-    )
-    node_row_counts = index.node_coefficient_offsets.diff()
-    node_documents = index.root_spans.document_ids.index_select(
-        0,
-        index.node_root_span_positions,
-    )
-    document_count = rows.document_offsets.shape[0] - 1
-    floor_row_counts = node_row_counts.new_zeros(document_count)
-    floor_row_counts.index_add_(
-        0,
-        node_documents[minimum_retained_nodes],
-        node_row_counts[minimum_retained_nodes],
-    )
-
-    row_count = rows.document_ids.shape[0]
-    activates_under_budget = (
-        ~minimum_retained_nodes & (node_activation_ranks < row_count)
-    )
-    activation_slots = rows.document_offsets.index_select(
-        0,
-        node_documents[activates_under_budget],
-    ) + node_activation_ranks[activates_under_budget]
-    activation_row_costs = node_row_counts.new_zeros(row_count)
-    activation_row_costs.index_add_(
-        0,
-        activation_slots,
-        node_row_counts[activates_under_budget],
-    )
-    cumulative_costs = activation_row_costs.cumsum(0)
-    cumulative_with_origin = exclusive_prefix_offsets(activation_row_costs)
-    document_cost_origins = cumulative_with_origin.index_select(
-        0,
-        rows.document_offsets[:-1],
-    )
-    document_cumulative_costs = cumulative_costs - (
-        document_cost_origins.index_select(0, rows.document_ids)
-    )
-    document_budgets = selection.coefficient_row_budget.to(
-        dtype=torch.int64,
-        device=floor_row_counts.device,
-    )
-    effective_row_ceilings = torch.maximum(
-        floor_row_counts,
-        document_budgets,
-    )
-    accepted_rank_slots = (
-        document_cumulative_costs
-        + floor_row_counts.index_select(0, rows.document_ids)
-        <= effective_row_ceilings.index_select(
-            0,
-            rows.document_ids,
-        )
-    )
-    accepted_prefix_lengths = torch.bincount(
-        rows.document_ids[accepted_rank_slots],
-        minlength=document_count,
-    )
-    retained_nodes = minimum_retained_nodes | (
-        node_activation_ranks
-        < accepted_prefix_lengths.index_select(0, node_documents)
-    )
-
-    selected = select_refinement_nodes_from_node_mask(
-        topology,
-        retained_nodes,
-    )
-    return _realize_basis_selection_layout(
+    return select_bounded_coefficient_row_race_prefix_budget(
         complete,
-        selected,
+        row_race_ranks,
+        selection.coefficient_row_budget,
     )
 
 
@@ -978,7 +1254,11 @@ def complete_coefficient_row_selection_layout(
 
 __all__ = [
     "CoefficientRowPDFSelection",
+    "PackedCompactCoefficientRacePrefix",
+    "PackedCompactCoefficientRowBlocks",
+    "PackedCompactCoefficientRowPDF",
     "PackedDocumentLogEpsilonProbabilityMeasure",
+    "compact_coefficient_row_race_prefix",
     "coefficient_row_budget_distribution_log_epsilon_probability_measure",
     "coefficient_row_replay_uniforms",
     "complete_coefficient_row_selection_layout",
@@ -986,5 +1266,6 @@ __all__ = [
     "epsilon_ztc_complete_coefficient_row_pdf",
     "fine_to_coarse_log_linear_complete_coefficient_row_pdf",
     "select_coefficient_row_pdf_budget",
+    "select_bounded_coefficient_row_race_prefix_budget",
     "uniform_complete_coefficient_row_pdf",
 ]
