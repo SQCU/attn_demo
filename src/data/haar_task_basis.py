@@ -50,13 +50,10 @@ def haar_coefficient_row_boundary(
     therefore preserves the continuous coefficient under uniform query-grid
     refinement and expresses every detail octave in one dilation-covariant
     coordinate.  The approximation band has no detail-dilation factor.
-    The explicit Haar orientation is the statistical class, so population
-    measurement does not average horizontal, vertical, and diagonal detail
-    laws before deciding whether they share parameters.
     """
 
     basis_rounds = rows.addresses[:, 0].to(torch.int64)
-    orientations = rows.addresses[:, 3].to(torch.int64)
+    refined = basis_rounds.ne(0)
     row_shapes = source_shapes.to(
         dtype=torch.float64,
         device=rows.addresses.device,
@@ -69,7 +66,7 @@ def haar_coefficient_row_boundary(
     )
     return PackedCoefficientRowBoundary(
         statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
-            statistical_class_ids=orientations,
+            statistical_class_ids=refined.to(torch.int64),
             resolution_band_ids=basis_rounds,
         ),
         scale_covariant_factors=(
