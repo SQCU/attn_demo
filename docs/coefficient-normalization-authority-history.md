@@ -330,11 +330,12 @@ preconditioning authority for `procedural_dragon_continuous_sheet_v2`, whose
 source identities draw turns and amplitude from continuous configured interval
 laws.
 
-The replacement source was measured on the H200 from clean pushed revision
+The replacement source received a six-document diagnostic pilot on the H200
+from clean pushed revision
 `834b0b0be87d522e89eba9e5d1331b39f1c02e40`. The retained receipt is
-`figures/data_evidence/dragon_continuous_sheet_834b0b0b/coefficient_population.json`.
-Its complete raw coefficient relation over source identities 5,000,000 through
-5,000,005 supplies the active Dragon RMS table:
+`figures/data_evidence/dragon_continuous_sheet_pilot_834b0b0b/coefficient_population.json`.
+Its complete raw coefficient relation covers source identities 5,000,000
+through 5,000,005 and reports:
 
 | source | statistical class | resolution band | population RMS |
 | --- | ---: | ---: | ---: |
@@ -343,8 +344,12 @@ Its complete raw coefficient relation over source identities 5,000,000 through
 | continuous Dragon sheet | 1 | 2 | 0.09878336366318555 |
 | continuous Dragon sheet | 1 | 3 | 0.04080264540322054 |
 
-These rows replace rather than reinterpret the discrete-v1 rows. Checkpoints
-and evaluations carrying the old source identity or table remain historical.
+Six evaluator-selected identities do not establish the population moments of
+the unbounded continuous source law. These rows are diagnostic pilot values,
+not active preconditioning authority. The continuous Dragon source remains
+measurement-blocked until a population-scale identity interval supplies
+stable estimates. Checkpoints and evaluations carrying the old source identity
+or table remain historical.
 
 ### Open-resolution text population
 

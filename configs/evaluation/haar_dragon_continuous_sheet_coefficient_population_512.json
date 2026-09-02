@@ -1,0 +1,18 @@
+{
+  "imports": [
+    {"merge": "configs/sit_continuous_model_default.json"},
+    {"merge": "configs/data/sources/haar_dragon.json"}
+  ],
+  "population": {
+    "evaluation": {
+      "members": {
+        "haar_dragon": {
+          "source_identity_interval": {
+            "first_source_identity": 5000000,
+            "source_identity_count": 512
+          }
+        }
+      }
+    }
+  }
+}

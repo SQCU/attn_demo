@@ -3534,13 +3534,15 @@ icosahedron planes; its Triton kernel is the sole renderer. The sheet pool,
 sheet index, pool seeds and arrays, stateful CPU SDF/texture renderer, and v1
 dataset identity are deleted rather than retained as aliases or fallbacks.
 
-Measurement state — the H200 executed clean pushed revision
+Pilot measurement state — the H200 executed clean pushed revision
 `834b0b0be87d522e89eba9e5d1331b39f1c02e40` through
 `configs/evaluation/haar_dragon_continuous_sheet_coefficient_population.json`.
 The retained receipt is
-`figures/data_evidence/dragon_continuous_sheet_834b0b0b/coefficient_population.json`.
+`figures/data_evidence/dragon_continuous_sheet_pilot_834b0b0b/coefficient_population.json`.
 It covers all 154,560 complete coefficient rows and 463,680 live RGB scalars
-for the six declared identities. The active band-zero-through-three RMS values
-are `[3.923266652495121, 0.2604480815427298, 0.09878336366318555,
-0.04080264540322054]`. These values replace the invalid discrete-v1 table;
-they make no training or reconstruction-quality claim.
+for the six declared identities. Its diagnostic band-zero-through-three RMS
+values are `[3.923266652495121, 0.2604480815427298,
+0.09878336366318555, 0.04080264540322054]`. Six identities do not establish
+population preconditioning for the unbounded continuous law, so the source
+fragment remains explicitly measurement-blocked. The pilot makes no training
+or reconstruction-quality claim.
