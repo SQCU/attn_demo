@@ -254,12 +254,13 @@ A normalization band is a source-declared statistical grouping of coefficient
 rows.  It need not equal product-refinement graph depth.
 
 - Haar configuration explicitly declares its population-class projection.
-  Existing finite Dragon/raster populations retain their measured
-  approximation/detail classes; the open-resolution text population uses its
-  separately measured approximation and three orientation classes. The one
-  shared boundary performs this pure-data projection before model execution.
-  Every Haar source still uses the coarsest approximation band and each
-  declared detail octave.
+  Immutable raster populations retain their measured approximation/detail
+  classes; the open-resolution text population uses its separately measured
+  approximation and three orientation classes. The continuous Dragon sheet
+  population requires its own measurement, rather than inheriting statistics
+  from the deleted discrete sheet population. The one shared boundary performs
+  this pure-data projection before model execution. Every Haar source still
+  uses the coarsest approximation band and each declared detail octave.
 - Multi-window audio chirplets use window family as a resolution-band operand:
   different window lengths have different time/frequency resolution even
   though the shared containment graph places their coefficient atoms on one
@@ -322,6 +323,16 @@ not values estimated from a training example, selected support, or decoder
 output. The resolved source fragments carry these exact sparse tables.  The
 v3 population program now retains this RMS directly; its fresh receipt must
 use a new output mapping before another training result is admitted.
+
+The four Haar rows above are historical measurements of the rejected discrete
+Dragon-sheet population in `procedural_dragon_v1`. They are not valid
+preconditioning authority for `procedural_dragon_continuous_sheet_v2`, whose
+source identities draw turns and amplitude from continuous configured interval
+laws. The active Dragon source therefore carries an intentionally unrecognized
+measurement-required preconditioning law until a new complete-population
+receipt replaces it. Training configuration realization must fail in that
+intermediate state, while the population measurement projection remains able
+to read the source and dataset operands directly.
 
 ### Open-resolution text population
 

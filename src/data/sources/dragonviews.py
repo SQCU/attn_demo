@@ -1,311 +1,211 @@
+"""Continuous Dragon sheet parameters and shared renderer geometry."""
+
+import math
+from typing import NamedTuple
+
 import torch
 
-from src.data.sources import dragonsdf
-from src.data.sources.dragonsdf import DragonSheet
+from src.data.sources import dragonspiral
 
 
-def sheet_to(sheet, device):
-    for name, val in vars(sheet).items():
-        if isinstance(val, torch.Tensor):
-            setattr(sheet, name, val.to(device))
-    return sheet
+DRAGON_SHELL_HALF_THICKNESS = 0.10
+DRAGON_SHELL_SOFTNESS = 0.022
+DRAGON_ROLL_INNER_RADIUS = 0.10
+DRAGON_ROLL_OUTER_RADIUS = 0.99
+DRAGON_SHEET_HEIGHT = 1.70
+DRAGON_ICOSAHEDRON_INRADIUS = 0.7946544722917661
+DRAGON_CRINKLE_DISTANCE_SCALE = 0.045
 
 
-def _grid_crinkle(sheet, res, device, dtype, grid=None):
-    """crinkle is a fixed function of (u, v) on [0,1]^2 per sheet. Exact evaluation builds
-    a [points, 2^order, 3] segment-distance tensor per call -- measured at ~2.4 GB of
-    traffic per chunk per winding, the whole generator cost. Precompute it ONCE on a
-    res x res grid with the exact code, then bilinear-sample. The definition keeps one
-    home; this is a resolution choice, stated, not a second implementation."""
-    if grid is None:
-        uu, vv = torch.meshgrid(torch.linspace(0, 1, res, device=device),
-                                torch.linspace(0, 1, res, device=device), indexing="ij")
-        grid = sheet.crinkle(torch.stack([uu.reshape(-1), vv.reshape(-1)], dim=1))
-        grid = grid.reshape(res, res).to(dtype=dtype)
-    else:
-        grid = grid.to(device=device, dtype=dtype)
-    sheet.crinkle_grid = grid
+class UniformDragonParameterInterval(NamedTuple):
+    """One source-declared continuous uniform interval."""
 
-    def fast(uv):
-        positions = uv * (res - 1)
-        lower = positions.to(torch.int64)
-        upper = (lower + 1).clamp_max(res - 1)
-        fractions = positions - lower
-        row0, column0 = lower.unbind(-1)
-        row1, column1 = upper.unbind(-1)
-        row_fraction, column_fraction = fractions.unbind(-1)
-        flat = grid.view(-1)
-        top = (
-            flat[row0 * res + column0] * (1.0 - column_fraction)
-            + flat[row0 * res + column1] * column_fraction
+    minimum: float
+    maximum: float
+
+
+class DragonSheetParameterLaw(NamedTuple):
+    """Continuous per-document Dragon sheet parameter laws."""
+
+    turns: UniformDragonParameterInterval
+    amplitude: UniformDragonParameterInterval
+
+
+class DragonExecutionGeometry(NamedTuple):
+    """Identity-independent geometry shared by every Dragon document."""
+
+    crinkle_grid: torch.Tensor
+    planes: torch.Tensor
+    winding_count: int
+
+
+PARAM_NAMES = (
+    "turns",
+    "amplitude",
+    *(f"quat{index}" for index in range(4)),
+    "off",
+    "theta",
+    "sx",
+    "sy",
+    "shear",
+    "tx",
+    "ty",
+    *(f"c{index}" for index in range(12)),
+    "gphase",
+    "gfx",
+    "gfy",
+)
+
+
+def _dragon_uv(*, order: int, device: torch.device) -> torch.Tensor:
+    points = dragonspiral.dragon_points(order).to(
+        device=device,
+        dtype=torch.float32,
+    )
+    points = points - points.amin(dim=0)
+    return points / points.amax(dim=0).clamp_min(1e-9)
+
+
+def _dragon_crinkle_grid(
+    device: torch.device,
+    *,
+    resolution: int,
+    order: int,
+    chunk_size: int = 200_000,
+) -> torch.Tensor:
+    """Evaluate the shared 2-D Dragon distance functional on its lookup grid."""
+
+    uv = _dragon_uv(order=order, device=device)
+    segment_starts = uv[:-1]
+    segment_deltas = uv[1:] - segment_starts
+    segment_squared_lengths = (
+        (segment_deltas * segment_deltas).sum(dim=1).clamp_min(1e-12)
+    )
+    u, v = torch.meshgrid(
+        torch.linspace(0, 1, resolution, device=device),
+        torch.linspace(0, 1, resolution, device=device),
+        indexing="ij",
+    )
+    samples = torch.stack((u.flatten(), v.flatten()), dim=1)
+    distances = torch.empty(samples.shape[0], device=device)
+    for start in range(0, samples.shape[0], chunk_size):
+        sample_chunk = samples[start : start + chunk_size]
+        from_segment_starts = (
+            sample_chunk[:, None, :] - segment_starts[None, :, :]
         )
-        bottom = (
-            flat[row1 * res + column0] * (1.0 - column_fraction)
-            + flat[row1 * res + column1] * column_fraction
+        fractions = (
+            (from_segment_starts * segment_deltas[None, :, :]).sum(dim=2)
+            / segment_squared_lengths[None, :]
+        ).clamp(0, 1)
+        closest = (
+            segment_starts[None, :, :]
+            + fractions[..., None] * segment_deltas[None, :, :]
         )
-        return (
-            top * (1.0 - row_fraction)
-            + bottom * row_fraction
+        distances[start : start + chunk_size] = (
+            (sample_chunk[:, None, :] - closest)
+            .norm(dim=2)
+            .amin(dim=1)
         )
-
-    sheet.crinkle = fast
-    return sheet
-
-
-class DragonSheetPool(list):
-    """A sheet family with one shared dragon field and batched scalar geometry.
-
-    ``turns`` and ``amp`` are the only sheet-varying quantities used by the
-    renderer.  The dragon crinkle grid and icosahedron planes are identical for
-    every member, so evaluating every point through every sheet was six copies
-    of the same bandwidth-heavy field lookup followed by a gather.
-    """
-
-    def __init__(self, sheets):
-        super().__init__(sheets)
-        if not sheets:
-            raise ValueError("a DragonSheetPool cannot be empty")
-        reference = sheets[0]
-        self.crinkle = reference.crinkle
-        self.planes = reference.planes
-        self.turns = torch.tensor(
-            [float(sheet.turns) for sheet in sheets],
-            dtype=torch.float32,
-            device=self.planes.device,
-        )
-        self.amplitudes = torch.tensor(
-            [float(sheet.amp) for sheet in sheets],
-            dtype=torch.float32,
-            device=self.planes.device,
-        )
-        self.windings = int(torch.ceil(self.turns).max().item()) + 1
-
-    def texture_selected(
-        self,
-        points: torch.Tensor,
-        sheet_indices: torch.Tensor,
-    ) -> torch.Tensor:
-        """Evaluate only the selected sheet for each ``[batch, point]`` row."""
-        if points.ndim != 3 or points.shape[-1] != 3:
-            raise ValueError("selected sheet points must have shape [batch, point, 3]")
-        if sheet_indices.shape != (points.shape[0],):
-            raise ValueError("one selected sheet index is required per batch row")
-
-        indices = sheet_indices.to(device=points.device, dtype=torch.long)
-        turns = self.turns.to(device=points.device, dtype=points.dtype)[indices]
-        amplitudes = self.amplitudes.to(
-            device=points.device,
-            dtype=points.dtype,
-        )[indices]
-        rho = points[..., :2].norm(dim=-1)
-        theta = torch.atan2(points[..., 1], points[..., 0]) % (
-            2.0 * torch.pi
-        )
-        v = (
-            points[..., 2] / dragonsdf.HEIGHT + 0.5
-        ).clamp(0.0, 1.0)
-        best = torch.full_like(rho, float("inf"))
-
-        # This loop has a fixed pool-derived trip count and no device-dependent
-        # branch.  The previous DragonSheet.sdf path called live.any() once per
-        # winding and per sheet, synchronizing the host dozens of times.
-        for winding in range(self.windings):
-            u = (
-                theta + 2.0 * torch.pi * winding
-            ) / (
-                turns[:, None] * 2.0 * torch.pi
-            )
-            live = (u >= 0.0) & (u <= 1.0)
-            uv = torch.stack((u.clamp(0.0, 1.0), v), dim=-1)
-            crinkle = self.crinkle(uv.reshape(-1, 2)).reshape_as(u)
-            radius = (
-                dragonsdf.R0
-                + (dragonsdf.R1 - dragonsdf.R0) * u.clamp(0.0, 1.0)
-                + amplitudes[:, None] * crinkle
-            )
-            candidate = torch.where(
-                live,
-                rho - radius,
-                torch.full_like(rho, float("inf")),
-            )
-            best = torch.where(
-                candidate.abs() < best.abs(),
-                candidate,
-                best,
-            )
-        signed_distance = torch.where(
-            torch.isfinite(best),
-            best,
-            rho - dragonsdf.R1,
-        )
-        cover = (
-            (dragonsdf.BAND - signed_distance.abs()) / dragonsdf.SOFT
-        ).clamp(0.0, 1.0)
-        planes = self.planes.to(
-            device=points.device,
-            dtype=points.dtype,
-        )
-        inside = torch.ones(
-            signed_distance.shape,
-            dtype=torch.bool,
-            device=points.device,
-        )
-        for plane in planes.unbind(0):
-            inside = inside & (
-                (
-                    points[..., 0] * plane[0]
-                    + points[..., 1] * plane[1]
-                    + points[..., 2] * plane[2]
-                )
-                <= dragonsdf.INRADIUS
-            )
-        return (
-            torch.sign(signed_distance)
-            * cover
-            * inside.to(points.dtype)
-        )
-
-    def texture_selected_packed(
-        self,
-        points: torch.Tensor,
-        sheet_indices: torch.Tensor,
-    ) -> torch.Tensor:
-        """Evaluate selected sheets over one flat ragged point stream."""
-
-        indices = sheet_indices.to(device=points.device, dtype=torch.long)
-        planes = self.planes.to(
-            device=points.device,
-            dtype=points.dtype,
-        )
-        inside = torch.ones(
-            points.shape[0],
-            dtype=torch.bool,
-            device=points.device,
-        )
-        for plane in planes.unbind(0):
-            inside = inside & (
-                (
-                    points[:, 0] * plane[0]
-                    + points[:, 1] * plane[1]
-                    + points[:, 2] * plane[2]
-                )
-                <= dragonsdf.INRADIUS
-            )
-        active = inside.nonzero().flatten()
-        active_points = points.index_select(0, active)
-        indices = indices.index_select(0, active)
-        turns = self.turns.to(
-            device=points.device,
-            dtype=points.dtype,
-        ).index_select(0, indices)
-        amplitudes = self.amplitudes.to(
-            device=points.device,
-            dtype=points.dtype,
-        ).index_select(0, indices)
-        rho = active_points[:, :2].norm(dim=-1)
-        theta = torch.atan2(active_points[:, 1], active_points[:, 0]) % (
-            2.0 * torch.pi
-        )
-        v = (
-            active_points[:, 2] / dragonsdf.HEIGHT + 0.5
-        ).clamp(0.0, 1.0)
-        best = torch.full_like(rho, float("inf"))
-        for winding in range(self.windings):
-            u = (
-                theta + 2.0 * torch.pi * winding
-            ) / (
-                turns * 2.0 * torch.pi
-            )
-            live = (u >= 0.0) & (u <= 1.0)
-            uv = torch.stack((u.clamp(0.0, 1.0), v), dim=-1)
-            crinkle = self.crinkle(uv)
-            radius = (
-                dragonsdf.R0
-                + (dragonsdf.R1 - dragonsdf.R0) * u.clamp(0.0, 1.0)
-                + amplitudes * crinkle
-            )
-            candidate = torch.where(
-                live,
-                rho - radius,
-                torch.full_like(rho, float("inf")),
-            )
-            best = torch.where(
-                candidate.abs() < best.abs(),
-                candidate,
-                best,
-            )
-        signed_distance = torch.where(
-            torch.isfinite(best),
-            best,
-            rho - dragonsdf.R1,
-        )
-        cover = (
-            (dragonsdf.BAND - signed_distance.abs()) / dragonsdf.SOFT
-        ).clamp(0.0, 1.0)
-        active_values = (
-            torch.sign(signed_distance)
-            * cover
-        )
-        return torch.zeros(
-            points.shape[0],
-            dtype=points.dtype,
-            device=points.device,
-        ).index_copy(0, active, active_values)
+    return (
+        1.0
+        - 2.0
+        * (distances / DRAGON_CRINKLE_DISTANCE_SCALE).clamp(0.0, 1.0)
+    ).reshape(resolution, resolution)
 
 
-def sheet_pool(
-    n,
-    seed,
-    device,
-    crinkle_res=1024,
-    dtype=torch.float32,
-):
-    """n DragonSheets with drawn (turns, amp), built once per worker, crinkle gridded."""
-    g = torch.Generator().manual_seed(seed)
-    out = []
-    shared_crinkle = None
-    shared_grid = None
-    for index in range(n):
-        turns = 1.6 + 1.6 * float(torch.rand((), generator=g))
-        amp = 0.05 + 0.09 * float(torch.rand((), generator=g))
-        sheet = sheet_to(DragonSheet(turns=turns, amp=amp), device)
-        if index == 0:
-            sheet = _grid_crinkle(
-                sheet,
-                crinkle_res,
-                device,
-                dtype,
-            )
-            shared_crinkle = sheet.crinkle
-            shared_grid = sheet.crinkle_grid
-        else:
-            # DragonSheet.crinkle depends only on the common dragon polyline,
-            # not on the sampled turns or amplitude.  Share its exact table.
-            sheet.crinkle = shared_crinkle
-            sheet.crinkle_grid = shared_grid
-        out.append(sheet)
-    return DragonSheetPool(out)
+def _icosahedron_planes(
+    device: torch.device,
+    *,
+    dtype: torch.dtype,
+) -> torch.Tensor:
+    vertices, faces = dragonspiral.icosahedron()
+    normals = vertices[faces].mean(dim=1)
+    return (normals / normals.norm(dim=1, keepdim=True)).to(
+        device=device,
+        dtype=dtype,
+    )
 
 
-def draw_params(n, n_sheets, seed):
-    """[n, 28] every scalar that defines a view. The drawn parameters ARE the latent
-    description; the eval regresses token representations against them."""
-    g = torch.Generator().manual_seed(seed)
-    si = torch.randint(n_sheets, (n,), generator=g)
-    quat = torch.randn(n, 4, generator=g)
-    off = 0.5 * torch.rand(n, generator=g) - 0.25
-    th = 2.0 * torch.pi * torch.rand(n, generator=g)
-    sc = torch.exp(torch.rand(n, 2, generator=g) * 0.9 - 0.45)
-    sh = 0.5 * torch.rand(n, generator=g) - 0.25
-    tr = 0.7 * torch.rand(n, 2, generator=g) - 0.35
-    cols = torch.rand(n, 4, 3, generator=g)          # cpos, cneg, cb0, cb1
-    gph = 2.0 * torch.pi * torch.rand(n, generator=g)
-    gfx = torch.randn(n, 2, generator=g)
+def dragon_execution_geometry(
+    parameter_law: DragonSheetParameterLaw,
+    device: torch.device,
+    *,
+    dragon_curve_order: int,
+    crinkle_resolution: int,
+    dtype: torch.dtype,
+) -> DragonExecutionGeometry:
+    """Construct the one shared crinkle/icosahedron renderer product."""
 
-    return torch.cat([si[:, None].float(), quat, off[:, None], th[:, None], sc,
-                      sh[:, None], tr, cols.reshape(n, -1), gph[:, None], gfx], dim=1)
+    return DragonExecutionGeometry(
+        crinkle_grid=_dragon_crinkle_grid(
+            device,
+            resolution=crinkle_resolution,
+            order=dragon_curve_order,
+        ).to(dtype=dtype),
+        planes=_icosahedron_planes(device, dtype=dtype),
+        winding_count=math.ceil(parameter_law.turns.maximum),
+    )
 
 
-PARAM_NAMES = (["sheet"] + [f"quat{i}" for i in range(4)] + ["off", "theta", "sx", "sy",
-               "shear", "tx", "ty"] + [f"c{i}" for i in range(12)]
-               + ["gphase", "gfx", "gfy"])
+def _uniform_interval_draws(
+    interval: UniformDragonParameterInterval,
+    draws: torch.Tensor,
+) -> torch.Tensor:
+    return interval.minimum + (interval.maximum - interval.minimum) * draws
+
+
+def draw_params(
+    count: int,
+    parameter_law: DragonSheetParameterLaw,
+    seed: int,
+) -> torch.Tensor:
+    """Draw every continuous scalar defining a Dragon view."""
+
+    generator = torch.Generator().manual_seed(seed)
+    sheet_draws = torch.rand(count, 2, generator=generator)
+    turns = _uniform_interval_draws(parameter_law.turns, sheet_draws[:, 0])
+    amplitudes = _uniform_interval_draws(
+        parameter_law.amplitude,
+        sheet_draws[:, 1],
+    )
+    quaternion = torch.randn(count, 4, generator=generator)
+    offset = 0.5 * torch.rand(count, generator=generator) - 0.25
+    angle = 2.0 * torch.pi * torch.rand(count, generator=generator)
+    scale = torch.exp(torch.rand(count, 2, generator=generator) * 0.9 - 0.45)
+    shear = 0.5 * torch.rand(count, generator=generator) - 0.25
+    translation = 0.7 * torch.rand(count, 2, generator=generator) - 0.35
+    colors = torch.rand(count, 4, 3, generator=generator)
+    phase = 2.0 * torch.pi * torch.rand(count, generator=generator)
+    phase_gradient = torch.randn(count, 2, generator=generator)
+    return torch.cat(
+        (
+            turns[:, None],
+            amplitudes[:, None],
+            quaternion,
+            offset[:, None],
+            angle[:, None],
+            scale,
+            shear[:, None],
+            translation,
+            colors.reshape(count, -1),
+            phase[:, None],
+            phase_gradient,
+        ),
+        dim=1,
+    )
+
+
+__all__ = [
+    "DRAGON_ICOSAHEDRON_INRADIUS",
+    "DRAGON_ROLL_INNER_RADIUS",
+    "DRAGON_ROLL_OUTER_RADIUS",
+    "DRAGON_SHEET_HEIGHT",
+    "DRAGON_SHELL_HALF_THICKNESS",
+    "DRAGON_SHELL_SOFTNESS",
+    "DragonExecutionGeometry",
+    "DragonSheetParameterLaw",
+    "PARAM_NAMES",
+    "UniformDragonParameterInterval",
+    "dragon_execution_geometry",
+    "draw_params",
+]

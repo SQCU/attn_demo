@@ -32,8 +32,8 @@ class DragonAcquisitionAuthority(NamedTuple):
     """Immutable operands defining one procedural sampled-field population."""
 
     dataset_identity: str
-    mesh_pool_size: int
-    mesh_seed: int
+    sheet_parameters: dragonviews.DragonSheetParameterLaw
+    dragon_curve_order: int
     crinkle_resolution: int
     channels: int
     sampling_seed: int
@@ -58,7 +58,7 @@ class DragonSourceConfiguration(NamedTuple):
 class DragonExecutionContext(NamedTuple):
     """Disposable renderer state which has no source-identity authority."""
 
-    sheets: dragonviews.DragonSheetPool
+    geometry: dragonviews.DragonExecutionGeometry
     maximum_sampling_points_per_call: int
     device: torch.device
     dtype: torch.dtype
@@ -95,7 +95,7 @@ def dragon_source_configuration_from_mapping(
     match dataset_configuration:
         case {
             "case": "procedural_source_v1",
-            "identity": "procedural_dragon_v1",
+            "identity": "procedural_dragon_continuous_sheet_v2",
             **remaining,
         } if not remaining:
             pass
@@ -105,7 +105,7 @@ def dragon_source_configuration_from_mapping(
             )
     match source_configuration:
         case {
-            "case": "procedural_dragon_sampled_field_v1",
+            "case": "procedural_dragon_continuous_sheet_sampled_field_v2",
             "parameters": Mapping() as config,
             **remaining,
         } if not remaining:
@@ -116,8 +116,22 @@ def dragon_source_configuration_from_mapping(
             )
     match config:
         case {
-            "mesh_pool_size": mesh_pool_size_value,
-            "mesh_seed": mesh_seed_value,
+            "sheet_parameters": {
+                "turns": {
+                    "sampling": "continuous_uniform_v1",
+                    "minimum": minimum_turns_value,
+                    "maximum": maximum_turns_value,
+                    **turns_remaining,
+                },
+                "amplitude": {
+                    "sampling": "continuous_uniform_v1",
+                    "minimum": minimum_amplitude_value,
+                    "maximum": maximum_amplitude_value,
+                    **amplitude_remaining,
+                },
+                **sheet_remaining,
+            },
+            "dragon_curve_order": dragon_curve_order_value,
             "crinkle_resolution": crinkle_resolution_value,
             "maximum_sampling_points_per_call": maximum_points_value,
             "channels": channels_value,
@@ -139,8 +153,15 @@ def dragon_source_configuration_from_mapping(
             },
             **remaining,
         }:
-            match tuple(remaining), tuple(haar_remaining), tuple(geometry_remaining):
-                case (), (), ():
+            match (
+                tuple(remaining),
+                tuple(sheet_remaining),
+                tuple(turns_remaining),
+                tuple(amplitude_remaining),
+                tuple(haar_remaining),
+                tuple(geometry_remaining),
+            ):
+                case (), (), (), (), (), ():
                     pass
                 case unsupported:
                     raise TypeError(
@@ -149,8 +170,20 @@ def dragon_source_configuration_from_mapping(
         case unsupported:
             raise TypeError(f"unsupported dragon source case {unsupported!r}")
 
-    mesh_pool_size = literal_integer(mesh_pool_size_value, "dragon mesh pool size")
-    mesh_seed = literal_integer(mesh_seed_value, "dragon mesh seed")
+    minimum_turns = literal_real(minimum_turns_value, "dragon minimum turns")
+    maximum_turns = literal_real(maximum_turns_value, "dragon maximum turns")
+    minimum_amplitude = literal_real(
+        minimum_amplitude_value,
+        "dragon minimum crinkle amplitude",
+    )
+    maximum_amplitude = literal_real(
+        maximum_amplitude_value,
+        "dragon maximum crinkle amplitude",
+    )
+    dragon_curve_order = literal_integer(
+        dragon_curve_order_value,
+        "Dragon curve order",
+    )
     crinkle_resolution = literal_integer(
         crinkle_resolution_value,
         "dragon crinkle resolution",
@@ -213,11 +246,39 @@ def dragon_source_configuration_from_mapping(
     )
     if levels < 0:
         raise ValueError("Dragon Haar level count must be nonnegative")
+    if dragon_curve_order < 1:
+        raise ValueError("Dragon curve order must be positive")
+    interval_endpoints = (
+        minimum_turns,
+        maximum_turns,
+        minimum_amplitude,
+        maximum_amplitude,
+    )
+    if not all(math.isfinite(value) for value in interval_endpoints):
+        raise ValueError("Dragon sheet interval endpoints must be finite")
+    if not (
+        0.0 < minimum_turns < maximum_turns
+        and 0.0 <= minimum_amplitude < maximum_amplitude
+    ):
+        raise ValueError(
+            "Dragon sheet intervals require positive ordered turns and "
+            "nonnegative ordered amplitude"
+        )
+    sheet_parameters = dragonviews.DragonSheetParameterLaw(
+        turns=dragonviews.UniformDragonParameterInterval(
+            minimum_turns,
+            maximum_turns,
+        ),
+        amplitude=dragonviews.UniformDragonParameterInterval(
+            minimum_amplitude,
+            maximum_amplitude,
+        ),
+    )
     return DragonSourceConfiguration(
         authority=DragonAcquisitionAuthority(
-            dataset_identity="procedural_dragon_v1",
-            mesh_pool_size=mesh_pool_size,
-            mesh_seed=mesh_seed,
+            dataset_identity="procedural_dragon_continuous_sheet_v2",
+            sheet_parameters=sheet_parameters,
+            dragon_curve_order=dragon_curve_order,
             crinkle_resolution=crinkle_resolution,
             channels=channels,
             sampling_seed=sampling_seed,
@@ -241,11 +302,11 @@ def open_source(
         authority=authority,
         haar=configuration.haar,
         execution=DragonExecutionContext(
-            sheets=dragonviews.sheet_pool(
-                authority.mesh_pool_size,
-                authority.mesh_seed,
+            geometry=dragonviews.dragon_execution_geometry(
+                authority.sheet_parameters,
                 device,
-                crinkle_res=authority.crinkle_resolution,
+                dragon_curve_order=authority.dragon_curve_order,
+                crinkle_resolution=authority.crinkle_resolution,
                 dtype=authority.scalar_dtype,
             ),
             maximum_sampling_points_per_call=(
@@ -523,7 +584,7 @@ def sample_dragon_points(
     from src.data.dragon_field_triton import sample_at_packed
 
     return sample_at_packed(
-        source.execution.sheets,
+        source.execution.geometry,
         parameters,
         xy,
         document_ids,
@@ -540,7 +601,7 @@ def _dragon_document_parameters(
 ) -> torch.Tensor:
     return dragonviews.draw_params(
         1,
-        source.authority.mesh_pool_size,
+        source.authority.sheet_parameters,
         _stream_seed(
             source.authority.sampling_seed,
             source_identity,

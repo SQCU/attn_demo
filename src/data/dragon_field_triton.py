@@ -7,6 +7,29 @@ import triton
 import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
+from src.data.sources.dragonviews import (
+    DRAGON_ICOSAHEDRON_INRADIUS,
+    DRAGON_ROLL_INNER_RADIUS,
+    DRAGON_ROLL_OUTER_RADIUS,
+    DRAGON_SHEET_HEIGHT,
+    DRAGON_SHELL_HALF_THICKNESS,
+    DRAGON_SHELL_SOFTNESS,
+    DragonExecutionGeometry,
+    PARAM_NAMES,
+)
+
+
+_TURNS = PARAM_NAMES.index("turns")
+_AMPLITUDE = PARAM_NAMES.index("amplitude")
+_QUATERNION = PARAM_NAMES.index("quat0")
+_OFFSET = PARAM_NAMES.index("off")
+_ANGLE = PARAM_NAMES.index("theta")
+_SCALE = PARAM_NAMES.index("sx")
+_SHEAR = PARAM_NAMES.index("shear")
+_TRANSLATION = PARAM_NAMES.index("tx")
+_COLORS = PARAM_NAMES.index("c0")
+_PHASE = PARAM_NAMES.index("gphase")
+
 
 @triton.jit
 def _dragon_field_packed_kernel(
@@ -18,8 +41,6 @@ def _dragon_field_packed_kernel(
     lattice_heights,
     lattice_widths,
     parameters,
-    turns,
-    amplitudes,
     crinkle,
     planes,
     output,
@@ -61,11 +82,12 @@ def _dragon_field_packed_kernel(
     document = document + tl.zeros((block,), tl.int32)
     parameter = parameters + document * parameter_stride
 
-    sheet = tl.load(parameter).to(tl.int32)
-    qw = tl.load(parameter + 1)
-    qx = tl.load(parameter + 2)
-    qy = tl.load(parameter + 3)
-    qz = tl.load(parameter + 4)
+    selected_turns = tl.load(parameter + _TURNS)
+    selected_amplitude = tl.load(parameter + _AMPLITUDE)
+    qw = tl.load(parameter + _QUATERNION)
+    qx = tl.load(parameter + _QUATERNION + 1)
+    qy = tl.load(parameter + _QUATERNION + 2)
+    qz = tl.load(parameter + _QUATERNION + 3)
     inverse_qnorm = tl.rsqrt(
         qw * qw + qx * qx + qy * qy + qz * qz
     )
@@ -73,13 +95,13 @@ def _dragon_field_packed_kernel(
     qx *= inverse_qnorm
     qy *= inverse_qnorm
     qz *= inverse_qnorm
-    offset = tl.load(parameter + 5)
-    angle = tl.load(parameter + 6)
-    scale_x = tl.load(parameter + 7)
-    scale_y = tl.load(parameter + 8)
-    shear = tl.load(parameter + 9)
-    translate_x = tl.load(parameter + 10)
-    translate_y = tl.load(parameter + 11)
+    offset = tl.load(parameter + _OFFSET)
+    angle = tl.load(parameter + _ANGLE)
+    scale_x = tl.load(parameter + _SCALE)
+    scale_y = tl.load(parameter + _SCALE + 1)
+    shear = tl.load(parameter + _SHEAR)
+    translate_x = tl.load(parameter + _TRANSLATION)
+    translate_y = tl.load(parameter + _TRANSLATION + 1)
     sine = tl.sin(angle)
     cosine = tl.cos(angle)
     plane_x = (
@@ -111,13 +133,7 @@ def _dragon_field_packed_kernel(
     theta = tl.where(theta < 0.0, theta + 6.283185307179586, theta)
     vertical = tl.maximum(
         0.0,
-        tl.minimum(1.0, pz / 1.70 + 0.5),
-    )
-    selected_turns = tl.load(turns + sheet, mask=live_point, other=2.0)
-    selected_amplitude = tl.load(
-        amplitudes + sheet,
-        mask=live_point,
-        other=0.085,
+        tl.minimum(1.0, pz / DRAGON_SHEET_HEIGHT + 0.5),
     )
     best = tl.full((block,), float("inf"), tl.float32)
     grid_scale = crinkle_resolution - 1
@@ -152,8 +168,9 @@ def _dragon_field_packed_kernel(
             + bottom * row_fraction
         )
         radius = (
-            0.10
-            + 0.89 * bounded_u
+            DRAGON_ROLL_INNER_RADIUS
+            + (DRAGON_ROLL_OUTER_RADIUS - DRAGON_ROLL_INNER_RADIUS)
+            * bounded_u
             + selected_amplitude * crinkle_value
         )
         candidate = tl.where(winding_live, rho - radius, float("inf"))
@@ -161,7 +178,11 @@ def _dragon_field_packed_kernel(
 
     coverage = tl.maximum(
         0.0,
-        tl.minimum(1.0, (0.10 - tl.abs(best)) / 0.022),
+        tl.minimum(
+            1.0,
+            (DRAGON_SHELL_HALF_THICKNESS - tl.abs(best))
+            / DRAGON_SHELL_SOFTNESS,
+        ),
     )
     inside = live_point
     for plane in range(plane_count):
@@ -171,7 +192,7 @@ def _dragon_field_packed_kernel(
             + py * tl.load(normal + 1)
             + pz * tl.load(normal + 2)
         )
-        inside &= projection <= 0.7946544722917661
+        inside &= projection <= DRAGON_ICOSAHEDRON_INRADIUS
     signed_coverage = (
         tl.where(best > 0.0, 1.0, tl.where(best < 0.0, -1.0, 0.0))
         * coverage
@@ -179,18 +200,18 @@ def _dragon_field_packed_kernel(
     )
 
     phase = (
-        tl.load(parameter + 24)
-        + x * tl.load(parameter + 25)
-        + y * tl.load(parameter + 26)
+        tl.load(parameter + _PHASE)
+        + x * tl.load(parameter + _PHASE + 1)
+        + y * tl.load(parameter + _PHASE + 2)
     )
     blend = 0.5 + 0.5 * tl.sin(phase)
     alpha = tl.minimum(1.0, tl.abs(signed_coverage))
     positive = signed_coverage > 0.0
     for channel in range(3):
-        positive_color = tl.load(parameter + 12 + channel)
-        negative_color = tl.load(parameter + 15 + channel)
-        background0 = tl.load(parameter + 18 + channel)
-        background1 = tl.load(parameter + 21 + channel)
+        positive_color = tl.load(parameter + _COLORS + channel)
+        negative_color = tl.load(parameter + _COLORS + 3 + channel)
+        background0 = tl.load(parameter + _COLORS + 6 + channel)
+        background1 = tl.load(parameter + _COLORS + 9 + channel)
         background = background0 * (1.0 - blend) + background1 * blend
         foreground = tl.where(positive, positive_color, negative_color)
         value = background * (1.0 - alpha) + foreground * alpha
@@ -198,7 +219,7 @@ def _dragon_field_packed_kernel(
 
 
 def sample_at_packed(
-    sheets: object,
+    geometry: DragonExecutionGeometry,
     parameters: torch.Tensor,
     xy: torch.Tensor,
     document_ids: torch.Tensor,
@@ -220,16 +241,14 @@ def sample_at_packed(
         document_ids,
         document_ids,
         parameters,
-        sheets.turns,
-        sheets.amplitudes,
-        sheets[0].crinkle_grid,
-        sheets.planes,
+        geometry.crinkle_grid,
+        geometry.planes,
         output,
         point_count=xy.shape[0],
         parameter_stride=parameters.shape[1],
-        crinkle_resolution=sheets[0].crinkle_grid.shape[0],
-        winding_count=sheets.windings,
-        plane_count=sheets.planes.shape[0],
+        crinkle_resolution=geometry.crinkle_grid.shape[0],
+        winding_count=geometry.winding_count,
+        plane_count=geometry.planes.shape[0],
         block=block,
         lattice=False,
         num_warps=8,

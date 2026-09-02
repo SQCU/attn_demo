@@ -210,7 +210,11 @@ def open_task_basis_source(
             )
         case HaarTaskBasisConfig():
             match source_configuration:
-                case {"case": "procedural_dragon_sampled_field_v1"}:
+                case {
+                    "case": (
+                        "procedural_dragon_continuous_sheet_sampled_field_v2"
+                    )
+                }:
                     configuration = dragon_source_configuration_from_mapping(
                         dataset_configuration,
                         source_configuration,

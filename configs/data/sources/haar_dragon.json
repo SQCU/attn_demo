@@ -1,7 +1,7 @@
 {
   "imports": [
     {
-      "merge": "configs/data/datasets/procedural_dragon_v1.json"
+      "merge": "configs/data/datasets/procedural_dragon_continuous_sheet_v2.json"
     }
   ],
   "task_basis_source_members": {
@@ -14,35 +14,25 @@
         }
       },
       "coefficient_preconditioning": {
-        "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
-        "entries": [
-          {
-            "statistical_class_id": 0,
-            "resolution_band_id": 0,
-            "population_root_mean_square": 4.189556610675744
-          },
-          {
-            "statistical_class_id": 1,
-            "resolution_band_id": 1,
-            "population_root_mean_square": 0.28626069999139975
-          },
-          {
-            "statistical_class_id": 1,
-            "resolution_band_id": 2,
-            "population_root_mean_square": 0.11547247806291219
-          },
-          {
-            "statistical_class_id": 1,
-            "resolution_band_id": 3,
-            "population_root_mean_square": 0.04785037752987594
-          }
-        ]
+        "law": "invalidated_continuous_dragon_population_measurement_required_v1",
+        "reason": "discrete_sheet_population_statistics_do_not_describe_procedural_dragon_continuous_sheet_v2"
       },
       "source": {
-        "case": "procedural_dragon_sampled_field_v1",
+        "case": "procedural_dragon_continuous_sheet_sampled_field_v2",
         "parameters": {
-          "mesh_pool_size": 12,
-          "mesh_seed": 20260826,
+          "sheet_parameters": {
+            "turns": {
+              "sampling": "continuous_uniform_v1",
+              "minimum": 1.6,
+              "maximum": 3.2
+            },
+            "amplitude": {
+              "sampling": "continuous_uniform_v1",
+              "minimum": 0.05,
+              "maximum": 0.14
+            }
+          },
+          "dragon_curve_order": 10,
           "crinkle_resolution": 1024,
           "maximum_sampling_points_per_call": 1048576,
           "channels": 3,
