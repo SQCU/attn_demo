@@ -3341,7 +3341,7 @@ complete catalog cardinalities, 1,248 and 1,152 respectively, as their finite
 identity periods. They do not name a smaller training pool or a held-out
 partition.
 
-## R93 — 2026-09-02 — ws-2 Animatrix autoembedding configuration composed
+## R93 — 2026-09-02 — H200 Animatrix autoembedding configuration composed
 
 Authority — User, 2026-09-02:
 
@@ -3352,14 +3352,14 @@ Authority — User, 2026-09-02:
 > unembedding, etc.
 
 Configuration state —
-`configs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_ws2_20260902.json`
+`configs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902.json`
 composes the default continuous SiT model, ten-minute standalone production
 autoembedding policy, complete Animatrix source and uniformly permuted
 population, checkpoint evaluation, metric figures, raster presentation, and
 portable H200 execution recipe. Its only deployment override is
-`configs/deployment/ws2_animatrix_raster_dataset_loopback_seed.json`, which
-names `127.0.0.1:49762` for a replica service running on ws-2 itself. The
-MacBook endpoint is not presented as an H200 endpoint.
+`configs/deployment/nkcut2_animatrix_raster_dataset_loopback_seed.json`, which
+names `127.0.0.1:49762` for a replica service running on the H200 host itself.
+Neither the MacBook nor ws-2 RTX 5090 endpoint is presented as an H200 endpoint.
 
 This record establishes configuration state only. No training, evaluation,
 render, metric, throughput, or reconstruction-quality claim is made.
