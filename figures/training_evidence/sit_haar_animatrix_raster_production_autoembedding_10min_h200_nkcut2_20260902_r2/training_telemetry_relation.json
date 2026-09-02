@@ -1,0 +1,52 @@
+{
+  "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
+  "status": "complete",
+  "received_at": "2026-09-02T11:22:37.869169+00:00",
+  "invocation_sha256": null,
+  "telemetry_prefix_sha256": "5e170c12889475b32c58bc8367d6234838f94665d83228d7d0d45305e19fab6a",
+  "telemetry": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/training.jsonl",
+  "series": [
+    {
+      "name": "documents_per_second",
+      "training_seconds": [
+        370.54818204417825,
+        741.082299624104
+      ],
+      "mean": [
+        1.7271711215742152,
+        1.7273890848205726
+      ],
+      "variance": null
+    },
+    {
+      "name": "loss",
+      "training_seconds": [
+        370.54818204417825,
+        741.082299624104
+      ],
+      "mean": [
+        1.0214541488032143,
+        1.0307812512096317
+      ],
+      "variance": null
+    },
+    {
+      "name": "d_loss_d_second",
+      "training_seconds": [
+        370.54818204417825,
+        741.082299624104
+      ],
+      "mean": [
+        0.0,
+        2.5172047495479374e-05
+      ],
+      "variance": null
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/training_overview.png"
+  ],
+  "overview_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/training_overview.png",
+  "latest_training_step": 2,
+  "latest_training_seconds": 741.082299624104
+}
