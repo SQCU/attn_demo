@@ -3281,3 +3281,24 @@ Evidence state — implementation only. No repository source or configuration
 was executed while this tree was uncommitted. Immutable Utena/Animatrix
 descriptors, measured coefficient-population preconditioning, configuration
 fragments, remote execution, training, and retained figures remain pending.
+
+## R90 — 2026-09-02 — complete Utena raster Haar population measurement
+
+Revision `fa6a890f` measured the complete immutable
+`attn_demo_utena_raster_catalog_v1` descriptor, digest
+`983a5e1f9dbdf230da72200ecce73b7d68902bc651ef6fb110e35a959198a661`.
+All 1,248 catalog members contributed all 1,555,200 native Haar rows each at
+depth six: 1,940,889,600 coefficient rows and 5,822,668,800 RGB scalar
+coefficients in total.
+
+The retained receipt is
+`figures/data_evidence/utena_raster_haar_population_fa6a890f.json`. Its compact
+root-plus-six-band sufficient statistics are produced by the shared packed
+Haar unitary energy telescope, not by a source-specific transform or selected
+training support. The measured population RMS relation is
+`[31.493502972711827, 2.4838751276816016, 1.102241039754003,
+0.4598360374816907, 0.1834348564453252, 0.06212475364455882,
+0.017325333214670856]` for resolution bands zero through six.
+
+This receipt establishes source population normalization only. It makes no
+training or reconstruction-quality claim.
