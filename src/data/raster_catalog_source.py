@@ -76,12 +76,6 @@ class RasterCatalogSchedule(NamedTuple):
     query_depths: torch.Tensor
 
 
-class RasterCatalogHaarSourcePlan(NamedTuple):
-    """Native raster schedule behind the common Haar row layout."""
-
-    schedule: RasterCatalogSchedule
-
-
 def raster_catalog_source_configuration_from_mapping(
     dataset_values: Mapping[str, object],
     source_values: Mapping[str, object],
@@ -451,7 +445,6 @@ __all__ = [
     "RASTER_CATALOG_FORMAT",
     "RASTER_CATALOG_SAMPLE_MAPPING",
     "raster_catalog_source_configuration_from_mapping",
-    "RasterCatalogHaarSourcePlan",
     "RasterCatalogQueryDepth",
     "RasterCatalogSchedule",
     "RasterCatalogSource",

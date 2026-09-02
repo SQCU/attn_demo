@@ -158,7 +158,7 @@ from src.data.sources.dragon import (
     open_source as open_dragon_source,
 )
 from src.data.raster_catalog_source import (
-    RasterCatalogHaarSourcePlan,
+    RasterCatalogSchedule,
     RasterCatalogSource,
     compile_raster_catalog_schedule,
     materialize_raster_catalog_sampled_fields,
@@ -556,7 +556,7 @@ def plan_task_basis_source(
             )
             schedule = compile_raster_catalog_schedule(raster, identities)
             return HaarTaskBasisSourcePlan(
-                source_authority=RasterCatalogHaarSourcePlan(schedule),
+                source_authority=schedule,
                 complete_layout=compile_haar_task_basis_layout(
                     schedule.native_shapes,
                     schedule.query_depths,
@@ -946,7 +946,7 @@ def _acquire_task_basis_source_values(
         case (
             HaarTaskBasisConfig(),
             HaarTaskBasisSourcePlan(
-                source_authority=RasterCatalogHaarSourcePlan() as raster_plan,
+                source_authority=RasterCatalogSchedule() as raster_schedule,
             ) as plan,
         ):
             match source:
@@ -964,7 +964,7 @@ def _acquire_task_basis_source_values(
             documents = torch.unique(request.document_ids, sorted=True)
             sampled = materialize_raster_catalog_sampled_fields(
                 raster,
-                raster_plan.schedule,
+                raster_schedule,
                 documents,
                 device,
             )
@@ -977,7 +977,7 @@ def _acquire_task_basis_source_values(
                 sampled,
                 request.addresses,
                 local_document_ids,
-                raster_plan.schedule.query_depths.index_select(
+                raster_schedule.query_depths.index_select(
                     0,
                     cpu_documents,
                 ).to(device=device),
