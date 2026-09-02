@@ -415,11 +415,6 @@ def _unsigned_less_than(values: torch.Tensor, threshold: int) -> torch.Tensor:
     return values.ge(0) | values.lt(threshold - _UINT64_CARDINALITY)
 
 
-def _unsigned_scalar(value: torch.Tensor) -> int:
-    result = int(value)
-    return result if result >= 0 else result + _UINT64_CARDINALITY
-
-
 def _source_draws(
     sample_ids: torch.Tensor,
     sampling_seed: int,
@@ -430,6 +425,22 @@ def _source_draws(
         ^ sample_ids.new_tensor(sampling_seed)
         ^ stream_ordinals * TINYSTORIES_DRAW_STREAM_STRIDE
     )
+
+
+def _positive_int64_bit_lengths(values: torch.Tensor) -> torch.Tensor:
+    """Count positive int64 magnitude bits in six batched partition steps."""
+
+    remaining = values
+    lengths = torch.zeros_like(values)
+    for shift in (32, 16, 8, 4, 2, 1):
+        upper = remaining.ge(1 << shift)
+        lengths += upper.to(torch.int64) * shift
+        remaining = torch.where(
+            upper,
+            torch.bitwise_right_shift(remaining, shift),
+            remaining,
+        )
+    return lengths + remaining.gt(0).to(torch.int64)
 
 
 def tinystories_query_depths(
@@ -451,29 +462,20 @@ def tinystories_query_depths(
             )
     if bool(torch.any(query_grid_sizes <= 0)):
         raise ValueError("TinyStories query-grid dimensions must be positive")
-    levels = tuple(
-        max(
-            (
-                (
-                    max(int(height), int(width))
-                    + law.target_coarsest_dimension
-                    - 1
-                )
-                // law.target_coarsest_dimension
-                - 1
-            ).bit_length(),
-            law.minimum_levels,
-        )
-        for height, width in query_grid_sizes
+    coarsest_extents = torch.div(
+        query_grid_sizes.amax(dim=1) + law.target_coarsest_dimension - 1,
+        law.target_coarsest_dimension,
+        rounding_mode="floor",
     )
-    return torch.tensor(levels, dtype=torch.int64)
+    sampled_levels = _positive_int64_bit_lengths(
+        coarsest_extents - 1,
+    )
+    return sampled_levels.clamp_min(law.minimum_levels)
 
 
 def compile_tinystories_geometry_schedule(
     sample_ids: torch.Tensor,
     configuration: TinyStoriesSourceConfiguration,
-    *,
-    maximum_scale_count: int | None,
 ) -> TinyStoriesGeometrySchedule:
     """Draw the historical open-dyadic constant-budget image geometry."""
 
@@ -485,13 +487,6 @@ def compile_tinystories_geometry_schedule(
                 f"TinyStories geometry requires CPU int64 identities, got {malformed!r}"
             )
     law = configuration.query_depth
-    if maximum_scale_count is not None:
-        maximum_scale_count = literal_integer(
-            maximum_scale_count,
-            "maximum scale count",
-        )
-        if maximum_scale_count - 1 < law.minimum_levels:
-            raise ValueError("active scale frontier is below the source minimum")
     flat = sample_ids.reshape(-1)
     geometry = configuration.geometry
     threshold = int(geometry.depth_step_probability * _UINT64_CARDINALITY)
@@ -501,13 +496,7 @@ def compile_tinystories_geometry_schedule(
         draws = _source_draws(flat, configuration.sampling_seed, steps)
         active = active & _unsigned_less_than(draws, threshold)
         steps += active.to(torch.int64)
-    if maximum_scale_count is None:
-        sampled_levels = steps + law.minimum_levels
-    else:
-        sampled_levels = torch.clamp(
-            maximum_scale_count - 1 - steps,
-            min=law.minimum_levels,
-        )
+    sampled_levels = steps + law.minimum_levels
     aspect_draws = _source_draws(
         flat,
         configuration.sampling_seed,
@@ -517,32 +506,35 @@ def compile_tinystories_geometry_schedule(
     log_extent = math.log(
         geometry.maximum_aspect_ratio / geometry.minimum_aspect_ratio
     )
-    shapes = []
-    for draw, sampled_level in zip(aspect_draws, sampled_levels, strict=True):
-        unsigned_draw = _unsigned_scalar(draw)
-        aspect = math.exp(
-            log_minimum
-            + unsigned_draw / _UINT64_CARDINALITY * log_extent
-        )
-        symmetric_aspect = aspect if aspect >= 1.0 else 1.0 / aspect
-        level_bonus = int(round(math.log2(symmetric_aspect) / 2.0))
-        level = int(sampled_level) + level_bonus
-        if maximum_scale_count is not None:
-            level = min(maximum_scale_count - 1, level)
-        if aspect >= 1.0:
-            root_height = max(
-                1,
-                round(law.target_coarsest_dimension / aspect),
-            )
-            root_width = law.target_coarsest_dimension
-        else:
-            root_height = law.target_coarsest_dimension
-            root_width = max(
-                1,
-                round(law.target_coarsest_dimension * aspect),
-            )
-        shapes.append((root_height << level, root_width << level))
-    scene_sizes = torch.tensor(shapes, dtype=torch.int64).reshape(-1, 2)
+    unsigned_aspect_draws = torch.where(
+        aspect_draws.ge(0),
+        aspect_draws.to(torch.float64),
+        aspect_draws.to(torch.float64) + float(_UINT64_CARDINALITY),
+    )
+    aspects = torch.exp(
+        log_minimum
+        + unsigned_aspect_draws / _UINT64_CARDINALITY * log_extent
+    )
+    symmetric_aspects = torch.maximum(aspects, aspects.reciprocal())
+    levels = sampled_levels + torch.round(
+        torch.log2(symmetric_aspects) * 0.5
+    ).to(torch.int64)
+    wide = aspects.ge(1.0)
+    target = aspects.new_full(aspects.shape, law.target_coarsest_dimension)
+    root_heights = torch.where(
+        wide,
+        torch.round(target / aspects).clamp_min(1.0),
+        target,
+    ).to(torch.int64)
+    root_widths = torch.where(
+        wide,
+        target,
+        torch.round(target * aspects).clamp_min(1.0),
+    ).to(torch.int64)
+    scene_sizes = torch.stack((
+        torch.bitwise_left_shift(root_heights, levels),
+        torch.bitwise_left_shift(root_widths, levels),
+    ), dim=1)
     initial_query_grid_sizes = scene_sizes.clone()
     return TinyStoriesGeometrySchedule(
         authored_scene=TinyStoriesAuthoredSceneSchedule(flat, scene_sizes),
@@ -580,8 +572,6 @@ def tinystories_solid_background_rgb(
 def compile_tinystories_source_schedule(
     source: TinyStoriesSource,
     sample_ids: torch.Tensor,
-    *,
-    maximum_scale_count: int | None,
 ) -> TinyStoriesSourceSchedule:
     """Compile record and geometry identities without rendering either."""
 
@@ -594,7 +584,6 @@ def compile_tinystories_source_schedule(
         compile_tinystories_geometry_schedule(
             sample_ids,
             source.configuration,
-            maximum_scale_count=maximum_scale_count,
         ),
     )
 
@@ -609,7 +598,6 @@ def plan_tinystories_haar_source(
     schedule = compile_tinystories_source_schedule(
         source,
         sample_ids,
-        maximum_scale_count=None,
     )
     selected = read_tinystories_records(
         source.dataset,

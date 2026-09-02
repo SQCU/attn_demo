@@ -3222,6 +3222,24 @@ join current `PackedBasisRows`, PDF-plus-budget selection, training,
 coefficient metrics, and optional terminal presentation in one retained
 end-to-end execution.
 
+Recovery continuation — the exact external-replica descriptor is now retained
+as `configs/data/datasets/tinystories_text_source_v1.json`. Its 21 blob rows
+come from the two verified historical manifests and the already-authoritative
+replica exporter; the descriptor digest is
+`56d83264beed8f059972e7ea8ab807c76713e58c44b1ed8ee5ac831a2eb9b8e5`.
+This publishes identity and transport operands without restoring repository-
+resident corpus/index files. Query-depth and aspect lowering now remain
+batched tensor relations, and the obsolete optional maximum-scale cap is
+deleted rather than retained as a dense-resolution fallback.
+
+An enabled training member is still deliberately not claimed. The repository
+contains no measured TinyStories population-RMS relation for the recovered
+analytic source, and the immutable replica was not locally reachable for that
+measurement. Inventing identity sigmas or borrowing another image source's
+statistics would contradict coefficient-preconditioning authority. The next
+source-config/population revision must cite a retained measurement over this
+descriptor and the declared open-dyadic sampling population.
+
 ## R88 — 2026-09-02 — generic raster population recovery opened
 
 Authority — User, 2026-09-02:
