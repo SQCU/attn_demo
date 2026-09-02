@@ -1,0 +1,7 @@
+{
+  "imports": [
+    {"merge": "configs/sit_continuous_model_default.json"},
+    {"merge": "configs/data/sources/haar_dragon.json"},
+    {"merge": "configs/data/populations/haar_dragon_uniform_v1.json"}
+  ]
+}
