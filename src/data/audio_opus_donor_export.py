@@ -10,6 +10,12 @@ from typing import NamedTuple
 
 import torch
 
+from src.artifact_publication import (
+    atomic_binary_publication,
+    write_bytes_atomic,
+    write_json_atomic,
+)
+
 from .audio_media import AudioClipSchedule, AudioMediaPopulation, pack_audio_clips
 from .audio_opus_donor import (
     AudioOpusDonorManifest,
@@ -200,7 +206,7 @@ def build_audio_opus_donor_population(
     packet_byte_offset = 0
     tile_identity = 0
     records: list[AudioOpusDonorTile] = []
-    with packet_path.open("xb") as packets:
+    with atomic_binary_publication(packet_path) as packets:
         for duration_index, duration_seconds in enumerate(
             config.duration_classes_seconds
         ):
@@ -333,12 +339,14 @@ def build_audio_opus_donor_population(
         tiles=tuple(records),
     )
     manifest_bytes = (
-        json.dumps(audio_opus_donor_manifest_mapping(manifest), indent=2)
+        json.dumps(
+            audio_opus_donor_manifest_mapping(manifest),
+            indent=2,
+        )
         + "\n"
     ).encode()
     manifest_path = directory / OPUS_DONOR_MANIFEST_BLOB
-    with manifest_path.open("xb") as destination:
-        destination.write(manifest_bytes)
+    write_bytes_atomic(manifest_path, manifest_bytes)
     descriptor = make_dataset_descriptor(
         config.dataset_identity,
         (
@@ -355,9 +363,11 @@ def build_audio_opus_donor_population(
         ),
     )
     descriptor_path = directory / OPUS_DONOR_DESCRIPTOR_FILE
-    with descriptor_path.open("x") as destination:
-        json.dump(dataset_descriptor_mapping(descriptor), destination, indent=2)
-        destination.write("\n")
+    write_json_atomic(
+        descriptor_path,
+        dataset_descriptor_mapping(descriptor),
+        indent=2,
+    )
     return BuiltAudioOpusDonorArtifact(
         directory,
         descriptor_path,

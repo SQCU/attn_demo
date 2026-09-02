@@ -718,30 +718,11 @@ def render_parametric_volume_at_times(
     ).reshape(times.shape[0], *sample.volume_extents, 3)
 
 
-def render_parametric_volume_sequence(
-    sample: ParametricSceneSample,
-    time_sample_count: int,
-    device: torch.device,
-) -> torch.Tensor:
-    """Render the complete source-time sequence through the same functional."""
-
-    return render_parametric_volume_at_times(
-        sample,
-        torch.arange(
-            time_sample_count,
-            dtype=torch.int64,
-            device=device,
-        ),
-        device,
-    )
-
-
 __all__ = [
     "ParametricSceneConfig",
     "ParametricSceneSample",
     "parametric_scene_config_from_mapping",
     "render_parametric_volume_at_times",
     "render_parametric_volume_positions",
-    "render_parametric_volume_sequence",
     "sample_parametric_scene",
 ]

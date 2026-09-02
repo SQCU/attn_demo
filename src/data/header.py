@@ -48,10 +48,12 @@ The one concept-per-definition map:
   produce the ordinary PDF operand and never add another selector field.
 - Alignment: `align_basis_rows` uses the same stable complete-row storage
   overlay as lazy source acquisition.
-- Selected-value reuse: `prepare_basis_complete_row_value_overlay` matches the
-  packet-owned selected storage positions directly in request order and emits
-  only absent complete-row positions for source acquisition; its materializer
-  fills those gaps without constructing a global identity table.
+- Selected-value reuse: `TaskBasisValueMaterializationAuthority` owns the one
+  packed selected-row cache and source route. Its
+  `prepare_basis_complete_row_value_overlay` reduction matches selected
+  storage positions directly in request order and emits only absent complete
+  rows for source acquisition. Decoder targets, metric baselines, and target
+  presentation consume that same bounded materialization span.
 - Bounded causal execution: `local_causal_reachable_rows` is the one exact
   present-row cone union; document continuation schedules consume that same
   relation without an alternate offsets-bearing reachability API.
@@ -155,8 +157,6 @@ from .document_lowering import (
     empty_geometry_payload_rows,
     lower_declared_document_layout,
     materialize_selected_task_basis_documents,
-    pack_explicit_coefficient_document_layouts,
-    pack_task_basis_geometry_layouts,
 )
 from .immutable_artifact_identity import (
     FrozenEpsilonZTCModelAuthority,
@@ -245,7 +245,6 @@ from .finite_product_chirplet_documents import (
     FiniteProductSourceDocumentPlan,
     FiniteProductTaskBasisDocumentPlan,
     FiniteProductTaskBasisValueRequest,
-    compile_requested_finite_product_task_basis_values,
     compile_finite_product_task_basis_source_blocks,
     compile_finite_product_task_basis_value_request,
     compile_finite_product_task_basis_document_plan,
@@ -260,6 +259,7 @@ from .audio_chirplet_frame import (
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
+    PackedBasisCompleteRowRoute,
     PackedBasisEncoderPackets,
     pack_basis_encoder_packets,
     task_basis_encoder_packet,
@@ -271,13 +271,14 @@ from .task_basis_types import (
     CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
     FineToCoarseLogLinearCompleteCoefficientRowPDFProducer,
     FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
-    OpusRateTelescopeCompleteCoefficientRowPDFProducer,
+    SourceOwnedCompleteCoefficientRowPDFProducer,
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisMicrobatch,
     PreparedTaskBasisSourceGroup,
     RealizedTaskBasisSource,
     TaskBasisSourceValueAuthority,
+    TaskBasisValueMaterializationAuthority,
     UniformIntegerCoefficientRowBudgetDistribution,
     UniformCompleteCoefficientRowPDFProducer,
     coefficient_row_budget_interval,
@@ -364,11 +365,6 @@ from .haar_source_form import (
     allocate_haar_raster_synthesis_accumulator,
     finalize_haar_raster_synthesis_accumulator,
     haar_synthesis_geometry,
-)
-from .finite_product_chirplet_relation import (
-    accumulate_finite_product_chirplet_evaluation_span_,
-    allocate_finite_product_chirplet_evaluation_accumulator,
-    finalize_finite_product_chirplet_evaluation_accumulator,
 )
 
 
@@ -497,6 +493,7 @@ __all__ = [
     "PackedBasisRateObservations",
     "PackedBasisLayout",
     "PackedBasisGraphField",
+    "PackedBasisCompleteRowRoute",
     "PackedBasisEncoderPackets",
     "PackedBasisRowLayout",
     "PackedBasisCriticalEpsilonField",
@@ -504,7 +501,7 @@ __all__ = [
     "PackedBasisRows",
     "PackedAudioChirpletSynthesis",
     "PackedAudioClips",
-    "OpusRateTelescopeCompleteCoefficientRowPDFProducer",
+    "SourceOwnedCompleteCoefficientRowPDFProducer",
     "PackedGeometryPayloadRows",
     "PackedLiteralPrefixLayout",
     "PackedCausalRootSpans",
@@ -527,6 +524,7 @@ __all__ = [
     "PreparedTaskBasisSourceGroup",
     "RealizedTaskBasisSource",
     "TaskBasisSourceValueAuthority",
+    "TaskBasisValueMaterializationAuthority",
     "UniformCompleteCoefficientRowPDFProducer",
     "PreparedSourceDocumentLayout",
     "RecoveredAudioChirpletFunctional",
@@ -552,9 +550,6 @@ __all__ = [
     "frozen_epsilon_ztc_model_artifact_manifest_mapping",
     "accumulate_finite_product_chirplet_synthesis_span_",
     "allocate_finite_product_chirplet_synthesis_accumulator",
-    "accumulate_finite_product_chirplet_evaluation_span_",
-    "allocate_finite_product_chirplet_evaluation_accumulator",
-    "finalize_finite_product_chirplet_evaluation_accumulator",
     "accumulate_haar_raster_synthesis_span_",
     "allocate_haar_raster_synthesis_accumulator",
     "finalize_haar_raster_synthesis_accumulator",
@@ -571,7 +566,6 @@ __all__ = [
     "coefficient_population_sigmas",
     "apply_finite_product_pyramid_inverse_values",
     "compile_finite_product_chirplet_structure",
-    "compile_requested_finite_product_task_basis_values",
     "compile_finite_product_task_basis_source_blocks",
     "compile_finite_product_task_basis_value_request",
     "compile_finite_product_task_basis_document_plan",
@@ -607,8 +601,6 @@ __all__ = [
     "lower_declared_document_layout",
     "materialize_selected_task_basis_documents",
     "materialize_requested_finite_product_task_basis_values",
-    "pack_explicit_coefficient_document_layouts",
-    "pack_task_basis_geometry_layouts",
     "packed_sampled_field_geometry",
     "sampled_field_domains_equal",
     "sampled_field_document_error_energy",

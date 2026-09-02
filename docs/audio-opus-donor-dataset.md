@@ -198,9 +198,14 @@ claim still belongs to retained coefficient-native evaluation evidence.
 ## Current integration boundary
 
 The telescope above is one source-owned way to produce nonnegative weights for
-the sole shared complete-row PDF plus scalar-budget selector. The selector,
-ordering, closure, and omission laws belong to `src/data/header.py` and the
-epsilon-ZTC SPEC/AGENDA/RECORD set, not to an audio-only policy path.
+the sole shared complete-row PDF plus scalar-budget selector. Configuration
+requests the generic source-owned prior coordinate; the Opus-named producer
+type and global serialized case are deleted. That generic coordinate is total
+over the configured source population: non-audio source integration cases use
+the identity/replay-seeded fine-to-coarse prior, while the audio integration
+case supplies this configured donor telescope. The selector, ordering, closure,
+and omission laws belong to `src/data/header.py` and the epsilon-ZTC
+SPEC/AGENDA/RECORD set, not to an audio-only policy path.
 
 Earlier revisions also described audio report leaves for row budgets,
 conditioning counts, mandatory floors, donor comparator counts, and swept-rate

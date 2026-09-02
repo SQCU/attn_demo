@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 import sys
-from collections.abc import Mapping
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,40 +16,29 @@ from codec.sit_task_basis_checkpoint_evaluation import (
 )
 from codec.sit_configuration_io import load_configuration
 from codec.task_basis_checkpoint_state import load_task_basis_checkpoint_envelope
+from codec.task_basis_evaluation_reports import (
+    EvaluationAggregateReport,
+    bind_evaluation_aggregate_reports,
+    load_evaluation_aggregate_report,
+)
 from codec.task_basis_formats import (
-    TASK_BASIS_EVALUATION_FORMAT,
     TASK_BASIS_EVALUATION_SERIES_FORMAT,
 )
 from codec.repository_paths import repository_reference
 from codec.task_basis_training_trajectory import (
     write_task_basis_training_trajectory,
 )
-from codec.artifact_publication import write_json_atomic
+from src.artifact_publication import write_json_atomic
 from tools.retention_context import require_retention_invocation
 
 
 EVALUATION_SERIES_CHECKPOINT_NAMES = ("initial", "middle", "final")
 
 
-def _evaluation_series_scope(report_paths: tuple[Path, ...]) -> str:
-    scopes = []
-    for path in report_paths:
-        match json.loads(path.read_text()):
-            case {
-                "format": TASK_BASIS_EVALUATION_FORMAT,
-                "evaluation_scope": str() as scope,
-            }:
-                scopes.append(scope)
-            case Mapping() as malformed:
-                raise TypeError(
-                    f"checkpoint report has no evaluation scope: {path}: "
-                    f"{malformed!r}"
-                )
-            case malformed:
-                raise TypeError(
-                    f"checkpoint report is not a mapping: {path}: {malformed!r}"
-                )
-    match tuple(scopes):
+def _evaluation_series_scope(
+    reports: tuple[EvaluationAggregateReport, ...],
+) -> str:
+    match tuple(report.evaluation_scope for report in reports):
         case ("single_source", "single_source", "single_source"):
             return "single_source"
         case ("joint_source", "joint_source", "joint_source"):
@@ -122,8 +109,11 @@ def evaluate_training_series(
         )
         for name, envelope in envelopes.items()
     }
+    aggregate_reports = bind_evaluation_aggregate_reports(
+        tuple(load_evaluation_aggregate_report(path) for path in reports.values())
+    )
     trajectory = write_task_basis_training_trajectory(
-        tuple(reports.values()),
+        aggregate_reports,
         output_directory,
         configuration["presentation"],
         ROOT / str(configuration["telemetry"]["path"]),
@@ -135,7 +125,7 @@ def evaluate_training_series(
     report_references = {
         name: repository_reference(path) for name, path in reports.items()
     }
-    evaluation_scope = _evaluation_series_scope(tuple(reports.values()))
+    evaluation_scope = _evaluation_series_scope(aggregate_reports)
     write_json_atomic(
         manifest,
         {

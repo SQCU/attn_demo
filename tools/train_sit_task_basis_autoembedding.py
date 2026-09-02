@@ -32,7 +32,8 @@ from codec.task_basis_experiment import (
     complete_coefficient_row_pdf_runtime,
     open_task_basis_training_experiment,
 )
-from codec.artifact_publication import flush_file_durable, publish_file_atomic
+from src.artifact_publication import flush_file_durable
+from codec.task_basis_checkpoint_state import publish_checkpoint_envelope
 from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_formats import (
     TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
@@ -190,13 +191,7 @@ def _save_checkpoint(
             "next_document_ordinal": presented_documents,
         },
     }
-    publish_file_atomic(
-        path,
-        lambda checkpoint_stream: torch.save(
-            envelope,
-            checkpoint_stream,
-        ),
-    )
+    publish_checkpoint_envelope(path, envelope)
 
 
 def _train_prepared_microbatch(
@@ -467,7 +462,7 @@ def train(configuration_path: str | Path) -> Path:
                 )
                 receipt = _train_prepared_microbatch(
                     model,
-                    prepared_microbatch.packed.encoder,
+                    prepared_microbatch.materialization.packed.encoder,
                     gradient_accumulator,
                     optimizer_batch_size=shape.batch_size,
                     row_capacity=shape.row_capacity,

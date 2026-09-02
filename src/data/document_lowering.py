@@ -51,9 +51,7 @@ from .product_refinement import (
     PackedCausalRootSpans,
     PackedProductRefinementSchedules,
     ProductRefinementIndex,
-    concatenate_offsets,
     construct_product_refinement_index,
-    leading_bases,
     lexicographic_relation_order,
     select_ragged_rows,
     source_order_values,
@@ -127,19 +125,6 @@ def concatenate_geometry_payload_rows(
     )
 
 
-def pack_geometry_payload_row_documents(
-    relations: tuple[PackedGeometryPayloadRows, ...],
-) -> PackedGeometryPayloadRows:
-    """Pack independent document relations without mixing their payload rows."""
-
-    return relations[0]._replace(
-        values=torch.cat(tuple(relation.values for relation in relations)),
-        document_offsets=concatenate_offsets(
-            tuple(relation.document_offsets for relation in relations)
-        ),
-    )
-
-
 class ExplicitCoefficientDocumentLayout(NamedTuple):
     """Value-free source coefficient relation before causal serialization.
 
@@ -163,92 +148,6 @@ class ExplicitCoefficientDocumentLayout(NamedTuple):
     address_column_counts: torch.Tensor
 
 
-def pack_explicit_coefficient_document_layouts(
-    layouts: tuple[ExplicitCoefficientDocumentLayout, ...],
-    roots: tuple[PackedCausalRootSpans, ...],
-) -> tuple[ExplicitCoefficientDocumentLayout, PackedCausalRootSpans]:
-    """Pack independent declared layouts and rebase their root namespaces."""
-
-    root_bases = leading_bases(
-        tuple(root.source_root_ordinals.shape[0] for root in roots)
-    )
-    document_bases = leading_bases(
-        tuple(layout.document_offsets.shape[0] - 1 for layout in layouts)
-    )
-    address_width = max(layout.addresses.shape[1] for layout in layouts)
-    return (
-        layouts[0]._replace(
-            addresses=torch.cat(
-                tuple(
-                    torch.nn.functional.pad(
-                        layout.addresses,
-                        (0, address_width - layout.addresses.shape[1]),
-                    )
-                    for layout in layouts
-                )
-            ),
-            refinement_coordinate_values=torch.cat(
-                tuple(
-                    layout.refinement_coordinate_values for layout in layouts
-                )
-            ),
-            refinement_coordinate_offsets=concatenate_offsets(
-                tuple(
-                    layout.refinement_coordinate_offsets for layout in layouts
-                )
-            ),
-            root_span_positions=torch.cat(
-                tuple(
-                    layout.root_span_positions + root_base
-                    for layout, root_base in zip(
-                        layouts,
-                        root_bases,
-                        strict=True,
-                    )
-                )
-            ),
-            refinement_stages=torch.cat(
-                tuple(layout.refinement_stages for layout in layouts)
-            ),
-            document_offsets=concatenate_offsets(
-                tuple(layout.document_offsets for layout in layouts)
-            ),
-            runtime_scalar_counts=torch.cat(
-                tuple(layout.runtime_scalar_counts for layout in layouts)
-            ),
-            address_column_counts=torch.cat(
-                tuple(layout.address_column_counts for layout in layouts)
-            ),
-        ),
-        roots[0]._replace(
-            temporal_precedence_key_values=torch.cat(
-                tuple(root.temporal_precedence_key_values for root in roots)
-            ),
-            temporal_precedence_key_offsets=concatenate_offsets(
-                tuple(
-                    root.temporal_precedence_key_offsets for root in roots
-                )
-            ),
-            source_root_ordinals=torch.cat(
-                tuple(root.source_root_ordinals for root in roots)
-            ),
-            document_ids=torch.cat(
-                tuple(
-                    root.document_ids + document_base
-                    for root, document_base in zip(
-                        roots,
-                        document_bases,
-                        strict=True,
-                    )
-                )
-            ),
-            document_offsets=concatenate_offsets(
-                tuple(root.document_offsets for root in roots)
-            ),
-        ),
-    )
-
-
 class TaskBasisGeometryLayout(NamedTuple):
     """Source-declared operands needed to materialize metadata-img geometry."""
 
@@ -258,31 +157,6 @@ class TaskBasisGeometryLayout(NamedTuple):
     refinement_schedule: PackedGeometryPayloadRows
     source_geometry: PackedGeometryPayloadRows
     descriptor_width: int
-
-
-def pack_task_basis_geometry_layouts(
-    layouts: tuple[TaskBasisGeometryLayout, ...],
-) -> TaskBasisGeometryLayout:
-    """Pack independent source-declared geometry layout documents."""
-
-    return layouts[0]._replace(
-        temporal_axis_counts=torch.cat(
-            tuple(layout.temporal_axis_counts for layout in layouts)
-        ),
-        axis_geometry=pack_geometry_payload_row_documents(
-            tuple(layout.axis_geometry for layout in layouts)
-        ),
-        refinement_stage_counts=torch.cat(
-            tuple(layout.refinement_stage_counts for layout in layouts)
-        ),
-        refinement_schedule=pack_geometry_payload_row_documents(
-            tuple(layout.refinement_schedule for layout in layouts)
-        ),
-        source_geometry=pack_geometry_payload_row_documents(
-            tuple(layout.source_geometry for layout in layouts)
-        ),
-        descriptor_width=layouts[0].descriptor_width,
-    )
 
 
 class PreparedSourceDocumentLayout(NamedTuple):
@@ -709,8 +583,5 @@ __all__ = [
     "concatenate_geometry_payload_rows",
     "lower_declared_document_layout",
     "materialize_selected_task_basis_documents",
-    "pack_geometry_payload_row_documents",
-    "pack_explicit_coefficient_document_layouts",
-    "pack_task_basis_geometry_layouts",
     "support_rms_log2_q16",
 ]

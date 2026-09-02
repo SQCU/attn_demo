@@ -166,7 +166,7 @@ def coefficient_population_preconditioning_from_mapping(
             )
 
 
-def pack_coefficient_population_sigma(
+def _pack_coefficient_population_sigma(
     preconditioning: CoefficientPopulationPreconditioning,
     device: torch.device,
 ) -> PackedCoefficientPopulationSigma:
@@ -197,7 +197,7 @@ def pack_coefficient_population_sigma(
     )
 
 
-def bind_coefficient_population_preconditioning(
+def _bind_coefficient_population_preconditioning(
     population: PackedCoefficientPopulationSigma,
     complete_row_coordinates: PackedCoefficientRowStatisticalCoordinates,
 ) -> PackedCoefficientPreconditioning:
@@ -342,8 +342,8 @@ def bind_configured_coefficient_preconditioning(
 ) -> PackedCoefficientPreconditioning:
     """Bind fixed corpus RMS by the source-declared row foreign key."""
 
-    return bind_coefficient_population_preconditioning(
-        pack_coefficient_population_sigma(configuration, device),
+    return _bind_coefficient_population_preconditioning(
+        _pack_coefficient_population_sigma(configuration, device),
         boundary.statistical_coordinates,
     )
 
@@ -388,11 +388,9 @@ __all__: Sequence[str] = (
     "PackedCoefficientPreconditioning",
     "PackedCoefficientRowBoundary",
     "PackedCoefficientRowStatisticalCoordinates",
-    "bind_coefficient_population_preconditioning",
     "bind_configured_coefficient_preconditioning",
     "coefficient_population_preconditioning_from_mapping",
     "coefficient_population_sigmas",
-    "pack_coefficient_population_sigma",
     "precondition_coefficient_values",
     "restore_coefficient_values",
 )

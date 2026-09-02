@@ -8,7 +8,7 @@ from pathlib import Path
 
 import torch
 
-from codec.artifact_publication import publish_file_atomic
+from src.artifact_publication import publish_file_atomic
 
 
 class VideoSink:

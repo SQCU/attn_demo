@@ -15,7 +15,6 @@ from .audio_chirplet_analysis import (
     materialize_audio_chirplet_requested_generator_rows,
 )
 from .audio_chirplet_rate_authority import (
-    AudioChirpletDonorPrior,
     AudioChirpletRateAuthorityPopulation,
     AudioChirpletRateAuthoritySelection,
     PackedAudioChirpletDonorMetricReceipt,
@@ -161,7 +160,7 @@ def realize_audio_chirplet_complete_coefficient_pdf(
 ) -> tuple[torch.Tensor, PackedAudioChirpletDonorMetricReceipt]:
     """Realize the external Opus prior against an unchanged source plan."""
 
-    donor = audio_chirplet_donor_prior(
+    return audio_chirplet_donor_prior(
         planned.task_basis.complete_layout,
         chirplet,
         select_audio_chirplet_donor_prior(
@@ -171,9 +170,6 @@ def realize_audio_chirplet_complete_coefficient_pdf(
         device=device,
         maximum_rows_per_cover=maximum_rows_per_cover,
     )
-    match donor:
-        case AudioChirpletDonorPrior(complete_coefficient_pdf, metrics):
-            return complete_coefficient_pdf, metrics
 
 
 def compile_requested_audio_chirplet_task_basis_values(

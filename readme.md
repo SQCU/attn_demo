@@ -83,8 +83,10 @@ The executable boundary is deliberately small:
 
 - `tools/remote_experiment.py`
 - `tools/run_sit_task_basis_experiment.py`
+- `tools/train_sit_task_basis_autoembedding.py`
 - `tools/eval_sit_task_basis_checkpoint.py`
 - `configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_h200.json`
+- `configs/sit_joint_task_basis_production_autoembedding_10min_h200.json`
 - `configs/training/sit_task_basis_10min_h200.json`
 - `configs/sit_continuous_model_default.json`
 
@@ -97,8 +99,10 @@ the resolved mapping through that one loader.
 
 The last filename is retained as the repository-wide default-model authority;
 it does not name a second continuous-image architecture.  Former fixed-depth,
-open-depth, A/B/public-route, and autoembedding entrypoints and their experiment
-configurations are unsupported and absent rather than maintained as aliases.
+open-depth, A/B/public-route, and substitute probe-autoembedding entrypoints and
+their experiment configurations are unsupported and absent rather than
+maintained as aliases. Production autoembedding is the separate backbone-free
+policy over the shared model's actual embedding and unembedding modules.
 
 See:
 

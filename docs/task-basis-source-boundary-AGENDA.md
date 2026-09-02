@@ -48,7 +48,11 @@
 - [x] The existing Opus multi-rate donor is telescoped to one nonnegative
   complete-row PDF, while codec transport/reanalysis remains source-owned and
   PDF normalization, budget admission, closure, ordering, and omission remain
-  in the one shared selector. (R18)
+  in the one shared selector. Its external-prior choice is now the generic
+  source-owned producer coordinate: audio contributes its configured Opus
+  telescope, while Haar, motion, and pulse-echo contribute the declared
+  identity/replay-seeded fine-to-coarse prior. No Opus-named global producer
+  survives. (R18, R79)
 - [x] Randomly sampling the budget does not resolve the fixed point for
   `F_theta(S)`, where `S` is the relation selected by that same output. An
   exogenous all-row/full-frontier prepass `F_theta(X_complete)` is instead an
@@ -142,14 +146,16 @@
   topology-only fine-to-coarse prior already supplies budgets without a value
   prepass, while a chosen `F_theta(X_complete)` prior explicitly authorizes one
   full-frontier estimator prepass. (R29, R30, R31, R50, R64, R65)
-- [ ] One request authority reuses source acquisition across conditioning,
+- [x] One request authority reuses source acquisition across conditioning,
   decoder-target spans, complete metric baselines, and selected presentation
-  without retaining a full coefficient tensor. Current request-local
-  deduplication does not cross those consumers. (R50)
+  without retaining a full coefficient tensor. The retained cache contains
+  only selected conditioning rows; each disjoint decoder span acquires absent
+  values once and supplies its target comparison, baseline, and target
+  presentation fold. (R50, R81)
 - [~] External PDF producers do not read target coefficient payloads. Audio's
-  Opus producer is target-value-clean, but the PDF-producer name still
-  participates in selecting the planned source schedule and its donor ladder
-  is realized eagerly rather than through a bounded PDF fold. (R50)
+  source-owned Opus telescope is target-value-clean and enters only as the
+  source-neutral packed PDF operand. Its donor ladder is still realized eagerly
+  rather than through a bounded PDF fold. (R50, R79)
 - [ ] One retained four-source run demonstrates the shared boundary without a
   source-analysis allocation failure.
 - [x] Frozen-online artifact execution is decoupled from model publication:
@@ -166,10 +172,11 @@ in R73. Deletion means replacing every caller with the one surviving authority
 before removing the competing path; it does not mean deleting the represented
 feature.
 
-- [ ] One heterogeneous ragged epsilon-ZTC evaluation owns every source group's
-  estimator field; no singleton analyzed-source estimator API remains. (R73)
-- [ ] External prior evidence enters the source-neutral packed PDF operand;
-  selecting a global producer cannot secretly admit only audio. (R73)
+- [x] One heterogeneous ragged epsilon-ZTC evaluation owns every source group's
+  estimator field; no singleton analyzed-source estimator API remains. (R73,
+  R79)
+- [x] External prior evidence enters the source-neutral packed PDF operand;
+  selecting a global producer cannot secretly admit only audio. (R73, R79)
 - [x] Remote leases renew only after Mac-side synchronization and figure
   publication. (R73, R76)
 - [x] Remote workload admission is an exact case relation; no arbitrary tool or
@@ -177,7 +184,7 @@ feature.
 - [x] `PackedSampledFields` replaces every per-document sampled-field tuple and
   pack-back adapter. (R73, R76)
 - [x] Haar and finite-product planning emit plural packed schedules directly;
-  no compile-one-document-then-repack path remains. (R73, R76)
+  no compile-one-document-then-repack path remains. (R73, R76, R82)
 - [x] Shared chirplet planning owns post-acquisition layout and request
   semantics; audio-named duplicates are absent. (R73, R76, R77)
 - [x] One continuation construction owns dependency spans and scalar boundary
@@ -191,6 +198,9 @@ feature.
 - [x] Literal configuration parsing refuses duplicate keys, undeclared fields,
   coercive scalar aliases, repository escapes, and import cycles, including
   nested source-specific schemas. (R73, R77, R78)
+- [x] Persisted dataset descriptors, retention contracts, artifact manifests,
+  telemetry relations, and local receipts use the same duplicate-key- and
+  non-finite-rejecting literal JSON decoder. (R80)
 - [x] The ignored audio log-Mel configuration surface is deleted and evaluation
   members reject undeclared fields. (R73, R78)
 - [x] Obsolete 16/32 and 32/64 batch fragments and their imports are absent;
@@ -203,17 +213,33 @@ feature.
 
 - [x] Representative receipts bind exact requested and published identity
   cardinality. (R73, R76)
-- [x] Trajectory and retention consume one typed exact evaluation-report
-  parser/binder. (R73, R77)
-- [~] Target-value acquisition is request-local and deduplicated, but reuse of
-  one materialization across every consumer remains open. (R50, R73, R77)
-- [x] Checkpoint serialization and publication use one shared checkpoint-state
-  and atomic artifact authority. (R73, R76)
+- [x] Training-series scope, trajectory, and retention consume one typed exact
+  evaluation-report parser/binder; no tool-local report parser or repeated
+  aggregate-report read remains. (R73, R77, R80)
+- [x] One packed selected-row cache and source route owns bounded target-value
+  materialization. Decoder comparison, complete baseline, and Haar target
+  presentation share each acquired span. (R50, R73, R77, R81)
+- [x] Both training policies serialize and publish their distinct checkpoint
+  envelopes through one shared checkpoint-state and atomic artifact authority.
+  (R73, R76, R80)
+- [x] Model, evaluation, controller, media-corpus, and Opus-donor files publish
+  through one neutral atomic file transaction; source-side dataset builders do
+  not maintain a second direct-write publisher. (R83)
 - [x] Integer presentation identities retain integer transport rather than
   passing through floating storage. (R73, R76)
 - [x] Unused DNN fields and duplicate export registries are absent. (R73, R76)
 - [x] Dead Dragon cache behavior and repository-out-of-bound helper tools are
   absent. (R73, R76, R77)
+- [x] Historical run configurations cannot execute as coequal alternatives to
+  the current shared fragments, and archival diagnoses cannot command deleted
+  modules or out-of-bound Vine tooling. (R80)
+- [x] The repository overview names the live production-autoembedding tool and
+  configuration and no longer falsely groups them with deleted substitute
+  autoembedding probes. (R80)
+- [x] Dead forwarding aliases and incomplete public construction stages are
+  absent from finite-product requests, finite-product evaluation, parametric
+  rendering, terminal host materialization, and coefficient preconditioning.
+  (R79, R83)
 
 - [x] Disconnected alternate codec/model packages with private Morton, RVQ,
   transform, or NumPy evaluation paths are absent from `attn_demo`; preserved

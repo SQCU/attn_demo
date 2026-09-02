@@ -23,13 +23,15 @@ from codec.task_basis_experiment import (
     complete_coefficient_row_pdf_runtime,
     open_task_basis_training_experiment,
 )
-from codec.artifact_publication import flush_file_durable, publish_file_atomic
+from src.artifact_publication import flush_file_durable
+from codec.task_basis_checkpoint_state import publish_checkpoint_envelope
 from codec.task_basis_training_contract import (
     task_basis_training_contract,
     task_basis_training_contract_sha256,
 )
 from codec.task_basis_formats import (
     TASK_BASIS_CHECKPOINT_FORMAT,
+    TASK_BASIS_MODEL_STATE_SCOPE,
     TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
 )
 from codec.task_basis_presentation import task_basis_selection_for_step
@@ -80,7 +82,7 @@ def _save_checkpoint(
     training_contract = task_basis_training_contract(configuration)
     envelope = {
         "format": TASK_BASIS_CHECKPOINT_FORMAT,
-        "model_state_scope": "complete_task_basis_autoencoder",
+        "model_state_scope": TASK_BASIS_MODEL_STATE_SCOPE,
         "model_state": model.state_dict(),
         "optimizer_state": optimizer.state_dict(),
         "configuration": dict(configuration),
@@ -102,13 +104,7 @@ def _save_checkpoint(
             "next_microbatch_ordinal": presented_documents,
         },
     }
-    publish_file_atomic(
-        path,
-        lambda checkpoint_stream: torch.save(
-            envelope,
-            checkpoint_stream,
-        ),
-    )
+    publish_checkpoint_envelope(path, envelope)
 
 
 def _optimizer_parameter_groups(model, optimizer_values):
@@ -338,7 +334,7 @@ def _packed_training_cover_round(
 ) -> tuple[torch.Tensor, int]:
     """Run one heterogeneous ragged physical document microbatch."""
 
-    packet = prepared_microbatch.packed.encoder
+    packet = prepared_microbatch.materialization.packed.encoder
     prepared_encoding = prepare_task_basis_document_encoding(model, packet)
     objective_parts = []
     objective_denominator = float(optimizer_batch_size)
@@ -390,9 +386,8 @@ def _packed_training_cover_round(
     def train_terminal(span: TaskBasisPackedForwardSpan) -> int:
         decoder_output = span.output
         target_values = materialize_task_basis_values(
-            prepared_microbatch,
+            prepared_microbatch.materialization,
             decoder_output.layout.complete_row_storage_positions,
-            decoder_output.normalized_values.device,
         )
         coefficient_error = task_basis_population_normalized_span_error(
             target_values,

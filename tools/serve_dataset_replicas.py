@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 import sys
 
@@ -16,6 +15,7 @@ from src.data.dataset_service import (
     open_local_dataset_replica,
     serve_dataset_replicas,
 )
+from src.literal_json import literal_json_loads
 
 
 def main() -> None:
@@ -28,7 +28,7 @@ def main() -> None:
     parser.add_argument("--multicast-group", default="239.77.12.1")
     parser.add_argument("--multicast-port", type=int, default=49750)
     arguments = parser.parse_args()
-    match json.loads(arguments.dataset_descriptor.read_text()):
+    match literal_json_loads(arguments.dataset_descriptor.read_text()):
         case dict() as descriptor_values:
             descriptor = dataset_descriptor_from_mapping(descriptor_values)
         case values:

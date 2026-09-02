@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 import torch
 
-from codec.artifact_publication import write_json_atomic
+from src.artifact_publication import write_json_atomic
 from codec.document_presentation import consume_source_form_artifacts
 from codec.task_basis_checkpoint_state import (
     bind_task_basis_checkpoint_envelope,
@@ -50,7 +50,6 @@ from codec.task_basis_source_operations import (
     accumulate_packed_conditioned_task_basis_metric_span_,
     allocate_packed_conditioned_task_basis_metric_accumulators,
     analyze_task_basis_source,
-    estimator_epsilon_ztc_complete_coefficient_row_pdfs,
     interpret_task_basis_output,
     finalize_packed_conditioned_task_basis_metric_accumulators,
     open_task_basis_source,
@@ -58,17 +57,14 @@ from codec.task_basis_source_operations import (
     plan_task_basis_source,
     prepare_realized_task_basis_source_autoencoding,
     publish_task_basis_evaluation_artifacts,
-    realize_analyzed_task_basis_source,
+    realize_analyzed_task_basis_sources,
     conditioned_task_basis_metric_relation,
     task_basis_evaluation_context,
 )
 from src.data.header import (
     CoefficientRowSelectionPreparation,
-    CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
-    FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisSourceGroup,
-    RealizedTaskBasisSource,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -112,15 +108,12 @@ def _evaluate_complete_microbatch(
     model,
     prepared: PreparedTaskBasisEvaluationMicrobatch,
     physical_row_capacity: int,
-    device: torch.device,
 ) -> tuple[ConditionedTaskBasisEvaluationSummary, ...]:
-    packet = prepared.microbatch.packed.encoder
+    packet = prepared.microbatch.materialization.packed.encoder
     encoding = prepare_task_basis_document_encoding(model, packet)
     coefficient_metrics = allocate_packed_conditioned_task_basis_metric_accumulators(
         prepared,
         encoding.decoded_metadata.geometry,
-        maximum_rows_per_cover=physical_row_capacity,
-        device=device,
     )
 
     def epsilon_ztc_policy(model, prepared_encoding, workspace, row_capacity):
@@ -256,7 +249,7 @@ def _source_group_selection_evaluation(
     )
     interpretation = interpret_task_basis_output(
         source_case,
-        prepared.source_authority,
+        prepared,
         summary,
     )
     match representative_source_identities:
@@ -583,49 +576,15 @@ def _evaluate_selection_product(
         complete_coefficient_pdf_runtimes,
         product.selection_preparation.complete_coefficient_pdf_producer,
     )
-    match product.selection_preparation.complete_coefficient_pdf_producer:
-        case (
-            CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer()
-            | FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer()
-        ):
-            complete_pdfs = (
-                estimator_epsilon_ztc_complete_coefficient_row_pdfs(
-                    runtime,
-                    tuple(state.population.member for state in active_members),
-                    tuple(
-                        state.population.analyzed_source
-                        for state in active_members
-                    ),
-                    product.selection_preparation.coefficient_row_budget,
-                    device=device,
-                    physical_row_capacity=physical_row_capacity,
-                )
-            )
-            realized_sources = tuple(
-                RealizedTaskBasisSource(
-                    state.population.analyzed_source,
-                    complete_pdf,
-                    (),
-                )
-                for state, complete_pdf in zip(
-                    active_members,
-                    complete_pdfs,
-                    strict=True,
-                )
-            )
-        case _:
-            realized_sources = tuple(
-                realize_analyzed_task_basis_source(
-                    state.population.member,
-                    state.population.analyzed_source,
-                    product.selection_preparation,
-                    product.selection_replay_seed,
-                    runtime,
-                    device,
-                    maximum_rows_per_cover=physical_row_capacity,
-                )
-                for state in active_members
-            )
+    realized_sources = realize_analyzed_task_basis_sources(
+        tuple(state.population.member for state in active_members),
+        tuple(state.population.analyzed_source for state in active_members),
+        product.selection_preparation,
+        product.selection_replay_seed,
+        runtime,
+        device,
+        maximum_rows_per_cover=physical_row_capacity,
+    )
     source_groups = []
     for state, realized_source in zip(
         active_members,
@@ -649,7 +608,6 @@ def _evaluate_selection_product(
         model,
         prepared,
         physical_row_capacity,
-        device,
     )
     for state, source_group, summary in zip(
         active_members,

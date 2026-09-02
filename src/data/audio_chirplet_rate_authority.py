@@ -89,13 +89,6 @@ class PackedAudioChirpletDonorMetricReceipt(NamedTuple):
     rate_evidence: PackedAudioOpusRateEvidence
 
 
-class AudioChirpletDonorPrior(NamedTuple):
-    """Transient complete-row policy input plus its compact metric receipt."""
-
-    complete_coefficient_pdf: torch.Tensor
-    metrics: PackedAudioChirpletDonorMetricReceipt
-
-
 def audio_chirplet_rate_authority_from_source_configuration(
     values: Mapping[str, object],
 ) -> OpusPacketReanalysisRateAuthorityConfig:
@@ -315,7 +308,7 @@ def audio_chirplet_donor_prior(
     *,
     device: torch.device | str,
     maximum_rows_per_cover: int,
-) -> AudioChirpletDonorPrior:
+) -> tuple[torch.Tensor, PackedAudioChirpletDonorMetricReceipt]:
     """Stream an immutable Opus telescope to one complete-row PDF operand."""
 
     target_rows = complete_layout.prepared.rows
@@ -428,9 +421,9 @@ def audio_chirplet_donor_prior(
         ):
             pass
     positive_telescope_rows = complete_coefficient_pdf.gt(0)
-    return AudioChirpletDonorPrior(
-        complete_coefficient_pdf=complete_coefficient_pdf,
-        metrics=PackedAudioChirpletDonorMetricReceipt(
+    return (
+        complete_coefficient_pdf,
+        PackedAudioChirpletDonorMetricReceipt(
             torch.bincount(
                 target_rows.document_ids[positive_telescope_rows],
                 minlength=document_count,
@@ -444,7 +437,6 @@ def audio_chirplet_donor_prior(
 
 
 __all__ = [
-    "AudioChirpletDonorPrior",
     "AudioChirpletDonorSelection",
     "AudioChirpletRateAuthorityPopulation",
     "AudioChirpletRateAuthoritySelection",

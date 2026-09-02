@@ -1,5 +1,58 @@
 # Task-basis source boundary RECORD
 
+## R82 — 2026-09-01 — direct plural Haar layout lowering
+
+Implementation evidence — `compile_haar_task_basis_layout` now constructs one
+document-major ragged coefficient-address relation, refinement-coordinate
+relation, rebased causal-root relation, and geometry relation directly from the
+plural source-shape operand. It calls `lower_declared_document_layout` once.
+Haar address width remains four, refinement rank remains two, root ordinals
+restart within each document, coefficient root positions are rebased by packed
+root offsets, temporal keys remain the ordinary empty product, and mandatory
+stage-zero rows retain their input-to-serialized alignment.
+
+The former `_haar_document_layout_operands` constructed a complete singleton
+`ExplicitCoefficientDocumentLayout`, `TaskBasisGeometryLayout`, and
+`PackedCausalRootSpans` for every document only to unpack and concatenate them.
+It is deleted. Its sole repacking operations,
+`pack_explicit_coefficient_document_layouts` and
+`pack_task_basis_geometry_layouts`, are deleted from `document_lowering` and
+the signal-processing header. The now-unreferenced
+`pack_geometry_payload_row_documents` helper is deleted as well;
+`concatenate_geometry_payload_rows` remains because it combines distinct
+geometry relations within already-packed finite-product documents.
+
+Evidence boundary — exact-name searches, caller inspection, and diff checks
+only. Source and configuration were not executed, no test or fixture was
+created, pytest was not invoked, and no runtime or numerical-equivalence claim
+is made.
+
+## R81 — 2026-09-01 — one bounded coefficient-value materialization authority
+
+Implementation evidence — `TaskBasisValueMaterializationAuthority` composes
+the packed encoder packet's selected conditioning rows with the sole packed
+complete-row source route. Both singleton source preparation and heterogeneous
+microbatch packing produce that same product. The former union-shaped
+materializer over `PreparedTaskBasisAutoencoding` and
+`PreparedTaskBasisMicrobatch` is deleted; every consumer passes the authority
+itself. The source-case acquisition operation is private to the integration
+module and no longer presents a second public materializer.
+
+The authority retains only budget-selected conditioning rows, not a complete
+coefficient tensor. A bounded request overlays those rows by stable complete
+storage identity and sends only absent positions to source acquisition.
+Training decoder targets use this operation directly. Checkpoint evaluation
+now folds each acquired decoder target span into its complete zero baseline,
+coefficient comparison, and, for Haar, target source-form synthesis before the
+span is released. The former allocation-time complete-target sweep is deleted,
+so baseline and selected presentation no longer reread the same absent rows
+later owned by decoder spans.
+
+Evidence boundary — static reference inspection and diff checks only. Source
+and configuration were not executed, no test or fixture was created, pytest
+was not invoked, and no runtime, metric-quality, or four-source acceptance
+claim is made.
+
 ## R78 — 2026-09-01 — configuration authority deletion pass
 
 User authority is the verbatim 2026-09-01 requirement added to the SPEC. This
@@ -2769,3 +2822,145 @@ future, absent, or necessarily cyclic.
 Evidence boundary — this entry records working-tree source inspection and
 static syntax/diff checks only. Source and configuration were not executed, no
 test or fixture was created, and pytest was not invoked.
+
+## R80 — 2026-09-01 — third-wave executable-authority deletion
+
+Authority — User, 2026-09-01:
+
+> "code review the entire repository for inlining, code duplication, feature duplication, ambiguity of authority, or 'fallback' code."
+
+Implementation evidence — the training-series tool's partial `json.loads`
+aggregate-report parser is deleted. The one exact report parser now retains
+the already-mandatory evaluation scope in its bound aggregate product. The
+series opens and binds each initial/middle/final aggregate once, passes those
+same immutable products to trajectory construction, and derives its uniform
+scope from them. Exact field sets, duplicate-key refusal, literal scalar types,
+format identity, source-member cardinality/order, and training-contract digest
+binding remain owned by `codec/task_basis_evaluation_reports.py`. The report
+parser lowers exact typed field maps into its immutable products with keyword
+composition rather than repeating positional field transcription.
+
+Ordinary training and production autoembedding retain their distinct envelope
+formats, model-state scopes, training states, and optimizer/model payloads.
+Their duplicated `publish_file_atomic(lambda: torch.save(...))` blocks are
+deleted: `codec/task_basis_checkpoint_state.py` is the one torch serialization
+and durable-publication owner used by both trainers.
+The ordinary checkpoint model-state scope is no longer an unowned trainer
+literal: the shared format module names it and the checkpoint binder verifies
+it together with the envelope format and training-contract digest.
+
+Nineteen historical executable configuration leaves are deleted: joint RTX
+5090 revisions r2-r7; production-autoembedding H200 r4 and RTX 5090 r6, r9,
+and r12; the dated series03-series07 leaves; and the superseded population-
+preconditioned variants. Their only configuration references formed a closed
+historical import chain. Existing immutable run and figure receipts that name
+those former paths remain historical evidence; no current run surface imports
+them. The current model default, shared source/population/evaluation/
+presentation fragments, current H200 run surfaces, and the 320/640 ragged
+batch authority remain.
+
+The repository overview now lists the retained production-autoembedding tool
+and current H200 configuration in its executable boundary. Its prior blanket
+claim that autoembedding entrypoints were absent is narrowed to the actually
+deleted substitute probe-autoembedding paths; the separate backbone-free
+policy over the production embedding/unembedding modules is no longer both
+implemented and denied by the authority prose.
+
+The 530-line `aligned-program-pair.md` is deleted because every named Vine
+tool and artifact is absent and that compiler campaign is outside this
+repository's current boundary. Its last stale `figures/vine_lowering`
+reference is removed from the historical authority note. The 148-line
+production-boundary diagnosis is reduced to a 19-line dated tombstone; its
+present-tense commands naming deleted selectors, publishers, video modules,
+and restoration work no longer compete with the SPEC/AGENDA/RECORD and current
+representation authority.
+
+Static inspection found no remaining training caller of the deleted report
+parser, no trainer-local torch checkpoint publisher, no live configuration
+import of the deleted leaves, and no live Vine tool or artifact reference.
+Dataset-descriptor serving and remote retention/controller paths now decode
+persisted descriptors, contracts, manifests, telemetry relations, and receipts
+through `src.literal_json.literal_json_loads`; their permissive direct
+`json.loads` alternatives are deleted. Dataset-service wire framing remains
+owned by the dataset service and is not confused with persisted artifact
+authority.
+`git diff --check` reports no whitespace error. Source and configuration were
+not executed, no test or fixture was created, and pytest was not invoked.
+
+## R79 — 2026-09-01 — source-neutral external-prior and plural realization
+
+User authority is quoted verbatim in the SPEC sections “external priors are
+ordinary PDF operands,” “eliminate specialized shared semantics,” and “one
+parallel ragged edge field.” This entry is implementation evidence, not an
+additional user quotation.
+
+The audio-named `OpusRateTelescopeCompleteCoefficientRowPDFProducer`, its
+serialized global case, path descriptor, runtime branch, header export, and
+central global-producer match are deleted. The surviving selection coordinate
+is `SourceOwnedCompleteCoefficientRowPDFProducer`: it identifies no source or
+codec and carries no source operands. The one integration module structurally
+selects a total four-source relation: audio uses its configured Opus donor
+telescope, while Haar, motion, and pulse-echo use the existing source-neutral
+fine-to-coarse log-linear functional with their immutable identities and the
+same replay seed. This is an explicit source-integration case, not a selector
+fallback or an inference from coefficient values. Opus packet transport,
+decode, rate telescope, and compact comparator evidence remain entirely in the
+audio source modules. Their result crosses the integration boundary only as
+the ordinary complete-row PDF tensor plus opaque source-owned evidence. The
+transient audio-only product which merely repacked that tensor and evidence is
+also deleted.
+
+Estimator realization is now plural by construction. Training and checkpoint
+evaluation both call `realize_analyzed_task_basis_sources` with the complete
+active source-member and analyzed-source tuples. Current and frozen epsilon-ZTC
+producers invoke the packed estimator PDF operation once over those tuples.
+The former singleton analyzed-source function, its `(member,)` / `(source,)`
+repacking and `[0]` projection, and the dead analyze-then-realize public wrapper
+are deleted. Uniform, fine-to-coarse, and source-owned priors use the same
+plural result boundary without pretending that their source-local algebra is a
+global source kind.
+
+The finite-product integration also calls the shared
+`packed_field_source_form_interpretation` owner directly. The former
+`interpret_finite_product_field_output` function and export, which only
+forwarded the same operands and a functional name, are deleted after replacing
+both callers. The three-function `finite_product_chirplet_relation.py` facade
+is likewise deleted: allocation and accumulation now call the shared synthesis
+accumulator directly, finalization reads its `reconstructed` product, and the
+facade's header exports are gone.
+
+Evidence boundary — exact-name searches, caller inspection, static AST parsing,
+and diff checks only. Source and configuration were not executed, no test or
+fixture was created, and pytest was not invoked. No runtime, numerical-quality,
+training, evaluation, donor-quality, or four-source acceptance claim is made.
+
+## R83 — 2026-09-01 — publication and incomplete-API deletion
+
+Authority — User, 2026-09-01:
+
+> "code review the entire repository for inlining, code duplication, feature duplication, ambiguity of authority, or 'fallback' code."
+
+Implementation evidence — the atomic publication transaction moved from the
+codec package to the neutral `src/artifact_publication.py` boundary. Its one
+pending-file transaction now exposes both callback and streaming forms. Every
+existing model, checkpoint, evaluation, figure, presentation, controller, and
+tool publisher imports that owner. The audio-media corpus and Opus-donor packet
+builders use its streaming transaction, and their manifests and descriptors
+use its byte/JSON publication operations. Their direct corpus, packet,
+manifest, and descriptor writes are deleted. Literal JSON publication rejects
+non-finite numeric constants, matching the strict persisted-artifact reader.
+
+The unused `src/terminal_host.py` module and the unused complete-sequence scene
+renderer are deleted. The finite-product request alias which only unpacked a
+plan and forwarded to `compile_finite_product_task_basis_value_request` is
+deleted after its sole caller was changed to the actual owner. Coefficient
+population table packing and table-to-row binding remain implementation stages
+of the one configured-preconditioning operation, but are no longer exported as
+two incomplete competing public APIs. The pulse-echo masked gather no longer
+calls its safe inactive key a fallback; this was a misleading local name, not
+an alternate acquisition policy.
+
+Evidence boundary — caller and exact-name searches plus `git diff --check`
+only. Source and configuration were not executed, no test or fixture was
+created, and pytest was not invoked. No training, evaluation, dataset build,
+artifact publication, or four-source acceptance claim is made.

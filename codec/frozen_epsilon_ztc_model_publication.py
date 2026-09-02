@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 import torch
 
-from codec.artifact_publication import publish_file_atomic, write_bytes_atomic
+from src.artifact_publication import publish_file_atomic, write_bytes_atomic
 from codec.task_basis_checkpoint_state import (
     bind_task_basis_checkpoint_envelope,
 )

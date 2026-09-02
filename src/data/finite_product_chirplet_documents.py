@@ -581,20 +581,6 @@ def compile_finite_product_task_basis_document_plan(
     )
 
 
-def compile_requested_finite_product_task_basis_values(
-    plan: FiniteProductSourceDocumentPlan[
-        tuple[SourceAuthorityT, ...],
-        FiniteProductChirpletAnalysisPlan,
-    ],
-    complete_row_storage_positions: torch.Tensor,
-) -> FiniteProductTaskBasisValueRequest:
-    return compile_finite_product_task_basis_value_request(
-        plan.task_basis.analysis_plan,
-        plan.task_basis.complete_layout,
-        complete_row_storage_positions,
-    )
-
-
 def compile_finite_product_task_basis_value_request(
     analysis: FiniteProductChirpletAnalysisPlan,
     complete_layout: CompleteTaskBasisDocumentLayout,
@@ -748,7 +734,6 @@ __all__ = [
     "FiniteProductTaskBasisDocumentPlan",
     "compile_finite_product_task_basis_value_request",
     "compile_finite_product_task_basis_source_blocks",
-    "compile_requested_finite_product_task_basis_values",
     "compile_finite_product_task_basis_document_plan",
     "finite_product_chirplet_functional_from_mapping",
     "finite_product_chirplet_coefficient_row_boundary",

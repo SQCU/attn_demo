@@ -6,7 +6,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-from codec.literal_numeric import literal_boolean, literal_integer
+from codec.literal_numeric import (
+    FieldReduction,
+    literal_boolean,
+    literal_integer,
+    literal_string,
+    reduce_typed_mapping,
+)
 from codec.task_basis_formats import TASK_BASIS_EVALUATION_FORMAT
 from codec.task_basis_training_contract import task_basis_training_contract_sha256
 from src.literal_json import literal_json_loads
@@ -34,6 +40,7 @@ class EvaluationAggregateReport(NamedTuple):
     training_contract_sha256: str
     training_state: Mapping[str, object]
     resolved_training_contract: Mapping[str, object]
+    evaluation_scope: str
     member_names: tuple[str, ...]
     member_reports: tuple[tuple[str, str], ...]
 
@@ -49,44 +56,60 @@ class EvaluationMemberReport(NamedTuple):
     outputs: tuple[Mapping[str, object], ...]
 
 
-_AGGREGATE_FIELDS = frozenset(
-    (
-        "format",
-        "checkpoint_format",
-        "checkpoint",
-        "checkpoint_configuration_reference",
-        "training_contract_sha256",
-        "training_state",
-        "basis_execution",
-        "basis",
-        "evaluation_scope",
-        "source_member_names",
-        "source_member_count",
-        "model_contract",
-        "training_contract",
-        "resolved_training_contract",
-        "checkpoint_model_state_finiteness",
-        "member_reports",
-    )
-)
+def _retain(value: object, _scope: str) -> object:
+    return value
 
-_MEMBER_FIELDS = frozenset(
-    (
-        "format",
-        "checkpoint_format",
-        "checkpoint",
-        "checkpoint_configuration_reference",
-        "training_contract_sha256",
-        "training_state",
-        "basis_execution",
-        "source_member",
-        "basis",
-        "source_contract",
-        "interpretation",
-        "source_identities",
-        "outputs",
-    )
-)
+
+def _literal_mapping(value: object, scope: str) -> Mapping[str, object]:
+    match value:
+        case Mapping() as mapping:
+            return mapping
+        case malformed:
+            raise TypeError(f"{scope} is not a mapping: {malformed!r}")
+
+
+def _literal_list(value: object, scope: str) -> list[object]:
+    match value:
+        case list() as items:
+            return items
+        case malformed:
+            raise TypeError(f"{scope} is not a list: {malformed!r}")
+
+
+_AGGREGATE_FIELDS: dict[str, FieldReduction] = {
+    "format": literal_string,
+    "checkpoint_format": _retain,
+    "checkpoint": literal_string,
+    "checkpoint_configuration_reference": _retain,
+    "training_contract_sha256": literal_string,
+    "training_state": _literal_mapping,
+    "basis_execution": _retain,
+    "basis": _retain,
+    "evaluation_scope": literal_string,
+    "source_member_names": _literal_list,
+    "source_member_count": literal_integer,
+    "model_contract": _retain,
+    "training_contract": _retain,
+    "resolved_training_contract": _literal_mapping,
+    "checkpoint_model_state_finiteness": _retain,
+    "member_reports": _literal_mapping,
+}
+
+_MEMBER_FIELDS: dict[str, FieldReduction] = {
+    "format": literal_string,
+    "checkpoint_format": _retain,
+    "checkpoint": literal_string,
+    "checkpoint_configuration_reference": _retain,
+    "training_contract_sha256": literal_string,
+    "training_state": _literal_mapping,
+    "basis_execution": _retain,
+    "source_member": literal_string,
+    "basis": literal_string,
+    "source_contract": _literal_mapping,
+    "interpretation": _retain,
+    "source_identities": _retain,
+    "outputs": _literal_list,
+}
 
 
 def _literal_strings(values: Sequence[object], scope: str) -> tuple[str, ...]:
@@ -161,42 +184,42 @@ def quality_relation_report(
 
 
 def evaluation_aggregate_report(values: object) -> EvaluationAggregateReport:
-    match values:
-        case {
-            "format": str() as report_format,
-            "checkpoint": str() as checkpoint,
-            "training_contract_sha256": str() as digest,
-            "training_state": Mapping() as training_state,
-            "resolved_training_contract": Mapping() as contract,
-            "source_member_names": list() as member_names_value,
-            "source_member_count": source_member_count_value,
-            "member_reports": Mapping() as member_reports_value,
-        } as retained if (
-            frozenset(retained) == _AGGREGATE_FIELDS
-            and report_format == TASK_BASIS_EVALUATION_FORMAT
-        ):
-            pass
-        case malformed:
-            raise TypeError(f"aggregate evaluation report is malformed: {malformed!r}")
-    member_names = _literal_strings(member_names_value, "aggregate member names")
+    retained = reduce_typed_mapping(
+        values, _AGGREGATE_FIELDS, "aggregate evaluation report"
+    )
+    member_names = _literal_strings(
+        retained["source_member_names"], "aggregate member names"
+    )
+    member_reports_value = retained["member_reports"]
+    contract = retained["resolved_training_contract"]
     match (
-        literal_integer(source_member_count_value, "aggregate member count"),
+        retained["format"] == TASK_BASIS_EVALUATION_FORMAT,
+        retained["source_member_count"],
         tuple(member_reports_value),
         all(type(reference) is str for reference in member_reports_value.values()),
-        task_basis_training_contract_sha256(contract) == digest,
+        task_basis_training_contract_sha256(contract)
+        == retained["training_contract_sha256"],
     ):
-        case count, names, True, True if count == len(member_names) and names == member_names:
-            member_reports = tuple(
-                (name, member_reports_value[name]) for name in member_names
-            )
+        case True, count, names, True, True if (
+            count == len(member_names) and names == member_names
+        ):
+            product = {
+                name: retained[name]
+                for name in (
+                    "checkpoint",
+                    "training_contract_sha256",
+                    "training_state",
+                    "resolved_training_contract",
+                    "evaluation_scope",
+                )
+            }
             return EvaluationAggregateReport(
-                retained,
-                checkpoint,
-                digest,
-                training_state,
-                contract,
-                member_names,
-                member_reports,
+                values=values,
+                **product,
+                member_names=member_names,
+                member_reports=tuple(
+                    (name, member_reports_value[name]) for name in member_names
+                ),
             )
         case binding:
             raise ValueError(f"aggregate evaluation binding is invalid: {binding!r}")
@@ -215,41 +238,34 @@ def evaluation_member_report(
                 "aggregate resolved training contract has no literal source-member "
                 f"mapping: {malformed!r}"
             )
-    match values:
-        case {
-            "format": str() as report_format,
-            "checkpoint": str() as checkpoint,
-            "training_contract_sha256": str() as digest,
-            "training_state": Mapping() as training_state,
-            "source_member": str() as retained_member,
-            "source_contract": Mapping() as source_contract,
-            "basis": str() as basis,
-            "outputs": list() as outputs,
-        } as retained if (
-            frozenset(retained) == _MEMBER_FIELDS
-            and report_format == TASK_BASIS_EVALUATION_FORMAT
-        ):
-            pass
-        case malformed:
-            raise TypeError(f"member evaluation report is malformed: {malformed!r}")
+    retained = reduce_typed_mapping(
+        values, _MEMBER_FIELDS, "member evaluation report"
+    )
     match (
-        checkpoint == aggregate.checkpoint,
-        digest == aggregate.training_contract_sha256,
-        training_state == aggregate.training_state,
-        retained_member == member_name,
-        source_contract == source_members[member_name],
-        all(isinstance(output, Mapping) for output in outputs),
+        retained["format"] == TASK_BASIS_EVALUATION_FORMAT,
+        retained["checkpoint"] == aggregate.checkpoint,
+        retained["training_contract_sha256"] == aggregate.training_contract_sha256,
+        retained["training_state"] == aggregate.training_state,
+        retained["source_member"] == member_name,
+        retained["source_contract"] == source_members[member_name],
+        all(isinstance(output, Mapping) for output in retained["outputs"]),
     ):
-        case True, True, True, True, True, True:
+        case True, True, True, True, True, True, True:
+            product = {
+                name: retained[name]
+                for name in (
+                    "checkpoint",
+                    "training_contract_sha256",
+                    "training_state",
+                    "source_member",
+                    "source_contract",
+                    "basis",
+                )
+            }
             return EvaluationMemberReport(
-                retained,
-                checkpoint,
-                digest,
-                training_state,
-                retained_member,
-                source_contract,
-                basis,
-                tuple(outputs),
+                values=values,
+                **product,
+                outputs=tuple(retained["outputs"]),
             )
         case binding:
             raise ValueError(

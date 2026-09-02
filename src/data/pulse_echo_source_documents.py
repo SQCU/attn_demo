@@ -442,13 +442,13 @@ def _scan_pulse_coordinates(
         output_trace_inverse[:, None] * fast_count
         + required_input_positions.clamp(0, fast_count - 1)
     )
-    fallback_required_keys = (
+    masked_required_keys = (
         output_trace_inverse * fast_count + output_coordinates[:, 1]
     )[:, None]
     required_keys = torch.where(
         required_input_live,
         candidate_required_keys,
-        fallback_required_keys,
+        masked_required_keys,
     )
     required_local = torch.searchsorted(
         required_input_keys,

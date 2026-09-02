@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import re
 import time
 from typing import NamedTuple
+
+from src.literal_json import literal_json_loads
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -59,7 +60,7 @@ def require_retention_invocation() -> RetentionInvocation:
     contract_path = ROOT / job_directory / "retention_contract.json"
     match contract_path.is_file():
         case True:
-            contract = json.loads(contract_path.read_text())
+            contract = literal_json_loads(contract_path.read_text())
         case False:
             raise RuntimeError(
                 "accelerator work has no controller-issued retention contract"

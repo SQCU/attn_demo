@@ -14,7 +14,6 @@ from codec.document_presentation import (
     publish_source_form_video_artifacts,
 )
 from codec.field_temporal_metric_relation import (
-    packed_field_source_form_interpretation,
     selected_representative_packed_field_pairs,
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
@@ -62,23 +61,6 @@ def _pulse_echo_chromatic_range_beam_projection(
             0.5 + 0.5 * torch.cos(phase + 2.0 * math.pi / 3.0),
         ),
         dim=-1,
-    )
-
-
-def interpret_finite_product_field_output(
-    source_identities: torch.Tensor,
-    target: PackedSampledFields,
-    reconstruction: PackedSampledFields,
-    *,
-    functional_name: str,
-) -> TaskBasisInterpretation:
-    """Interpret the field already folded by the decoder-span exact dual."""
-
-    return packed_field_source_form_interpretation(
-        source_identities,
-        target,
-        reconstruction,
-        functional_name=functional_name,
     )
 
 
@@ -234,7 +216,6 @@ __all__ = [
     "MOTION_FIELD_SOURCE_FORM_FUNCTIONAL",
     "PULSE_ECHO_FIELD_SOURCE_FORM_FUNCTIONAL",
     "PULSE_ECHO_PROJECTED_PRESENTATION_FUNCTIONAL",
-    "interpret_finite_product_field_output",
     "publish_motion_field_evaluation_artifacts",
     "publish_pulse_echo_projected_evaluation_artifacts",
 ]

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -21,23 +22,16 @@ def flush_file_durable(handle) -> None:
 
 
 def _fsync_directory(path: Path) -> None:
-    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
 
 
-def publish_file_atomic(
-    path: str | Path,
-    writer: Callable[[BinaryIO], Publication],
-) -> Publication:
-    """Durably replace one file with bytes produced by ``writer``.
-
-    The writer receives a unique binary sibling. Publication flushes and
-    fsyncs those bytes, atomically replaces the destination, then fsyncs the
-    parent directory which records the replacement.
-    """
+@contextmanager
+def atomic_binary_publication(path: str | Path) -> Iterator[BinaryIO]:
+    """Yield one pending stream and atomically publish its durable bytes."""
 
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -49,14 +43,23 @@ def publish_file_atomic(
     pending = Path(pending_name)
     try:
         with os.fdopen(descriptor, "w+b") as handle:
-            result = writer(handle)
+            yield handle
             flush_file_durable(handle)
         os.replace(pending, output)
         _fsync_directory(output.parent)
-        return result
     except BaseException:
         pending.unlink(missing_ok=True)
         raise
+
+
+def publish_file_atomic(
+    path: str | Path,
+    writer: Callable[[BinaryIO], Publication],
+) -> Publication:
+    """Durably publish bytes produced by ``writer`` as one atomic file."""
+
+    with atomic_binary_publication(path) as handle:
+        return writer(handle)
 
 
 def write_bytes_atomic(path: str | Path, value: bytes) -> None:
@@ -68,10 +71,14 @@ def write_text_atomic(path: str | Path, value: str) -> None:
 
 
 def write_json_atomic(path: str | Path, value, indent: int = 1) -> None:
-    write_text_atomic(path, json.dumps(value, indent=indent) + "\n")
+    write_text_atomic(
+        path,
+        json.dumps(value, indent=indent, allow_nan=False) + "\n",
+    )
 
 
 __all__ = [
+    "atomic_binary_publication",
     "flush_file_durable",
     "publish_file_atomic",
     "write_bytes_atomic",

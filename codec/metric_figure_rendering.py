@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 from PIL import Image, ImageDraw
 
-from codec.artifact_publication import publish_file_atomic
+from src.artifact_publication import publish_file_atomic
 
 
 class MetricFigureLayout(NamedTuple):

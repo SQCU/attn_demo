@@ -72,3 +72,22 @@
 >   - two coequal publisher systems,
 >   - splitting every packed layout back into singleton layouts merely to
 >     obtain identities." all these gotta go byebye...
+
+## User, 2026-09-01 — external priors are ordinary PDF operands
+
+> "but only the uniform producer
+> is presently connected" lets think about how, as a data flow, pdfs which
+> need an external prior should be implemented in eval and training. lets also
+> think about this in terms of pragmatic and bullheaded 'winner that wins more'
+> strategies for writing code instead of tabula rasa blankslateism where we do
+> everything ourselves even if it doesn't make sense. is the opus compression
+> curve for audio like a pdf? well, not really. but what if we telescope three
+> different rate configurations? now it has something a lot like a pdf over a
+> space. huh.
+> the same is true of mpeg. maybe also of gzip as a 'very stupid prior over
+> values'. basically we should *never* be without at least a few different
+> priors over how to wipe out coefficients in high dimensional or very large
+> signals, and pretending we don't know how to translate other encoders into
+> priors is a point of extreme confusion which is more important than 'not
+> knowing how to use our eps ztc estimaor field like a prior over probability
+> of inclusion of coefficient blocks'

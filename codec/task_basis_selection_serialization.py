@@ -11,7 +11,7 @@ from src.data.header import (
     CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
     FineToCoarseLogLinearCompleteCoefficientRowPDFProducer,
     FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
-    OpusRateTelescopeCompleteCoefficientRowPDFProducer,
+    SourceOwnedCompleteCoefficientRowPDFProducer,
     UniformCompleteCoefficientRowPDFProducer,
     UniformIntegerCoefficientRowBudgetDistribution,
     canonical_json_sha256,
@@ -34,8 +34,8 @@ def complete_coefficient_row_pdf_producer_from_value(
             return UniformCompleteCoefficientRowPDFProducer()
         case "fine_to_coarse_log_linear_complete_coefficient_rows_v1":
             return FineToCoarseLogLinearCompleteCoefficientRowPDFProducer()
-        case "opus_rate_telescope_complete_coefficient_rows_v1":
-            return OpusRateTelescopeCompleteCoefficientRowPDFProducer()
+        case "source_owned_complete_coefficient_rows_v1":
+            return SourceOwnedCompleteCoefficientRowPDFProducer()
         case "current_full_frontier_epsilon_ztc_complete_coefficient_rows_v1":
             return CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer()
         case {
@@ -87,8 +87,8 @@ def complete_coefficient_row_pdf_producer_mapping(
             return "uniform_complete_coefficient_rows_v1"
         case FineToCoarseLogLinearCompleteCoefficientRowPDFProducer():
             return "fine_to_coarse_log_linear_complete_coefficient_rows_v1"
-        case OpusRateTelescopeCompleteCoefficientRowPDFProducer():
-            return "opus_rate_telescope_complete_coefficient_rows_v1"
+        case SourceOwnedCompleteCoefficientRowPDFProducer():
+            return "source_owned_complete_coefficient_rows_v1"
         case CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer():
             return "current_full_frontier_epsilon_ztc_complete_coefficient_rows_v1"
         case FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(
@@ -121,8 +121,8 @@ def complete_coefficient_row_pdf_producer_descriptor(
             return "uniform_complete_coefficient_rows"
         case FineToCoarseLogLinearCompleteCoefficientRowPDFProducer():
             return "fine_to_coarse_log_linear_complete_coefficient_rows"
-        case OpusRateTelescopeCompleteCoefficientRowPDFProducer():
-            return "opus_rate_telescope_complete_coefficient_rows"
+        case SourceOwnedCompleteCoefficientRowPDFProducer():
+            return "source_owned_complete_coefficient_rows"
         case CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer():
             return "current_full_frontier_epsilon_ztc_complete_coefficient_rows"
         case FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(

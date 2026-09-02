@@ -12,10 +12,7 @@ from .document_lowering import (
     CompleteTaskBasisDocuments,
     SelectedTaskBasisDocuments,
 )
-from .model_tensor_packets import (
-    BasisEncoderTensorPacket,
-    PackedBasisEncoderPackets,
-)
+from .model_tensor_packets import PackedBasisEncoderPackets
 from .dataset_service import DatasetDiscoveryConfig
 from .coefficient_population_preconditioning import PackedCoefficientRowBoundary
 from .frozen_epsilon_ztc_model_artifact import (
@@ -88,8 +85,8 @@ class FineToCoarseLogLinearCompleteCoefficientRowPDFProducer(NamedTuple):
     """The value-free document-stage log-linear producer."""
 
 
-class OpusRateTelescopeCompleteCoefficientRowPDFProducer(NamedTuple):
-    """The source-owned immutable Opus rate-telescope producer."""
+class SourceOwnedCompleteCoefficientRowPDFProducer(NamedTuple):
+    """A source-owned external prior lowered to the shared packed PDF."""
 
 
 class CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer(
@@ -108,7 +105,7 @@ class FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(NamedTuple):
 CompleteCoefficientRowPDFProducer: TypeAlias = (
     UniformCompleteCoefficientRowPDFProducer
     | FineToCoarseLogLinearCompleteCoefficientRowPDFProducer
-    | OpusRateTelescopeCompleteCoefficientRowPDFProducer
+    | SourceOwnedCompleteCoefficientRowPDFProducer
     | CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer
     | FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer
 )
@@ -147,12 +144,23 @@ class RealizedTaskBasisSource(NamedTuple):
     prior_evidence: object
 
 
+class TaskBasisValueMaterializationAuthority(NamedTuple):
+    """Selected-row cache and lazy source route for bounded value requests.
+
+    ``packed.encoder.rows`` retains only conditioning rows.  Every other
+    complete-row request overlays those retained values and acquires only the
+    absent positions through ``source_authorities`` and the packed route.
+    """
+
+    source_authorities: tuple[TaskBasisSourceValueAuthority, ...]
+    packed: PackedBasisEncoderPackets
+
+
 class PreparedTaskBasisAutoencoding(NamedTuple):
-    source_authority: TaskBasisSourceValueAuthority
+    materialization: TaskBasisValueMaterializationAuthority
     complete_statistics: CompleteTaskBasisCoefficientStatistics
     target: SelectedTaskBasisDocuments
     selection_rate: RealizedTaskBasisSelectionRateReceipt
-    encoder: BasisEncoderTensorPacket
     prior_evidence: object
 
 
@@ -166,8 +174,7 @@ class PreparedTaskBasisSourceGroup(NamedTuple):
 class PreparedTaskBasisMicrobatch(NamedTuple):
     """One packed ragged relation plus its external sampling receipt."""
 
-    source_authorities: tuple[TaskBasisSourceValueAuthority, ...]
-    packed: PackedBasisEncoderPackets
+    materialization: TaskBasisValueMaterializationAuthority
     document_member_names: tuple[str, ...]
 
 
@@ -186,12 +193,13 @@ __all__ = [
     "PreparedTaskBasisSourceGroup",
     "RealizedTaskBasisSource",
     "TaskBasisSourceValueAuthority",
+    "TaskBasisValueMaterializationAuthority",
     "CoefficientRowSelectionPreparation",
     "CompleteCoefficientRowPDFProducer",
     "CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer",
     "FineToCoarseLogLinearCompleteCoefficientRowPDFProducer",
     "FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer",
-    "OpusRateTelescopeCompleteCoefficientRowPDFProducer",
+    "SourceOwnedCompleteCoefficientRowPDFProducer",
     "UniformCompleteCoefficientRowPDFProducer",
     "UniformIntegerCoefficientRowBudgetDistribution",
     "coefficient_row_budget_interval",

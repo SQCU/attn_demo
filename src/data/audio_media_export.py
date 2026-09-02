@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+
+from src.artifact_publication import atomic_binary_publication, write_json_atomic
 
 
 def extract_normalized_audio_population(
@@ -19,11 +20,11 @@ def extract_normalized_audio_population(
     """Decode media into one offset-addressed interleaved float32 corpus."""
 
     directory = Path(output_directory)
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(parents=True, exist_ok=False)
     corpus_path = directory / "audio_population.f32le"
     records = []
     sample_offset = 0
-    with corpus_path.open("wb") as corpus:
+    with atomic_binary_publication(corpus_path) as corpus:
         for artifact_id, source in enumerate(source_paths):
             child = subprocess.Popen(
                 [
@@ -69,20 +70,18 @@ def extract_normalized_audio_population(
             )
             sample_offset += sample_count
     manifest_path = directory / "manifest.json"
-    manifest_path.write_text(
-        json.dumps(
-            {
-                "format": "audio_media_population_v1",
-                "scalar_format": "float32_le_interleaved",
-                "sample_rate": sample_rate,
-                "channel_count": channel_count,
-                "corpus": corpus_path.name,
-                "corpus_sample_count": sample_offset,
-                "media": records,
-            },
-            indent=2,
-        )
-        + "\n"
+    write_json_atomic(
+        manifest_path,
+        {
+            "format": "audio_media_population_v1",
+            "scalar_format": "float32_le_interleaved",
+            "sample_rate": sample_rate,
+            "channel_count": channel_count,
+            "corpus": corpus_path.name,
+            "corpus_sample_count": sample_offset,
+            "media": records,
+        },
+        indent=2,
     )
     return manifest_path
 

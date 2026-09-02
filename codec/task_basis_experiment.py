@@ -19,7 +19,7 @@ from src.data.header import (
     CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
     FineToCoarseLogLinearCompleteCoefficientRowPDFProducer,
     FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
-    OpusRateTelescopeCompleteCoefficientRowPDFProducer,
+    SourceOwnedCompleteCoefficientRowPDFProducer,
     UniformCompleteCoefficientRowPDFProducer,
 )
 from src.data.task_basis_source_case import (
@@ -59,7 +59,7 @@ def open_complete_coefficient_row_pdf_runtime(
         case (
             UniformCompleteCoefficientRowPDFProducer()
             | FineToCoarseLogLinearCompleteCoefficientRowPDFProducer()
-            | OpusRateTelescopeCompleteCoefficientRowPDFProducer()
+            | SourceOwnedCompleteCoefficientRowPDFProducer()
         ):
             runtime = None
         case CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer():

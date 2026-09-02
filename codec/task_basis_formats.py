@@ -4,6 +4,7 @@ TASK_BASIS_CHECKPOINT_FORMAT = (
     "sit_task_basis_training_v22_named_complete_row_pdf_budget_"
     "fp32_master_wallclock_population_rms_packed_ragged_320_640"
 )
+TASK_BASIS_MODEL_STATE_SCOPE = "complete_task_basis_autoencoder"
 TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT = (
     "sit_task_basis_production_autoembedding_v1_fp32_master_population_rms"
 )
@@ -42,6 +43,7 @@ __all__ = [
     "TASK_BASIS_CHECKPOINT_FORMAT",
     "TASK_BASIS_EVALUATION_FORMAT",
     "TASK_BASIS_EVALUATION_SERIES_FORMAT",
+    "TASK_BASIS_MODEL_STATE_SCOPE",
     "TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT",
     "TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT",
     "TASK_BASIS_TRAINING_TELEMETRY_RELATION_FORMAT",

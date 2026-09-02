@@ -1097,7 +1097,7 @@ By user directive, every model artifact and derived evidence produced under
 the flat-stage ("all coefficient rows at one common finest index")
 contract is deleted: all `runs/sit_*` checkpoint/telemetry/evaluation
 trees (~19 GB, including every series01-07 joint run and the failed-run
-tombstones), `figures/training_evidence`, `figures/vine_lowering`, and the
+tombstones), `figures/training_evidence`, and the
 flat-relation coefficient-population and semantic-forest figure sets.
 Retained: `runs/remote_experiments` (job-ledger provenance only, no model
 claims) and the dataset-service transport evidence (contract-independent).

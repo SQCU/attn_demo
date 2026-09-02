@@ -27,7 +27,7 @@ from codec.named_tensor_arrival import (
     NamedTensorArrival,
     consume_named_tensor_arrival,
 )
-from codec.artifact_publication import publish_file_atomic
+from src.artifact_publication import publish_file_atomic
 from codec.repository_paths import repository_reference
 from codec.task_basis_formats import TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
 from codec.task_basis_selection_serialization import (

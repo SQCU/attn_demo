@@ -8,7 +8,11 @@ from typing import NamedTuple
 
 import torch
 
-from codec.task_basis_formats import TASK_BASIS_CHECKPOINT_FORMAT
+from src.artifact_publication import publish_file_atomic
+from codec.task_basis_formats import (
+    TASK_BASIS_CHECKPOINT_FORMAT,
+    TASK_BASIS_MODEL_STATE_SCOPE,
+)
 from codec.task_basis_training_contract import task_basis_training_contract_sha256
 from src.data.immutable_artifact_identity import canonical_json_sha256
 
@@ -30,6 +34,15 @@ class BoundTaskBasisCheckpoint(NamedTuple):
     training_contract_sha256: str
     model_configuration_sha256: str
     finiteness: CheckpointModelStateFiniteness
+
+
+def publish_checkpoint_envelope(
+    path: str | Path,
+    envelope: Mapping[str, object],
+) -> None:
+    """Serialize any declared checkpoint envelope through one durable owner."""
+
+    publish_file_atomic(path, lambda stream: torch.save(envelope, stream))
 
 
 def checkpoint_model_state_finiteness_mapping(
@@ -98,6 +111,7 @@ def bind_task_basis_checkpoint_envelope(
     match envelope:
         case {
             "format": str() as checkpoint_format,
+            "model_state_scope": str() as model_state_scope,
             "model_state": Mapping() as model_state,
             "training_contract": Mapping() as training_contract,
             "training_contract_sha256": str() as retained_contract_sha256,
@@ -121,14 +135,15 @@ def bind_task_basis_checkpoint_envelope(
     )
     match (
         checkpoint_format == TASK_BASIS_CHECKPOINT_FORMAT,
+        model_state_scope == TASK_BASIS_MODEL_STATE_SCOPE,
         retained_contract_sha256 == computed_contract_sha256,
     ):
-        case True, True:
+        case True, True, True:
             pass
         case _:
             raise ValueError(
-                "task-basis checkpoint format or retained training contract "
-                "digest is invalid"
+                "task-basis checkpoint format, model-state scope, or retained "
+                "training contract digest is invalid"
             )
     return BoundTaskBasisCheckpoint(
         envelope,
@@ -165,4 +180,5 @@ __all__ = [
     "checkpoint_model_state_finiteness_mapping",
     "finite_checkpoint_model_state",
     "load_task_basis_checkpoint_envelope",
+    "publish_checkpoint_envelope",
 ]

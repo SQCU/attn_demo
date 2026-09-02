@@ -28,8 +28,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.sit_configuration_io import load_configuration
-from codec.artifact_publication import write_json_atomic, write_text_atomic
+from src.artifact_publication import write_json_atomic, write_text_atomic
 from codec.task_basis_evidence_receipt import task_basis_evidence_references
+from src.literal_json import literal_json_loads
 from tools.direct_style import attempt
 from tools.remote_session import (
     AbsentJob,
@@ -252,7 +253,7 @@ def _experiment_paths(configuration_path: Path) -> ExperimentPaths:
         presentation_path,
         retained_roots,
         configuration_payload,
-        json.loads(configuration_payload)["presentation"],
+        literal_json_loads(configuration_payload)["presentation"],
     )
 
 
@@ -785,7 +786,7 @@ def _verify_manifest_binding(
                 "manifest omits workload log, producer return code, or "
                 "retention contract"
             )
-    contract = json.loads(
+    contract = literal_json_loads(
         (ROOT / job.directory / "retention_contract.json").read_text()
     )
     match contract:
@@ -871,7 +872,7 @@ def _verify_manifest(
                     raise ValueError(
                         f"manifest digest {digest} does not match {expected}"
                     )
-    manifest = json.loads(payload)
+    manifest = literal_json_loads(payload)
     match manifest:
         case {
             "source_revision": str() as source_revision,
@@ -1175,7 +1176,7 @@ def _mark_lost_relation(paths: ExperimentPaths) -> None:
     )
     match telemetry_relation.is_file():
         case True:
-            relation = json.loads(telemetry_relation.read_text())
+            relation = literal_json_loads(telemetry_relation.read_text())
             write_json_atomic(
                 telemetry_relation,
                 relation
@@ -1290,7 +1291,7 @@ def _local_receipt_returncode(
     receipt_path = _controller_receipt_path(paths)
     match receipt_path.is_file():
         case True:
-            values = json.loads(receipt_path.read_text())
+            values = literal_json_loads(receipt_path.read_text())
         case False:
             raise FileNotFoundError(
                 "remote job exited but this Mac has no retention receipt"

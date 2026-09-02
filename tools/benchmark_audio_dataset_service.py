@@ -22,7 +22,7 @@ from src.data.audio_media import (
     pack_audio_clips,
 )
 from src.data.dataset_service import dataset_client_metrics, dataset_service_metrics
-from codec.artifact_publication import write_json_atomic
+from src.artifact_publication import write_json_atomic
 from codec.metric_figure_rendering import (
     MetricFigureLayout,
     MetricSeries,

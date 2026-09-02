@@ -25,7 +25,6 @@ from codec.task_basis_formats import (
 from codec.task_basis_evaluation_reports import (
     EvaluationAggregateReport,
     bind_evaluation_aggregate_reports,
-    load_evaluation_aggregate_report,
     load_evaluation_member_report,
     quality_relation_report,
 )
@@ -45,7 +44,7 @@ from src.data.header import (
     UniformIntegerCoefficientRowBudgetDistribution,
 )
 from src.literal_json import literal_json_loads
-from codec.artifact_publication import write_json_atomic
+from src.artifact_publication import write_json_atomic
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -632,19 +631,14 @@ def write_task_basis_training_overview(
 
 
 def write_task_basis_training_trajectory(
-    report_paths: Sequence[str | Path],
+    reports: Sequence[EvaluationAggregateReport],
     output_directory: str | Path,
     presentation: Mapping[str, object],
     telemetry_path: str | Path,
 ) -> Path:
     """Render compact views from the exact retained training/eval columns."""
 
-    aggregate_reports = bind_evaluation_aggregate_reports(
-        tuple(
-            load_evaluation_aggregate_report(Path(path))
-            for path in report_paths
-        )
-    )
+    aggregate_reports = bind_evaluation_aggregate_reports(reports)
     match presentation:
         case {
             "metric_figures": Mapping() as layout_values,
