@@ -24,7 +24,6 @@ from src.data.header import (
     SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
     align_basis_rows,
     basis_complete_row_membership,
-    basis_rows_with_values,
     basis_graph_field_document_relation,
     coefficient_population_sigmas,
     exclusive_prefix_offsets,
@@ -87,6 +86,13 @@ class TaskBasisExecutionWorkspace(NamedTuple):
     encoder: PackedCausalTransformerWorkspace
     epsilon_ztc_encoder: PackedCausalTransformerWorkspace
     decoder: PackedCausalTransformerWorkspace
+
+
+class NormalizedTaskBasisRows(NamedTuple):
+    """Normalized model output paired with its complete alignment product."""
+
+    values: torch.Tensor
+    layout: PackedBasisLayout
 
 
 class TaskBasisOptimizerRouterLoadCounts(NamedTuple):
@@ -244,7 +250,7 @@ def autoembed_normalized_task_basis_row_span(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
     row_positions: torch.Tensor,
-) -> PackedBasisRows:
+) -> NormalizedTaskBasisRows:
     """Apply production ingress/egress to one bounded coefficient row span."""
 
     layout = select_basis_layout_positions(
@@ -257,13 +263,13 @@ def autoembed_normalized_task_basis_row_span(
         embed_task_basis_rows(model, values, layout),
         layout,
     )
-    return basis_rows_with_values(
-        layout.rows,
-        _select_task_basis_scalar_lanes(
+    return NormalizedTaskBasisRows(
+        values=_select_task_basis_scalar_lanes(
             normalized,
             layout.rows.valid_counts,
             torch.arange(values.shape[1], device=normalized.device),
         ),
+        layout=layout,
     )
 
 
@@ -1876,6 +1882,7 @@ __all__ = [
     "accumulate_task_basis_optimizer_router_load_counts_",
     "allocate_task_basis_optimizer_router_load_counts",
     "autoembed_normalized_task_basis_row_span",
+    "NormalizedTaskBasisRows",
     "decode_task_basis_document_span",
     "embed_task_basis_rows",
     "encode_deep_epsilon_ztc_candidate_span",

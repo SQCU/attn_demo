@@ -127,8 +127,9 @@ def _train_prepared_microbatch(
         )
         coefficient_error = task_basis_population_normalized_span_error(
             target_values,
-            *normalized_output_rows,
-            packet.content_layout,
+            normalized_output_rows.values,
+            normalized_output_rows.layout,
+            normalized_output_rows.layout,
             row_validity,
         )
         normalized_document_contribution = (
