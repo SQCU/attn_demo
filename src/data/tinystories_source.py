@@ -20,15 +20,28 @@ from .dataset_service import (
 )
 from .source_sampling import mix_uint64, unsigned_remainder
 from .header import HaarTaskBasisValueRequest
+from .sources.dragon import (
+    DragonHaarDocumentAuthority,
+    DragonSource,
+    DragonSourceConfiguration,
+    dragon_source_configuration_from_mapping,
+    open_source as open_dragon_source,
+    sample_dragon_raster_positions,
+)
 from .text_scene_artifact import (
     TextSceneArtifact,
     TextSceneAuthority,
     lower_text_scene_artifact,
 )
 from .text_requested_haar import (
+    TextBackgroundHaarEvaluation,
+    TextBackgroundHaarSamplePlan,
     TextHaarAddressPlan,
+    TextSelectedCellPlan,
+    compile_text_background_haar_sample_plan,
     compile_text_candidate_haar_addresses,
     compile_text_selected_cell_plan,
+    evaluate_sampled_text_background,
     evaluate_solid_text_background,
     materialize_requested_text_haar_values,
 )
@@ -98,6 +111,34 @@ class SolidTextBackground(NamedTuple):
     rgb: tuple[RGB, ...]
 
 
+class CheckerboardTextBackground(NamedTuple):
+    mass: float
+    rgb: tuple[RGB, RGB]
+    cycles: tuple[int, ...]
+
+
+class DragonSDFTextBackground(NamedTuple):
+    mass: float
+    source: DragonSourceConfiguration
+
+
+TextBackgroundCase: TypeAlias = (
+    SolidTextBackground | CheckerboardTextBackground | DragonSDFTextBackground
+)
+
+
+class TinyStoriesBackgroundDistribution(NamedTuple):
+    cases: tuple[TextBackgroundCase, ...]
+
+
+def _background_requires_point_sampling(background: TextBackgroundCase) -> bool:
+    match background:
+        case SolidTextBackground():
+            return False
+        case CheckerboardTextBackground() | DragonSDFTextBackground():
+            return True
+
+
 class TinyStoriesSourceConfiguration(NamedTuple):
     dataset: DatasetDescriptor
     discovery: DatasetDiscoveryConfig
@@ -109,7 +150,7 @@ class TinyStoriesSourceConfiguration(NamedTuple):
     query_depth: TargetCoarsestMinimumLevelLaw
     foreground_rgb: tuple[RGB, ...]
     chromatic: TinyStoriesChromaticPolicy
-    background: SolidTextBackground
+    background: TinyStoriesBackgroundDistribution
 
 
 class TinyStoriesSource(NamedTuple):
@@ -117,6 +158,7 @@ class TinyStoriesSource(NamedTuple):
     dataset: DatasetClient
     corpus: TinyStoriesCorpusArtifact
     scene_artifact: TextSceneArtifact
+    dragon_background: DragonSource | None
 
 
 class TinyStoriesAuthoredSceneSchedule(NamedTuple):
@@ -150,6 +192,7 @@ class TinyStoriesSourceSchedule(NamedTuple):
 
     records: TinyStoriesRecordSchedule
     geometry: TinyStoriesGeometrySchedule
+    background_case_ids: torch.Tensor
 
 
 class TinyStoriesHaarSourcePlan(NamedTuple):
@@ -195,7 +238,7 @@ def _positive_real(value: object, scope: str) -> float:
     return result
 
 
-def _background_case(values: object) -> SolidTextBackground:
+def _background_case(values: object) -> TextBackgroundCase:
     match values:
         case {
             "case": "solid_v1",
@@ -207,8 +250,68 @@ def _background_case(values: object) -> SolidTextBackground:
                 _positive_real(mass_value, "solid background mass"),
                 _rgb_population(rgb_values, "solid background RGB"),
             )
+        case {
+            "case": "checkerboard_v1",
+            "mass": mass_value,
+            "rgb": rgb_values,
+            "cycles": list() as cycle_values,
+            **remaining,
+        } if not remaining:
+            colors = _rgb_population(rgb_values, "checkerboard background RGB")
+            cycles = tuple(
+                literal_integer(value, "checkerboard cycle count")
+                for value in cycle_values
+            )
+            if len(colors) != 2 or not cycles or any(value <= 0 for value in cycles):
+                raise ValueError(
+                    "checkerboard background requires two RGB values and "
+                    "positive cycle counts"
+                )
+            return CheckerboardTextBackground(
+                _positive_real(mass_value, "checkerboard background mass"),
+                (colors[0], colors[1]),
+                cycles,
+            )
+        case {
+            "case": "dragon_sdf_v1",
+            "mass": mass_value,
+            "source": Mapping() as source_values,
+            **remaining,
+        } if not remaining:
+            return DragonSDFTextBackground(
+                _positive_real(mass_value, "Dragon SDF background mass"),
+                dragon_source_configuration_from_mapping(
+                    {
+                        "case": "procedural_source_v1",
+                        "identity": "procedural_dragon_v1",
+                    },
+                    source_values,
+                ),
+            )
         case malformed:
             raise TypeError(f"unsupported TinyStories background case {malformed!r}")
+
+
+def _background_distribution(values: object) -> TinyStoriesBackgroundDistribution:
+    match values:
+        case {"cases": list() as case_values, **remaining} if not remaining:
+            cases = tuple(_background_case(value) for value in case_values)
+        case malformed:
+            raise TypeError(
+                f"unsupported TinyStories background distribution {malformed!r}"
+            )
+    if not cases:
+        raise ValueError("TinyStories background distribution must be nonempty")
+    dragon_count = 0
+    for background in cases:
+        match background:
+            case DragonSDFTextBackground():
+                dragon_count += 1
+            case SolidTextBackground() | CheckerboardTextBackground():
+                pass
+    if dragon_count > 1:
+        raise ValueError("TinyStories admits one Dragon SDF background authority")
+    return TinyStoriesBackgroundDistribution(cases)
 
 
 def _geometry_from_mapping(values: object) -> OpenDyadicConstantBudgetGeometry:
@@ -357,7 +460,7 @@ def tinystories_source_configuration_from_mapping(
             "TinyStories foreground RGB",
         ),
         chromatic=_chromatic_from_mapping(chromatic_values),
-        background=_background_case(background_value),
+        background=_background_distribution(background_value),
     )
 
 
@@ -402,7 +505,25 @@ def open_tinystories_source(
             chromatic_contrast=configuration.chromatic.contrast,
         ),
     )
-    return TinyStoriesSource(configuration, dataset, corpus, scene_artifact)
+    dragon_configurations = []
+    for background in configuration.background.cases:
+        match background:
+            case DragonSDFTextBackground(source=dragon_configuration):
+                dragon_configurations.append(dragon_configuration)
+            case SolidTextBackground() | CheckerboardTextBackground():
+                pass
+    dragon_background = (
+        None
+        if not dragon_configurations
+        else open_dragon_source(dragon_configurations[0], device=device)
+    )
+    return TinyStoriesSource(
+        configuration,
+        dataset,
+        corpus,
+        scene_artifact,
+        dragon_background,
+    )
 
 
 def _unsigned_less_than(values: torch.Tensor, threshold: int) -> torch.Tensor:
@@ -548,12 +669,44 @@ def compile_tinystories_geometry_schedule(
     )
 
 
+def _source_uniform(values: torch.Tensor) -> torch.Tensor:
+    return torch.bitwise_and(
+        torch.bitwise_right_shift(values, 40),
+        (1 << 24) - 1,
+    ).to(torch.float32) * (1.0 / float(1 << 24))
+
+
+def tinystories_background_case_ids(
+    sample_ids: torch.Tensor,
+    configuration: TinyStoriesSourceConfiguration,
+) -> torch.Tensor:
+    """Select one configured background case by its declared mass."""
+
+    masses = torch.tensor(
+        tuple(case.mass for case in configuration.background.cases),
+        dtype=torch.float64,
+    )
+    thresholds = masses.cumsum(0) / masses.sum()
+    flat = sample_ids.to(device="cpu", dtype=torch.int64).reshape(-1)
+    draws = _source_draws(
+        flat,
+        configuration.sampling_seed,
+        torch.full_like(flat, 5),
+    )
+    return torch.searchsorted(
+        thresholds,
+        _source_uniform(draws).to(torch.float64),
+        right=False,
+    ).to(torch.int64)
+
+
 def tinystories_solid_background_rgb(
     sample_ids: torch.Tensor,
+    background_case_ids: torch.Tensor,
     configuration: TinyStoriesSourceConfiguration,
     device: torch.device,
 ) -> torch.Tensor:
-    """Select the historical stream-7 solid color for every document."""
+    """Select stream-7 solid colors; textured rows are overwritten later."""
 
     flat = sample_ids.to(device="cpu", dtype=torch.int64).reshape(-1)
     draws = _source_draws(
@@ -561,12 +714,227 @@ def tinystories_solid_background_rgb(
         configuration.sampling_seed,
         torch.full_like(flat, 7),
     )
-    colors = torch.tensor(configuration.background.rgb, dtype=torch.uint8)
-    positions = unsigned_remainder(
-        draws,
-        torch.full_like(draws, colors.shape[0]),
+    result = torch.zeros((flat.shape[0], 3), dtype=torch.uint8)
+    for ordinal, background in enumerate(configuration.background.cases):
+        match background:
+            case SolidTextBackground(rgb=rgb):
+                document_positions = torch.nonzero(
+                    background_case_ids.eq(ordinal)
+                ).flatten()
+                colors = torch.tensor(rgb, dtype=torch.uint8)
+                color_positions = unsigned_remainder(
+                    draws.index_select(0, document_positions),
+                    torch.full_like(document_positions, colors.shape[0]),
+                )
+                result.index_copy_(
+                    0,
+                    document_positions,
+                    colors.index_select(0, color_positions),
+                )
+            case CheckerboardTextBackground() | DragonSDFTextBackground():
+                pass
+    return result.to(device=device, non_blocking=True)
+
+
+def sample_tinystories_checkerboard_background_points(
+    source: TinyStoriesSource,
+    plan: TinyStoriesHaarSourcePlan,
+    sample_plan: TextBackgroundHaarSamplePlan,
+    point_positions: torch.Tensor,
+    background: CheckerboardTextBackground,
+) -> torch.Tensor:
+    """Evaluate the historical rotated checkerboard at requested centers."""
+
+    document_ids = sample_plan.document_ids
+    device = document_ids.device
+    sample_ids = plan.schedule.records.sample_ids.to(
+        device=device,
+        non_blocking=device.type == "cuda",
     )
-    return colors.index_select(0, positions).to(device=device, non_blocking=True)
+    point_documents = document_ids.index_select(0, point_positions)
+    identities = sample_ids.index_select(0, point_documents)
+    angle_draws = _source_draws(
+        identities,
+        source.configuration.sampling_seed,
+        torch.full_like(identities, 8),
+    )
+    cycle_draws = _source_draws(
+        identities,
+        source.configuration.sampling_seed,
+        torch.full_like(identities, 9),
+    )
+    cycles = torch.tensor(
+        background.cycles, dtype=torch.float32, device=device
+    )
+    cycle_positions = unsigned_remainder(
+        cycle_draws,
+        torch.full_like(cycle_draws, cycles.shape[0]),
+    )
+    selected_cycles = cycles.index_select(0, cycle_positions)
+    sizes = plan.schedule.geometry.initial_query.query_grid_sizes.to(
+        device=device,
+        non_blocking=device.type == "cuda",
+    ).index_select(0, point_documents)
+    heights = sizes[:, 0]
+    widths = sizes[:, 1]
+    flat_positions = sample_plan.flat_positions.index_select(
+        0, point_positions
+    )
+    rows = torch.div(
+        flat_positions, widths, rounding_mode="floor"
+    ).to(torch.float32)
+    columns = flat_positions.remainder(widths).to(torch.float32)
+    angles = _source_uniform(angle_draws) * math.pi
+    x = (columns + 0.5) / widths.to(torch.float32) - 0.5
+    y = (rows + 0.5) / heights.to(torch.float32) - 0.5
+    cosine = torch.cos(angles)
+    sine = torch.sin(angles)
+    u = selected_cycles * (cosine * x - sine * y)
+    v = selected_cycles * (sine * x + cosine * y)
+    parity = torch.bitwise_and(
+        torch.floor(u).to(torch.int64) + torch.floor(v).to(torch.int64),
+        1,
+    )
+    colors = torch.tensor(
+        background.rgb, dtype=torch.float32, device=device
+    ) * (1.0 / 255.0)
+    return colors.index_select(0, parity)
+
+
+def sample_tinystories_dragon_background_points(
+    source: TinyStoriesSource,
+    plan: TinyStoriesHaarSourcePlan,
+    sample_plan: TextBackgroundHaarSamplePlan,
+    point_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Evaluate current shared Dragon fields only at requested text points."""
+
+    if source.dragon_background is None:
+        raise ValueError("Dragon SDF background execution is absent")
+    document_ids = sample_plan.document_ids
+    sampled = torch.empty(
+        (point_positions.shape[0], 3),
+        dtype=torch.float32,
+        device=document_ids.device,
+    )
+    point_documents = document_ids.index_select(0, point_positions)
+    for document in torch.unique(
+        point_documents, sorted=True
+    ).to(device="cpu").tolist():
+        output_positions = torch.nonzero(point_documents.eq(document)).flatten()
+        source_positions = point_positions.index_select(0, output_positions)
+        shape = tuple(map(
+            int,
+            plan.schedule.geometry.initial_query.query_grid_sizes[
+                document
+            ].tolist(),
+        ))
+        values = sample_dragon_raster_positions(
+            source.dragon_background,
+            DragonHaarDocumentAuthority(
+                int(plan.schedule.records.sample_ids[document]),
+                shape,
+                int(
+                    plan.schedule.geometry.initial_query.query_depths[document]
+                ),
+            ),
+            sample_plan.flat_positions.index_select(0, source_positions),
+        )
+        sampled.index_copy_(0, output_positions, values.to(device=sampled.device))
+    return sampled
+
+
+def _sample_tinystories_background_points(
+    source: TinyStoriesSource,
+    plan: TinyStoriesHaarSourcePlan,
+    sample_plan: TextBackgroundHaarSamplePlan,
+) -> torch.Tensor:
+    """Dispatch pure background cases before the shared Haar reduction."""
+
+    document_ids = sample_plan.document_ids
+    device = document_ids.device
+    case_ids = plan.schedule.background_case_ids.to(
+        device=device,
+        non_blocking=device.type == "cuda",
+    )
+    point_case_ids = case_ids.index_select(0, document_ids)
+    sampled = torch.empty(
+        (document_ids.shape[0], 3), dtype=torch.float32, device=device
+    )
+    for ordinal, background in enumerate(source.configuration.background.cases):
+        point_positions = torch.nonzero(point_case_ids.eq(ordinal)).flatten()
+        match background:
+            case SolidTextBackground():
+                if point_positions.shape[0] != 0:
+                    raise ValueError("solid backgrounds cannot request point sampling")
+            case CheckerboardTextBackground() as checkerboard:
+                sampled.index_copy_(
+                    0,
+                    point_positions,
+                    sample_tinystories_checkerboard_background_points(
+                        source,
+                        plan,
+                        sample_plan,
+                        point_positions,
+                        checkerboard,
+                    ),
+                )
+            case DragonSDFTextBackground():
+                sampled.index_copy_(
+                    0,
+                    point_positions,
+                    sample_tinystories_dragon_background_points(
+                        source, plan, sample_plan, point_positions
+                    ),
+                )
+    return sampled
+
+
+def evaluate_tinystories_text_background(
+    source: TinyStoriesSource,
+    plan: TinyStoriesHaarSourcePlan,
+    selected: TextSelectedCellPlan,
+    device: torch.device,
+) -> TextBackgroundHaarEvaluation:
+    """Evaluate solid, checkerboard, or Dragon moments before glyph overlay."""
+
+    solid = evaluate_solid_text_background(
+        selected,
+        tinystories_solid_background_rgb(
+            plan.schedule.records.sample_ids,
+            plan.schedule.background_case_ids,
+            source.configuration,
+            device,
+        ),
+    )
+    textured_documents = torch.tensor(
+        tuple(
+            _background_requires_point_sampling(
+                source.configuration.background.cases[int(case_id)]
+            )
+            for case_id in plan.schedule.background_case_ids.tolist()
+        ),
+        dtype=torch.bool,
+        device=device,
+    )
+    sample_plan = compile_text_background_haar_sample_plan(
+        selected,
+        textured_documents,
+    )
+    sampled = evaluate_sampled_text_background(
+        selected,
+        sample_plan,
+        _sample_tinystories_background_points(source, plan, sample_plan),
+    )
+    requested_values = solid.requested_values.clone()
+    requested_values.index_copy_(
+        0, sample_plan.request_positions, sampled.requested_values
+    )
+    incidence_values = solid.incidence_values.clone()
+    incidence_values.index_copy_(
+        0, sample_plan.incidence_positions, sampled.incidence_values
+    )
+    return TextBackgroundHaarEvaluation(requested_values, incidence_values)
 
 
 def compile_tinystories_source_schedule(
@@ -582,6 +950,10 @@ def compile_tinystories_source_schedule(
             sampling_seed=source.configuration.sampling_seed,
         ),
         compile_tinystories_geometry_schedule(
+            sample_ids,
+            source.configuration,
+        ),
+        tinystories_background_case_ids(
             sample_ids,
             source.configuration,
         ),
@@ -648,6 +1020,16 @@ def plan_tinystories_haar_source(
             device=device,
             non_blocking=device.type == "cuda",
         ),
+        torch.tensor(
+            tuple(
+                _background_requires_point_sampling(
+                    source.configuration.background.cases[int(case_id)]
+                )
+                for case_id in schedule.background_case_ids.tolist()
+            ),
+            dtype=torch.bool,
+            device=device,
+        ),
     )
     return TinyStoriesHaarSourcePlan(schedule, scene, addresses)
 
@@ -661,13 +1043,11 @@ def materialize_requested_tinystories_haar_values(
     """Read alpha only for selected rows and evaluate exact analytic moments."""
 
     selected = compile_text_selected_cell_plan(plan.addresses, request)
-    background = evaluate_solid_text_background(
+    background = evaluate_tinystories_text_background(
+        source,
+        plan,
         selected,
-        tinystories_solid_background_rgb(
-            plan.schedule.records.sample_ids,
-            source.configuration,
-            device,
-        ),
+        device,
     )
     return materialize_requested_text_haar_values(
         plan.scene,
@@ -678,18 +1058,25 @@ def materialize_requested_tinystories_haar_values(
 
 
 __all__ = [
+    "CheckerboardTextBackground",
     "compile_tinystories_geometry_schedule",
     "compile_tinystories_source_schedule",
+    "DragonSDFTextBackground",
+    "evaluate_tinystories_text_background",
     "materialize_requested_tinystories_haar_values",
     "OpenDyadicConstantBudgetGeometry",
     "open_tinystories_source",
     "plan_tinystories_haar_source",
+    "sample_tinystories_checkerboard_background_points",
+    "sample_tinystories_dragon_background_points",
     "SolidTextBackground",
     "TargetCoarsestMinimumLevelLaw",
+    "tinystories_background_case_ids",
     "tinystories_solid_background_rgb",
     "tinystories_query_depths",
     "tinystories_source_configuration_from_mapping",
     "TinyStoriesAuthoredSceneSchedule",
+    "TinyStoriesBackgroundDistribution",
     "TinyStoriesChromaticPolicy",
     "TinyStoriesCorpusReference",
     "TinyStoriesGeometrySchedule",
