@@ -1,5 +1,7 @@
 """Packed separable Haar analysis for spectral-tokenizer data sources."""
 
+from typing import NamedTuple
+
 import torch
 
 from .sampled_fields import PackedSampledFields
@@ -7,6 +9,13 @@ from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
 INVERSE_SQRT2 = 2.0 ** -0.5
+
+
+class HaarPopulationBandStatistics(NamedTuple):
+    """Complete scalar count and squared mass by coarse-to-fine band."""
+
+    sum_squares: torch.Tensor
+    scalar_counts: torch.Tensor
 
 
 def butterfly_fold(
@@ -415,6 +424,80 @@ def analyze_requested_haar_sampled_fields(
     return unique_values.index_select(0, request_inverse)
 
 
+def haar_population_band_statistics(
+    sampled_fields: PackedSampledFields,
+    level_counts: torch.Tensor,
+) -> HaarPopulationBandStatistics:
+    """Measure every complete Haar band by unitary packed energy telescoping."""
+
+    values = sampled_fields.values
+    geometry = sampled_fields.geometry
+    levels = level_counts.to(dtype=torch.int64, device=values.device)
+    maximum_level_count = int(levels.max().to(device="cpu"))
+    sum_squares = torch.zeros(
+        maximum_level_count + 1,
+        dtype=torch.float64,
+        device=values.device,
+    )
+    scalar_counts = torch.zeros(
+        maximum_level_count + 1,
+        dtype=torch.int64,
+        device=values.device,
+    )
+    approximation_values = values
+    approximation_offsets = geometry.document_offsets
+    approximation_shapes = geometry.domain_extents
+    channel_count = values.shape[1]
+    for analysis_step in range(maximum_level_count):
+        active = levels.gt(analysis_step)
+        before_documents = packed_owner_ids(approximation_offsets)
+        before_energy = sum_squares.new_zeros(levels.shape[0]).index_add(
+            0,
+            before_documents,
+            approximation_values.to(torch.float64).square().sum(1),
+        )
+        before_counts = approximation_offsets.diff() * channel_count
+        (
+            next_values,
+            next_offsets,
+            next_shapes,
+        ) = _packed_haar_low_low(
+            approximation_values,
+            approximation_offsets,
+            approximation_shapes,
+            active,
+        )
+        after_documents = packed_owner_ids(next_offsets)
+        after_energy = sum_squares.new_zeros(levels.shape[0]).index_add(
+            0,
+            after_documents,
+            next_values.to(torch.float64).square().sum(1),
+        )
+        after_counts = next_offsets.diff() * channel_count
+        bands = levels[active] - analysis_step
+        sum_squares.index_add_(
+            0,
+            bands,
+            (before_energy - after_energy)[active],
+        )
+        scalar_counts.index_add_(
+            0,
+            bands,
+            (before_counts - after_counts)[active],
+        )
+        approximation_values = next_values
+        approximation_offsets = next_offsets
+        approximation_shapes = next_shapes
+    root_documents = packed_owner_ids(approximation_offsets)
+    sum_squares[0] = sum_squares.new_zeros(levels.shape[0]).index_add(
+        0,
+        root_documents,
+        approximation_values.to(torch.float64).square().sum(1),
+    ).sum()
+    scalar_counts[0] = approximation_offsets.diff().sum() * channel_count
+    return HaarPopulationBandStatistics(sum_squares, scalar_counts)
+
+
 def requested_haar_point_weights(
     addresses: torch.Tensor,
     raster_rows: torch.Tensor,
@@ -702,6 +785,8 @@ def _requested_haar_axis_weights(
 __all__ = [
     "INVERSE_SQRT2",
     "analyze_requested_haar_sampled_fields",
+    "haar_population_band_statistics",
+    "HaarPopulationBandStatistics",
     "analyze_requested_haar_support",
     "butterfly_fold",
     "butterfly_unfold",

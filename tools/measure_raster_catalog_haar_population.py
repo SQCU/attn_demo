@@ -20,9 +20,7 @@ from src.data.dataset_service import (  # noqa: E402
     dataset_descriptor_from_mapping,
 )
 from src.data.header import (  # noqa: E402
-    analyze_requested_haar_sampled_fields,
-    complete_haar_document_support,
-    packed_owner_ids,
+    haar_population_band_statistics,
 )
 from src.data.raster_catalog_source import (  # noqa: E402
     compile_raster_catalog_schedule,
@@ -93,25 +91,15 @@ def main() -> None:
             documents,
             "cpu",
         )
-        support = complete_haar_document_support(
-            schedule.native_shapes.index_select(0, documents),
-            schedule.query_depths.index_select(0, documents),
-            "cpu",
-        )
-        address_documents = packed_owner_ids(support.address_offsets)
-        values = analyze_requested_haar_sampled_fields(
+        statistics = haar_population_band_statistics(
             sampled,
-            support.addresses,
-            address_documents,
-            support.level_counts,
-        ).to(torch.float64)
-        for band in range(maximum_level_count + 1):
-            selected = values[support.addresses[:, 0].eq(band)]
-            sum_squares[band] += selected.square().sum()
-            scalar_counts[band] += selected.numel()
+            schedule.query_depths.index_select(0, documents),
+        )
+        sum_squares += statistics.sum_squares
+        scalar_counts += statistics.scalar_counts
         print(
             f"documents={limit}/{identities.shape[0]} "
-            f"complete_rows={support.addresses.shape[0]}",
+            f"complete_scalars={int(statistics.scalar_counts.sum())}",
             flush=True,
         )
     root_mean_squares = torch.sqrt(
