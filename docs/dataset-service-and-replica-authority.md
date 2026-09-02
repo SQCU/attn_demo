@@ -47,6 +47,70 @@ client distributes concurrent range requests across the reachable replicas.
 Audio schedules therefore transmit contiguous intervals of the normalized
 sample corpus rather than a tensor-sized Python index relation.
 
+An arbitrary native raster corpus is published through
+`tools/export_immutable_raster_catalog.py`. Its explicit source manifest is an
+`attn_demo_immutable_raster_source_manifest_v1` product containing a title,
+nonempty corpus provenance, an exact member count, and an ordinally complete
+member relation. Every member declares its publication-local path, byte count
+and SHA-256, native height and width, Pillow format and mode, positive scalar
+lane count, the `interleaved_uint8_divide_255_v1` amplitude law, an explicit
+three-lane RGB presentation functional, and nonempty member provenance. The
+publisher verifies all declarations against the native file, streams the
+byte-identical members into one ranged payload, compacts distinct encoding and
+presentation products into foreign-key tables, and publishes only the catalog
+and payload blobs. The dedicated publication-local member path never enters
+either immutable blob; source-authored provenance is preserved verbatim and
+must itself be location-independent. The loader does not infer RGB, scalar
+width, geometry, or provenance from a source name, corpus name, file suffix, or
+model configuration.
+
+The manifest schema is:
+
+```json
+{
+  "format": "attn_demo_immutable_raster_source_manifest_v1",
+  "title": "source-authored corpus title",
+  "provenance": {"authority": "source-authored nonempty JSON object"},
+  "member_count": 1,
+  "members": [{
+    "ordinal": 0,
+    "path": "path relative to this manifest, or an absolute path",
+    "sha256": "the exact 64-lowercase-hex file identity",
+    "byte_length": 1,
+    "height": 1,
+    "width": 1,
+    "encoding": {
+      "case": "pillow_interleaved_uint8_v1",
+      "image_format": "source-authored Pillow format",
+      "image_mode": "source-authored Pillow mode",
+      "amplitude_law": "interleaved_uint8_divide_255_v1",
+      "runtime_scalar_count": 1
+    },
+    "rgb_presentation": {
+      "case": "scalar_lane_positions_to_rgb_v1",
+      "scalar_lane_positions": [0, 0, 0]
+    },
+    "provenance": {"identity": "source-authored nonempty JSON object"}
+  }]
+}
+```
+
+Grayscale can explicitly repeat lane zero for RGB presentation; LA can do the
+same while retaining its second source lane; RGBA can select lanes zero, one,
+and two while retaining alpha as a fourth source lane. Other direct uint8 lane
+layouts are admitted by the same declared law. No mode conversion, palette
+application, alpha deletion, RGB inference, resize, or crop occurs. Packed-bit
+and wider-than-one-byte scalar modes do not satisfy this law and require a
+different explicit encoding law rather than conversion or inference. Publish a
+manifest with:
+
+```sh
+python3 tools/export_immutable_raster_catalog.py \
+  --manifest <source-manifest.json> \
+  --destination <new-durable-replica-directory> \
+  --dataset-identity <immutable-dataset-identity>
+```
+
 A service is launched from the replica's own immutable descriptor, not from
 an experiment or model configuration. For example:
 

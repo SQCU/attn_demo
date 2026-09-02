@@ -62,3 +62,11 @@ per-document live scalar counts. RGB histograms, opponent chroma, and display
 receive only fields produced by the explicit source-authored lane-to-RGB
 functional; generic sampled-field MSE and spatial metrics consume every live
 source lane.
+
+Publisher supersession — the original canonical v3 artifacts above remain
+immutable verified evidence and are not republished or renamed. The former
+cel-media-only publication program has been deleted. New raster populations
+enter through the single explicit arbitrary-native-raster manifest and
+`tools/export_immutable_raster_catalog.py` documented in
+`docs/dataset-service-and-replica-authority.md`; this changes publication input
+authority, not the existing v3 catalog/payload contract or any canonical blob.
