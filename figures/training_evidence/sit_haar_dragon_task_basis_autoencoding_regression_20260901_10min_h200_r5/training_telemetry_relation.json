@@ -1,0 +1,46 @@
+{
+  "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
+  "status": "complete",
+  "received_at": "2026-09-02T03:29:49.786303+00:00",
+  "invocation_sha256": null,
+  "telemetry_prefix_sha256": "2979fbdfb2142a9ee3da727680a2ae624da36601b183752e8bcf4e8556591943",
+  "telemetry": "runs/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/training.jsonl",
+  "series": [
+    {
+      "name": "documents_per_second",
+      "training_seconds": [
+        722.7115133720217
+      ],
+      "mean": [
+        0.8867609094745404
+      ],
+      "variance": null
+    },
+    {
+      "name": "loss",
+      "training_seconds": [
+        722.7115133720217
+      ],
+      "mean": [
+        1935.330322265625
+      ],
+      "variance": null
+    },
+    {
+      "name": "d_loss_d_second",
+      "training_seconds": [
+        722.7115133720217
+      ],
+      "mean": [
+        0.0
+      ],
+      "variance": null
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/training_overview.png"
+  ],
+  "overview_figure": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/training_overview.png",
+  "latest_training_step": 1,
+  "latest_training_seconds": 722.7115133720217
+}

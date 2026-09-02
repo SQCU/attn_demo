@@ -1,0 +1,19 @@
+{
+  "format": "sit_task_basis_evaluation_series_v25_document_row_budget_distribution_model_reconstruction_mse_histogram_kl",
+  "status": "complete",
+  "evaluation_scope": "single_source",
+  "checkpoint_directory": "runs/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5",
+  "configuration": "configs/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5.json",
+  "checkpoints": {
+    "initial": "runs/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/initial.pt",
+    "middle": "runs/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/middle.pt",
+    "final": "runs/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/final.pt"
+  },
+  "reports": {
+    "initial": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/initial/eval.json",
+    "middle": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/middle/eval.json",
+    "final": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/final/eval.json"
+  },
+  "training_trajectory": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/training_trajectory.json",
+  "maximum_training_seconds": 600.0
+}

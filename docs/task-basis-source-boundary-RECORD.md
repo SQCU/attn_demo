@@ -1,5 +1,55 @@
 # Task-basis source boundary RECORD
 
+## R83 — 2026-09-01 — isolated Haar autoencoding training evidence
+
+> “catastrophic slowness can be fixed later after first measuring whether
+> images autoencode in any spatially aware metric and any channel distribution
+> aware metric (rather htan doing nothing, or regressing in all cases, or no
+> longer being able to learn to autoencode text in the same images as
+> textures)”
+>
+> — User, 2026-09-01
+
+Run evidence — the isolated Haar Dragon regression configuration
+`sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5`
+executed one 640-document optimizer update on ws-1 from committed revision
+`2b556456adf41e28259ec608c2a51e5aa7ad28cb`. The measured throughput of
+`0.8867609094745404` documents per second gives 721.727799638 seconds inside
+the update; recorded training time at the middle checkpoint was
+722.7115133720217 seconds. The evaluation revision
+`deefec96f2d2be8d42161106c95a605a30f1fa13` corrected only the evaluator's
+access to the canonical population selection relation and evaluated the
+immutable initial, middle, and final checkpoints against the same six fixed
+source identities, uniform complete-row PDF, 4,096-row budget, and replay
+seed.
+
+The spatially aware metric,
+`error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse`, fell
+from 0.3274309334 initially to 0.2474909983 at the middle checkpoint and
+0.2515190021 finally: reductions of 24.4143% and 23.1841%. Every one of the six
+documents improved at both trained checkpoints. Primary coefficient MSE moved
+nearly identically, from 0.3274266249 to 0.2474869902 and 0.2515149334.
+
+The channel-distribution-aware scalar-lane coefficient-histogram KL fell from
+2.9053062459 initially to 2.3275206398 at the middle checkpoint and
+2.3409525047 finally: reductions of 19.8873% and 19.4249%. Thirteen of eighteen
+document/lane populations improved at middle and fourteen of eighteen at
+final. Its variance increased from 0.8404305923 to 1.5742486415 and
+1.9640477437, so the mean improvement is not a claim of uniform lane quality.
+
+Interpretation boundary — this run establishes that the current shared Haar
+path executes and responds to optimization in both requested metric spaces. It
+does not establish visually faithful autoencoding: the retained representative
+reconstruction is still dominated by periodic block structure after one
+optimizer update. The fixed representative target contains no readable text,
+so the run cannot support a claim about jointly reconstructing text and
+texture. Catastrophic throughput is recorded, not diagnosed here. This is a
+single-source development diagnostic and is not four-source joint acceptance.
+
+Evidence is retained under
+`figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5`.
+No test or fixture was created and pytest was not invoked.
+
 ## R82 — 2026-09-01 — direct plural Haar layout lowering
 
 Implementation evidence — `compile_haar_task_basis_layout` now constructs one
