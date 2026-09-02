@@ -271,6 +271,7 @@ from .model_tensor_packets import (
     PackedBasisEncoderPackets,
     pack_basis_autoembedding_packets,
     pack_basis_encoder_packets,
+    task_basis_autoembedding_packet,
     task_basis_encoder_packet,
 )
 from .task_basis_types import (
@@ -591,6 +592,7 @@ __all__ = [
     "prepare_basis_complete_row_value_overlay",
     "pack_basis_autoembedding_packets",
     "pack_basis_encoder_packets",
+    "task_basis_autoembedding_packet",
     "pack_basis_geometry",
     "pack_product_refinement_indices",
     "plane_morton_order",

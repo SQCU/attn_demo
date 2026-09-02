@@ -96,6 +96,7 @@ from src.data.header import (
     allocate_task_basis_coefficient_metric_accumulator,
     allocate_audio_chirplet_synthesis_accumulator,
     basis_coefficient_metric_cover,
+    basis_rows_with_values,
     coefficient_population_sigmas,
     coefficient_row_budget_distribution_log_epsilon_probability_measure,
     complete_coefficient_row_selection_layout,
@@ -120,6 +121,7 @@ from src.data.header import (
     select_basis_layout_positions,
     select_coefficient_row_pdf_budget,
     task_basis_encoder_packet,
+    task_basis_autoembedding_packet,
     task_basis_coordinate_metric_relation,
     task_basis_microbatch_source_groups,
     uniform_complete_coefficient_row_pdf,
@@ -318,17 +320,17 @@ def prepare_task_basis_autoembedding_microbatch(
     selections: tuple[TaskBasisMicrobatchSelection, ...],
     selection_preparation: CoefficientRowSelectionPreparation,
     selection_replay_seed: int,
-    complete_coefficient_pdf_runtime: object,
     *,
     maximum_rows_per_cover: int,
 ) -> PreparedTaskBasisAutoembeddingMicrobatch:
     """Prepare selected affine-replay rows in bounded document shards.
 
-    Each document is planned, selected, measured, and projected to the minimal
-    autoembedding packet before the next document is opened. The final pack
-    therefore retains one heterogeneous ragged 320-document relation without
-    retaining any document's complete layout, metadata image, graph fields, or
-    lazy source route.
+    Each document is planned and selected before its requested values are read.
+    The selected rows bind directly to their declared population
+    preconditioning and the minimal autoembedding packet before the next
+    document is opened. The final pack therefore retains one heterogeneous
+    ragged 320-document relation without complete-value measurement, metadata,
+    graph fields, complete layouts, or lazy source routes.
     """
 
     packets = []
@@ -351,27 +353,44 @@ def prepare_task_basis_autoembedding_microbatch(
             sources[member.name],
             planned,
         )
-        (realized,) = realize_analyzed_task_basis_sources(
-            (member,),
-            (analyzed,),
+        complete_pdf = _realize_task_basis_complete_coefficient_pdf(
+            analyzed,
             selection_preparation,
             selection_replay_seed,
-            complete_coefficient_pdf_runtime,
             device,
-            maximum_rows_per_cover=maximum_rows_per_cover,
+            maximum_rows_per_cover,
         )
-        prepared = prepare_realized_task_basis_source_autoencoding(
-            realized,
-            member.coefficient_preconditioning,
+        _, selected_layout = _select_task_basis_source_layout(
+            analyzed,
+            complete_pdf,
+            selection_preparation,
+            selection_replay_seed,
+        )
+        selected_values = _acquire_task_basis_source_values(
+            member.source_case,
+            sources[member.name],
+            planned,
+            selected_layout.complete_row_storage_positions,
+            device,
         )
         packets.append(
-            BasisAutoembeddingTensorPacket(
-                rows=prepared.encoder.rows,
-                content_layout=prepared.encoder.content_layout,
+            task_basis_autoembedding_packet(
+                basis_rows_with_values(
+                    selected_layout.rows,
+                    selected_values,
+                ),
+                bind_configured_coefficient_preconditioning(
+                    member.coefficient_preconditioning,
+                    _task_basis_source_coefficient_row_boundary(
+                        member.source_case,
+                        selected_layout.rows,
+                    ),
+                    device,
+                ),
             )
         )
         member_names.append(member.name)
-        del prepared, realized, analyzed, planned
+        del selected_values, selected_layout, complete_pdf, analyzed, planned
     names = tuple(member_names)
     return PreparedTaskBasisAutoembeddingMicrobatch(
         packet=pack_basis_autoembedding_packets(tuple(packets)),

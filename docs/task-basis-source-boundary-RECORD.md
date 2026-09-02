@@ -3378,3 +3378,20 @@ committed revision directly from the executing clean checkout. Copying durable
 outputs back to their configured local mapping remains orchestration around the
 workload, not a prerequisite, heartbeat, lease, or acknowledgement gate inside
 it.
+
+## R95 — 2026-09-02 — standalone autoembedding reads selected values only
+
+Authority — User, 2026-08-31:
+
+> that way of imposing budgets could be a pdf drawn from converting the eps ztc
+> field into a pdf, but any pdf would do, including a uniform pdf.
+
+Implementation state — standalone production autoembedding now realizes the
+configured complete-row PDF and scalar document budget before coefficient
+value acquisition. It acquires exactly the resulting selected row positions,
+binds their shared population preconditioning coordinates, and discards each
+document's complete value-free layout before planning the next document. It no
+longer performs the complete coefficient-energy fold used to produce intrinsic
+epsilon fields, metadata, and decoder targets that this backbone-free policy
+does not consume. The ordinary backbone autoencoder retains that complete
+measurement because its decoder and source-form evaluation do consume it.

@@ -417,6 +417,21 @@ def pack_basis_autoembedding_packets(
     )
 
 
+def task_basis_autoembedding_packet(
+    rows: PackedBasisRows,
+    coefficient_preconditioning: PackedCoefficientPreconditioning,
+) -> BasisAutoembeddingTensorPacket:
+    """Bind selected rows directly to the production affine operands."""
+
+    return BasisAutoembeddingTensorPacket(
+        rows=rows,
+        content_layout=_complete_basis_layout(
+            rows.layout,
+            coefficient_preconditioning,
+        ),
+    )
+
+
 def pack_basis_encoder_packets(
     packets: tuple[BasisEncoderTensorPacket, ...],
 ) -> PackedBasisEncoderPackets:
@@ -561,5 +576,6 @@ __all__ = [
     "PackedBasisRateObservations",
     "pack_basis_autoembedding_packets",
     "pack_basis_encoder_packets",
+    "task_basis_autoembedding_packet",
     "task_basis_encoder_packet",
 ]

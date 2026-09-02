@@ -25,10 +25,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.task_basis_experiment import (
-    complete_coefficient_row_pdf_runtime,
-    open_task_basis_training_experiment,
-)
+from codec.task_basis_experiment import open_task_basis_training_experiment
 from codec.sit_configuration_io import LoadedConfiguration, load_configuration
 from codec.repository_paths import repository_reference, repository_revision
 from codec.task_basis_checkpoint_state import (
@@ -316,10 +313,6 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     selections,
                     selection_preparation,
                     selection_replay_seed,
-                    complete_coefficient_row_pdf_runtime(
-                        (experiment.complete_coefficient_pdf_runtime,),
-                        selection_preparation.complete_coefficient_pdf_producer,
-                    ),
                     maximum_rows_per_cover=(
                         batch_geometry.physical_row_capacity
                     ),
