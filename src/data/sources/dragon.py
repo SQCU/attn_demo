@@ -10,9 +10,9 @@ from codec.literal_numeric import literal_integer, literal_real
 from src.data.sources import dragonviews
 from src.data.header import (
     analyze_requested_haar_support,
+    HaarTaskBasisValueRequest,
     requested_haar_raster_support,
 )
-from src.data.haar_task_basis import HaarTaskBasisValueRequest
 
 
 class BoundedLogAreaDragonGeometry(NamedTuple):

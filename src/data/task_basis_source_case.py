@@ -13,7 +13,7 @@ from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
     coefficient_population_preconditioning_from_mapping,
 )
-from .haar_task_basis import (
+from .header import (
     HaarTaskBasisConfig,
     haar_task_basis_config_from_mapping,
 )

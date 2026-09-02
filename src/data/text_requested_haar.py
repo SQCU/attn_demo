@@ -19,9 +19,9 @@ from .header import (
     exclusive_prefix_offsets,
     packed_owner_ids,
     PackedHaarDocumentSupport,
+    HaarTaskBasisValueRequest,
     requested_haar_rectangle_weights,
 )
-from .haar_task_basis import HaarTaskBasisValueRequest
 from .sparse_renderers.text import AuthoredTextScene
 from .text_scene_artifact import TextSceneArtifact
 

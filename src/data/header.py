@@ -79,6 +79,14 @@ from .haar import (
     requested_haar_rectangle_weights,
     requested_haar_raster_support,
 )
+from .haar_task_basis import (
+    compile_requested_haar_task_basis_values,
+    haar_coefficient_row_boundary,
+    haar_task_basis_config_from_mapping,
+    HaarTaskBasisConfig,
+    HaarTaskBasisSourcePlan,
+    HaarTaskBasisValueRequest,
+)
 from .basis_geometry import (
     stacked_axis_records,
     BASIS_GEOMETRY_AXIS_RECORD,
@@ -389,7 +397,13 @@ __all__ = [
     "float_range",
     "analyze_requested_haar_support",
     "analyze_requested_haar_sampled_fields",
+    "compile_requested_haar_task_basis_values",
     "haar_population_band_statistics",
+    "haar_coefficient_row_boundary",
+    "haar_task_basis_config_from_mapping",
+    "HaarTaskBasisConfig",
+    "HaarTaskBasisSourcePlan",
+    "HaarTaskBasisValueRequest",
     "HaarPopulationBandStatistics",
     "haar_synthesis_geometry",
     "concatenate_offsets",

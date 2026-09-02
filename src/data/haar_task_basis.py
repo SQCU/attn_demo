@@ -7,10 +7,12 @@ from typing import NamedTuple
 
 import torch
 
-from .header import (
+from .basis_rows import PackedBasisRowLayout
+from .coefficient_population_preconditioning import (
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
-    PackedBasisRowLayout,
+)
+from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
 )
 

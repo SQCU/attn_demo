@@ -64,6 +64,7 @@ from src.data.header import (
     FiniteProductChirpletSynthesisAccumulator,
     FiniteProductSourceDocumentPlan,
     analyze_requested_haar_sampled_fields,
+    compile_requested_haar_task_basis_values,
     compile_finite_product_task_basis_source_blocks,
     compile_finite_product_task_basis_value_request,
     compile_explicit_haar_task_basis_layout,
@@ -105,6 +106,9 @@ from src.data.header import (
     finalize_audio_chirplet_synthesis_accumulator,
     finite_product_chirplet_coefficient_row_boundary,
     fine_to_coarse_log_linear_complete_coefficient_row_pdf,
+    haar_coefficient_row_boundary,
+    HaarTaskBasisConfig,
+    HaarTaskBasisSourcePlan,
     live_row_energy,
     materialize_selected_task_basis_documents,
     materialize_basis_complete_row_value_overlay_,
@@ -119,12 +123,6 @@ from src.data.header import (
     uniform_complete_coefficient_row_pdf,
     UniformCompleteCoefficientRowPDFProducer,
     UniformIntegerCoefficientRowBudgetDistribution,
-)
-from src.data.haar_task_basis import (
-    HaarTaskBasisSourcePlan,
-    HaarTaskBasisConfig,
-    compile_requested_haar_task_basis_values,
-    haar_coefficient_row_boundary,
 )
 from src.data.motion_chirplet_source_documents import (
     MotionChirpletConfig,

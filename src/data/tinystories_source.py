@@ -19,6 +19,7 @@ from .dataset_service import (
     open_dataset_client,
 )
 from .source_sampling import mix_uint64, unsigned_remainder
+from .header import HaarTaskBasisValueRequest
 from .text_scene_artifact import (
     TextSceneArtifact,
     TextSceneAuthority,
@@ -31,7 +32,6 @@ from .text_requested_haar import (
     evaluate_solid_text_background,
     materialize_requested_text_haar_values,
 )
-from .haar_task_basis import HaarTaskBasisValueRequest
 from .sparse_renderers.text import (
     AuthoredTextScene,
     PackedTextRecords,
