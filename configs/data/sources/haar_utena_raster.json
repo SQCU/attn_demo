@@ -1,6 +1,6 @@
 {
   "imports": [
-    {"merge": "configs/data/datasets/utena_raster_catalog_v1.json"}
+    {"merge": "configs/data/datasets/utena_raster_catalog_v2.json"}
   ],
   "task_basis_source_members": {
     "haar_utena_raster": {
@@ -24,7 +24,7 @@
         ]
       },
       "source": {
-        "case": "immutable_raster_catalog_v1",
+        "case": "immutable_raster_catalog_v2",
         "catalog_blob": "raster_catalog.json",
         "discovery": {
           "multicast_group": "239.77.12.1",

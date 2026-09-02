@@ -5,13 +5,13 @@
         "case": "content_addressed_blobs_v1",
         "descriptor": {
           "format": "attn_demo_dataset_v1",
-          "identity": "attn_demo_animatrix_raster_catalog_v1",
-          "digest": "6d6f60e4c32fe2b4f9e914b466d4957876ba7021307515084e431556690d579d",
+          "identity": "attn_demo_animatrix_raster_catalog_v2",
+          "digest": "659cafd413c8572117b0f8800651da1bca3f6cd46da54751dc1049e4ef68bebf",
           "blobs": [
             {
               "name": "raster_catalog.json",
-              "sha256": "1f4860a387f28bb6f5a448f475c3b788c8cfcedcca5e2fb9899d76cb782e9b20",
-              "byte_length": 839095
+              "sha256": "99d9069dff47947394823019538a4cc75b89656ff7aba90997644506f1b25ec0",
+              "byte_length": 1205439
             },
             {
               "name": "frame_00000000_518d7bfb715b533c.png",
@@ -5779,4 +5779,3 @@
     }
   }
 }
-

@@ -5,13 +5,13 @@
         "case": "content_addressed_blobs_v1",
         "descriptor": {
           "format": "attn_demo_dataset_v1",
-          "identity": "attn_demo_utena_raster_catalog_v1",
-          "digest": "983a5e1f9dbdf230da72200ecce73b7d68902bc651ef6fb110e35a959198a661",
+          "identity": "attn_demo_utena_raster_catalog_v2",
+          "digest": "b5d5627759a2197560020c7ed90ac5d6cb82e5d81f7a59e25cb0051bdb25c6f6",
           "blobs": [
             {
               "name": "raster_catalog.json",
-              "sha256": "993edc107b22eb6c8948c162e120c4e398618a17a896f514a9cba8f980c197d9",
-              "byte_length": 921969
+              "sha256": "c74a96d387f4f65623f444056871e2ffb17a309746dc6005b9644c28c8574eeb",
+              "byte_length": 1318841
             },
             {
               "name": "frame_00000000_2ecf271405bed6a0.png",
@@ -6259,4 +6259,3 @@
     }
   }
 }
-
