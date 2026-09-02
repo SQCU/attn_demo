@@ -1,0 +1,11 @@
+{
+  "task_basis_source_members": {
+    "haar_animatrix_raster": {
+      "source": {
+        "discovery": {
+          "seed_endpoints": ["127.0.0.1:49762"]
+        }
+      }
+    }
+  }
+}

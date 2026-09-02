@@ -1,0 +1,42 @@
+{
+  "imports": [
+    {
+      "merge": "configs/training/sit_task_basis_production_autoembedding_10min.json"
+    },
+    {
+      "merge": "configs/sit_continuous_model_default.json"
+    },
+    {
+      "merge": "configs/data/sources/haar_animatrix_raster.json"
+    },
+    {
+      "merge": "configs/data/populations/haar_animatrix_raster_uniform_v1.json"
+    },
+    {
+      "merge": "configs/evaluation/haar_animatrix_raster_task_basis.json"
+    },
+    {
+      "merge": "configs/presentation/task_basis_metric_figures.json"
+    },
+    {
+      "merge": "configs/presentation/haar_animatrix_raster_training_evidence.json"
+    },
+    {
+      "merge": "configs/deployment/ws2_animatrix_raster_dataset_loopback_seed.json"
+    },
+    {
+      "apply_execution_recipe": "configs/execution/sit_bf16_portable.json"
+    }
+  ],
+  "name": "sit_haar_animatrix_raster_production_autoembedding_10min_h200_ws2_20260902",
+  "checkpoint": {
+    "directory": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_ws2_20260902"
+  },
+  "telemetry": {
+    "path": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_ws2_20260902/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_ws2_20260902"
+  },
+  "workload_tool": "tools/run_sit_task_basis_autoembedding_experiment.py"
+}
