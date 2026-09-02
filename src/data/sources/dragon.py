@@ -11,6 +11,8 @@ from src.data.sources import dragonviews
 from src.data.header import (
     analyze_requested_haar_support,
     HaarTaskBasisValueRequest,
+    PackedSampledFields,
+    packed_sampled_field_geometry,
     requested_haar_raster_support,
 )
 
@@ -370,6 +372,48 @@ def sample_dragon_raster_positions(
             )
         case _:
             return torch.cat(sampled_spans)
+
+
+def materialize_dragon_evaluation_sampled_fields(
+    source: DragonSource,
+    plan: DragonHaarSourcePlan,
+    device: torch.device | str,
+) -> PackedSampledFields:
+    """Evaluate each complete procedural document in its terminal raster domain."""
+
+    target_device = torch.device(device)
+    shapes = torch.tensor(
+        tuple(document.shape for document in plan.documents),
+        dtype=torch.int64,
+        device=target_device,
+    )
+    values = tuple(
+        sample_dragon_raster_positions(
+            source,
+            document,
+            torch.arange(
+                document.shape[0] * document.shape[1],
+                dtype=torch.int64,
+                device=source.execution.device,
+            ),
+        )
+        for document in plan.documents
+    )
+    return PackedSampledFields(
+        torch.cat(values).to(
+            device=target_device,
+            non_blocking=target_device.type == "cuda",
+        ),
+        packed_sampled_field_geometry(
+            shapes,
+            torch.full(
+                (len(plan.documents),),
+                source.authority.channels,
+                dtype=torch.int64,
+                device=target_device,
+            ),
+        ),
+    )
 
 
 def analyze_requested_dragon_haar_rows(

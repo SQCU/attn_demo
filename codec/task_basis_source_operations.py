@@ -16,11 +16,11 @@ from codec.audio_chirplet_evaluation import (
 from codec.haar_task_basis_evaluation import (
     HAAR_PRESENTATION_FUNCTIONAL,
     HAAR_SOURCE_FORM_FUNCTIONAL,
-    HaarTaskBasisInterpretationAccumulator,
-    accumulate_haar_task_basis_interpretation_span_,
-    accumulate_haar_task_basis_interpretation_target_cover_,
-    allocate_haar_task_basis_interpretation_accumulator,
-    finalize_haar_task_basis_interpretation,
+    HaarTaskBasisReconstructionAccumulator,
+    accumulate_haar_task_basis_reconstruction_span_,
+    allocate_haar_task_basis_reconstruction_accumulator,
+    finalize_haar_task_basis_reconstruction,
+    interpret_haar_task_basis_output,
     publish_haar_task_basis_evaluation_artifacts,
 )
 from codec.finite_product_field_evaluation import (
@@ -65,6 +65,8 @@ from src.data.header import (
     FiniteProductChirpletSynthesisAccumulator,
     FiniteProductSourceDocumentPlan,
     analyze_requested_haar_sampled_fields,
+    accumulate_haar_raster_synthesis_span_,
+    allocate_haar_raster_synthesis_accumulator,
     compile_requested_haar_task_basis_values,
     compile_finite_product_task_basis_source_blocks,
     compile_finite_product_task_basis_value_request,
@@ -106,9 +108,12 @@ from src.data.header import (
     epsilon_ztc_complete_coefficient_row_pdf,
     finalize_task_basis_coefficient_metric_accumulator,
     finalize_audio_chirplet_synthesis_accumulator,
+    finalize_haar_raster_synthesis_accumulator,
     finite_product_chirplet_coefficient_row_boundary,
     fine_to_coarse_log_linear_complete_coefficient_row_pdf,
     haar_coefficient_row_boundary,
+    haar_synthesis_geometry,
+    HaarSynthesisGeometry,
     HaarTaskBasisConfig,
     HaarTaskBasisSourcePlan,
     live_row_energy,
@@ -154,6 +159,7 @@ from src.data.sources.dragon import (
     analyze_requested_dragon_haar_rows,
     dragon_haar_document_authorities,
     dragon_source_configuration_from_mapping,
+    materialize_dragon_evaluation_sampled_fields,
     materialize_requested_dragon_haar_values,
     open_source as open_dragon_source,
 )
@@ -1525,7 +1531,7 @@ def _allocate_conditioned_task_basis_metric_accumulator(
             HaarTaskBasisSourcePlan(source_identities=source_identities),
         ):
             source_evaluation = (
-                allocate_haar_task_basis_interpretation_accumulator(
+                allocate_haar_task_basis_reconstruction_accumulator(
                     target.geometry,
                     decoded_geometry,
                 )
@@ -1598,13 +1604,11 @@ def _accumulate_conditioned_task_basis_metric_span_(
                 cover.reconstruction_values,
                 cover.layout,
             )
-        case HaarTaskBasisConfig(), HaarTaskBasisInterpretationAccumulator() as state:
-            accumulate_haar_task_basis_interpretation_target_cover_(
-                state,
-                target_values,
-                reconstruction_layout,
-            )
-            accumulate_haar_task_basis_interpretation_span_(
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisReconstructionAccumulator() as state,
+        ):
+            accumulate_haar_task_basis_reconstruction_span_(
                 state,
                 reconstruction_values,
                 reconstruction_layout,
@@ -1635,11 +1639,11 @@ def _finalize_conditioned_task_basis_metric_accumulator(
             source_evaluation = finalize_audio_chirplet_synthesis_accumulator(
                 state
             )
-        case HaarTaskBasisConfig(), HaarTaskBasisInterpretationAccumulator() as state:
-            source_evaluation = finalize_haar_task_basis_interpretation(
-                state,
-                accumulator.source_identities,
-            )
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisReconstructionAccumulator() as state,
+        ):
+            source_evaluation = finalize_haar_task_basis_reconstruction(state)
         case (
             MotionChirpletConfig() | PulseEchoConfig(),
             FiniteProductChirpletSynthesisAccumulator() as state,
@@ -1656,6 +1660,71 @@ def _finalize_conditioned_task_basis_metric_accumulator(
         accumulator.source_identities,
         source_evaluation,
     )
+
+
+def _materialize_haar_source_form_target(
+    source_group: PreparedTaskBasisSourceGroup,
+    device: torch.device,
+) -> PackedSampledFields:
+    """Materialize the complete source-authored terminal field, never a selection."""
+
+    match source_group.source_authority:
+        case TaskBasisSourceValueAuthority(
+            HaarTaskBasisConfig() as source_case,
+            source,
+            HaarTaskBasisSourcePlan(source_authority=source_plan) as plan,
+        ):
+            pass
+        case unsupported:
+            raise TypeError(f"unsupported Haar source authority {unsupported!r}")
+    match source, source_plan:
+        case (
+            RasterCatalogSource() as raster,
+            RasterCatalogSchedule() as schedule,
+        ):
+            return materialize_raster_catalog_sampled_fields(
+                raster,
+                schedule,
+                torch.arange(
+                    schedule.source_identities.shape[0],
+                    dtype=torch.int64,
+                ),
+                device,
+            )
+        case DragonSource() as dragon, DragonHaarSourcePlan() as dragon_plan:
+            return materialize_dragon_evaluation_sampled_fields(
+                dragon,
+                dragon_plan,
+                device,
+            )
+        case TinyStoriesSource(), TinyStoriesHaarSourcePlan():
+            synthesis_geometry = haar_synthesis_geometry(
+                source_group.target.geometry
+            )
+            match synthesis_geometry:
+                case HaarSynthesisGeometry() as geometry:
+                    state = allocate_haar_raster_synthesis_accumulator(geometry)
+                case malformed:
+                    raise ValueError(
+                        "TinyStories source-authored terminal geometry is not "
+                        f"a complete Haar synthesis domain: {malformed!r}"
+                    )
+            complete_layout = source_group.complete_layout
+            values = _acquire_task_basis_source_values(
+                source_case,
+                source,
+                plan,
+                complete_layout.complete_row_storage_positions,
+                device,
+            )
+            accumulate_haar_raster_synthesis_span_(
+                state,
+                values,
+                complete_layout,
+            )
+            return finalize_haar_raster_synthesis_accumulator(state)
+        case unsupported:
+            raise TypeError(f"unsupported Haar terminal source {unsupported!r}")
 
 
 def _prepared_source_case(
@@ -1895,8 +1964,16 @@ def interpret_task_basis_output(
                 target,
                 source,
             )
-        case HaarTaskBasisConfig(), TaskBasisInterpretation() as interpretation:
-            return interpretation
+        case HaarTaskBasisConfig(), PackedSampledFields() as reconstruction:
+            target = _materialize_haar_source_form_target(
+                source_group,
+                reconstruction.values.device,
+            )
+            return interpret_haar_task_basis_output(
+                evaluation.source_identities,
+                target,
+                reconstruction,
+            )
         case (
             MotionChirpletConfig(),
             PackedSampledFields() as source,

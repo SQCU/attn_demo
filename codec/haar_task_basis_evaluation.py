@@ -37,29 +37,28 @@ from src.data.header import (
 
 
 HAAR_SOURCE_FORM_FUNCTIONAL = SampledFieldSourceFormFunctional(
-    "orthonormal_haar_2d_inverse_synthesis_raster_amplitude",
-    "error_after_orthonormal_haar_2d_inverse_synthesis_raster_amplitude_mse",
+    "source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+    "error_after_orthonormal_haar_2d_inverse_synthesis_against_source_authored_sampled_field_mse",
 )
 HAAR_PRESENTATION_FUNCTIONAL = (
-    "raster_amplitude_after_orthonormal_haar_2d_inverse_synthesis"
+    "source_authored_sampled_field_target_and_inverse_haar_reconstruction"
 )
 
 
-class HaarTaskBasisInterpretationAccumulator(NamedTuple):
-    """Paired mergeable target and reconstruction source-form states."""
+class HaarTaskBasisReconstructionAccumulator(NamedTuple):
+    """Mergeable decoder reconstruction in the terminal raster space."""
 
-    target: HaarRasterSynthesisAccumulator | None
     reconstruction: HaarRasterSynthesisAccumulator | None
 
 
-def allocate_haar_task_basis_interpretation_accumulator(
-    target_metadata,
+def allocate_haar_task_basis_reconstruction_accumulator(
+    source_geometry,
     decoded_geometry,
-) -> HaarTaskBasisInterpretationAccumulator:
-    """Allocate secondary synthesis after one literal geometry comparison."""
+) -> HaarTaskBasisReconstructionAccumulator:
+    """Allocate decoder synthesis after one literal domain comparison."""
 
     target_geometry = haar_synthesis_geometry(
-        target_metadata,
+        source_geometry,
     )
     reconstruction_geometry = haar_synthesis_geometry(
         decoded_geometry,
@@ -80,39 +79,18 @@ def allocate_haar_task_basis_interpretation_accumulator(
             domains_match = False
     match domains_match:
         case True:
-            target = allocate_haar_raster_synthesis_accumulator(target_domain)
             reconstruction = allocate_haar_raster_synthesis_accumulator(
                 reconstructed_domain
             )
         case False:
-            target = None
             reconstruction = None
-    return HaarTaskBasisInterpretationAccumulator(
-        target=target,
+    return HaarTaskBasisReconstructionAccumulator(
         reconstruction=reconstruction,
     )
 
 
-def accumulate_haar_task_basis_interpretation_target_cover_(
-    accumulator: HaarTaskBasisInterpretationAccumulator,
-    target_values: torch.Tensor,
-    target_layout: PackedBasisLayout,
-) -> None:
-    """Fold one bounded complete-target cover into its Haar source form."""
-
-    match accumulator.target:
-        case None:
-            pass
-        case HaarRasterSynthesisAccumulator() as target:
-            accumulate_haar_raster_synthesis_span_(
-                target,
-                target_values,
-                target_layout,
-            )
-
-
-def accumulate_haar_task_basis_interpretation_span_(
-    accumulator: HaarTaskBasisInterpretationAccumulator,
+def accumulate_haar_task_basis_reconstruction_span_(
+    accumulator: HaarTaskBasisReconstructionAccumulator,
     reconstruction_values: torch.Tensor,
     reconstruction_layout: PackedBasisLayout,
 ) -> None:
@@ -129,32 +107,36 @@ def accumulate_haar_task_basis_interpretation_span_(
             )
 
 
-def finalize_haar_task_basis_interpretation(
-    accumulator: HaarTaskBasisInterpretationAccumulator,
-    source_identities: torch.Tensor,
-) -> TaskBasisInterpretation:
-    """Finalize the existing secondary metric and presentation operands."""
+def finalize_haar_task_basis_reconstruction(
+    accumulator: HaarTaskBasisReconstructionAccumulator,
+) -> PackedSampledFields:
+    """Finalize the model reconstruction without manufacturing a target."""
 
     match accumulator:
-        case HaarTaskBasisInterpretationAccumulator(
-            target=HaarRasterSynthesisAccumulator() as target_state,
+        case HaarTaskBasisReconstructionAccumulator(
             reconstruction=HaarRasterSynthesisAccumulator() as reconstruction,
         ):
-            target = finalize_haar_raster_synthesis_accumulator(target_state)
-            source_form_reconstruction = (
-                finalize_haar_raster_synthesis_accumulator(reconstruction)
-            )
-            return image_source_form_interpretation(
-                source_identities,
-                target,
-                source_form_reconstruction,
-                functional=HAAR_SOURCE_FORM_FUNCTIONAL,
-            )
+            return finalize_haar_raster_synthesis_accumulator(reconstruction)
         case _:
             raise ValueError(
-                "Haar source-form evaluation requires identical target and "
+                "Haar source-form evaluation requires identical source and "
                 "decoded synthesis geometry"
             )
+
+
+def interpret_haar_task_basis_output(
+    source_identities: torch.Tensor,
+    target: PackedSampledFields,
+    reconstruction: PackedSampledFields,
+) -> TaskBasisInterpretation:
+    """Compare the source-authored full field with model-row synthesis."""
+
+    return image_source_form_interpretation(
+        source_identities,
+        target,
+        reconstruction,
+        functional=HAAR_SOURCE_FORM_FUNCTIONAL,
+    )
 
 
 def publish_haar_task_basis_evaluation_artifacts(
@@ -213,10 +195,10 @@ def publish_haar_task_basis_evaluation_artifacts(
 __all__ = [
     "HAAR_PRESENTATION_FUNCTIONAL",
     "HAAR_SOURCE_FORM_FUNCTIONAL",
-    "HaarTaskBasisInterpretationAccumulator",
-    "accumulate_haar_task_basis_interpretation_span_",
-    "accumulate_haar_task_basis_interpretation_target_cover_",
-    "allocate_haar_task_basis_interpretation_accumulator",
-    "finalize_haar_task_basis_interpretation",
+    "HaarTaskBasisReconstructionAccumulator",
+    "accumulate_haar_task_basis_reconstruction_span_",
+    "allocate_haar_task_basis_reconstruction_accumulator",
+    "finalize_haar_task_basis_reconstruction",
+    "interpret_haar_task_basis_output",
     "publish_haar_task_basis_evaluation_artifacts",
 ]

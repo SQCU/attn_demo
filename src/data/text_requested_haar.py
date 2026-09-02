@@ -300,44 +300,6 @@ def _event_axis_cells(
     return unique[:, 0], unique[:, 1]
 
 
-def _axis_cross_product(
-    row_owners: torch.Tensor,
-    rows: torch.Tensor,
-    column_owners: torch.Tensor,
-    columns: torch.Tensor,
-    rectangle_count: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    row_counts = torch.bincount(row_owners, minlength=rectangle_count)
-    column_counts = torch.bincount(column_owners, minlength=rectangle_count)
-    pair_counts = row_counts * column_counts
-    owners = torch.repeat_interleave(
-        torch.arange(
-            rectangle_count, dtype=torch.int64, device=rows.device
-        ),
-        pair_counts,
-    )
-    pair_offsets = torch.cat((pair_counts.new_zeros(1), pair_counts.cumsum(0)))
-    row_offsets = torch.cat((row_counts.new_zeros(1), row_counts.cumsum(0)))
-    column_offsets = torch.cat((
-        column_counts.new_zeros(1), column_counts.cumsum(0)
-    ))
-    local = torch.arange(
-        int(pair_offsets[-1]), dtype=torch.int64, device=rows.device
-    ) - pair_offsets.index_select(0, owners)
-    live_column_counts = column_counts.index_select(0, owners)
-    row_positions = row_offsets.index_select(0, owners) + torch.div(
-        local, live_column_counts, rounding_mode="floor"
-    )
-    column_positions = column_offsets.index_select(0, owners) + torch.remainder(
-        local, live_column_counts
-    )
-    return (
-        owners,
-        rows.index_select(0, row_positions),
-        columns.index_select(0, column_positions),
-    )
-
-
 def _address_matches(
     candidate_addresses: torch.Tensor,
     selected_addresses: torch.Tensor,
@@ -498,13 +460,23 @@ def compile_text_candidate_haar_addresses(
         pair_sizes[:, 1],
         torch.bitwise_and(pair_orientations, 1).ne(0),
     )
-    pair_owners, rows, columns = _axis_cross_product(
+    row_offsets = exclusive_prefix_offsets(torch.bincount(
         row_owners,
-        row_cells,
+        minlength=event_positions.shape[0],
+    ))
+    column_offsets = exclusive_prefix_offsets(torch.bincount(
         column_owners,
-        column_cells,
-        event_positions.shape[0],
+        minlength=event_positions.shape[0],
+    ))
+    row_positions, column_positions = (
+        aligned_ragged_cartesian_product_positions(
+            row_offsets,
+            column_offsets,
+        )
     )
+    pair_owners = row_owners.index_select(0, row_positions)
+    rows = row_cells.index_select(0, row_positions)
+    columns = column_cells.index_select(0, column_positions)
     live_events = event_positions.index_select(0, pair_owners)
     live_rectangles = rectangle_positions.index_select(0, pair_owners)
     live_documents = event_documents.index_select(0, live_events)
