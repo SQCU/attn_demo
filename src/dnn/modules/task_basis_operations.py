@@ -679,7 +679,7 @@ def prepare_task_basis_document_encoding(
     )
     literal_layout = prepare_packed_literal_prefix_layout(
         metadata.document_token_offsets,
-        aligned.document_offsets,
+        aligned.layout.document_offsets,
     )
     return PreparedTaskBasisEncoding(
         metadata_tokens=metadata,

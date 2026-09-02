@@ -1,0 +1,17 @@
+{
+  "imports": [
+    {
+      "merge": "configs/sit_haar_dragon_task_basis_autoencoding_10min_h200.json"
+    }
+  ],
+  "name": "sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5",
+  "checkpoint": {
+    "directory": "runs/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5"
+  },
+  "telemetry": {
+    "path": "runs/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_haar_dragon_task_basis_autoencoding_regression_20260901_10min_h200_r5"
+  }
+}
