@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import torch
 
@@ -17,8 +17,15 @@ from .document_lowering import (
 )
 
 
+HaarPopulationClassLaw = Literal[
+    "approximation_detail_v1",
+    "orientation_v1",
+]
+
+
 class HaarTaskBasisConfig(NamedTuple):
     support_rms_law: str
+    population_class_law: HaarPopulationClassLaw
 
 
 class HaarTaskBasisSourcePlan(NamedTuple):
@@ -40,6 +47,7 @@ class HaarTaskBasisValueRequest(NamedTuple):
 def haar_coefficient_row_boundary(
     rows: PackedBasisRowLayout,
     source_shapes: torch.Tensor,
+    population_class_law: HaarPopulationClassLaw,
 ) -> PackedCoefficientRowBoundary:
     """Declare Haar population coordinates and continuous-domain row scale.
 
@@ -50,12 +58,17 @@ def haar_coefficient_row_boundary(
     therefore preserves the continuous coefficient under uniform query-grid
     refinement and expresses every detail octave in one dilation-covariant
     coordinate.  The approximation band has no detail-dilation factor.
-    The explicit Haar orientation is the source-declared statistical class;
-    it remains a population coordinate and never selects a model path.
+    The required pure-data class law projects either the historically measured
+    approximation/detail classes or explicit Haar orientation. This is a
+    population coordinate and never selects a model path.
     """
 
     basis_rounds = rows.addresses[:, 0].to(torch.int64)
-    orientations = rows.addresses[:, 3].to(torch.int64)
+    match population_class_law:
+        case "approximation_detail_v1":
+            statistical_class_ids = basis_rounds.ne(0).to(torch.int64)
+        case "orientation_v1":
+            statistical_class_ids = rows.addresses[:, 3].to(torch.int64)
     row_shapes = source_shapes.to(
         dtype=torch.float64,
         device=rows.addresses.device,
@@ -68,7 +81,7 @@ def haar_coefficient_row_boundary(
     )
     return PackedCoefficientRowBoundary(
         statistical_coordinates=PackedCoefficientRowStatisticalCoordinates(
-            statistical_class_ids=orientations,
+            statistical_class_ids=statistical_class_ids,
             resolution_band_ids=basis_rounds,
         ),
         scale_covariant_factors=(
@@ -86,9 +99,12 @@ def haar_task_basis_config_from_mapping(
             "support_rms_law": (
                 "document_coefficient_row_l2_rms_v1" as support_rms_law
             ),
+            "population_class_law": (
+                "approximation_detail_v1" | "orientation_v1"
+            ) as population_class_law,
             **remaining,
         } if not remaining:
-            return HaarTaskBasisConfig(support_rms_law)
+            return HaarTaskBasisConfig(support_rms_law, population_class_law)
         case unsupported:
             raise TypeError(
                 f"unsupported Haar task-basis configuration {unsupported!r}"
@@ -114,6 +130,7 @@ def compile_requested_haar_task_basis_values(
 
 __all__ = [
     "HaarTaskBasisConfig",
+    "HaarPopulationClassLaw",
     "HaarTaskBasisSourcePlan",
     "HaarTaskBasisValueRequest",
     "compile_requested_haar_task_basis_values",

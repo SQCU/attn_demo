@@ -653,10 +653,14 @@ def _task_basis_source_coefficient_row_boundary(
         case AudioChirpletConfig(), _:
             return audio_chirplet_coefficient_row_boundary(complete_rows)
         case (
-            HaarTaskBasisConfig(),
+            HaarTaskBasisConfig(population_class_law=population_class_law),
             HaarTaskBasisSourcePlan(source_shapes=source_shapes),
         ):
-            return haar_coefficient_row_boundary(complete_rows, source_shapes)
+            return haar_coefficient_row_boundary(
+                complete_rows,
+                source_shapes,
+                population_class_law,
+            )
         case (MotionChirpletConfig() | PulseEchoConfig()), _:
             return finite_product_chirplet_coefficient_row_boundary(
                 complete_rows

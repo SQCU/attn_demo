@@ -7,7 +7,8 @@
       "task_basis_source": {
         "name": "orthonormal_haar_2d_v1",
         "haar": {
-          "support_rms_law": "document_coefficient_row_l2_rms_v1"
+          "support_rms_law": "document_coefficient_row_l2_rms_v1",
+          "population_class_law": "orientation_v1"
         }
       },
       "coefficient_preconditioning": {

@@ -9,7 +9,8 @@
       "task_basis_source": {
         "name": "orthonormal_haar_2d_v1",
         "haar": {
-          "support_rms_law": "document_coefficient_row_l2_rms_v1"
+          "support_rms_law": "document_coefficient_row_l2_rms_v1",
+          "population_class_law": "approximation_detail_v1"
         }
       },
       "coefficient_preconditioning": {
@@ -32,36 +33,6 @@
           },
           {
             "statistical_class_id": 1,
-            "resolution_band_id": 3,
-            "population_root_mean_square": 0.04785037752987594
-          },
-          {
-            "statistical_class_id": 2,
-            "resolution_band_id": 1,
-            "population_root_mean_square": 0.28626069999139975
-          },
-          {
-            "statistical_class_id": 2,
-            "resolution_band_id": 2,
-            "population_root_mean_square": 0.11547247806291219
-          },
-          {
-            "statistical_class_id": 2,
-            "resolution_band_id": 3,
-            "population_root_mean_square": 0.04785037752987594
-          },
-          {
-            "statistical_class_id": 3,
-            "resolution_band_id": 1,
-            "population_root_mean_square": 0.28626069999139975
-          },
-          {
-            "statistical_class_id": 3,
-            "resolution_band_id": 2,
-            "population_root_mean_square": 0.11547247806291219
-          },
-          {
-            "statistical_class_id": 3,
             "resolution_band_id": 3,
             "population_root_mean_square": 0.04785037752987594
           }

@@ -253,7 +253,13 @@ row-support substitute for quadrature.
 A normalization band is a source-declared statistical grouping of coefficient
 rows.  It need not equal product-refinement graph depth.
 
-- Haar uses the coarsest approximation band and each declared detail octave.
+- Haar configuration explicitly declares its population-class projection.
+  Existing finite Dragon/raster populations retain their measured
+  approximation/detail classes; the open-resolution text population uses its
+  separately measured approximation and three orientation classes. The one
+  shared boundary performs this pure-data projection before model execution.
+  Every Haar source still uses the coarsest approximation band and each
+  declared detail octave.
 - Multi-window audio chirplets use window family as a resolution-band operand:
   different window lengths have different time/frequency resolution even
   though the shared containment graph places their coefficient atoms on one
