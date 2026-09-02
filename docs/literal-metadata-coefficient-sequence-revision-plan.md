@@ -1166,9 +1166,11 @@ optimizer, and training series.
 
 No synthesized-raster or waveform loss replaces the emitted coefficient
 task. The MSE report compares task-coordinate coefficients after `c_out`; a
-named source-form synthesis supplies the selected source-form MSE,
+named source-form comparison uses the full source-authored target and the
+selected-row reconstruction to supply source-form MSE,
 channel-histogram-KL generalization, and target/reconstruction/difference
-artifacts after that same restoration.
+artifacts after that same restoration. Presentation selection chooses
+representative documents, never target support.
 
 ## Evaluation and artifacts
 

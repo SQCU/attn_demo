@@ -68,8 +68,9 @@ A run passes acceptance when all of the following hold in that one run:
    audio, or video.
 5. The shared policy distribution is sampled without source-specific weights
    or parameters. Evaluation may apply declared policy coordinates to the same
-   identities, but it publishes only the MSE/KL reports and selected source-form
-   reconstructions named above; rate pages, policy-response pages, covariance
+   identities, but it publishes only the MSE/KL reports and source-form
+   reconstructions for selected representative documents named above; rate
+   pages, policy-response pages, covariance
    pages, model-free pages, and matched-wallclock pages are not run outputs.
 6. The task-coefficient MSE aligns target and reconstruction only through the
    stable source-authored `complete_row_positions` relation and zero-extends
@@ -225,7 +226,8 @@ shared train, model, or evaluation edits beyond that registration.
 Checkpoint evaluation accepts the same member composition: one checkpoint,
 every member source evaluated with identical sample identities and policy
 coordinates, and one report retaining only the per-member MSE/KL relations and
-selected source-form target/reconstruction/4x-difference artifacts.
+full source-authored target/reconstruction/4x-difference artifacts for selected
+representative documents.
 
 ## Prohibitions carried forward
 

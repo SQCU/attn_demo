@@ -613,28 +613,29 @@ The source corrections correspond one-for-one to the ledger:
    `codec/production_autoembedding_evidence.py` checks basis identity, table
    order, coordinate rank, MSE/KL report identity, and retained source identity
    instead of accepting a merely nonempty relation.
-7. `src/data/haar_source_form.py`,
-   `codec/haar_task_basis_evaluation.py`, and
-   `codec/haar_task_basis_artifacts.py` add the source-owned orthonormal Haar
-   inverse. `haar_synthesis_geometry` derives sampled-domain extents and runtime
+7. `src/data/haar_source_form.py` and
+   `codec/haar_task_basis_evaluation.py` own the orthonormal Haar inverse.
+   `haar_synthesis_geometry` derives sampled-domain extents and runtime
    codomain width from the supplied decoded `metadata_img` relation and derives
    the finite decomposition depth from the complete task-coordinate layout
    supplied to the decoder, never from whichever reconstructed rows survived a
-   rate policy. It never reopens target-side pre-tokenization fields. Haar
-   source-form metrics compare only identical decoded/target domain extents,
-   document offsets, and runtime codomain widths; a synthesized mismatch is
-   not cropped, broadcast, resized, or supplied target geometry. Audio, Haar,
-   motion, and pulse echo emit the permitted MSE/KL reports and source-form
-   target/reconstruction/difference artifacts from the same recovered
-   coefficient rows.
+   rate policy. Haar target interpretation is independently materialized from
+   the complete source-authored document, while only reconstruction folds the
+   selected decoder spans. Source-form metrics compare only identical
+   decoded/target domain extents, document offsets, and runtime codomain
+   widths; a mismatch is not cropped, broadcast, resized, or supplied target
+   geometry. Audio, Haar, motion, and pulse echo emit the permitted MSE/KL
+   reports and source-form target/reconstruction/difference artifacts through
+   this same full-target relation.
 8. `codec/task_basis_formats.py`,
    `codec/production_autoembedding_contract.py`,
    `codec/production_autoembedding_evidence.py`, and
    `codec/production_autoembedding_artifacts.py` define the standalone
    production-autoembedding schema. The old document-RMS audio number is not
    imported, compared, or named as a baseline. Publication is restricted to
-   MSE, channel-histogram-KL generalization, and selected source-form
-   target/reconstruction/4x-difference artifacts; the former affine-pair
+   MSE, channel-histogram-KL generalization, and full source-form
+   target/reconstruction/4x-difference artifacts for selected representative
+   documents; the former affine-pair
    transport-density page is not a current output.
 9. The evaluator refuses an occupied output mapping. The new run has its own
    literal configuration-selected mapping. The production-autoembedding
@@ -794,8 +795,9 @@ The source corrections correspond one-for-one to the ledger:
     channel-histogram-KL generalization reductions; standalone autoembedding
     receives those
     same report types through its own trunk-free run. Only explicitly selected
-    policy coordinates publish source-form target/reconstruction/4x-difference
-    artifacts. The remote controller also admits a retention-only recovery
+    policy coordinates publish full source-authored target/reconstruction/
+    4x-difference artifacts for selected representative documents. The remote
+    controller also admits a retention-only recovery
     operation bound to the original revision, invocation digest,
     configuration, command, machine identity, and producer manifest. It cannot
     launch or resume a workload; it exists so a corrected Mac-side receipt

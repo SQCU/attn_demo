@@ -1,11 +1,12 @@
-"""Shared terminals for explicitly selected source-form presentations.
+"""Shared terminals for explicitly selected representative presentations.
 
 Source integration selects the synthesis and presentation operation before
 calling this module. The operations below receive already-synthesized source
 forms; they never infer a renderer from temporal rank, support rank, runtime
 scalar width, coefficient addresses, or decoded target metadata.
 
-The retained media are the selected source-form target, reconstruction,
+The retained media are each representative's full source-authored target,
+reconstruction,
 ``4 * (target - reconstruction)`` false-colour report, and for RGB images the
 paired per-image channel histograms used by the terminal metric functional.
 Coefficient atlases are intentionally absent.
@@ -46,7 +47,7 @@ from codec.image_source_form_metrics import (
 
 
 class SourceFormArtifactIdentity(NamedTuple):
-    """Common identity of one explicitly selected source-form artifact."""
+    """Common identity of one explicitly selected representative artifact."""
 
     source_case: str
     source_form_functional: str
@@ -780,7 +781,7 @@ def consume_source_form_artifacts(
     arrival: SourceFormArtifactArrival,
     output_directory: str | Path,
 ) -> dict[str, object]:
-    """Write only the explicitly selected source-form media and receipt."""
+    """Write only the explicitly selected representative media and receipt."""
 
     values = consume_named_tensor_arrival(arrival.values)
     identity = arrival.identity

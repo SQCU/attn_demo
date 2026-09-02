@@ -229,9 +229,11 @@ feature.
 - [x] Training-series scope, trajectory, and retention consume one typed exact
   evaluation-report parser/binder; no tool-local report parser or repeated
   aggregate-report read remains. (R73, R77, R80)
-- [x] One packed selected-row cache and source route owns bounded target-value
-  materialization. Decoder comparison, complete baseline, and Haar target
-  presentation share each acquired span. (R50, R73, R77, R81)
+- [x] One packed selected-row cache and source route owns bounded coefficient-
+  target materialization. Decoder comparison and the complete coefficient
+  baseline share each acquired span. Haar presentation independently
+  materializes the full source-authored terminal target; only reconstruction
+  folds the selected decoder spans. (R50, R73, R77, R81)
 - [x] Both training policies serialize and publish their distinct checkpoint
   envelopes through one shared checkpoint-state and atomic artifact authority.
   (R73, R76, R80)

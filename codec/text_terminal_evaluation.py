@@ -2,9 +2,9 @@
 
 This terminal application makes no claim that text is ontologically raster.
 Text scene analysis remains coefficient-native; the module begins only after
-the selected basis synthesis and source-form publisher have produced target
-and reconstruction pages.  It adds no renderer, coefficient path, model path,
-or artifact publisher.
+the source integration has materialized the complete authored target and the
+selected model rows have synthesized the reconstruction page.  It adds no
+renderer, coefficient path, model path, or artifact publisher.
 """
 
 from __future__ import annotations

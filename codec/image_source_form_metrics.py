@@ -171,7 +171,7 @@ def image_source_form_interpretation(
     *,
     functional: SampledFieldSourceFormFunctional,
 ) -> TaskBasisInterpretation:
-    """Measure spatial and colour fidelity on native synthesized images."""
+    """Measure spatial and colour fidelity against full source-authored images."""
 
     target_documents = packed_sampled_field_documents(target)
     reconstruction_documents = packed_sampled_field_documents(reconstruction)

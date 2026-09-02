@@ -66,7 +66,7 @@ def packed_field_source_form_interpretation(
     additional_compatibility: bool = True,
     additional_document_metrics: tuple[tuple[str, torch.Tensor], ...] = (),
 ) -> TaskBasisInterpretation:
-    """Measure the named source-form relation after exact source synthesis."""
+    """Measure a full source-authored target against named reconstruction."""
 
     match (
         sampled_field_domains_equal(target.geometry, reconstruction.geometry)

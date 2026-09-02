@@ -20,8 +20,9 @@ uniform source draws; its objective and backward contain no autoembedding
 term. Autoembedding is a separate trunk-free policy over the production
 `c_in`, coefficient embedding, coefficient unembedding, and `c_out`. Either
 policy may publish only documents/second, loss, `d_loss/d_second`, MSE,
-channel-histogram-KL generalization, and selected source-form
-target/reconstruction/`4 * (target - reconstruction)` artifacts.
+channel-histogram-KL generalization, and full source-form
+target/reconstruction/`4 * (target - reconstruction)` artifacts for selected
+representative documents.
 
 ## User authority
 
