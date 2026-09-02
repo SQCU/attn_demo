@@ -251,12 +251,57 @@ feature.
   root-level Morton demonstration are absent; coefficient archive storage and
   orthonormal Haar analysis each have one canonical owner and are presented to
   consumers through `src.data.header`. (R13)
-- [x] Codec, tool, model, and source consumers import header-owned coefficient
-  concepts from `src.data.header`, not their implementation modules. (R13)
+- [~] Codec, tool, model, and source consumers import header-owned coefficient
+  concepts from `src.data.header`, not their implementation modules. The Haar
+  layout compiler remains a direct implementation-module import and must be
+  admitted through the header after its circular dependency is removed. (R13,
+  R84)
 - [x] Codec synthesis consumers import exact audio/Haar duals and generic
   finite-product synthesis through the header; motion and pulse no longer
   publish argument-reversing synthesis aliases. (R22)
-- [x] Orphan CDF97, image-serialization, raster-geometry, CPU coefficient,
-  source-sampling AOT, Dragon/TinyStories native, and AVC/video-bitstream
-  alternatives and artifacts are absent rather than retained as fallbacks.
-  (R26)
+- [~] Orphan CDF97, image-serialization, raster-geometry, CPU coefficient,
+  source-sampling AOT, and AVC/video-bitstream alternatives are absent rather
+  than retained as fallbacks. Unreferenced TinyStories indexes, text repair
+  corpora, and their worker scripts remain tracked and violate the repository
+  and dataset-service boundaries. (R26, R84)
+
+## Second repository-wide elimination ledger, 2026-09-01
+
+The following unchecked rows are the concrete defects retained by R84. A row
+becomes complete only after every caller uses the surviving authority and the
+competing carrier, implementation, configuration, or artifact is deleted.
+
+- [ ] Selection precedes source-value acquisition for value-free PDFs; learned
+  full-frontier realization performs at most one bounded complete-value fold
+  and seeds the selected-row cache from that fold.
+- [ ] One packed materialization owns each microbatch; source groups retain
+  compact spans rather than duplicate packets or per-document source strings.
+- [ ] `pack_basis_encoder_packets` owns singleton and plural packet routing.
+- [ ] A checkpoint envelope is bound and scanned for finiteness exactly once,
+  and the bound product flows through training-series evaluation.
+- [ ] Ordinary backbone and autoembedding policies share one optimizer,
+  telemetry, checkpoint-envelope, and initial/middle/final lifecycle owner.
+- [ ] Autoembedding closes the same retained initial/middle/final evaluation
+  and figure relation rather than bypassing evidence rendering.
+- [ ] Evaluation reports and representative-artifact receipts have one typed
+  parser/serializer authority; raw mappings are not retained and reparsed.
+- [ ] Dataset artifact publication and dataset-reference parsing each have one
+  source-neutral owner used by audio media, Opus donors, and frozen estimators.
+- [ ] Source-owned, fine-to-coarse, current-frontier, and frozen-online PDF
+  names denote distinct operations; no producer is a silent semantic alias.
+- [ ] Audio source and donor analysis use one complete-row request compiler;
+  the Opus telescope does not repeatedly transform the terminal reference.
+- [ ] Selected-rate, row-energy, and prior-evidence products retain only fields
+  consumed by an identified model, metric, or artifact boundary.
+- [ ] Sampled-field error reduction and evaluation-functional identity each
+  have one owner, including audio compatibility as an explicit operand.
+- [ ] Video encoding completes through the neutral atomic path transaction;
+  source-form publishers do not add three transport-only wrappers.
+- [ ] Remote retention formats, repository references, artifact digests,
+  controller invocation binding, and terminal receipt handling are singular.
+- [ ] Repeated configuration imports/loads, literal reducers, file digests,
+  clone callbacks, public one-call aliases, and dead implementations are
+  removed or subsumed into their actual owners.
+- [ ] Out-of-bound text-era data, worker scripts, tracked partial transfers,
+  and duplicate report/figure media are removed without deleting the retained
+  authoritative evidence or any live task-basis feature.

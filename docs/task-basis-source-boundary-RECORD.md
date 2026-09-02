@@ -2964,3 +2964,59 @@ Evidence boundary — caller and exact-name searches plus `git diff --check`
 only. Source and configuration were not executed, no test or fixture was
 created, and pytest was not invoked. No training, evaluation, dataset build,
 artifact publication, or four-source acceptance claim is made.
+
+## R84 — 2026-09-01 — second whole-repository authority review
+
+Authority — User, 2026-09-01:
+
+> "code review the entire repository for inlining, code duplication, feature duplication, ambiguity of authority, or 'fallback' code."
+
+Continuation authority — User, 2026-09-01:
+
+> "wipe out these bihs. document this previous turn in repo. thereafter i want a total elimination of all 16 issues, then the 'additional concrete duplications' eliminated as well. there should be a substantial reduction in the volume of source code, documentation, 'tests', 'scripts', 'helpers', etcetera. this does not entail the removal of features and you and i both know it."
+
+Review evidence — the clean tracked tree at revision `3ec401f6` contains 410
+files, including 120 Python sources (41,326 lines), 77 JSON configurations or
+artifacts, and 43 Markdown documents. Three independent static reviews covered
+coefficient/data authority, training/evaluation/publication, and public/dead
+surfaces. Exact-name searches, AST body comparison, import inspection,
+configuration inspection, and tracked-artifact identity comparison established
+the sixteen-family elimination ledger appended to the AGENDA.
+
+The highest-impact contradictions are literal. Source analysis reads every
+complete coefficient before the PDF-plus-budget selection, and learned
+full-frontier realization reads it again. Per-source prepared packets coexist
+with their packed copy. Checkpoint loading binds and discards a verified
+product before evaluation binds and scans it again. The two trainers retain
+separate optimizer, telemetry, checkpoint-envelope, and checkpoint-lifecycle
+implementations. Report outputs and representative artifacts are written and
+then independently reparsed by trajectory and retention code. Audio source and
+Opus donor paths separately lower the same complete-row request, and the donor
+telescope repeatedly transforms its terminal reference.
+
+The review also corrected two prior completion statements. The Haar task-basis
+module imports `compile_haar_task_basis_layout` directly from its implementation
+module because the header does not export it. The claimed deletion of
+TinyStories-era material is false: tracked `data/indexes` and `data/splits`
+occupy approximately 172 MiB and 86 MiB respectively, have no live caller, and
+sit outside both the repository boundary and dataset-service authority.
+Tracked `.rsync-partial` evidence and byte-identical report/figure media add
+further competing artifact locations.
+
+The review deliberately excludes required specialization: source-owned audio,
+motion, pulse-echo, and Haar analysis/synthesis laws; immutable Opus decoding;
+and explicitly selected terminal image/video/audio presentation. No per-source
+branch was found in `src/dnn`, and no dataclass, root-level Morton/transform
+implementation, `CoefficientBatch` model ingress, or exception-driven runtime
+fallback remains.
+
+One clean detached ws-2 diagnostic imported the Haar compiler from its current
+implementation module and lowered shapes `(5,7)`, `(8,4)`, `(1,1)`, and
+`(3,2)`: expected and actual row counts were `[35,32,1,6]`, with 74 total rows,
+51 edges, zero parent-stage inversions, and zero cross-document edges. The
+failed preceding header import is the authority defect; the lowering algebra
+itself is not rejected.
+
+No source or configuration was changed during the review, no test or fixture
+was created, and pytest was not invoked. R84 makes no completion claim: every
+unchecked AGENDA row is an implementation/deletion ticket.
