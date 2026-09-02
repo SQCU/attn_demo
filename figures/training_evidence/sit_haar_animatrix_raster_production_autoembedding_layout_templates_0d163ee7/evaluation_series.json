@@ -2,18 +2,18 @@
   "format": "sit_task_basis_evaluation_series_v25_document_row_budget_distribution_model_reconstruction_mse_histogram_kl",
   "status": "complete",
   "evaluation_scope": "single_source",
-  "checkpoint_directory": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2",
+  "checkpoint_directory": "runs/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7",
   "configuration": "configs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2.json",
   "checkpoints": {
-    "initial": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/initial.pt",
-    "middle": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/middle.pt",
-    "final": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/final.pt"
+    "initial": "runs/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/initial.pt",
+    "middle": "runs/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/middle.pt",
+    "final": "runs/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/final.pt"
   },
   "reports": {
-    "initial": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/initial/eval.json",
-    "middle": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/middle/eval.json",
-    "final": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/final/eval.json"
+    "initial": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/initial/eval.json",
+    "middle": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/middle/eval.json",
+    "final": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/final/eval.json"
   },
-  "training_trajectory": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/training_trajectory.json",
+  "training_trajectory": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/training_trajectory.json",
   "maximum_training_seconds": 600.0
 }

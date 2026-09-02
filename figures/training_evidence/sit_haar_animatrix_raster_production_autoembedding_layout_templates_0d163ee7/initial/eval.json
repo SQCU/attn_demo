@@ -1,7 +1,7 @@
 {
   "format": "sit_task_basis_evaluation_v25_document_row_budget_distribution_model_reconstruction_mse_histogram_kl",
   "checkpoint_format": "sit_task_basis_production_autoembedding_v1_fp32_master_population_rms",
-  "checkpoint": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/initial.pt",
+  "checkpoint": "runs/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/initial.pt",
   "checkpoint_configuration_reference": "configs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2.json",
   "training_contract_sha256": "68a05b883e88e5964d156b37c26450eaaa467452308baca7bfb6931cf05f7ead",
   "training_state": {
@@ -6334,6 +6334,6 @@
     "nonfinite_element_count": 0
   },
   "member_reports": {
-    "haar_animatrix_raster": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/eval.json"
+    "haar_animatrix_raster": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/eval.json"
   }
 }

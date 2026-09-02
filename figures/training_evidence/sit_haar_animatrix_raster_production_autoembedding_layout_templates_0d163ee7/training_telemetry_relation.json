@@ -4,7 +4,7 @@
   "received_at": "2026-09-02T11:53:51.704785+00:00",
   "invocation_sha256": null,
   "telemetry_prefix_sha256": "052666a035eca2e5103cbb4e1fe547c73189254313778347fa9d371e8cc29a5c",
-  "telemetry": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/training.jsonl",
+  "telemetry": "runs/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/training.jsonl",
   "series": [
     {
       "name": "documents_per_second",
@@ -98,9 +98,9 @@
     }
   ],
   "figures": [
-    "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/training_overview.png"
+    "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/training_overview.png"
   ],
-  "overview_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/training_overview.png",
+  "overview_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/training_overview.png",
   "latest_training_step": 11,
   "latest_training_seconds": 611.2080264240503
 }

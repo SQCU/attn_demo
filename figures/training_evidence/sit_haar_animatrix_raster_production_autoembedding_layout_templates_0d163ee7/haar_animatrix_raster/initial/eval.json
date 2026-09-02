@@ -1,7 +1,7 @@
 {
   "format": "sit_task_basis_evaluation_v25_document_row_budget_distribution_model_reconstruction_mse_histogram_kl",
   "checkpoint_format": "sit_task_basis_production_autoembedding_v1_fp32_master_population_rms",
-  "checkpoint": "runs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/initial.pt",
+  "checkpoint": "runs/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/initial.pt",
   "checkpoint_configuration_reference": "configs/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2.json",
   "training_contract_sha256": "68a05b883e88e5964d156b37c26450eaaa467452308baca7bfb6931cf05f7ead",
   "training_state": {
@@ -6421,9 +6421,9 @@
               "source_identity": 0,
               "document_index": 0,
               "source_form_images": {
-                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_0_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_0_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_0_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_0_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_0_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_0_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
               },
               "native_shape": [
                 798,
@@ -6433,7 +6433,7 @@
                 213,
                 512
               ],
-              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_0_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_0_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
             },
             {
               "case": "source_form_representative_v1",
@@ -6441,9 +6441,9 @@
               "source_identity": 144,
               "document_index": 1,
               "source_form_images": {
-                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_144_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_144_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_144_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_144_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_144_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_144_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
               },
               "native_shape": [
                 802,
@@ -6453,7 +6453,7 @@
                 215,
                 512
               ],
-              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_144_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_144_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
             },
             {
               "case": "source_form_representative_v1",
@@ -6461,9 +6461,9 @@
               "source_identity": 288,
               "document_index": 2,
               "source_form_images": {
-                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_288_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_288_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_288_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_288_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_288_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_288_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
               },
               "native_shape": [
                 802,
@@ -6473,7 +6473,7 @@
                 215,
                 512
               ],
-              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_288_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_288_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
             },
             {
               "case": "source_form_representative_v1",
@@ -6481,9 +6481,9 @@
               "source_identity": 432,
               "document_index": 3,
               "source_form_images": {
-                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_432_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_432_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_432_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_432_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_432_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_432_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
               },
               "native_shape": [
                 802,
@@ -6493,7 +6493,7 @@
                 215,
                 512
               ],
-              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_432_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_432_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
             },
             {
               "case": "source_form_representative_v1",
@@ -6501,9 +6501,9 @@
               "source_identity": 576,
               "document_index": 4,
               "source_form_images": {
-                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_576_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_576_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_576_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_576_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_576_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_576_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
               },
               "native_shape": [
                 802,
@@ -6513,7 +6513,7 @@
                 215,
                 512
               ],
-              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_576_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_576_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
             },
             {
               "case": "source_form_representative_v1",
@@ -6521,9 +6521,9 @@
               "source_identity": 720,
               "document_index": 5,
               "source_form_images": {
-                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_720_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_720_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_720_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_720_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_720_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_720_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
               },
               "native_shape": [
                 802,
@@ -6533,7 +6533,7 @@
                 215,
                 512
               ],
-              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_720_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_720_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
             },
             {
               "case": "source_form_representative_v1",
@@ -6541,9 +6541,9 @@
               "source_identity": 864,
               "document_index": 6,
               "source_form_images": {
-                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_864_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_864_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_864_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_864_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_864_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_864_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
               },
               "native_shape": [
                 802,
@@ -6553,7 +6553,7 @@
                 215,
                 512
               ],
-              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_864_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_864_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
             },
             {
               "case": "source_form_representative_v1",
@@ -6561,9 +6561,9 @@
               "source_identity": 1008,
               "document_index": 7,
               "source_form_images": {
-                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_1008_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_1008_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
-                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_1008_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+                "target": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_1008_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_1008_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_1008_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
               },
               "native_shape": [
                 802,
@@ -6573,7 +6573,7 @@
                 215,
                 512
               ],
-              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902_r2/haar_animatrix_raster/initial/artifacts/source_identity_1008_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              "rgb_histogram_figure": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_layout_templates_0d163ee7/haar_animatrix_raster/initial/artifacts/source_identity_1008_fine_to_coarse_log_linear_complete_coefficient_rows_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
             }
           ],
           "publication_case": "model_reconstruction"
