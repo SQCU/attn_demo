@@ -5,6 +5,7 @@
     }
   ],
   "training": {
+    "policy": "complete_autoencoder",
     "maximum_training_seconds": 600.0,
     "telemetry_every_steps": 4,
     "optimizer": {

@@ -8,7 +8,7 @@ from typing import NamedTuple
 import torch
 
 from codec.task_basis_checkpoint_state import bind_task_basis_checkpoint_envelope
-from codec.task_basis_configuration import DTYPES
+from codec.task_basis_configuration import dtype_from_name
 from src.data.header import (
     DatasetDiscoveryConfig,
     FrozenEpsilonZTCModelArtifactCatalog,
@@ -43,7 +43,10 @@ def _bound_frozen_epsilon_ztc_checkpoint_contract(
     envelope: Mapping[str, object],
     authority: FrozenEpsilonZTCModelAuthority,
 ) -> tuple[Mapping[str, object], Mapping[str, object], Mapping[str, object]]:
-    bound = bind_task_basis_checkpoint_envelope(envelope)
+    bound = bind_task_basis_checkpoint_envelope(
+        envelope,
+        "complete_autoencoder",
+    )
     match (
         authority.training_contract_sha256 == bound.training_contract_sha256,
         authority.model_configuration_sha256
@@ -100,7 +103,9 @@ def open_frozen_epsilon_ztc_online_runtime(
         model = build_task_basis_codec(
             model_configuration,
             device=target,
-            dtype=DTYPES[str(model_configuration["dtype"])],
+            dtype=dtype_from_name(
+                model_configuration["dtype"], "frozen model dtype"
+            ),
         )
         model.load_state_dict(model_state, strict=True)
     model.eval()

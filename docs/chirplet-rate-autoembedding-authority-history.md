@@ -2158,6 +2158,17 @@ layout was connected and is frozen here before intervention:
     the old types, exports, and field names; aliases or forwarding properties
     would preserve the ambiguity and are not a refactor.
 
+    **Resolved nomenclature follow-up, 2026-09-03.** The bounded weighted-race
+    result is now `RacePrefix` whether its PDF is blockwise or dense, and its
+    sole constructor is `race_prefix`. The blockwise PDF value is `BlockPDF`.
+    The false `PackedCompactCoefficient` prefixes and their private long-form
+    implementations are absent rather than aliased. Checkpoint evaluation
+    retains one `_SelectionCoordinate(selection, replay_seed)` intact through
+    one `_SelectionFold`, and evidence serialization uses `selection_mapping`.
+    The PDF/budget pair remains exactly `Selection(pdf, budget)`; replay state
+    has not become a third selection operand. This is static source evidence;
+    repository source and configuration were not executed.
+
 93. **COMPACT-REPEATED-SEGMENT-01 — the shared compact race admits only one
     contiguous, single-stage interval per block.** Canonical finite-product
     order is document, root, pyramid emission, node, frequency. For roots with
@@ -2615,6 +2626,26 @@ owns.  The following defects are named before intervention.
      interpretations, and population measurement on the one compact plan and
      acquisition flow, then delete the competing phase wrappers rather than
      renaming them.
+
+     **Ticket 32 intervention plan.** `task_basis_source_operations` will own
+     one `SourcePlan` construction for both ordinary and standalone
+     autoembedding. Ordinary selection will lower each compact plan directly
+     into one final `PreparedTaskBasisSource` containing the retained source
+     authority, complete target relation, encoder packet, and terminal target;
+     the public analyzed/measured/realized/prepared phase chain and its exports
+     will be deleted. Population measurement will consume the same explicit
+     expansion and complete-cover operation directly from the compact plan,
+     without constructing a parallel phase product.
+
+     **Resolved 2026-09-03 (static source intervention).** `SourcePlan` is now
+     the one compact source/group binding shared by ordinary autoencoding,
+     standalone autoembedding, checkpoint evaluation, and population
+     measurement. Ordinary and evaluation preparation lower it directly into
+     `PreparedTaskBasisSource`; the analyzed, measured, realized, and singleton
+     prepared-autoencoding products and their call/export surfaces are absent.
+     Population measurement invokes the same compact-plan explicit expansion,
+     coefficient boundary, and complete-cover owners without constructing a
+     parallel source phase. Repository source was not executed.
 143. **CHECKPOINT-POLICY-WRAPPER-01 — checkpoint policy is encoded in pairs of
      forwarding entry points.** Separate task and autoembedding load functions
      forward one private loader with a policy tag; separate session openers do
@@ -2674,6 +2705,22 @@ owns.  The following defects are named before intervention.
      drive reductions. A physical cover boundary may incidentally coincide
      with a document boundary, but singleton execution is not part of the
      coefficient or batch contract.
+
+     **Ticket 32 intervention plan.** The complete-cover owner will enumerate
+     bounded consecutive row intervals over the packed relation, derive every
+     covered document from `PackedBasisRowLayout.document_ids`, and issue one
+     finite-product request for the whole heterogeneous interval. Population
+     reduction will partition each returned cover by those retained document
+     IDs rather than bisecting the cover start and assigning all rows to one
+     document. The per-document finite-product acquisition loop is deleted.
+
+     **Resolved 2026-09-03 (static source intervention).** Complete acquisition
+     now advances bounded consecutive row intervals, preserves document
+     boundaries when capacity permits, and submits each finite-product interval
+     as one packed value request. Population measurement passes the selected
+     rows' `document_ids` into its tensor reduction and no longer assigns a
+     cover to one document or loops over singleton document acquisitions.
+     Repository source was not executed.
 150. **TERMINAL-TARGET-REACQUISITION-01 — three source targets are read again
      after decoding.** Checkpoint evaluation retains the Haar terminal source
      during complete acquisition, while audio, motion, and pulse-echo reacquire
@@ -2681,6 +2728,24 @@ owns.  The following defects are named before intervention.
      must retain the configured terminal target once in
      `PreparedTaskBasisTarget`; terminal synthesis and metrics consume that
      product without a source-specific second transport pass.
+
+     **Ticket 32 intervention plan.** Evaluation-requested terminal forms are
+     acquired in the same source preparation operation that folds complete
+     coefficient covers. Audio's one retained `PackedSampledFields` supplies
+     both its target and coefficient-row reads; motion and pulse retain their
+     source-authored `PackedSampledFields` before decoder execution. Output
+     interpretation consumes only `PreparedTaskBasisTarget` and may not reopen
+     any source or plan.
+
+     **Resolved 2026-09-03 (static source intervention).** Evaluation-only
+     preparation acquires each terminal target once and retains it in
+     `PreparedTaskBasisTarget`. Audio PCM is converted at acquisition to the
+     shared rank-one `PackedSampledFields` carrier and supplies its complete-row
+     analysis; motion and pulse retain the source-authored sampled fields.
+     Their interpretation paths consume only the retained target and finalized
+     synthesis and contain no source materialization call. The former
+     audio-or-sampled-field terminal union is deleted from shared core.
+     Repository source was not executed.
 151. **EDGE-INPUT-ROW-ORDER-01 — canonical epsilon inputs were assigned node
      IDs from causal row order.** `_edge_input_layout` materializes canonical
      rows and values with `arange(N)` storage positions, then overwrites their
@@ -2758,6 +2823,17 @@ owns.  The following defects are named before intervention.
      `remote_experiment`. Delete the generic function/module. Catch only the
      specifically retryable transport or publication failures at their owning
      operations; validation failures remain fatal.
+
+     Resolved statically on 2026-09-03. `tools/direct_style.py` and its
+     arbitrary-callable optional-string result are deleted. The controller
+     retries only `IslandUnreachable`, `RemoteStateTransportError`,
+     `ArtifactTransportError`, and `RetentionTransportError` at those exact
+     operation sites. A failed state SSH command raises the concrete transport
+     exception; malformed state output remains the fatal `UnknownJob` result.
+     Local telemetry reads and figure publication are not transport and cross
+     the controller boundary unchanged and fatal. Manifest, receipt,
+     configuration, and retained-evidence validation failures do the same; the
+     former catch-everything logging branch is absent.
 163. **DUPLICATE-EXPERIMENT-LAUNCHER-01 — policy is encoded in two scripts and
      their filenames.** The standard and autoembedding experiment launchers
      duplicate CLI, training-series discovery, and evaluation, while
@@ -2765,6 +2841,21 @@ owns.  The following defects are named before intervention.
      Use one runner whose pure-data configuration selects the training policy,
      migrate configurations/controller dispatch, and delete both old wrappers
      and filename cases without conflating the two training algorithms.
+
+     Resolved statically on 2026-09-03. The two wrapper scripts and all six
+     leaf `workload_tool` filename fields are deleted. The standard and
+     autoembedding training fragments now author `training.policy` as
+     `complete_autoencoder` and `production_autoembedding`, respectively. One
+     `tools/run_sit_task_basis_training.py` structurally selects the existing
+     distinct trainer, then invokes the shared retained-series evaluator with
+     that same policy. The controller launches only this fixed runner and uses
+     the configuration policy directly for telemetry format; `RemoteWorkload`
+     and both executable-name dispatch tables are absent. The algorithms
+     themselves remain separate, export `train`, and expose no coequal
+     command-line entry points. The checkpoint-policy authority owns the one
+     policy-to-telemetry-format projection consumed by both the controller and
+     retained-series evaluator. This is static source evidence; no repository
+     source or test was executed before commit.
 164. **METRIC-COMPATIBILITY-DEFAULT-01 — domain equality hides a predicate
      behind a default.** `field_temporal_metric_relation` defaults
      `additional_compatibility=True`; audio supplies its real sample-rate law
@@ -2775,6 +2866,413 @@ owns.  The following defects are named before intervention.
      `coordinate_axes or dense_axes`, conflating absence with an explicitly
      empty relation. Require a structural dense-versus-declared-axis operand,
      or require authored axes at every call, and delete the truthiness fallback.
+166. **FINITE-EXPLICIT-ROOT-SERIAL-01 — the sole explicit expansion still
+     loops over every causal root and emission.** Moving the old complete-row
+     materializer into `_explicit_rows` made its name private but preserved a
+     `document_groups × groups × repeat_count × emissions` Python traversal,
+     with GPU allocation/appends per root/emission before one global lowering
+     sort. The compact authority already represents repeated roots affinely and
+     `unrank_finite_product_rows` lowers arbitrary canonical row identities.
+     Form the complete canonical identity relation once, use that shared affine
+     unrank to obtain address/root/stage/coordinate columns, and lower the
+     packed result; delete the root-serial expansion rather than relocating it.
+167. **EPSILON-UNBOUNDED-CARRIER-01 — a parallel logical edge field is executed
+     as one unbounded physical tensor.** Standard training always evaluates
+     epsilon-ZTC, while `task_basis_document_execution_workspace` sizes its
+     workspace to at least the complete censored sequence length and
+     `execute_epsilon_ztc_field` materializes all H-rank K/V rows, shallow QKV,
+     and the eight-layer deep backbone in one physical span. A logical ragged
+     batched field over every present edge does not authorize an
+     `N×H`/`N×3H` carrier for the entire heterogeneous microbatch. Preserve one
+     parallel causal field relation, but execute bounded row spans through the
+     shared workspace and write their edge outputs into the final packed field
+     product; physical capacity is not task semantics.
+168. **EPSILON-DEGREE-PADDING-01 — edge attention transposition discovers a
+     host maximum and pads every key block to it.** The epsilon estimator reads
+     maximum candidate degree to the host, first globally stable-sorts every
+     observed query/key block pair, then allocates a `key_blocks × max_degree`
+     relation. Present CSR edges already carry exact ragged cardinality. Use
+     their counts/offsets/owners directly in bounded attention lowering and
+     delete the full pair sort, host maximum, and rectangular degree padding.
+
+     **Ticket 26 intervention: capacity-bounded present-edge CSR covers.**
+     Compile one device-side successor schedule from the present candidate CSR,
+     document offsets, local causal-cone starts, and the configured physical row
+     capacity. Each emitted cover owns a consecutive, nonempty candidate span
+     inside one document, no more than one configured query block, plus exactly
+     the causal K/V cone needed by those candidates. The covers are disjoint in
+     candidate space and their union is the complete edge relation; they neither
+     recur on a prior field value nor omit an edge. With one query block per
+     physical cover, its exact query-to-key-block relation is lowered directly:
+     live K/V blocks point to query block zero and the inverse relation has
+     degree at most one. This deletes global pair sorting, host maximum-degree
+     discovery, and rectangular degree padding while preserving the literal
+     per-query parent and context mask.
+
+     Concretely, vectorized `searchsorted` first assigns every candidate start
+     its maximal legal successor. Fixed-count pointer doubling then computes
+     reachability in that already-computed successor forest, so it only selects
+     the partition cuts in parallel; it is not a recurrence in model states,
+     estimator outputs, documents, or edge values. Folding those independent
+     physical covers back at their original candidate positions is therefore
+     exactly the same one-shot logical field evaluation.
+
+     The bounded carrier and cotangent-replay construction is recovered from
+     `620f3f7c` (`bound task-basis H-rank execution to causal spans`); the
+     device-authored successor-forest partition is recovered from `052c973c`
+     (`Parallelize epsilon field and sampled budget reductions`). Commit
+     `3ef8702c` removed that bounded execution while unifying selection and edge
+     inference; its parent is therefore the last intact reference for the
+     schedule/replay algebra, not authority for the later unbounded carrier.
+
+     The intervention sites are
+     `src/dnn/modules/epsilon_ztc_estimator.py` (bounded one-query-block mask and
+     candidate-span objectives), `src/dnn/modules/task_basis_operations.py`
+     (successor schedule, span-local sequence remapping, bounded field
+     execution, and capacity-owned workspaces), `tools/train_sit_task_basis.py`
+     (span-local deep cotangent replay and shallow/deep objective accumulation),
+     `codec/sit_task_basis_checkpoint_evaluation.py` (configured evaluation
+     capacity), and `codec/task_basis_source_operations.py` (configured
+     source-PDF capacity). The final packed shallow/deep products remain one
+     logical field indexed by the original global candidate relation.
+
+     The current implementation now follows that construction. The only
+     retained full-field carriers are the two scalar field columns required by
+     downstream PDF realization and decoder conditioning; H-rank states, raw
+     inputs, QKV, attention block relations, and deep autograd graphs die with
+     each yielded cover. Training records router loads on the first deep pass,
+     replays the same bounded cone only for its state cotangent without a second
+     receipt, and then releases it before the next cover. This closure has been
+     reviewed by static source comparison and diff validation only; repository
+     source and tests were not executed.
+169. **TRAINING-TELEMETRY-CADENCE-DROPPED-01 — the configured publication
+     cadence is ignored.** The ten-minute training configuration declares
+     `telemetry_every_steps`, but the current trainer scalarizes loss, performs
+     a CUDA synchronization, and emits telemetry after every optimizer update.
+     The predecessor of `65f97f1c` read the cadence and conditioned
+     publication. Restore that configuration-owned cadence and keep ordinary
+     updates free of publication-only scalarization and synchronization.
+170. **TRAINING-DOUBLE-SYNCHRONIZE-01 — consecutive updates retain two global
+     barriers.** The trainer synchronizes after one update and again before the
+     next timed update even though no asynchronous work intervenes that needs a
+     second fence. Retain the synchronization that closes an explicitly timed
+     or published interval and delete the redundant leading barrier; do not
+     make a controller or liveness ceremony out of timing.
+171. **CAPACITY-PARTITION-QUADRATIC-01 — physical span cutting repeatedly
+     searches the entire remaining logical tail.** `local_causal_cones`
+     recomputes all prefix-union sizes for every emitted span and converts the
+     chosen device scalar to a host integer each iteration, producing worst
+     case quadratic work plus one synchronization per cut. Compile the
+     monotone capacity partition once with bounded device-side scans and retain
+     its offsets; do not rediscover every suffix after each cut.
+172. **LOCAL-CONE-RECOMPILE-01 — the same causal dependency cones are compiled
+     at scheduling and again for every execution span.** Encoder continuation,
+     decoder, and dependency paths repeatedly call
+     `packed_causal_recompute_span` over the full available relation, while
+     `local_causal_predecessor_starts` also host-reads a document maximum.
+     Retain the compiled cone/start relation with the schedule and slice it for
+     execution; document offsets already own the document count.
+173. **COMPLETE-FOLD-RETAINED-RESCAN-01 — every complete cover scans the full
+     retained selection.** The selected canonical positions are sorted, yet
+     `_fold_task_basis_source_complete_values` builds a full Boolean membership
+     mask for each cover. Use two `searchsorted` interval bounds and slice the
+     retained relation once; work must scale with retained rows plus covers,
+     not their Cartesian product.
+174. **LOSS-DENOMINATOR-REFOLD-01 — an invariant complete-row scalar count is
+     reduced for every decoder span.** Compute the value-loss denominator once
+     per packed microbatch from the prepared layout and reuse it across spans;
+     decoder physical partitioning does not redefine the task population.
+175. **SELECTED-MEMBERSHIP-RESORT-01 — decoder spans repeatedly rebuild the
+     same selected-row membership index.** Selection is sorted once during
+     decoding preparation, but dependency execution and lazy value overlay
+     rebuild/sort equivalent membership relations for every span. Retain one
+     canonical complete-row-to-selected-row index in the prepared decoding
+     product and slice/query it without repeated sorting.
+176. **HAAR-EXPLICIT-COMPACT-RECOMPILE-01 — explicit decoder expansion rebuilds
+     the compact Haar authority it already owns.** `_explicit_layout` calls
+     `complete_haar_document_support`, scalarizing shapes/levels per document,
+     then `compile_explicit_haar_task_basis_layout` invokes the uncached compact
+     compiler again from host lists before global lowering. Expand the retained
+     `PackedCompactHaarTaskBasisLayout` directly into the necessary explicit
+     decoder topology; do not recompile its planes, blocks, stages, or support.
+177. **COMPACT-EXPLICIT-RECLOSURE-01 — an already closed compact selection is
+     closed again over the explicit graph.** After projecting compact canonical
+     row identities through the explicit swizzle, `realize_task_basis_sources`
+     calls `select_rows`, which builds a full-node mask and invokes ancestor
+     closure again. The compact selector already proved closure. Induce the
+     explicit selected topology directly from the projected retained nodes and
+     delete the redundant full-graph closure pass.
+178. **ENCODER-ROUTER-RECEIPT-FORWARD-01 — router accounting buys a discarded
+     whole-encoder traversal.** `execute_packed_task_basis_forward` runs every
+     selected encoder row under no-grad solely to populate expert-load counts;
+     decoder dependency spans subsequently execute their required encoder rows
+     and replay them with gradients. Activation recomputation is the bounded
+     memory contract, but the additional whole pass is not model algebra.
+     Count each owned logical row during the real/checkpointed traversal and
+     delete the receipt-only encoder forward.
+179. **ROUTER-REPLAY-SNAPSHOT-01 — every dependency replay clones and restores
+     all layer load counters.** `recompute_packed_causal_transformer_without_load_receipt`
+     performs per-layer tensor clones and copy-backs solely to suppress double
+     accounting. Provide a count-disabled replay or explicit ownership mask so
+     replayed activations cannot mutate the receipt, and delete the snapshot
+     launches.
+180. **CAUSAL-UNION-DYNAMIC-COMPACTION-01 — bounded execution first creates a
+     dynamic compact relation and then a fresh padded carrier.** `union_rows`
+     uses CUDA `nonzero` to discover a variable run count for every recompute
+     span; `capacity_padded_span_operands` immediately allocates and zeros a new
+     `[capacity,H]` tensor. Let the capacity-owned workspace retain bounded
+     positions, states, and terminal masks directly. Fixed physical capacity
+     is required; per-call dynamic compaction, host sizing, allocation, and
+     padding are not.
+
+     **Ticket 31 intervention: compiled monotone causal-cover CSR.** For one
+     immutable packed logical layout, compile the one-layer predecessor map
+     from the supplied document offsets (never a host-read maximum document
+     ID), compose it to the configured layer depth once, and retain the exact
+     cone start of every present row. For any sorted owned-row relation, the
+     incremental union interval of request `i` begins at
+     `max(cone_start[i], owned[i-1] + 1)`, except that the first row of a cover
+     begins at its own cone start. Its length is nonnegative (repeated endpoint
+     requests add no dependency rows) and the charged prefix is monotone. One
+     vectorized `searchsorted` computes the maximal
+     legal successor of every possible cover start; fixed-count pointer
+     doubling over that precomputed successor forest selects all greedy cover
+     boundaries in parallel. This is schedule compilation, not model
+     recurrence or per-document execution.
+
+     Lower the selected boundaries once to packed input/output CSR:
+     `span_input_offsets` partitions all exact dependency positions,
+     `span_output_offsets` partitions the disjoint/exhaustive requested output
+     relation, and `output_input_positions` is its direct foreign key into each
+     span input. Reachable starts are exactly the successor of the preceding
+     reachable start (with the next nonempty request group beginning at the
+     preceding group's limit), so concatenating the ordered starts with the
+     final stop is the CSR offset law; it is not an inferred runtime property.
+     If one request plus its additional charge cannot fit, compilation retains
+     its exact `span_physical_row_counts` witness and the consuming boundary
+     validates the whole cover relation before yielding its first span, then
+     fails before any model execution. It is never admitted by widening or
+     truncating the configured capacity.
+
+     The forward pass, activation replay, receipt pass, decoder continuation,
+     and epsilon estimator slice their prepared schedule relation; none
+     recomputes cones or discovers union runs. Capacity-owned transformer
+     workspaces retain the fixed block-rounded state, logical-position,
+     document-ID, and terminal carriers. Each call overwrites their live prefix
+     and terminal rather than allocating and padding a fresh carrier.
+
+     Intervention sites are `src/data/local_causal_cones.py` (compiled layout,
+     vectorized successor partition, and input CSR),
+     `src/data/task_basis_document_execution.py` and `src/data/header.py`
+     (delete the alternate task-specific schedule/export),
+     `src/dnn/modules/capacity_execution.py` and
+     `src/dnn/modules/packed_causal_transformer.py` (capacity-owned carriers,
+     sole prepared-span executor, and deletion of dynamic recompilation),
+     `src/dnn/modules/sparse_packed_attention.py` (fixed carrier document
+     cardinality), the prepared encoder/decoder products, and
+     `src/dnn/modules/task_basis_operations.py` (compile each immutable encoder,
+     decoder, and censored epsilon layout once, then migrate every consumer).
+     The implementation now has only that schedule compiler and
+     `continue_packed_causal_transformer` executor. Receipt, epsilon deep
+     execution/replay, decoder continuation, and decoder-to-encoder dependency
+     replay pass intact prepared spans; the former tail partition, union-run,
+     recompute-span, and per-call padded-carrier APIs and exports are deleted.
+     This closure was checked by static source/diff inspection only; repository
+     source and tests were not executed.
+181. **FINITE-UNRANK-REPEATED-SCAN-01 — affine row unranking repeatedly scans
+     the entire requested relation.** `unrank_finite_product_rows` runs a full
+     Boolean comparison and dynamic `nonzero` for each document/run and again
+     for each emission; `_row_columns` repeats those document/run/emission
+     scans to form addresses. Complete explicit expansion therefore remains
+     proportional to requested rows times descriptor count even after deleting
+     the literal per-root loop. Compile compact run and emission interval ends
+     once, locate every requested row with segmented search, and gather/scatter
+     each output column in a bounded number of passes. One unrank result must
+     feed addresses and explicit coordinates without rescanning K for every
+     descriptor.
+
+     Resolved statically on 2026-09-03. The sole compact layout compiler now
+     retains one `_RowIndex`: global canonical run ends are monotone under the
+     already-authored document prefix plus each run's `complete_row_origin`,
+     and emission ends are monotone under one descriptor-space prefix plus
+     each emission's `generator_row_origin`. `unrank_finite_product_rows`
+     performs one `searchsorted` over each endpoint relation, gathers run and
+     emission operands, and calls the shared row-batched
+     `mixed_radix_coordinates` operation for axis positions before gathering
+     explicit coordinates. `_row_columns` consumes
+     that same unrank result and the packed coordinate/address axes in three
+     bounded scatter passes (node ordinal, declared coordinate columns, and
+     within-node columns); it contains no document, run, or emission loop and
+     no dynamic `nonzero`. `_explicit_rows`, bounded selection, epsilon edge
+     construction, audio PCM requests, and motion/pulse value requests all use
+     this one compact row index. The packed emission matrices are well-formed
+     because every emission of one compact finite-product functional has the
+     same declared support rank and address width; absent within-node address
+     lanes form an exact zero-width matrix, while padded absent lanes use a
+     masked safe address column. This is source inspection evidence only; the
+     repository source was not executed before commit.
+182. **TARGET-SOURCE-DYNAMIC-ROUTING-01 — every decoder span rediscovers its
+     contiguous source groups.** `materialize_task_basis_values` constructs a
+     row-sized source-position tensor and applies CUDA `nonzero` once per
+     configured source. Packed route offsets already declare contiguous source
+     ownership. Slice each source interval directly and acquire only its absent
+     subspan; do not dynamically compact a relation whose grouping is retained.
+183. **RETAINED-SELECTION-REVALIDATION-01 — realization host-checks a join it
+     just constructed.** `_realized_task_basis_source` search-sorts selected
+     identities into the retained cache and then calls `torch.equal`, forcing a
+     device Boolean synchronization to re-prove construction-owned alignment.
+     Make the retained-position join the sole construction and consume its
+     indices directly; malformed authority is rejected where it is authored,
+     not revalidated on every draw.
+184. **SERIALIZED-SWIZZLE-INVERSE-REBUILD-01 — immutable explicit layouts
+     rebuild their inverse row permutation on every selection projection.**
+     `serialized_row_positions` allocates and scatters an inverse over all
+     complete rows each time a bounded compact selection enters the decoder
+     layout. Retain the inverse beside the layout's existing forward swizzle at
+     layout construction and gather it directly; one immutable permutation has
+     one owner and two stored directions when both are repeatedly consumed.
+185. **DEAD-CONDITIONING-OMISSION-FOLD-01 — epsilon preparation computes an
+     unread O(N) telemetry product.** `prepare_epsilon_ztc_relation` always
+     invokes `encoder_conditioning_omission_counts`, compacting rejected nodes
+     and reducing complete and selected scalar counts, but
+     `PreparedEpsilonZTCRelation.conditioning_omissions` has no consumer.
+     Delete the field, fold, and export rather than preserving dead receipt
+     telemetry in every training cover.
+186. **EPSILON-FIELD-DEAD-RETENTION-01 — training retains full edge fields
+     after their backward has consumed them.** `_train_epsilon_ztc` detaches
+     and returns both shallow and deep O(E) fields; the packed cover rebuilds
+     `EpsilonZTCFieldExecution`, while the remaining forward reads only the
+     dependency physical-row count. Retain the scalar objective and execution
+     receipt needed after epsilon backward, release the fields and target
+     sequence before decoder spans, and keep full deep-field return only in the
+     distinct PDF-inference operation that consumes it.
+187. **GRADIENT-ACCUMULATOR-SPAN-SCAN-01 — every bounded backward triggers a
+     whole-model parameter traversal.** Metadata, epsilon, decoder, and encoder
+     dependency spans each call the external gradient accumulator; every
+     nonfinal call scans all buckets, foreach-adds all live gradients to FP32
+     storage, then loops over every parameter to clear `.grad`. Exact FP32
+     accumulation is required, but its cost must scale with live gradient
+     buckets rather than physical span count times the complete parameter
+     population. Use bucket/gradient hooks or coalesce disjoint retirements
+     while preserving FP32 accumulation; do not restore BF16 accumulation.
+188. **ATTENTION-CONFIG-DOUBLE-BIND-01 — attention fields are enumerated and
+     read twice.** Transformer and epsilon-estimator mapping patterns list the
+     same nine keys, then `_attention` indexes those keys again from the entire
+     outer mapping. Structurally bind the exact attention product once, let the
+     two outer products capture and pass that projection, and delete the second
+     enumeration without restoring a field registry.
+189. **EXECUTION-RECIPE-ERROR-COLLAPSE-01 — malformed current recipes are
+     reported as an obsolete schema.** A v3 recipe with a missing or extra
+     field falls through to the generic schema-version `ValueError`, whereas
+     the removed exact reducer distinguished field-shape failure. Add a current
+     schema/malformed-product structural arm that reports a `TypeError`; keep
+     retired or unknown schemas as version errors.
+190. **DECODER-UNUSED-COUT-01 — training restores task-coordinate values that
+     it never consumes.** `decode_task_basis_document_span` gathers population
+     sigma and applies `c_out` to every decoder span, but training uses only the
+     normalized output before `c_out`; checkpoint evaluation is the sole
+     consumer of restored values. Return normalized rows/layout from the shared
+     decoder span and let evaluation invoke the existing task-coordinate
+     restoration functional. This preserves the declared loss boundary while
+     deleting unused training work.
+191. **EPSILON-DENOMINATOR-REFOLD-01 — shallow and deep objectives rebuild the
+     same full-edge normalization.** Each objective creates an identity
+     `arange(E)`, gathers already aligned targets, and recomputes candidate
+     document/count denominators. Retain one aligned per-candidate denominator
+     with the prepared target relation or compute both objectives in one fold;
+     delete identity gathers and the duplicate O(E) reductions.
+192. **DEAD-SPARSITY-DIAGNOSTIC-COLUMNS-01 — metadata encoding computes five
+     unread full-edge metrics.** `encode_task_basis_metadata` reduces seven
+     sparsity columns and retains them through decoder execution, while the only
+     consumer reads the first two objective contributions. Delete columns
+     two through six and their grouped correctness/precision/recall/density
+     reductions; reporting diagnostics belong in an evaluator that consumes
+     them, not every training cover.
+193. **TRAINING-DECODED-GEOMETRY-DEAD-01 — training eagerly decodes geometry
+     metadata used only by evaluation.** `decode_task_basis_metadata` runs the
+     geometry RVQ decoder and rounds/stores integer geometry in
+     `PreparedTaskBasisEncoding`, but only checkpoint evaluation consumes that
+     product. Preserve metadata tokens and the RVQ fit objective for training;
+     materialize decoded geometry only at the evaluation/presentation boundary.
+194. **DECODER-LANE-CAPACITY-REDISCOVERY-01 — every decoder span host-discovers
+     a scalar-lane capacity and dynamically compacts lanes.** The prepared
+     source/layout already owns runtime scalar capacity, but decoder execution
+     reduces `valid_counts.max()` and forms a Boolean-selected lane relation per
+     span. Carry the declared packed scalar capacity once and apply the existing
+     lane validity mask within that fixed product; do not make row spans
+     rediscover value width.
+
+     **Ticket 39 static resolution (items 174, 175, 178, 179, 186, 190, and
+     194).** Packing's retained selected-row membership index now enters the
+     prepared encoder/decoder relation intact, so decoder spans perform only
+     `searchsorted` membership queries and never sort the selection again. The
+     invariant complete-document scalar denominator is reduced once before the
+     decoder-span loop. The discarded whole-encoder router-receipt traversal is
+     deleted: the actual dependency forward owns its receipt and its backward
+     replay calls the same continuation with receipt recording disabled. That
+     explicit operand also deletes the former per-layer counter clone/restore
+     replay function and export. Training epsilon execution retains one scalar
+     objective and backbone-call count after each span releases its predicted
+     fields; its edge-free document subproduct enters decoding after the outer
+     epsilon relation and targets are released. Only PDF inference retains the
+     complete deep edge field; its unused shallow inference pass and carrier
+     are deleted.
+     Decoder preparation retains the packed coefficient scalar capacity, each
+     span masks that fixed lane rectangle without a maximum reduction or
+     dynamic lane compaction, and emits only normalized coefficient values.
+     The shared decoder-span execution binds those normalized values to the
+     target for pre-`c_out` training loss; checkpoint evaluation alone invokes
+     the existing task-coordinate restoration functional. The obsolete latent
+     span product and its unread row-position/physical-count fields are
+     deleted. Epsilon candidate scheduling uses one global request group while
+     the span relation reconstructs its exact per-document CSR and attention
+     mask. This closure was inspected statically; repository source and tests
+     were not executed.
+195. **TYPE-NAME-PIPELINE-ONTOLOGY-01 — finite-product products concatenate
+     implementation stages instead of naming one mathematical role.** Closed
+     statically on 2026-09-03 with no aliases. The implicit coefficient
+     family is now `FiniteProductStructure`, `FiniteProductEmission`,
+     `FiniteProductRowSelection`, `FiniteProductValuePlan`,
+     `FiniteProductBlockRequest`, `FiniteProductSynthesis`, and
+     `FiniteProductSynthesisState`. The integration products are
+     `CompactFiniteProductLayout`, `FiniteProductPlan`,
+     `FiniteProductSourcePlan`, and `FiniteProductValueRequest`; words such as
+     `TaskBasisDocument`, `RequestedSourceBlockPlan`, `RecoveredFunctional`,
+     and doubled `PackedCompact` no longer pretend these are additional
+     authorities. The audio source uses the same finite-product names and its
+     genuinely source-owned roles are `AudioWindowAnalysis`,
+     `OpusDonorConfig`, `AudioRatePopulation`, and `AudioRateSelection`, with
+     the donor configuration carried as `config`, not a second `authority`.
+     `PopulationIdentityPrefix`, `_HaarTemplate`, and
+     `AutoembeddingMicrobatch` similarly name their sole relation rather than
+     retention/preparation stages. Every live Python caller/import/export was
+     migrated directly and the old names are absent.
+
+     The later row-index migration also left the public coordinate-only
+     `unrank_compact_finite_product_emission_coordinates` with no caller.
+     It and its export are deleted; the live address-bearing lowering and the
+     document-level canonical row unrank remain the sole two distinct roles.
+
+     The remaining long live names were inspected rather than shortened by a
+     character quota. Refinement log-epsilon coordinates/curves, coefficient
+     population laws and statistical coordinates, complete coefficient
+     statistics, the document-layout template cache, artifact
+     manifest/reference/catalog products, representative publication report,
+     checkpoint session, value-materialization owner, reconstruction/metric
+     accumulators, prepared evaluation microbatch, and decoder dependency span
+     each name a distinct mathematical, artifact, cache, or execution role.
+     Canonical `PackedSampledFields`, `PackedBasisRows`, and
+     `TaskBasisSourceCase` remain unchanged as required. This is static source
+     evidence; no repository source or test was executed before commit.
+196. **METRIC-ARRIVAL-LAYOUT-NAME-01 — one metric-private type still narrates
+     its enclosing pipeline.** `_PackedTaskMetricCoordinateRowsArrivalLayout`
+     is only the three typed-buffer spans for a coordinate arrival; the shortest
+     unambiguous role is `_CoordinateArrivalLayout`. Its module and callers are
+     intentionally reserved to the separate metric/checkpoint ticket.
+
+     Closed statically on 2026-09-03. The metric wire now defines and consumes
+     `_CoordinateArrivalLayout` directly at all four sites; the old name and any
+     alias are absent.
 
 ### 2026-09-02 second-wave closure record
 
@@ -3072,6 +3570,60 @@ the ledger above:
   The disposable worktree was removed after collection. Local runtime import
   was unavailable because that interpreter has no Torch installation; this is
   an environment fact, not source evidence.
+- The 2026-09-03 prepared-layout intervention closes
+  **HAAR-EXPLICIT-COMPACT-RECOMPILE-01**,
+  **COMPACT-EXPLICIT-RECLOSURE-01**, and
+  **SERIALIZED-SWIZZLE-INVERSE-REBUILD-01**. Each
+  `PreparedSourceDocumentLayout` now owns both exact directions of its row
+  permutation: `serialized_input_row_positions` maps serialized rows to the
+  source input namespace, and `input_serialized_row_positions` maps that
+  namespace back to serialized storage. `lower_declared_document_layout`
+  constructs the inverse once beside the forward permutation, packed layouts
+  concatenate and rebase both directions, and selection gathers the retained
+  inverse directly. The allocating/scattering projection functional and its
+  export are absent.
+
+  Explicit Haar expansion now accepts the already retained
+  `PackedCompactHaarTaskBasisLayout`. One packed unrank of its complete row
+  interval supplies addresses, stages, roots, and canonical row identities;
+  source shapes and level counts supply vectorized axis, schedule, and source
+  geometry; stage-zero compact blocks supply the root relation. The deleted
+  support product, dense per-document address enumerator, host shape/level
+  loop, and second uncached compact compile no longer exist. Finally, the
+  compact selector's already ancestor-closed canonical positions cross the
+  stored inverse permutation, mark their explicit nodes, and induce the
+  selected topology directly. The former `select_rows` reclosure operation is
+  deleted rather than retained as a second selection path. This is static
+  source evidence only; repository source was not executed in this
+  intervention.
+- The 2026-09-03 literal-configuration compaction closes
+  **CALLABLE-CONFIG-REGISTRY-01**, **ATTENTION-CONFIG-DOUBLE-BIND-01**, and
+  **EXECUTION-RECIPE-ERROR-COLLAPSE-01**. One `literal_fields` operation
+  validates each grouped exact schema and returns constructor-keyed values;
+  task-basis configuration products and the immutable `_ExecutionRecipe` are
+  constructed directly with `**fields`. Attention operands are projected once
+  from that retained product. The callable reducer type, generic callable
+  reducer, per-product reducer registries, and field-by-field execution-recipe
+  reconstruction are absent. Current-schema recipes with missing, extra, or
+  malformed fields raise `TypeError`; explicitly retired and unknown schema
+  identities retain `ValueError`. This is static source evidence only;
+  repository source was not executed in this intervention.
+- The 2026-09-03 checkpoint-evaluation consolidation closes
+  **CHECKPOINT-POLICY-WRAPPER-01**, **METRIC-ARRIVAL-TRANSPORT-01**, and
+  **METRIC-PHASE-PRODUCT-01**. Raw checkpoint bytes cross one explicit-policy
+  binder/loader; the resulting `BoundTaskBasisCheckpoint.policy` is the sole
+  policy operand of the one session opener and evaluator. The paired task and
+  autoembedding loaders/openers plus training-series redispatch wrappers are
+  absent. One shared `CudaTypedTensorArrivalQueue` now owns typed publication,
+  backpressure, and host consumption. The metric module retains only its wire
+  layout and receipt codec, and checkpoint evaluation uses one queue for task
+  and secondary relations rather than two metric-specific publisher/queue
+  stacks. Mutable folding is named `TaskBasisMetricAccumulator`; finalized
+  coefficient statistics, source identities, and source reconstruction cross
+  relation construction and presentation intact as `TaskBasisMetricResult`.
+  The union-typed `ConditionedTaskBasisMetricProduct` and intermediate source
+  evaluation/artifact forwarding products are absent. This is static source
+  evidence only; repository source was not executed in this intervention.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18

@@ -82,8 +82,7 @@ the 27-axis refinement.
 The executable boundary is deliberately small:
 
 - `tools/remote_experiment.py`
-- `tools/run_sit_task_basis_experiment.py`
-- `tools/run_sit_task_basis_autoembedding_experiment.py`
+- `tools/run_sit_task_basis_training.py`
 - `tools/eval_sit_task_basis_checkpoint.py`
 - `configs/sit_joint_haar_audio_motion_pulse_chirplet_autoencoding_10min_h200.json`
 - `configs/sit_joint_task_basis_production_autoembedding_10min_h200.json`

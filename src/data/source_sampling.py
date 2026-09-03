@@ -305,6 +305,7 @@ def float_range(values: object) -> tuple[float, float]:
 
 
 __all__ = [
+    "aligned_ragged_cartesian_product_positions",
     "box_muller_normal",
     "coordinate_uniforms",
     "counter_uniforms",

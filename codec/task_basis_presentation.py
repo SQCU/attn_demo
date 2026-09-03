@@ -48,66 +48,34 @@ def task_basis_member_presentation(
     member_name: str,
 ) -> Mapping[str, object]:
     match presentation:
-        case {"members": Mapping()}:
-            common = dict(presentation)
-            common.pop("members")
-            return common | dict(
-                task_basis_member_configuration(
-                    presentation,
-                    member_name,
-                    "presentation",
-                )
-            )
+        case {"members": Mapping(), **common}:
+            member = task_basis_member(presentation, member_name)
+            return dict(common) | dict(member)
         case malformed:
             raise TypeError(
                 f"unsupported presentation configuration {malformed!r}"
             )
 
 
-def task_basis_member_configuration(
+def task_basis_member(
     values: object,
     member_name: str,
-    scope: str,
 ) -> Mapping[str, object]:
-    """Select one explicitly named member from a configured member relation."""
+    """Select one named mapping without interpreting its consumer schema."""
 
     match values:
         case {"members": Mapping() as members}:
             match members[member_name]:
                 case Mapping() as member:
-                    match scope, member:
-                        case (
-                            "evaluation",
-                            {
-                                "selection_replay_seed": _,
-                                "selections": list(),
-                                **remaining,
-                            },
-                        ) if not remaining:
-                            return member
-                        case (
-                            "evaluation population",
-                            {
-                                "source_identities": list(),
-                                **remaining,
-                            },
-                        ) if not remaining:
-                            return member
-                        case ("presentation", Mapping()):
-                            return member
-                        case _:
-                            raise TypeError(
-                                f"unsupported {scope} member {member_name!r}: "
-                                f"{member!r}"
-                            )
+                    return member
                 case malformed:
                     raise TypeError(
-                        f"unsupported {scope} member {member_name!r}: "
+                        f"unsupported configured member {member_name!r}: "
                         f"{malformed!r}"
                     )
         case malformed:
             raise TypeError(
-                f"unsupported {scope} configuration {malformed!r}"
+                f"unsupported member configuration {malformed!r}"
             )
 
 
@@ -179,7 +147,7 @@ def task_basis_selection_for_step(
 
 
 __all__ = [
-    "task_basis_member_configuration",
+    "task_basis_member",
     "task_basis_member_presentation",
     "task_basis_presentation_source_identities",
     "task_basis_selection_for_step",

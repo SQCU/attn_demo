@@ -158,11 +158,6 @@ def layout_distribution_from_configuration(
 ) -> TextLayoutDistribution:
     """Translate explicit JSON vocabulary into the functional policy type."""
 
-    if "config" in configuration:
-        nested = configuration["config"]
-        if not isinstance(nested, Mapping):
-            raise TypeError("text layout config must be a mapping")
-        configuration = nested
     policies = []
     for value in configuration["policies"]:
         if not isinstance(value, Mapping):

@@ -12,15 +12,13 @@ sys.path.insert(0, str(ROOT))
 
 from codec.sit_task_basis_checkpoint_evaluation import (
     evaluate_checkpoint_in_session,
-    open_task_basis_autoembedding_evaluation_session,
     open_task_basis_checkpoint_evaluation_session,
 )
 from codec.sit_configuration_io import LoadedConfiguration, load_configuration
 from codec.task_basis_checkpoint_state import (
-    BoundTaskBasisCheckpoint,
-    TaskBasisCheckpointPolicy,
-    load_task_basis_autoembedding_checkpoint,
     load_task_basis_checkpoint,
+    task_basis_checkpoint_policy,
+    task_basis_telemetry_record_format,
 )
 from codec.task_basis_evaluation_reports import (
     EVALUATION_SERIES_CHECKPOINT_NAMES,
@@ -29,58 +27,13 @@ from codec.task_basis_evaluation_reports import (
     load_evaluation_aggregate_report,
 )
 from codec.task_basis_formats import (
-    TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
     TASK_BASIS_EVALUATION_SERIES_FORMAT,
-    TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
 )
 from codec.repository_paths import repository_reference
 from codec.task_basis_training_trajectory import (
     write_task_basis_training_trajectory,
 )
 from src.artifact_publication import write_json_atomic
-
-
-def _load_series_checkpoint(
-    path: Path,
-    policy: TaskBasisCheckpointPolicy,
-) -> BoundTaskBasisCheckpoint:
-    match policy:
-        case "complete_autoencoder":
-            return load_task_basis_checkpoint(path)
-        case "production_autoembedding":
-            return load_task_basis_autoembedding_checkpoint(path)
-
-
-def _open_series_session(checkpoint, configuration, device_name, policy):
-    match checkpoint, policy:
-        case (
-            BoundTaskBasisCheckpoint(policy="complete_autoencoder"),
-            "complete_autoencoder",
-        ):
-            return open_task_basis_checkpoint_evaluation_session(
-                checkpoint,
-                configuration,
-                device_name=device_name,
-            )
-        case (
-            BoundTaskBasisCheckpoint(policy="production_autoembedding"),
-            "production_autoembedding",
-        ):
-            return open_task_basis_autoembedding_evaluation_session(
-                checkpoint,
-                configuration,
-                device_name=device_name,
-            )
-        case malformed:
-            raise TypeError(f"evaluation-series policy mismatch: {malformed!r}")
-
-
-def _telemetry_record_format(policy: TaskBasisCheckpointPolicy) -> str:
-    match policy:
-        case "complete_autoencoder":
-            return TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT
-        case "production_autoembedding":
-            return TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT
 
 
 def _evaluation_series_scope(
@@ -102,12 +55,11 @@ def evaluate_training_series(
     checkpoint_directory: Path,
     loaded_configuration: LoadedConfiguration,
     device_name: str,
-    *,
-    policy: TaskBasisCheckpointPolicy = "complete_autoencoder",
 ) -> Path:
     """Publish one initial/middle/final evaluation into its configured mapping."""
 
     configuration = loaded_configuration.values
+    policy = task_basis_checkpoint_policy(configuration)
     checkpoint_directory = checkpoint_directory.expanduser().resolve()
     output_directory = (
         ROOT / str(configuration["presentation"]["output_directory"])
@@ -140,14 +92,13 @@ def evaluate_training_series(
                 f"availability is {availability!r}"
             )
     bound_checkpoints = {
-        name: _load_series_checkpoint(checkpoint, policy)
+        name: load_task_basis_checkpoint(checkpoint, policy)
         for name, checkpoint in checkpoints.items()
     }
-    session = _open_series_session(
+    session = open_task_basis_checkpoint_evaluation_session(
         bound_checkpoints["initial"],
         configuration,
-        device_name,
-        policy,
+        device_name=device_name,
     )
     reports = {
         name: evaluate_checkpoint_in_session(
@@ -166,7 +117,9 @@ def evaluate_training_series(
         output_directory,
         configuration["presentation"],
         ROOT / str(configuration["telemetry"]["path"]),
-        telemetry_record_format=_telemetry_record_format(policy),
+        telemetry_record_format=task_basis_telemetry_record_format(
+            session.policy
+        ),
     )
     checkpoint_directory_reference = repository_reference(checkpoint_directory)
     checkpoint_references = {

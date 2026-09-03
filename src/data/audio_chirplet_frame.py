@@ -215,12 +215,7 @@ def compile_audio_window_plan(
                                 device=support.window_documents.device,
                             ),
                             [declared_time_width, declared_frequency_width],
-                            torch.zeros(
-                                2,
-                                dtype=torch.int64,
-                                device=support.window_documents.device,
-                            ),
-                            coordinate_axes=(
+                            (
                                 support.time_coordinates.index_select(
                                     0, positions
                                 ),

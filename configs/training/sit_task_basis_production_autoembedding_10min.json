@@ -5,6 +5,7 @@
     }
   ],
   "training": {
+    "policy": "production_autoembedding",
     "maximum_training_seconds": 600.0,
     "telemetry_every_steps": 16,
     "optimizer": {

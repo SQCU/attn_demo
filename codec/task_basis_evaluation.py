@@ -7,8 +7,10 @@ import math
 from typing import NamedTuple
 
 import torch
-from de_fault_transformer.arrival import Arrival
-from codec.named_tensor_arrival import CudaTypedTensorArrivalPublisher
+from codec.named_tensor_arrival import (
+    CudaTypedTensorArrivalQueue,
+    TypedTensorReceipt,
+)
 
 from codec.task_basis_quality import quality_metric_case
 
@@ -64,7 +66,7 @@ class _ArrivalTensorLayout(NamedTuple):
     span: tuple[int, int]
 
 
-class _PackedTaskMetricCoordinateRowsArrivalLayout(NamedTuple):
+class _CoordinateArrivalLayout(NamedTuple):
     """Arrival layout aligned field-for-field with metric coordinates."""
 
     values: _ArrivalTensorLayout
@@ -77,7 +79,7 @@ class TaskMetricTableArrivalLayout(NamedTuple):
 
     schema: _TaskMetricTableSchema
     population_row_count: int
-    axis_coordinates: _PackedTaskMetricCoordinateRowsArrivalLayout
+    axis_coordinates: _CoordinateArrivalLayout
     metric_column_shape: tuple[int, int]
     metric_column_span: tuple[int, int]
     count_span: tuple[int, int]
@@ -91,14 +93,6 @@ class TaskMetricRelationArrivalLayout(NamedTuple):
     tables: tuple[TaskMetricTableArrivalLayout, ...]
     integer_length: int
     floating_length: int
-
-
-class TaskMetricRelationArrival(NamedTuple):
-    """Two exact typed CUDA-to-pinned-host arrivals for one relation."""
-
-    layout: TaskMetricRelationArrivalLayout
-    integers: Arrival[torch.Tensor]
-    floating: Arrival[torch.Tensor]
 
 
 _TASK_METRIC_SUMMARY_CHUNK_ROWS = 65536
@@ -124,7 +118,7 @@ def _retained_task_metric_coordinates(
 def _coordinate_rows_arrival_layout(
     coordinates: PackedTaskMetricCoordinateRows,
     integer_offset: int,
-) -> tuple[_PackedTaskMetricCoordinateRowsArrivalLayout, int]:
+) -> tuple[_CoordinateArrivalLayout, int]:
     """Lay out one coordinate product without transcribing its fields."""
 
     fields = []
@@ -133,7 +127,7 @@ def _coordinate_rows_arrival_layout(
         span = (integer_offset, integer_offset + math.prod(shape))
         fields.append(_ArrivalTensorLayout(shape=shape, span=span))
         integer_offset = span[1]
-    return _PackedTaskMetricCoordinateRowsArrivalLayout(*fields), integer_offset
+    return _CoordinateArrivalLayout(*fields), integer_offset
 
 
 def _task_metric_relation_arrival_layout(
@@ -305,87 +299,81 @@ def _tensor_from_arrival_span(
     return values.narrow(0, span[0], span[1] - span[0]).view(shape)
 
 
-class TaskMetricRelationArrivalPublisher:
-    """Bounded exact-typed publisher for ragged task metric relations."""
+def publish_task_metric_relation(
+    queue: CudaTypedTensorArrivalQueue,
+    context: object,
+    relation: TaskMetricRelation,
+) -> None:
+    """Pack one metric relation through the shared typed arrival queue."""
 
-    __slots__ = ("_device", "_publisher")
-
-    def __init__(self, device: torch.device) -> None:
-        self._device = device
-        self._publisher = CudaTypedTensorArrivalPublisher(
-            device,
-            torch.float64,
-        )
-
-    def publish(
-        self,
-        relation: TaskMetricRelation,
-    ) -> TaskMetricRelationArrival | None:
-        layout = _task_metric_relation_arrival_layout(relation)
-        writes = self._publisher.acquire(
-            layout.integer_length,
-            layout.floating_length,
-        )
-        match writes:
-            case None:
-                return None
-            case (integer_write, floating_write):
-                pass
-        stream = torch.cuda.current_stream(self._device)
-        with torch.cuda.stream(stream):
-            for table, table_layout in zip(
-                relation.tables,
-                layout.tables,
+    layout = _task_metric_relation_arrival_layout(relation)
+    integer_write, floating_write = queue.acquire(
+        layout.integer_length,
+        layout.floating_length,
+    )
+    stream = torch.cuda.current_stream(integer_write.tensor.device)
+    with torch.cuda.stream(stream):
+        for table, table_layout in zip(
+            relation.tables,
+            layout.tables,
+            strict=True,
+        ):
+            retain_population = (
+                table.name in relation.retained_population_tables
+            )
+            arrival_coordinates = _retained_task_metric_coordinates(
+                table.axis_coordinates,
+                retain_population,
+            )
+            for tensor_layout, values in zip(
+                table_layout.axis_coordinates,
+                arrival_coordinates,
                 strict=True,
             ):
-                retain_population = (
-                    table.name in relation.retained_population_tables
-                )
-                arrival_coordinates = _retained_task_metric_coordinates(
-                    table.axis_coordinates,
-                    retain_population,
-                )
-                for tensor_layout, values in zip(
-                    table_layout.axis_coordinates,
-                    arrival_coordinates,
-                    strict=True,
-                ):
-                    _copy_tensor_into_arrival_span(
-                        integer_write.tensor,
-                        tensor_layout.span,
-                        values,
-                    )
-                match retain_population:
-                    case True:
-                        _copy_tensor_into_arrival_span(
-                            floating_write.tensor,
-                            table_layout.metric_column_span,
-                            table.metric_columns,
-                        )
-                    case False:
-                        pass
-                counts, statistics = _task_metric_table_device_statistics(table)
                 _copy_tensor_into_arrival_span(
                     integer_write.tensor,
-                    table_layout.count_span,
-                    counts,
+                    tensor_layout.span,
+                    values,
                 )
-                _copy_tensor_into_arrival_span(
-                    floating_write.tensor,
-                    table_layout.statistic_span,
-                    statistics,
-                )
-        arrivals = self._publisher.publish(writes, stream)
-        return TaskMetricRelationArrival(layout, *arrivals)
-def consume_task_metric_relation_arrival(
-    arrival: TaskMetricRelationArrival,
-) -> TaskMetricRelationHostReceipt:
-    """Wait only at the terminal consumer and retain leased host values."""
+            match retain_population:
+                case True:
+                    _copy_tensor_into_arrival_span(
+                        floating_write.tensor,
+                        table_layout.metric_column_span,
+                        table.metric_columns,
+                    )
+                case False:
+                    pass
+            counts, statistics = _task_metric_table_device_statistics(table)
+            _copy_tensor_into_arrival_span(
+                integer_write.tensor,
+                table_layout.count_span,
+                counts,
+            )
+            _copy_tensor_into_arrival_span(
+                floating_write.tensor,
+                table_layout.statistic_span,
+                statistics,
+            )
+    queue.publish(context, layout, (integer_write, floating_write), stream)
 
-    integers = arrival.integers.wait_consume(torch.Tensor.clone)
-    floating = arrival.floating.wait_consume(torch.Tensor.clone)
+
+def consume_task_metric_relation_receipt(
+    receipt: TypedTensorReceipt,
+) -> tuple[object, TaskMetricRelationHostReceipt]:
+    """Decode one shared typed receipt through its metric wire layout."""
+
+    match receipt.layout:
+        case TaskMetricRelationArrivalLayout() as arrival_layout:
+            pass
+        case malformed:
+            raise TypeError(
+                f"task metric receipt has a foreign layout {malformed!r}"
+            )
+    integers = receipt.integers
+    floating = receipt.floating
     tables = []
-    for layout in arrival.layout.tables:
+    for layout in arrival_layout.tables:
         metric_count = len(layout.schema.metric_names)
         counts = integers.narrow(
             0,
@@ -426,68 +414,10 @@ def consume_task_metric_relation_arrival(
                 maximums=statistics[metric_count * 3 :],
             )
         )
-    return TaskMetricRelationHostReceipt(
-        schema=arrival.layout.schema,
+    return receipt.context, TaskMetricRelationHostReceipt(
+        schema=arrival_layout.schema,
         tables=tuple(tables),
     )
-
-
-class TaskMetricRelationArrivalQueue:
-    """Retain at most two live arrivals and drain only under backpressure."""
-
-    __slots__ = (
-        "_pending",
-        "_publisher",
-        "_receipts",
-    )
-
-    def __init__(self, device: torch.device) -> None:
-        self._publisher = TaskMetricRelationArrivalPublisher(device)
-        self._pending: list[TaskMetricRelationArrival] = []
-        self._receipts: list[TaskMetricRelationHostReceipt] = []
-
-    def _consume_oldest(self) -> None:
-        match self._pending:
-            case [oldest, *remaining]:
-                self._pending[:] = remaining
-                self._receipts.append(
-                    consume_task_metric_relation_arrival(oldest)
-                )
-            case []:
-                raise RuntimeError(
-                    "metric relation publisher reported backpressure without "
-                    "a live arrival"
-                )
-
-    def _consume_backpressure(self) -> None:
-        self._consume_oldest()
-
-    def publish(self, relation: TaskMetricRelation) -> None:
-        match self._publisher.publish(relation):
-            case None:
-                self._consume_backpressure()
-                self.publish(relation)
-            case arrival:
-                self._pending.append(arrival)
-
-    def _consume_remaining(self) -> None:
-        match self._pending:
-            case []:
-                pass
-            case _:
-                self._consume_oldest()
-                self._consume_remaining()
-
-    def take_ready_receipts(
-        self,
-    ) -> tuple[TaskMetricRelationHostReceipt, ...]:
-        ready = tuple(self._receipts)
-        self._receipts.clear()
-        return ready
-
-    def finish(self) -> tuple[TaskMetricRelationHostReceipt, ...]:
-        self._consume_remaining()
-        return self.take_ready_receipts()
 
 
 def concatenate_task_metric_relation_receipts(
@@ -697,7 +627,9 @@ def serialize_task_basis_quality_relation(
 
 
 __all__ = [
-    "TaskMetricRelationArrivalQueue",
+    "TaskMetricRelationHostReceipt",
     "concatenate_task_metric_relation_receipts",
+    "consume_task_metric_relation_receipt",
+    "publish_task_metric_relation",
     "serialize_task_basis_quality_relation",
 ]

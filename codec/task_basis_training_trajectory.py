@@ -37,7 +37,7 @@ from codec.task_basis_presentation import (
     task_basis_member_presentation,
 )
 from codec.task_basis_selection_serialization import (
-    task_basis_selection_coordinate_mapping,
+    selection_mapping,
 )
 from codec.repository_paths import repository_reference
 from src.data.header import (
@@ -373,7 +373,7 @@ def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
             return {
                 "relation": relation,
                 "table": table,
-                **task_basis_selection_coordinate_mapping(
+                **selection_mapping(
                     selection,
                     selection_replay_seed,
                 ),

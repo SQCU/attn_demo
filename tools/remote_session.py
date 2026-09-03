@@ -35,6 +35,14 @@ class IslandUnreachable(RuntimeError):
     """No candidate transport answered as the expected machine."""
 
 
+class RetentionTransportError(RuntimeError):
+    """A terminal retention acknowledgement failed in transport."""
+
+
+class RemoteStateTransportError(RuntimeError):
+    """A remote job-state observation failed in transport."""
+
+
 class RemoteJob(NamedTuple):
     """One immutable remote workload and its literal retained output roots."""
 
@@ -298,7 +306,10 @@ def job_state(transport: str, job: RemoteJob) -> RemoteJobState:
         case 0:
             pass
         case _:
-            return UnknownJob(completed.stderr.strip())
+            raise RemoteStateTransportError(
+                f"island {job.island}: job-state observation failed: "
+                f"{completed.stderr.strip()}"
+            )
     match completed.stdout.split():
         case ("exited", returncode):
             return ExitedJob(int(returncode))
@@ -333,7 +344,7 @@ def acknowledge_retention(
         case 0:
             pass
         case _:
-            raise RuntimeError(
+            raise RetentionTransportError(
                 f"island {job.island}: retention acknowledgement failed: "
                 f"{completed.stderr.strip()}"
             )
@@ -401,9 +412,12 @@ __all__ = [
     "AbsentJob",
     "AwaitingRetentionJob",
     "ExitedJob",
+    "IslandUnreachable",
     "LostJob",
     "RemoteJob",
     "RemoteRepositoryState",
+    "RemoteStateTransportError",
+    "RetentionTransportError",
     "RunningJob",
     "UnknownJob",
     "acknowledge_retention",

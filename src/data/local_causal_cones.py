@@ -1,35 +1,14 @@
-"""Exact local-causal reachability cones over packed ragged documents.
+"""Compiled exact causal covers for packed ragged logical layouts.
 
-SPECIFICATION
-
-The packed relation lists present rows of several documents in one physical
-order. Row ``r`` of document ``d`` carries a logical position; a causal
-transformer layer lets ``r`` read same-document present rows whose logical
-position lies in ``(pos[r] - local_window, pos[r]]``. Because positions are
-sorted within a document, that predecessor set is one contiguous physical
-interval ``[p1(r), r]``.
-
-Three lemmas make every consumer of reachability O(n) with no search:
-
-1. INTERVAL CLOSURE. Predecessors of a physical interval ``[a, b]`` form the
-   interval ``[p1(a), b]``: the predecessor map ``p1`` is monotone
-   non-decreasing (positions sorted, window fixed, clamped at the document
-   start), so the union of ``[p1(r), r]`` over ``r`` in ``[a, b]`` telescopes.
-2. POINTWISE COMPOSITION. Therefore ``layer_count`` stacked layers reach
-   exactly ``[p1^L(r), r]`` from row ``r``: the L-layer cone start of every
-   row is the L-fold composition of one vectorized gather.
-3. PREFIX UNION. For owned physical rows ``r_1 < r_2 < ...`` with cone starts
-   ``c_1 <= c_2 <= ...`` (monotone by lemma 2), the union of their cones has
-   prefix sizes ``U_k = U_{k-1} + (r_k - max(c_k - 1, r_{k-1}))`` with
-   ``r_0 = -1`` — one cumulative sum. Every "largest span under a physical
-   capacity" question is then ``searchsorted(U, capacity)``; no bisection and
-   no repeated reachability searches are ever required, so none exist here.
-
-All functions are exact, allocation-bounded by the input relation, and free
-of data-dependent host control flow.
+Every present row has one monotone L-layer cone start. A sorted request
+relation then contributes nonoverlapping intervals, so capacity cuts and the
+packed dependency relation follow from prefix sums and searchsorted. No model
+state or field value participates in schedule compilation.
 """
 
 from __future__ import annotations
+
+from typing import NamedTuple
 
 import torch
 
@@ -40,15 +19,39 @@ from .source_sampling import (
 )
 
 
-def local_causal_predecessor_starts(
+class CausalLayout(NamedTuple):
+    """One immutable packed logical relation and its composed cone starts."""
+
+    document_ids: torch.Tensor
+    document_offsets: torch.Tensor
+    logical_positions: torch.Tensor
+    cone_starts: torch.Tensor
+
+
+class CausalSchedule(NamedTuple):
+    """Capacity covers and their precompiled exact input/output CSR."""
+
+    layout: CausalLayout
+    span_request_offsets: torch.Tensor
+    input_physical_positions: torch.Tensor
+    span_input_offsets: torch.Tensor
+    output_physical_positions: torch.Tensor
+    span_output_offsets: torch.Tensor
+    output_input_positions: torch.Tensor
+    span_physical_row_counts: torch.Tensor
+
+
+def prepare_causal_layout(
     document_ids: torch.Tensor,
+    document_offsets: torch.Tensor,
     logical_positions: torch.Tensor,
     *,
+    layer_count: int,
     local_window: int,
-) -> torch.Tensor:
-    """Physical index of each row's first same-document one-layer predecessor."""
+) -> CausalLayout:
+    """Compose the local predecessor map once for one logical layout."""
 
-    document_count = int(document_ids.max()) + 1 if document_ids.numel() else 0
+    document_count = document_offsets.shape[0] - 1
     position_extents = (
         logical_positions.new_zeros(document_count)
         .scatter_reduce(
@@ -61,198 +64,233 @@ def local_causal_predecessor_starts(
         .add(1)
     )
     position_bases = exclusive_prefix_offsets(position_extents)
-    packed = logical_positions + position_bases.index_select(0, document_ids)
-    return torch.searchsorted(
-        packed,
+    packed_positions = logical_positions + position_bases.index_select(
+        0,
+        document_ids,
+    )
+    predecessor_starts = torch.searchsorted(
+        packed_positions,
         torch.maximum(
-            packed - (local_window - 1),
+            packed_positions - (local_window - 1),
             position_bases.index_select(0, document_ids),
         ),
     )
-
-
-def local_causal_cone_starts(
-    document_ids: torch.Tensor,
-    logical_positions: torch.Tensor,
-    *,
-    layer_count: int,
-    local_window: int,
-) -> torch.Tensor:
-    """L-layer cone start for every physical row: ``p1`` composed L times."""
-
-    starts = local_causal_predecessor_starts(
-        document_ids,
-        logical_positions,
-        local_window=local_window,
-    )
-    cone = torch.arange(
-        starts.shape[0],
+    cone_starts = torch.arange(
+        predecessor_starts.shape[0],
         dtype=torch.int64,
-        device=starts.device,
+        device=predecessor_starts.device,
     )
     for _layer in range(layer_count):
-        cone = starts.index_select(0, cone)
-    return cone
+        cone_starts = predecessor_starts.index_select(0, cone_starts)
+    return CausalLayout(
+        document_ids,
+        document_offsets,
+        logical_positions,
+        cone_starts,
+    )
 
 
-def prefix_union_sizes(
-    cone_starts: torch.Tensor,
-    owned_physical_positions: torch.Tensor,
-) -> torch.Tensor:
-    """Union cardinality of the first k owned cones, for every prefix k.
+def prepare_causal_schedule(
+    layout: CausalLayout,
+    request_end_positions: torch.Tensor,
+    dependency_start_positions: torch.Tensor,
+    output_start_positions: torch.Tensor,
+    request_group_offsets: torch.Tensor,
+    additional_charge_offsets: torch.Tensor,
+    *,
+    physical_row_capacity: int,
+    maximum_requests_per_span: int,
+) -> CausalSchedule:
+    """Compile maximal covers and exact input/output rows in tensor passes.
 
-    ``owned_physical_positions`` must be strictly increasing; cone starts are
-    gathered per owned row and are monotone by construction.
+    A request owns the physical interval ending at ``request_end_positions``.
+    Its dependency interval starts at ``dependency_start_positions`` and the
+    output interval starts at ``output_start_positions``. Ordinary execution
+    makes both intervals end at one owned row. Epsilon execution requests a
+    dense key interval and charges its aligned candidate rows through
+    ``additional_charge_offsets``. ``request_group_offsets`` names boundaries
+    no physical cover may cross.
     """
 
-    owned_cone_starts = cone_starts.index_select(0, owned_physical_positions)
-    previous_owned = torch.cat(
-        (
-            owned_physical_positions.new_full((1,), -1),
-            owned_physical_positions[:-1],
-        )
-    )
-    contributions = owned_physical_positions - torch.maximum(
-        owned_cone_starts - 1,
-        previous_owned,
-    )
-    return contributions.cumsum(0)
-
-
-def capacity_prefix_cut(
-    union_sizes: torch.Tensor,
-    physical_row_capacity: int,
-) -> int:
-    """Largest owned-prefix length whose cone union fits the capacity."""
-
-    return int(
-        torch.searchsorted(
-            union_sizes,
-            union_sizes.new_tensor(physical_row_capacity),
-            right=True,
-        )
-    )
-
-
-def union_rows(
-    cone_starts: torch.Tensor,
-    owned_physical_positions: torch.Tensor,
-) -> torch.Tensor:
-    """Sorted physical rows in the union of the owned rows' cones."""
-
-    match owned_physical_positions.shape[0]:
+    request_count = request_end_positions.shape[0]
+    match request_count:
         case 0:
-            return owned_physical_positions
+            zero = request_end_positions.new_zeros(1)
+            empty = request_end_positions.new_empty(0)
+            return CausalSchedule(
+                layout,
+                zero,
+                empty,
+                zero,
+                empty,
+                zero,
+                empty,
+                empty,
+            )
         case _:
             pass
-    owned_cone_starts = cone_starts.index_select(0, owned_physical_positions)
-    previous_owned = torch.cat(
-        (
-            owned_physical_positions.new_full((1,), -1),
-            owned_physical_positions[:-1],
+    request_ordinals = torch.arange(
+        request_count,
+        dtype=torch.int64,
+        device=request_end_positions.device,
+    )
+    previous_request_ends = torch.cat((
+        request_end_positions.new_full((1,), -1),
+        request_end_positions[:-1],
+    ))
+    dependency_continuation_starts = torch.maximum(
+        dependency_start_positions,
+        previous_request_ends + 1,
+    )
+    dependency_continuation_lengths = (
+        request_end_positions - dependency_continuation_starts + 1
+    )
+    continuation_prefix = dependency_continuation_lengths.cumsum(0)
+    first_lengths = request_end_positions - dependency_start_positions + 1
+    end_charge = continuation_prefix + additional_charge_offsets[1:]
+    stop_thresholds = (
+        continuation_prefix
+        + additional_charge_offsets[:-1]
+        + physical_row_capacity
+        - first_lengths
+    )
+    capacity_stops = torch.searchsorted(
+        end_charge,
+        stop_thresholds,
+        right=True,
+    )
+    request_group_ids = packed_owner_ids(request_group_offsets)
+    group_limits = request_group_offsets.index_select(
+        0,
+        request_group_ids + 1,
+    )
+    candidate_stops = torch.minimum(
+        torch.minimum(capacity_stops, group_limits),
+        request_ordinals + maximum_requests_per_span,
+    )
+    cannot_fit = candidate_stops <= request_ordinals
+    candidate_stops = torch.where(
+        cannot_fit,
+        request_ordinals + 1,
+        candidate_stops,
+    )
+
+    group_count = request_group_offsets.shape[0] - 1
+    group_sentinels = request_count + request_group_ids
+    finished = candidate_stops.ge(group_limits)
+    candidate_successors = torch.where(
+        finished,
+        group_sentinels,
+        candidate_stops,
+    )
+    sentinel_positions = torch.arange(
+        request_count,
+        request_count + group_count,
+        dtype=torch.int64,
+        device=request_end_positions.device,
+    )
+    successors = torch.cat((candidate_successors, sentinel_positions))
+    reachable = torch.zeros_like(successors, dtype=torch.bool)
+    nonempty_group_starts = request_group_offsets[:-1][
+        request_group_offsets.diff() > 0
+    ]
+    reachable.index_fill_(0, nonempty_group_starts, True)
+    jumps = successors
+    for _level in range((request_count + 1).bit_length()):
+        propagated = torch.zeros_like(successors)
+        propagated.index_add_(0, jumps, reachable.to(torch.int64))
+        reachable |= propagated > 0
+        jumps = jumps.index_select(0, jumps)
+
+    span_starts = torch.nonzero(reachable[:request_count]).flatten()
+    span_stops = candidate_stops.index_select(0, span_starts)
+    # Every reachable nonterminal start points to its selected stop, and every
+    # group stop is the next nonempty group's start. Thus ordered reachable
+    # starts are exactly preceding stops and this concatenation is valid CSR.
+    span_request_offsets = torch.cat((span_starts, span_stops[-1:]))
+    span_ids = packed_owner_ids(span_request_offsets)
+    span_first_ordinals = span_request_offsets[:-1].index_select(0, span_ids)
+
+    input_starts = torch.where(
+        request_ordinals == span_first_ordinals,
+        dependency_start_positions,
+        dependency_continuation_starts,
+    )
+    input_lengths = request_end_positions - input_starts + 1
+    request_input_offsets = exclusive_prefix_offsets(input_lengths)
+    input_owner_ids = packed_owner_ids(request_input_offsets)
+    input_local_positions = packed_owner_local_positions(
+        request_input_offsets,
+        input_owner_ids,
+    )
+    input_physical_positions = input_starts.index_select(
+        0,
+        input_owner_ids,
+    ) + input_local_positions
+    span_input_offsets = request_input_offsets.index_select(
+        0,
+        span_request_offsets,
+    )
+
+    output_continuation_starts = torch.maximum(
+        output_start_positions,
+        previous_request_ends + 1,
+    )
+    output_starts = torch.where(
+        request_ordinals == span_first_ordinals,
+        output_start_positions,
+        output_continuation_starts,
+    )
+    output_lengths = request_end_positions - output_starts + 1
+    request_output_offsets = exclusive_prefix_offsets(output_lengths)
+    output_owner_ids = packed_owner_ids(request_output_offsets)
+    output_local_positions = packed_owner_local_positions(
+        request_output_offsets,
+        output_owner_ids,
+    )
+    output_physical_positions = output_starts.index_select(
+        0,
+        output_owner_ids,
+    ) + output_local_positions
+    span_output_offsets = request_output_offsets.index_select(
+        0,
+        span_request_offsets,
+    )
+    input_span_ids = packed_owner_ids(span_input_offsets)
+    output_span_ids = packed_owner_ids(span_output_offsets)
+    relation_stride = layout.logical_positions.shape[0] + 1
+    input_keys = input_span_ids * relation_stride + input_physical_positions
+    output_keys = output_span_ids * relation_stride + output_physical_positions
+    output_input_positions = (
+        torch.searchsorted(input_keys, output_keys)
+        - span_input_offsets.index_select(0, output_span_ids)
+    )
+    span_physical_row_counts = (
+        span_input_offsets.diff()
+        + additional_charge_offsets.index_select(
+            0,
+            span_request_offsets[1:],
+        )
+        - additional_charge_offsets.index_select(
+            0,
+            span_request_offsets[:-1],
         )
     )
-    run_start_mask = owned_cone_starts.gt(previous_owned + 1)
-    run_start_mask[0] = True
-    run_ordinals = torch.nonzero(run_start_mask).flatten()
-    run_starts = owned_cone_starts.index_select(0, run_ordinals)
-    run_stops = torch.cat(
-        (
-            owned_physical_positions.index_select(0, run_ordinals[1:] - 1),
-            owned_physical_positions[-1:],
-        )
-    )
-    run_lengths = run_stops - run_starts + 1
-    run_offsets = exclusive_prefix_offsets(run_lengths)
-    run_ids = packed_owner_ids(run_offsets)
-    within = packed_owner_local_positions(run_offsets, run_ids)
-    return run_starts.index_select(0, run_ids) + within
-
-
-def local_causal_reachable_rows(
-    document_ids: torch.Tensor,
-    logical_positions: torch.Tensor,
-    owned_physical_positions: torch.Tensor,
-    *,
-    layer_count: int,
-    local_window: int,
-) -> torch.Tensor:
-    """Physical present rows that can reach the owned rows through the stack."""
-
-    return union_rows(
-        local_causal_cone_starts(
-            document_ids,
-            logical_positions,
-            layer_count=layer_count,
-            local_window=local_window,
-        ),
-        owned_physical_positions,
-    )
-
-
-def maximal_capacity_partition(
-    cone_starts: torch.Tensor,
-    owned_physical_positions: torch.Tensor,
-    *,
-    physical_row_capacity: int,
-    charge_offsets: torch.Tensor | None = None,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Greedy maximal partition of owned rows under the cone-union capacity.
-
-    Returns (starts, stops) ordinal pairs into ``owned_physical_positions``.
-    ``charge_offsets``, when given, adds a per-prefix extra charge (already
-    cumulative within the whole owned relation) to the union size — the
-    epsilon-ZTC spans charge their candidate rows on top of the deep cone.
-    Raises when a single owned row cannot fit, naming its exact cone size.
-    """
-
-    starts: list[int] = []
-    stops: list[int] = []
-    ordinal = 0
-    owned_count = owned_physical_positions.shape[0]
-    while ordinal < owned_count:
-        window = owned_physical_positions[ordinal:]
-        union_sizes = prefix_union_sizes(cone_starts, window)
-        match charge_offsets:
-            case None:
-                charged = union_sizes
-            case _:
-                extra = (
-                    charge_offsets[ordinal:]
-                    - (
-                        charge_offsets[ordinal - 1]
-                        if ordinal
-                        else charge_offsets.new_zeros(())
-                    )
-                )
-                charged = union_sizes + extra
-        admitted = capacity_prefix_cut(charged, physical_row_capacity)
-        match admitted:
-            case 0:
-                raise ValueError(
-                    "physical row capacity cannot own a new row after exact "
-                    "present-row causal reachability: capacity="
-                    f"{physical_row_capacity}, required="
-                    f"{int(charged[0])}"
-                )
-            case _:
-                pass
-        starts.append(ordinal)
-        stops.append(ordinal + admitted)
-        ordinal += admitted
-    device = owned_physical_positions.device
-    return (
-        torch.tensor(starts, dtype=torch.int64, device=device),
-        torch.tensor(stops, dtype=torch.int64, device=device),
+    return CausalSchedule(
+        layout,
+        span_request_offsets,
+        input_physical_positions,
+        span_input_offsets,
+        output_physical_positions,
+        span_output_offsets,
+        output_input_positions,
+        span_physical_row_counts,
     )
 
 
 __all__ = [
-    "capacity_prefix_cut",
-    "local_causal_cone_starts",
-    "local_causal_predecessor_starts",
-    "local_causal_reachable_rows",
-    "maximal_capacity_partition",
-    "prefix_union_sizes",
-    "union_rows",
+    "CausalLayout",
+    "CausalSchedule",
+    "prepare_causal_layout",
+    "prepare_causal_schedule",
 ]

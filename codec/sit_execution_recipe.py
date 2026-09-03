@@ -4,14 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping, MutableMapping
 from copy import deepcopy
+from typing import NamedTuple
 
-from codec.literal_numeric import (
-    FieldReduction,
-    literal_real,
-    literal_string,
-    optional_string,
-    reduce_typed_mapping,
-)
+from codec.literal_numeric import literal_fields
 
 
 RECIPE_SCHEMA = "sit.execution-recipe/v3"
@@ -22,30 +17,25 @@ RECIPE_SCHEMA = "sit.execution-recipe/v3"
 _RETIRED_SCHEMA_V1 = "sit.execution-recipe/v1"
 _RETIRED_SCHEMA_V2 = "sit.execution-recipe/v2"
 
-_RECIPE_FIELDS: dict[str, FieldReduction] = {
-    "schema": literal_string,
-    "name": literal_string,
-    "projection_backend": literal_string,
-    "training_precision": literal_string,
-    "portable_expert_kernel": optional_string,
-    "portable_expert_precision": optional_string,
-    "model_execution_mode": literal_string,
-    "attention_backend": literal_string,
-    "attention_native_kernel_target": optional_string,
-    "rope_native_kernel_target": optional_string,
-    "ffn_native_kernel_target": optional_string,
-    "row_plan_growth_factor": literal_real,
-}
+
+class _ExecutionRecipe(NamedTuple):
+    schema: str
+    name: str
+    projection_backend: str
+    training_precision: str
+    portable_expert_kernel: str | None
+    portable_expert_precision: str | None
+    model_execution_mode: str
+    attention_backend: str
+    attention_native_kernel_target: str | None
+    rope_native_kernel_target: str | None
+    ffn_native_kernel_target: str | None
+    row_plan_growth_factor: float
 
 
-def execution_recipe_from_mapping(values: object) -> dict[str, object]:
+def execution_recipe_from_mapping(values: object) -> _ExecutionRecipe:
     match values:
-        case Mapping() as recipe:
-            schema = recipe["schema"] if "schema" in recipe else None
-        case _:
-            schema = None
-    match schema:
-        case "sit.execution-recipe/v1":
+        case {"schema": "sit.execution-recipe/v1"}:
             raise ValueError(
                 f"SIT execution recipe schema {_RETIRED_SCHEMA_V1!r} is retired;"
                 f" migrate the recipe to {RECIPE_SCHEMA!r} by renaming"
@@ -56,7 +46,7 @@ def execution_recipe_from_mapping(values: object) -> dict[str, object]:
                 " splitting native_kernel_target into"
                 " attention_native_kernel_target and ffn_native_kernel_target."
             )
-        case "sit.execution-recipe/v2":
+        case {"schema": "sit.execution-recipe/v2"}:
             raise ValueError(
                 f"SIT execution recipe schema {_RETIRED_SCHEMA_V2!r} is retired;"
                 f" migrate the recipe to {RECIPE_SCHEMA!r} by splitting"
@@ -65,10 +55,35 @@ def execution_recipe_from_mapping(values: object) -> dict[str, object]:
                 " ffn_native_kernel_target (consumed only by backbone ffn"
                 " lowering); every other key keeps its name."
             )
-        case "sit.execution-recipe/v3":
-            return reduce_typed_mapping(values, _RECIPE_FIELDS, "SIT execution recipe")
-        case _:
-            raise ValueError(f"SIT execution recipe must use {RECIPE_SCHEMA!r}")
+        case {"schema": schema} if schema == RECIPE_SCHEMA:
+            fields = literal_fields(
+                values,
+                "SIT execution recipe",
+                strings=(
+                    "schema",
+                    "name",
+                    "projection_backend",
+                    "training_precision",
+                    "model_execution_mode",
+                    "attention_backend",
+                ),
+                optional_strings=(
+                    "portable_expert_kernel",
+                    "portable_expert_precision",
+                    "attention_native_kernel_target",
+                    "rope_native_kernel_target",
+                    "ffn_native_kernel_target",
+                ),
+                reals=("row_plan_growth_factor",),
+            )
+            return _ExecutionRecipe(**fields)
+        case {"schema": schema}:
+            raise ValueError(
+                f"SIT execution recipe must use {RECIPE_SCHEMA!r}, not "
+                f"{schema!r}"
+            )
+        case malformed:
+            raise TypeError(f"SIT execution recipe is malformed: {malformed!r}")
 
 
 def _mutable_child(
@@ -89,39 +104,35 @@ def apply_execution_recipe(
 
     retained = execution_recipe_from_mapping(recipe)
     model = deepcopy(dict(model_configuration))
-    row_growth = retained["row_plan_growth_factor"]
+    row_growth = retained.row_plan_growth_factor
 
     for name in ("basis_row_embedding", "basis_row_unembedding"):
         _mutable_child(model, name, name)["row_plan_growth_factor"] = row_growth
 
     backbone_fields = {
-        name: retained[name]
-        for name in (
-            "attention_backend",
-            "attention_native_kernel_target",
-            "rope_native_kernel_target",
-            "ffn_native_kernel_target",
-        )
+        "attention_backend": retained.attention_backend,
+        "attention_native_kernel_target": (
+            retained.attention_native_kernel_target
+        ),
+        "rope_native_kernel_target": retained.rope_native_kernel_target,
+        "ffn_native_kernel_target": retained.ffn_native_kernel_target,
     }
     ffn_fields = {
-        name: retained[name]
-        for name in (
-            "training_precision",
-            "model_execution_mode",
-            "portable_expert_kernel",
-            "portable_expert_precision",
-        )
+        "training_precision": retained.training_precision,
+        "model_execution_mode": retained.model_execution_mode,
+        "portable_expert_kernel": retained.portable_expert_kernel,
+        "portable_expert_precision": retained.portable_expert_precision,
     }
     for name in ("encoder_backbone", "decoder_backbone"):
         backbone = _mutable_child(model, name, name)
         backbone.update(backbone_fields)
         _mutable_child(backbone, "projection", f"{name}.projection").update(
-            backend=retained["projection_backend"],
+            backend=retained.projection_backend,
             row_plan_growth_factor=row_growth,
         )
         _mutable_child(backbone, "ffn", f"{name}.ffn").update(ffn_fields)
 
-    model["execution_recipe"] = dict(recipe)
+    model["execution_recipe"] = retained._asdict()
     return model
 
 

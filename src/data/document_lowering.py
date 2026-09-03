@@ -180,12 +180,13 @@ class TaskBasisGeometryLayout(NamedTuple):
 
 
 class PreparedSourceDocumentLayout(NamedTuple):
-    """Serialized value-free rows and their sole input-row swizzle."""
+    """Serialized value-free rows and both directions of their row swizzle."""
 
     rows: PackedBasisRowLayout
     geometry: TaskBasisGeometryLayout
     refinement_index: ProductRefinementIndex
     serialized_input_row_positions: torch.Tensor
+    input_serialized_row_positions: torch.Tensor
     address_column_counts: torch.Tensor
     runtime_scalar_counts: torch.Tensor
 
@@ -336,6 +337,16 @@ def pack_complete_task_basis_document_layouts(
         serialized_input_row_positions=torch.cat(
             tuple(
                 layout.serialized_input_row_positions + coefficient_base
+                for layout, coefficient_base in zip(
+                    prepared_layouts,
+                    coefficient_bases,
+                    strict=True,
+                )
+            )
+        ),
+        input_serialized_row_positions=torch.cat(
+            tuple(
+                layout.input_serialized_row_positions + coefficient_base
                 for layout, coefficient_base in zip(
                     prepared_layouts,
                     coefficient_bases,
@@ -526,28 +537,6 @@ def pack_support_geometry(
             )
         case ():
             raise ValueError("at least one coefficient support is required")
-
-
-def serialized_row_positions(
-    prepared: PreparedSourceDocumentLayout,
-    canonical_positions: torch.Tensor,
-) -> torch.Tensor:
-    """Project canonical source-row identities into serialized storage once."""
-
-    inverse = torch.empty_like(prepared.serialized_input_row_positions)
-    inverse.scatter_(
-        0,
-        prepared.serialized_input_row_positions,
-        torch.arange(
-            inverse.shape[0],
-            dtype=torch.int64,
-            device=inverse.device,
-        ),
-    )
-    return inverse.index_select(
-        0,
-        canonical_positions.to(dtype=torch.int64, device=inverse.device),
-    )
 
 
 def complete_task_basis_documents_from_row_energy(
@@ -756,6 +745,22 @@ def lower_declared_document_layout(
             document_maximum_refinement_stages
         ),
     )
+    serialized_input_row_positions = canonical_input_positions.index_select(
+        0,
+        serialized_positions,
+    )
+    input_serialized_row_positions = torch.empty_like(
+        serialized_input_row_positions
+    )
+    input_serialized_row_positions.scatter_(
+        0,
+        serialized_input_row_positions,
+        torch.arange(
+            serialized_input_row_positions.shape[0],
+            dtype=torch.int64,
+            device=serialized_input_row_positions.device,
+        ),
+    )
     return PreparedSourceDocumentLayout(
         rows=rows,
         geometry=geometry._replace(
@@ -769,10 +774,8 @@ def lower_declared_document_layout(
             ),
         ),
         refinement_index=packed_index,
-        serialized_input_row_positions=canonical_input_positions.index_select(
-            0,
-            serialized_positions,
-        ),
+        serialized_input_row_positions=serialized_input_row_positions,
+        input_serialized_row_positions=input_serialized_row_positions,
         address_column_counts=coefficients.address_column_counts,
         runtime_scalar_counts=coefficients.runtime_scalar_counts,
     )
@@ -796,11 +799,11 @@ __all__ = [
     "complete_task_basis_documents_from_row_energy",
     "coefficient_support",
     "concatenate_geometry_payload_rows",
+    "empty_geometry_payload_rows",
     "lower_declared_document_layout",
     "materialize_selected_task_basis_documents",
     "pack_complete_task_basis_document_layouts",
     "pack_geometry_payload_rows",
     "pack_support_geometry",
-    "serialized_row_positions",
     "support_rms_log2_q16",
 ]

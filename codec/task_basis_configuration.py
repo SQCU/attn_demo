@@ -7,15 +7,7 @@ from de_fault_transformer.config import FFNConfig
 from de_fault_transformer.factorized_projection import IndependentProjectionConfig
 from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQConfig
 
-from codec.literal_numeric import (
-    literal_boolean,
-    literal_integer,
-    literal_mapping,
-    literal_real,
-    literal_string,
-    optional_string,
-    reduce_typed_mapping,
-)
+from codec.literal_numeric import literal_fields, literal_string
 from codec.sit_execution_recipe import execution_recipe_from_mapping
 from src.dnn.modules.epsilon_ztc_estimator import EpsilonZTCEstimatorConfig
 from src.dnn.modules.projected_attention_config import ProjectedAttentionConfig
@@ -26,166 +18,106 @@ from src.dnn.modules.task_basis_tokenizer_config import (
 )
 
 
-DTYPES = {
-    "float32": torch.float32,
-    "float16": torch.float16,
-    "bfloat16": torch.bfloat16,
-}
+def dtype_from_name(value: object, scope: str) -> torch.dtype:
+    """Lower one exact configured scalar dtype without a name registry."""
+
+    match literal_string(value, scope):
+        case "float32":
+            return torch.float32
+        case "float16":
+            return torch.float16
+        case "bfloat16":
+            return torch.bfloat16
+        case unsupported:
+            raise ValueError(f"unsupported {scope} {unsupported!r}")
 
 
-def _literal_integer_list(value: object, scope: str) -> tuple[int, ...]:
-    match value:
-        case list() as values:
-            return tuple(literal_integer(item, scope) for item in values)
-        case malformed:
-            raise TypeError(f"{scope} is not a list: {malformed!r}")
+_ATTENTION_INTEGERS = ("num_heads", "context_length", "rotary_dims")
+_ATTENTION_REALS = ("rope_theta",)
+_ATTENTION_STRINGS = ("attention_backend", "rope_kind")
+_ATTENTION_OPTIONAL_STRINGS = (
+    "attention_native_kernel_target",
+    "rope_native_kernel_target",
+)
+_ATTENTION_INTEGER_LISTS = ("rope_dims",)
 
 
-def _metadata_dtype(value: object, scope: str) -> torch.dtype:
-    name = literal_string(value, scope)
-    match name in DTYPES:
-        case True:
-            return DTYPES[name]
-        case False:
-            raise ValueError(f"unsupported metadata RVQ dtype {name!r}")
-
-
-_PROJECTION_FIELDS = {
-    "backend": literal_string,
-    "bias": literal_boolean,
-    "seed": literal_integer,
-    "rht_seed": literal_integer,
-    "regularization_weight": literal_real,
-    "row_plan_growth_factor": literal_real,
-}
-
-_FFN_FIELDS = {
-    "intermediate_dim": literal_integer,
-    "activation": literal_string,
-    "num_experts": literal_integer,
-    "top_k": literal_integer,
-    "num_shared_experts": literal_integer,
-    "n_group": literal_integer,
-    "topk_group": literal_integer,
-    "expert_intermediate_dim": literal_integer,
-    "training_precision": literal_string,
-    "scoring_func": literal_string,
-    "normalize_top_k": literal_boolean,
-    "router_compute_dtype": literal_string,
-    "moe_activation": literal_string,
-    "parallel_dense_moe": literal_boolean,
-    "residual_dense_gelu": literal_boolean,
-    "model_execution_mode": literal_string,
-    "portable_expert_kernel": optional_string,
-    "portable_expert_precision": optional_string,
-    "sm120_weight_gradient_policy": literal_string,
-    "sm120_weight_gradient_row_tiles_per_split": literal_integer,
-    "sm120_weight_gradient_max_splits": literal_integer,
-    "sm120_weight_gradient_workspace_bytes": literal_integer,
-    "sm120_static_fp8_weight_shadows": literal_boolean,
-    "router_bias_update_rate": literal_real,
-    "quack_dynamic_scheduler": literal_boolean,
-}
-
-_FFN_RENAMES = {
-    "intermediate_dim": "ffn_dim",
-    "expert_intermediate_dim": "moe_intermediate_size",
-    "normalize_top_k": "norm_topk_prob",
-}
-
-_ATTENTION_FIELDS = {
-    "num_heads": literal_integer,
-    "context_length": literal_integer,
-    "attention_backend": literal_string,
-    "attention_native_kernel_target": optional_string,
-    "rope_native_kernel_target": optional_string,
-    "rope_dims": _literal_integer_list,
-    "rope_kind": literal_string,
-    "rope_theta": literal_real,
-    "rotary_dims": literal_integer,
-}
-
-_TRANSFORMER_FIELDS = {
-    "num_layers": literal_integer,
-    "hidden_dim": literal_integer,
-    "normalization_eps": literal_real,
-    "ffn_native_kernel_target": optional_string,
-    **_ATTENTION_FIELDS,
-    "projection": literal_mapping,
-    "ffn": literal_mapping,
-}
-
-_GRAPH_FIELDS = {
-    "field_width": literal_integer,
-    "block_width": literal_integer,
-    "stage_count": literal_integer,
-    "codebook_size": literal_integer,
-}
-
-_METADATA_FIELDS = {
-    "dtype": _metadata_dtype,
-    "descriptor_width": literal_integer,
-    "codebook_sizes": _literal_integer_list,
-    "active_stage_count": literal_integer,
-    "exact_residual_radix": literal_integer,
-    "token_id_base": literal_integer,
-    "codebook_initial_span": literal_real,
-}
-
-_ESTIMATOR_FIELDS = {
-    "normalization_eps": literal_real,
-    **_ATTENTION_FIELDS,
-    "minimum_precision": literal_real,
-    "query_block_size": literal_integer,
-    "key_block_size": literal_integer,
-    "projection": literal_mapping,
-}
-
-_MODEL_FIELDS = {
-    "dtype": literal_string,
-    "initialization_seed": literal_integer,
-    "hidden_dim": literal_integer,
-    "latent_dim": literal_integer,
-    "task_basis_loss": literal_mapping,
-    "basis_row_embedding": literal_mapping,
-    "basis_row_unembedding": literal_mapping,
-    "metadata_rvq": literal_mapping,
-    "metadata_sparsity_rvq": literal_mapping,
-    "epsilon_ztc_estimator": literal_mapping,
-    "encoder_backbone": literal_mapping,
-    "decoder_backbone": literal_mapping,
-}
-
-
-def _projection(values: object) -> IndependentProjectionConfig:
+def _projection(values: object, scope: str) -> IndependentProjectionConfig:
     return IndependentProjectionConfig(
-        **reduce_typed_mapping(values, _PROJECTION_FIELDS, "projection")
+        **literal_fields(
+            values,
+            scope,
+            strings=("backend",),
+            integers=("seed", "rht_seed"),
+            reals=("regularization_weight", "row_plan_growth_factor"),
+            booleans=("bias",),
+        )
     )
 
 
-def _ffn(values: object, hidden_dim: int) -> FFNConfig:
-    return FFNConfig(
-        hidden_dim=hidden_dim,
-        **reduce_typed_mapping(
-            values,
-            _FFN_FIELDS,
-            "transformer FFN",
-            renames=_FFN_RENAMES,
+def _ffn(values: object, hidden_dim: int, scope: str) -> FFNConfig:
+    fields = literal_fields(
+        values,
+        scope,
+        strings=(
+            "activation",
+            "training_precision",
+            "scoring_func",
+            "router_compute_dtype",
+            "moe_activation",
+            "model_execution_mode",
+            "sm120_weight_gradient_policy",
+        ),
+        optional_strings=("portable_expert_kernel", "portable_expert_precision"),
+        integers=(
+            "intermediate_dim",
+            "num_experts",
+            "top_k",
+            "num_shared_experts",
+            "n_group",
+            "topk_group",
+            "expert_intermediate_dim",
+            "sm120_weight_gradient_row_tiles_per_split",
+            "sm120_weight_gradient_max_splits",
+            "sm120_weight_gradient_workspace_bytes",
+        ),
+        reals=("router_bias_update_rate",),
+        booleans=(
+            "normalize_top_k",
+            "parallel_dense_moe",
+            "residual_dense_gelu",
+            "sm120_static_fp8_weight_shadows",
+            "quack_dynamic_scheduler",
         ),
     )
+    fields["ffn_dim"] = fields.pop("intermediate_dim")
+    fields["moe_intermediate_size"] = fields.pop("expert_intermediate_dim")
+    fields["norm_topk_prob"] = fields.pop("normalize_top_k")
+    return FFNConfig(hidden_dim=hidden_dim, **fields)
 
 
-def _take(values: dict[str, object], names: Mapping[str, object]) -> dict[str, object]:
-    return {name: values.pop(name) for name in names}
+def _attention(fields: dict[str, object]) -> ProjectedAttentionConfig:
+    return ProjectedAttentionConfig(
+        **{name: fields.pop(name) for name in ProjectedAttentionConfig._fields}
+    )
 
 
-def _transformer(values: object) -> TaskBasisTransformerConfig:
-    retained = reduce_typed_mapping(values, _TRANSFORMER_FIELDS, "transformer")
-    projection = _projection(retained.pop("projection"))
-    ffn = _ffn(retained.pop("ffn"), retained["hidden_dim"])
-    attention = ProjectedAttentionConfig(**_take(retained, _ATTENTION_FIELDS))
+def _transformer(values: object, scope: str) -> TaskBasisTransformerConfig:
+    fields = literal_fields(
+        values,
+        scope,
+        strings=_ATTENTION_STRINGS,
+        optional_strings=_ATTENTION_OPTIONAL_STRINGS + ("ffn_native_kernel_target",),
+        integers=_ATTENTION_INTEGERS + ("num_layers", "hidden_dim"),
+        reals=_ATTENTION_REALS + ("normalization_eps",),
+        integer_lists=_ATTENTION_INTEGER_LISTS,
+        mappings=("projection", "ffn"),
+    )
+    projection = _projection(fields.pop("projection"), f"{scope} projection")
+    ffn = _ffn(fields.pop("ffn"), fields["hidden_dim"], f"{scope} FFN")
+    attention = _attention(fields)
     return TaskBasisTransformerConfig(
-        **retained,
+        **fields,
         projection=projection,
         ffn=ffn,
         attention=attention,
@@ -193,24 +125,51 @@ def _transformer(values: object) -> TaskBasisTransformerConfig:
 
 
 def _graph_field(values: object, scope: str) -> GraphFieldRVQConfig:
-    return GraphFieldRVQConfig(**reduce_typed_mapping(values, _GRAPH_FIELDS, scope))
+    return GraphFieldRVQConfig(
+        **literal_fields(
+            values,
+            scope,
+            integers=("field_width", "block_width", "stage_count", "codebook_size"),
+        )
+    )
 
 
 def _metadata(values: object) -> tuple[IntegerMetadataRVQConfig, torch.dtype, int]:
-    retained = reduce_typed_mapping(values, _METADATA_FIELDS, "metadata RVQ")
-    dtype = retained.pop("dtype")
-    stage_count = retained.pop("active_stage_count")
-    return IntegerMetadataRVQConfig(**retained), dtype, stage_count
+    scope = "metadata RVQ"
+    fields = literal_fields(
+        values,
+        scope,
+        strings=("dtype",),
+        integers=(
+            "descriptor_width",
+            "active_stage_count",
+            "exact_residual_radix",
+            "token_id_base",
+        ),
+        reals=("codebook_initial_span",),
+        integer_lists=("codebook_sizes",),
+    )
+    dtype = dtype_from_name(fields.pop("dtype"), f"{scope} dtype")
+    stage_count = fields.pop("active_stage_count")
+    return IntegerMetadataRVQConfig(**fields), dtype, stage_count
 
 
 def _estimator(values: object) -> EpsilonZTCEstimatorConfig:
-    retained = reduce_typed_mapping(
-        values, _ESTIMATOR_FIELDS, "epsilon-ZTC estimator"
+    scope = "epsilon-ZTC estimator"
+    fields = literal_fields(
+        values,
+        scope,
+        strings=_ATTENTION_STRINGS,
+        optional_strings=_ATTENTION_OPTIONAL_STRINGS,
+        integers=_ATTENTION_INTEGERS + ("query_block_size", "key_block_size"),
+        reals=_ATTENTION_REALS + ("normalization_eps", "minimum_precision"),
+        integer_lists=_ATTENTION_INTEGER_LISTS,
+        mappings=("projection",),
     )
-    projection = _projection(retained.pop("projection"))
-    attention = ProjectedAttentionConfig(**_take(retained, _ATTENTION_FIELDS))
+    projection = _projection(fields.pop("projection"), f"{scope} projection")
+    attention = _attention(fields)
     return EpsilonZTCEstimatorConfig(
-        **retained,
+        **fields,
         projection=projection,
         attention=attention,
     )
@@ -219,56 +178,75 @@ def _estimator(values: object) -> EpsilonZTCEstimatorConfig:
 def task_basis_sit_config_from_mapping(
     values: Mapping[str, object],
 ) -> TaskBasisSITConfig:
-    retained = reduce_typed_mapping(
+    fields = literal_fields(
         values,
-        _MODEL_FIELDS,
         "task-basis model",
+        strings=("dtype",),
+        integers=("initialization_seed", "hidden_dim", "latent_dim"),
+        mappings=(
+            "task_basis_loss",
+            "basis_row_embedding",
+            "basis_row_unembedding",
+            "metadata_rvq",
+            "metadata_sparsity_rvq",
+            "epsilon_ztc_estimator",
+            "encoder_backbone",
+            "decoder_backbone",
+        ),
         optional=("execution_recipe",),
-    )
-    reduce_typed_mapping(
-        retained.pop("task_basis_loss"),
-        {
-            "coefficient_value": literal_real,
-            "realized_support": literal_real,
-            "intrinsic_sparsity_field": literal_real,
-            "epsilon_ztc_estimator": literal_real,
-            "metadata_rvq": literal_real,
-        },
-        "task-basis loss",
     )
     match values:
         case {"execution_recipe": recipe}:
             execution_recipe_from_mapping(recipe)
         case _:
             pass
-
-    metadata_rvq, metadata_dtype, metadata_stage_count = _metadata(
-        retained.pop("metadata_rvq")
+    dtype_from_name(fields.pop("dtype"), "model dtype")
+    fields.pop("initialization_seed")
+    literal_fields(
+        fields.pop("task_basis_loss"),
+        "task-basis loss",
+        reals=(
+            "coefficient_value",
+            "realized_support",
+            "intrinsic_sparsity_field",
+            "epsilon_ztc_estimator",
+            "metadata_rvq",
+        ),
     )
-    sparsity = reduce_typed_mapping(
-        retained.pop("metadata_sparsity_rvq"),
-        {"intrinsic_field": literal_mapping, "realized_graph": literal_mapping},
+    sparsity = literal_fields(
+        fields.pop("metadata_sparsity_rvq"),
         "metadata sparsity RVQ",
+        mappings=("intrinsic_field", "realized_graph"),
     )
-    config = {
-        "hidden_dim": retained.pop("hidden_dim"),
-        "latent_dim": retained.pop("latent_dim"),
-        "basis_row_embedding": _projection(retained.pop("basis_row_embedding")),
-        "basis_row_unembedding": _projection(retained.pop("basis_row_unembedding")),
-        "metadata_rvq": metadata_rvq,
-        "metadata_rvq_dtype": metadata_dtype,
-        "metadata_rvq_stage_count": metadata_stage_count,
-        "intrinsic_sparsity_rvq": _graph_field(
+    metadata, metadata_dtype, metadata_stages = _metadata(
+        fields.pop("metadata_rvq")
+    )
+    embedding = _projection(
+        fields.pop("basis_row_embedding"), "basis-row embedding projection"
+    )
+    unembedding = _projection(
+        fields.pop("basis_row_unembedding"), "basis-row unembedding projection"
+    )
+    estimator = _estimator(fields.pop("epsilon_ztc_estimator"))
+    encoder = _transformer(fields.pop("encoder_backbone"), "encoder transformer")
+    decoder = _transformer(fields.pop("decoder_backbone"), "decoder transformer")
+    return TaskBasisSITConfig(
+        **fields,
+        basis_row_embedding=embedding,
+        basis_row_unembedding=unembedding,
+        metadata_rvq=metadata,
+        metadata_rvq_dtype=metadata_dtype,
+        metadata_rvq_stage_count=metadata_stages,
+        intrinsic_sparsity_rvq=_graph_field(
             sparsity["intrinsic_field"], "intrinsic-field RVQ"
         ),
-        "realized_sparsity_rvq": _graph_field(
+        realized_sparsity_rvq=_graph_field(
             sparsity["realized_graph"], "realized-graph RVQ"
         ),
-        "epsilon_ztc_estimator": _estimator(retained.pop("epsilon_ztc_estimator")),
-        "encoder_backbone": _transformer(retained.pop("encoder_backbone")),
-        "decoder_backbone": _transformer(retained.pop("decoder_backbone")),
-    }
-    return TaskBasisSITConfig(**config)
+        epsilon_ztc_estimator=estimator,
+        encoder_backbone=encoder,
+        decoder_backbone=decoder,
+    )
 
 
-__all__ = ["DTYPES", "task_basis_sit_config_from_mapping"]
+__all__ = ["dtype_from_name", "task_basis_sit_config_from_mapping"]

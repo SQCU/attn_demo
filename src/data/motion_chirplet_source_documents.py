@@ -10,10 +10,10 @@ import torch
 from codec.literal_numeric import literal_integer
 
 from .header import (
-    FiniteProductSourceDocumentPlan,
+    FiniteProductSourcePlan,
     FiniteProductChirpletFunctional,
-    CompactFiniteProductChirpletStructure,
-    PackedFiniteProductRequestedSourceBlockPlan,
+    FiniteProductStructure,
+    FiniteProductBlockRequest,
     PackedSampledFieldGeometry,
     PackedSampledFields,
     box_muller_normal,
@@ -198,11 +198,11 @@ def _packed_motion_field_positions(
 
 
 def acquire_requested_motion_source_values(
-    planned: FiniteProductSourceDocumentPlan[
+    planned: FiniteProductSourcePlan[
         PackedParametricSceneSamples,
-        CompactFiniteProductChirpletStructure,
+        FiniteProductStructure,
     ],
-    relation: PackedFiniteProductRequestedSourceBlockPlan,
+    relation: FiniteProductBlockRequest,
     device: torch.device,
 ) -> PackedSampledFields:
     """Render the request's packed block-local motion positions."""
@@ -221,9 +221,9 @@ def acquire_requested_motion_source_values(
 
 
 def materialize_motion_evaluation_sampled_fields(
-    planned: FiniteProductSourceDocumentPlan[
+    planned: FiniteProductSourcePlan[
         PackedParametricSceneSamples,
-        CompactFiniteProductChirpletStructure,
+        FiniteProductStructure,
     ],
     device: torch.device,
 ) -> PackedSampledFields:
@@ -255,9 +255,9 @@ def plan_motion_chirplet_source(
     descriptor_width: int,
     sample_ids: Sequence[int],
     device: torch.device,
-) -> FiniteProductSourceDocumentPlan[
+) -> FiniteProductSourcePlan[
     PackedParametricSceneSamples,
-    CompactFiniteProductChirpletStructure,
+    FiniteProductStructure,
 ]:
     """Sample deterministic source authority and compile structure only."""
 
@@ -300,7 +300,7 @@ def plan_motion_chirplet_source(
     task_basis = compile_compact_finite_product_task_basis_document_plan(
         *planning_operands, descriptor_width=descriptor_width
     )
-    return FiniteProductSourceDocumentPlan(
+    return FiniteProductSourcePlan(
         source_authority=pack_parametric_scene_samples(
             samples,
             device,

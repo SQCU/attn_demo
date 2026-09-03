@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
-from enum import Enum
 import hashlib
 import json
 import os
@@ -28,18 +27,18 @@ sys.path.insert(0, str(ROOT))
 
 from codec.sit_configuration_io import LoadedConfiguration, load_configuration
 from codec.repository_paths import repository_reference
-from codec.task_basis_formats import (
-    TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
-    TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
-)
 from src.artifact_publication import (
     file_sha256,
     write_json_atomic,
     write_text_atomic,
 )
 from codec.task_basis_evidence_receipt import task_basis_evidence_references
+from codec.task_basis_checkpoint_state import (
+    TaskBasisCheckpointPolicy,
+    task_basis_checkpoint_policy,
+    task_basis_telemetry_record_format,
+)
 from src.literal_json import literal_json_loads
-from tools.direct_style import attempt
 from tools.retention_context import (
     RetentionContract,
     retention_contract_from_mapping,
@@ -49,10 +48,13 @@ from tools.remote_session import (
     AbsentJob,
     AwaitingRetentionJob,
     ExitedJob,
+    IslandUnreachable,
     LostJob,
     RemoteJob,
+    RemoteStateTransportError,
     RunningJob,
     UnknownJob,
+    RetentionTransportError,
     acknowledge_retention,
     job_state,
     local_repository_state,
@@ -65,19 +67,28 @@ from tools.remote_session import (
 
 MANIFEST_SCHEMA = "attn-demo.remote-artifact-manifest/v1"
 RECEIPT_SCHEMA = "attn-demo.local-artifact-receipt/v1"
+_WORKLOAD_TOOL = "tools/run_sit_task_basis_training.py"
 
 
-class RemoteWorkload(Enum):
-    TASK_BASIS_EXPERIMENT = "tools/run_sit_task_basis_experiment.py"
-    TASK_BASIS_AUTOEMBEDDING = (
-        "tools/run_sit_task_basis_autoembedding_experiment.py"
-    )
+class ArtifactTransportError(RuntimeError):
+    """A remote artifact copy failed and may be retried."""
+
+
+def _retry_detail(
+    error: (
+        IslandUnreachable
+        | ArtifactTransportError
+        | RemoteStateTransportError
+        | RetentionTransportError
+    ),
+) -> str:
+    return f"{type(error).__name__}: {error}"[:300]
 
 
 class ExperimentPaths(NamedTuple):
     name: str
     configuration: LoadedConfiguration
-    workload_tool: RemoteWorkload
+    training_policy: TaskBasisCheckpointPolicy
     checkpoint_directory: Path
     telemetry: Path
     presentation_directory: Path
@@ -351,7 +362,6 @@ def _experiment_paths(
     match configuration:
         case {
             "name": str() as name,
-            "workload_tool": str() as workload_tool,
             "checkpoint": {"directory": str() as checkpoint},
             "telemetry": {"path": str() as telemetry},
             "presentation": {
@@ -361,30 +371,10 @@ def _experiment_paths(
             pass
         case malformed:
             raise TypeError(
-                "experiment lacks literal output mappings or a declared "
-                f"workload_tool: {malformed!r}"
+                "experiment lacks literal output mappings: "
+                f"{malformed!r}"
             )
-    workload_path = _require_prefix(
-        _repository_relative_path(workload_tool),
-        ("tools",),
-    )
-    match workload_path.as_posix():
-        case "tools/run_sit_task_basis_experiment.py":
-            workload = RemoteWorkload.TASK_BASIS_EXPERIMENT
-        case "tools/run_sit_task_basis_autoembedding_experiment.py":
-            workload = RemoteWorkload.TASK_BASIS_AUTOEMBEDDING
-        case unsupported:
-            raise ValueError(
-                "remote execution admits only the task-basis experiment and "
-                f"production autoembedding workloads, not {unsupported!r}"
-            )
-    match (ROOT / workload_path).is_file():
-        case True:
-            pass
-        case False:
-            raise FileNotFoundError(
-                f"declared workload tool does not exist: {workload_tool!r}"
-            )
+    training_policy = task_basis_checkpoint_policy(configuration)
     match re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
         case None:
             raise ValueError(f"experiment name is not a path-safe identity: {name!r}")
@@ -426,7 +416,7 @@ def _experiment_paths(
     return ExperimentPaths(
         name,
         loaded_configuration,
-        workload,
+        training_policy,
         checkpoint_path,
         telemetry_path,
         presentation_path,
@@ -674,7 +664,7 @@ def _sync_experiment(
         case 0:
             pass
         case _:
-            raise RuntimeError(
+            raise ArtifactTransportError(
                 "artifact receipt failed for the experiment mapping: "
                 f"{completed.stderr.strip()}"
             )
@@ -704,13 +694,6 @@ def _publish_live_overview(
     previous_signature: tuple[int, int] | None,
     invocation_sha256: str,
 ) -> tuple[int, int] | None:
-    match paths.workload_tool:
-        case RemoteWorkload.TASK_BASIS_EXPERIMENT:
-            telemetry_record_format = TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT
-        case RemoteWorkload.TASK_BASIS_AUTOEMBEDDING:
-            telemetry_record_format = (
-                TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT
-            )
     telemetry_path = ROOT / paths.telemetry
     signature = _telemetry_signature(telemetry_path)
     match (signature, signature == previous_signature):
@@ -733,7 +716,9 @@ def _publish_live_overview(
                 ROOT / paths.presentation_directory,
                 paths.configuration.values["presentation"],
                 invocation_sha256=invocation_sha256,
-                telemetry_record_format=telemetry_record_format,
+                telemetry_record_format=task_basis_telemetry_record_format(
+                    paths.training_policy
+                ),
             )
             return signature
 
@@ -751,7 +736,7 @@ def _controller_command(
         "--extra",
         "viz",
         "python",
-        paths.workload_tool.value,
+        _WORKLOAD_TOOL,
         repository_reference(paths.configuration.path),
     )
 
@@ -1154,14 +1139,12 @@ def _retain_lost_state(
     telemetry_signature: tuple[int, int] | None,
     state: str,
 ) -> None:
-    _, sync_error = attempt(
-        _sync_experiment,
-        transport,
-        job,
-        paths.retained_roots,
-    )
-    _, render_error = attempt(
-        _publish_live_overview,
+    sync_error = None
+    try:
+        _sync_experiment(transport, job, paths.retained_roots)
+    except ArtifactTransportError as error:
+        sync_error = _retry_detail(error)
+    _publish_live_overview(
         paths,
         telemetry_signature,
         job.invocation_sha256,
@@ -1175,7 +1158,6 @@ def _retain_lost_state(
             "attn-demo.lost-without-receipt/v1",
             state=state,
             sync_error=sync_error,
-            render_error=render_error,
         ),
         indent=2,
     )
@@ -1403,130 +1385,95 @@ def _run_controller(
             raise RuntimeError(f"remote state is not observable: {detail}")
     telemetry_signature = None
     while True:
-        transport_result, transport_error = attempt(
-            resolve_transport,
-            arguments.transport,
-            expected_identity=arguments.expected_machine_id,
-            island=arguments.island,
-        )
-        match transport_error:
-            case str() as detail:
-                _write_controller_state(
-                    paths,
-                    job,
-                    "transport_retry",
-                    detail,
-                )
-                time.sleep(min(interval, 1.0))
-                continue
-            case None:
-                transport = str(transport_result)
-        state_result, state_error = attempt(job_state, transport, job)
-        match state_error:
-            case str() as detail:
-                _write_controller_state(
-                    paths,
-                    job,
-                    "state_retry",
-                    detail,
-                )
-                time.sleep(min(interval, 1.0))
-                continue
-            case None:
-                state = state_result
+        try:
+            transport = resolve_transport(
+                arguments.transport,
+                expected_identity=arguments.expected_machine_id,
+                island=arguments.island,
+            )
+        except IslandUnreachable as error:
+            _write_controller_state(
+                paths,
+                job,
+                "transport_retry",
+                _retry_detail(error),
+            )
+            time.sleep(min(interval, 1.0))
+            continue
+        try:
+            state = job_state(transport, job)
+        except RemoteStateTransportError as error:
+            _write_controller_state(
+                paths,
+                job,
+                "state_transport_retry",
+                _retry_detail(error),
+            )
+            time.sleep(min(interval, 1.0))
+            continue
         match state:
             case RunningJob():
-                _, sync_error = attempt(
-                    _sync_experiment,
-                    transport,
-                    job,
-                    retained_roots,
-                )
-                match sync_error:
-                    case str() as detail:
-                        _write_controller_state(
-                            paths,
-                            job,
-                            "artifact_retry",
-                            detail,
-                        )
-                        time.sleep(min(interval, 1.0))
-                        continue
-                    case None:
-                        pass
-                rendered_signature, render_error = attempt(
-                    _publish_live_overview,
+                try:
+                    _sync_experiment(
+                        transport,
+                        job,
+                        retained_roots,
+                    )
+                except ArtifactTransportError as error:
+                    _write_controller_state(
+                        paths,
+                        job,
+                        "artifact_retry",
+                        _retry_detail(error),
+                    )
+                    time.sleep(min(interval, 1.0))
+                    continue
+                telemetry_signature = _publish_live_overview(
                     paths,
                     telemetry_signature,
                     job.invocation_sha256,
                 )
-                match render_error:
-                    case None:
-                        telemetry_signature = rendered_signature
-                    case str() as detail:
-                        _write_controller_state(
-                            paths,
-                            job,
-                            "figure_retry",
-                            detail,
-                        )
-                        time.sleep(min(interval, 1.0))
-                        continue
                 time.sleep(min(interval, 1.0))
             case AwaitingRetentionJob(expected_manifest_sha256):
-                _, sync_error = attempt(
-                    _sync_experiment,
-                    transport,
-                    job,
-                    retained_roots,
-                )
-                match sync_error:
-                    case str() as detail:
-                        _write_controller_state(
-                            paths,
-                            job,
-                            "terminal_artifact_retry",
-                            detail,
-                        )
-                        time.sleep(min(interval, 1.0))
-                        continue
-                    case None:
-                        pass
                 try:
-                    manifest, manifest_sha256 = _retain_final(
+                    _sync_experiment(
+                        transport,
                         job,
-                        paths,
-                        expected_manifest_sha256,
-                        telemetry_signature,
-                        command,
-                        arguments.expected_machine_id,
+                        retained_roots,
                     )
-                except Exception as error:
+                except ArtifactTransportError as error:
                     _write_controller_state(
                         paths,
                         job,
-                        "invalid_retained_evidence",
-                        f"{type(error).__name__}: {error}",
+                        "terminal_artifact_retry",
+                        _retry_detail(error),
                     )
-                    raise
-                _, acknowledgement_error = attempt(
-                    acknowledge_retention,
-                    transport,
+                    time.sleep(min(interval, 1.0))
+                    continue
+                manifest, manifest_sha256 = _retain_final(
                     job,
-                    manifest_sha256,
+                    paths,
+                    expected_manifest_sha256,
+                    telemetry_signature,
+                    command,
+                    arguments.expected_machine_id,
                 )
-                match acknowledgement_error:
-                    case str() as detail:
-                        _write_controller_state(
-                            paths,
-                            job,
-                            "acknowledgement_retry",
-                            detail,
-                        )
-                        time.sleep(min(interval, 1.0))
-                        continue
-                    case None:
-                        return manifest.producer_returncode
+                try:
+                    acknowledge_retention(
+                        transport,
+                        job,
+                        manifest_sha256,
+                    )
+                except RetentionTransportError as error:
+                    _write_controller_state(
+                        paths,
+                        job,
+                        "acknowledgement_retry",
+                        _retry_detail(error),
+                    )
+                    time.sleep(min(interval, 1.0))
+                    continue
+                return manifest.producer_returncode
             case ExitedJob():
                 return _local_receipt_returncode(
                     paths,
@@ -1557,13 +1504,9 @@ def _run_controller(
                     f"remote run {job.name} disappeared before receipt"
                 )
             case UnknownJob(detail):
-                _write_controller_state(
-                    paths,
-                    job,
-                    "state_retry",
-                    detail,
+                raise RuntimeError(
+                    f"remote state protocol is malformed: {detail}"
                 )
-                time.sleep(min(interval, 1.0))
 
 
 def _recover_controller(

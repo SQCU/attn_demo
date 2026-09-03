@@ -16,10 +16,10 @@ import torch
 from codec.literal_numeric import literal_integer, literal_real
 
 from .header import (
-    CompactFiniteProductChirpletStructure,
+    FiniteProductStructure,
     FiniteProductChirpletFunctional,
-    FiniteProductSourceDocumentPlan,
-    PackedFiniteProductRequestedSourceBlockPlan,
+    FiniteProductSourcePlan,
+    FiniteProductBlockRequest,
     PackedSampledFields,
     box_muller_normal,
     compile_compact_finite_product_task_basis_document_plan,
@@ -429,11 +429,11 @@ def _packed_pulse_echo_field_positions(
 
 def acquire_requested_pulse_echo_source_values(
     source: PulseEchoSource,
-    planned: FiniteProductSourceDocumentPlan[
+    planned: FiniteProductSourcePlan[
         PackedPulseEchoSourceAuthority,
-        CompactFiniteProductChirpletStructure,
+        FiniteProductStructure,
     ],
-    relation: PackedFiniteProductRequestedSourceBlockPlan,
+    relation: FiniteProductBlockRequest,
     device: torch.device,
 ) -> PackedSampledFields:
     """Acquire the request's packed block-local pulse positions."""
@@ -451,9 +451,9 @@ def acquire_requested_pulse_echo_source_values(
 
 def materialize_pulse_echo_evaluation_sampled_fields(
     source: PulseEchoSource,
-    planned: FiniteProductSourceDocumentPlan[
+    planned: FiniteProductSourcePlan[
         PackedPulseEchoSourceAuthority,
-        CompactFiniteProductChirpletStructure,
+        FiniteProductStructure,
     ],
     device: torch.device,
 ) -> PackedSampledFields:
@@ -486,9 +486,9 @@ def plan_pulse_echo_source(
     descriptor_width: int,
     sample_ids: Sequence[int],
     device: torch.device,
-) -> FiniteProductSourceDocumentPlan[
+) -> FiniteProductSourcePlan[
     PackedPulseEchoSourceAuthority,
-    CompactFiniteProductChirpletStructure,
+    FiniteProductStructure,
 ]:
     """Sample deterministic source authority and compile structure only."""
 
@@ -561,7 +561,7 @@ def plan_pulse_echo_source(
         waveform_offsets=exclusive_prefix_offsets(waveform_counts),
         waveforms=torch.cat(waveforms),
     )
-    return FiniteProductSourceDocumentPlan(
+    return FiniteProductSourcePlan(
         source_authority=source_authority,
         field_geometry=geometry,
         task_basis=task_basis,

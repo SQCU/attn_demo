@@ -20,8 +20,8 @@ from codec.field_temporal_metric_relation import (
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
     Selection,
-    PackedAudioClips,
     PackedAudioChirpletSynthesis,
+    PackedSampledFields,
     TaskMetricRelation,
 )
 
@@ -36,19 +36,21 @@ AUDIO_CHIRPLET_PRESENTATION_FUNCTIONAL = (
 
 
 def interpret_audio_chirplet_output(
-    target: PackedAudioClips,
+    source_identities: torch.Tensor,
+    sample_rate: int,
+    target: PackedSampledFields,
     reconstruction: PackedAudioChirpletSynthesis,
 ) -> TaskBasisInterpretation:
     """Measure one already-finalized streamed canonical-dual source form."""
 
     sampled_field_interpretation = packed_field_source_form_interpretation(
-        target.sample_ids,
-        target.samples,
+        source_identities,
+        target,
         reconstruction.samples,
         functional=AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL,
         additional_compatibility=torch.equal(
             reconstruction.sample_rates,
-            torch.full_like(reconstruction.sample_rates, target.sample_rate),
+            torch.full_like(reconstruction.sample_rates, sample_rate),
         ),
     )
     return TaskBasisInterpretation(
@@ -72,7 +74,7 @@ def publish_audio_chirplet_evaluation_artifacts(
 
     match interpretation.target, interpretation.reconstruction:
         case (
-            PackedAudioClips() as target,
+            PackedSampledFields() as target,
             PackedAudioChirpletSynthesis() as reconstruction,
         ):
             pass
@@ -84,13 +86,13 @@ def publish_audio_chirplet_evaluation_artifacts(
     selected, target_waveforms, reconstruction_waveforms = (
         selected_representative_packed_field_pairs(
             relation,
-            target.samples,
+            target,
             reconstruction.samples,
             representative_source_identities,
         )
     )
     presentation = SourceFormAudioPresentation(
-        target.sample_rate,
+        int(reconstruction.sample_rates[0]),
         int(configuration["difference_video_frame_count"]),
         int(configuration["difference_video_size"]),
         int(configuration["difference_video_frame_rate"]),

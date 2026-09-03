@@ -8,6 +8,9 @@ from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQ
 from torch import nn
 
 from src.data.header import (
+    CausalLayout,
+    PackedBasisLayout,
+    PackedBasisCompleteRowRoute,
     PackedBasisRows,
     PackedLiteralPrefixLayout,
     PreparedEpsilonZTCRelation,
@@ -19,7 +22,6 @@ from .epsilon_ztc_estimator import EpsilonZTCEstimator
 from .task_basis_graph_field_rvq import GraphFieldResidualVQ
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import (
-    DecodedTaskBasisMetadata,
     PackedTaskBasisMetadataTokens,
 )
 
@@ -28,10 +30,13 @@ class PreparedTaskBasisEncoding(NamedTuple):
     """Once-prepared literal IDs and C-lane source-authored body relations."""
 
     metadata_tokens: PackedTaskBasisMetadataTokens
-    decoded_metadata: DecodedTaskBasisMetadata
-    aligned_rows: PackedBasisRows
+    layout: PackedBasisLayout
+    complete_layout: PackedBasisLayout
+    rows: PackedBasisRows
+    complete_row_route: PackedBasisCompleteRowRoute
+    value_scalar_capacity: int
     sequence_layout: PackedLiteralPrefixLayout
-    epsilon_ztc: "PreparedEpsilonZTCEncoding"
+    causal_layout: CausalLayout
 
 
 class PreparedEpsilonZTCEncoding(NamedTuple):
@@ -39,6 +44,14 @@ class PreparedEpsilonZTCEncoding(NamedTuple):
 
     relation: PreparedEpsilonZTCRelation
     geometry_token_ids: torch.Tensor
+    causal_layout: CausalLayout
+
+
+class TaskBasisEncoding(NamedTuple):
+    """Prepared document encoding and its independently releasable edge relation."""
+
+    document: PreparedTaskBasisEncoding
+    epsilon_ztc: PreparedEpsilonZTCEncoding
 
 
 class TaskBasisEncoder(nn.Module):

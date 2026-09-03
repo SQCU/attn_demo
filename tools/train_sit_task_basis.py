@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import math
 import time
 from pathlib import Path
@@ -19,7 +18,7 @@ from codec.task_basis_experiment import (
     open_task_basis_training_experiment,
     resolve_pdf_runtime,
 )
-from codec.sit_configuration_io import LoadedConfiguration, load_configuration
+from codec.sit_configuration_io import LoadedConfiguration
 from codec.repository_paths import repository_reference
 from codec.task_basis_checkpoint_state import (
     publish_task_basis_checkpoint,
@@ -36,32 +35,32 @@ from codec.task_basis_source_operations import (
     prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.header import (
-    PackedBasisRows,
-    PackedCoefficientPreconditioning,
     TaskBasisDocumentLayoutTemplateCache,
     coefficient_row_document_scalar_counts,
-    task_basis_autoembedding_packet,
     task_basis_population_normalized_span_error,
 )
 from src.dnn.modules.task_basis_operations import (
-    EpsilonZTCFieldExecution,
     TaskBasisPackedForwardSpan,
     TaskBasisOptimizerRouterLoadCounts,
     accumulate_task_basis_optimizer_router_load_counts_,
     allocate_task_basis_optimizer_router_load_counts,
+    encode_deep_epsilon_ztc_span,
     encode_task_basis_content_dependencies,
-    execute_epsilon_ztc_field,
+    epsilon_ztc_candidate_spans,
+    estimate_deep_epsilon_ztc_span,
     execute_packed_task_basis_forward,
+    execute_shallow_epsilon_ztc_span,
     prepare_task_basis_document_encoding,
     reset_task_basis_execution_router_load_counts_,
     install_task_basis_optimizer_router_loads_,
     task_basis_document_execution_workspace,
-    task_basis_normalized_span_execution,
+    task_basis_decoder_span_execution,
 )
 from src.dnn.modules.epsilon_ztc_estimator import (
     ContinuousEpsilonZTCField,
-    epsilon_ztc_deep_objective,
-    epsilon_ztc_shallow_objective,
+    epsilon_ztc_deep_span_objective,
+    epsilon_ztc_objective_rows,
+    epsilon_ztc_shallow_span_objective,
 )
 from tools.task_basis_training_runtime import (
     apply_fp32_training_optimizer_step_,
@@ -150,54 +149,100 @@ class _PackedLogicalTrainingUpdate(NamedTuple):
 
 
 class _EpsilonZTCTraining(NamedTuple):
-    shallow: ContinuousEpsilonZTCField
-    deep: ContinuousEpsilonZTCField
-    scaled_objective_parts: tuple[torch.Tensor, ...]
-    dependency_replay_physical_row_counts: tuple[int, ...]
+    scaled_objective: torch.Tensor
+    backbone_call_count: int
 
 
 def _train_epsilon_ztc(
     model,
-    prepared_encoding,
+    encoding,
     workspace,
     gradient_accumulator,
     *,
+    physical_row_capacity: int,
     objective_scale: float,
 ) -> _EpsilonZTCTraining:
-    """Backpropagate the one packed present-edge field evaluation."""
+    """Backpropagate bounded covers of one packed present-edge field."""
 
-    relation = prepared_encoding.epsilon_ztc.relation
-    execution = execute_epsilon_ztc_field(
+    relation = encoding.epsilon_ztc.relation
+    scaled_objective = relation.targets.log_critical_epsilon.new_zeros(())
+    backbone_call_count = 0
+    spans = epsilon_ztc_candidate_spans(
         model,
-        prepared_encoding,
-        workspace,
+        encoding,
+        physical_row_capacity=physical_row_capacity,
     )
-    deep_objective = epsilon_ztc_deep_objective(
-        execution.deep,
-        relation,
-    )
-    deep_detached = ContinuousEpsilonZTCField(
-        *(value.detach() for value in execution.deep)
-    )
-    shallow_objective = epsilon_ztc_shallow_objective(
-        execution.shallow,
-        deep_detached,
-        relation,
-    )
-    scaled_objective = objective_scale * (
-        deep_objective + shallow_objective
-    )
-    scaled_objective.backward()
-    gradient_accumulator.accumulate()
+    for span in spans:
+        with torch.no_grad():
+            deep_states = encode_deep_epsilon_ztc_span(
+                model,
+                encoding,
+                span,
+                workspace,
+                record_router_loads=True,
+            )
+        backbone_call_count += 1
+        deep_state_leaf = deep_states.detach().requires_grad_(True)
+        deep = estimate_deep_epsilon_ztc_span(
+            model,
+            encoding,
+            span,
+            deep_state_leaf,
+        )
+        objective_rows = epsilon_ztc_objective_rows(
+            relation,
+            span.candidate_positions,
+        )
+        deep_objective = epsilon_ztc_deep_span_objective(
+            deep,
+            objective_rows,
+        )
+        scaled_deep_objective = objective_scale * deep_objective
+        scaled_deep_objective.backward()
+        gradient_accumulator.accumulate()
+        match deep_state_leaf.grad:
+            case None:
+                deep_state_cotangent = torch.zeros_like(deep_state_leaf)
+            case gradient:
+                deep_state_cotangent = gradient.detach()
+        deep_detached = ContinuousEpsilonZTCField(
+            *(value.detach() for value in deep)
+        )
+        scaled_objective = scaled_objective + scaled_deep_objective.detach()
+        del deep_states, deep_state_leaf, deep, deep_objective
+        del scaled_deep_objective
+
+        replayed_deep_states = encode_deep_epsilon_ztc_span(
+            model,
+            encoding,
+            span,
+            workspace,
+            record_router_loads=False,
+        )
+        backbone_call_count += 1
+        torch.autograd.backward(replayed_deep_states, deep_state_cotangent)
+        gradient_accumulator.accumulate()
+        del replayed_deep_states, deep_state_cotangent
+
+        shallow = execute_shallow_epsilon_ztc_span(
+            model,
+            encoding,
+            span,
+        )
+        shallow_objective = epsilon_ztc_shallow_span_objective(
+            shallow,
+            deep_detached,
+            objective_rows,
+        )
+        scaled_shallow_objective = objective_scale * shallow_objective
+        scaled_shallow_objective.backward()
+        gradient_accumulator.accumulate()
+        scaled_objective = scaled_objective + scaled_shallow_objective.detach()
+        del shallow, shallow_objective, scaled_shallow_objective
+        del deep_detached, objective_rows
     return _EpsilonZTCTraining(
-        shallow=ContinuousEpsilonZTCField(
-            *(value.detach() for value in execution.shallow)
-        ),
-        deep=deep_detached,
-        scaled_objective_parts=(scaled_objective.detach(),),
-        dependency_replay_physical_row_counts=(
-            execution.dependency_physical_row_counts
-        ),
+        scaled_objective=scaled_objective,
+        backbone_call_count=backbone_call_count,
     )
 
 
@@ -216,14 +261,15 @@ def _packed_training_cover_round(
 ) -> tuple[torch.Tensor, int]:
     """Run one heterogeneous ragged physical document microbatch."""
 
-    packet = prepared_microbatch.materialization.packed.encoder
-    prepared_encoding = prepare_task_basis_document_encoding(model, packet)
+    packed = prepared_microbatch.packed
+    packet = packed.encoder
+    encoding = prepare_task_basis_document_encoding(model, packed)
+    prepared_encoding = encoding.document
     objective_parts = []
     objective_denominator = float(optimizer_batch_size)
     metadata = prepared_encoding.metadata_tokens
-    intrinsic_loss, realized_loss = (
-        metadata.sparsity_metric_columns[:, :2].sum(0).unbind(0)
-    )
+    intrinsic_loss = metadata.intrinsic_sparsity_fit_contribution.sum()
+    realized_loss = metadata.realized_sparsity_fit_contribution.sum()
     sparsity_objective = (
         realized_support_weight * realized_loss
         + intrinsic_sparsity_field_weight * intrinsic_loss
@@ -250,46 +296,32 @@ def _packed_training_cover_round(
     reset_task_basis_execution_router_load_counts_(workspace)
     field = _train_epsilon_ztc(
         model,
-        prepared_encoding,
+        encoding,
         workspace.epsilon_ztc_encoder,
         gradient_accumulator,
+        physical_row_capacity=physical_row_capacity,
         objective_scale=epsilon_ztc_estimator_weight / objective_denominator,
     )
-    objective_parts.extend(field.scaled_objective_parts)
-    epsilon_ztc = EpsilonZTCFieldExecution(
-        field.shallow,
-        field.deep,
-        field.dependency_replay_physical_row_counts,
+    objective_parts.append(field.scaled_objective)
+    del encoding
+    complete_rows = prepared_encoding.complete_layout.rows
+    target_scalar_counts = coefficient_row_document_scalar_counts(
+        complete_rows.valid_counts,
+        complete_rows.document_ids,
+        complete_rows.document_offsets.shape[0] - 1,
     )
 
     def train_terminal(span: TaskBasisPackedForwardSpan) -> int:
         decoder_output = span.output
         target_values = materialize_task_basis_values(
-            prepared_microbatch.materialization,
+            prepared_microbatch,
             decoder_output.layout.complete_row_storage_positions,
         )
-        metric_packet = task_basis_autoembedding_packet(
-            PackedBasisRows(target_values, decoder_output.layout.rows),
-            PackedCoefficientPreconditioning(
-                population=decoder_output.layout.population_sigma,
-                complete_row_sigma_positions=(
-                    decoder_output.layout.population_sigma_positions
-                ),
-            ),
-        )
         coefficient_error = task_basis_population_normalized_span_error(
-            task_basis_normalized_span_execution(
-                metric_packet,
-                decoder_output.normalized_values,
+            task_basis_decoder_span_execution(
+                target_values,
+                decoder_output,
             ),
-        )
-        complete_rows = (
-            span.prepared_encoding.decoded_metadata.complete_layout.rows
-        )
-        target_scalar_counts = coefficient_row_document_scalar_counts(
-            complete_rows.valid_counts,
-            complete_rows.document_ids,
-            complete_rows.document_offsets.shape[0] - 1,
         )
         coefficient_objective = (
             coefficient_error.differentiable_normalized_squared_error
@@ -314,16 +346,19 @@ def _packed_training_cover_round(
         for dependency_span in span.dependency_spans:
             dependency_stop = (
                 dependency_start
-                + dependency_span.encoder_content_row_positions.shape[0]
+                + dependency_span.encoder_span.output_physical_positions.shape[
+                    0
+                ]
             )
             encoded_dependency = encode_task_basis_content_dependencies(
                 model,
                 span.prepared_encoding,
-                dependency_span.encoder_content_row_positions,
+                dependency_span.encoder_span,
                 span.workspace.encoder,
+                record_router_loads=False,
             )
             torch.autograd.backward(
-                encoded_dependency.content_latents,
+                encoded_dependency,
                 decoder_content_cotangent[
                     dependency_start:dependency_stop
                 ],
@@ -337,7 +372,7 @@ def _packed_training_cover_round(
         model,
         prepared_encoding,
         workspace,
-        epsilon_ztc,
+        field.backbone_call_count,
         train_terminal,
         physical_row_capacity=physical_row_capacity,
     )
@@ -472,6 +507,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
     gradient_accumulator = training_optimizer.gradient_accumulator
     optimizer = training_optimizer.optimizer
     maximum_seconds = float(training["maximum_training_seconds"])
+    telemetry_every_steps = int(training["telemetry_every_steps"])
     output_paths = prepare_training_output_paths(ROOT, configuration)
     checkpoint_publication = task_basis_checkpoint_publication(
         output_paths.checkpoint_directory,
@@ -480,9 +516,9 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
         configuration,
         configuration_reference,
     )
-    started = time.perf_counter()
     step = 0
     presented = 0
+    observation_presented = 0
     presented_documents_by_source = {
         member.name: 0 for member in source_members
     }
@@ -515,9 +551,12 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
         ),
         next_microbatch_ordinal=0,
     )
+    torch.cuda.synchronize(device)
+    started = time.perf_counter()
+    observation_started = started
+    elapsed = 0.0
     with output_paths.telemetry_path.open("w") as telemetry:
         while True:
-            elapsed = time.perf_counter() - started
             match elapsed >= maximum_seconds:
                 case True:
                     break
@@ -536,8 +575,6 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 presented,
                 batch_geometry,
             )
-            torch.cuda.synchronize(device)
-            update_started = time.perf_counter()
             gradient_accumulator.zero()
             logical_update = _gradient_accumulation_update(
                 model,
@@ -578,8 +615,6 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 training_optimizer,
                 found_inf,
             )
-            torch.cuda.synchronize(device)
-            update_seconds = time.perf_counter() - update_started
             step += 1
             presented += batch_geometry.batch_size
             for member in source_members:
@@ -594,38 +629,49 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                         optimizer_updates_with_source_by_source[
                             member.name
                         ] += 1
-            loss = float(logical_update.objective)
-            elapsed = time.perf_counter() - started
-            checkpoint_progress.update(
-                step=step,
-                training_seconds=elapsed,
-                presented_documents=presented,
-            )
-            record, previous_loss = training_telemetry_record(
-                TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
-                step=step,
-                training_seconds=elapsed,
-                presented_documents=presented,
-                completed_documents=batch_geometry.batch_size,
-                update_seconds=update_seconds,
-                loss=loss,
-                previous=previous_loss,
-            )
-            emit_training_telemetry(telemetry, record, echo=False)
-            match middle_checkpoint_due(saved_middle, elapsed, maximum_seconds):
+            match step % telemetry_every_steps == 0:
                 case True:
-                    publish_task_basis_checkpoint(
-                        checkpoint_publication,
-                        "middle",
-                        model.state_dict(),
-                        optimizer.state_dict(),
-                        **checkpoint_progress,
-                        optimizer_updates_with_source_by_source=dict(
-                            optimizer_updates_with_source_by_source
-                        ),
-                        next_microbatch_ordinal=presented,
+                    torch.cuda.synchronize(device)
+                    observed = time.perf_counter()
+                    elapsed = observed - started
+                    update_seconds = observed - observation_started
+                    completed_documents = presented - observation_presented
+                    checkpoint_progress.update(
+                        step=step,
+                        training_seconds=elapsed,
+                        presented_documents=presented,
                     )
-                    saved_middle = True
+                    record, previous_loss = training_telemetry_record(
+                        TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
+                        step=step,
+                        training_seconds=elapsed,
+                        presented_documents=presented,
+                        completed_documents=completed_documents,
+                        update_seconds=update_seconds,
+                        loss=float(logical_update.objective),
+                        previous=previous_loss,
+                    )
+                    emit_training_telemetry(telemetry, record, echo=False)
+                    observation_started = observed
+                    observation_presented = presented
+                    match middle_checkpoint_due(
+                        saved_middle, elapsed, maximum_seconds
+                    ):
+                        case True:
+                            publish_task_basis_checkpoint(
+                                checkpoint_publication,
+                                "middle",
+                                model.state_dict(),
+                                optimizer.state_dict(),
+                                **checkpoint_progress,
+                                optimizer_updates_with_source_by_source=dict(
+                                    optimizer_updates_with_source_by_source
+                                ),
+                                next_microbatch_ordinal=presented,
+                            )
+                            saved_middle = True
+                        case False:
+                            pass
                 case False:
                     pass
     checkpoint_progress["training_seconds"] = time.perf_counter() - started
@@ -640,17 +686,3 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
         ),
         next_microbatch_ordinal=presented,
     )
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("configuration", type=Path)
-    arguments = parser.parse_args()
-    print(train(load_configuration(arguments.configuration)))
-
-
-match __name__:
-    case "__main__":
-        main()
-    case _:
-        pass

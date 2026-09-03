@@ -14,10 +14,8 @@ The one concept-per-definition map:
   (`dyadic_product_schedule`) and the causal product-refinement index. The
   2-D plane instance is `plane_morton_order` below — derived from the same
   schedule, not a separate 2-D helper. The former `src/data/morton.py`
-  fixed-2-D implementation is deleted; the byte layout of the pre-existing
-  packed-brick dataset artifact remains quarantined as private
-  format-versioned code inside `coefficients.py` and is not an ordering
-  anyone may import.
+  fixed-2-D implementation and the obsolete packed-brick archive adapter are
+  deleted; neither defines another ordering that callers may import.
 - Documents -> coefficients: each source compiles one value-free declared
   document layout through `lower_declared_document_layout`, completes the
   shared topology through `complete_task_basis_document_layout`, and the
@@ -36,7 +34,7 @@ The one concept-per-definition map:
   microbatch retains that route and source authorities, never the unpacked
   encoder packets. Packing does not reopen a source, reinterpret coefficient
   coordinates, or create a cross-document attention relation.
-- Selection: `coefficient_row_pdf_race_prefix` is the one bounded PDF race,
+- Selection: `race_prefix` is the one bounded PDF race,
   and `select_activation_rank_node_budget` is the one scalar node-budget
   reduction. Every source supplies one complete-row PDF and scalar
   coefficient-row budget; operational replay identity is lowered privately
@@ -46,17 +44,15 @@ The one concept-per-definition map:
   rate receipt. External epsilon-ZTC priors use the one exact
   `log_epsilon_measure` pushforward and `epsilon_row_pdf`; those operations
   produce the ordinary PDF operand and never add another selector field.
-- Alignment: `align_basis_rows` uses the same stable complete-row storage
-  overlay as lazy source acquisition.
-- Selected-value reuse: `TaskBasisValueMaterializationAuthority` owns the one
+- Selected-value reuse: `TaskBasisMicrobatch` owns the one
   packed selected-row cache and source route. Its
   `prepare_basis_complete_row_value_overlay` reduction matches selected
   storage positions directly in request order and emits only absent complete
   rows for source acquisition. Decoder targets, metric baselines, and target
   presentation consume that same bounded materialization span.
-- Bounded causal execution: `local_causal_reachable_rows` is the one exact
-  present-row cone union; document continuation schedules consume that same
-  relation without an alternate offsets-bearing reachability API.
+- Bounded causal execution: `prepare_causal_layout` composes the one exact
+  present-row cone map and `prepare_causal_schedule` lowers every consumer to
+  the same capacity-cover CSR without an alternate reachability API.
 - Support/value measurement: decoder-owned
   `basis_coefficient_metric_cover` spans feed the one mergeable
   `TaskBasisCoefficientMetricAccumulator`.
@@ -106,16 +102,18 @@ from .basis_geometry import (
 )
 from .basis_refinement_graph import (
     critical_epsilon_field,
+    LogEpsilonRateCurve,
+    log_epsilon_rate_curve,
     refinement_topology,
 )
 from .basis_rejection import (
+    BlockPDF,
     EdgeDomain,
-    PackedCompactCoefficientRacePrefix,
     PackedCompactCoefficientRowBlocks,
-    PackedCompactCoefficientRowPDF,
+    RacePrefix,
     LogEpsilonMeasure,
     PackedEdgeRowSegments,
-    coefficient_row_pdf_race_prefix,
+    race_prefix,
     document_coefficient_row_budgets,
     edge_measure,
     epsilon_row_pdf,
@@ -123,7 +121,6 @@ from .basis_rejection import (
     log_epsilon_measure,
     select_activation_rank_node_budget,
     select_nodes,
-    select_rows,
     uniform_row_pdf,
 )
 from .source_sampling import (
@@ -155,7 +152,6 @@ from .basis_rows import (
     live_row_energy,
     live_scalar_mask,
     PackedBasisRows,
-    align_basis_rows,
     basis_complete_row_membership,
     basis_row_layout_document_runtime_scalar_counts,
     coefficient_row_document_scalar_counts,
@@ -191,7 +187,6 @@ from .document_lowering import (
     pack_complete_task_basis_document_layouts,
     pack_geometry_payload_rows,
     pack_support_geometry,
-    serialized_row_positions,
     support_rms_log2_q16,
 )
 from .immutable_artifact_identity import (
@@ -256,14 +251,14 @@ from .finite_product_chirplet import (
     FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD,
     PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
     AffineGeneratorRun,
-    CompactFiniteProductChirpletStructure,
-    CompactFiniteProductCoefficientEmission,
-    FiniteProductChirpletDocumentValueSelection,
-    FiniteProductChirpletRequestedValuePlan,
-    FiniteProductChirpletSynthesisAccumulator,
+    FiniteProductStructure,
+    FiniteProductEmission,
+    FiniteProductRowSelection,
+    FiniteProductValuePlan,
+    FiniteProductSynthesisState,
     PyramidInverseBlock,
     PyramidInverse,
-    PackedFiniteProductRequestedSourceBlockPlan,
+    FiniteProductBlockRequest,
     PyramidRead,
     FiniteProductPyramidStructure,
     PackedFiniteProductRootGeometry,
@@ -277,17 +272,16 @@ from .finite_product_chirplet import (
     compile_pyramid_read,
     compile_sparse_pyramid,
     finite_product_requested_source_block_plan,
-    materialize_compact_finite_product_complete_rows,
     same_pyramid,
     invert_pyramids,
 )
 from .finite_product_chirplet_documents import (
     FiniteProductChirpletFunctional,
     FiniteProductRowUnrank,
-    FiniteProductSourceDocumentPlan,
-    FiniteProductTaskBasisDocumentPlan,
-    FiniteProductTaskBasisValueRequest,
-    PackedCompactFiniteProductTaskBasisLayout,
+    FiniteProductSourcePlan,
+    FiniteProductPlan,
+    FiniteProductValueRequest,
+    CompactFiniteProductLayout,
     compile_compact_finite_product_task_basis_document_plan,
     compile_compact_finite_product_emission_layout,
     compile_finite_product_edge_domain,
@@ -314,7 +308,6 @@ from .model_tensor_packets import (
     task_basis_encoder_packet,
 )
 from .task_basis_types import (
-    AnalyzedTaskBasisSource,
     Budget,
     CurrentEpsilonPDF,
     FrozenEpsilonPDF,
@@ -322,18 +315,14 @@ from .task_basis_types import (
     PDF,
     Selection,
     PriorPDF,
-    PreparedTaskBasisAutoencoding,
-    PreparedTaskBasisEvaluationMicrobatch,
-    PreparedTaskBasisMicrobatch,
-    PreparedTaskBasisSourceGroup,
-    PreparedTaskBasisTarget,
-    RealizedTaskBasisSource,
-    TaskBasisSourceValueAuthority,
-    TaskBasisTerminalSourceForm,
-    TaskBasisValueMaterializationAuthority,
-    UniformIntegerCoefficientRowBudgetDistribution,
+    TaskBasisMicrobatch,
+    TaskBasisSource,
+    TaskBasisSourceDocuments,
+    TaskBasisSourceSpan,
+    TaskBasisTarget,
+    UniformBudget,
     UniformPDF,
-    coefficient_row_budget_interval,
+    budget_interval,
 )
 from .epsilon_ztc_estimator_relation import (
     PackedEpsilonZTCCandidateEdges,
@@ -344,9 +333,10 @@ from .epsilon_ztc_estimator_relation import (
     prepare_epsilon_ztc_relation,
 )
 from .local_causal_cones import (
-    local_causal_cone_starts,
-    local_causal_reachable_rows,
-    maximal_capacity_partition,
+    CausalLayout,
+    CausalSchedule,
+    prepare_causal_layout,
+    prepare_causal_schedule,
 )
 from .product_refinement import (
     PackedCausalRootSpans,
@@ -363,14 +353,12 @@ from .product_refinement import (
     pack_product_refinement_indices,
     plane_morton_order,
     refinement_schedule_event_rows,
-    schedule_morton_digits,
     schedule_morton_ranks,
 )
 from .task_basis_document_execution import (
     task_basis_population_normalized_span_error,
     task_basis_task_coordinate_span_squared_error,
     task_basis_task_coordinate_span_values,
-    task_basis_document_continuation_schedule,
 )
 from .task_basis_microbatch_sampling import (
     TaskBasisMicrobatchSelection,
@@ -410,7 +398,6 @@ from .audio_chirplet_synthesis import (
     finalize_audio_chirplet_synthesis_accumulator,
     recovered_audio_chirplet_functional,
 )
-from .audio_media import PackedAudioClips
 from .haar_source_form import (
     HAAR_SYNTHESIS_LEVEL_COUNT_RECORD,
     HaarRasterSynthesisAccumulator,
@@ -424,9 +411,7 @@ from .haar_coefficient_source import (
     PackedCompactHaarTaskBasisLayout,
     compile_compact_haar_task_basis_layout,
     compile_haar_edge_domain,
-    complete_haar_document_support,
     compile_explicit_haar_task_basis_layout,
-    PackedHaarDocumentSupport,
     select_compact_haar_task_basis_layout,
     unrank_haar_rows,
 )
@@ -444,9 +429,8 @@ __all__ = [
     "live_scalar_mask",
     "live_row_energy",
     "leading_bases",
-    "local_causal_cone_starts",
-    "local_causal_reachable_rows",
-    "maximal_capacity_partition",
+    "CausalLayout",
+    "CausalSchedule",
     "integer_range",
     "float_range",
     "haar_coefficient_row_boundary",
@@ -497,6 +481,7 @@ __all__ = [
     "FrozenEpsilonZTCModelArtifactReference",
     "FrozenEpsilonPDF",
     "LogEpsilonMeasure",
+    "LogEpsilonRateCurve",
     "PackedEpsilonZTCCandidateEdges",
     "PackedEpsilonZTCCensoredSequenceLayout",
     "CoefficientPopulationPreconditioning",
@@ -507,9 +492,9 @@ __all__ = [
     "AffineGeneratorRun",
     "LogLinearPDF",
     "FiniteProductChirpletFunctional",
-    "FiniteProductChirpletDocumentValueSelection",
-    "FiniteProductChirpletRequestedValuePlan",
-    "FiniteProductChirpletSynthesisAccumulator",
+    "FiniteProductRowSelection",
+    "FiniteProductValuePlan",
+    "FiniteProductSynthesisState",
     "PyramidInverseBlock",
     "PyramidInverse",
     "PyramidRead",
@@ -536,7 +521,6 @@ __all__ = [
     "PackedBasisRefinementTopology",
     "PackedBasisRows",
     "PackedAudioChirpletSynthesis",
-    "PackedAudioClips",
     "PDF",
     "PackedGeometryPayloadRows",
     "PackedLiteralPrefixLayout",
@@ -555,29 +539,23 @@ __all__ = [
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "ProductRefinementSchedule",
     "PreparedEpsilonZTCRelation",
-    "AnalyzedTaskBasisSource",
-    "PreparedTaskBasisAutoencoding",
-    "PreparedTaskBasisEvaluationMicrobatch",
-    "PreparedTaskBasisMicrobatch",
-    "PreparedTaskBasisSourceGroup",
-    "PreparedTaskBasisTarget",
-    "RealizedTaskBasisSource",
-    "TaskBasisSourceValueAuthority",
-    "TaskBasisTerminalSourceForm",
-    "TaskBasisValueMaterializationAuthority",
+    "TaskBasisMicrobatch",
+    "TaskBasisSource",
+    "TaskBasisSourceDocuments",
+    "TaskBasisSourceSpan",
+    "TaskBasisTarget",
     "Selection",
     "PriorPDF",
     "UniformPDF",
     "PreparedSourceDocumentLayout",
     "RecoveredAudioChirpletFunctional",
-    "align_basis_rows",
     "basis_row_layout_document_runtime_scalar_counts",
     "coefficient_row_document_scalar_counts",
     "basis_rows_with_values",
     "basis_graph_field_document_relation",
     "bind_configured_coefficient_preconditioning",
     "canonical_json_sha256",
-    "coefficient_row_budget_interval",
+    "budget_interval",
     "dataset_discovery_config_from_mapping",
     "dataset_discovery_config_mapping",
     "coefficient_population_preconditioning_from_mapping",
@@ -605,9 +583,8 @@ __all__ = [
     "construct_product_refinement_index",
     "coefficient_population_sigmas",
     "compile_compact_finite_product_chirplet_structure",
-    "CompactFiniteProductChirpletStructure",
-    "CompactFiniteProductCoefficientEmission",
-    "materialize_compact_finite_product_complete_rows",
+    "FiniteProductStructure",
+    "FiniteProductEmission",
     "invert_pyramids",
     "compile_finite_product_task_basis_source_blocks",
     "compile_finite_product_task_basis_value_request",
@@ -616,7 +593,7 @@ __all__ = [
     "compile_compact_finite_product_emission_layout",
     "compile_finite_product_edge_domain",
     "FiniteProductRowUnrank",
-    "PackedCompactFiniteProductTaskBasisLayout",
+    "CompactFiniteProductLayout",
     "select_compact_finite_product_task_basis_layout",
     "unrank_finite_product_rows",
     "finite_product_chirplet_coefficient_row_boundary",
@@ -626,18 +603,16 @@ __all__ = [
     "compile_finite_product_chirplet_requested_values",
     "compile_sparse_pyramid",
     "compile_pyramid_read",
-    "coefficient_row_pdf_race_prefix",
+    "race_prefix",
     "compile_compact_haar_task_basis_layout",
     "compile_haar_edge_domain",
     "complete_task_basis_document_layout",
-    "complete_haar_document_support",
     "compile_explicit_haar_task_basis_layout",
-    "PackedHaarDocumentSupport",
     "TaskBasisLayoutSelection",
     "PackedCompactHaarTaskBasisLayout",
-    "PackedCompactCoefficientRacePrefix",
+    "RacePrefix",
     "PackedCompactCoefficientRowBlocks",
-    "PackedCompactCoefficientRowPDF",
+    "BlockPDF",
     "PackedEdgeRowSegments",
     "complete_task_basis_documents_from_row_energy",
     "coefficient_support",
@@ -646,6 +621,7 @@ __all__ = [
     "EdgeDomain",
     "edge_measure",
     "log_epsilon_measure",
+    "log_epsilon_rate_curve",
     "epsilon_row_pdf",
     "log_linear_row_pdf",
     "dyadic_product_schedule",
@@ -656,10 +632,10 @@ __all__ = [
     "mixed_radix_ordinals",
     "empty_geometry_payload_rows",
     "finite_product_requested_source_block_plan",
-    "PackedFiniteProductRequestedSourceBlockPlan",
-    "FiniteProductSourceDocumentPlan",
-    "FiniteProductTaskBasisDocumentPlan",
-    "FiniteProductTaskBasisValueRequest",
+    "FiniteProductBlockRequest",
+    "FiniteProductSourcePlan",
+    "FiniteProductPlan",
+    "FiniteProductValueRequest",
     "lexicographic_relation_order",
     "lower_declared_document_layout",
     "materialize_selected_task_basis_documents",
@@ -667,7 +643,6 @@ __all__ = [
     "pack_complete_task_basis_document_layouts",
     "pack_geometry_payload_rows",
     "pack_support_geometry",
-    "serialized_row_positions",
     "materialize_requested_finite_product_task_basis_values",
     "packed_sampled_field_geometry",
     "sampled_field_domains_equal",
@@ -695,7 +670,7 @@ __all__ = [
     "refinement_schedule_event_rows",
     "schedule_morton_ranks",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
-    "UniformIntegerCoefficientRowBudgetDistribution",
+    "UniformBudget",
     "RateDistortionFold",
     "accumulate_rate_",
     "open_rate_distortion_fold",
@@ -704,6 +679,8 @@ __all__ = [
     "precondition_coefficient_values",
     "prepare_epsilon_ztc_relation",
     "prepare_epsilon_ztc_inference_relation",
+    "prepare_causal_layout",
+    "prepare_causal_schedule",
     "prepare_packed_literal_prefix_layout",
     "recovered_audio_chirplet_functional",
     "restore_coefficient_values",
@@ -713,7 +690,6 @@ __all__ = [
     "slice_basis_layout_selection_document_span",
     "select_activation_rank_node_budget",
     "select_nodes",
-    "select_rows",
     "select_compact_haar_task_basis_layout",
     "unrank_haar_rows",
     "support_rms_log2_q16",
@@ -721,7 +697,6 @@ __all__ = [
     "task_basis_population_normalized_span_error",
     "task_basis_task_coordinate_span_squared_error",
     "task_basis_task_coordinate_span_values",
-    "task_basis_document_continuation_schedule",
     "task_basis_microbatch_source_groups",
     "uniform_task_basis_microbatch_selections",
     "uniform_row_pdf",

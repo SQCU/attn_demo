@@ -12,10 +12,6 @@ from typing import NamedTuple
 
 import torch
 
-from .local_causal_cones import (
-    local_causal_cone_starts,
-    maximal_capacity_partition,
-)
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
     restore_coefficient_values,
@@ -29,36 +25,6 @@ class TaskBasisNormalizedRowError(NamedTuple):
     """The exact normalized-coordinate backward operand."""
 
     differentiable_normalized_squared_error: torch.Tensor
-
-
-def task_basis_document_continuation_schedule(
-    available_document_ids: torch.Tensor,
-    available_logical_positions: torch.Tensor,
-    body_physical_positions: torch.Tensor,
-    *,
-    physical_row_capacity: int,
-    layer_count: int,
-    local_window: int,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Partition packed ragged bodies while charging exact causal overlap.
-
-    One cone computation and one prefix-union cut per span — the greedy
-    maximal partition of ``local_causal_cones``; no repeated reachability
-    searches exist.
-    """
-
-    cone_starts = local_causal_cone_starts(
-        available_document_ids,
-        available_logical_positions,
-        layer_count=layer_count,
-        local_window=local_window,
-    )
-    owned_body_starts, owned_body_stops = maximal_capacity_partition(
-        cone_starts,
-        body_physical_positions,
-        physical_row_capacity=physical_row_capacity,
-    )
-    return owned_body_starts, owned_body_stops
 
 
 def task_basis_population_normalized_span_error(
@@ -136,5 +102,4 @@ __all__ = [
     "task_basis_task_coordinate_span_values",
     "task_basis_task_coordinate_span_squared_error",
     "task_basis_population_normalized_span_error",
-    "task_basis_document_continuation_schedule",
 ]

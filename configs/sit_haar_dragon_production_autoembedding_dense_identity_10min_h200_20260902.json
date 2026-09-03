@@ -62,6 +62,5 @@
       }
     },
     "output_directory": "figures/training_evidence/sit_haar_dragon_production_autoembedding_dense_identity_10min_h200_20260902"
-  },
-  "workload_tool": "tools/run_sit_task_basis_autoembedding_experiment.py"
+  }
 }

@@ -37,6 +37,5 @@
   },
   "presentation": {
     "output_directory": "figures/training_evidence/sit_haar_animatrix_raster_production_autoembedding_10min_h200_nkcut2_20260902"
-  },
-  "workload_tool": "tools/run_sit_task_basis_autoembedding_experiment.py"
+  }
 }

@@ -286,6 +286,7 @@ def image_source_form_interpretation(
         target,
         reconstruction,
         functional=functional,
+        additional_compatibility=True,
         additional_document_metrics=(
             (f"spatial_correlation_error_{suffix}", spatial_error),
             (f"gradient_cosine_error_{suffix}", gradient_error),

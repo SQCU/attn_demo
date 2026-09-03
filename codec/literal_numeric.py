@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-
-
-FieldReduction = Callable[[object, str], object]
+from collections.abc import Mapping
 
 
 def literal_mapping(value: object, scope: str) -> Mapping[str, object]:
@@ -70,46 +67,73 @@ def literal_boolean(value: object, scope: str) -> bool:
             raise TypeError(f"{scope} is not a literal Boolean: {value!r}")
 
 
-def reduce_typed_mapping(
+def literal_integer_list(value: object, scope: str) -> tuple[int, ...]:
+    match value:
+        case list() as values:
+            return tuple(literal_integer(item, scope) for item in values)
+        case malformed:
+            raise TypeError(f"{scope} is not a list: {malformed!r}")
+
+
+def literal_fields(
     values: object,
-    fields: Mapping[str, FieldReduction],
     scope: str,
     *,
+    strings: tuple[str, ...] = (),
+    optional_strings: tuple[str, ...] = (),
+    integers: tuple[str, ...] = (),
+    reals: tuple[str, ...] = (),
+    booleans: tuple[str, ...] = (),
+    integer_lists: tuple[str, ...] = (),
+    mappings: tuple[str, ...] = (),
     optional: tuple[str, ...] = (),
-    renames: Mapping[str, str] | None = None,
-    exact: bool = True,
 ) -> dict[str, object]:
-    """Validate one literal mapping and lower its fields by name once."""
+    """Validate one exact schema and lower equal-typed fields in bulk."""
 
-    match values:
-        case Mapping() as mapping:
-            pass
-        case malformed:
-            raise TypeError(f"{scope} is not a mapping: {malformed!r}")
-    if exact:
-        names = tuple(fields)
-        missing = tuple(name for name in names if name not in mapping)
-        extra = tuple(name for name in mapping if name not in names + optional)
-        if missing or extra:
-            raise TypeError(
-                f"{scope} has missing fields {missing!r} and extra fields {extra!r}"
-            )
-    result_names = {} if renames is None else renames
-    return {
-        result_names.get(name, name): reduction(
-            mapping[name], f"{scope} {name.replace('_', ' ')}"
+    source = literal_mapping(values, scope)
+    required = (
+        strings
+        + optional_strings
+        + integers
+        + reals
+        + booleans
+        + integer_lists
+        + mappings
+    )
+    missing = tuple(name for name in required if name not in source)
+    extra = tuple(name for name in source if name not in required + optional)
+    if missing or extra:
+        raise TypeError(
+            f"{scope} has missing fields {missing!r} and extra fields {extra!r}"
         )
-        for name, reduction in fields.items()
+
+    def label(name: str) -> str:
+        return f"{scope} {name.replace('_', ' ')}"
+
+    return {
+        **{name: literal_string(source[name], label(name)) for name in strings},
+        **{
+            name: optional_string(source[name], label(name))
+            for name in optional_strings
+        },
+        **{name: literal_integer(source[name], label(name)) for name in integers},
+        **{name: literal_real(source[name], label(name)) for name in reals},
+        **{name: literal_boolean(source[name], label(name)) for name in booleans},
+        **{
+            name: literal_integer_list(source[name], label(name))
+            for name in integer_lists
+        },
+        **{name: literal_mapping(source[name], label(name)) for name in mappings},
     }
 
 
 __all__ = [
-    "FieldReduction",
     "literal_boolean",
+    "literal_fields",
     "literal_integer",
+    "literal_integer_list",
     "literal_mapping",
     "literal_real",
     "literal_string",
     "optional_string",
-    "reduce_typed_mapping",
 ]

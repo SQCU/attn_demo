@@ -110,7 +110,10 @@ def _model_authority_from_checkpoint_envelope(
 ) -> FrozenEpsilonZTCModelAuthority:
     """Derive authority from the exact immutable bytes being published."""
 
-    bound = bind_task_basis_checkpoint_envelope(envelope)
+    bound = bind_task_basis_checkpoint_envelope(
+        envelope,
+        "complete_autoencoder",
+    )
     return FrozenEpsilonZTCModelAuthority(
         producer_revision=producer_revision,
         checkpoint_sha256=checkpoint_sha256,

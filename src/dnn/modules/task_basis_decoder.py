@@ -9,38 +9,40 @@ from de_fault_transformer.factorized_projection import (
     ConfiguredProjection,
 )
 from torch import nn
-from src.data.header import PackedBasisLayout, PackedLiteralPrefixLayout
+from src.data.header import (
+    CausalLayout,
+    PackedBasisLayout,
+    PackedBasisCompleteRowRoute,
+    PackedLiteralPrefixLayout,
+)
 
 from .coefficient_projection import initialize_coefficient_projection_biases_
 from .packed_causal_transformer import PackedCausalTransformer
 from .task_basis_tokenizer_config import TaskBasisSITConfig
-from .task_basis_metadata_types import (
-    DecodedTaskBasisMetadata,
-    PackedTaskBasisMetadataTokens,
-)
+from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
 
 
 class TaskBasisDocumentDecoding(NamedTuple):
-    """One decoded header and the two row relations of its decoder stream.
+    """One encoded header and the complete row relation of its decoder stream.
 
     Complete coefficient rows acquire decoder inputs only when a bounded
     logical span requests the corresponding selected encoder dependencies.
     This product owns neither a selected nor a complete ``N x H`` carrier.
     """
 
-    metadata: DecodedTaskBasisMetadata
+    complete_layout: PackedBasisLayout
     metadata_tokens: PackedTaskBasisMetadataTokens
     sequence_layout: PackedLiteralPrefixLayout
-    selected_content_layout: PackedBasisLayout
-    selected_encoder_body_positions: torch.Tensor
+    causal_layout: CausalLayout
+    complete_row_route: PackedBasisCompleteRowRoute
+    value_scalar_capacity: int
 
 
 class TaskBasisDecoderSpanOutput(NamedTuple):
-    """Newly owned coefficient rows from one exact continuation span."""
+    """Normalized coefficient rows from one exact continuation span."""
 
     layout: PackedBasisLayout
     normalized_values: torch.Tensor
-    values: torch.Tensor
 
 
 class TaskBasisDecoder(nn.Module):

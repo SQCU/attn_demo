@@ -181,7 +181,7 @@ owns only its sampling case, seed, and source identities.
 `uniform_task_basis_microbatch_selections` completes the independent draws
 before execution grouping. Each 320-document slice crosses
 `prepare_task_basis_autoencoding_microbatch` once and returns one
-`PreparedTaskBasisMicrobatch` relation. Source grouping inside that call exists
+`TaskBasisMicrobatch` relation. Source grouping inside that call exists
 only to invoke each source's vectorized analysis; the packed documents retain
 independent IDs and offsets, and neither grouping nor its order is visible as
 a cross-document attention sequence.

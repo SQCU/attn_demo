@@ -6,6 +6,7 @@ literal row order before this module runs; the transformer never infers a
 basis, channel count, orientation, refinement stage, or modality.
 """
 
+from collections.abc import Iterator
 from typing import NamedTuple
 
 import torch
@@ -20,12 +21,9 @@ from de_fault_transformer.counted_terminal import (
     counted_layer_norm,
 )
 
-from src.data.header import exclusive_prefix_offsets, local_causal_reachable_rows
+from src.data.header import CausalSchedule
 
-from .capacity_execution import (
-    capacity_padded_span_operands,
-    padded_row_capacity,
-)
+from .capacity_execution import padded_row_capacity
 from .projected_attention_config import configured_projected_attention
 from .sparse_packed_attention import (
     build_capacity_padded_local_causal_block_mask,
@@ -44,59 +42,78 @@ class PackedCausalTransformerWorkspace(NamedTuple):
     route_storages: tuple[object, ...]
     expert_load_counts: tuple[torch.Tensor, ...]
     row_capacity: int
+    states: torch.Tensor
+    logical_positions: torch.Tensor
+    document_ids: torch.Tensor
+    terminal: torch.Tensor
 
 
-class PackedCausalRecomputeSpan(NamedTuple):
-    """Exact packed raw-input carrier with literal document ownership."""
+class PackedCausalSpan(NamedTuple):
+    """One prepared schedule slice aligned to the fixed carrier."""
 
     input_physical_positions: torch.Tensor
+    output_physical_positions: torch.Tensor
     document_ids: torch.Tensor
-    document_offsets: torch.Tensor
     input_logical_positions: torch.Tensor
-    owned_physical_positions: torch.Tensor
+    output_input_positions: torch.Tensor
+    document_count: int
+    request_start: int
+    request_stop: int
 
 
-def packed_causal_recompute_span(
-    available_document_ids: torch.Tensor,
-    available_document_offsets: torch.Tensor,
-    available_logical_positions: torch.Tensor,
-    owned_physical_positions: torch.Tensor,
+def packed_causal_spans(
+    schedule: CausalSchedule,
     *,
-    layer_count: int,
-    local_window: int,
-) -> PackedCausalRecomputeSpan:
-    """Select exact same-document raw rows for packed owned outputs."""
+    physical_row_capacity: int,
+) -> Iterator[PackedCausalSpan]:
+    """Yield the already-compiled CSR slices without rebuilding reachability."""
 
-    input_physical_positions = local_causal_reachable_rows(
-        available_document_ids,
-        available_logical_positions,
-        owned_physical_positions,
-        layer_count=layer_count,
-        local_window=local_window,
-    )
-    input_document_ids = available_document_ids.index_select(
-        0,
-        input_physical_positions,
-    )
-    document_counts = torch.bincount(
-        input_document_ids,
-        minlength=available_document_offsets.shape[0] - 1,
-    )
-    input_document_offsets = exclusive_prefix_offsets(document_counts)
-    owned_input_physical_positions = torch.searchsorted(
-        input_physical_positions,
-        owned_physical_positions,
-    )
-    return PackedCausalRecomputeSpan(
-        input_physical_positions=input_physical_positions,
-        document_ids=input_document_ids,
-        document_offsets=input_document_offsets,
-        input_logical_positions=available_logical_positions.index_select(
-            0,
-            input_physical_positions,
-        ),
-        owned_physical_positions=owned_input_physical_positions,
-    )
+    bounds = torch.stack((
+        schedule.span_request_offsets[:-1],
+        schedule.span_request_offsets[1:],
+        schedule.span_input_offsets[:-1],
+        schedule.span_input_offsets[1:],
+        schedule.span_output_offsets[:-1],
+        schedule.span_output_offsets[1:],
+        schedule.span_physical_row_counts,
+    ), dim=1).detach().to("cpu").tolist()
+    layout = schedule.layout
+    document_count = layout.document_offsets.shape[0] - 1
+    for *_, physical_row_count in bounds:
+        match physical_row_count <= physical_row_capacity:
+            case True:
+                pass
+            case False:
+                raise ValueError(
+                    "one causal request and its exact dependency charge "
+                    "exceed the configured physical capacity: required="
+                    f"{physical_row_count}, capacity={physical_row_capacity}"
+                )
+    for (
+        request_start,
+        request_stop,
+        input_start,
+        input_stop,
+        output_start,
+        output_stop,
+        _physical_row_count,
+    ) in bounds:
+        input_positions = schedule.input_physical_positions[
+            input_start:input_stop
+        ]
+        output_positions = schedule.output_physical_positions[
+            output_start:output_stop
+        ]
+        yield PackedCausalSpan(
+            input_positions,
+            output_positions,
+            layout.document_ids.index_select(0, input_positions),
+            layout.logical_positions.index_select(0, input_positions),
+            schedule.output_input_positions[output_start:output_stop],
+            document_count,
+            request_start,
+            request_stop,
+        )
 
 
 class _PackedSequenceMLP(nn.Module):
@@ -304,6 +321,7 @@ class PackedCausalTransformer(nn.Module):
         """Allocate the complete stable native FFN carrier outside forward."""
 
         padded_capacity = padded_row_capacity(row_capacity)
+        carrier = self.output_norm.weight
         return PackedCausalTransformerWorkspace(
             route_storages=tuple(
                 layer.mlp.network.allocate_counted_route_storage(
@@ -316,6 +334,18 @@ class PackedCausalTransformer(nn.Module):
                 device=device,
             ),
             row_capacity=row_capacity,
+            states=carrier.new_empty((padded_capacity, self.config.hidden_dim)),
+            logical_positions=torch.empty(
+                padded_capacity,
+                dtype=torch.int64,
+                device=device,
+            ),
+            document_ids=torch.empty(
+                padded_capacity,
+                dtype=torch.int64,
+                device=device,
+            ),
+            terminal=torch.empty((), dtype=torch.int32, device=device),
         )
 
     def allocate_expert_load_counts(
@@ -341,6 +371,8 @@ class PackedCausalTransformer(nn.Module):
         block_mask: BlockMask,
         terminal: torch.Tensor,
         workspace: PackedCausalTransformerWorkspace,
+        *,
+        record_router_loads: bool,
     ) -> torch.Tensor:
         """Run one fixed-capacity carrier under its device row terminal."""
 
@@ -378,7 +410,7 @@ class PackedCausalTransformer(nn.Module):
             # This fold is outside the checkpointed block operation: backward
             # recomputation may overwrite the module's scratch receipt but
             # cannot count the same physical forward a second time.
-            match self.training:
+            match self.training and record_router_loads:
                 case True:
                     expert_load_count.add_(
                         layer.mlp.network._last_loads.detach().to(
@@ -455,8 +487,10 @@ def install_packed_causal_transformer_optimizer_loads_(
 def continue_packed_causal_transformer(
     backbone: PackedCausalTransformer,
     raw_states: torch.Tensor,
-    span: PackedCausalRecomputeSpan,
+    span: PackedCausalSpan,
     workspace: PackedCausalTransformerWorkspace,
+    *,
+    record_router_loads: bool,
 ) -> torch.Tensor:
     """Recompute one exact suffix from bounded raw inputs.
 
@@ -466,64 +500,50 @@ def continue_packed_causal_transformer(
     no hidden state, KV state, or span-local position reset crosses calls.
     """
 
-    operands = capacity_padded_span_operands(
-        raw_states,
-        span.document_ids,
-        span.input_logical_positions,
-        span.document_offsets.shape[0] - 1,
-        physical_row_capacity=workspace.row_capacity,
+    row_count = raw_states.shape[0]
+    match row_count <= workspace.row_capacity:
+        case True:
+            pass
+        case False:
+            raise ValueError(
+                "prepared causal span exceeds the configured row capacity: "
+                f"rows={row_count}, capacity={workspace.row_capacity}"
+            )
+    carrier_capacity = workspace.states.shape[0]
+    workspace.states.detach_().zero_()
+    workspace.states[:row_count].copy_(raw_states)
+    torch.arange(carrier_capacity, out=workspace.logical_positions)
+    workspace.logical_positions[:row_count].copy_(
+        span.input_logical_positions
     )
+    workspace.document_ids.fill_(span.document_count)
+    workspace.document_ids[:row_count].copy_(span.document_ids)
+    workspace.terminal.fill_(row_count)
     block_mask = build_capacity_padded_local_causal_block_mask(
-        document_offsets=operands.document_offsets,
-        document_ids=operands.document_ids,
-        positions=operands.logical_positions,
+        document_count=span.document_count + 1,
+        document_ids=workspace.document_ids,
+        positions=workspace.logical_positions,
         local_window=backbone.config.attention.context_length,
-        row_terminal=operands.terminal,
+        row_terminal=workspace.terminal,
     )
     states = backbone(
-        operands.states,
-        operands.logical_positions,
+        workspace.states,
+        workspace.logical_positions,
         block_mask,
-        operands.terminal,
+        workspace.terminal,
         workspace,
+        record_router_loads=record_router_loads,
     )
-    return states.index_select(0, span.owned_physical_positions)
-
-
-def recompute_packed_causal_transformer_without_load_receipt(
-    backbone: PackedCausalTransformer,
-    raw_states: torch.Tensor,
-    span: PackedCausalRecomputeSpan,
-    workspace: PackedCausalTransformerWorkspace,
-) -> torch.Tensor:
-    """Replay one bounded dependency cone without a second router receipt."""
-
-    retained_loads = tuple(
-        counts.clone() for counts in workspace.expert_load_counts
-    )
-    states = continue_packed_causal_transformer(
-        backbone,
-        raw_states,
-        span,
-        workspace,
-    )
-    for counts, retained in zip(
-        workspace.expert_load_counts,
-        retained_loads,
-        strict=True,
-    ):
-        counts.copy_(retained)
-    return states
+    return states.index_select(0, span.output_input_positions)
 
 
 __all__ = [
     "accumulate_packed_causal_transformer_expert_load_counts_",
-    "PackedCausalRecomputeSpan",
+    "PackedCausalSpan",
     "PackedCausalTransformer",
     "PackedCausalTransformerWorkspace",
     "continue_packed_causal_transformer",
-    "packed_causal_recompute_span",
-    "recompute_packed_causal_transformer_without_load_receipt",
+    "packed_causal_spans",
     "reset_packed_causal_transformer_expert_load_counts_",
     "install_packed_causal_transformer_optimizer_loads_",
 ]

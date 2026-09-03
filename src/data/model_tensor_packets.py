@@ -10,6 +10,7 @@ from .basis_refinement_graph import (
     realized_refinement_field,
 )
 from .basis_rows import (
+    BasisCompleteRowMembershipIndex,
     COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
     PackedBasisGraphField,
     PackedBasisLayout,
@@ -17,6 +18,7 @@ from .basis_rows import (
     PackedBasisRateObservations,
     PackedBasisRows,
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+    index_basis_complete_row_members,
     pack_basis_row_layouts,
     select_basis_layout_rows,
 )
@@ -316,9 +318,10 @@ class BasisAutoembeddingPacketAllocation(NamedTuple):
 
 
 class PackedBasisCompleteRowRoute(NamedTuple):
-    """Packing-owned map from packed complete rows to source-local rows."""
+    """Packing-owned source intervals and selected-row inverse lookup."""
 
     source_complete_row_offsets: torch.Tensor
+    selected_membership: BasisCompleteRowMembershipIndex
 
 
 class PackedBasisEncoderPackets(NamedTuple):
@@ -477,6 +480,9 @@ def pack_basis_encoder_packets(
                         dtype=torch.int64,
                         device=packet.complete_layout.rows.addresses.device,
                     ),
+                    selected_membership=index_basis_complete_row_members(
+                        packet.content_layout.complete_row_storage_positions
+                    ),
                 ),
             )
         case _:
@@ -589,6 +595,9 @@ def pack_basis_encoder_packets(
                 (*complete_row_bases, sum(complete_row_sizes)),
                 dtype=torch.int64,
                 device=encoder.complete_layout.rows.addresses.device,
+            ),
+            selected_membership=index_basis_complete_row_members(
+                encoder.content_layout.complete_row_storage_positions
             ),
         ),
     )

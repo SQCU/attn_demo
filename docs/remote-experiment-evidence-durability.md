@@ -52,14 +52,14 @@ mapping, the computation is unreceipted and no experimental claim may cite it.
 
 ## One workload and two clocks
 
-`tools/run_sit_task_basis_experiment.py` composes the existing production
-trainer and production initial/middle/final evaluator into one workload. It does
-not define another trainer, model, loader, metric, or presentation policy. The
-remote workload stays active through evaluation and evidence materialization.
-`tools/run_sit_task_basis_autoembedding_experiment.py` is the separate
-production-autoembedding workload under the same controller and retention
-barrier; it does not insert that policy into the ordinary backbone workload or
-turn its checkpoints into autoencoder evidence.
+`tools/run_sit_task_basis_training.py` composes the selected production trainer
+and production initial/middle/final evaluator into one workload. The pure-data
+`training.policy` selects either the complete-autoencoder algorithm or the
+distinct backbone-free production-autoembedding algorithm; the executable
+filename is not a policy registry. The runner does not define another trainer,
+model, loader, metric, or presentation policy. The remote workload stays active
+through evaluation and evidence materialization, and autoembedding checkpoints
+are not reinterpreted as ordinary autoencoder evidence.
 
 Training time remains the configured optimizer wallclock. Artifact transport,
 figure rendering, checkpoint evaluation, and the terminal receipt barrier are

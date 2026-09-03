@@ -7,9 +7,8 @@ import triton
 import triton.language as tl
 
 from .basis_refinement_graph import (
-    _refinement_log_epsilon_rate_curve,
-    close_refinement_node_mask,
     induced_refinement_topology,
+    log_epsilon_rate_curve,
     select_refinement_nodes_from_node_mask,
 )
 from .basis_rows import (
@@ -33,8 +32,8 @@ from .source_sampling import (
 )
 from .task_basis_types import (
     Selection,
-    UniformIntegerCoefficientRowBudgetDistribution,
-    coefficient_row_budget_interval,
+    UniformBudget,
+    budget_interval,
 )
 
 
@@ -65,13 +64,13 @@ class PackedCompactCoefficientRowBlocks(NamedTuple):
     repeat_strides: torch.Tensor
 
 
-class PackedCompactCoefficientRowPDF(NamedTuple):
+class BlockPDF(NamedTuple):
     """One constant nonnegative row weight per compact interval."""
 
     block_weights: torch.Tensor
 
 
-class PackedCompactCoefficientRacePrefix(NamedTuple):
+class RacePrefix(NamedTuple):
     """Bounded weighted-race prefix in canonical complete-row identity."""
 
     document_offsets: torch.Tensor
@@ -135,7 +134,7 @@ class LogEpsilonMeasure(NamedTuple):
 def log_epsilon_measure(
     topology: PackedBasisRefinementTopology,
     critical_epsilon: PackedBasisCriticalEpsilonField,
-    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+    configured_budget: int | UniformBudget,
 ) -> LogEpsilonMeasure:
     """Push one configured scalar-budget law through the intrinsic rate curve.
 
@@ -155,10 +154,10 @@ def log_epsilon_measure(
     """
 
     minimum, maximum, budget_cardinality = (
-        coefficient_row_budget_interval(configured_budget)
+        budget_interval(configured_budget)
     )
 
-    curve = _refinement_log_epsilon_rate_curve(topology, critical_epsilon)
+    curve = log_epsilon_rate_curve(topology, critical_epsilon)
     device = curve.document_offsets.device
     document_count = curve.document_offsets.shape[0] - 1
     level_counts = curve.document_offsets.diff()
@@ -290,7 +289,7 @@ def log_epsilon_measure(
 def edge_measure(
     domain: EdgeDomain,
     predicted_field: torch.Tensor,
-    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+    configured_budget: int | UniformBudget,
 ) -> LogEpsilonMeasure:
     """Push the independent budget law through one predicted edge field."""
 
@@ -314,7 +313,7 @@ def edge_measure(
 
 def document_coefficient_row_budgets(
     source_identities: torch.Tensor,
-    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+    configured_budget: int | UniformBudget,
     *,
     replay_seed: int,
     device: torch.device | str,
@@ -331,7 +330,7 @@ def document_coefficient_row_budgets(
         dtype=torch.int64,
         device=device,
     )
-    minimum, maximum, cardinality = coefficient_row_budget_interval(
+    minimum, maximum, cardinality = budget_interval(
         configured_budget
     )
     match minimum == maximum:
@@ -592,15 +591,15 @@ def _ragged_lexicographic_order(
     return source_positions
 
 
-def _compact_coefficient_row_race_prefix(
+def _block_race_prefix(
     blocks: PackedCompactCoefficientRowBlocks,
-    pdf: PackedCompactCoefficientRowPDF,
+    pdf: BlockPDF,
     source_identities: torch.Tensor,
     coefficient_row_budgets: torch.Tensor,
     mandatory_row_counts: torch.Tensor,
     *,
     replay_seed: int,
-) -> PackedCompactCoefficientRacePrefix:
+) -> RacePrefix:
     """Materialize only the sufficient prefix of an implicit weighted race.
 
     For block ``g`` this constructs ``min(n_g, E_d + 1)`` exponential order
@@ -713,7 +712,7 @@ def _compact_coefficient_row_race_prefix(
         candidate_document_offsets.index_select(0, prefix_documents)
         + race_ranks,
     )
-    return PackedCompactCoefficientRacePrefix(
+    return RacePrefix(
         document_offsets=prefix_offsets,
         document_ids=prefix_documents,
         complete_row_positions=complete_positions.index_select(
@@ -885,7 +884,7 @@ def _bounded_dense_ragged_lexicographic_order(
     return retained_positions.index_select(0, retained_order)
 
 
-def _dense_complete_coefficient_row_pdf_race_prefix(
+def _dense_race_prefix(
     document_row_offsets: torch.Tensor,
     complete_coefficient_pdf: torch.Tensor,
     source_identities: torch.Tensor,
@@ -893,7 +892,7 @@ def _dense_complete_coefficient_row_pdf_race_prefix(
     mandatory_row_counts: torch.Tensor,
     *,
     replay_seed: int,
-) -> PackedCompactCoefficientRacePrefix:
+) -> RacePrefix:
     """Join an opaque complete-row PDF to an implicit layout and bound its race.
 
     An arbitrary dense PDF necessarily exposes every complete-row mass.  This
@@ -972,7 +971,7 @@ def _dense_complete_coefficient_row_pdf_race_prefix(
         retained_complete_positions
         - document_row_offsets.index_select(0, prefix_documents)
     )
-    return PackedCompactCoefficientRacePrefix(
+    return RacePrefix(
         document_offsets=prefix_offsets,
         document_ids=prefix_documents,
         complete_row_positions=retained_local_positions,
@@ -980,25 +979,25 @@ def _dense_complete_coefficient_row_pdf_race_prefix(
     )
 
 
-def coefficient_row_pdf_race_prefix(
+def race_prefix(
     domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout,
     selection: Selection[
-        PackedCompactCoefficientRowPDF | torch.Tensor,
+        BlockPDF | torch.Tensor,
         torch.Tensor,
     ],
     source_identities: torch.Tensor,
     mandatory_row_counts: torch.Tensor,
     *,
     replay_seed: int,
-) -> PackedCompactCoefficientRacePrefix:
+) -> RacePrefix:
     """Realize one bounded PDF race in canonical complete-row identity."""
 
     match domain, selection:
         case (
             PackedCompactCoefficientRowBlocks() as blocks,
-            Selection(PackedCompactCoefficientRowPDF() as pdf, budgets),
+            Selection(BlockPDF() as pdf, budgets),
         ):
-            return _compact_coefficient_row_race_prefix(
+            return _block_race_prefix(
                 blocks,
                 pdf,
                 source_identities,
@@ -1010,7 +1009,7 @@ def coefficient_row_pdf_race_prefix(
             PackedCompactCoefficientRowBlocks() as blocks,
             Selection(torch.Tensor() as pdf, budgets),
         ):
-            return _dense_complete_coefficient_row_pdf_race_prefix(
+            return _dense_race_prefix(
                 exclusive_prefix_offsets(blocks.document_row_counts),
                 pdf,
                 source_identities,
@@ -1022,7 +1021,7 @@ def coefficient_row_pdf_race_prefix(
             PackedBasisRowLayout() as rows,
             Selection(torch.Tensor() as pdf, budgets),
         ):
-            return _dense_complete_coefficient_row_pdf_race_prefix(
+            return _dense_race_prefix(
                 rows.document_offsets,
                 pdf,
                 source_identities,
@@ -1153,12 +1152,12 @@ def _uniform_coefficient_row_weights(
 
 def uniform_row_pdf(
     domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout,
-) -> PackedCompactCoefficientRowPDF | torch.Tensor:
+) -> BlockPDF | torch.Tensor:
     """Package uniform weights in the supplied canonical row domain."""
 
     match domain:
         case PackedCompactCoefficientRowBlocks() as blocks:
-            return PackedCompactCoefficientRowPDF(
+            return BlockPDF(
                 _uniform_coefficient_row_weights(
                     blocks.document_ids,
                     dtype=torch.float64,
@@ -1217,7 +1216,7 @@ def log_linear_row_pdf(
     source_identities: torch.Tensor,
     *,
     replay_seed: int,
-) -> PackedCompactCoefficientRowPDF | torch.Tensor:
+) -> BlockPDF | torch.Tensor:
     """Return the value-free exponential survival prior over graph stages.
 
     For document ``d``, a replayable endpoint ``u_d`` is drawn from the shared
@@ -1238,7 +1237,7 @@ def log_linear_row_pdf(
 
     match domain:
         case PackedCompactCoefficientRowBlocks() as blocks:
-            return PackedCompactCoefficientRowPDF(
+            return BlockPDF(
                 _fine_to_coarse_log_linear_coefficient_row_weights(
                     blocks.document_ids,
                     blocks.refinement_stages,
@@ -1405,7 +1404,7 @@ def epsilon_row_pdf(
 ) -> torch.Tensor:
     """Integrate one epsilon-ZTC edge field into canonical row weights.
 
-    ``complete_edge_field.values`` has columns ``[log_critical_epsilon,
+    ``edge_field.values`` has columns ``[log_critical_epsilon,
     positive_precision]`` and one row for every child in the complete graph's
     present CSR edge relation.  For edge ``e`` owned by document ``d``, this
     reduction evaluates
@@ -1555,7 +1554,7 @@ def select_nodes(
     complete: CompleteTaskBasisDocumentLayout,
     retained_nodes: torch.Tensor,
 ) -> SelectedTaskBasisDocumentLayout:
-    """Restrict the value-free row and topology products once."""
+    """Induce the selected relation from one already closed node mask."""
 
     selected = select_refinement_nodes_from_node_mask(
         complete.topology,
@@ -1583,35 +1582,14 @@ def select_nodes(
     )
 
 
-def select_rows(
-    complete: CompleteTaskBasisDocumentLayout,
-    complete_row_storage_positions: torch.Tensor,
-) -> SelectedTaskBasisDocumentLayout:
-    """Recover one selected explicit relation from packed storage positions."""
-
-    retained_nodes = torch.zeros_like(complete.topology.node_mandatory)
-    retained_nodes.index_fill_(
-        0,
-        complete.prepared.rows.refinement_node_positions.index_select(
-            0,
-            complete_row_storage_positions,
-        ),
-        True,
-    )
-    return select_nodes(
-        complete,
-        close_refinement_node_mask(complete.topology, retained_nodes),
-    )
-
-
 __all__ = [
+    "BlockPDF",
     "EdgeDomain",
-    "PackedCompactCoefficientRacePrefix",
     "PackedCompactCoefficientRowBlocks",
-    "PackedCompactCoefficientRowPDF",
+    "RacePrefix",
     "LogEpsilonMeasure",
     "PackedEdgeRowSegments",
-    "coefficient_row_pdf_race_prefix",
+    "race_prefix",
     "log_epsilon_measure",
     "document_coefficient_row_budgets",
     "edge_measure",
@@ -1619,6 +1597,5 @@ __all__ = [
     "log_linear_row_pdf",
     "select_activation_rank_node_budget",
     "select_nodes",
-    "select_rows",
     "uniform_row_pdf",
 ]

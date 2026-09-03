@@ -493,15 +493,13 @@ class BasisCompleteRowValueOverlay(NamedTuple):
 
 def prepare_basis_complete_row_value_overlay(
     selected: PackedBasisRows,
-    selected_layout: PackedBasisLayout,
+    selected_index: BasisCompleteRowMembershipIndex,
     requested_complete_row_storage_positions: torch.Tensor,
 ) -> BasisCompleteRowValueOverlay:
     """Overlay selected values by packed complete-row identity in request order."""
 
     membership = basis_complete_row_membership(
-        index_basis_complete_row_members(
-            selected_layout.complete_row_storage_positions,
-        ),
+        selected_index,
         requested_complete_row_storage_positions,
     )
     values = selected.values.new_zeros(
@@ -558,21 +556,6 @@ def basis_complete_row_storage_positions(
     )
 
 
-def align_basis_rows(
-    source: PackedBasisRows,
-    source_layout: PackedBasisLayout,
-    layout: PackedBasisLayout,
-) -> PackedBasisRows:
-    """Overlay selected rows onto recovered coordinates by stable storage key."""
-
-    overlay = prepare_basis_complete_row_value_overlay(
-        source,
-        source_layout,
-        layout.complete_row_storage_positions,
-    )
-    return basis_rows_with_values(layout.rows, overlay.values)
-
-
 class BasisRefinementSelection(NamedTuple):
     """The retained refinement nodes and their coefficient rows."""
 
@@ -627,7 +610,6 @@ __all__ = [
     "PackedBasisRateObservations",
     "BasisRefinementSelection",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
-    "align_basis_rows",
     "live_row_energy",
     "live_scalar_mask",
     "materialize_basis_complete_row_value_overlay_",

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 import json
 from pathlib import Path
 from typing import NamedTuple, TextIO
 
 import torch
-from de_fault_transformer.train import OverlappedGradientAccumulator
 
 from src.artifact_publication import flush_file_durable
 from src.data.header import (
@@ -26,6 +25,151 @@ class TrainingBatchGeometry(NamedTuple):
 class TaskBasisTrainingBatch(NamedTuple):
     physical_microbatches: tuple[tuple[TaskBasisMicrobatchSelection, ...], ...]
     document_counts_by_source: Mapping[str, int]
+
+
+class _GradientBucket(NamedTuple):
+    parameters: tuple[torch.nn.Parameter, ...]
+    accumulation: torch.Tensor
+    views: tuple[torch.Tensor, ...]
+
+
+class _FP32GradientAccumulator:
+    """Accumulate each live leaf directly into its persistent FP32 bucket."""
+
+    def __init__(
+        self,
+        parameters: Iterable[torch.nn.Parameter],
+        *,
+        bucket_bytes: int,
+    ) -> None:
+        self.parameters = tuple(
+            parameter
+            for parameter in parameters
+            if parameter.requires_grad
+        )
+        maximum_coordinates = bucket_bytes // torch.empty(
+            (),
+            dtype=torch.float32,
+        ).element_size()
+        groups = []
+        for dtype in dict.fromkeys(
+            parameter.dtype for parameter in self.parameters
+        ):
+            current = []
+            coordinate_count = 0
+            for parameter in reversed(self.parameters):
+                if parameter.dtype != dtype:
+                    continue
+                if current and (
+                    coordinate_count + parameter.numel()
+                    > maximum_coordinates
+                ):
+                    groups.append(tuple(current))
+                    current = []
+                    coordinate_count = 0
+                current.append(parameter)
+                coordinate_count += parameter.numel()
+            if current:
+                groups.append(tuple(current))
+        self.buckets = tuple(self._bucket(group) for group in groups)
+        views_by_parameter = {
+            id(parameter): view
+            for bucket in self.buckets
+            for parameter, view in zip(
+                bucket.parameters,
+                bucket.views,
+                strict=True,
+            )
+        }
+        self._gradients = tuple(
+            views_by_parameter[id(parameter)]
+            for parameter in self.parameters
+        )
+        bucket_hooks = tuple(
+            torch.autograd.graph.register_multi_grad_hook(
+                bucket.parameters,
+                self._bucket_hook(bucket.views),
+                mode="all",
+            )
+            for bucket in self.buckets
+        )
+        clear_hooks = tuple(
+            parameter.register_post_accumulate_grad_hook(self._clear_hook)
+            for parameter in self.parameters
+        )
+        self.hook_handles = bucket_hooks + clear_hooks
+
+    @staticmethod
+    def _bucket(
+        parameters: tuple[torch.nn.Parameter, ...],
+    ) -> _GradientBucket:
+        accumulation = torch.zeros(
+            sum(parameter.numel() for parameter in parameters),
+            dtype=torch.float32,
+            device=parameters[0].device,
+        )
+        offset = 0
+        views = []
+        for parameter in parameters:
+            extent = parameter.numel()
+            views.append(
+                accumulation.narrow(0, offset, extent).view(parameter.shape)
+            )
+            offset += extent
+        return _GradientBucket(parameters, accumulation, tuple(views))
+
+    @staticmethod
+    def _bucket_hook(destinations: tuple[torch.Tensor, ...]):
+        @torch.no_grad()
+        def accumulate(
+            gradients: Sequence[torch.Tensor | None],
+        ) -> None:
+            live = tuple(
+                (destination, gradient)
+                for destination, gradient in zip(
+                    destinations,
+                    gradients,
+                    strict=True,
+                )
+                if gradient is not None
+            )
+            if live:
+                torch._foreach_add_(
+                    tuple(destination for destination, _ in live),
+                    tuple(gradient for _, gradient in live),
+                )
+
+        return accumulate
+
+    @staticmethod
+    @torch.no_grad()
+    def _clear_hook(parameter: torch.Tensor) -> None:
+        parameter.grad = None
+
+    def begin_microbatch(self, *, final: bool) -> None:
+        """Retain the shared caller boundary; rank-local hooks need no phase."""
+
+    def accumulate(self) -> None:
+        """Gradients have already retired through their leaf hooks."""
+
+    def finish(self) -> None:
+        """Rank-local bucket accumulation has no deferred reduction."""
+
+    def gradients(self) -> tuple[torch.Tensor, ...]:
+        return self._gradients
+
+    @torch.no_grad()
+    def zero(self) -> None:
+        torch._foreach_zero_(tuple(
+            bucket.accumulation for bucket in self.buckets
+        ))
+
+    def norm_and_finiteness(self) -> tuple[torch.Tensor, torch.Tensor]:
+        bucket_norms = torch.stack(torch._foreach_norm(tuple(
+            bucket.accumulation for bucket in self.buckets
+        )))
+        gradient_norm = bucket_norms.square().sum().sqrt()
+        return gradient_norm, torch.isfinite(gradient_norm)
 
 
 class _FP32MasterAdamW:
@@ -109,7 +253,7 @@ class _FP32MasterAdamW:
 
 
 class FP32TrainingOptimizer(NamedTuple):
-    gradient_accumulator: OverlappedGradientAccumulator
+    gradient_accumulator: _FP32GradientAccumulator
     optimizer: _FP32MasterAdamW
     maximum_gradient_norm: float
 
@@ -181,11 +325,8 @@ def bind_fp32_training_optimizer(
     *,
     parameter_groups: Iterable[dict[str, object]] | None = None,
 ) -> FP32TrainingOptimizer:
-    accumulator = OverlappedGradientAccumulator(
+    accumulator = _FP32GradientAccumulator(
         tuple(parameters),
-        world_size=1,
-        reduction_dtype=torch.float32,
-        overlap_final_backward=False,
         bucket_bytes=int(
             optimizer_values["fp32_gradient_bucket_megabytes"]
         )

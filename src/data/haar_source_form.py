@@ -207,6 +207,7 @@ def finalize_haar_raster_synthesis_accumulator(
 
 
 __all__ = [
+    "HAAR_SYNTHESIS_LEVEL_COUNT_RECORD",
     "HaarRasterSynthesisAccumulator",
     "HaarSynthesisGeometry",
     "accumulate_haar_raster_synthesis_span_",

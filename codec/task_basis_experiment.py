@@ -8,7 +8,7 @@ import torch
 from codec.sit_configuration_io import LoadedConfiguration
 from codec.literal_numeric import literal_integer
 from codec.task_basis_configuration import (
-    DTYPES as _DTYPES,
+    dtype_from_name,
     task_basis_sit_config_from_mapping,
 )
 from codec.task_basis_source_operations import open_task_basis_source
@@ -167,11 +167,7 @@ def open_task_basis_training_experiment(
                 f"unsupported task-basis training configuration {malformed!r}"
             )
     device = torch.device("cuda", torch.cuda.current_device())
-    match model_configuration["dtype"]:
-        case str() as dtype_name if dtype_name in _DTYPES:
-            dtype = _DTYPES[dtype_name]
-        case malformed:
-            raise TypeError(f"unsupported model dtype {malformed!r}")
+    dtype = dtype_from_name(model_configuration["dtype"], "model dtype")
     model = build_task_basis_codec(
         model_configuration,
         device=device,

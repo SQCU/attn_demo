@@ -27,7 +27,6 @@ from .tinystories_artifacts import (
 )
 
 
-TINYSTORIES_CORPUS_INDEX_FORMAT = "attn_demo_tinystories_corpus_index_v4"
 TINYSTORIES_CORPUS_MANIFEST_BLOB = (
     "tinystories_train_byte_spans_v4_manifest.json"
 )
@@ -402,7 +401,6 @@ __all__ = [
     "PlainTextRecordEncoding",
     "read_tinystories_records",
     "sanitize_tinystories_text",
-    "TINYSTORIES_CORPUS_INDEX_FORMAT",
     "TINYSTORIES_CORPUS_MANIFEST_BLOB",
     "TINYSTORIES_CORPUS_MANIFEST_IDENTITY",
     "TINYSTORIES_DRAW_STREAM_STRIDE",

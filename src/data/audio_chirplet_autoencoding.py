@@ -12,8 +12,8 @@ from .audio_chirplet_analysis import (
     compile_audio_compact_frame_document_layout,
 )
 from .audio_chirplet_rate_authority import (
-    AudioChirpletRateAuthorityPopulation,
-    AudioChirpletRateAuthoritySelection,
+    AudioRatePopulation,
+    AudioRateSelection,
     open_audio_chirplet_rate_authority,
     select_audio_chirplet_rate_authority,
 )
@@ -21,15 +21,13 @@ from .audio_chirplet_types import (
     AudioChirpletConfig,
     WINDOW_FAMILY_ADDRESS_COLUMN,
 )
-from .audio_media import (
-    audio_clip_schedule_geometry,
-    load_audio_media_population,
-)
+from .audio_media import audio_clip_schedule_geometry, load_audio_media_population
 from .dataset_service import read_dataset_position_rows
 from .header import (
-    CompactFiniteProductChirpletStructure,
-    FiniteProductSourceDocumentPlan,
-    FiniteProductTaskBasisDocumentPlan,
+    FiniteProductStructure,
+    FiniteProductSourcePlan,
+    FiniteProductPlan,
+    PackedSampledFields,
     PackedBasisRowLayout,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
@@ -91,16 +89,16 @@ def plan_audio_chirplet_source(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
-) -> FiniteProductSourceDocumentPlan[
-    AudioChirpletRateAuthoritySelection,
-    CompactFiniteProductChirpletStructure,
+) -> FiniteProductSourcePlan[
+    AudioRateSelection,
+    FiniteProductStructure,
 ]:
     """Compile immutable coefficient geometry without reading source PCM."""
 
     match source_configuration, population:
         case (
             {"case": "audio_chirplet_codec_rate_authority_v1"},
-            AudioChirpletRateAuthorityPopulation() as authority,
+            AudioRatePopulation() as authority,
         ):
             selected = select_audio_chirplet_rate_authority(
                 authority,
@@ -125,10 +123,10 @@ def plan_audio_chirplet_source(
     coefficient_layout = compile_audio_compact_frame_document_layout(
         chirplet, compilation, **layout_operands
     )
-    return FiniteProductSourceDocumentPlan(
+    return FiniteProductSourcePlan(
         source_authority=selected,
         field_geometry=compilation.analysis.structure.geometry,
-        task_basis=FiniteProductTaskBasisDocumentPlan(
+        task_basis=FiniteProductPlan(
             analysis_plan=compilation.compact,
             coefficient_layout=coefficient_layout,
         ),
@@ -140,9 +138,9 @@ def plan_audio_chirplet_source(
 
 
 def materialize_audio_source_rows(
-    planned: FiniteProductSourceDocumentPlan[
-        AudioChirpletRateAuthoritySelection,
-        CompactFiniteProductChirpletStructure,
+    planned: FiniteProductSourcePlan[
+        AudioRateSelection,
+        FiniteProductStructure,
     ],
     complete_row_storage_positions: torch.Tensor,
     chirplet: AudioChirpletConfig,
@@ -174,8 +172,43 @@ def materialize_audio_source_rows(
     )
 
 
+def materialize_audio_clip_rows(
+    planned: FiniteProductSourcePlan[
+        AudioRateSelection,
+        FiniteProductStructure,
+    ],
+    complete_row_storage_positions: torch.Tensor,
+    chirplet: AudioChirpletConfig,
+    clips: PackedSampledFields,
+) -> torch.Tensor:
+    """Analyze requested rows from the evaluation-retained PCM target."""
+
+    requested = compile_audio_pcm_request(
+        planned.task_basis.analysis_plan,
+        planned.task_basis.coefficient_layout,
+        clips.geometry.document_offsets[:-1],
+        complete_row_storage_positions,
+    )
+    source_positions, source_request_positions = torch.unique(
+        requested.source_sample_positions,
+        sorted=True,
+        return_inverse=True,
+    )
+    return analyze_audio_rows(
+        (
+            clips.values.index_select(0, source_positions),
+            source_request_positions,
+        ),
+        planned.source_authority.media.sample_rate,
+        chirplet,
+        planned.task_basis.analysis_plan,
+        requested,
+    )
+
+
 __all__ = [
     "audio_chirplet_coefficient_row_boundary",
+    "materialize_audio_clip_rows",
     "materialize_audio_source_rows",
     "open_audio_chirplet_source",
     "plan_audio_chirplet_source",

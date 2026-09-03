@@ -27,7 +27,7 @@ from .basis_rows import (
 )
 from .basis_rejection import (
     EdgeDomain,
-    PackedCompactCoefficientRacePrefix,
+    RacePrefix,
     PackedCompactCoefficientRowBlocks,
     PackedEdgeRowSegments,
     select_activation_rank_node_budget,
@@ -53,22 +53,20 @@ from .finite_product_chirplet import (
     FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD,
     PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
     FiniteProductChirpletAnalysisPlan,
-    FiniteProductChirpletDocumentValueSelection,
+    FiniteProductRowSelection,
     FiniteProductRootPlacement,
     AffineGeneratorRun,
-    CompactFiniteProductChirpletStructure,
-    CompactFiniteProductCoefficientEmission,
-    FiniteProductChirpletRequestedValuePlan,
-    PackedFiniteProductRequestedSourceBlockPlan,
+    FiniteProductStructure,
+    FiniteProductEmission,
+    FiniteProductValuePlan,
+    FiniteProductBlockRequest,
     PackedFiniteProductRootGeometry,
     analyze_selected_finite_product_chirplets,
     compile_finite_product_chirplet_requested_values,
     compile_compact_finite_product_chirplet_structure,
     finite_product_requested_source_block_plan,
     lower_compact_finite_product_emission_nodes,
-    materialize_compact_finite_product_complete_rows,
     apply_finite_product_source_block_boundary,
-    unrank_compact_finite_product_emission_coordinates,
 )
 from .product_refinement import (
     PackedCausalRootSpans,
@@ -96,17 +94,17 @@ SourceAuthorityT = TypeVar("SourceAuthorityT")
 AnalysisPlanT = TypeVar("AnalysisPlanT")
 
 
-class FiniteProductTaskBasisDocumentPlan(
+class FiniteProductPlan(
     NamedTuple,
     Generic[AnalysisPlanT],
 ):
     """One shared finite-product analysis and coefficient-row authority."""
 
     analysis_plan: AnalysisPlanT
-    coefficient_layout: "PackedCompactFiniteProductTaskBasisLayout"
+    coefficient_layout: "CompactFiniteProductLayout"
 
 
-class FiniteProductSourceDocumentPlan(
+class FiniteProductSourcePlan(
     NamedTuple,
     Generic[SourceAuthorityT, AnalysisPlanT],
 ):
@@ -114,20 +112,60 @@ class FiniteProductSourceDocumentPlan(
 
     source_authority: SourceAuthorityT
     field_geometry: PackedSampledFieldGeometry
-    task_basis: FiniteProductTaskBasisDocumentPlan[AnalysisPlanT]
+    task_basis: FiniteProductPlan[AnalysisPlanT]
     source_identities: torch.Tensor
     value_scalar_capacity: int
 
 
-class FiniteProductTaskBasisValueRequest(NamedTuple):
+class FiniteProductValueRequest(NamedTuple):
     """One source-neutral finite-product coefficient request."""
 
     complete_row_storage_positions: torch.Tensor
-    coefficient_values: FiniteProductChirpletRequestedValuePlan
+    coefficient_values: FiniteProductValuePlan
     grouped_request_positions: torch.Tensor
 
 
-class PackedCompactFiniteProductTaskBasisLayout(NamedTuple):
+class _RunIndex(NamedTuple):
+    row_origins: torch.Tensor
+    row_ends: torch.Tensor
+    document_ids: torch.Tensor
+    positions: torch.Tensor
+    generator_origins: torch.Tensor
+    root_span_origins: torch.Tensor
+    root_span_strides: torch.Tensor
+    rows_per_root: torch.Tensor
+    node_address_origins: torch.Tensor
+    nodes_per_root: torch.Tensor
+    emission_row_origins: torch.Tensor
+
+
+class _EmissionIndex(NamedTuple):
+    row_origins: torch.Tensor
+    row_ends: torch.Tensor
+    node_address_origins: torch.Tensor
+    stages: torch.Tensor
+    row_factors: torch.Tensor
+    axis_digit_counts: torch.Tensor
+    coordinate_extents: torch.Tensor
+    axis_value_offsets: torch.Tensor
+    coordinate_values: torch.Tensor
+    address_values: torch.Tensor
+    address_steps: torch.Tensor
+    node_addresses: torch.Tensor
+    node_ordinal_columns: torch.Tensor
+    coordinate_address_columns: torch.Tensor
+    within_address_columns: torch.Tensor
+    within_widths: torch.Tensor
+    within_extents: torch.Tensor
+
+
+class _RowIndex(NamedTuple):
+    row_count: int
+    runs: _RunIndex
+    emissions: _EmissionIndex
+
+
+class CompactFiniteProductLayout(NamedTuple):
     """Implicit emission spans and their bounded row-race intervals."""
 
     geometry: TaskBasisGeometryLayout
@@ -135,6 +173,7 @@ class PackedCompactFiniteProductTaskBasisLayout(NamedTuple):
     document_row_offsets: torch.Tensor
     mandatory_row_counts: torch.Tensor
     blocks: PackedCompactCoefficientRowBlocks
+    row_index: _RowIndex
 
 
 class FiniteProductRowUnrank(NamedTuple):
@@ -142,27 +181,213 @@ class FiniteProductRowUnrank(NamedTuple):
 
     storage_positions: torch.Tensor
     document_ids: torch.Tensor
+    run_indices: torch.Tensor
     emission_positions: torch.Tensor
     root_span_positions: torch.Tensor
     local_node_positions: torch.Tensor
+    within_node_positions: torch.Tensor
+    axis_positions: torch.Tensor
     refinement_coordinates: torch.Tensor
     refinement_coordinate_widths: torch.Tensor
     refinement_stages: torch.Tensor
-    coefficient_values: FiniteProductChirpletDocumentValueSelection
+    coefficient_values: FiniteProductRowSelection
 
 
-class _FiniteProductTaskBasisPlanAuthority(NamedTuple):
-    """Common compact analysis and literal metadata operands."""
+def _row_index(
+    compact: FiniteProductStructure,
+    document_row_counts: list[int],
+    device: torch.device,
+) -> _RowIndex:
+    """Compile monotone run/emission intervals and packed axis gathers."""
 
-    compact: CompactFiniteProductChirpletStructure
-    geometry: TaskBasisGeometryLayout
+    document_row_origins = []
+    document_row_origin = 0
+    for row_count in document_row_counts:
+        document_row_origins.append(document_row_origin)
+        document_row_origin += row_count
+
+    run_row_origins = []
+    run_row_ends = []
+    run_documents = []
+    run_positions = []
+    run_generator_origins = []
+    run_root_span_origins = []
+    run_root_span_strides = []
+    run_rows_per_root = []
+    run_node_address_origins = []
+    run_nodes_per_root = []
+    run_emission_row_origins = []
+    emission_row_origins = [0] * len(compact.emissions)
+    emission_row_ends = [0] * len(compact.emissions)
+    emission_row_origin = 0
+    for document, groups in enumerate(compact.document_groups):
+        for run_position, group in enumerate(groups):
+            row_origin = (
+                document_row_origins[document] + group.complete_row_origin
+            )
+            run_row_origins.append(row_origin)
+            run_row_ends.append(
+                row_origin + group.repeat_count * group.row_count_per_root
+            )
+            run_documents.append(document)
+            run_positions.append(run_position)
+            run_generator_origins.append(group.generator_origin)
+            run_root_span_origins.append(group.root_span_origin)
+            run_root_span_strides.append(group.root_span_stride)
+            run_rows_per_root.append(group.row_count_per_root)
+            run_node_address_origins.append(group.node_address_origin)
+            run_nodes_per_root.append(group.node_count_per_root)
+            run_emission_row_origins.append(emission_row_origin)
+            for emission_position in range(
+                group.emission_begin, group.emission_limit
+            ):
+                emission = compact.emissions[emission_position]
+                origin = emission_row_origin + emission.generator_row_origin
+                emission_row_origins[emission_position] = origin
+                emission_row_ends[emission_position] = origin + (
+                    math.prod(
+                        axis.shape[0] for axis in emission.coordinate_axes
+                    )
+                    * emission.within_node_row_count
+                )
+            emission_row_origin += group.row_count_per_root
+
+    coordinate_parts = []
+    address_parts = []
+    step_parts = []
+    axis_value_offsets = []
+    coordinate_extents = []
+    axis_value_offset = 0
+    for emission in compact.emissions:
+        local_offsets = []
+        local_extents = []
+        for coordinate_axis, address_axis, address_step in zip(
+            emission.coordinate_axes,
+            emission.address_axes,
+            emission.address_axis_steps,
+            strict=True,
+        ):
+            local_offsets.append(axis_value_offset)
+            extent = coordinate_axis.shape[0]
+            local_extents.append(extent)
+            axis_value_offset += extent
+            coordinate_parts.append(coordinate_axis)
+            address_parts.append(address_axis)
+            step_parts.append(address_step)
+        axis_value_offsets.append(local_offsets)
+        coordinate_extents.append(local_extents)
+
+    maximum_within_width = max(
+        emission.within_node_address_extents.shape[0]
+        for emission in compact.emissions
+    )
+    within_extents = torch.stack(
+        tuple(
+            torch.cat(
+                (
+                    emission.within_node_address_extents,
+                    emission.within_node_address_extents.new_ones(
+                        maximum_within_width
+                        - emission.within_node_address_extents.shape[0]
+                    ),
+                )
+            )
+            for emission in compact.emissions
+        )
+    )
+    integers = dict(dtype=torch.int64, device=device)
+    return _RowIndex(
+        row_count=document_row_origin,
+        runs=_RunIndex(
+            row_origins=torch.tensor(run_row_origins, **integers),
+            row_ends=torch.tensor(run_row_ends, **integers),
+            document_ids=torch.tensor(run_documents, **integers),
+            positions=torch.tensor(run_positions, **integers),
+            generator_origins=torch.tensor(run_generator_origins, **integers),
+            root_span_origins=torch.tensor(run_root_span_origins, **integers),
+            root_span_strides=torch.tensor(run_root_span_strides, **integers),
+            rows_per_root=torch.tensor(run_rows_per_root, **integers),
+            node_address_origins=torch.tensor(
+                run_node_address_origins, **integers
+            ),
+            nodes_per_root=torch.tensor(run_nodes_per_root, **integers),
+            emission_row_origins=torch.tensor(
+                run_emission_row_origins, **integers
+            ),
+        ),
+        emissions=_EmissionIndex(
+            row_origins=torch.tensor(emission_row_origins, **integers),
+            row_ends=torch.tensor(emission_row_ends, **integers),
+            node_address_origins=torch.tensor(
+                tuple(
+                    emission.node_address_origin
+                    for emission in compact.emissions
+                ),
+                **integers,
+            ),
+            stages=torch.tensor(
+                tuple(emission.stage for emission in compact.emissions),
+                **integers,
+            ),
+            row_factors=torch.tensor(
+                tuple(
+                    emission.within_node_row_count
+                    for emission in compact.emissions
+                ),
+                **integers,
+            ),
+            axis_digit_counts=torch.stack(
+                tuple(
+                    emission.axis_digit_counts
+                    for emission in compact.emissions
+                )
+            ),
+            coordinate_extents=torch.tensor(coordinate_extents, **integers),
+            axis_value_offsets=torch.tensor(axis_value_offsets, **integers),
+            coordinate_values=torch.cat(tuple(coordinate_parts)),
+            address_values=torch.cat(tuple(address_parts)),
+            address_steps=torch.cat(tuple(step_parts)),
+            node_addresses=torch.stack(
+                tuple(emission.node_address for emission in compact.emissions)
+            ),
+            node_ordinal_columns=torch.tensor(
+                tuple(
+                    emission.node_ordinal_address_column
+                    for emission in compact.emissions
+                ),
+                **integers,
+            ),
+            coordinate_address_columns=torch.tensor(
+                tuple(
+                    emission.coordinate_address_columns
+                    for emission in compact.emissions
+                ),
+                **integers,
+            ),
+            within_address_columns=torch.tensor(
+                tuple(
+                    emission.within_node_address_column
+                    for emission in compact.emissions
+                ),
+                **integers,
+            ),
+            within_widths=torch.tensor(
+                tuple(
+                    emission.within_node_address_extents.shape[0]
+                    for emission in compact.emissions
+                ),
+                **integers,
+            ),
+            within_extents=within_extents,
+        ),
+    )
 
 
 def compile_compact_finite_product_emission_layout(
-    compact: CompactFiniteProductChirpletStructure,
+    compact: FiniteProductStructure,
     geometry: TaskBasisGeometryLayout,
     runtime_scalar_counts: torch.Tensor,
-) -> PackedCompactFiniteProductTaskBasisLayout:
+) -> CompactFiniteProductLayout:
     """Pack template emissions as algebraically repeated race segments."""
 
     device = runtime_scalar_counts.device
@@ -252,7 +477,7 @@ def compile_compact_finite_product_emission_layout(
     block_documents_tensor = torch.tensor(
         block_documents, dtype=torch.int64, device=device
     )
-    return PackedCompactFiniteProductTaskBasisLayout(
+    return CompactFiniteProductLayout(
         geometry=geometry,
         runtime_scalar_counts=runtime_scalar_counts,
         document_row_offsets=document_row_offsets,
@@ -293,6 +518,11 @@ def compile_compact_finite_product_emission_layout(
                 dtype=torch.int64,
                 device=device,
             ),
+        ),
+        row_index=_row_index(
+            compact,
+            document_row_count_values,
+            device,
         ),
     )
 
@@ -576,7 +806,7 @@ def _axis_geometry(
     )
 
 
-def _compile_finite_product_task_basis_plan_authority(
+def compile_compact_finite_product_task_basis_document_plan(
     field_geometry: PackedSampledFieldGeometry,
     functional: FiniteProductChirpletFunctional,
     temporal_axis_count: int,
@@ -586,8 +816,8 @@ def _compile_finite_product_task_basis_plan_authority(
     additional_synthesis_geometry: PackedGeometryPayloadRows,
     *,
     descriptor_width: int,
-) -> _FiniteProductTaskBasisPlanAuthority:
-    """Compile the one shared compact generator and metadata authority."""
+) -> FiniteProductPlan:
+    """Compile the sole compact generator, metadata, and row authority."""
 
     match functional:
         case FiniteProductChirpletFunctional(
@@ -658,79 +888,192 @@ def _compile_finite_product_task_basis_plan_authority(
         tuple(schedules),
         temporal_axis_count,
     )
-    return _FiniteProductTaskBasisPlanAuthority(
-        compact=structure,
-        geometry=TaskBasisGeometryLayout(
-            temporal_axis_counts=torch.full(
-                (document_count,), temporal_axis_count,
-                dtype=torch.int64, device=geometry_device,
-            ),
-            axis_geometry=_axis_geometry(
-                field_geometry, root_extents, tuple(digit_counts),
-                axis_spacing_numerators, axis_spacing_denominators,
-            ),
-            refinement_stage_counts=torch.tensor(
-                stage_counts, dtype=torch.int64, device=geometry_device,
-            ),
-            refinement_schedule=PackedGeometryPayloadRows(
-                values=torch.cat(event_parts),
-                document_offsets=exclusive_prefix_offsets(torch.tensor(
-                    event_counts, dtype=torch.int64, device=geometry_device,
-                )),
-            ),
-            source_geometry=_finite_product_synthesis_geometry(
-                extents, temporal_axis_count, additional_synthesis_geometry,
-            ),
-            descriptor_width=descriptor_width,
+    geometry = TaskBasisGeometryLayout(
+        temporal_axis_counts=torch.full(
+            (document_count,), temporal_axis_count,
+            dtype=torch.int64, device=geometry_device,
         ),
-    )
-
-
-def compile_compact_finite_product_task_basis_document_plan(
-    field_geometry: PackedSampledFieldGeometry,
-    functional: FiniteProductChirpletFunctional,
-    temporal_axis_count: int,
-    temporal_root_block_extents: tuple[int, ...],
-    axis_spacing_numerators: torch.Tensor,
-    axis_spacing_denominators: torch.Tensor,
-    additional_synthesis_geometry: PackedGeometryPayloadRows,
-    *,
-    descriptor_width: int,
-) -> FiniteProductTaskBasisDocumentPlan:
-    """Retain implicit emission spans without complete row/topology lowering."""
-
-    authority = _compile_finite_product_task_basis_plan_authority(
-        field_geometry,
-        functional,
-        temporal_axis_count,
-        temporal_root_block_extents,
-        axis_spacing_numerators,
-        axis_spacing_denominators,
-        additional_synthesis_geometry,
+        axis_geometry=_axis_geometry(
+            field_geometry, root_extents, tuple(digit_counts),
+            axis_spacing_numerators, axis_spacing_denominators,
+        ),
+        refinement_stage_counts=torch.tensor(
+            stage_counts, dtype=torch.int64, device=geometry_device,
+        ),
+        refinement_schedule=PackedGeometryPayloadRows(
+            values=torch.cat(event_parts),
+            document_offsets=exclusive_prefix_offsets(torch.tensor(
+                event_counts, dtype=torch.int64, device=geometry_device,
+            )),
+        ),
+        source_geometry=_finite_product_synthesis_geometry(
+            extents, temporal_axis_count, additional_synthesis_geometry,
+        ),
         descriptor_width=descriptor_width,
     )
-    return FiniteProductTaskBasisDocumentPlan(
-        analysis_plan=authority.compact,
+    return FiniteProductPlan(
+        analysis_plan=structure,
         coefficient_layout=compile_compact_finite_product_emission_layout(
-            authority.compact,
-            authority.geometry,
+            structure,
+            geometry,
             field_geometry.runtime_scalar_counts * 2,
         ),
     )
 
 
+def _row_columns(
+    layout: CompactFiniteProductLayout,
+    storage_positions: torch.Tensor,
+) -> tuple[FiniteProductRowUnrank, torch.Tensor]:
+    """Unrank rows and lower their exact shared address columns once."""
+
+    unranked = unrank_finite_product_rows(layout, storage_positions)
+    row_index = layout.row_index
+    emission_positions = unranked.emission_positions
+    emission_index = row_index.emissions
+    addresses = emission_index.node_addresses.index_select(
+        0, emission_positions
+    ).clone()
+    node_columns = emission_index.node_ordinal_columns.index_select(
+        0, emission_positions
+    )
+    node_column_positions = node_columns.clamp_min(0)[:, None]
+    node_deltas = (
+        row_index.runs.node_address_origins.index_select(
+            0, unranked.run_indices
+        )
+        + unranked.coefficient_values.repeat_positions
+        * row_index.runs.nodes_per_root.index_select(
+            0, unranked.run_indices
+        )
+        + emission_index.node_address_origins.index_select(
+            0, emission_positions
+        )
+        + unranked.local_node_positions
+    )
+    addresses.scatter_add_(
+        1,
+        node_column_positions,
+        torch.where(
+            node_columns.ge(0), node_deltas, torch.zeros_like(node_deltas)
+        )[:, None],
+    )
+
+    axis_offsets = emission_index.axis_value_offsets.index_select(
+        0, emission_positions
+    )
+    packed_axis_positions = axis_offsets + unranked.axis_positions
+    address_values = emission_index.address_values.index_select(
+        0, packed_axis_positions.reshape(-1)
+    ).reshape_as(packed_axis_positions)
+    address_steps = emission_index.address_steps.index_select(
+        0, packed_axis_positions.reshape(-1)
+    ).reshape_as(packed_axis_positions)
+    coordinate_columns = (
+        emission_index.coordinate_address_columns.index_select(
+            0, emission_positions
+        )
+    )
+    coordinate_column_positions = coordinate_columns.clamp_min(0)
+    previous_coordinate_values = addresses.gather(
+        1, coordinate_column_positions
+    )
+    desired_coordinate_values = (
+        address_values
+        + unranked.coefficient_values.repeat_positions[:, None] * address_steps
+    )
+    addresses.scatter_add_(
+        1,
+        coordinate_column_positions,
+        torch.where(
+            coordinate_columns.ge(0),
+            desired_coordinate_values - previous_coordinate_values,
+            torch.zeros_like(desired_coordinate_values),
+        ),
+    )
+
+    within_width = emission_index.within_extents.shape[1]
+    if within_width > 0:
+        within_axes = torch.arange(
+            within_width,
+            dtype=torch.int64,
+            device=storage_positions.device,
+        )[None]
+        within_extents = emission_index.within_extents.index_select(
+            0, emission_positions
+        )
+        within_positions = mixed_radix_coordinates(
+            unranked.within_node_positions,
+            within_extents,
+        )
+        within_columns = (
+            emission_index.within_address_columns.index_select(
+                0, emission_positions
+            )[:, None]
+            + within_axes
+        ).clamp(0, addresses.shape[1] - 1)
+        within_present = within_axes.lt(
+            emission_index.within_widths.index_select(
+                0, emission_positions
+            )[:, None]
+        )
+        previous_within_values = addresses.gather(1, within_columns)
+        addresses.scatter_add_(
+            1,
+            within_columns,
+            torch.where(
+                within_present,
+                within_positions - previous_within_values,
+                torch.zeros_like(within_positions),
+            ),
+        )
+    return unranked, addresses
+
+
+def _explicit_rows(
+    layout: CompactFiniteProductLayout,
+) -> ExplicitCoefficientDocumentLayout:
+    """Expand canonical identities only for the explicit layout consumer."""
+
+    storage_positions = torch.arange(
+        layout.row_index.row_count,
+        dtype=torch.int64,
+        device=layout.document_row_offsets.device,
+    )
+    unranked, addresses = _row_columns(layout, storage_positions)
+    coordinates = unranked.refinement_coordinates
+    rank = coordinates.shape[1]
+    return ExplicitCoefficientDocumentLayout(
+        addresses=addresses,
+        refinement_coordinate_values=coordinates.reshape(-1),
+        refinement_coordinate_offsets=torch.arange(
+            0,
+            coordinates.numel() + 1,
+            rank,
+            dtype=torch.int64,
+            device=storage_positions.device,
+        ),
+        root_span_positions=unranked.root_span_positions,
+        refinement_stages=unranked.refinement_stages,
+        document_offsets=layout.document_row_offsets,
+        runtime_scalar_counts=layout.runtime_scalar_counts,
+        address_column_counts=torch.full(
+            (layout.runtime_scalar_counts.shape[0],),
+            addresses.shape[1],
+            dtype=torch.int64,
+            device=storage_positions.device,
+        ),
+    )
+
+
 def explicit_finite_product_layout(
-    field_geometry: PackedSampledFieldGeometry,
-    compact: CompactFiniteProductChirpletStructure,
-    layout: PackedCompactFiniteProductTaskBasisLayout,
+    compact: FiniteProductStructure,
+    layout: CompactFiniteProductLayout,
 ) -> CompleteTaskBasisDocumentLayout:
     """Expand one compact authority for decoder targets and metrics."""
 
     prepared = lower_declared_document_layout(
-        materialize_compact_finite_product_complete_rows(
-            field_geometry,
-            compact,
-        ),
+        _explicit_rows(layout),
         compact.root_spans,
         layout.geometry,
     )
@@ -739,14 +1082,14 @@ def explicit_finite_product_layout(
         torch.zeros(
             prepared.rows.document_ids.shape[0],
             dtype=torch.bool,
-            device=field_geometry.domain_extents.device,
+            device=prepared.rows.addresses.device,
         ),
     )
 
 
 def _compact_emission_closure_nodes(
     group: AffineGeneratorRun,
-    emission: CompactFiniteProductCoefficientEmission,
+    emission: FiniteProductEmission,
     closure_roots: torch.Tensor,
     closure_stages: torch.Tensor,
     closure_coordinates: torch.Tensor,
@@ -840,214 +1183,106 @@ def _compact_emission_closure_nodes(
 
 
 def unrank_finite_product_rows(
-    compact: CompactFiniteProductChirpletStructure,
-    coefficient_layout: (
-        CompleteTaskBasisDocumentLayout
-        | PackedCompactFiniteProductTaskBasisLayout
-    ),
+    coefficient_layout: CompactFiniteProductLayout,
     complete_row_storage_positions: torch.Tensor,
 ) -> FiniteProductRowUnrank:
     """Project stored complete rows once and unrank their canonical identities."""
 
     match coefficient_layout:
-        case CompleteTaskBasisDocumentLayout() as complete_layout:
-            prepared = complete_layout.prepared
-            storage_positions = complete_row_storage_positions.to(
-                dtype=torch.int64,
-                device=prepared.rows.addresses.device,
-            )
-            source_positions = prepared.serialized_input_row_positions.index_select(
-                0, storage_positions
-            )
-            documents = prepared.rows.document_ids.index_select(
-                0, storage_positions
-            )
-            document_row_offsets = prepared.rows.document_offsets
-        case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
+        case CompactFiniteProductLayout() as compact_layout:
             storage_positions = complete_row_storage_positions.to(
                 dtype=torch.int64,
                 device=compact_layout.document_row_offsets.device,
             )
-            documents = torch.searchsorted(
-                compact_layout.document_row_offsets[1:],
-                storage_positions,
-                right=True,
-            )
-            source_positions = storage_positions
-            document_row_offsets = compact_layout.document_row_offsets
         case unsupported:
             raise TypeError(
                 f"unsupported finite-product coefficient layout {unsupported!r}"
             )
-    document_local_rows = source_positions - document_row_offsets.index_select(
-        0, documents
+    row_index = compact_layout.row_index
+    runs = row_index.runs
+    emissions = row_index.emissions
+    run_indices = torch.searchsorted(
+        runs.row_ends, storage_positions, right=True
     )
-
-    emissions = compact.emissions
-    coordinate_rank = len(emissions[0].coordinate_axes)
-    emission_positions = torch.empty_like(document_local_rows)
-    root_span_positions = torch.empty_like(document_local_rows)
-    local_node_positions = torch.empty_like(document_local_rows)
-    coordinates = torch.empty(
-        (document_local_rows.shape[0], coordinate_rank),
-        dtype=torch.int64,
-        device=document_local_rows.device,
+    documents = runs.document_ids.index_select(0, run_indices)
+    run_rows = storage_positions - runs.row_origins.index_select(
+        0, run_indices
     )
-    coordinate_widths = torch.empty_like(coordinates)
-    stages = torch.empty_like(document_local_rows)
-    generator_positions = torch.empty_like(document_local_rows)
-    generator_rows = torch.empty_like(document_local_rows)
-    run_positions = torch.empty_like(document_local_rows)
-    repeat_positions = torch.empty_like(document_local_rows)
-    for document, document_groups in enumerate(compact.document_groups):
-        for run_position, group in enumerate(document_groups):
-            group_row_limit = (
-                group.complete_row_origin
-                + group.repeat_count * group.row_count_per_root
-            )
-            positions = torch.nonzero(
-                documents.eq(document)
-                & document_local_rows.ge(group.complete_row_origin)
-                & document_local_rows.lt(group_row_limit)
-            ).flatten()
-            group_rows = (
-                document_local_rows.index_select(0, positions)
-                - group.complete_row_origin
-            )
-            repeats = torch.div(
-                group_rows,
-                group.row_count_per_root,
-                rounding_mode="floor",
-            )
-            rows_in_root = torch.remainder(
-                group_rows, group.row_count_per_root
-            )
-            root_span_positions.index_copy_(
-                0,
-                positions,
-                repeats * group.root_span_stride + group.root_span_origin,
-            )
-            generator_positions.index_copy_(
-                0, positions, repeats + group.generator_origin
-            )
-            generator_rows.index_copy_(0, positions, rows_in_root)
-            run_positions.index_fill_(0, positions, run_position)
-            repeat_positions.index_copy_(0, positions, repeats)
-            for emission_position in range(
-                group.emission_begin, group.emission_limit
-            ):
-                emission = emissions[emission_position]
-                factor = emission.within_node_row_count
-                emission_row_count = (
-                    math.prod(
-                        axis.shape[0] for axis in emission.coordinate_axes
-                    )
-                    * factor
-                )
-                local_positions = torch.nonzero(
-                    rows_in_root.ge(emission.generator_row_origin)
-                    & rows_in_root.lt(
-                        emission.generator_row_origin + emission_row_count
-                    )
-                ).flatten()
-                destinations = positions.index_select(0, local_positions)
-                local_emission_rows = (
-                    rows_in_root.index_select(0, local_positions)
-                    - emission.generator_row_origin
-                )
-                local_nodes = torch.div(
-                    local_emission_rows,
-                    factor,
-                    rounding_mode="floor",
-                )
-                emission_positions.index_fill_(
-                    0, destinations, emission_position
-                )
-                local_node_positions.index_copy_(
-                    0, destinations, local_nodes
-                )
-                coordinates.index_copy_(
-                    0,
-                    destinations,
-                    unrank_compact_finite_product_emission_coordinates(
-                        emission,
-                        local_nodes,
-                    ),
-                )
-                coordinate_widths.index_copy_(
-                    0,
-                    destinations,
-                    emission.axis_digit_counts[None].expand(
-                        destinations.shape[0], -1
-                    ),
-                )
-                stages.index_fill_(0, destinations, emission.stage)
+    rows_per_root = runs.rows_per_root.index_select(0, run_indices)
+    repeat_positions = torch.div(
+        run_rows, rows_per_root, rounding_mode="floor"
+    )
+    generator_rows = torch.remainder(run_rows, rows_per_root)
+    emission_rows = (
+        runs.emission_row_origins.index_select(0, run_indices)
+        + generator_rows
+    )
+    emission_positions = torch.searchsorted(
+        emissions.row_ends, emission_rows, right=True
+    )
+    local_emission_rows = emission_rows - emissions.row_origins.index_select(
+        0, emission_positions
+    )
+    row_factors = emissions.row_factors.index_select(0, emission_positions)
+    local_node_positions = torch.div(
+        local_emission_rows, row_factors, rounding_mode="floor"
+    )
+    within_node_positions = torch.remainder(
+        local_emission_rows, row_factors
+    )
+    coordinate_extents = emissions.coordinate_extents.index_select(
+        0, emission_positions
+    )
+    axis_positions = mixed_radix_coordinates(
+        local_node_positions,
+        coordinate_extents,
+    )
+    packed_axis_positions = (
+        emissions.axis_value_offsets.index_select(0, emission_positions)
+        + axis_positions
+    )
+    coordinates = emissions.coordinate_values.index_select(
+        0, packed_axis_positions.reshape(-1)
+    ).reshape_as(packed_axis_positions)
     return FiniteProductRowUnrank(
         storage_positions=storage_positions,
         document_ids=documents,
+        run_indices=run_indices,
         emission_positions=emission_positions,
-        root_span_positions=root_span_positions,
+        root_span_positions=(
+            repeat_positions
+            * runs.root_span_strides.index_select(0, run_indices)
+            + runs.root_span_origins.index_select(0, run_indices)
+        ),
         local_node_positions=local_node_positions,
+        within_node_positions=within_node_positions,
+        axis_positions=axis_positions,
         refinement_coordinates=coordinates,
-        refinement_coordinate_widths=coordinate_widths,
-        refinement_stages=stages,
-        coefficient_values=FiniteProductChirpletDocumentValueSelection(
-            generator_positions=generator_positions,
+        refinement_coordinate_widths=emissions.axis_digit_counts.index_select(
+            0, emission_positions
+        ),
+        refinement_stages=emissions.stages.index_select(
+            0, emission_positions
+        ),
+        coefficient_values=FiniteProductRowSelection(
+            generator_positions=(
+                repeat_positions
+                + runs.generator_origins.index_select(0, run_indices)
+            ),
             generator_row_positions=generator_rows,
-            run_positions=run_positions,
+            run_positions=runs.positions.index_select(0, run_indices),
             repeat_positions=repeat_positions,
         ),
     )
 
 
 def finite_product_rows(
-    compact: CompactFiniteProductChirpletStructure,
-    layout: PackedCompactFiniteProductTaskBasisLayout,
+    layout: CompactFiniteProductLayout,
     storage_positions: torch.Tensor,
 ) -> TaskBasisLayoutSelection:
     """Lower requested canonical identities to the shared row boundary."""
 
-    unranked = unrank_finite_product_rows(compact, layout, storage_positions)
-    addresses = unranked.refinement_coordinates.new_empty(
-        (storage_positions.shape[0], compact.emissions[0].node_address.shape[0])
-    )
-    for document, groups in enumerate(compact.document_groups):
-        for run_position, group in enumerate(groups):
-            for emission_position in range(
-                group.emission_begin, group.emission_limit
-            ):
-                emission = compact.emissions[emission_position]
-                positions = torch.nonzero(
-                    unranked.document_ids.eq(document)
-                    & unranked.coefficient_values.run_positions.eq(run_position)
-                    & unranked.emission_positions.eq(emission_position)
-                ).flatten()
-                repeats = unranked.coefficient_values.repeat_positions.index_select(
-                    0, positions
-                )
-                node_addresses, _ = lower_compact_finite_product_emission_nodes(
-                    emission,
-                    unranked.local_node_positions.index_select(0, positions),
-                    group.node_address_origin
-                    + repeats * group.node_count_per_root
-                    + emission.node_address_origin,
-                    repeats,
-                )
-                factor = emission.within_node_row_count
-                within = torch.remainder(
-                    unranked.coefficient_values.generator_row_positions.index_select(
-                        0, positions
-                    ) - emission.generator_row_origin,
-                    factor,
-                )
-                if emission.within_node_address_extents.shape[0] > 0:
-                    begin = emission.within_node_address_column
-                    limit = begin + emission.within_node_address_extents.shape[0]
-                    node_addresses[:, begin:limit] = mixed_radix_coordinates(
-                        within,
-                        emission.within_node_address_extents,
-                    )
-                addresses.index_copy_(0, positions, node_addresses)
+    unranked, addresses = _row_columns(layout, storage_positions)
     documents = unranked.document_ids
     document_count = layout.runtime_scalar_counts.shape[0]
     return TaskBasisLayoutSelection(
@@ -1074,8 +1309,8 @@ def finite_product_rows(
 
 
 def compile_finite_product_edge_domain(
-    compact: CompactFiniteProductChirpletStructure,
-    layout: PackedCompactFiniteProductTaskBasisLayout,
+    compact: FiniteProductStructure,
+    layout: CompactFiniteProductLayout,
 ) -> EdgeDomain:
     """Compile the all-present finite-product graph only for epsilon policy."""
 
@@ -1126,7 +1361,6 @@ def compile_finite_product_edge_domain(
         representative_row_count_parts
     )
     unranked = unrank_finite_product_rows(
-        compact,
         layout,
         layout.document_row_offsets.index_select(
             0, representative_documents
@@ -1283,16 +1517,15 @@ def compile_finite_product_edge_domain(
 
 
 def select_compact_finite_product_task_basis_layout(
-    compact: CompactFiniteProductChirpletStructure,
-    layout: PackedCompactFiniteProductTaskBasisLayout,
-    prefix: PackedCompactCoefficientRacePrefix,
+    compact: FiniteProductStructure,
+    layout: CompactFiniteProductLayout,
+    prefix: RacePrefix,
     coefficient_row_budgets: torch.Tensor,
 ) -> TaskBasisLayoutSelection:
     """Materialize only activated nodes and apply the shared exact budget cut."""
 
     device = layout.document_row_offsets.device
     unranked = unrank_finite_product_rows(
-        compact,
         layout,
         layout.document_row_offsets.index_select(0, prefix.document_ids)
         + prefix.complete_row_positions,
@@ -1535,18 +1768,15 @@ def select_compact_finite_product_task_basis_layout(
 
 
 def compile_finite_product_task_basis_value_request(
-    analysis: CompactFiniteProductChirpletStructure,
-    coefficient_layout: (
-        CompleteTaskBasisDocumentLayout
-        | PackedCompactFiniteProductTaskBasisLayout
-    ),
+    analysis: FiniteProductStructure,
+    coefficient_layout: CompactFiniteProductLayout,
     complete_row_storage_positions: torch.Tensor,
-) -> FiniteProductTaskBasisValueRequest:
+) -> FiniteProductValueRequest:
     """Lower arbitrary complete-row positions before source acquisition.
 
-    Stable complete storage positions cross the plan's sole serialization
-    permutation exactly once. The request projects only its active documents;
-    the shared chirplet compiler then projects only their active generators.
+    Stable canonical storage positions enter the plan's sole compact row
+    index. The request projects only its active documents; the shared chirplet
+    compiler then projects only their active generators.
     The resulting request owns both the selected pyramid rows and their
     deduplicated source-domain support; neither motion nor pulse acquisition
     recomputes block coordinates or terminal padding. Conditioning selections
@@ -1555,7 +1785,6 @@ def compile_finite_product_task_basis_value_request(
     """
 
     unranked = unrank_finite_product_rows(
-        analysis,
         coefficient_layout,
         complete_row_storage_positions,
     )
@@ -1586,7 +1815,7 @@ def compile_finite_product_task_basis_value_request(
             ]
         ]
         selections.append(
-            FiniteProductChirpletDocumentValueSelection(
+            FiniteProductRowSelection(
                 *(
                     value.index_select(0, request_positions)
                     for value in unranked.coefficient_values
@@ -1598,7 +1827,7 @@ def compile_finite_product_task_basis_value_request(
         document_positions,
         tuple(selections),
     )
-    return FiniteProductTaskBasisValueRequest(
+    return FiniteProductValueRequest(
         complete_row_storage_positions=storage_positions,
         coefficient_values=coefficient_values,
         grouped_request_positions=grouped_request_positions,
@@ -1606,16 +1835,16 @@ def compile_finite_product_task_basis_value_request(
 
 
 def compile_finite_product_task_basis_source_blocks(
-    plan: FiniteProductSourceDocumentPlan[
+    plan: FiniteProductSourcePlan[
         tuple[SourceAuthorityT, ...],
-        CompactFiniteProductChirpletStructure,
+        FiniteProductStructure,
     ],
-    request: FiniteProductTaskBasisValueRequest,
-) -> PackedFiniteProductRequestedSourceBlockPlan:
+    request: FiniteProductValueRequest,
+) -> FiniteProductBlockRequest:
     """Lower one shared request through the fixed-block source support."""
 
     match plan.task_basis.analysis_plan:
-        case CompactFiniteProductChirpletStructure(
+        case FiniteProductStructure(
             analysis_plan=FiniteProductChirpletAnalysisPlan(
                 block_extents=block_extents,
             ),
@@ -1635,12 +1864,12 @@ def compile_finite_product_task_basis_source_blocks(
 
 
 def materialize_requested_finite_product_task_basis_values(
-    plan: FiniteProductSourceDocumentPlan[
+    plan: FiniteProductSourcePlan[
         tuple[SourceAuthorityT, ...],
-        CompactFiniteProductChirpletStructure,
+        FiniteProductStructure,
     ],
-    request: FiniteProductTaskBasisValueRequest,
-    source_blocks: PackedFiniteProductRequestedSourceBlockPlan,
+    request: FiniteProductValueRequest,
+    source_blocks: FiniteProductBlockRequest,
     source_values: PackedSampledFields,
 ) -> torch.Tensor:
     """Return requested coefficient values in the caller's exact row order."""
@@ -1675,10 +1904,10 @@ def materialize_requested_finite_product_task_basis_values(
 __all__ = [
     "FiniteProductChirpletFunctional",
     "FiniteProductRowUnrank",
-    "FiniteProductSourceDocumentPlan",
-    "FiniteProductTaskBasisValueRequest",
-    "FiniteProductTaskBasisDocumentPlan",
-    "PackedCompactFiniteProductTaskBasisLayout",
+    "FiniteProductSourcePlan",
+    "FiniteProductValueRequest",
+    "FiniteProductPlan",
+    "CompactFiniteProductLayout",
     "compile_finite_product_task_basis_value_request",
     "compile_finite_product_task_basis_source_blocks",
     "compile_compact_finite_product_task_basis_document_plan",

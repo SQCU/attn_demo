@@ -28,14 +28,13 @@ from .audio_chirplet_frame import (
     compile_audio_window_plan,
 )
 from .header import (
-    CompleteTaskBasisDocumentLayout,
-    CompactFiniteProductChirpletStructure,
-    CompactFiniteProductCoefficientEmission,
+    FiniteProductStructure,
+    FiniteProductEmission,
     AffineGeneratorRun,
     PyramidRead,
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
-    PackedCompactFiniteProductTaskBasisLayout,
+    CompactFiniteProductLayout,
     PackedSampledFieldGeometry,
     TaskBasisGeometryLayout,
     compile_pyramid_read,
@@ -68,7 +67,7 @@ class _AudioCompleteFrameStructure(NamedTuple):
     root_time_extent: int
 
 
-class AudioChirpletWindowAnalysisAuthority(NamedTuple):
+class AudioWindowAnalysis(NamedTuple):
     """Source-owned window operands retained after shared row lowering.
 
     Overlapping variable-length support, hop, window law, and PCM alignment
@@ -96,8 +95,8 @@ class _AudioBlockPlacement(NamedTuple):
 class _AudioCompleteFrameCompilation(NamedTuple):
     """Transient source operands consumed exactly once by shared lowering."""
 
-    analysis: AudioChirpletWindowAnalysisAuthority
-    compact: CompactFiniteProductChirpletStructure
+    analysis: AudioWindowAnalysis
+    compact: FiniteProductStructure
 
 
 class AudioPCMRead(NamedTuple):
@@ -373,14 +372,14 @@ def compile_audio_frame(
         document_ids=root_documents,
         document_offsets=root_offsets,
     )
-    analysis = AudioChirpletWindowAnalysisAuthority(
+    analysis = AudioWindowAnalysis(
         structure=structure,
         window_supports=tuple(
             window_structure.support
             for window_structure in window_structures
         ),
     )
-    emissions: list[CompactFiniteProductCoefficientEmission] = []
+    emissions: list[FiniteProductEmission] = []
     document_groups: list[list[AffineGeneratorRun]] = [
         [] for _ in range(document_count)
     ]
@@ -522,7 +521,7 @@ def compile_audio_frame(
                 ),
             )
             emissions.append(
-                CompactFiniteProductCoefficientEmission(
+                FiniteProductEmission(
                     generator_row_origin=generator_row_origin,
                     node_address_origin=generator_row_origin,
                     stage=emission.stage,
@@ -582,7 +581,7 @@ def compile_audio_frame(
         placement_position += repeat_count
     return _AudioCompleteFrameCompilation(
         analysis=analysis,
-        compact=CompactFiniteProductChirpletStructure(
+        compact=FiniteProductStructure(
             analysis_plan=analysis,
             root_spans=root_spans,
             document_groups=tuple(map(tuple, document_groups)),
@@ -592,22 +591,18 @@ def compile_audio_frame(
 
 
 def compile_audio_pcm_request(
-    compact: CompactFiniteProductChirpletStructure,
-    coefficient_layout: (
-        CompleteTaskBasisDocumentLayout
-        | PackedCompactFiniteProductTaskBasisLayout
-    ),
+    compact: FiniteProductStructure,
+    coefficient_layout: CompactFiniteProductLayout,
     document_source_sample_starts: torch.Tensor,
     complete_row_storage_positions: torch.Tensor,
 ) -> AudioPCMRequest:
     """Compile stable complete-row positions into exact source PCM positions.
 
-    Explicit-frontier positions cross that layout's sole source swizzle;
-    compact positions already name the same immutable source-row ordinal.
-    Repeated positions remain repeated coefficient requests. The returned
-    source positions name rows of the supplied PCM relation, either an
-    immutable corpus blob or a decoded donor pack; zero-extension positions
-    are absent from acquisition.
+    Compact positions name the immutable source-row ordinal. Repeated
+    positions remain repeated coefficient requests. The returned source
+    positions name rows of the supplied PCM relation, either an immutable
+    corpus blob or a decoded donor pack; zero-extension positions are absent
+    from acquisition.
 
     The active affine-run projection is formed once from the caller's request;
     only those repetitions compile an exact-dual relation and PCM support. The
@@ -616,12 +611,11 @@ def compile_audio_pcm_request(
     """
 
     match compact.analysis_plan:
-        case AudioChirpletWindowAnalysisAuthority() as plan:
+        case AudioWindowAnalysis() as plan:
             pass
         case unsupported:
             raise TypeError(f"unsupported audio analysis {unsupported!r}")
     unranked = unrank_finite_product_rows(
-        compact,
         coefficient_layout,
         complete_row_storage_positions,
     )
@@ -746,7 +740,7 @@ def analyze_audio_rows(
     source: tuple[torch.Tensor, torch.Tensor],
     sample_rate: int,
     config: AudioChirpletConfig,
-    compact: CompactFiniteProductChirpletStructure,
+    compact: FiniteProductStructure,
     request_plan: AudioPCMRequest,
 ) -> torch.Tensor:
     """Analyze only the pre-read request plan and return request-order rows.
@@ -764,7 +758,7 @@ def analyze_audio_rows(
     """
 
     match compact.analysis_plan:
-        case AudioChirpletWindowAnalysisAuthority() as plan:
+        case AudioWindowAnalysis() as plan:
             pass
         case unsupported:
             raise TypeError(f"unsupported audio analysis {unsupported!r}")
@@ -1083,7 +1077,7 @@ def compile_audio_compact_frame_document_layout(
     *,
     sample_rate: int,
     descriptor_width: int,
-) -> PackedCompactFiniteProductTaskBasisLayout:
+) -> CompactFiniteProductLayout:
     """Retain audio emission spans without complete coefficient lowering."""
 
     return compile_compact_finite_product_emission_layout(
@@ -1099,7 +1093,7 @@ def compile_audio_compact_frame_document_layout(
 __all__ = [
     "AudioPCMRead",
     "AudioPCMRequest",
-    "AudioChirpletWindowAnalysisAuthority",
+    "AudioWindowAnalysis",
     "audio_chirplet_rate_assignment_phases",
     "compile_audio_pcm_request",
     "compile_audio_frame",

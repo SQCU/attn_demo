@@ -1114,20 +1114,6 @@ def _schedule_digit_relation(
     )
 
 
-def schedule_morton_digits(
-    coordinates: torch.Tensor,
-    schedule: ProductRefinementSchedule,
-) -> torch.Tensor:
-    """Decode one schedule's full-depth generalized-Morton digit relation."""
-
-    values = torch.as_tensor(coordinates, dtype=torch.int64)
-    axes, radices, divisors = _schedule_event_suffix_divisors(
-        schedule,
-        values.device,
-    )
-    return _schedule_digit_relation(values, axes, radices, divisors)
-
-
 def schedule_morton_ranks(
     coordinates: torch.Tensor,
     schedule: ProductRefinementSchedule,
@@ -1698,7 +1684,6 @@ __all__ = [
     "plane_morton_order",
     "refinement_schedule_event_rows",
     "reindex_product_refinement",
-    "schedule_morton_digits",
     "schedule_morton_ranks",
     "select_ragged_rows",
 ]

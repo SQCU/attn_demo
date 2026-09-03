@@ -63,7 +63,7 @@ def packed_field_source_form_interpretation(
     reconstruction: PackedSampledFields,
     *,
     functional: SampledFieldSourceFormFunctional,
-    additional_compatibility: bool = True,
+    additional_compatibility: bool,
     additional_document_metrics: tuple[tuple[str, torch.Tensor], ...] = (),
 ) -> TaskBasisInterpretation:
     """Measure a full source-authored target against named reconstruction."""

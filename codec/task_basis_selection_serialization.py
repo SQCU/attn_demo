@@ -14,9 +14,9 @@ from src.data.header import (
     LogLinearPDF,
     PriorPDF,
     UniformPDF,
-    UniformIntegerCoefficientRowBudgetDistribution,
+    UniformBudget,
     canonical_json_sha256,
-    coefficient_row_budget_interval,
+    budget_interval,
     dataset_discovery_config_from_mapping,
     dataset_discovery_config_mapping,
     frozen_epsilon_ztc_model_artifact_reference_from_mapping,
@@ -155,7 +155,7 @@ def budget_from_value(
         case bool():
             pass
         case int() as fixed:
-            coefficient_row_budget_interval(fixed)
+            budget_interval(fixed)
             return fixed
         case {
             "case": "uniform_integer_budget_v1",
@@ -173,11 +173,11 @@ def budget_from_value(
                         maximum_value,
                         f"{scope} maximum coefficient row budget",
                     )
-                    distribution = UniformIntegerCoefficientRowBudgetDistribution(
+                    distribution = UniformBudget(
                         minimum,
                         maximum,
                     )
-                    coefficient_row_budget_interval(distribution)
+                    budget_interval(distribution)
                     return distribution
                 case unsupported:
                     raise TypeError(
@@ -194,11 +194,11 @@ def budget_mapping(
 ) -> object:
     """Serialize a fixed scalar or variable budget policy."""
 
-    coefficient_row_budget_interval(budget)
+    budget_interval(budget)
     match budget:
         case int() as fixed:
             return fixed
-        case UniformIntegerCoefficientRowBudgetDistribution(
+        case UniformBudget(
             minimum=minimum,
             maximum=maximum,
         ):
@@ -209,38 +209,23 @@ def budget_mapping(
             }
 
 
-def budget_from_mapping(
-    values: Mapping[str, object],
-    scope: str,
-) -> Budget:
-    """Read the sole budget field from one selection mapping."""
-
-    match values:
-        case {"budget": value}:
-            return budget_from_value(value, scope)
-        case malformed:
-            raise TypeError(
-                f"{scope} must carry exactly one budget: {malformed!r}"
-            )
-
-
 def budget_descriptor(
     budget: Budget,
 ) -> str:
     """Return one path-safe literal budget policy descriptor."""
 
-    coefficient_row_budget_interval(budget)
+    budget_interval(budget)
     match budget:
         case int() as fixed:
             return f"budget_{fixed:d}"
-        case UniformIntegerCoefficientRowBudgetDistribution(
+        case UniformBudget(
             minimum=minimum,
             maximum=maximum,
         ):
             return f"budget_uniform_integer_{minimum:d}_to_{maximum:d}"
 
 
-def task_basis_selection_coordinate_mapping(
+def selection_mapping(
     selection: Selection,
     selection_replay_seed: int,
 ) -> dict[str, object]:
@@ -255,11 +240,10 @@ def task_basis_selection_coordinate_mapping(
 
 __all__ = [
     "budget_descriptor",
-    "budget_from_mapping",
     "budget_from_value",
     "budget_mapping",
     "pdf_descriptor",
     "pdf_from_value",
     "pdf_mapping",
-    "task_basis_selection_coordinate_mapping",
+    "selection_mapping",
 ]

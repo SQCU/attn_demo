@@ -7,7 +7,6 @@ import argparse
 from collections.abc import Mapping
 from pathlib import Path
 import sys
-from typing import NamedTuple
 
 import torch
 
@@ -25,17 +24,9 @@ from codec.task_basis_source_operations import (  # noqa: E402
 )
 from src.artifact_publication import write_json_atomic  # noqa: E402
 from src.data.task_basis_source_case import (  # noqa: E402
-    task_basis_source_case_from_mapping,
-    TaskBasisSourceCase,
+    TaskBasisSourceMember,
+    task_basis_source_members_from_mapping,
 )
-
-
-class PopulationMeasurementMember(NamedTuple):
-    name: str
-    source_case: TaskBasisSourceCase
-    dataset_configuration: Mapping[str, object]
-    source_configuration: Mapping[str, object]
-    source_identities: tuple[int, ...]
 
 
 def _measurement_source_identities(values: object) -> tuple[int, ...]:
@@ -63,10 +54,9 @@ def _measurement_source_identities(values: object) -> tuple[int, ...]:
 
 def _measurement_members(
     configuration: Mapping[str, object],
-) -> tuple[PopulationMeasurementMember, ...]:
+) -> tuple[tuple[TaskBasisSourceMember, tuple[int, ...]], ...]:
     match configuration:
         case {
-            "task_basis_source_members": Mapping() as source_members,
             "population": {
                 "evaluation": {
                     "members": Mapping() as population_members,
@@ -78,29 +68,13 @@ def _measurement_members(
             raise TypeError(
                 f"unsupported coefficient population configuration {malformed!r}"
             )
-    selected = []
-    for name, member in source_members.items():
-        match member:
-            case {
-                "task_basis_source": Mapping() as source_case,
-                "dataset": Mapping() as dataset,
-                "source": Mapping() as source,
-                **remaining,
-            } if not set(remaining).difference({"coefficient_preconditioning"}):
-                pass
-            case malformed:
-                raise TypeError(
-                    f"unsupported source member {name!r}: {malformed!r}"
-                )
-        identities = _measurement_source_identities(population_members[name])
-        selected.append(PopulationMeasurementMember(
-            str(name),
-            task_basis_source_case_from_mapping(source_case),
-            dataset,
-            source,
-            identities,
-        ))
-    return tuple(selected)
+    return tuple(
+        (
+            member,
+            _measurement_source_identities(population_members[member.name]),
+        )
+        for member in task_basis_source_members_from_mapping(configuration)
+    )
 
 
 def main() -> None:
@@ -118,7 +92,7 @@ def main() -> None:
     configuration = load_configuration(arguments.configuration).values
     device = torch.device(arguments.device)
     populations = []
-    for member in _measurement_members(configuration):
+    for member, source_identities in _measurement_members(configuration):
         source = open_task_basis_source(
             member.source_case,
             dataset_configuration=member.dataset_configuration,
@@ -126,20 +100,18 @@ def main() -> None:
             device=device,
         )
         population = measure_task_basis_source_coefficient_population(
-            member.name,
-            member.source_case,
+            member,
             source,
             configuration["model"],
-            member.source_configuration,
             device,
-            member.source_identities,
+            source_identities,
             documents_per_pack=arguments.documents_per_pack,
             maximum_rows_per_cover=arguments.maximum_rows_per_cover,
         )
         populations.append(population)
         final_prefix = population.identity_prefixes[-1]
         print(
-            f"member={member.name} documents={len(member.source_identities)} "
+            f"member={member.name} documents={len(source_identities)} "
             f"prefixes={len(population.identity_prefixes)} "
             f"classes={len(final_prefix.entries)}",
             flush=True,

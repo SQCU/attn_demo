@@ -12,8 +12,10 @@ from src.artifact_publication import atomic_binary_publication
 from codec.task_basis_formats import (
     TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT,
     TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE,
+    TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
     TASK_BASIS_CHECKPOINT_FORMAT,
     TASK_BASIS_MODEL_STATE_SCOPE,
+    TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
 )
 from codec.task_basis_autoembedding import (
     PRODUCTION_AUTOEMBEDDING_STATE_PREFIXES,
@@ -48,6 +50,45 @@ class BoundTaskBasisCheckpoint(NamedTuple):
     training_contract_sha256: str
     model_configuration_sha256: str
     finiteness: CheckpointModelStateFiniteness
+
+
+def task_basis_checkpoint_policy(
+    configuration: Mapping[str, object],
+) -> TaskBasisCheckpointPolicy:
+    """Select the checkpoint interpretation authored by training config."""
+
+    match configuration:
+        case {
+            "training": {
+                "policy": (
+                    "complete_autoencoder" | "production_autoembedding"
+                ) as policy
+            }
+        }:
+            return policy
+        case {"training": {"policy": unsupported}}:
+            raise ValueError(
+                f"unsupported task-basis checkpoint policy: {unsupported!r}"
+            )
+        case malformed:
+            raise TypeError(
+                "task-basis configuration lacks a literal checkpoint policy: "
+                f"{malformed!r}"
+            )
+
+
+def task_basis_telemetry_record_format(
+    policy: TaskBasisCheckpointPolicy,
+) -> str:
+    """Return the telemetry relation authored by one training policy."""
+
+    match policy:
+        case "complete_autoencoder":
+            return TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT
+        case "production_autoembedding":
+            return TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT
+        case unsupported:
+            raise TypeError(f"unsupported training policy: {unsupported!r}")
 
 
 class TaskBasisCheckpointPublication(NamedTuple):
@@ -168,7 +209,7 @@ def _finite_checkpoint_model_state(
             )
 
 
-def _bind_task_basis_checkpoint_envelope(
+def bind_task_basis_checkpoint_envelope(
     envelope: Mapping[str, object],
     policy: TaskBasisCheckpointPolicy,
 ) -> BoundTaskBasisCheckpoint:
@@ -206,6 +247,8 @@ def _bind_task_basis_checkpoint_envelope(
         case "production_autoembedding":
             expected_format = TASK_BASIS_AUTOEMBEDDING_CHECKPOINT_FORMAT
             expected_scope = TASK_BASIS_AUTOEMBEDDING_MODEL_STATE_SCOPE
+        case unsupported:
+            raise TypeError(f"unsupported checkpoint policy {unsupported!r}")
     match (
         checkpoint_format == expected_format,
         model_state_scope == expected_scope,
@@ -258,17 +301,7 @@ def _bind_task_basis_checkpoint_envelope(
                     )
 
 
-def bind_task_basis_checkpoint_envelope(
-    envelope: Mapping[str, object],
-) -> BoundTaskBasisCheckpoint:
-    """Strictly bind a complete-backbone checkpoint."""
-
-    match _bind_task_basis_checkpoint_envelope(envelope, "complete_autoencoder"):
-        case BoundTaskBasisCheckpoint(policy="complete_autoencoder") as checkpoint:
-            return checkpoint
-
-
-def _load_task_basis_checkpoint(
+def load_task_basis_checkpoint(
     path: str | Path,
     policy: TaskBasisCheckpointPolicy,
 ) -> BoundTaskBasisCheckpoint:
@@ -278,27 +311,11 @@ def _load_task_basis_checkpoint(
     envelope = torch.load(source, map_location="cpu", weights_only=True)
     match envelope:
         case Mapping():
-            return _bind_task_basis_checkpoint_envelope(envelope, policy)
+            return bind_task_basis_checkpoint_envelope(envelope, policy)
         case malformed:
             raise TypeError(
                 f"task-basis checkpoint envelope is not a mapping: {malformed!r}"
             )
-
-
-def load_task_basis_checkpoint(
-    path: str | Path,
-) -> BoundTaskBasisCheckpoint:
-    """Load and bind one complete-backbone checkpoint."""
-
-    return _load_task_basis_checkpoint(path, "complete_autoencoder")
-
-
-def load_task_basis_autoembedding_checkpoint(
-    path: str | Path,
-) -> BoundTaskBasisCheckpoint:
-    """Load and bind one distinct production-affine checkpoint."""
-
-    return _load_task_basis_checkpoint(path, "production_autoembedding")
 
 
 __all__ = [
@@ -307,8 +324,9 @@ __all__ = [
     "TaskBasisCheckpointPublication",
     "TaskBasisCheckpointPolicy",
     "bind_task_basis_checkpoint_envelope",
-    "load_task_basis_autoembedding_checkpoint",
     "load_task_basis_checkpoint",
     "publish_task_basis_checkpoint",
+    "task_basis_checkpoint_policy",
     "task_basis_checkpoint_publication",
+    "task_basis_telemetry_record_format",
 ]

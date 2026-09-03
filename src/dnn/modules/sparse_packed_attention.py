@@ -22,7 +22,7 @@ class SparseAttentionBandTensors(NamedTuple):
 
 
 def _sparse_packed_local_causal_block_tensor_program(
-    document_offsets: torch.Tensor,
+    document_count: int,
     document_ids: torch.Tensor,
     positions: torch.Tensor,
     local_window: int,
@@ -42,7 +42,6 @@ def _sparse_packed_local_causal_block_tensor_program(
         dtype=torch.int64,
         device=document_ids.device,
     )
-    document_count = document_offsets.shape[0] - 1
     position_extents = (
         positions.new_zeros(document_count)
         .scatter_reduce(
@@ -131,14 +130,14 @@ def _sparse_packed_local_causal_block_tensor_program(
 
 @torch.compile(fullgraph=True, dynamic=True)
 def _sparse_packed_local_causal_block_tensors(
-    document_offsets: torch.Tensor,
+    document_count: int,
     document_ids: torch.Tensor,
     positions: torch.Tensor,
     local_window: int,
     block_size: int,
 ) -> SparseAttentionBandTensors:
     band = _sparse_packed_local_causal_block_tensor_program(
-        document_offsets,
+        document_count,
         document_ids,
         positions,
         local_window,
@@ -210,7 +209,7 @@ def _build_sparse_packed_local_causal_block_mask_from_tensors(
 
 def build_capacity_padded_local_causal_block_mask(
     *,
-    document_offsets: torch.Tensor,
+    document_count: int,
     document_ids: torch.Tensor,
     positions: torch.Tensor,
     local_window: int,
@@ -225,7 +224,7 @@ def build_capacity_padded_local_causal_block_mask(
     """
 
     tensors = _sparse_packed_local_causal_block_tensors(
-        document_offsets,
+        document_count,
         document_ids,
         positions,
         local_window,

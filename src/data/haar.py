@@ -149,49 +149,6 @@ def _haar_axis_interval_weight_sum_tl(
     )
 
 
-@triton.jit
-def haar_rectangle_interval_weight_tl(
-    basis_round,
-    row,
-    column,
-    orientation,
-    row_start,
-    row_stop,
-    column_start,
-    column_stop,
-    raster_height,
-    raster_width,
-    level_count,
-    INVERSE_SQRT2_TL: tl.constexpr,
-    MAXIMUM_LEVEL_COUNT: tl.constexpr,
-):
-    """Exact separable Haar weight shared by all rectangle evaluations."""
-
-    row_weight = _haar_axis_interval_weight_sum_tl(
-        basis_round,
-        row,
-        (orientation & 2) != 0,
-        row_start,
-        row_stop,
-        raster_height,
-        level_count,
-        INVERSE_SQRT2_TL,
-        MAXIMUM_LEVEL_COUNT,
-    )
-    column_weight = _haar_axis_interval_weight_sum_tl(
-        basis_round,
-        column,
-        (orientation & 1) != 0,
-        column_start,
-        column_stop,
-        raster_width,
-        level_count,
-        INVERSE_SQRT2_TL,
-        MAXIMUM_LEVEL_COUNT,
-    )
-    return row_weight * column_weight
-
-
 class PackedHaarAnalysisSchedule(NamedTuple):
     """Source-neutral packed forward/inverse geometry for heterogeneous depths."""
 

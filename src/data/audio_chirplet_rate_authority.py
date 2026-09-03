@@ -30,10 +30,9 @@ from .audio_media import (
     pack_audio_clips,
 )
 from .header import (
-    CompactFiniteProductChirpletStructure,
-    CompleteTaskBasisDocumentLayout,
-    FiniteProductSourceDocumentPlan,
-    PackedCompactFiniteProductTaskBasisLayout,
+    FiniteProductStructure,
+    FiniteProductSourcePlan,
+    CompactFiniteProductLayout,
     accumulate_rate_,
     open_rate_distortion_fold,
     packed_owner_ids,
@@ -46,7 +45,7 @@ from .dataset_service import (
 )
 
 
-class OpusPacketReanalysisRateAuthorityConfig(NamedTuple):
+class OpusDonorConfig(NamedTuple):
     packet_manifest_blob: str
     packet_blob: str
     donor_discovery: DatasetDiscoveryConfig
@@ -56,13 +55,13 @@ class OpusPacketReanalysisRateAuthorityConfig(NamedTuple):
     decoder_timeout_seconds: float
 
 
-class AudioChirpletRateAuthorityPopulation(NamedTuple):
+class AudioRatePopulation(NamedTuple):
     media: AudioMediaPopulation
     donor: AudioOpusDonorPopulation
-    authority: OpusPacketReanalysisRateAuthorityConfig
+    config: OpusDonorConfig
 
 
-class AudioChirpletRateAuthoritySelection(NamedTuple):
+class AudioRateSelection(NamedTuple):
     """One source-owned schedule selected from the immutable donor catalog."""
 
     media: AudioMediaPopulation
@@ -81,7 +80,7 @@ class _RateCover(NamedTuple):
 
 def audio_chirplet_rate_authority_from_source_configuration(
     values: Mapping[str, object],
-) -> OpusPacketReanalysisRateAuthorityConfig:
+) -> OpusDonorConfig:
     """Select an actual codec donor only through the explicit source case."""
 
     match values:
@@ -120,7 +119,7 @@ def audio_chirplet_rate_authority_from_source_configuration(
                             "configured Opus bitrates must be positive and "
                             "strictly increasing"
                         )
-                    return OpusPacketReanalysisRateAuthorityConfig(
+                    return OpusDonorConfig(
                         packet_manifest_blob,
                         packet_blob,
                         dataset_discovery_config_from_mapping(donor_discovery),
@@ -150,41 +149,41 @@ def open_audio_chirplet_rate_authority(
     media: AudioMediaPopulation,
     donor_dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
-) -> AudioChirpletRateAuthorityPopulation:
+) -> AudioRatePopulation:
     """Open PCM and the source-owned immutable donor interval catalog."""
 
-    authority = audio_chirplet_rate_authority_from_source_configuration(
+    config = audio_chirplet_rate_authority_from_source_configuration(
         source_configuration
     )
     donor = open_audio_opus_donor_population(
         donor_dataset_configuration,
         media,
-        manifest_blob=authority.packet_manifest_blob,
-        packet_blob=authority.packet_blob,
-        discovery_configuration=authority.donor_discovery,
-        decoder_timeout_seconds=authority.decoder_timeout_seconds,
+        manifest_blob=config.packet_manifest_blob,
+        packet_blob=config.packet_blob,
+        discovery_configuration=config.donor_discovery,
+        decoder_timeout_seconds=config.decoder_timeout_seconds,
     )
-    return AudioChirpletRateAuthorityPopulation(media, donor, authority)
+    return AudioRatePopulation(media, donor, config)
 
 
 def select_audio_chirplet_rate_authority(
-    population: AudioChirpletRateAuthorityPopulation,
+    population: AudioRatePopulation,
     sample_ids: Sequence[int] | torch.Tensor,
-) -> AudioChirpletRateAuthoritySelection:
+) -> AudioRateSelection:
     """Select source intervals from the source-owned donor interval catalog."""
 
-    authority = population.authority
+    config = population.config
     donor_source = select_audio_opus_source_schedule(
         population.donor,
         sample_ids,
-        duration_classes_seconds=authority.duration_classes_seconds,
-        sampling_seed=authority.sampling_seed,
+        duration_classes_seconds=config.duration_classes_seconds,
+        sampling_seed=config.sampling_seed,
     )
-    return AudioChirpletRateAuthoritySelection(population.media, donor_source)
+    return AudioRateSelection(population.media, donor_source)
 
 
 def sample_audio_chirplet_source_clips(
-    selected: AudioChirpletRateAuthoritySelection,
+    selected: AudioRateSelection,
     *,
     device: torch.device | str,
 ) -> PackedAudioClips:
@@ -200,7 +199,7 @@ def sample_audio_chirplet_source_clips(
 def _rate_rows(
     chirplet: AudioChirpletConfig,
     observation: PackedAudioClips,
-    compact: CompactFiniteProductChirpletStructure,
+    compact: FiniteProductStructure,
     request: AudioPCMRequest,
     source_positions: torch.Tensor,
     source_request_positions: torch.Tensor,
@@ -221,27 +220,17 @@ def _rate_rows(
 
 
 def _cover_widths(
-    layout: (
-        CompleteTaskBasisDocumentLayout
-        | PackedCompactFiniteProductTaskBasisLayout
-    ),
-    positions: torch.Tensor,
+    layout: CompactFiniteProductLayout,
     documents: torch.Tensor,
 ) -> torch.Tensor:
-    match layout:
-        case CompleteTaskBasisDocumentLayout() as explicit:
-            return explicit.prepared.rows.valid_counts.index_select(
-                0, positions
-            )
-        case PackedCompactFiniteProductTaskBasisLayout() as compact:
-            return compact.runtime_scalar_counts.index_select(0, documents)
+    return layout.runtime_scalar_counts.index_select(0, documents)
 
 
 def audio_chirplet_prior(
-    population: AudioChirpletRateAuthorityPopulation,
-    planned: FiniteProductSourceDocumentPlan[
-        AudioChirpletRateAuthoritySelection,
-        CompactFiniteProductChirpletStructure,
+    population: AudioRatePopulation,
+    planned: FiniteProductSourcePlan[
+        AudioRateSelection,
+        FiniteProductStructure,
     ],
     chirplet: AudioChirpletConfig,
     *,
@@ -257,32 +246,26 @@ def audio_chirplet_prior(
     time; neither source positions nor reference coefficients are recomputed.
     """
 
-    complete_layout = planned.task_basis.coefficient_layout
+    compact_layout = planned.task_basis.coefficient_layout
     compact = planned.task_basis.analysis_plan
     selected = planned.source_authority
     donor_population = population.donor
     selection = select_audio_opus_donor_tiles(
         donor_population,
         selected.donor_source,
-        configured_bitrates=population.authority.configured_bitrates,
+        configured_bitrates=population.config.configured_bitrates,
     )
-    match complete_layout:
-        case CompleteTaskBasisDocumentLayout() as explicit_layout:
-            target_rows = explicit_layout.prepared.rows
-            document_count = target_rows.document_offsets.shape[0] - 1
-            row_count = target_rows.addresses.shape[0]
-            target_device = target_rows.addresses.device
-            row_documents = target_rows.document_ids
-        case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
-            document_count = compact_layout.document_row_offsets.shape[0] - 1
-            row_count = int(compact_layout.document_row_offsets[-1])
-            target_device = compact_layout.document_row_offsets.device
-            row_documents = packed_owner_ids(
-                compact_layout.document_row_offsets
-            )
+    document_count = compact_layout.document_row_offsets.shape[0] - 1
+    row_count = sum(
+        group.repeat_count * group.row_count_per_root
+        for groups in compact.document_groups
+        for group in groups
+    )
+    target_device = compact_layout.document_row_offsets.device
+    row_documents = packed_owner_ids(compact_layout.document_row_offsets)
     bitrate_count = selection.record_positions.shape[0] // document_count
     rate_coordinates = torch.tensor(
-        population.authority.configured_bitrates,
+        population.config.configured_bitrates,
         dtype=torch.int64,
         device=target_device,
     )[:, None].expand(bitrate_count, document_count)
@@ -303,7 +286,7 @@ def audio_chirplet_prior(
         document_positions = row_documents[begin:limit]
         request = compile_audio_pcm_request(
             compact,
-            complete_layout,
+            compact_layout,
             reference.samples.geometry.document_offsets,
             positions,
         )
@@ -321,8 +304,7 @@ def audio_chirplet_prior(
             source_request_positions,
         )
         widths = _cover_widths(
-            complete_layout,
-            positions,
+            compact_layout,
             document_positions,
         )
         set_reference_(
@@ -380,9 +362,9 @@ def audio_chirplet_prior(
 
 
 __all__ = [
-    "AudioChirpletRateAuthorityPopulation",
-    "AudioChirpletRateAuthoritySelection",
-    "OpusPacketReanalysisRateAuthorityConfig",
+    "AudioRatePopulation",
+    "AudioRateSelection",
+    "OpusDonorConfig",
     "audio_chirplet_prior",
     "audio_chirplet_rate_authority_from_source_configuration",
     "open_audio_chirplet_rate_authority",

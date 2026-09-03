@@ -44,7 +44,7 @@ class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
     achieved_coefficient_rows: torch.Tensor
 
 
-class _PackedRefinementLogEpsilonRateCurve(NamedTuple):
+class LogEpsilonRateCurve(NamedTuple):
     """The exact ragged intrinsic budget-to-log-epsilon step function.
 
     ``document_offsets`` partitions the two level-aligned tensors.  For one
@@ -193,14 +193,13 @@ def select_refinement_nodes_from_node_mask(
     topology: PackedBasisRefinementTopology,
     retained_nodes: torch.Tensor,
 ) -> BasisRefinementSelection:
-    """Realize one node mask after the shared root/mandatory/ancestor closure."""
+    """Realize one node relation from an already ancestor-closed mask."""
 
-    retained = close_refinement_node_mask(topology, retained_nodes)
     index = topology.index
     return BasisRefinementSelection(
-        node_positions=torch.nonzero(retained).flatten(),
+        node_positions=torch.nonzero(retained_nodes).flatten(),
         coefficient_positions=torch.nonzero(
-            retained.index_select(0, index.coefficient_node_positions)
+            retained_nodes.index_select(0, index.coefficient_node_positions)
         ).flatten(),
     )
 
@@ -226,10 +225,10 @@ def minimum_refinement_coefficient_row_floor(
     return floor
 
 
-def _refinement_log_epsilon_rate_curve(
+def log_epsilon_rate_curve(
     topology: PackedBasisRefinementTopology,
     critical_epsilon: PackedBasisCriticalEpsilonField,
-) -> _PackedRefinementLogEpsilonRateCurve:
+) -> LogEpsilonRateCurve:
     """Construct the complete intrinsic epsilon-selection rate curve.
 
     Roots and the ancestor closure of mandatory nodes form the unavoidable
@@ -358,7 +357,7 @@ def _refinement_log_epsilon_rate_curve(
         level_costs,
     )
     observed = total_discretionary_cost > 0
-    return _PackedRefinementLogEpsilonRateCurve(
+    return LogEpsilonRateCurve(
         document_offsets=level_offsets,
         log_epsilon=threshold_after_level,
         achieved_coefficient_rows=achieved_at_levels,
@@ -384,7 +383,7 @@ def refinement_log_epsilon_rate_coordinates(
     not replace a codec donor's realized support target.
     """
 
-    curve = _refinement_log_epsilon_rate_curve(topology, critical_epsilon)
+    curve = log_epsilon_rate_curve(topology, critical_epsilon)
     level_documents = torch.repeat_interleave(
         torch.arange(
             row_budgets.shape[0],
@@ -511,11 +510,13 @@ def realized_refinement_field(
 
 
 __all__ = [
+    "LogEpsilonRateCurve",
     "PackedRefinementLogEpsilonRateCoordinates",
     "close_refinement_node_mask",
     "critical_refinement_field",
     "induced_refinement_topology",
     "intrinsic_refinement_field",
+    "log_epsilon_rate_curve",
     "minimum_refinement_coefficient_row_floor",
     "refinement_log_epsilon_rate_coordinates",
     "realized_refinement_field",

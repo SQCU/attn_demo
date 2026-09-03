@@ -15,7 +15,7 @@ from codec.literal_numeric import (
 )
 from codec.task_basis_formats import TASK_BASIS_EVALUATION_FORMAT
 from codec.task_basis_selection_serialization import (
-    budget_from_mapping,
+    budget_from_value,
     budget_mapping,
     pdf_from_value,
 )
@@ -273,21 +273,22 @@ def _evaluation_selection_report(value: object) -> EvaluationSelectionReport:
             "secondary_synthesis_relation": secondary_relation_value,
             "representative_artifact_publication": publication_value,
             "artifacts": list() as artifacts,
+            "budget": budget_value,
             **remaining,
-        }:
+        } if not remaining:
             pass
         case malformed:
             raise TypeError(f"member evaluation output is malformed: {malformed!r}")
-    budget = budget_from_mapping(
-        remaining,
+    budget = budget_from_value(
+        budget_value,
         "evaluation",
     )
-    match dict(remaining) == {"budget": budget_mapping(budget)}:
+    match budget_value == budget_mapping(budget):
         case True:
             pass
         case False:
             raise TypeError(
-                f"member evaluation output has undeclared fields: {remaining!r}"
+                f"member evaluation budget is not canonical: {budget_value!r}"
             )
     task_relation = _quality_relation_report(
         task_relation_value,

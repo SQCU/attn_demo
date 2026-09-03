@@ -61,7 +61,6 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 
 from . import basis_geometry as geometry_schema
 from .basis_rows import PackedBasisLayout
-from .document_lowering import ExplicitCoefficientDocumentLayout
 
 
 FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD = 7200
@@ -298,7 +297,7 @@ class FiniteProductChirpletAnalysisPlan(NamedTuple):
     root_placement: FiniteProductRootPlacement
 
 
-class CompactFiniteProductCoefficientEmission(NamedTuple):
+class FiniteProductEmission(NamedTuple):
     """One implicit Cartesian coefficient span in a shared root template.
 
     ``node_address`` contains the address columns fixed across the emission.
@@ -326,17 +325,17 @@ class CompactFiniteProductCoefficientEmission(NamedTuple):
     within_node_row_count: int
 
 
-class CompactFiniteProductChirpletStructure(NamedTuple):
+class FiniteProductStructure(NamedTuple):
     """Analysis authority plus emission spans, without complete row lowering."""
 
     analysis_plan: object
     root_spans: PackedCausalRootSpans
     document_groups: tuple[tuple[AffineGeneratorRun, ...], ...]
-    emissions: tuple[CompactFiniteProductCoefficientEmission, ...]
+    emissions: tuple[FiniteProductEmission, ...]
 
 
 def _compact_emission_coordinates(
-    emission: CompactFiniteProductCoefficientEmission,
+    emission: FiniteProductEmission,
     local_node_ordinals: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     coordinate_extents = local_node_ordinals.new_tensor(
@@ -356,17 +355,8 @@ def _compact_emission_coordinates(
     return coordinates, coordinate_positions
 
 
-def unrank_compact_finite_product_emission_coordinates(
-    emission: CompactFiniteProductCoefficientEmission,
-    local_node_ordinals: torch.Tensor,
-) -> torch.Tensor:
-    """Unrank only requested coordinates from one Cartesian emission."""
-
-    return _compact_emission_coordinates(emission, local_node_ordinals)[0]
-
-
 def lower_compact_finite_product_emission_nodes(
-    emission: CompactFiniteProductCoefficientEmission,
+    emission: FiniteProductEmission,
     local_node_ordinals: torch.Tensor,
     node_address_origins: torch.Tensor,
     repeat_ordinals: torch.Tensor,
@@ -401,7 +391,7 @@ def lower_compact_finite_product_emission_nodes(
     return addresses, coordinates
 
 
-class FiniteProductChirpletDocumentValueSelection(NamedTuple):
+class FiniteProductRowSelection(NamedTuple):
     """Requested rows in source-local generator coordinates.
 
     Both tensors have one entry per requested value row. Generator positions
@@ -416,7 +406,7 @@ class FiniteProductChirpletDocumentValueSelection(NamedTuple):
     repeat_positions: torch.Tensor
 
 
-class FiniteProductChirpletRequestedValuePlan(NamedTuple):
+class FiniteProductValuePlan(NamedTuple):
     """Active-document request alignment and bounded generator relations."""
 
     document_positions: torch.Tensor
@@ -430,7 +420,7 @@ class FiniteProductChirpletRequestedValuePlan(NamedTuple):
     document_request_offsets: torch.Tensor
 
 
-class PackedFiniteProductRequestedSourceBlockPlan(NamedTuple):
+class FiniteProductBlockRequest(NamedTuple):
     """Packed rank-generic source positions and terminal boundary mask.
 
     Requested fixed blocks are already unique, sorted, and disjoint within each
@@ -448,7 +438,7 @@ class PackedFiniteProductRequestedSourceBlockPlan(NamedTuple):
     block_extents: tuple[int, ...]
 
 
-class RecoveredFiniteProductChirpletFunctional(NamedTuple):
+class FiniteProductSynthesis(NamedTuple):
     """Exact-dual operands decoded from the transmitted metadata header."""
 
     domain_extent_values: torch.Tensor
@@ -459,7 +449,7 @@ class RecoveredFiniteProductChirpletFunctional(NamedTuple):
     boundary_identifiers: torch.Tensor
 
 
-class FiniteProductChirpletSynthesisAccumulator(NamedTuple):
+class FiniteProductSynthesisState(NamedTuple):
     """Mergeable exact-dual state for a disjoint decoder-row sweep.
 
     The reconstructed sampled field is the only population-sized retained
@@ -471,7 +461,7 @@ class FiniteProductChirpletSynthesisAccumulator(NamedTuple):
     modulation, spatial Haar inverse, unblock, and crop are all linear maps.
     """
 
-    functional: RecoveredFiniteProductChirpletFunctional
+    functional: FiniteProductSynthesis
     axis_root_extents: torch.Tensor
     chirp_rate_values_q16: torch.Tensor
     reconstructed: sampled_fields.PackedSampledFields
@@ -479,7 +469,7 @@ class FiniteProductChirpletSynthesisAccumulator(NamedTuple):
 
 def recovered_finite_product_chirplet_functional(
     geometry: PackedIntegerDescriptorRows,
-) -> RecoveredFiniteProductChirpletFunctional:
+) -> FiniteProductSynthesis:
     """Recover the finite-product functional without reopening source config."""
 
     axes = geometry_schema.select_records(
@@ -509,7 +499,7 @@ def recovered_finite_product_chirplet_functional(
     summaries = geometry_schema.summary_rows(geometry)
     header_rows = sources.values.index_select(0, header_positions)
     axis_rows = sources.values.index_select(0, axis_positions)
-    return RecoveredFiniteProductChirpletFunctional(
+    return FiniteProductSynthesis(
         domain_extent_values=axes.values[
             :, geometry_schema.AXIS_EXTENT_COLUMN
         ],
@@ -614,23 +604,33 @@ def _sparse_axis_fold(
     )
 
 
+def _dense_coordinate_axes(
+    extents: torch.Tensor,
+    offsets: torch.Tensor,
+) -> tuple[torch.Tensor, ...]:
+    """Construct the exact dense coordinate relation for declared extents."""
+
+    return tuple(
+        offsets[axis]
+        + torch.arange(
+            int(extents[axis]),
+            dtype=torch.int64,
+            device=extents.device,
+        )
+        for axis in range(extents.shape[0])
+    )
+
+
 def compile_sparse_pyramid(
     leaf_extents: torch.Tensor,
     declared_widths: list[int],
-    axis_offsets: torch.Tensor,
-    coordinate_axes: tuple[torch.Tensor, ...] | None = None,
+    coordinate_axes: tuple[torch.Tensor, ...],
 ) -> FiniteProductPyramidStructure:
     """Compile a present-coordinate butterfly without filling absent siblings."""
 
     rank = leaf_extents.shape[0]
-    device = leaf_extents.device
-    unsorted_axes = coordinate_axes or tuple(
-        axis_offsets[axis]
-        + torch.arange(int(leaf_extents[axis]), dtype=torch.int64, device=device)
-        for axis in range(rank)
-    )
     sorted_axes_and_positions = tuple(
-        torch.sort(axis, stable=True) for axis in unsorted_axes
+        torch.sort(axis, stable=True) for axis in coordinate_axes
     )
     leaf_axes = tuple(values for values, _ in sorted_axes_and_positions)
     source_leaf_axes = tuple(
@@ -1049,7 +1049,7 @@ def finite_product_requested_source_block_plan(
     document_positions: torch.Tensor,
     source_geometry: sampled_fields.PackedSampledFieldGeometry,
     block_extents: torch.Tensor,
-) -> PackedFiniteProductRequestedSourceBlockPlan:
+) -> FiniteProductBlockRequest:
     """Lower requested blocks directly to packed ordinals and boundary masks."""
 
     extents = block_extents.to(dtype=torch.int64)
@@ -1099,7 +1099,7 @@ def finite_product_requested_source_block_plan(
         num_warps=8,
     )
     document_value_counts = offsets.diff() * block_value_count
-    return PackedFiniteProductRequestedSourceBlockPlan(
+    return FiniteProductBlockRequest(
         document_positions=projected_document_positions,
         geometry=source_geometry._replace(
             document_offsets=exclusive_prefix_offsets(document_value_counts),
@@ -1119,7 +1119,7 @@ def finite_product_requested_source_block_plan(
 
 
 def apply_finite_product_source_block_boundary(
-    plan: PackedFiniteProductRequestedSourceBlockPlan,
+    plan: FiniteProductBlockRequest,
     source_values: sampled_fields.PackedSampledFields,
 ) -> torch.Tensor:
     """Mask terminal cells and shape all requested blocks in one operation."""
@@ -1258,7 +1258,7 @@ def compile_compact_finite_product_chirplet_structure(
     block_extents: torch.Tensor,
     schedules: tuple[ProductRefinementSchedule, ...],
     temporal_axis_count: int,
-) -> CompactFiniteProductChirpletStructure:
+) -> FiniteProductStructure:
     """Compile one pyramid template per consecutive equal-layout root run."""
 
     extents = block_extents.to(
@@ -1266,7 +1266,7 @@ def compile_compact_finite_product_chirplet_structure(
         device=geometry.domain_extents.device,
     )
     frequency_count = int(torch.prod(extents))
-    emissions: list[CompactFiniteProductCoefficientEmission] = []
+    emissions: list[FiniteProductEmission] = []
     document_groups: list[tuple[AffineGeneratorRun, ...]] = []
     document_count = geometry.document_offsets.shape[0] - 1
     root_document_offsets = roots.root_spans.document_offsets.to(
@@ -1319,7 +1319,10 @@ def compile_compact_finite_product_chirplet_structure(
             pyramid = compile_sparse_pyramid(
                 effective_extents,
                 [int(value) for value in axis_digit_counts],
-                torch.zeros_like(effective_extents),
+                _dense_coordinate_axes(
+                    effective_extents,
+                    torch.zeros_like(effective_extents),
+                ),
             )
             emission_begin = len(emissions)
             generator_row_count = 0
@@ -1329,7 +1332,7 @@ def compile_compact_finite_product_chirplet_structure(
                     axis.shape[0] for axis in emission.coordinate_axes
                 )
                 emissions.append(
-                    CompactFiniteProductCoefficientEmission(
+                    FiniteProductEmission(
                         generator_row_origin=generator_row_count,
                         node_address_origin=generator_node_count,
                         stage=emission.stage,
@@ -1382,7 +1385,7 @@ def compile_compact_finite_product_chirplet_structure(
             document_row_count += repeat_count * generator_row_count
             local_root = group_limit
         document_groups.append(tuple(local_groups))
-    return CompactFiniteProductChirpletStructure(
+    return FiniteProductStructure(
         analysis_plan=FiniteProductChirpletAnalysisPlan(
             block_extents=extents,
             temporal_axis_count=temporal_axis_count,
@@ -1394,113 +1397,8 @@ def compile_compact_finite_product_chirplet_structure(
     )
 
 
-def materialize_compact_finite_product_complete_rows(
-    geometry: sampled_fields.PackedSampledFieldGeometry,
-    compact: CompactFiniteProductChirpletStructure,
-) -> ExplicitCoefficientDocumentLayout:
-    """Expand one compact structure for explicit decoder targets."""
-
-    address_parts: list[torch.Tensor] = []
-    coordinate_parts: list[torch.Tensor] = []
-    root_parts: list[torch.Tensor] = []
-    stage_parts: list[torch.Tensor] = []
-    document_counts = [0] * (geometry.document_offsets.shape[0] - 1)
-    for local_groups in compact.document_groups:
-        for group in local_groups:
-            for root_local in range(group.repeat_count):
-                root_span_position = (
-                    group.root_span_origin + root_local * group.root_span_stride
-                )
-                root_node_origin = (
-                    group.node_address_origin
-                    + root_local * group.node_count_per_root
-                )
-                for emission in compact.emissions[
-                    group.emission_begin:group.emission_limit
-                ]:
-                    frequency_count = emission.within_node_row_count
-                    node_count = math.prod(
-                        axis.shape[0] for axis in emission.coordinate_axes
-                    )
-                    node_ordinals = torch.arange(
-                        node_count,
-                        dtype=torch.int64,
-                        device=emission.node_address.device,
-                    )
-                    node_addresses, node_coordinates = (
-                        lower_compact_finite_product_emission_nodes(
-                            emission,
-                            node_ordinals,
-                            node_ordinals.new_full(
-                                (node_count,),
-                                root_node_origin + emission.node_address_origin,
-                            ),
-                            node_ordinals.new_full((node_count,), root_local),
-                        )
-                    )
-                    local = torch.arange(
-                        frequency_count,
-                        dtype=torch.int64,
-                        device=emission.node_address.device,
-                    )
-                    addresses = node_addresses.repeat_interleave(
-                        frequency_count,
-                        dim=0,
-                    )
-                    addresses[
-                        :,
-                        emission.within_node_address_column:
-                        emission.within_node_address_column
-                        + emission.within_node_address_extents.shape[0],
-                    ] = mixed_radix_coordinates(
-                        local,
-                        emission.within_node_address_extents,
-                    ).repeat(node_count, 1)
-                    row_count = node_count * frequency_count
-                    address_parts.append(addresses)
-                    coordinate_parts.append(
-                        node_coordinates.repeat_interleave(
-                            frequency_count, dim=0
-                        )
-                    )
-                    root_parts.append(
-                        addresses.new_full((row_count,), root_span_position)
-                    )
-                    stage_parts.append(
-                        addresses.new_full((row_count,), emission.stage)
-                    )
-                    document_counts[group.document_position] += row_count
-    refinement_coordinates = torch.cat(coordinate_parts)
-    device = geometry.domain_extents.device
-    rank = len(compact.emissions[0].coordinate_axes)
-    addresses = torch.cat(address_parts)
-    return ExplicitCoefficientDocumentLayout(
-        addresses=addresses,
-        refinement_coordinate_values=refinement_coordinates.reshape(-1),
-        refinement_coordinate_offsets=torch.arange(
-            0,
-            refinement_coordinates.numel() + 1,
-            rank,
-            dtype=torch.int64,
-            device=device,
-        ),
-        root_span_positions=torch.cat(root_parts),
-        refinement_stages=torch.cat(stage_parts),
-        document_offsets=exclusive_prefix_offsets(
-            torch.tensor(document_counts, dtype=torch.int64, device=device)
-        ),
-        runtime_scalar_counts=geometry.runtime_scalar_counts * 2,
-        address_column_counts=torch.full(
-            (len(document_counts),),
-            addresses.shape[1],
-            dtype=torch.int64,
-            device=device,
-        ),
-    )
-
-
 def _generator_group(
-    compact: CompactFiniteProductChirpletStructure,
+    compact: FiniteProductStructure,
     document: int,
     generator_position: int,
 ) -> AffineGeneratorRun:
@@ -1553,10 +1451,10 @@ def _finite_product_generator_block_positions(
 
 
 def compile_finite_product_chirplet_requested_values(
-    compact: CompactFiniteProductChirpletStructure,
+    compact: FiniteProductStructure,
     document_positions: torch.Tensor,
-    selections: tuple[FiniteProductChirpletDocumentValueSelection, ...],
-) -> FiniteProductChirpletRequestedValuePlan:
+    selections: tuple[FiniteProductRowSelection, ...],
+) -> FiniteProductValuePlan:
     """Compile active source blocks and generator reductions once per request."""
 
     match compact.analysis_plan:
@@ -1645,7 +1543,7 @@ def compile_finite_product_chirplet_requested_values(
             tuple(part.shape[0] for part in required)
         )
     )
-    return FiniteProductChirpletRequestedValuePlan(
+    return FiniteProductValuePlan(
         document_positions=document_positions,
         block_positions=torch.cat(required),
         block_offsets=exclusive_prefix_offsets(block_count_tensor),
@@ -1663,8 +1561,8 @@ def compile_finite_product_chirplet_requested_values(
 def analyze_selected_finite_product_chirplets(
     block_values: torch.Tensor,
     block_offsets: torch.Tensor,
-    compact: CompactFiniteProductChirpletStructure,
-    request_plan: FiniteProductChirpletRequestedValuePlan,
+    compact: FiniteProductStructure,
+    request_plan: FiniteProductValuePlan,
     request_count: int,
 ) -> torch.Tensor:
     """Evaluate requested generators/emissions without complete analysis.
@@ -1838,7 +1736,7 @@ def _synthesize_document(
 def allocate_finite_product_chirplet_synthesis_accumulator(
     geometry: PackedIntegerDescriptorRows,
     complete_layout: PackedBasisLayout,
-) -> FiniteProductChirpletSynthesisAccumulator:
+) -> FiniteProductSynthesisState:
     """Allocate one rank-generic sampled-field destination before decoding."""
 
     functional = recovered_finite_product_chirplet_functional(geometry)
@@ -1868,7 +1766,7 @@ def allocate_finite_product_chirplet_synthesis_accumulator(
         domain_extents,
         functional.runtime_scalar_counts,
     )
-    return FiniteProductChirpletSynthesisAccumulator(
+    return FiniteProductSynthesisState(
         functional=functional,
         axis_root_extents=axis_records.values[
             :, geometry_schema.AXIS_ROOT_EXTENT_COLUMN
@@ -1977,7 +1875,10 @@ def _accumulate_finite_product_chirplet_document_span_(
                 max(int(value) - 1, 0).bit_length()
                 for value in declared_root_extents
             ),
-            torch.zeros_like(effective),
+            _dense_coordinate_axes(
+                effective,
+                torch.zeros_like(effective),
+            ),
         )
         inverse_plan = PyramidInverse(
             blocks=(
@@ -2048,7 +1949,7 @@ def _accumulate_finite_product_chirplet_document_span_(
 
 
 def accumulate_finite_product_chirplet_synthesis_span_(
-    accumulator: FiniteProductChirpletSynthesisAccumulator,
+    accumulator: FiniteProductSynthesisState,
     values: torch.Tensor,
     layout: PackedBasisLayout,
 ) -> None:
@@ -2095,8 +1996,8 @@ def accumulate_finite_product_chirplet_synthesis_span_(
 
 
 __all__ = [
-    "CompactFiniteProductChirpletStructure",
-    "CompactFiniteProductCoefficientEmission",
+    "FiniteProductStructure",
+    "FiniteProductEmission",
     "CHIRP_RATE_Q16_DENOMINATOR",
     "FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD",
     "FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD",
@@ -2104,17 +2005,17 @@ __all__ = [
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "FiniteProductChirpletAnalysisPlan",
     "AffineGeneratorRun",
-    "FiniteProductChirpletSynthesisAccumulator",
-    "FiniteProductChirpletDocumentValueSelection",
-    "FiniteProductChirpletRequestedValuePlan",
-    "PackedFiniteProductRequestedSourceBlockPlan",
+    "FiniteProductSynthesisState",
+    "FiniteProductRowSelection",
+    "FiniteProductValuePlan",
+    "FiniteProductBlockRequest",
     "PyramidInverseBlock",
     "PyramidInverse",
     "PyramidRead",
     "FiniteProductPyramidStructure",
     "FiniteProductRootPlacement",
     "PackedFiniteProductRootGeometry",
-    "RecoveredFiniteProductChirpletFunctional",
+    "FiniteProductSynthesis",
     "analyze_selected_finite_product_chirplets",
     "accumulate_finite_product_chirplet_synthesis_span_",
     "allocate_finite_product_chirplet_synthesis_accumulator",
@@ -2125,10 +2026,8 @@ __all__ = [
     "compile_pyramid_read",
     "finite_product_requested_source_block_plan",
     "lower_compact_finite_product_emission_nodes",
-    "materialize_compact_finite_product_complete_rows",
     "recovered_finite_product_chirplet_functional",
     "same_pyramid",
     "invert_pyramids",
     "read_pyramid",
-    "unrank_compact_finite_product_emission_coordinates",
 ]

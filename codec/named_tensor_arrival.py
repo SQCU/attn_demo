@@ -28,12 +28,27 @@ class NamedTensorArrival(NamedTuple):
     floating: Arrival[torch.Tensor]
 
 
-class TypedTensorArrival(NamedTuple):
+class _TypedTensorArrival(NamedTuple):
     integers: Arrival[torch.Tensor]
     floating: Arrival[torch.Tensor]
 
 
-class CudaTypedTensorArrivalPublisher:
+class _TypedTensorPublication(NamedTuple):
+    context: object
+    layout: object
+    arrival: _TypedTensorArrival
+
+
+class TypedTensorReceipt(NamedTuple):
+    """One caller-owned context/layout plus its consumed typed host tensors."""
+
+    context: object
+    layout: object
+    integers: torch.Tensor
+    floating: torch.Tensor
+
+
+class _CudaTypedTensorArrivalPublisher:
     """Own the two exact-typed CUDA arrival slabs used by every publisher."""
 
     __slots__ = ("_device", "_floating_backend", "_floating_dtype", "_integer_backend")
@@ -101,12 +116,76 @@ class CudaTypedTensorArrivalPublisher:
                 return integer_write, floating_write
 
     @staticmethod
-    def publish(writes, producer_stream) -> TypedTensorArrival:
+    def publish(writes, producer_stream) -> _TypedTensorArrival:
         integer_write, floating_write = writes
-        return TypedTensorArrival(
+        return _TypedTensorArrival(
             integer_write.publish(producer_stream=producer_stream),
             floating_write.publish(producer_stream=producer_stream),
         )
+
+
+class CudaTypedTensorArrivalQueue:
+    """Own typed publication, backpressure, and terminal host consumption."""
+
+    __slots__ = ("_pending", "_publisher", "_receipts")
+
+    def __init__(self, device: torch.device, floating_dtype: torch.dtype) -> None:
+        self._publisher = _CudaTypedTensorArrivalPublisher(
+            device,
+            floating_dtype,
+        )
+        self._pending: list[_TypedTensorPublication] = []
+        self._receipts: list[TypedTensorReceipt] = []
+
+    def _consume_oldest(self) -> None:
+        match self._pending:
+            case [_TypedTensorPublication(context, layout, arrival), *remaining]:
+                self._pending[:] = remaining
+                self._receipts.append(
+                    TypedTensorReceipt(
+                        context,
+                        layout,
+                        arrival.integers.wait_consume(torch.Tensor.clone),
+                        arrival.floating.wait_consume(torch.Tensor.clone),
+                    )
+                )
+            case []:
+                raise RuntimeError(
+                    "typed tensor publisher reported backpressure without "
+                    "a live arrival"
+                )
+
+    def acquire(self, integer_length: int, floating_length: int):
+        writes = self._publisher.acquire(integer_length, floating_length)
+        while writes is None:
+            self._consume_oldest()
+            writes = self._publisher.acquire(integer_length, floating_length)
+        return writes
+
+    def publish(
+        self,
+        context: object,
+        layout: object,
+        writes,
+        producer_stream,
+    ) -> None:
+        self._pending.append(
+            _TypedTensorPublication(
+                context,
+                layout,
+                self._publisher.publish(writes, producer_stream),
+            )
+        )
+
+    def take_ready_receipts(self) -> tuple[TypedTensorReceipt, ...]:
+        ready = tuple(self._receipts)
+        self._receipts.clear()
+        return ready
+
+    def finish(self) -> tuple[TypedTensorReceipt, ...]:
+        while self._pending:
+            self._consume_oldest()
+        return self.take_ready_receipts()
 
 
 class CudaNamedTensorArrivalPublisher:
@@ -116,7 +195,7 @@ class CudaNamedTensorArrivalPublisher:
 
     def __init__(self, device: torch.device) -> None:
         self._device = device
-        self._publisher = CudaTypedTensorArrivalPublisher(
+        self._publisher = _CudaTypedTensorArrivalPublisher(
             device,
             torch.float32,
         )
@@ -189,10 +268,12 @@ def consume_named_tensor_arrival(
         )
         for span in arrival.spans
     }
+
+
 __all__ = [
     "CudaNamedTensorArrivalPublisher",
-    "CudaTypedTensorArrivalPublisher",
+    "CudaTypedTensorArrivalQueue",
     "NamedTensorArrival",
-    "TypedTensorArrival",
+    "TypedTensorReceipt",
     "consume_named_tensor_arrival",
 ]

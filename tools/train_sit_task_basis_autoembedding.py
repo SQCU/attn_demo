@@ -13,7 +13,6 @@ present-edge field under ``no_grad`` during source preparation.
 
 from __future__ import annotations
 
-import argparse
 from collections.abc import Mapping
 from pathlib import Path
 import sys
@@ -30,7 +29,7 @@ from codec.task_basis_experiment import (
     open_task_basis_training_experiment,
     resolve_pdf_runtime,
 )
-from codec.sit_configuration_io import LoadedConfiguration, load_configuration
+from codec.sit_configuration_io import LoadedConfiguration
 from codec.repository_paths import repository_reference, repository_revision
 from codec.task_basis_checkpoint_state import (
     publish_task_basis_checkpoint,
@@ -425,25 +424,3 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
         label="final",
         next_document_ordinal=presented_documents,
     )
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "configuration",
-        type=Path,
-        nargs="?",
-        default=(
-            ROOT
-            / "configs/sit_joint_task_basis_production_autoembedding_10min_h200.json"
-        ),
-    )
-    arguments = parser.parse_args()
-    print(train(load_configuration(arguments.configuration)), flush=True)
-
-
-match __name__:
-    case "__main__":
-        main()
-    case _:
-        pass

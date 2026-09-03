@@ -7,22 +7,23 @@ layout, its source-declared statistical coordinates, and bounded value spans.
 
 from __future__ import annotations
 
-from bisect import bisect_right
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 import torch
 
 from codec.task_basis_source_operations import (
-    analyze_task_basis_source,
+    complete_task_basis_source_layout,
     plan_task_basis_source,
+    task_basis_source_coefficient_row_boundary,
     task_basis_source_complete_value_covers,
 )
 from src.data.header import (
     PackedCoefficientRowBoundary,
     TaskBasisDocumentLayoutTemplateCache,
+    TaskBasisSource,
 )
-from src.data.task_basis_source_case import TaskBasisSourceCase
+from src.data.task_basis_source_case import TaskBasisSourceMember
 
 
 POPULATION_MEASUREMENT_FORMAT = (
@@ -54,7 +55,7 @@ class RetainedCoefficientPopulationEntry(NamedTuple):
     scale_covariant_sum_squares: float
 
 
-class RetainedCoefficientPopulationIdentityPrefix(NamedTuple):
+class PopulationIdentityPrefix(NamedTuple):
     source_identity_count: int
     entries: tuple[RetainedCoefficientPopulationEntry, ...]
 
@@ -62,13 +63,14 @@ class RetainedCoefficientPopulationIdentityPrefix(NamedTuple):
 class RetainedSourceCoefficientPopulation(NamedTuple):
     source_member: str
     source_identities: tuple[int, ...]
-    identity_prefixes: tuple[RetainedCoefficientPopulationIdentityPrefix, ...]
+    identity_prefixes: tuple[PopulationIdentityPrefix, ...]
 
 
 def _coefficient_population_span_moments(
     values: torch.Tensor,
     valid_counts: torch.Tensor,
     boundary: PackedCoefficientRowBoundary,
+    document_ids: torch.Tensor,
 ) -> DeviceCoefficientPopulationMoments:
     coordinates = boundary.statistical_coordinates
     scale_factors = boundary.scale_covariant_factors.to(
@@ -92,8 +94,9 @@ def _coefficient_population_span_moments(
             raise ValueError(
                 "coefficient scale-covariant factors must be finite and positive"
             )
-    population_coordinates, inverse = torch.unique(
+    document_coordinates, row_destinations = torch.unique(
         torch.stack((
+            document_ids,
             coordinates.statistical_class_ids,
             coordinates.resolution_band_ids,
         ), dim=1),
@@ -101,7 +104,7 @@ def _coefficient_population_span_moments(
         sorted=True,
         return_inverse=True,
     )
-    population_count = population_coordinates.shape[0]
+    document_coordinate_count = document_coordinates.shape[0]
     lane_positions = torch.arange(
         values.shape[1],
         dtype=torch.int64,
@@ -116,28 +119,57 @@ def _coefficient_population_span_moments(
     scale_covariant_row_squared_sums = (
         row_squared_sums / scale_factors.square()
     )
+    document_row_counts = torch.bincount(
+        row_destinations,
+        minlength=document_coordinate_count,
+    )
+    document_scalar_counts = torch.zeros(
+        document_coordinate_count,
+        dtype=torch.int64,
+        device=values.device,
+    ).index_add(0, row_destinations, valid_counts.to(torch.int64))
+    document_sum_squares = torch.zeros(
+        document_coordinate_count,
+        dtype=torch.float64,
+        device=values.device,
+    ).index_add(0, row_destinations, row_squared_sums)
+    document_scale_covariant_sum_squares = torch.zeros_like(
+        document_sum_squares
+    ).index_add(0, row_destinations, scale_covariant_row_squared_sums)
+    population_coordinates, document_destinations = torch.unique(
+        document_coordinates[:, 1:],
+        dim=0,
+        sorted=True,
+        return_inverse=True,
+    )
+    population_count = population_coordinates.shape[0]
     return DeviceCoefficientPopulationMoments(
         statistical_class_ids=population_coordinates[:, 0],
         resolution_band_ids=population_coordinates[:, 1],
-        complete_row_counts=torch.bincount(
-            inverse,
-            minlength=population_count,
-        ),
+        complete_row_counts=torch.zeros(
+            population_count,
+            dtype=torch.int64,
+            device=values.device,
+        ).index_add(0, document_destinations, document_row_counts),
         live_scalar_counts=torch.zeros(
             population_count,
             dtype=torch.int64,
             device=values.device,
-        ).index_add(0, inverse, valid_counts.to(torch.int64)),
+        ).index_add(0, document_destinations, document_scalar_counts),
         sum_squares=torch.zeros(
             population_count,
             dtype=torch.float64,
             device=values.device,
-        ).index_add(0, inverse, row_squared_sums),
+        ).index_add(0, document_destinations, document_sum_squares),
         scale_covariant_sum_squares=torch.zeros(
             population_count,
             dtype=torch.float64,
             device=values.device,
-        ).index_add(0, inverse, scale_covariant_row_squared_sums),
+        ).index_add(
+            0,
+            document_destinations,
+            document_scale_covariant_sum_squares,
+        ),
     )
 
 
@@ -255,11 +287,9 @@ def coefficient_population_identity_prefix_counts(
 
 
 def measure_task_basis_source_coefficient_population(
-    source_member: str,
-    source_case: TaskBasisSourceCase,
+    member: TaskBasisSourceMember,
     source: object,
     model_configuration: Mapping[str, object],
-    source_configuration: Mapping[str, object],
     device: torch.device,
     source_identities: Sequence[int],
     *,
@@ -283,41 +313,40 @@ def measure_task_basis_source_coefficient_population(
         documents_per_pack
     )
     with torch.inference_mode():
-        for document_begin in range(0, len(identities), documents_per_pack):
+        document_begin = 0
+        while document_begin < len(identities):
             document_limit = min(
                 document_begin + documents_per_pack,
-                len(identities),
+                prefix_counts[next_prefix_ordinal],
             )
             planned = plan_task_basis_source(
-                source_case,
+                member.source_case,
                 source,
                 model_configuration,
-                source_configuration,
+                member.source_configuration,
                 device,
                 identities[document_begin:document_limit],
                 layout_template_cache=layout_template_cache,
             )
-            analyzed = analyze_task_basis_source(
-                source_case,
-                source,
+            complete_layout = complete_task_basis_source_layout(planned)
+            task_source = TaskBasisSource(member, source, planned)
+            layout = complete_layout.prepared.rows
+            boundary = task_basis_source_coefficient_row_boundary(
+                member.source_case,
                 planned,
+                layout,
             )
-            layout = analyzed.complete_layout.prepared.rows
-            boundary = analyzed.coefficient_row_boundary
-            document_offsets = layout.document_offsets.to("cpu").tolist()
             coordinates = boundary.statistical_coordinates
-            identity_moment_parts = [
-                [] for _ in range(len(document_offsets) - 1)
-            ]
+            pack_moment_parts = []
             for begin, _limit, positions, values in (
                 task_basis_source_complete_value_covers(
-                    analyzed,
+                    task_source,
+                    complete_layout,
                     device,
                     maximum_rows_per_cover,
                     None,
                 )
             ):
-                local_document = bisect_right(document_offsets, begin) - 1
                 span_boundary = boundary._replace(
                     statistical_coordinates=coordinates._replace(
                         statistical_class_ids=(
@@ -340,40 +369,39 @@ def measure_task_basis_source_coefficient_population(
                         )
                     ),
                 )
-                identity_moment_parts[local_document].append(
+                pack_moment_parts.append(
                     _coefficient_population_span_moments(
                         values,
                         layout.valid_counts.index_select(0, positions),
                         span_boundary,
+                        layout.document_ids.index_select(0, positions),
                     )
                 )
-            for local_document, identity_moments in enumerate(
-                identity_moment_parts
-            ):
-                identity_moment = _combine_coefficient_population_moments(
-                    identity_moments
-                )
-                cumulative_moments = (
-                    identity_moment
-                    if cumulative_moments is None
-                    else _combine_coefficient_population_moments((
-                        cumulative_moments,
-                        identity_moment,
+            pack_moments = _combine_coefficient_population_moments(
+                pack_moment_parts
+            )
+            cumulative_moments = (
+                pack_moments
+                if cumulative_moments is None
+                else _combine_coefficient_population_moments((
+                    cumulative_moments,
+                    pack_moments,
+                ))
+            )
+            document_begin = document_limit
+            match document_limit == prefix_counts[next_prefix_ordinal]:
+                case True:
+                    retained_prefixes.append(PopulationIdentityPrefix(
+                        source_identity_count=document_limit,
+                        entries=_retain_coefficient_population_entries(
+                            cumulative_moments
+                        ),
                     ))
-                )
-                processed_identity_count = document_begin + local_document + 1
-                if processed_identity_count == prefix_counts[next_prefix_ordinal]:
-                    retained_prefixes.append(
-                        RetainedCoefficientPopulationIdentityPrefix(
-                            source_identity_count=processed_identity_count,
-                            entries=_retain_coefficient_population_entries(
-                                cumulative_moments
-                            ),
-                        )
-                    )
                     next_prefix_ordinal += 1
+                case False:
+                    pass
     return RetainedSourceCoefficientPopulation(
-        source_member,
+        member.name,
         identities,
         tuple(retained_prefixes),
     )
@@ -425,6 +453,6 @@ __all__ = [
     "measure_task_basis_source_coefficient_population",
     "POPULATION_MEASUREMENT_FORMAT",
     "RetainedCoefficientPopulationEntry",
-    "RetainedCoefficientPopulationIdentityPrefix",
+    "PopulationIdentityPrefix",
     "RetainedSourceCoefficientPopulation",
 ]

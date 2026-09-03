@@ -10,16 +10,18 @@ import torch
 
 from src.artifact_publication import write_json_atomic
 from codec.document_presentation import consume_source_form_artifacts
+from codec.named_tensor_arrival import CudaTypedTensorArrivalQueue
 from codec.task_basis_checkpoint_state import (
     BoundTaskBasisCheckpoint,
     TaskBasisCheckpointPolicy,
     load_task_basis_checkpoint,
+    task_basis_checkpoint_policy,
 )
 from codec.task_basis_autoembedding import (
     load_production_autoembedding_state_,
     production_autoembedding_binding,
 )
-from codec.task_basis_configuration import DTYPES
+from codec.task_basis_configuration import dtype_from_name
 from codec.task_basis_experiment import (
     build_task_basis_codec,
     open_pdf_runtime,
@@ -30,8 +32,10 @@ from codec.task_basis_training_contract import (
 )
 from codec.text_terminal_evaluation import consume_text_terminal_artifacts
 from codec.task_basis_evaluation import (
-    TaskMetricRelationArrivalQueue,
+    TaskMetricRelationHostReceipt,
     concatenate_task_metric_relation_receipts,
+    consume_task_metric_relation_receipt,
+    publish_task_metric_relation,
     serialize_task_basis_quality_relation,
 )
 from codec.task_basis_formats import (
@@ -41,38 +45,40 @@ from codec.task_basis_formats import (
 )
 from codec.literal_numeric import literal_integer
 from codec.task_basis_presentation import (
-    task_basis_member_configuration,
+    task_basis_member,
     task_basis_member_presentation,
     task_basis_presentation_source_identities,
     selection_from_value,
 )
 from codec.repository_paths import repository_reference
 from codec.task_basis_selection_serialization import (
-    task_basis_selection_coordinate_mapping,
+    selection_mapping,
 )
 from codec.task_basis_source_operations import (
-    ConditionedTaskBasisMetricProduct,
-    accumulate_packed_conditioned_task_basis_metric_span_,
-    allocate_packed_conditioned_task_basis_metric_accumulators,
+    TaskBasisMetricResult,
+    accumulate_task_basis_metric_span_,
+    allocate_task_basis_metric_accumulators,
     interpret_task_basis_output,
-    finalize_packed_conditioned_task_basis_metric_accumulators,
+    finalize_task_basis_metric_accumulators,
     open_task_basis_source,
-    pack_prepared_task_basis_autoencodings,
+    pack_task_basis_sources,
     plan_task_basis_source,
-    prepare_realized_task_basis_source_autoencoding,
+    prepare_task_basis_sources,
     publish_task_basis_evaluation_artifacts,
-    realize_task_basis_sources,
-    conditioned_task_basis_metric_relation,
+    task_basis_metric_relation,
     task_basis_evaluation_context,
 )
 from src.data.header import (
     PackedBasisRows,
     PackedCoefficientPreconditioning,
-    PreparedTaskBasisEvaluationMicrobatch,
-    PreparedTaskBasisSourceGroup,
     Selection,
+    TaskBasisMicrobatch,
+    TaskBasisSource,
+    TaskBasisSourceSpan,
     TaskBasisDocumentLayoutTemplateCache,
     canonical_json_sha256,
+    coefficient_population_sigmas,
+    restore_coefficient_values,
     select_basis_layout_positions,
     task_basis_autoembedding_packet,
     task_basis_task_coordinate_span_values,
@@ -84,6 +90,7 @@ from src.data.task_basis_source_case import (
 )
 from src.dnn.modules.task_basis_operations import (
     TaskBasisPackedForwardSpan,
+    decode_task_basis_geometry,
     execute_task_basis_autoembedding,
     execute_epsilon_ztc_field,
     execute_packed_task_basis_forward,
@@ -95,26 +102,32 @@ from src.dnn.modules.task_basis_operations import (
 
 ROOT = Path(__file__).resolve().parents[1]
 
-def _evaluate_complete_microbatch(
+
+def _evaluate_task_basis_microbatch(
     model,
-    prepared: PreparedTaskBasisEvaluationMicrobatch,
+    prepared: TaskBasisMicrobatch,
     physical_row_capacity: int,
     policy: TaskBasisCheckpointPolicy,
-) -> tuple[ConditionedTaskBasisMetricProduct, ...]:
-    packet = prepared.microbatch.materialization.packed.encoder
+) -> tuple[TaskBasisMetricResult, ...]:
+    packed = prepared.packed
+    packet = packed.encoder
     match policy:
         case "complete_autoencoder":
-            encoding = prepare_task_basis_document_encoding(model, packet)
-            coefficient_metrics = (
-                allocate_packed_conditioned_task_basis_metric_accumulators(
+            encoding = prepare_task_basis_document_encoding(model, packed)
+            document_encoding = encoding.document
+            metric_accumulators = (
+                allocate_task_basis_metric_accumulators(
                     prepared,
-                    encoding.decoded_metadata.geometry,
+                    decode_task_basis_geometry(
+                        model,
+                        document_encoding.metadata_tokens,
+                    ),
                 )
             )
 
             workspace = task_basis_document_execution_workspace(
                 model,
-                encoding,
+                document_encoding,
                 physical_row_capacity=physical_row_capacity,
             )
             reset_task_basis_execution_router_load_counts_(workspace)
@@ -122,28 +135,40 @@ def _evaluate_complete_microbatch(
                 model,
                 encoding,
                 workspace.epsilon_ztc_encoder,
+                physical_row_capacity=physical_row_capacity,
             )
+            epsilon_backbone_call_count = epsilon_ztc.backbone_call_count
+            del epsilon_ztc, encoding
 
             def accumulate_metrics(span: TaskBasisPackedForwardSpan) -> int:
-                accumulate_packed_conditioned_task_basis_metric_span_(
+                output = span.output
+                population_sigmas = coefficient_population_sigmas(
+                    output.layout.population_sigma,
+                    output.layout.population_sigma_positions,
+                    output.normalized_values,
+                )
+                accumulate_task_basis_metric_span_(
                     prepared,
-                    coefficient_metrics,
-                    span.output.values,
-                    span.output.layout,
+                    metric_accumulators,
+                    restore_coefficient_values(
+                        output.normalized_values,
+                        population_sigmas,
+                    ),
+                    output.layout,
                 )
                 return 0
 
             execute_packed_task_basis_forward(
                 model,
-                encoding,
+                document_encoding,
                 workspace,
-                epsilon_ztc,
+                epsilon_backbone_call_count,
                 accumulate_metrics,
                 physical_row_capacity=physical_row_capacity,
             )
         case "production_autoembedding":
-            coefficient_metrics = (
-                allocate_packed_conditioned_task_basis_metric_accumulators(
+            metric_accumulators = (
+                allocate_task_basis_metric_accumulators(
                     prepared,
                     packet.metadata_img,
                 )
@@ -179,40 +204,26 @@ def _evaluate_complete_microbatch(
                     model,
                     span_packet,
                 )
-                accumulate_packed_conditioned_task_basis_metric_span_(
+                accumulate_task_basis_metric_span_(
                     prepared,
-                    coefficient_metrics,
+                    metric_accumulators,
                     task_basis_task_coordinate_span_values(execution),
                     span_layout,
                 )
-    return finalize_packed_conditioned_task_basis_metric_accumulators(
-        prepared,
-        coefficient_metrics,
+    return finalize_task_basis_metric_accumulators(
+        metric_accumulators,
     )
 
 
-class RepresentativeArtifactPublication(NamedTuple):
-    source_identities: tuple[int, ...]
-    reconstruction_receipt: object
-
-
-class SourceGroupSelectionEvaluation(NamedTuple):
-    task_relation: object
-    secondary_relation: object | None
-    artifact_publication: RepresentativeArtifactPublication | None
-
-
-class EvaluationSelectionProduct(NamedTuple):
+class _SelectionCoordinate(NamedTuple):
     selection: Selection
-    selection_replay_seed: int
+    replay_seed: int
 
 
-class SelectionEvaluationAccumulator(NamedTuple):
-    selection: Selection
-    selection_replay_seed: int
+class _SelectionFold(NamedTuple):
+    coordinate: _SelectionCoordinate
     representative_source_identities: tuple[int, ...]
-    task_relation_arrivals: TaskMetricRelationArrivalQueue
-    secondary_relation_arrivals: TaskMetricRelationArrivalQueue
+    metric_arrivals: CudaTypedTensorArrivalQueue
     artifact_receipts: list
     published_representative_source_identities: list
 
@@ -223,8 +234,7 @@ def _consume_required_source_form_artifacts(
     device: torch.device,
     interpretation,
     relation,
-    selection: Selection,
-    selection_replay_seed: int,
+    coordinate: _SelectionCoordinate,
     source_identities: tuple[int, ...],
     presentation_configuration: Mapping[str, object],
     output_directory: Path,
@@ -235,8 +245,7 @@ def _consume_required_source_form_artifacts(
         device,
         interpretation,
         relation,
-        selection,
-        selection_replay_seed,
+        *coordinate,
         source_identities,
         presentation_configuration,
     )
@@ -283,112 +292,98 @@ def _consume_required_source_form_artifacts(
                     )
 
 
-def _source_group_selection_evaluation(
-    source_case,
-    source_case_identity: str,
-    source_group: PreparedTaskBasisSourceGroup,
-    summary: ConditionedTaskBasisMetricProduct,
+def _accumulate_task_basis_metric_result(
+    folds: tuple[_SelectionFold, ...],
+    source_span: TaskBasisSourceSpan,
+    result: TaskBasisMetricResult,
     device: torch.device,
-    selection: Selection,
-    selection_replay_seed: int,
+    coordinate: _SelectionCoordinate,
     output_directory: Path,
     representative_source_identities: tuple[int, ...],
     presentation_configuration: Mapping[str, object],
-) -> SourceGroupSelectionEvaluation:
-    task_relation = conditioned_task_basis_metric_relation(
+) -> None:
+    """Publish and present one finalized metric result without phase wrappers."""
+
+    documents = source_span.source
+    source_case = documents.source.member.source_case
+    source_case_identity = task_basis_source_case_name(source_case)
+    task_relation = task_basis_metric_relation(
         source_case_identity,
-        summary,
+        result,
     )
+    for fold in folds:
+        publish_task_metric_relation(
+            fold.metric_arrivals,
+            "task_relation",
+            task_relation,
+        )
     interpretation = interpret_task_basis_output(
-        source_case,
-        source_group,
-        summary,
+        source_span,
+        result,
     )
+    match interpretation.relation:
+        case None:
+            pass
+        case relation:
+            for fold in folds:
+                publish_task_metric_relation(
+                    fold.metric_arrivals,
+                    "secondary_synthesis_relation",
+                    relation,
+                )
     match representative_source_identities:
         case ():
-            artifact_publication = None
+            pass
         case source_identities:
-            artifact_publication = RepresentativeArtifactPublication(
-                source_identities=source_identities,
-                reconstruction_receipt=(
-                    _consume_required_source_form_artifacts(
-                        source_case,
-                        source_case_identity,
-                        device,
-                        interpretation,
-                        task_relation,
-                        selection,
-                        selection_replay_seed,
-                        source_identities,
-                        presentation_configuration,
-                        output_directory / "artifacts",
-                    )
-                ),
+            reconstruction_receipt = _consume_required_source_form_artifacts(
+                source_case,
+                source_case_identity,
+                device,
+                interpretation,
+                task_relation,
+                coordinate,
+                source_identities,
+                presentation_configuration,
+                output_directory / "artifacts",
             )
-    return SourceGroupSelectionEvaluation(
-        task_relation=task_relation,
-        secondary_relation=interpretation.relation,
-        artifact_publication=artifact_publication,
-    )
+            for fold in folds:
+                fold.published_representative_source_identities.extend(
+                    source_identities
+                )
+                fold.artifact_receipts.append(
+                    {
+                        **reconstruction_receipt,
+                        "publication_case": "model_reconstruction",
+                    }
+                )
 
 
-def _selection_evaluation_accumulator(
-    selection: Selection,
-    selection_replay_seed: int,
+def _selection_fold(
+    coordinate: _SelectionCoordinate,
     presentation_configuration: Mapping[str, object],
     device: torch.device,
-) -> SelectionEvaluationAccumulator:
-    return SelectionEvaluationAccumulator(
-        selection=selection,
-        selection_replay_seed=selection_replay_seed,
+) -> _SelectionFold:
+    return _SelectionFold(
+        coordinate=coordinate,
         representative_source_identities=task_basis_presentation_source_identities(
             presentation_configuration,
-            selection,
+            coordinate.selection,
         ),
-        task_relation_arrivals=TaskMetricRelationArrivalQueue(device),
-        secondary_relation_arrivals=TaskMetricRelationArrivalQueue(device),
+        metric_arrivals=CudaTypedTensorArrivalQueue(device, torch.float64),
         artifact_receipts=[],
         published_representative_source_identities=[],
     )
 
 
-def _accumulate_source_group_selection_evaluation(
-    accumulator: SelectionEvaluationAccumulator,
-    evaluation: SourceGroupSelectionEvaluation,
-) -> None:
-    accumulator.task_relation_arrivals.publish(evaluation.task_relation)
-    match evaluation.secondary_relation:
-        case None:
-            pass
-        case relation:
-            accumulator.secondary_relation_arrivals.publish(relation)
-    match evaluation.artifact_publication:
-        case None:
-            pass
-        case RepresentativeArtifactPublication(
-            source_identities,
-            reconstruction_receipt,
-        ):
-            accumulator.published_representative_source_identities.extend(
-                source_identities
-            )
-            accumulator.artifact_receipts.append(
-                {
-                    **reconstruction_receipt,
-                    "publication_case": "model_reconstruction",
-                }
-            )
-
-
 def _representative_artifact_publication_receipt(
-    accumulator: SelectionEvaluationAccumulator,
+    fold: _SelectionFold,
     publish_artifacts: bool,
 ) -> dict[str, object]:
-    requested = accumulator.representative_source_identities
+    requested = fold.representative_source_identities
     published = tuple(
         int(source_identity)
         for source_identity in (
-            accumulator.published_representative_source_identities
+            fold.published_representative_source_identities
         )
     )
     match publish_artifacts:
@@ -418,36 +413,45 @@ def _representative_artifact_publication_receipt(
 
 
 def _complete_selection_evaluation(
-    accumulator: SelectionEvaluationAccumulator,
+    fold: _SelectionFold,
     publish_artifacts: bool,
 ) -> dict[str, object]:
-    selection = accumulator.selection
+    coordinate = fold.coordinate
+    task_relations = []
+    secondary_relations = []
+    for receipt in fold.metric_arrivals.finish():
+        context, relation = consume_task_metric_relation_receipt(receipt)
+        match context:
+            case "task_relation":
+                task_relations.append(relation)
+            case "secondary_synthesis_relation":
+                secondary_relations.append(relation)
+            case unsupported:
+                raise TypeError(
+                    f"unsupported evaluation metric receipt {unsupported!r}"
+                )
     task_relation = concatenate_task_metric_relation_receipts(
-        accumulator.task_relation_arrivals.finish()
+        tuple(task_relations)
     )
     return {
-        **task_basis_selection_coordinate_mapping(
-            selection,
-            accumulator.selection_replay_seed,
-        ),
+        **selection_mapping(*coordinate),
         "task_relation": serialize_task_basis_quality_relation(task_relation),
         "secondary_synthesis_relation": _optional_secondary_relation_report(
-            accumulator.secondary_relation_arrivals
+            tuple(secondary_relations)
         ),
         "representative_artifact_publication": (
             _representative_artifact_publication_receipt(
-                accumulator,
+                fold,
                 publish_artifacts,
             )
         ),
-        "artifacts": accumulator.artifact_receipts,
+        "artifacts": fold.artifact_receipts,
     }
 
 
 def _optional_secondary_relation_report(
-    arrivals: TaskMetricRelationArrivalQueue,
+    relations: tuple[TaskMetricRelationHostReceipt, ...],
 ) -> dict[str, object] | None:
-    relations = arrivals.finish()
     match relations:
         case ():
             return None
@@ -472,13 +476,13 @@ class MemberEvaluationPopulation(NamedTuple):
     source_identities: tuple[int, ...]
     source: object
     plan: object
-    selection_products: tuple[EvaluationSelectionProduct, ...]
+    selection_coordinates: tuple[_SelectionCoordinate, ...]
 
 
 class MemberEvaluationState(NamedTuple):
     population: MemberEvaluationPopulation
     output_directory: Path
-    accumulators: tuple[SelectionEvaluationAccumulator, ...]
+    folds: tuple[_SelectionFold, ...]
 
 
 def _prepare_member_evaluation_population(
@@ -504,22 +508,34 @@ def _prepare_member_evaluation_population(
             raise TypeError(
                 f"unsupported task-basis source configuration: {malformed!r}"
             )
-    evaluation = task_basis_member_configuration(
+    evaluation = task_basis_member(
         configuration["evaluation"],
         member.name,
-        "evaluation",
     )
-    population = task_basis_member_configuration(
+    match evaluation:
+        case {
+            "selection_replay_seed": _,
+            "selections": list(),
+            **evaluation_remaining,
+        } if not evaluation_remaining:
+            pass
+        case malformed:
+            raise TypeError(
+                f"unsupported evaluation member {member.name!r}: {malformed!r}"
+            )
+    population = task_basis_member(
         configuration["population"]["evaluation"],
         member.name,
-        "evaluation population",
     )
     presentation = task_basis_member_presentation(
         configuration["presentation"],
         member.name,
     )
     match population:
-        case {"source_identities": list() as source_identities}:
+        case {
+            "source_identities": list() as source_identities,
+            **population_remaining,
+        } if not population_remaining:
             evaluation_source_identities = tuple(
                 int(value) for value in source_identities
             )
@@ -534,14 +550,14 @@ def _prepare_member_evaluation_population(
         source_configuration=member.source_configuration,
         device=device,
     )
-    selection_replay_seed = literal_integer(
+    replay_seed = literal_integer(
         evaluation["selection_replay_seed"],
         "evaluation selection replay seed",
     )
-    selection_products = tuple(
-        EvaluationSelectionProduct(
+    selection_coordinates = tuple(
+        _SelectionCoordinate(
             selection_from_value(values),
-            selection_replay_seed,
+            replay_seed,
         )
         for values in evaluation["selections"]
     )
@@ -561,7 +577,7 @@ def _prepare_member_evaluation_population(
         source_identities=evaluation_source_identities,
         source=source,
         plan=source_plan,
-        selection_products=selection_products,
+        selection_coordinates=selection_coordinates,
     )
 
 
@@ -582,35 +598,34 @@ def _member_evaluation_state(
         population,
         output_directory,
         tuple(
-            _selection_evaluation_accumulator(
-                product.selection,
-                product.selection_replay_seed,
+            _selection_fold(
+                coordinate,
                 population.presentation,
                 device,
             )
-            for product in population.selection_products
+            for coordinate in population.selection_coordinates
         ),
     )
 
 
-def _distinct_evaluation_selection_products(
+def _distinct_selection_coordinates(
     members: tuple[MemberEvaluationState, ...],
-) -> tuple[EvaluationSelectionProduct, ...]:
-    products = []
+) -> tuple[_SelectionCoordinate, ...]:
+    coordinates = []
     for member in members:
-        for product in member.population.selection_products:
-            match product in products:
+        for coordinate in member.population.selection_coordinates:
+            match coordinate in coordinates:
                 case True:
                     pass
                 case False:
-                    products.append(product)
-    return tuple(products)
+                    coordinates.append(coordinate)
+    return tuple(coordinates)
 
 
-def _evaluate_selection_product(
+def _evaluate_selection(
     model,
     members: tuple[MemberEvaluationState, ...],
-    product: EvaluationSelectionProduct,
+    coordinate: _SelectionCoordinate,
     pdf_runtimes: tuple,
     device: torch.device,
     publish_artifacts: bool,
@@ -620,82 +635,65 @@ def _evaluate_selection_product(
     active_members = tuple(
         member
         for member in members
-        if product in member.population.selection_products
+        if coordinate in member.population.selection_coordinates
     )
     runtime = resolve_pdf_runtime(
         pdf_runtimes,
-        product.selection.pdf,
+        coordinate.selection.pdf,
     )
-    realized_sources = realize_task_basis_sources(
-        tuple(state.population.member for state in active_members),
-        tuple(state.population.source for state in active_members),
-        tuple(state.population.plan for state in active_members),
-        product.selection,
-        product.selection_replay_seed,
+    sources = tuple(
+        TaskBasisSource(
+            state.population.member,
+            state.population.source,
+            state.population.plan,
+        )
+        for state in active_members
+    )
+    prepared_sources = prepare_task_basis_sources(
+        sources,
+        *coordinate,
         runtime,
         device,
         maximum_rows_per_cover=physical_row_capacity,
         retain_terminal_source_form=True,
     )
-    prepared_groups = []
-    for state, realized_source in zip(
-        active_members,
-        realized_sources,
-        strict=True,
-    ):
-        prepared_groups.append(
-            (
-                state.population.member.name,
-                prepare_realized_task_basis_source_autoencoding(
-                    realized_source,
-                    state.population.member.coefficient_preconditioning,
-                ),
-            )
-        )
-    prepared = pack_prepared_task_basis_autoencodings(tuple(prepared_groups))
-    summaries = _evaluate_complete_microbatch(
+    prepared = pack_task_basis_sources(prepared_sources)
+    results = _evaluate_task_basis_microbatch(
         model,
         prepared,
         physical_row_capacity,
         policy,
     )
-    for state, source_group, summary in zip(
+    for state, source_span, result in zip(
         active_members,
-        prepared.source_groups,
-        summaries,
+        prepared.sources,
+        results,
         strict=True,
     ):
-        matching_accumulators = tuple(
-            accumulator
-            for accumulator, accumulator_product in zip(
-                state.accumulators,
-                state.population.selection_products,
+        matching_folds = tuple(
+            fold
+            for fold, retained_coordinate in zip(
+                state.folds,
+                state.population.selection_coordinates,
                 strict=True,
             )
-            if accumulator_product == product
+            if retained_coordinate == coordinate
         )
         representative_source_identities = (
-            matching_accumulators[0].representative_source_identities
+            matching_folds[0].representative_source_identities
             if publish_artifacts
             else ()
         )
-        evaluation = _source_group_selection_evaluation(
-            state.population.member.source_case,
-            task_basis_source_case_name(state.population.member.source_case),
-            source_group,
-            summary,
+        _accumulate_task_basis_metric_result(
+            matching_folds,
+            source_span,
+            result,
             device,
-            product.selection,
-            product.selection_replay_seed,
+            coordinate,
             state.output_directory,
             representative_source_identities,
             state.population.presentation,
         )
-        for accumulator in matching_accumulators:
-            _accumulate_source_group_selection_evaluation(
-                accumulator,
-                evaluation,
-            )
 
 
 def _write_member_evaluation(
@@ -703,18 +701,19 @@ def _write_member_evaluation(
     checkpoint: BoundTaskBasisCheckpoint,
     state: MemberEvaluationState,
     publish_artifacts: bool,
-    policy: TaskBasisCheckpointPolicy,
 ) -> Path:
     reports = [
         _complete_selection_evaluation(
-            accumulator,
+            fold,
             publish_artifacts,
         )
-        for accumulator in state.accumulators
+        for fold in state.folds
     ]
     member = state.population.member
     report_path = state.output_directory / "eval.json"
-    checkpoint_format, basis_execution = _checkpoint_report_policy(policy)
+    checkpoint_format, basis_execution = _checkpoint_report_policy(
+        checkpoint.policy
+    )
     write_json_atomic(
         report_path,
         {
@@ -770,22 +769,14 @@ def _checkpoint_report_policy(
             )
 
 
-def _open_task_basis_checkpoint_evaluation_session(
+def open_task_basis_checkpoint_evaluation_session(
     checkpoint: BoundTaskBasisCheckpoint,
     configuration: Mapping[str, object],
     *,
     device_name: str,
-    policy: TaskBasisCheckpointPolicy,
 ) -> TaskBasisCheckpointEvaluationSession:
     """Open immutable evaluation sources and PDF runtimes exactly once."""
 
-    match checkpoint.policy == policy:
-        case True:
-            pass
-        case False:
-            raise TypeError(
-                f"checkpoint policy {checkpoint.policy!r} cannot open {policy!r}"
-            )
     requested_training_contract_sha256 = canonical_json_sha256(
         task_basis_training_contract(configuration)
     )
@@ -808,7 +799,7 @@ def _open_task_basis_checkpoint_evaluation_session(
     model = build_task_basis_codec(
         model_values,
         device=device,
-        dtype=DTYPES[str(model_values["dtype"])],
+        dtype=dtype_from_name(model_values["dtype"], "checkpoint model dtype"),
     )
     model.eval()
     members = task_basis_source_members_from_mapping(configuration)
@@ -845,8 +836,8 @@ def _open_task_basis_checkpoint_evaluation_session(
         )
     pdfs = []
     for population in populations:
-        for product in population.selection_products:
-            pdf = product.selection.pdf
+        for coordinate in population.selection_coordinates:
+            pdf = coordinate.selection.pdf
             match pdf in pdfs:
                 case True:
                     pass
@@ -866,39 +857,7 @@ def _open_task_basis_checkpoint_evaluation_session(
         physical_row_capacity,
         checkpoint.training_contract_sha256,
         checkpoint.model_configuration_sha256,
-        policy,
-    )
-
-
-def open_task_basis_checkpoint_evaluation_session(
-    checkpoint: BoundTaskBasisCheckpoint,
-    configuration: Mapping[str, object],
-    *,
-    device_name: str,
-) -> TaskBasisCheckpointEvaluationSession:
-    """Open a strict complete-backbone checkpoint evaluation session."""
-
-    return _open_task_basis_checkpoint_evaluation_session(
-        checkpoint,
-        configuration,
-        device_name=device_name,
-        policy="complete_autoencoder",
-    )
-
-
-def open_task_basis_autoembedding_evaluation_session(
-    checkpoint: BoundTaskBasisCheckpoint,
-    configuration: Mapping[str, object],
-    *,
-    device_name: str,
-) -> TaskBasisCheckpointEvaluationSession:
-    """Open the production-affine policy without admitting a partial backbone."""
-
-    return _open_task_basis_checkpoint_evaluation_session(
-        checkpoint,
-        configuration,
-        device_name=device_name,
-        policy="production_autoembedding",
+        checkpoint.policy,
     )
 
 
@@ -958,13 +917,13 @@ def evaluate_checkpoint_in_session(
             )
             for population in session.populations
         )
-        for product in _distinct_evaluation_selection_products(
+        for coordinate in _distinct_selection_coordinates(
             evaluation_members
         ):
-            _evaluate_selection_product(
+            _evaluate_selection(
                 model,
                 evaluation_members,
-                product,
+                coordinate,
                 session.pdf_runtimes,
                 device,
                 publish_artifacts,
@@ -979,7 +938,6 @@ def evaluate_checkpoint_in_session(
                     checkpoint,
                     state,
                     publish_artifacts,
-                    session.policy,
                 ),
             )
             for state in evaluation_members
@@ -1033,7 +991,10 @@ def evaluate_checkpoint(
     publish_artifacts: bool = True,
 ) -> Path:
     path = Path(checkpoint_path).expanduser().resolve()
-    checkpoint = load_task_basis_checkpoint(path)
+    checkpoint = load_task_basis_checkpoint(
+        path,
+        task_basis_checkpoint_policy(configuration),
+    )
     session = open_task_basis_checkpoint_evaluation_session(
         checkpoint,
         configuration,
@@ -1052,6 +1013,5 @@ __all__ = [
     "TaskBasisCheckpointEvaluationSession",
     "evaluate_checkpoint",
     "evaluate_checkpoint_in_session",
-    "open_task_basis_autoembedding_evaluation_session",
     "open_task_basis_checkpoint_evaluation_session",
 ]

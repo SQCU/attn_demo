@@ -1,44 +1,43 @@
 """One prepared operand product shared by every task basis."""
 
-from typing import Generic, NamedTuple, TypeAlias, TypeVar
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Generic, NamedTuple, TypeAlias, TypeVar
 
 import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
-from .basis_rows import PackedBasisLayout
-from .audio_media import PackedAudioClips
 from .document_lowering import (
-    CompleteTaskBasisCoefficientStatistics,
     CompleteTaskBasisDocuments,
-    CompleteTaskBasisDocumentLayout,
-    SelectedTaskBasisDocumentLayout,
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
     PackedBasisEncoderPackets,
 )
 from .dataset_service import DatasetDiscoveryConfig
-from .coefficient_population_preconditioning import PackedCoefficientRowBoundary
 from .frozen_epsilon_ztc_model_artifact import (
     FrozenEpsilonZTCModelArtifactReference,
 )
 from .sampled_fields import PackedSampledFields
 
+if TYPE_CHECKING:
+    from .task_basis_source_case import TaskBasisSourceMember
+
 
 _MAXIMUM_EXACT_BUDGET_CARDINALITY = 1 << 53
 
 
-class UniformIntegerCoefficientRowBudgetDistribution(NamedTuple):
+class UniformBudget(NamedTuple):
     """Inclusive uniform distribution for one scalar budget per document."""
 
     minimum: int
     maximum: int
 
 
-Budget: TypeAlias = int | UniformIntegerCoefficientRowBudgetDistribution
+Budget: TypeAlias = int | UniformBudget
 
 
-def coefficient_row_budget_interval(
+def budget_interval(
     configured_budget: Budget,
 ) -> tuple[int, int, int]:
     """Return one nonnegative int64-safe budget interval and cardinality."""
@@ -49,7 +48,7 @@ def coefficient_row_budget_interval(
         case int() as fixed:
             minimum = fixed
             maximum = fixed
-        case UniformIntegerCoefficientRowBudgetDistribution(
+        case UniformBudget(
             minimum=minimum,
             maximum=maximum,
         ):
@@ -111,7 +110,6 @@ class FrozenEpsilonPDF(NamedTuple):
 PDF: TypeAlias = (
     UniformPDF | LogLinearPDF | PriorPDF | CurrentEpsilonPDF | FrozenEpsilonPDF
 )
-TaskBasisTerminalSourceForm: TypeAlias = PackedAudioClips | PackedSampledFields
 PDFValue = TypeVar("PDFValue")
 BudgetValue = TypeVar("BudgetValue")
 
@@ -123,108 +121,65 @@ class Selection(NamedTuple, Generic[PDFValue, BudgetValue]):
     budget: BudgetValue
 
 
-class TaskBasisSourceValueAuthority(NamedTuple):
-    """Source-owned acquisition operands retained beside the explicit layout."""
+class TaskBasisSource(NamedTuple):
+    """One configured source, its opened relation, and sampled coefficient plan."""
 
-    source_case: object
+    member: TaskBasisSourceMember
     source: object
-    source_plan: object
+    plan: object
 
 
-class AnalyzedTaskBasisSource(NamedTuple):
-    """Selection-invariant value-free layout and population coordinates."""
-
-    source_authority: TaskBasisSourceValueAuthority
-    complete_layout: CompleteTaskBasisDocumentLayout
-    coefficient_row_boundary: PackedCoefficientRowBoundary
-
-
-class RealizedTaskBasisSource(NamedTuple):
-    """One PDF+budget selection with its sole selected-value cache."""
-
-    analyzed: AnalyzedTaskBasisSource
-    complete: CompleteTaskBasisDocuments
-    selection: Selection[torch.Tensor, torch.Tensor]
-    selected_layout: SelectedTaskBasisDocumentLayout
-    selected_values: torch.Tensor
-    terminal_source_form: TaskBasisTerminalSourceForm | None
-
-
-class TaskBasisValueMaterializationAuthority(NamedTuple):
-    """Selected-row cache and lazy source route for bounded value requests.
-
-    ``packed.encoder.rows`` retains only conditioning rows.  Every other
-    complete-row request overlays those retained values and acquires only the
-    absent positions through the intact analyzed sources and packed route.
-    """
-
-    sources: tuple[AnalyzedTaskBasisSource, ...]
-    packed: PackedBasisEncoderPackets
-
-
-class PreparedTaskBasisTarget(NamedTuple):
+class TaskBasisTarget(NamedTuple):
     """Source-local target facts and optionally retained terminal source form."""
 
     geometry: PackedIntegerDescriptorRows
     scalar_capacity: int
-    terminal_source_form: TaskBasisTerminalSourceForm | None
+    terminal_source_form: PackedSampledFields | None
 
 
-class PreparedTaskBasisAutoencoding(NamedTuple):
-    """Transient singleton operands consumed by the sole packet packer."""
+class TaskBasisSourceDocuments(NamedTuple):
+    """One source's complete documents, selected encoder rows, and target."""
 
-    analyzed: AnalyzedTaskBasisSource
+    source: TaskBasisSource
+    complete: CompleteTaskBasisDocuments
     encoder: BasisEncoderTensorPacket
-    complete_statistics: CompleteTaskBasisCoefficientStatistics
-    target: PreparedTaskBasisTarget
+    target: TaskBasisTarget
 
 
-class PreparedTaskBasisSourceGroup(NamedTuple):
-    """Source-local metric semantics without a retained singleton packet."""
+class TaskBasisSourceSpan(NamedTuple):
+    """One source's exact document interval in a packed microbatch."""
 
-    member_name: str
-    analyzed: AnalyzedTaskBasisSource
-    complete_layout: PackedBasisLayout
-    complete_statistics: CompleteTaskBasisCoefficientStatistics
-    target: PreparedTaskBasisTarget
+    source: TaskBasisSourceDocuments
     document_begin: int
     document_limit: int
 
 
-class PreparedTaskBasisMicrobatch(NamedTuple):
-    """One packed ragged relation plus its external sampling receipt."""
+class TaskBasisMicrobatch(NamedTuple):
+    """One packed ragged coefficient relation and its source document spans.
 
-    materialization: TaskBasisValueMaterializationAuthority
-    member_names: tuple[str, ...]
-    member_document_offsets: tuple[int, ...]
+    ``packed.encoder.rows`` retains only conditioning rows. Every other
+    complete-row request overlays those retained values and acquires only the
+    absent positions through the same source spans and packed route.
+    """
 
-
-class PreparedTaskBasisEvaluationMicrobatch(NamedTuple):
-    """Packed model input composed with terminal source-owned metric products."""
-
-    microbatch: PreparedTaskBasisMicrobatch
-    source_groups: tuple[PreparedTaskBasisSourceGroup, ...]
+    sources: tuple[TaskBasisSourceSpan, ...]
+    packed: PackedBasisEncoderPackets
 
 
 __all__ = [
-    "AnalyzedTaskBasisSource",
     "Budget",
     "PDF",
-    "PreparedTaskBasisAutoencoding",
-    "PreparedTaskBasisEvaluationMicrobatch",
-    "PreparedTaskBasisMicrobatch",
-    "PreparedTaskBasisSourceGroup",
-    "PreparedTaskBasisTarget",
-    "RealizedTaskBasisSource",
-    "TaskBasisSourceValueAuthority",
-    "TaskBasisTerminalSourceForm",
-    "TaskBasisValueMaterializationAuthority",
+    "TaskBasisMicrobatch",
+    "TaskBasisSource",
+    "TaskBasisSourceDocuments",
+    "TaskBasisSourceSpan",
+    "TaskBasisTarget",
     "CurrentEpsilonPDF",
     "FrozenEpsilonPDF",
     "LogLinearPDF",
     "Selection",
     "PriorPDF",
     "UniformPDF",
-    "UniformIntegerCoefficientRowBudgetDistribution",
-    "coefficient_row_budget_interval",
+    "UniformBudget",
+    "budget_interval",
 ]

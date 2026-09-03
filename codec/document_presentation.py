@@ -34,7 +34,7 @@ from codec.task_basis_formats import TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
 from codec.task_basis_selection_serialization import (
     budget_descriptor,
     pdf_descriptor,
-    task_basis_selection_coordinate_mapping,
+    selection_mapping,
 )
 from src.data.header import (
     Selection,
@@ -855,7 +855,7 @@ def consume_source_form_artifacts(
         "source_case": identity.source_case,
         "source_form_functional": identity.source_form_functional,
         "presentation_functional": identity.presentation_functional,
-        **task_basis_selection_coordinate_mapping(
+        **selection_mapping(
             identity.selection,
             identity.selection_replay_seed,
         ),
