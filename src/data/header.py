@@ -345,6 +345,7 @@ from .product_refinement import (
 )
 from .task_basis_document_execution import (
     task_basis_population_normalized_span_error,
+    task_basis_task_coordinate_span_squared_error,
     task_basis_document_continuation_schedule,
 )
 from .task_basis_microbatch_sampling import (
@@ -668,6 +669,7 @@ __all__ = [
     "select_compact_haar_task_basis_layout",
     "task_basis_encoder_packet",
     "task_basis_population_normalized_span_error",
+    "task_basis_task_coordinate_span_squared_error",
     "task_basis_document_continuation_schedule",
     "task_basis_microbatch_source_groups",
     "uniform_task_basis_microbatch_selections",

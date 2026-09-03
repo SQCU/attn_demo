@@ -357,10 +357,6 @@ def _packed_training_cover_round(
             decoder_output.normalized_values,
             decoder_output.layout,
             span.prepared_encoding.decoded_metadata.complete_layout,
-            torch.ones_like(
-                decoder_output.layout.rows.valid_counts,
-                dtype=torch.bool,
-            ),
         )
         coefficient_objective = (
             coefficient_error.differentiable_normalized_squared_error

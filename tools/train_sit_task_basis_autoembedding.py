@@ -50,6 +50,7 @@ from src.data.header import (
     TaskBasisDocumentLayoutTemplateCache,
     basis_row_layout_document_scalar_counts,
     task_basis_population_normalized_span_error,
+    task_basis_task_coordinate_span_squared_error,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -72,7 +73,7 @@ from tools.task_basis_training_runtime import (
 
 class _MicrobatchTrainingReceipt(NamedTuple):
     normalized_document_mse: torch.Tensor
-    task_document_mse: torch.Tensor
+    task_document_mse: torch.Tensor | None
     defined_documents: torch.Tensor
 
 
@@ -82,6 +83,7 @@ def _train_prepared_microbatch(
     gradient_accumulator,
     *,
     optimizer_batch_size: int,
+    measure_task_mse: bool,
 ) -> _MicrobatchTrainingReceipt:
     """Backpropagate one compact graph for a physical ragged microbatch."""
 
@@ -102,32 +104,36 @@ def _train_prepared_microbatch(
         normalized_output_rows.values,
         normalized_output_rows.layout,
         normalized_output_rows.layout,
-        torch.ones(
-            rows.values.shape[0],
-            dtype=torch.bool,
-            device=rows.values.device,
-        ),
     )
     normalized_document_mse = (
-        coefficient_error.normalized_squared_error / safe_scalar_counts
-    ).detach()
-    task_document_mse = (
-        coefficient_error.task_squared_error / safe_scalar_counts
-    ).detach()
-    objective = (
-        (
-            coefficient_error.differentiable_normalized_squared_error
-            / safe_scalar_counts
-        )[defined_documents].sum()
-        / optimizer_batch_size
+        coefficient_error.differentiable_normalized_squared_error
+        / safe_scalar_counts
+    )
+    objective = normalized_document_mse[defined_documents].sum() / (
+        optimizer_batch_size
     )
 
     gradient_accumulator.begin_microbatch(final=False)
     objective.backward()
     gradient_accumulator.accumulate()
 
+    match measure_task_mse:
+        case True:
+            with torch.no_grad():
+                task_document_mse = (
+                    task_basis_task_coordinate_span_squared_error(
+                        target_values,
+                        normalized_output_rows.values.detach(),
+                        normalized_output_rows.layout,
+                        normalized_output_rows.layout,
+                    )
+                    / safe_scalar_counts
+                )
+        case False:
+            task_document_mse = None
+
     return _MicrobatchTrainingReceipt(
-        normalized_document_mse=normalized_document_mse,
+        normalized_document_mse=normalized_document_mse.detach(),
         task_document_mse=task_document_mse,
         defined_documents=defined_documents,
     )
@@ -259,18 +265,24 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
             normalized_mse_sum = torch.zeros(
                 (), dtype=torch.float32, device=device
             )
-            task_mse_sums = {
-                member.name: torch.zeros(
-                    (), dtype=torch.float32, device=device
-                )
-                for member in members
-            }
-            sampled_counts = {
-                member.name: torch.zeros(
-                    (), dtype=torch.int64, device=device
-                )
-                for member in members
-            }
+            telemetry_due = (step + 1) % telemetry_every_steps == 0
+            match telemetry_due:
+                case True:
+                    task_mse_sums = {
+                        member.name: torch.zeros(
+                            (), dtype=torch.float64, device=device
+                        )
+                        for member in members
+                    }
+                    sampled_counts = {
+                        member.name: torch.zeros(
+                            (), dtype=torch.int64, device=device
+                        )
+                        for member in members
+                    }
+                case False:
+                    task_mse_sums = None
+                    sampled_counts = None
             selection_preparation, selection_replay_seed = (
                 task_basis_selection_for_step(
                     training,
@@ -308,6 +320,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     prepared_microbatch.packet,
                     gradient_accumulator,
                     optimizer_batch_size=batch_geometry.batch_size,
+                    measure_task_mse=telemetry_due,
                 )
                 normalized_mse_sum = (
                     normalized_mse_sum
@@ -315,30 +328,42 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                         receipt.defined_documents
                     ].sum()
                 )
-                for member in members:
-                    source_positions = _source_document_positions(
-                        prepared_microbatch.member_names,
-                        prepared_microbatch.member_document_offsets,
-                        member.name,
-                        device,
-                    )
-                    source_defined = (
-                        receipt.defined_documents.index_select(
-                            0,
-                            source_positions,
-                        )
-                    )
-                    task_mse_sums[member.name] = (
-                        task_mse_sums[member.name]
-                        + receipt.task_document_mse.index_select(
-                            0,
-                            source_positions,
-                        )[source_defined].sum()
-                    )
-                    sampled_counts[member.name] = (
-                        sampled_counts[member.name]
-                        + source_defined.sum(dtype=torch.int64)
-                    )
+                match (
+                    receipt.task_document_mse,
+                    task_mse_sums,
+                    sampled_counts,
+                ):
+                    case (
+                        torch.Tensor() as task_document_mse,
+                        dict() as task_sums,
+                        dict() as task_counts,
+                    ):
+                        for member in members:
+                            source_positions = _source_document_positions(
+                                prepared_microbatch.member_names,
+                                prepared_microbatch.member_document_offsets,
+                                member.name,
+                                device,
+                            )
+                            source_defined = (
+                                receipt.defined_documents.index_select(
+                                    0,
+                                    source_positions,
+                                )
+                            )
+                            task_sums[member.name] = (
+                                task_sums[member.name]
+                                + task_document_mse.index_select(
+                                    0,
+                                    source_positions,
+                                )[source_defined].sum()
+                            )
+                            task_counts[member.name] = (
+                                task_counts[member.name]
+                                + source_defined.sum(dtype=torch.int64)
+                            )
+                    case (None, None, None):
+                        pass
                 del prepared_microbatch, receipt
 
             found_inf = finalize_fp32_training_gradients_(
@@ -362,30 +387,32 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 training_seconds=elapsed,
                 presented_documents=presented_documents,
             )
-            loss_value = float(
-                (normalized_mse_sum / batch_geometry.batch_size).item()
-            )
-            record, previous_loss = training_telemetry_record(
-                TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
-                step=step,
-                training_seconds=elapsed,
-                presented_documents=presented_documents,
-                completed_documents=batch_geometry.batch_size,
-                update_seconds=update_seconds,
-                loss=loss_value,
-                previous=previous_loss,
-                mse={
-                    "task_coefficient_after_c_out_by_source": (
-                        _source_mse_values(
-                            members,
-                            task_mse_sums,
-                            sampled_counts,
-                        )
+            match telemetry_due, task_mse_sums, sampled_counts:
+                case True, dict() as task_sums, dict() as task_counts:
+                    loss_value = float(
+                        (
+                            normalized_mse_sum / batch_geometry.batch_size
+                        ).item()
                     )
-                },
-            )
-            match step % telemetry_every_steps:
-                case 0:
+                    record, previous_loss = training_telemetry_record(
+                        TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
+                        step=step,
+                        training_seconds=elapsed,
+                        presented_documents=presented_documents,
+                        completed_documents=batch_geometry.batch_size,
+                        update_seconds=update_seconds,
+                        loss=loss_value,
+                        previous=previous_loss,
+                        mse={
+                            "task_coefficient_after_c_out_by_source": (
+                                _source_mse_values(
+                                    members,
+                                    task_sums,
+                                    task_counts,
+                                )
+                            )
+                        },
+                    )
                     emit_training_telemetry(telemetry, record, echo=True)
                 case _:
                     pass
