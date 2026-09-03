@@ -1743,6 +1743,18 @@ layout was connected and is frozen here before intervention:
     wrong ancestor relation.  The factored-emission repair must use the
     stage-relative shift before resolving bounded coordinates in the declared
     emission axes.
+54. **HAAR-ANCESTRY-02 — absent odd-tail orientation treated as a present
+    parent plane.**  Compact Haar closure shifts every finer detail address to
+    the same orientation at every earlier basis round, then resolves that
+    tuple with an unchecked insertion-point search.  In an odd rectangular
+    pyramid, a finer orientation can be nonempty while its same-orientation
+    coarser plane is empty; a `2 x 4` source is the smallest direct example.
+    The insertion point then names a different present plane, so closure can
+    alias the requested row to an unrelated complete-row identity.  Present
+    ancestry must stop at the first absent same-orientation plane (leaving the
+    finer coefficient as a source root) or otherwise consume an explicitly
+    authored present-parent relation.  It may never interpret a search
+    insertion point as proof that a parent exists.
 
 ### 2026-09-02 second-wave closure record
 
