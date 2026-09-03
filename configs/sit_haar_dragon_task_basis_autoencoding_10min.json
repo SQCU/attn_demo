@@ -10,7 +10,6 @@
   ],
   "name": "sit_haar_dragon_task_basis_autoencoding_10min",
   "training": {
-    "telemetry_every_steps": 4,
     "coefficient_selection_replay_seed": 92754
   },
   "checkpoint": {
