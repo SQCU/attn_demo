@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Mapping
+from itertools import accumulate
 from typing import NamedTuple
 
 import torch
@@ -447,25 +448,32 @@ def materialize_dragon_evaluation_sampled_fields(
     """Evaluate each complete procedural document in its terminal raster domain."""
 
     target_device = torch.device(device)
+    document_shapes = tuple(document.shape for document in plan.documents)
+    document_value_counts = tuple(math.prod(shape) for shape in document_shapes)
     shapes = torch.tensor(
-        tuple(document.shape for document in plan.documents),
+        document_shapes,
         dtype=torch.int64,
         device=target_device,
     )
-    raster_offsets = torch.cat((
-        shapes.new_zeros(1),
-        shapes.prod(1).cumsum(0),
-    ))
+    raster_offsets = torch.tensor(
+        tuple(accumulate(document_value_counts, initial=0)),
+        dtype=torch.int64,
+        device=target_device,
+    )
     document_ids = torch.repeat_interleave(
         torch.arange(
             len(plan.documents),
             dtype=torch.int64,
             device=target_device,
         ),
-        raster_offsets.diff(),
+        torch.tensor(
+            document_value_counts,
+            dtype=torch.int64,
+            device=target_device,
+        ),
     )
     global_positions = torch.arange(
-        int(raster_offsets[-1].to(device="cpu")),
+        sum(document_value_counts),
         dtype=torch.int64,
         device=target_device,
     )
