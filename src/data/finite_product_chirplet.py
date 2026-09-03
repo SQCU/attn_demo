@@ -204,10 +204,12 @@ class FiniteProductChirpletDocumentValueSelection(NamedTuple):
 
 
 class FiniteProductChirpletRequestedValuePlan(NamedTuple):
-    """Per-document request alignment and bounded generator relations."""
+    """Active-document request alignment and bounded generator relations."""
 
+    document_positions: torch.Tensor
     block_positions: torch.Tensor
     block_offsets: torch.Tensor
+    document_generator_positions: tuple[torch.Tensor, ...]
     document_generator_request_positions: tuple[tuple[torch.Tensor, ...], ...]
     document_generator_relations: tuple[
         tuple[FiniteProductPyramidRequestedValueRelation, ...], ...
@@ -220,12 +222,14 @@ class PackedFiniteProductRequestedSourceBlockRelation(NamedTuple):
 
     Every inverse is document-local and framed by its corresponding offsets.
     Source acquisition consumes the packed unique-domain coordinates directly;
-    no document-named sampled-value carrier is introduced.
+    ``document_positions`` projects those offsets back into the complete
+    source plan; no document-named sampled-value carrier is introduced.
     """
 
+    document_positions: torch.Tensor
+    geometry: sampled_fields.PackedSampledFieldGeometry
     unique_domain_coordinates: torch.Tensor
     unique_domain_ordinals: torch.Tensor
-    unique_domain_offsets: torch.Tensor
     live_relation_positions: torch.Tensor
     live_relation_offsets: torch.Tensor
     live_to_unique_domain_positions: torch.Tensor
@@ -883,10 +887,11 @@ def apply_finite_product_pyramid_inverse_values(
 def finite_product_requested_source_block_relation(
     requested_block_ordinals: torch.Tensor,
     requested_block_offsets: torch.Tensor,
-    domain_extents: torch.Tensor,
+    document_positions: torch.Tensor,
+    source_geometry: sampled_fields.PackedSampledFieldGeometry,
     block_extents: torch.Tensor,
 ) -> PackedFiniteProductRequestedSourceBlockRelation:
-    """Lower every document's block requests to one packed source read."""
+    """Lower the request-active documents' blocks to one packed source read."""
 
     extents = block_extents.to(dtype=torch.int64)
     block_value_count = int(torch.prod(extents))
@@ -907,7 +912,14 @@ def finite_product_requested_source_block_relation(
     live_counts = []
     request_counts = []
     unique_block_counts = []
-    domains = domain_extents.to(dtype=torch.int64, device=extents.device)
+    projected_document_positions = document_positions.to(
+        dtype=torch.int64,
+        device=extents.device,
+    )
+    domains = source_geometry.domain_extents.index_select(
+        0,
+        projected_document_positions,
+    ).to(dtype=torch.int64, device=extents.device)
     for document, domain in enumerate(domains):
         requests = requested_block_ordinals[
             requested_block_offsets[document]:requested_block_offsets[
@@ -971,10 +983,21 @@ def finite_product_requested_source_block_relation(
         dtype=torch.int64,
         device=count_device,
     )
+    unique_domain_offsets = exclusive_prefix_offsets(unique_count_tensor)
     return PackedFiniteProductRequestedSourceBlockRelation(
+        document_positions=projected_document_positions,
+        geometry=source_geometry._replace(
+            document_offsets=unique_domain_offsets,
+            domain_extents=domains,
+            runtime_scalar_counts=(
+                source_geometry.runtime_scalar_counts.index_select(
+                    0,
+                    projected_document_positions,
+                )
+            ),
+        ),
         unique_domain_coordinates=torch.cat(unique_coordinate_parts),
         unique_domain_ordinals=torch.cat(unique_ordinal_parts),
-        unique_domain_offsets=exclusive_prefix_offsets(unique_count_tensor),
         live_relation_positions=torch.cat(live_position_parts),
         live_relation_offsets=exclusive_prefix_offsets(live_count_tensor),
         live_to_unique_domain_positions=torch.cat(live_inverse_parts),
@@ -997,7 +1020,7 @@ def restore_finite_product_requested_source_blocks(
 
     block_value_count = math.prod(relation.block_extents)
     document_blocks = []
-    document_count = relation.unique_domain_offsets.shape[0] - 1
+    document_count = relation.geometry.document_offsets.shape[0] - 1
     for document in range(document_count):
         unique_start = unique_domain_values.geometry.document_offsets[document]
         unique_stop = unique_domain_values.geometry.document_offsets[document + 1]
@@ -1345,29 +1368,52 @@ def compile_finite_product_chirplet_structure(
 
 def compile_finite_product_chirplet_requested_values(
     plan: FiniteProductChirpletAnalysisPlan,
+    document_positions: torch.Tensor,
     selections: tuple[FiniteProductChirpletDocumentValueSelection, ...],
 ) -> FiniteProductChirpletRequestedValuePlan:
-    """Compile source blocks and generator reductions once per request."""
+    """Compile active source blocks and generator reductions once per request."""
 
     required: list[torch.Tensor] = []
+    document_generator_positions: list[torch.Tensor] = []
     document_generator_request_positions: list[tuple[torch.Tensor, ...]] = []
     document_generator_relations: list[
         tuple[FiniteProductPyramidRequestedValueRelation, ...]
     ] = []
     document_request_counts: list[int] = []
     frequency_count = int(torch.prod(plan.block_extents))
-    for document, selection in enumerate(selections):
+    for document, selection in zip(
+        document_positions.to(device="cpu").tolist(),
+        selections,
+        strict=True,
+    ):
         block_parts: list[torch.Tensor] = []
         generator_request_parts: list[torch.Tensor] = []
         generator_relations: list[
             FiniteProductPyramidRequestedValueRelation
         ] = []
-        for local_generator, generator in enumerate(
-            plan.document_generators[document]
+        active_generator_positions, request_generator_positions = torch.unique(
+            selection.generator_positions,
+            sorted=True,
+            return_inverse=True,
+        )
+        generator_request_offsets = exclusive_prefix_offsets(
+            torch.bincount(
+                request_generator_positions,
+                minlength=active_generator_positions.shape[0],
+            )
+        )
+        grouped_request_positions = torch.argsort(
+            request_generator_positions,
+            stable=True,
+        )
+        for active_generator, local_generator in enumerate(
+            active_generator_positions.to(device="cpu").tolist()
         ):
-            request_positions = torch.nonzero(
-                selection.generator_positions.eq(local_generator)
-            ).flatten()
+            generator = plan.document_generators[document][local_generator]
+            request_positions = grouped_request_positions[
+                generator_request_offsets[active_generator]:
+                generator_request_offsets[active_generator + 1]
+            ]
             requested_rows = selection.generator_row_positions.index_select(
                 0, request_positions
             )
@@ -1384,17 +1430,12 @@ def compile_finite_product_chirplet_requested_values(
                     relation.required_root_positions,
                 )
             )
-        match block_parts:
-            case []:
-                required.append(selection.generator_positions.new_empty((0,)))
-            case _:
-                required.append(
-                    torch.unique(torch.cat(block_parts), sorted=True)
-                )
+        required.append(torch.unique(torch.cat(block_parts), sorted=True))
         document_generator_request_positions.append(
             tuple(generator_request_parts)
         )
         document_generator_relations.append(tuple(generator_relations))
+        document_generator_positions.append(active_generator_positions)
         document_request_counts.append(selection.generator_positions.shape[0])
     request_count_tensor = plan.document_chirp_rates_q16.new_tensor(
         document_request_counts
@@ -1403,8 +1444,10 @@ def compile_finite_product_chirplet_requested_values(
         tuple(part.shape[0] for part in required)
     )
     return FiniteProductChirpletRequestedValuePlan(
+        document_positions=document_positions,
         block_positions=torch.cat(required),
         block_offsets=exclusive_prefix_offsets(block_count_tensor),
+        document_generator_positions=tuple(document_generator_positions),
         document_generator_request_positions=tuple(
             document_generator_request_positions
         ),
@@ -1436,23 +1479,25 @@ def analyze_selected_finite_product_chirplets(
     values = block_values.new_empty(
         (request_count, runtime_scalar_count * 2)
     )
-    document_count = request_plan.block_offsets.shape[0] - 1
-    for document in range(document_count):
-        request_start = request_plan.document_request_offsets[document]
-        request_stop = request_plan.document_request_offsets[document + 1]
+    for active_document, document in enumerate(
+        request_plan.document_positions.to(device="cpu").tolist()
+    ):
+        request_start = request_plan.document_request_offsets[active_document]
+        request_stop = request_plan.document_request_offsets[
+            active_document + 1
+        ]
         document_request_count = sum(
             part.shape[0]
             for part in request_plan.document_generator_request_positions[
-                document
+                active_document
             ]
         )
         sorted_block_positions = request_plan.block_positions[
-            request_plan.block_offsets[document]:request_plan.block_offsets[
-                document + 1
-            ]
+            request_plan.block_offsets[active_document]:
+            request_plan.block_offsets[active_document + 1]
         ]
         sorted_block_values = block_values[
-            block_offsets[document]:block_offsets[document + 1]
+            block_offsets[active_document]:block_offsets[active_document + 1]
         ]
         block_spectra = _analyze_blocks(
             sorted_block_values,
@@ -1473,12 +1518,17 @@ def analyze_selected_finite_product_chirplets(
                 sorted_block_values.shape[-1] * 2,
             )
         )
-        for generator, request_positions, relation in zip(
-            plan.document_generators[document],
-            request_plan.document_generator_request_positions[document],
-            request_plan.document_generator_relations[document],
+        for generator_position, request_positions, relation in zip(
+            request_plan.document_generator_positions[
+                active_document
+            ].to(device="cpu").tolist(),
+            request_plan.document_generator_request_positions[
+                active_document
+            ],
+            request_plan.document_generator_relations[active_document],
             strict=True,
         ):
+            generator = plan.document_generators[document][generator_position]
             spectrum_positions = torch.searchsorted(
                 sorted_block_positions,
                 generator.block_spectrum_positions.index_select(

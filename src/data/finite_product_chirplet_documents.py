@@ -590,11 +590,13 @@ def compile_finite_product_task_basis_value_request(
     """Lower arbitrary complete-row positions before source acquisition.
 
     Stable complete storage positions cross the plan's sole serialization
-    permutation exactly once.  The resulting request owns both the selected
-    pyramid rows and their deduplicated source-domain support; neither motion
-    nor pulse acquisition recomputes block coordinates or terminal padding.
-    Conditioning selections and decoder-owned target spans use this same
-    request without manufacturing one another's carrier products.
+    permutation exactly once. The request projects only its active documents;
+    the shared chirplet compiler then projects only their active generators.
+    The resulting request owns both the selected pyramid rows and their
+    deduplicated source-domain support; neither motion nor pulse acquisition
+    recomputes block coordinates or terminal padding. Conditioning selections
+    and decoder-owned target spans use this same request without manufacturing
+    one another's carrier products.
     """
 
     prepared = complete_layout.prepared
@@ -610,23 +612,30 @@ def compile_finite_product_task_basis_value_request(
         0,
         storage_positions,
     )
-    document_count = prepared.rows.document_offsets.shape[0] - 1
-    document_request_counts = torch.bincount(
+    document_positions, request_document_positions = torch.unique(
         request_document_ids,
-        minlength=document_count,
+        sorted=True,
+        return_inverse=True,
+    )
+    active_document_count = document_positions.shape[0]
+    document_request_counts = torch.bincount(
+        request_document_positions,
+        minlength=active_document_count,
     )
     document_request_offsets = exclusive_prefix_offsets(
         document_request_counts
     )
     grouped_request_positions = torch.argsort(
-        request_document_ids,
+        request_document_positions,
         stable=True,
     )
     selections = []
-    for document in range(document_count):
+    for active_document, document in enumerate(
+        document_positions.to(device="cpu").tolist()
+    ):
         request_positions = grouped_request_positions[
-            document_request_offsets[document]:document_request_offsets[
-                document + 1
+            document_request_offsets[active_document]:document_request_offsets[
+                active_document + 1
             ]
         ]
         local_source_positions = source_positions.index_select(
@@ -661,6 +670,7 @@ def compile_finite_product_task_basis_value_request(
         )
     coefficient_values = compile_finite_product_chirplet_requested_values(
         analysis,
+        document_positions,
         tuple(selections),
     )
     return FiniteProductTaskBasisValueRequest(
@@ -679,12 +689,12 @@ def compile_finite_product_task_basis_source_blocks(
 ) -> PackedFiniteProductRequestedSourceBlockRelation:
     """Lower one shared request through the fixed-block source support."""
 
-    analysis = plan.task_basis.analysis_plan
     return finite_product_requested_source_block_relation(
         request.coefficient_values.block_positions,
         request.coefficient_values.block_offsets,
-        plan.field_geometry.domain_extents,
-        analysis.block_extents,
+        request.coefficient_values.document_positions,
+        plan.field_geometry,
+        plan.task_basis.analysis_plan.block_extents,
     )
 
 

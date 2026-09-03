@@ -294,9 +294,12 @@ def acquire_requested_motion_source_values(
         dtype=torch.float32,
         device=device,
     )
-    for document, sample in enumerate(planned.source_authority):
-        start = relation.unique_domain_offsets[document]
-        stop = relation.unique_domain_offsets[document + 1]
+    for active_document, document in enumerate(
+        relation.document_positions.to(device="cpu").tolist()
+    ):
+        sample = planned.source_authority[document]
+        start = relation.geometry.document_offsets[active_document]
+        stop = relation.geometry.document_offsets[active_document + 1]
         values[start:stop] = _motion_field_positions(
             sample,
             relation.unique_domain_ordinals[start:stop],
@@ -304,9 +307,7 @@ def acquire_requested_motion_source_values(
         )
     return PackedSampledFields(
         values=values,
-        geometry=planned.field_geometry._replace(
-            document_offsets=relation.unique_domain_offsets,
-        ),
+        geometry=relation.geometry,
     )
 
 

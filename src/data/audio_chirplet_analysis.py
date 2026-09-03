@@ -522,9 +522,10 @@ def compile_audio_chirplet_pcm_request(
     supplied PCM relation, either an immutable corpus blob or a decoded donor
     pack; zero-extension positions are absent from acquisition.
 
-    The finite-product exact-dual relation is compiled once here and carried
-    intact into value materialization. No complete pyramid support matrix,
-    complete coefficient tensor, or PCM value is formed.
+    The active generator projection is formed once from the caller's request;
+    only those generators compile an exact-dual relation and PCM support. The
+    relation is carried intact into value materialization. No complete pyramid
+    support matrix, complete coefficient tensor, or PCM value is formed.
     """
 
     prepared = complete_layout.prepared
@@ -568,18 +569,32 @@ def compile_audio_chirplet_pcm_request(
             requested_generator_positions,
         )
     )
+    active_generator_positions, request_generator_positions = torch.unique(
+        requested_generator_positions,
+        sorted=True,
+        return_inverse=True,
+    )
+    generator_request_counts = torch.bincount(
+        request_generator_positions,
+        minlength=active_generator_positions.shape[0],
+    )
+    generator_request_offsets = exclusive_prefix_offsets(
+        generator_request_counts
+    )
+    grouped_request_positions = torch.argsort(
+        request_generator_positions,
+        stable=True,
+    )
     generator_requests: list[AudioChirpletPCMGeneratorRequest] = []
     source_position_parts: list[torch.Tensor] = []
     source_value_cursor = 0
-    for generator_position in range(len(plan.generators)):
-        output_request_positions = torch.nonzero(
-            requested_generator_positions.eq(generator_position)
-        ).flatten()
-        match output_request_positions.shape[0]:
-            case 0:
-                continue
-            case _:
-                pass
+    for active_generator, generator_position in enumerate(
+        active_generator_positions.to(device="cpu").tolist()
+    ):
+        output_request_positions = grouped_request_positions[
+            generator_request_offsets[active_generator]:
+            generator_request_offsets[active_generator + 1]
+        ]
         descriptor = plan.generators[generator_position]
         structure = plan.window_structures[
             descriptor.window_structure_position
@@ -647,15 +662,8 @@ def compile_audio_chirplet_pcm_request(
             )
         )
         source_value_cursor = source_value_end
-    match source_position_parts:
-        case []:
-            source_sample_positions = requested_generator_row_positions.new_empty(
-                0
-            )
-        case _:
-            source_sample_positions = torch.cat(source_position_parts)
     return AudioChirpletPCMRequest(
-        source_sample_positions=source_sample_positions,
+        source_sample_positions=torch.cat(source_position_parts),
         generators=tuple(generator_requests),
         request_count=requested_generator_row_positions.shape[0],
     )
