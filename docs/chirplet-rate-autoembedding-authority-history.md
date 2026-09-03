@@ -2282,6 +2282,176 @@ layout was connected and is frozen here before intervention:
     one-dimensional relation, then reuse it for lookup and equality; do not
     retain both the full gathered matrix and hidden per-axis copies.
 
+> "how were there two ways to run this surviving in the codebase at the same
+> time instead of one existing and only one existing and only the correct one
+> being used in our codebase?"
+>
+> — User, 2026-09-03, current session
+
+### 2026-09-03 third-wave named algorithmic-error inventory
+
+The second-wave carrier cleanup did not establish one selection algorithm.
+It made three implementations return related products and then described that
+surface agreement as consolidation.  The public header still exports the
+competing entry points, source-policy dispatch still selects between them, and
+source modules still reconstruct identities that the shared row domain already
+owns.  The following defects are named before intervention.
+
+104. **SELECTOR-AUTHORITY-DUPLICATION-01 — three algorithms implement one
+     PDF-and-budget operation.** The explicit route normalizes every complete
+     row, hashes every row, performs two full stable sorts, propagates ranks
+     over the full topology, and applies the budget. Compact Haar separately
+     constructs a bounded race and performs an inlined activation cut. Compact
+     finite product constructs a bounded race, then sorts and joins complete
+     identities to manufacture an explicit row-rank vector before calling the
+     nominal shared reducer. These are not representations of three policies:
+     all consume exactly one complete-row PDF and one scalar document budget.
+     One bounded race must own dense and compact row domains, and one
+     activation-budget reducer must consume its canonical prefix. Replace all
+     callers and delete the explicit full-sort selector and all parallel public
+     exports.
+105. **HAAR-BUDGET-INLINE-01 — compact Haar owns a private copy of the shared
+     activation cut.** Its `floor`/activation-cost/cumulative-prefix/retained
+     block performs the same semantic operation as
+     `select_activation_rank_node_budget`, but is expressed against Haar plane
+     arrays inside the source selector. The shared reduction already accepts
+     source-neutral node documents, ranks, costs, mandatory nodes, and budgets.
+     Haar must lower those relations and call it once; its local budget
+     implementation must be deleted.
+106. **FINITE-PREFIX-RANK-REJOIN-01 — compact finite product destroys and
+     reconstructs race identity before the budget cut.** The bounded race
+     already owns canonical complete-row positions and their race ranks. The
+     finite-product route sorts those positions, uses `searchsorted` to join
+     the closed frontier back to the prefix, then repacks a full row-aligned
+     rank vector solely to satisfy the explicit reducer's interface. The one
+     lowering must carry activation ranks while unranking selected rows and
+     ancestors; no identity sort, join, or serialized-rank repack belongs
+     between race and budget.
+107. **PDF-DISPATCH-FALLTHROUGH-01 — wildcard policy matches conceal missing
+     implementations.** `_selected_only_layout_preparation` routes every
+     unmatched case to complete preparation,
+     `realize_analyzed_task_basis_sources` routes every future PDF case to the
+     explicit path, and `compact_coefficient_row_pdf_race_prefix` has no
+     unmatched arm and can implicitly return `None`. Current/frozen epsilon
+     consequently reaches an unsupported or pathologically complete route,
+     while `PriorPDF` remains audio-only. Structural matching must enumerate
+     the admitted product cases at configuration realization and select one
+     total source operation; wildcard fallback is not compatibility.
+108. **AUDIO-RATE-ADDRESS-COLLAPSE-01 — one window's rate is stamped onto a
+     multi-rate pyramid.** `compile_audio_chirplet_window_analysis_authority`
+     reads `assigned_rate_indices` only at the first coefficient position of a
+     root and stores that scalar on every transformed emission. The declared
+     assignment `q = (phase + family + window) mod Q` changes within every full
+     root, so coarse butterfly rows combine atoms from several rates while
+     claiming the first rate. The same emission stores a transformed
+     coefficient-slot ordinal in the address column synthesis interprets as
+     the global window ordinal. This is incorrect row identity, not merely
+     missed grouping. Audio analysis must preserve the literal per-window
+     address through a truthful finite-product transform before any repeated
+     template compression.
+109. **AFFINE-PLACEMENT-AUTHORITY-01 — `GeneratorGroup` can repeat topology but
+     cannot represent how repeated roots are placed.** The current product
+     carries scalar origins and constant emission addresses. It cannot express
+     per-repeat root, source-leaf, explicit-address, or modular-address
+     changes, so audio is forced into singleton groups and then still loses its
+     varying rate. One source-neutral template plus an affine run placement
+     must own repeat count and integer base/stride/modulus data. One unrank
+     functional must map `(template row, repeat ordinal)` to root, node,
+     source leaf, coordinates, and address. No placement field is named for a
+     modality.
+110. **AUDIO-GENERATOR-TRANSPORT-01 — audio retains parallel authorities for
+     one placement relation.** Six per-generator Python lists,
+     `generator_row_offsets`, generator references, group origins, root
+     positions, and an emission copy per generator all describe the same
+     layout; every result is then repacked into a singleton group. Root
+     identity is additionally rebuilt with `sorted(set(zip(...)))` and
+     `bisect_left` even though epoch roots are source-authored and contiguous.
+     The shared affine template/run product must replace these relations; it
+     must not wrap or preserve them. The earlier second-wave statement that
+     generator row offsets were absent was false for audio and is corrected by
+     this item.
+111. **FINITE-ROW-UNRANK-DUPLICATION-01 — three functions decode the same
+     canonical row ordinal.** `unrank_generator_rows`/`_generator_group`,
+     `_compact_finite_product_complete_rows`, and audio's
+     `generator_row_offsets` search independently derive generator, emission,
+     coordinate, and address identity. Full-frontier lowering and bounded
+     lowering likewise duplicate address/coordinate/root packing. Canonical
+     positions from either a complete or bounded row domain must enter one
+     source-neutral unrank/lowering functional; every other decoder and
+     repacker must be deleted.
+112. **AUDIO-PYRAMID-ORCHESTRATION-01 — audio recompiles and transports the
+     shared pyramid per generator.** `audio_chirplet_frame` retains complete
+     coefficient-position and local-time tensors per epoch;
+     `audio_chirplet_analysis` independently swizzles layouts, groups rows, and
+     compiles requests; synthesis reconstructs every per-root pyramid and
+     inverse-block descriptor. Interior epochs actually form long equal-
+     topology runs. Audio should author only its selected sampled-field plan
+     and affine placement data; shared finite-product analysis and synthesis
+     own the one template and lowering.
+113. **PRIOR-REQUEST-RECOMPILATION-01 — the Opus telescope repeats invariant
+     coefficient requests.** Reference and reconstruction paths independently
+     compile the same coefficient/PCM request, and reference analysis is
+     repeated for every ladder rate. One planned reference cover and one
+     retained request cross the rate fold; each donor contributes only its
+     decoded sampled field and reconstruction values.
+114. **AUDIO-DEAD-SUPPORT-01 — planned source positions are retained with no
+     consumer.** `PackedFiniteProductWindowSupport.source_positions` is
+     constructed and transported but never read. Delete the field and its
+     construction rather than inventing a consumer.
+115. **PRIOR-CARDINALITY-REDERIVATION-01 — Opus recomputes compact row count
+     from group internals.** The compact layout's terminal document offset
+     already owns that cardinality. The prior must consume it directly and
+     delete the second sum over groups.
+116. **EPSILON-EDGE-SEGMENT-AUTHORITY-01 — compact layouts omit the relation
+     needed to lower a predicted edge field into row PDF mass.** The actual
+     present CSR edge, node cost, mandatory/root law, and canonical row
+     intervals are all construction facts, but neither compact Haar nor
+     compact finite-product layout retains one source-neutral
+     edge-to-canonical-row-segment product. Epsilon therefore expands a
+     complete topology and row layout merely to scatter edge priority to nodes
+     and gather it back to rows. Compile the ragged segment relation once with
+     the compact layout, including multiple segments per node where necessary,
+     and let the generic PDF functional expand only the final dense row weights.
+117. **EPSILON-INFERENCE-TARGET-COUPLING-01 — estimator input is prepared from
+     a realized value-bearing training packet.** `prepare_epsilon_ztc_relation`
+     consumes `BasisEncoderTensorPacket` and realized-frontier parent presence,
+     so the supposedly pre-selection inference path cannot exist without
+     constructing the complete target it is meant to avoid. Split one
+     target-free compact inference relation from training-only targets and
+     omission telemetry. It must use the production metadata and row embedding
+     modules, but not `CompleteTaskBasisDocuments`, intrinsic epsilon, selected
+     values, or a substitute encoder.
+118. **EPSILON-SPAN-EXECUTION-01 — one ragged edge field is evaluated as
+     multiple semantic Python spans and model calls.** The scheduler/remap and
+     shallow/deep span loop in `task_basis_operations` fragments the present
+     edge relation even though every query has a known causal parent boundary.
+     Build one packed event relation and perform one ragged encoder-backbone
+     evaluation plus one `epsilon_ztc_deep` evaluation for all present edges.
+     Kernel tiling is an implementation detail; recurrence or serial proposal
+     spans are not part of the causal functional.
+119. **EPSILON-MEASURE-TARGET-DEPENDENCY-01 — the budget measure consumes true
+     intrinsic critical epsilon.** That forces the complete value fold before
+     a PDF can be realized. The rate-domain pushforward for selection must
+     instead consume compact node costs/documents, the predicted edge field,
+     mandatory floor, and the configured budget distribution. Inverting the
+     predicted threshold/cumulative-row curve is acyclic because the sampled
+     budget is an independent operand; it does not depend on the later sampled
+     prefix. True intrinsic epsilon remains a training target after selection,
+     not an input to its own proposal PDF.
+120. **AUTOEMBED-PDF-RUNTIME-OMISSION-01 — selected-only autoembedding cannot
+     resolve the configured PDF runtime.** Its preparation entry accepts no
+     resolved runtime, while ordinary training already resolves current and
+     frozen epsilon policy state. The omission produces the unsupported
+     epsilon branch and checkpoint rejection. Pass the resolved runtime into
+     the same compact PDF realization used by ordinary training and delete the
+     separate prohibition and complete-frontier preparation.
+
+The source comparison also found a serial application of inverse pyramid
+blocks. That may be a physical performance defect, but it is not yet promoted
+to this algorithmic ledger until its dependency and write-disjointness laws
+are read against the shared synthesis implementation. The errors above do not
+depend on that unresolved performance question.
+
 ### 2026-09-02 second-wave closure record
 
 The interventions below were made only after their algorithms were named in
@@ -2566,6 +2736,25 @@ per-update global synchronization, not a coefficient-normalized throughput
 denominator.  These corrections do not excuse the preparation errors above;
 they locate them without attributing their time to negligible affine,
 backward, or optimizer kernels.
+
+### 2026-09-03 finite-product runtime receipt before third-wave intervention
+
+Revision `d1929c26` was committed locally and pushed before execution in a
+clean disposable ws-1 worktree. The motion-only ten-minute production
+autoembedding run completed normally on one RTX 5090 after exercising the
+shared compact planning, bounded selection, selected acquisition, embedding,
+SiT, unembedding, and coefficient loss path. At step 4 it reported coefficient
+MSE `0.0291936`; at step 44 and 562.37 training seconds it reported
+`0.0172689`, with 28,160 presented documents and 50.37 documents/second. The
+initial, middle, final checkpoints and complete telemetry were copied during
+and after execution to `runs/remote_experiments/d1929c26-motion/`; the remote
+worktree was then removed.
+
+This receipt demonstrates that **FINITE-BLOCK-LOCAL-DTYPE-01** and
+**FINITE-CLOSURE-STRIDED-COLUMN-01** no longer prevent production execution.
+It is not four-source acceptance, image reconstruction evidence, a closure of
+the remaining 1.36-times historical throughput gap, or evidence that the
+three competing selector implementations are semantically equivalent.
 
 ## Completed compact series06 production-autoembedding evidence
 
