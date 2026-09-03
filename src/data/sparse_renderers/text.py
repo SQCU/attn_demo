@@ -27,7 +27,7 @@ from .text_layout_triton import (
     prepare_text_documents_out,
     publish_text_glyph_counts_out,
 )
-from .text_layout_workspace import TextLayoutWorkspace
+from .text_layout_workspace import TextLayoutArena, TextLayoutWorkspace
 
 
 class PackedTextRecords(NamedTuple):
@@ -52,30 +52,84 @@ class AuthoredTextScene(NamedTuple):
 
     integer_values: torch.Tensor
     integer_offsets: torch.Tensor
+    native_coverage_capacity: int
 
 
-def allocate_authored_text_scene(
-    record_offsets: torch.Tensor,
-    device: torch.device,
-) -> AuthoredTextScene:
-    """Allocate a lossless layout/glyph bound from selected record bytes."""
+class TextAuthoringArena:
+    """Reusable layout and authored-scene storage for one source runtime."""
 
-    glyph_capacities = record_offsets.diff().to(torch.int64).clamp_min(1)
-    document_capacities = 15 + glyph_capacities * 3
-    integer_offsets = torch.cat((
-        document_capacities.new_zeros(1), document_capacities.cumsum(0)
-    ))
-    return AuthoredTextScene(
-        integer_values=torch.empty(
-            int(integer_offsets[-1]),
-            dtype=torch.int64,
-            device=device,
-        ),
-        integer_offsets=integer_offsets.to(
-            device=device,
+    def __init__(self) -> None:
+        self.layout = TextLayoutArena()
+        self.integer_capacity = 0
+        self.offset_capacity = 0
+        self.integer_values: torch.Tensor | None = None
+        self.integer_offsets: torch.Tensor | None = None
+
+    def prepare(
+        self,
+        record_values: torch.Tensor,
+        record_offsets: torch.Tensor,
+        artifact: TextSceneArtifact,
+        device: torch.device,
+    ) -> tuple[AuthoredTextScene, TextLayoutWorkspace]:
+        """Return exact arena views from CPU-authored record geometry."""
+
+        glyph_capacities = record_offsets.diff().to(torch.int64).clamp_min(1)
+        document_capacities = 15 + glyph_capacities * 3
+        integer_offsets = torch.cat((
+            document_capacities.new_zeros(1),
+            document_capacities.cumsum(0),
+        ))
+        integer_capacity = int(integer_offsets[-1])
+        offset_capacity = integer_offsets.shape[0]
+        if (
+            self.integer_values is None
+            or integer_capacity > self.integer_capacity
+        ):
+            self.integer_capacity = max(
+                integer_capacity,
+                self.integer_capacity * 2,
+                1,
+            )
+            self.integer_values = torch.empty(
+                self.integer_capacity,
+                dtype=torch.int64,
+                device=device,
+            )
+        if (
+            self.integer_offsets is None
+            or offset_capacity > self.offset_capacity
+        ):
+            self.offset_capacity = max(
+                offset_capacity,
+                self.offset_capacity * 2,
+                1,
+            )
+            self.integer_offsets = torch.empty(
+                self.offset_capacity,
+                dtype=torch.int64,
+                device=device,
+            )
+        scene_offsets = self.integer_offsets[:offset_capacity]
+        scene_offsets.copy_(
+            integer_offsets,
             non_blocking=device.type == "cuda",
-        ),
-    )
+        )
+        codepoints = record_values.to(torch.int64).sub(32).clamp(0, 94)
+        native_coverage_capacity = int(
+            artifact.maximum_codepoint_coverage_counts.index_select(
+                0,
+                codepoints,
+            ).sum()
+        )
+        return (
+            AuthoredTextScene(
+                self.integer_values[:integer_capacity],
+                scene_offsets,
+                native_coverage_capacity,
+            ),
+            self.layout.prepare(record_offsets, device),
+        )
 
 
 def author_text_scene(
@@ -350,9 +404,9 @@ def author_text_scene(
 
 
 __all__ = [
-    "allocate_authored_text_scene",
     "AuthoredTextScene",
     "PackedTextRecords",
+    "TextAuthoringArena",
     "TextSceneAuthoringContext",
     "author_text_scene",
 ]

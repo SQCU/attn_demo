@@ -46,38 +46,81 @@ class TextLayoutWorkspace(NamedTuple):
     document_word_stops: torch.Tensor
 
 
-def allocate_text_layout_workspace(
-    record_offsets: torch.Tensor,
-    device: torch.device,
-) -> TextLayoutWorkspace:
-    """Allocate only at the scheduler boundary; layout stages allocate nothing."""
-
-    record_counts = record_offsets.diff().to(device="cpu")
-    record_capacity = int(record_counts.sum())
-    document_capacity = record_counts.shape[0]
-    word_capacity = int(torch.div(
-        record_counts + 1,
-        2,
-        rounding_mode="floor",
-    ).sum())
-
-    return TextLayoutWorkspace(
-        *(
-            torch.empty(record_capacity, dtype=torch.int64, device=device)
-            for _ in range(4)
-        ),
-        *(
-            torch.empty(word_capacity, dtype=torch.int64, device=device)
-            for _ in range(5)
-        ),
-        *(
-            torch.empty(document_capacity, dtype=torch.int64, device=device)
-            for _ in range(27)
-        ),
+def _text_layout_field_capacities(
+    record_capacity: int,
+    word_capacity: int,
+    document_capacity: int,
+) -> tuple[int, ...]:
+    return (
+        (record_capacity,) * 4
+        + (word_capacity,) * 5
+        + (document_capacity,) * 27
     )
 
 
+class TextLayoutArena:
+    """Reusable scheduler-owned storage for every text-layout stage."""
+
+    def __init__(self) -> None:
+        self.record_capacity = 0
+        self.word_capacity = 0
+        self.document_capacity = 0
+        self.storage: TextLayoutWorkspace | None = None
+
+    def prepare(
+        self,
+        record_offsets: torch.Tensor,
+        device: torch.device,
+    ) -> TextLayoutWorkspace:
+        """Return exact views while retaining the physical allocation."""
+
+        record_counts = record_offsets.diff().to(device="cpu")
+        record_capacity = int(record_counts.sum())
+        word_capacity = int(torch.div(
+            record_counts + 1,
+            2,
+            rounding_mode="floor",
+        ).sum())
+        document_capacity = record_counts.shape[0]
+        if (
+            self.storage is None
+            or record_capacity > self.record_capacity
+            or word_capacity > self.word_capacity
+            or document_capacity > self.document_capacity
+        ):
+            self.record_capacity = max(record_capacity, self.record_capacity * 2, 1)
+            self.word_capacity = max(word_capacity, self.word_capacity * 2, 1)
+            self.document_capacity = max(
+                document_capacity,
+                self.document_capacity * 2,
+                1,
+            )
+            self.storage = TextLayoutWorkspace._make(
+                torch.empty(
+                    capacity,
+                    dtype=torch.int64,
+                    device=device,
+                )
+                for capacity in _text_layout_field_capacities(
+                    self.record_capacity,
+                    self.word_capacity,
+                    self.document_capacity,
+                )
+            )
+        return TextLayoutWorkspace._make(
+            field[:capacity]
+            for field, capacity in zip(
+                self.storage,
+                _text_layout_field_capacities(
+                    record_capacity,
+                    word_capacity,
+                    document_capacity,
+                ),
+            )
+        )
+
+
 __all__ = [
+    "TextLayoutArena",
     "TextLayoutWorkspace",
-    "allocate_text_layout_workspace",
 ]

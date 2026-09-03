@@ -24,6 +24,7 @@ from .text_scene_artifact import TextSceneArtifact
 
 _TEXT_OPTICAL_DENSITY_MASK = (1 << 21) - 1
 _TEXT_OPTICAL_DENSITY_SCALE = 4096.0
+_INACTIVE_DOCUMENT = torch.iinfo(torch.int64).max
 
 
 class TextNativeCellDensityRelation(NamedTuple):
@@ -40,6 +41,7 @@ class TextNativeCoverageArena:
     """Reusable physical storage, independent of coefficient-row policy."""
 
     def __init__(self) -> None:
+        self.document_capacity = 0
         self.glyph_capacity = 0
         self.candidate_capacity = 0
 
@@ -47,32 +49,48 @@ class TextNativeCoverageArena:
         self,
         reference: torch.Tensor,
         *,
+        document_capacity: int,
         glyph_capacity: int,
     ) -> None:
-        if glyph_capacity <= self.glyph_capacity:
-            return
-        self.glyph_capacity = glyph_capacity
-        self.glyph_candidate_counts = torch.empty(
-            self.glyph_capacity,
-            dtype=torch.int64,
-            device=reference.device,
-        )
-        self.glyph_candidate_prefix = torch.empty_like(
-            self.glyph_candidate_counts
-        )
+        if document_capacity > self.document_capacity:
+            self.document_capacity = max(
+                document_capacity,
+                self.document_capacity * 2,
+                1,
+            )
+            self.glyph_offsets = torch.empty(
+                self.document_capacity + 1,
+                dtype=torch.int64,
+                device=reference.device,
+            )
+        if glyph_capacity > self.glyph_capacity:
+            self.glyph_capacity = max(
+                glyph_capacity,
+                self.glyph_capacity * 2,
+                1,
+            )
+            self.glyph_candidate_counts = torch.empty(
+                self.glyph_capacity,
+                dtype=torch.int64,
+                device=reference.device,
+            )
+            self.glyph_candidate_prefix = torch.empty_like(
+                self.glyph_candidate_counts
+            )
 
     def ensure_candidate_capacity(
         self,
         reference: torch.Tensor,
         *,
         required_capacity: int,
-        maximum_capacity: int,
     ) -> None:
+        required_capacity = max(required_capacity, 1)
         if required_capacity <= self.candidate_capacity:
             return
-        self.candidate_capacity = min(
-            max(required_capacity, max(1, self.candidate_capacity * 2)),
-            maximum_capacity,
+        self.candidate_capacity = max(
+            required_capacity,
+            self.candidate_capacity * 2,
+            1,
         )
         integers = torch.empty(
             self.candidate_capacity,
@@ -98,6 +116,30 @@ class TextNativeCoverageArena:
             self.candidate_documents,
             self.candidate_densities,
         )
+
+
+@triton.jit(do_not_specialize=["documents"])
+def _count_document_glyphs_kernel(
+    scene_integer_values,
+    scene_integer_offsets,
+    glyph_offsets,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = document < documents
+    scene_base = tl.load(
+        scene_integer_offsets + document,
+        mask=live,
+        other=0,
+    )
+    glyph_count = tl.load(
+        scene_integer_values + scene_base + 2,
+        mask=live,
+        other=0,
+    )
+    tl.store(glyph_offsets + document + 1, glyph_count, mask=live)
+    tl.store(glyph_offsets, 0, mask=document == 0)
 
 
 @triton.jit(
@@ -169,6 +211,8 @@ def _emit_native_cell_density_kernel(
     documents,
     glyph_count,
     candidate_count,
+    candidate_capacity,
+    INACTIVE_DOCUMENT: tl.constexpr,
     OPTICAL_DENSITY_MASK: tl.constexpr,
     OPTICAL_DENSITY_SCALE: tl.constexpr,
     BLOCK: tl.constexpr,
@@ -176,7 +220,8 @@ def _emit_native_cell_density_kernel(
     candidate = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     candidates = tl.load(candidate_count)
     glyphs = tl.load(glyph_count)
-    live = candidate < candidates
+    physical = candidate < candidate_capacity
+    live = physical & (candidate < candidates)
     glyph = find_inclusive_prefix(
         glyph_candidate_prefix,
         glyphs,
@@ -226,22 +271,26 @@ def _emit_native_cell_density_kernel(
             -libdevice.log(transmittance) * OPTICAL_DENSITY_SCALE + 0.5
         ).to(tl.int64),
     )
-    tl.store(output_documents + candidate, document, mask=live)
+    tl.store(
+        output_documents + candidate,
+        tl.where(live, document, INACTIVE_DOCUMENT),
+        mask=physical,
+    )
     tl.store(
         output_rows + candidate,
         glyph_top + tl.load(coverage_y + coverage_index, mask=live, other=0),
-        mask=live,
+        mask=physical,
     )
     tl.store(
         output_columns + candidate,
         glyph_left + tl.load(coverage_x + coverage_index, mask=live, other=0),
-        mask=live,
+        mask=physical,
     )
     for channel in range(3):
         tl.store(
             output_densities + candidate * 3 + channel,
-            density,
-            mask=live,
+            tl.where(live, density, 0),
+            mask=physical,
         )
 
 
@@ -253,28 +302,31 @@ def reduce_authored_text_native_cell_densities(
     """Reduce coverage in reusable counted storage without host-sized reads."""
 
     documents = scene.integer_offsets.shape[0] - 1
-    scene_bases = scene.integer_offsets[:documents]
-    glyph_counts = scene.integer_values.index_select(0, scene_bases + 2)
-    glyph_offsets = torch.cat((glyph_counts.new_zeros(1), glyph_counts.cumsum(0)))
     # Authored scene allocation reserves ``15 + 3G`` integers per document.
-    # The tensor's physical extent therefore gives a host-known upper bound on
-    # glyph rows without reading the authored device count. Artifact
-    # construction similarly retains the maximum sparse coverage extent of one
-    # glyph.
+    # Its physical extent is therefore the CPU-authored glyph-row bound; the
+    # exact live glyph and coverage counts remain device scalars throughout.
     glyph_capacity = max(
         (scene.integer_values.shape[0] - 15 * documents) // 3,
         1,
     )
-    maximum_candidate_capacity = max(
-        glyph_capacity * artifact.maximum_glyph_coverage_count, 1
-    )
     arena.ensure_glyph_capacity(
         scene.integer_values,
+        document_capacity=documents,
         glyph_capacity=glyph_capacity,
     )
-    candidate_counts = arena.glyph_candidate_counts
-    candidate_prefix = arena.glyph_candidate_prefix
-    _count_glyph_coverage_kernel[(triton.cdiv(arena.glyph_capacity, 128),)](
+    glyph_offsets = arena.glyph_offsets[:documents + 1]
+    _count_document_glyphs_kernel[(triton.cdiv(documents, 128),)](
+        scene.integer_values,
+        scene.integer_offsets,
+        glyph_offsets,
+        documents,
+        BLOCK=128,
+        num_warps=4,
+    )
+    torch.cumsum(glyph_offsets[1:], dim=0, out=glyph_offsets[1:])
+    candidate_counts = arena.glyph_candidate_counts[:glyph_capacity]
+    candidate_prefix = arena.glyph_candidate_prefix[:glyph_capacity]
+    _count_glyph_coverage_kernel[(triton.cdiv(glyph_capacity, 128),)](
         scene.integer_values,
         scene.integer_offsets,
         glyph_offsets,
@@ -282,35 +334,22 @@ def reduce_authored_text_native_cell_densities(
         candidate_counts,
         documents,
         glyph_offsets[-1],
-        arena.glyph_capacity,
+        glyph_capacity,
         BLOCK=128,
         num_warps=4,
     )
     torch.cumsum(candidate_counts, dim=0, out=candidate_prefix)
-    # One scalar synchronization determines the live radix relation.  Storage
-    # remains source-owned and grows geometrically; radix work is proportional
-    # to logical coverage, never to the artifact's physical worst-case bound.
-    candidate_count = int(candidate_prefix[-1].to(device="cpu"))
-    if candidate_count == 0:
-        empty = scene.integer_values.new_empty((0,))
-        return TextNativeCellDensityRelation(
-            empty,
-            empty,
-            empty,
-            scene.integer_values.new_empty((0, 3)),
-            scene.integer_values.new_zeros(()),
-        )
     arena.ensure_candidate_capacity(
         scene.integer_values,
-        required_capacity=candidate_count,
-        maximum_capacity=maximum_candidate_capacity,
+        required_capacity=scene.native_coverage_capacity,
     )
-    candidate_documents = arena.candidate_documents[:candidate_count]
-    candidate_rows = arena.candidate_rows[:candidate_count]
-    candidate_columns = arena.candidate_columns[:candidate_count]
-    candidate_densities = arena.candidate_densities[:candidate_count]
+    candidate_capacity = max(scene.native_coverage_capacity, 1)
+    candidate_documents = arena.candidate_documents[:candidate_capacity]
+    candidate_rows = arena.candidate_rows[:candidate_capacity]
+    candidate_columns = arena.candidate_columns[:candidate_capacity]
+    candidate_densities = arena.candidate_densities[:candidate_capacity]
     _emit_native_cell_density_kernel[
-        (triton.cdiv(candidate_count, 256),)
+        (triton.cdiv(candidate_capacity, 256),)
     ](
         scene.integer_values,
         scene.integer_offsets,
@@ -328,16 +367,18 @@ def reduce_authored_text_native_cell_densities(
         documents,
         glyph_offsets[-1],
         candidate_prefix[-1],
+        candidate_capacity,
+        INACTIVE_DOCUMENT=_INACTIVE_DOCUMENT,
         OPTICAL_DENSITY_MASK=_TEXT_OPTICAL_DENSITY_MASK,
         OPTICAL_DENSITY_SCALE=_TEXT_OPTICAL_DENSITY_SCALE,
         BLOCK=256,
         num_warps=8,
     )
 
-    reduced_documents = arena.reduced_documents[:candidate_count]
-    reduced_rows = arena.reduced_rows[:candidate_count]
-    reduced_columns = arena.reduced_columns[:candidate_count]
-    reduced_densities = arena.reduced_densities[:candidate_count]
+    reduced_documents = arena.reduced_documents[:candidate_capacity]
+    reduced_rows = arena.reduced_rows[:candidate_capacity]
+    reduced_columns = arena.reduced_columns[:candidate_capacity]
+    reduced_densities = arena.reduced_densities[:candidate_capacity]
     sparse_keyed_segmented_reduce(
         candidate_documents,
         candidate_rows,

@@ -34,12 +34,9 @@ from .text_native_coverage_triton import TextNativeCoverageArena
 from .sparse_renderers.text import (
     AuthoredTextScene,
     PackedTextRecords,
+    TextAuthoringArena,
     TextSceneAuthoringContext,
-    allocate_authored_text_scene,
     author_text_scene,
-)
-from .sparse_renderers.text_layout_workspace import (
-    allocate_text_layout_workspace,
 )
 from .text_sparse_scene import (
     TextLayoutDistribution,
@@ -116,6 +113,7 @@ class TinyStoriesSource(NamedTuple):
     dataset: DatasetClient
     corpus: TinyStoriesCorpusArtifact
     scene_artifact: TextSceneArtifact
+    authoring_arena: TextAuthoringArena
     coverage_arena: TextNativeCoverageArena
 
 
@@ -405,6 +403,7 @@ def open_tinystories_source(
         dataset,
         corpus,
         scene_artifact,
+        TextAuthoringArena(),
         TextNativeCoverageArena(),
     )
 
@@ -642,15 +641,17 @@ def _author_tinystories_text(
         schedule.records,
         pin_memory=device.type == "cuda",
     )
+    record_values = selected.values.to(
+        device=device,
+        non_blocking=device.type == "cuda",
+    )
+    record_offsets = selected.offsets.to(
+        device=device,
+        non_blocking=device.type == "cuda",
+    )
     records = PackedTextRecords(
-        values=selected.values.to(
-            device=device,
-            non_blocking=device.type == "cuda",
-        ),
-        offsets=selected.offsets.to(
-            device=device,
-            non_blocking=device.type == "cuda",
-        ),
+        values=record_values,
+        offsets=record_offsets,
         source_identities=schedule.records.sample_ids.to(
             device=device,
             non_blocking=device.type == "cuda",
@@ -660,15 +661,17 @@ def _author_tinystories_text(
             non_blocking=device.type == "cuda",
         ),
     )
-    scene = allocate_authored_text_scene(selected.offsets, device)
+    scene, workspace = source.authoring_arena.prepare(
+        selected.values,
+        selected.offsets,
+        source.scene_artifact,
+        device,
+    )
     author_text_scene(
         records,
         TextSceneAuthoringContext(
             source.scene_artifact,
-            allocate_text_layout_workspace(
-                selected.offsets,
-                device,
-            ),
+            workspace,
             source.configuration.sampling_seed,
         ),
         scene,
