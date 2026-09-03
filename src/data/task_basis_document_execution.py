@@ -16,9 +16,6 @@ from .local_causal_cones import (
     local_causal_cone_starts,
     maximal_capacity_partition,
 )
-from .basis_rows import (
-    live_scalar_mask,
-)
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
     restore_coefficient_values,
@@ -79,18 +76,13 @@ def task_basis_population_normalized_span_error(
 
     packet = execution.packet
     scalar_capacity = packet.values.shape[1]
-    live = live_scalar_mask(packet.values, packet.valid_counts)
     normalized_output = execution.normalized_output_values[
         :, :scalar_capacity
     ]
-    squared_error = torch.where(
-        live,
-        (
-            execution.normalized_target_values[:, :scalar_capacity]
-            - normalized_output
-        ).square(),
-        0.0,
-    ).sum(1)
+    squared_error = (
+        execution.normalized_target_values[:, :scalar_capacity]
+        - normalized_output
+    ).square().sum(1)
     document_count = packet.document_offsets.shape[0] - 1
     return TaskBasisNormalizedRowError(
         differentiable_normalized_squared_error=grouped_sum(
