@@ -1,7 +1,8 @@
 """Analytic sparse Haar evaluation of immutable authored text scenes.
 
-Sparse native glyph cells are reduced by document, color channel, and authored
-lattice coordinate before any query geometry is applied. Each reduced cell is
+Sparse native glyph cells are reduced by document and authored lattice
+coordinate before any query geometry is applied. Chromatic channels remain
+value lanes through that reduction. Each reduced cell is
 then mapped to the exact half-open interval of query-grid pixel centers that
 the historical inverse sampler assigns to it. Candidate addresses and selected
 values use rectangle/address incidences, so neither path enumerates those
@@ -22,21 +23,14 @@ from .header import (
     requested_haar_rectangle_weights,
 )
 from .sparse_renderers.text import AuthoredTextScene
+from .text_native_coverage_triton import (
+    reduce_authored_text_native_cell_densities,
+    TextNativeCellDensityRelation,
+)
 from .text_scene_artifact import TextSceneArtifact
 
 
-_TEXT_OPTICAL_DENSITY_MASK = (1 << 21) - 1
 _TEXT_OPTICAL_DENSITY_SCALE = 4096.0
-
-
-class TextNativeCoverageRelation(NamedTuple):
-    """Sparse artifact coverage occurrences in authored scene coordinates."""
-
-    document_ids: torch.Tensor
-    channels: torch.Tensor
-    native_rows: torch.Tensor
-    native_columns: torch.Tensor
-    coverage_indices: torch.Tensor
 
 
 class TextNativeCellRectangles(NamedTuple):
@@ -53,99 +47,31 @@ class TextNativeCellRectangles(NamedTuple):
 class TextHaarAnalysisPlan(NamedTuple):
     """Sparse authored cells retained behind the common Haar tensor."""
 
-    coverage: TextNativeCoverageRelation
-    coverage_cell_inverse: torch.Tensor
     rectangles: TextNativeCellRectangles
+    cell_densities: torch.Tensor
     query_grid_sizes: torch.Tensor
     level_counts: torch.Tensor
 
 
-def _authored_native_coverage_relation(
-    scene: AuthoredTextScene,
-    artifact: TextSceneArtifact,
-) -> TextNativeCoverageRelation:
-    """Join authored glyph records to immutable sparse coverage slabs."""
-
-    document_count = scene.integer_offsets.shape[0] - 1
-    device = scene.integer_values.device
-    bases = scene.integer_offsets[:document_count].to(torch.int64)
-    glyph_counts = scene.integer_values.index_select(0, bases + 2)
-    glyph_offsets = torch.cat(
-        (glyph_counts.new_zeros(1), glyph_counts.cumsum(0))
-    )
-    glyph_documents = torch.repeat_interleave(
-        torch.arange(document_count, dtype=torch.int64, device=device),
-        glyph_counts,
-    )
-    glyph_ordinals = torch.arange(
-        int(glyph_offsets[-1]), dtype=torch.int64, device=device
-    )
-    local_glyphs = glyph_ordinals - glyph_offsets.index_select(
-        0, glyph_documents
-    )
-    records = bases.index_select(0, glyph_documents) + 15 + local_glyphs * 3
-    phase_glyphs = scene.integer_values.index_select(0, records)
-    glyph_lefts = scene.integer_values.index_select(0, records + 1)
-    glyph_tops = scene.integer_values.index_select(0, records + 2)
-    coverage_starts = artifact.glyph_phase_coverage_offsets.index_select(
-        0, phase_glyphs
-    )
-    coverage_stops = artifact.glyph_phase_coverage_offsets.index_select(
-        0, phase_glyphs + 1
-    )
-    coverage_counts = coverage_stops - coverage_starts
-    coverage_glyphs = torch.repeat_interleave(glyph_ordinals, coverage_counts)
-    coverage_offsets = torch.cat(
-        (coverage_counts.new_zeros(1), coverage_counts.cumsum(0))
-    )
-    local_coverage = torch.arange(
-        int(coverage_offsets[-1]), dtype=torch.int64, device=device
-    ) - coverage_offsets.index_select(0, coverage_glyphs)
-    coverage_indices = coverage_starts.index_select(
-        0, coverage_glyphs
-    ) + local_coverage
-    channels = torch.arange(3, dtype=torch.int64, device=device)
-    occurrences = torch.repeat_interleave(coverage_indices, 3)
-    occurrence_glyphs = torch.repeat_interleave(coverage_glyphs, 3)
-    occurrence_channels = channels.repeat(coverage_indices.shape[0])
-    return TextNativeCoverageRelation(
-        document_ids=glyph_documents.index_select(0, occurrence_glyphs),
-        channels=occurrence_channels,
-        native_rows=(
-            glyph_tops.index_select(0, occurrence_glyphs)
-            + artifact.coverage_y.index_select(0, occurrences).to(torch.int64)
-        ),
-        native_columns=(
-            glyph_lefts.index_select(0, occurrence_glyphs)
-            + artifact.coverage_x.index_select(0, occurrences).to(torch.int64)
-        ),
-        coverage_indices=occurrences,
-    )
-
-
-def _native_cells(
-    coverage: TextNativeCoverageRelation,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    keys = torch.stack((
-        coverage.document_ids,
-        coverage.channels,
-        coverage.native_rows,
-        coverage.native_columns,
-    ), dim=1)
-    return torch.unique(keys, dim=0, sorted=True, return_inverse=True)
-
-
 def _query_center_preimage_rectangles(
     scene: AuthoredTextScene,
-    native_keys: torch.Tensor,
+    native_cells: TextNativeCellDensityRelation,
     query_grid_sizes: torch.Tensor,
 ) -> TextNativeCellRectangles:
     """Map native cells through the exact historical center-sampling law."""
 
-    documents = native_keys[:, 0]
-    channels = native_keys[:, 1]
-    native_rows = native_keys[:, 2].to(torch.float32)
-    native_columns = native_keys[:, 3].to(torch.float32)
+    channels = torch.arange(
+        3,
+        dtype=torch.int64,
+        device=native_cells.document_ids.device,
+    ).repeat(native_cells.document_ids.shape[0])
+    documents = torch.repeat_interleave(native_cells.document_ids, 3)
+    native_rows = torch.repeat_interleave(
+        native_cells.native_rows, 3
+    ).to(torch.float32)
+    native_columns = torch.repeat_interleave(
+        native_cells.native_columns, 3
+    ).to(torch.float32)
     bases = scene.integer_offsets.index_select(0, documents)
     scene_heights = scene.integer_values.index_select(
         0, bases + 7
@@ -182,7 +108,7 @@ def _query_center_preimage_rectangles(
         offsets_x + scales * (native_columns + 1.0 + channel_offsets * shifts_x)
     )
     sizes = query_grid_sizes.to(
-        device=native_keys.device, dtype=torch.int64
+        device=native_cells.document_ids.device, dtype=torch.int64
     )
     query_heights = sizes[:, 0].index_select(0, documents)
     query_widths = sizes[:, 1].index_select(0, documents)
@@ -311,10 +237,9 @@ def compile_text_haar_analysis_plan(
 ) -> TextHaarAnalysisPlan:
     """Lower glyph coverage to cells without enumerating coefficients."""
 
-    coverage = _authored_native_coverage_relation(scene, artifact)
-    native_keys, coverage_cell_inverse = _native_cells(coverage)
+    native_cells = reduce_authored_text_native_cell_densities(scene, artifact)
     rectangles = _query_center_preimage_rectangles(
-        scene, native_keys, query_grid_sizes
+        scene, native_cells, query_grid_sizes
     )
     sizes = query_grid_sizes.to(
         device=scene.integer_values.device, dtype=torch.int64
@@ -323,9 +248,8 @@ def compile_text_haar_analysis_plan(
         device=scene.integer_values.device, dtype=torch.int64
     )
     return TextHaarAnalysisPlan(
-        coverage,
-        coverage_cell_inverse,
         rectangles,
+        native_cells.channel_densities.flatten(),
         sizes,
         level_values,
     )
@@ -506,32 +430,10 @@ def materialize_requested_text_haar_values(
         levels=analysis.level_counts.index_select(0, request.document_ids),
     )
 
-    contrast = artifact.chromatic_contrast.to(torch.float32)
-    source_alpha = artifact.coverage_alpha.index_select(
-        0, analysis.coverage.coverage_indices
-    ).to(torch.float32) * contrast
-    alpha = torch.minimum(
-        source_alpha.new_full((), 255.0), torch.floor(source_alpha + 0.5)
-    )
-    transmittance = torch.clamp_min(
-        1.0 - alpha * (1.0 / 255.0),
-        1.0 / 255.0,
-    )
-    densities = torch.where(
-        alpha.eq(255.0),
-        alpha.new_full(alpha.shape, _TEXT_OPTICAL_DENSITY_MASK),
-        torch.floor(
-            -torch.log(transmittance) * _TEXT_OPTICAL_DENSITY_SCALE + 0.5
-        ),
-    ).to(torch.int64)
     rectangles = analysis.rectangles
-    cell_densities = rectangles.channels.new_zeros(
-        rectangles.channels.shape[0]
-    ).index_add(0, analysis.coverage_cell_inverse, densities)
-    cell_densities.clamp_max_(_TEXT_OPTICAL_DENSITY_MASK)
-    scalar_densities = cell_densities.to(torch.float32)
+    scalar_densities = analysis.cell_densities.to(torch.float32)
     cell_alpha = torch.where(
-        cell_densities.eq(_TEXT_OPTICAL_DENSITY_MASK),
+        analysis.cell_densities.eq((1 << 21) - 1),
         torch.ones_like(scalar_densities),
         1.0 - torch.exp(-scalar_densities / _TEXT_OPTICAL_DENSITY_SCALE),
     )
@@ -619,5 +521,4 @@ __all__ = [
     "materialize_requested_text_haar_values",
     "TextHaarAnalysisPlan",
     "TextNativeCellRectangles",
-    "TextNativeCoverageRelation",
 ]
