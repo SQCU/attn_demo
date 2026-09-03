@@ -22,7 +22,7 @@ from .header import (
     FiniteProductSourceDocumentPlan,
     FiniteProductChirpletFunctional,
     FiniteProductChirpletAnalysisPlan,
-    PackedFiniteProductRequestedSourceBlockRelation,
+    PackedFiniteProductRequestedSourceBlockPlan,
     PackedSampledFields,
     box_muller_normal,
     compile_finite_product_task_basis_document_plan,
@@ -33,7 +33,6 @@ from .header import (
     float_range,
     integer_range,
     mixed_stream_seed,
-    mixed_radix_coordinates,
     packed_sampled_field_geometry,
 )
 from .parametric_scenegraph import (
@@ -487,20 +486,35 @@ def _scan_pulse_coordinates(
     return (response + noise) * receiver_live
 
 
-def _pulse_echo_receiver_coordinates(
+def _pulse_echo_receiver_positions(
     domain_extents: torch.Tensor,
-    coordinates: torch.Tensor,
+    positions: torch.Tensor,
 ) -> torch.Tensor:
-    """Lower rank-four field coordinates to the acquisition trace domain."""
+    """Lower C-order field positions without a rank-four coordinate carrier."""
 
-    return torch.stack(
-        (
-            coordinates[:, 0],
-            coordinates[:, 1],
-            coordinates[:, 2] * domain_extents[3] + coordinates[:, 3],
-        ),
-        dim=1,
+    receiver_elements = torch.remainder(positions, domain_extents[3])
+    remaining = torch.div(
+        positions,
+        domain_extents[3],
+        rounding_mode="floor",
     )
+    receiver_rows = torch.remainder(remaining, domain_extents[2])
+    remaining = torch.div(
+        remaining,
+        domain_extents[2],
+        rounding_mode="floor",
+    )
+    fast_time = torch.remainder(remaining, domain_extents[1])
+    pulses = torch.div(
+        remaining,
+        domain_extents[1],
+        rounding_mode="floor",
+    )
+    return torch.stack((
+        pulses,
+        fast_time,
+        receiver_rows * domain_extents[3] + receiver_elements,
+    ), dim=1)
 
 
 def acquire_requested_pulse_echo_source_values(
@@ -509,14 +523,14 @@ def acquire_requested_pulse_echo_source_values(
         tuple[PulseEchoSample, ...],
         FiniteProductChirpletAnalysisPlan,
     ],
-    relation: PackedFiniteProductRequestedSourceBlockRelation,
+    relation: PackedFiniteProductRequestedSourceBlockPlan,
     device: torch.device,
 ) -> PackedSampledFields:
-    """Scan only the generic request's deduplicated pulse coordinates."""
+    """Scan the request's packed block-local pulse positions."""
 
     values = torch.empty(
         (
-            relation.unique_domain_coordinates.shape[0],
+            relation.source_domain_ordinals.shape[0],
             PULSE_ECHO_RUNTIME_SCALAR_COUNT,
         ),
         dtype=torch.float32,
@@ -533,14 +547,14 @@ def acquire_requested_pulse_echo_source_values(
             dtype=torch.int64,
             device=device,
         )
-        coordinates = relation.unique_domain_coordinates[start:stop].to(
+        positions = relation.source_domain_ordinals[start:stop].to(
             dtype=torch.int64,
             device=device,
         )
         values[start:stop] = _scan_pulse_coordinates(
             sample,
             source,
-            _pulse_echo_receiver_coordinates(domain_extents, coordinates),
+            _pulse_echo_receiver_positions(domain_extents, positions),
             device,
         )[:, None]
     return PackedSampledFields(
@@ -579,10 +593,7 @@ def materialize_pulse_echo_evaluation_sampled_fields(
         values[start:start + count] = _scan_pulse_coordinates(
             sample,
             source,
-            _pulse_echo_receiver_coordinates(
-                extents,
-                mixed_radix_coordinates(ordinals, extents),
-            ),
+            _pulse_echo_receiver_positions(extents, ordinals),
             device,
         )[:, None]
         start += count

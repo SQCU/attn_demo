@@ -48,15 +48,15 @@ from .finite_product_chirplet import (
     CompactFiniteProductCoefficientEmission,
     FiniteProductChirpletDocumentValueSelection,
     FiniteProductChirpletRequestedValuePlan,
-    PackedFiniteProductRequestedSourceBlockRelation,
+    PackedFiniteProductRequestedSourceBlockPlan,
     PackedFiniteProductBlockCoordinates,
     analyze_selected_finite_product_chirplets,
     compile_finite_product_chirplet_requested_values,
     compile_compact_finite_product_chirplet_structure,
-    finite_product_requested_source_block_relation,
+    finite_product_requested_source_block_plan,
     lower_compact_finite_product_emission_nodes,
     materialize_compact_finite_product_complete_rows,
-    restore_finite_product_requested_source_blocks,
+    apply_finite_product_source_block_boundary,
     unrank_compact_finite_product_emission_coordinates,
 )
 from .product_refinement import (
@@ -1148,10 +1148,10 @@ def compile_finite_product_task_basis_source_blocks(
         FiniteProductChirpletAnalysisPlan,
     ],
     request: FiniteProductTaskBasisValueRequest,
-) -> PackedFiniteProductRequestedSourceBlockRelation:
+) -> PackedFiniteProductRequestedSourceBlockPlan:
     """Lower one shared request through the fixed-block source support."""
 
-    return finite_product_requested_source_block_relation(
+    return finite_product_requested_source_block_plan(
         request.coefficient_values.block_positions,
         request.coefficient_values.block_offsets,
         request.coefficient_values.document_positions,
@@ -1166,20 +1166,18 @@ def materialize_requested_finite_product_task_basis_values(
         FiniteProductChirpletAnalysisPlan,
     ],
     request: FiniteProductTaskBasisValueRequest,
-    source_blocks: PackedFiniteProductRequestedSourceBlockRelation,
-    unique_source_values: PackedSampledFields,
+    source_blocks: PackedFiniteProductRequestedSourceBlockPlan,
+    source_values: PackedSampledFields,
 ) -> torch.Tensor:
     """Return requested coefficient values in the caller's exact row order."""
 
-    block_values, document_block_offsets = (
-        restore_finite_product_requested_source_blocks(
-            source_blocks,
-            unique_source_values,
-        )
+    block_values = apply_finite_product_source_block_boundary(
+        source_blocks,
+        source_values,
     )
     grouped_values = analyze_selected_finite_product_chirplets(
         block_values,
-        document_block_offsets,
+        source_blocks.request_block_offsets,
         plan.task_basis.analysis_plan,
         request.coefficient_values,
         request.complete_row_storage_positions.shape[0],

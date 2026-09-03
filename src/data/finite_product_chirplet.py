@@ -45,6 +45,8 @@ import math
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 from .haar import butterfly_fold, butterfly_unfold
@@ -66,6 +68,82 @@ PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY = 7201
 FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD = 7202
 CHIRP_RATE_Q16_DENOMINATOR = 1 << 16
 FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN = 0
+
+
+@triton.jit(
+    do_not_specialize=[
+        "block_count",
+        "block_value_count",
+        "document_count",
+    ],
+    do_not_specialize_on_alignment=["block_count", "block_value_count"],
+)
+def _lower_finite_product_source_blocks_kernel(
+    requested_block_ordinals,
+    requested_block_offsets,
+    domain_extents,
+    block_extents,
+    source_domain_ordinals,
+    boundary_mask,
+    block_count,
+    block_value_count,
+    document_count,
+    RANK: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    position = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    total = block_count * block_value_count
+    live = position < total
+    block = position // block_value_count
+    local = position - block * block_value_count
+    low = tl.zeros(position.shape, tl.int64)
+    high = document_count + tl.zeros(position.shape, tl.int64)
+    searching = live & (low < high)
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+        middle = (low + high) // 2
+        stop = tl.load(
+            requested_block_offsets + middle + 1,
+            mask=searching,
+            other=0,
+        )
+        before_stop = block < stop
+        low = tl.where(searching & ~before_stop, middle + 1, low)
+        high = tl.where(searching & before_stop, middle, high)
+        searching = live & (low < high)
+    document = low
+    remaining_block = tl.load(
+        requested_block_ordinals + block,
+        mask=live,
+        other=0,
+    ).to(tl.int64)
+    remaining_local = local
+    source_ordinal = tl.zeros(position.shape, tl.int64)
+    source_stride = tl.full(position.shape, 1, tl.int64)
+    inside = live
+    for axis_from_end in range(RANK):
+        axis = RANK - axis_from_end - 1
+        domain_extent = tl.load(
+            domain_extents + document * RANK + axis,
+            mask=live,
+            other=1,
+        ).to(tl.int64)
+        block_extent = tl.load(block_extents + axis).to(tl.int64)
+        grid_extent = (domain_extent + block_extent - 1) // block_extent
+        coordinate = (
+            remaining_block % grid_extent * block_extent
+            + remaining_local % block_extent
+        )
+        inside &= coordinate < domain_extent
+        source_ordinal += coordinate * source_stride
+        source_stride *= domain_extent
+        remaining_block = remaining_block // grid_extent
+        remaining_local = remaining_local // block_extent
+    tl.store(
+        source_domain_ordinals + position,
+        tl.where(inside, source_ordinal, 0),
+        mask=live,
+    )
+    tl.store(boundary_mask + position, inside, mask=live)
 
 
 class PackedFiniteProductBlockCoordinates(NamedTuple):
@@ -296,21 +374,20 @@ class FiniteProductChirpletRequestedValuePlan(NamedTuple):
     document_request_offsets: torch.Tensor
 
 
-class PackedFiniteProductRequestedSourceBlockRelation(NamedTuple):
-    """Packed rank-generic lowering from requested blocks to source positions.
+class PackedFiniteProductRequestedSourceBlockPlan(NamedTuple):
+    """Packed rank-generic source positions and terminal boundary mask.
 
     Requested fixed blocks are already unique, sorted, and disjoint within each
-    document. Source acquisition consumes their packed live coordinates in that
-    same block-major order; ``document_positions`` projects those offsets back
-    into the complete source plan. No inverse relation or document-named
-    sampled-value carrier is introduced.
+    document. Source acquisition consumes one scalar C-order position per
+    block-local cell in that same block-major order. Terminal cells carry a
+    safe source position plus an explicit false boundary mask; no rank-wide
+    coordinate candidate or inverse restoration relation exists.
     """
 
     document_positions: torch.Tensor
     geometry: sampled_fields.PackedSampledFieldGeometry
-    unique_domain_coordinates: torch.Tensor
-    unique_domain_ordinals: torch.Tensor
-    live_relation_positions: torch.Tensor
+    source_domain_ordinals: torch.Tensor
+    boundary_mask: torch.Tensor
     request_block_offsets: torch.Tensor
     block_extents: tuple[int, ...]
 
@@ -941,29 +1018,17 @@ def apply_finite_product_pyramid_inverse_values(
     return current
 
 
-def finite_product_requested_source_block_relation(
+def finite_product_requested_source_block_plan(
     requested_block_ordinals: torch.Tensor,
     requested_block_offsets: torch.Tensor,
     document_positions: torch.Tensor,
     source_geometry: sampled_fields.PackedSampledFieldGeometry,
     block_extents: torch.Tensor,
-) -> PackedFiniteProductRequestedSourceBlockRelation:
-    """Lower the request-active documents' blocks to one packed source read."""
+) -> PackedFiniteProductRequestedSourceBlockPlan:
+    """Lower requested blocks directly to packed ordinals and boundary masks."""
 
     extents = block_extents.to(dtype=torch.int64)
     block_value_count = int(torch.prod(extents))
-    local_coordinates = mixed_radix_coordinates(
-        torch.arange(
-            block_value_count,
-            dtype=torch.int64,
-            device=extents.device,
-        ),
-        extents,
-    )
-    coordinate_parts = []
-    ordinal_parts = []
-    live_position_parts = []
-    live_counts = []
     projected_document_positions = document_positions.to(
         dtype=torch.int64,
         device=extents.device,
@@ -972,49 +1037,47 @@ def finite_product_requested_source_block_relation(
         0,
         projected_document_positions,
     ).to(dtype=torch.int64, device=extents.device)
-    for document, domain in enumerate(domains):
-        requests = requested_block_ordinals[
-            requested_block_offsets[document]:requested_block_offsets[
-                document + 1
-            ]
-        ]
-        requested_blocks = requests.to(dtype=torch.int64, device=extents.device)
-        grid_extents = torch.div(
-            domain + extents - 1,
-            extents,
-            rounding_mode="floor",
-        )
-        block_coordinates = mixed_radix_coordinates(
-            requested_blocks,
-            grid_extents,
-        )
-        candidate_coordinates = (
-            block_coordinates[:, None, :] * extents[None, None, :]
-            + local_coordinates[None]
-        )
-        live = candidate_coordinates.lt(domain[None, None]).all(2).reshape(-1)
-        live_positions = torch.nonzero(live).flatten()
-        live_coordinates = candidate_coordinates.reshape(
-            -1,
-            domain.shape[0],
-        ).index_select(0, live_positions)
-        coordinate_parts.append(live_coordinates)
-        ordinal_parts.append(
-            mixed_radix_ordinals(live_coordinates, domain)
-        )
-        live_position_parts.append(live_positions)
-        live_counts.append(live_positions.shape[0])
-    count_device = extents.device
-    live_count_tensor = torch.tensor(
-        live_counts,
+    offsets = requested_block_offsets.to(
         dtype=torch.int64,
-        device=count_device,
+        device=extents.device,
     )
-    unique_domain_offsets = exclusive_prefix_offsets(live_count_tensor)
-    return PackedFiniteProductRequestedSourceBlockRelation(
+    blocks = requested_block_ordinals.to(
+        dtype=torch.int64,
+        device=extents.device,
+    )
+    position_count = blocks.shape[0] * block_value_count
+    source_domain_ordinals = torch.empty(
+        position_count,
+        dtype=torch.int64,
+        device=extents.device,
+    )
+    boundary_mask = torch.empty(
+        position_count,
+        dtype=torch.bool,
+        device=extents.device,
+    )
+    block = 256
+    _lower_finite_product_source_blocks_kernel[
+        (triton.cdiv(position_count, block),)
+    ](
+        blocks,
+        offsets,
+        domains,
+        extents,
+        source_domain_ordinals,
+        boundary_mask,
+        blocks.shape[0],
+        block_value_count,
+        domains.shape[0],
+        RANK=extents.shape[0],
+        BLOCK=block,
+        num_warps=8,
+    )
+    document_value_counts = offsets.diff() * block_value_count
+    return PackedFiniteProductRequestedSourceBlockPlan(
         document_positions=projected_document_positions,
         geometry=source_geometry._replace(
-            document_offsets=unique_domain_offsets,
+            document_offsets=exclusive_prefix_offsets(document_value_counts),
             domain_extents=domains,
             runtime_scalar_counts=(
                 source_geometry.runtime_scalar_counts.index_select(
@@ -1023,52 +1086,28 @@ def finite_product_requested_source_block_relation(
                 )
             ),
         ),
-        unique_domain_coordinates=torch.cat(coordinate_parts),
-        unique_domain_ordinals=torch.cat(ordinal_parts),
-        live_relation_positions=torch.cat(live_position_parts),
-        request_block_offsets=requested_block_offsets.to(
-            dtype=torch.int64,
-            device=count_device,
-        ),
+        source_domain_ordinals=source_domain_ordinals,
+        boundary_mask=boundary_mask,
+        request_block_offsets=offsets,
         block_extents=tuple(int(value) for value in extents),
     )
 
 
-def restore_finite_product_requested_source_blocks(
-    relation: PackedFiniteProductRequestedSourceBlockRelation,
-    unique_domain_values: sampled_fields.PackedSampledFields,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Restore all requested document blocks into one packed tensor."""
+def apply_finite_product_source_block_boundary(
+    plan: PackedFiniteProductRequestedSourceBlockPlan,
+    source_values: sampled_fields.PackedSampledFields,
+) -> torch.Tensor:
+    """Mask terminal cells and shape all requested blocks in one operation."""
 
-    block_value_count = math.prod(relation.block_extents)
-    document_blocks = []
-    document_count = relation.geometry.document_offsets.shape[0] - 1
-    for document in range(document_count):
-        unique_start = unique_domain_values.geometry.document_offsets[document]
-        unique_stop = unique_domain_values.geometry.document_offsets[document + 1]
-        request_start = relation.request_block_offsets[document]
-        request_stop = relation.request_block_offsets[document + 1]
-        block_count = int(request_stop - request_start)
-        live_values = unique_domain_values.values[unique_start:unique_stop]
-        document_blocks.append(
-            live_values.new_zeros(
-                block_count * block_value_count,
-                live_values.shape[1],
-            )
-            .index_copy(
-                0,
-                relation.live_relation_positions[unique_start:unique_stop],
-                live_values,
-            )
-            .reshape(
-                block_count,
-                *relation.block_extents,
-                live_values.shape[1],
-            )
-        )
-    return (
-        torch.cat(document_blocks),
-        relation.request_block_offsets,
+    values = torch.where(
+        plan.boundary_mask[:, None],
+        source_values.values,
+        source_values.values.new_zeros(()),
+    )
+    return values.reshape(
+        -1,
+        *plan.block_extents,
+        values.shape[1],
     )
 
 
@@ -1935,7 +1974,7 @@ __all__ = [
     "FiniteProductChirpletSynthesisAccumulator",
     "FiniteProductChirpletDocumentValueSelection",
     "FiniteProductChirpletRequestedValuePlan",
-    "PackedFiniteProductRequestedSourceBlockRelation",
+    "PackedFiniteProductRequestedSourceBlockPlan",
     "FiniteProductChirpletValueGenerator",
     "FiniteProductPyramidEmission",
     "FiniteProductPyramidRequestedValueRelation",
@@ -1949,6 +1988,7 @@ __all__ = [
     "analyze_selected_finite_product_chirplets",
     "accumulate_finite_product_chirplet_synthesis_span_",
     "allocate_finite_product_chirplet_synthesis_accumulator",
+    "apply_finite_product_source_block_boundary",
     "apply_finite_product_pyramid_inverse_values",
     "apply_finite_product_pyramid_requested_values",
     "apply_finite_product_pyramid_values",
@@ -1957,10 +1997,9 @@ __all__ = [
     "compile_finite_product_chirplet_requested_values",
     "compile_finite_product_pyramid_structure",
     "compile_finite_product_pyramid_requested_values",
-    "finite_product_requested_source_block_relation",
+    "finite_product_requested_source_block_plan",
     "lower_compact_finite_product_emission_nodes",
     "materialize_compact_finite_product_complete_rows",
     "recovered_finite_product_chirplet_functional",
-    "restore_finite_product_requested_source_blocks",
     "unrank_compact_finite_product_emission_coordinates",
 ]

@@ -14,7 +14,7 @@ from .header import (
     FiniteProductSourceDocumentPlan,
     FiniteProductChirpletFunctional,
     FiniteProductChirpletAnalysisPlan,
-    PackedFiniteProductRequestedSourceBlockRelation,
+    PackedFiniteProductRequestedSourceBlockPlan,
     PackedSampledFieldGeometry,
     PackedSampledFields,
     box_muller_normal,
@@ -282,14 +282,14 @@ def acquire_requested_motion_source_values(
         tuple[ParametricSceneSample, ...],
         FiniteProductChirpletAnalysisPlan,
     ],
-    relation: PackedFiniteProductRequestedSourceBlockRelation,
+    relation: PackedFiniteProductRequestedSourceBlockPlan,
     device: torch.device,
 ) -> PackedSampledFields:
-    """Render only the generic request's deduplicated motion coordinates."""
+    """Render the request's packed block-local motion positions."""
 
     values = torch.empty(
         (
-            relation.unique_domain_ordinals.shape[0],
+            relation.source_domain_ordinals.shape[0],
             MOTION_RUNTIME_SCALAR_COUNT,
         ),
         dtype=torch.float32,
@@ -303,7 +303,7 @@ def acquire_requested_motion_source_values(
         stop = relation.geometry.document_offsets[active_document + 1]
         values[start:stop] = _motion_field_positions(
             sample,
-            relation.unique_domain_ordinals[start:stop],
+            relation.source_domain_ordinals[start:stop],
             device,
         )
     return PackedSampledFields(
