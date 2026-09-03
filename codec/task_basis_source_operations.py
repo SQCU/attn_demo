@@ -1245,6 +1245,7 @@ def _planned_haar_task_basis_value_request(
     return HaarTaskBasisValueRequest(
         addresses=selection.rows.addresses,
         document_ids=selection.rows.document_ids,
+        complete_row_positions=selection.rows.complete_row_positions,
     )
 
 

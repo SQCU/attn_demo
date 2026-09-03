@@ -44,10 +44,15 @@ class HaarTaskBasisSourcePlan(NamedTuple):
 
 
 class HaarTaskBasisValueRequest(NamedTuple):
-    """Requested source-authored addresses in caller row order."""
+    """Requested source-authored row identities in caller order.
+
+    The document-local complete-row ordinal survives active-document
+    projection unchanged; packed physical storage positions do not.
+    """
 
     addresses: torch.Tensor
     document_ids: torch.Tensor
+    complete_row_positions: torch.Tensor
 
 
 def haar_coefficient_row_boundary(

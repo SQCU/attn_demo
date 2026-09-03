@@ -4,10 +4,10 @@ Sparse native glyph cells are reduced by document and authored lattice
 coordinate before any query geometry is applied. Chromatic channels remain
 value lanes through that reduction. Each reduced cell is mapped on demand to
 the exact half-open interval of query-grid pixel centers that the historical
-inverse sampler assigns to it. One accelerator pass hash-matches parallel
-dyadic events to already-selected unique Haar rows and accumulates exact
-interval weights; it never materializes an incidence relation or expands
-rectangle area.
+inverse sampler assigns to it. One accelerator pass matches parallel dyadic
+events through the selected scalar complete-row identity and
+accumulates closed-form exact-dyadic interval weights; it never materializes
+an incidence relation, an address-key relation, or an expanded rectangle.
 """
 
 from __future__ import annotations
@@ -20,11 +20,10 @@ import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
 from .header import (
-    accumulate_selected_haar_rectangle_hashed_event_tl,
+    accumulate_selected_dyadic_haar_rectangle_event_tl,
+    exclusive_prefix_offsets,
     HaarTaskBasisValueRequest,
-    INVERSE_SQRT2,
-    requested_haar_rectangle_weights,
-    selected_haar_address_hash_table,
+    index_basis_complete_row_members,
 )
 from .sparse_renderers.text import AuthoredTextScene
 from .text_native_coverage_triton import (
@@ -48,11 +47,14 @@ class TextHaarAnalysisPlan(NamedTuple):
 
 
 @triton.jit(
-    do_not_specialize=["documents"],
+    do_not_specialize=["selected_count", "documents"],
+    do_not_specialize_on_alignment=["selected_count"],
 )
 def _accumulate_selected_text_haar_events_kernel(
-    selected_keys,
-    selected_hash_positions,
+    selected_complete_row_positions,
+    selected_member_positions,
+    selected_count,
+    complete_row_origins,
     native_cell_count,
     native_cell_documents,
     native_cell_rows,
@@ -67,9 +69,6 @@ def _accumulate_selected_text_haar_events_kernel(
     documents,
     OPTICAL_DENSITY_MASK: tl.constexpr,
     OPTICAL_DENSITY_SCALE: tl.constexpr,
-    INVERSE_SQRT2_TL: tl.constexpr,
-    MAXIMUM_LEVEL_COUNT: tl.constexpr,
-    SELECTED_HASH_MASK: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     cell = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -218,10 +217,11 @@ def _accumulate_selected_text_haar_events_kernel(
             other=0,
         ).to(tl.float32) * (1.0 / 255.0)
         delta = alpha * (foreground_channel - background_channel)
-        accumulate_selected_haar_rectangle_hashed_event_tl(
-            selected_keys,
-            selected_hash_positions,
-            SELECTED_HASH_MASK,
+        accumulate_selected_dyadic_haar_rectangle_event_tl(
+            selected_complete_row_positions,
+            selected_member_positions,
+            selected_count,
+            complete_row_origins,
             document,
             channel,
             row_start,
@@ -235,8 +235,6 @@ def _accumulate_selected_text_haar_events_kernel(
             event,
             output_values,
             live_document,
-            INVERSE_SQRT2_TL,
-            MAXIMUM_LEVEL_COUNT,
         )
         cell += stride
         visiting = cell < cell_count
@@ -278,29 +276,53 @@ def materialize_requested_text_haar_values(
 ) -> torch.Tensor:
     """Stream selected sparse-cell moments into requested Haar rows."""
 
-    request_keys = torch.cat(
-        (request.document_ids[:, None], request.addresses), dim=1
-    )
     request_sizes = analysis.query_grid_sizes.index_select(
         0, request.document_ids
     )
     request_rgb = solid_rgb_uint8.index_select(
         0, request.document_ids
     ).to(torch.float32) * (1.0 / 255.0)
-    background_scales = requested_haar_rectangle_weights(
-        request.addresses,
-        request.addresses.new_zeros(request.addresses.shape[0]),
-        request_sizes[:, 0],
-        request.addresses.new_zeros(request.addresses.shape[0]),
-        request_sizes[:, 1],
-        raster_height=request_sizes[:, 0],
-        raster_width=request_sizes[:, 1],
-        levels=analysis.level_counts.index_select(0, request.document_ids),
-        maximum_level_count=analysis.maximum_level_count,
+    request_levels = analysis.level_counts.index_select(
+        0, request.document_ids
+    )
+    root_widths = torch.bitwise_right_shift(
+        request_sizes[:, 1], request_levels
+    )
+    # Complete-row ordinals are document-local and therefore survive the
+    # request-active document projection.  Historical explicit root authoring
+    # alone enumerated roots in Morton order; the compact plane and this direct
+    # functional use the canonical row-major root ordinal. Detail-plane source
+    # ordinals already have that canonical order.
+    canonical_local_positions = torch.where(
+        request.addresses[:, 0].eq(0),
+        request.addresses[:, 1] * root_widths + request.addresses[:, 2],
+        request.complete_row_positions,
+    )
+    complete_row_origins = exclusive_prefix_offsets(
+        analysis.query_grid_sizes.prod(1)
+    )
+    selected_complete_row_positions = (
+        complete_row_origins.index_select(0, request.document_ids)
+        + canonical_local_positions
+    )
+    selected_index = index_basis_complete_row_members(
+        selected_complete_row_positions
+    )
+    root_spans = torch.bitwise_left_shift(
+        torch.ones_like(request_levels), request_levels
+    )
+    # Every root covers a 2**L by 2**L leaf square, independent of how many
+    # odd or non-square cells the root grid contains. Its constant-field inner
+    # product is sqrt(2**L * 2**L) == 2**L; every detail coefficient is zero.
+    background_scales = torch.where(
+        request.addresses[:, 0].eq(0),
+        root_spans.to(torch.float32),
+        torch.zeros_like(root_spans, dtype=torch.float32),
     )
 
-    selected_hash_positions = selected_haar_address_hash_table(request_keys)
-    selected_deltas = request_rgb.new_zeros((request_keys.shape[0], 3))
+    selected_deltas = request_rgb.new_zeros(
+        (request.addresses.shape[0], 3)
+    )
     native_cells = analysis.native_cells
     block = 64
     cell_programs = min(
@@ -310,8 +332,10 @@ def materialize_requested_text_haar_values(
     _accumulate_selected_text_haar_events_kernel[
         (cell_programs, 3, 1 + 3 * analysis.maximum_level_count)
     ](
-        request_keys,
-        selected_hash_positions,
+        selected_index.storage_positions,
+        selected_index.member_positions,
+        selected_index.storage_positions.shape[0],
+        complete_row_origins,
         native_cells.logical_count,
         native_cells.document_ids,
         native_cells.native_rows,
@@ -326,9 +350,6 @@ def materialize_requested_text_haar_values(
         analysis.query_grid_sizes.shape[0],
         OPTICAL_DENSITY_MASK=(1 << 21) - 1,
         OPTICAL_DENSITY_SCALE=_TEXT_OPTICAL_DENSITY_SCALE,
-        INVERSE_SQRT2_TL=INVERSE_SQRT2,
-        MAXIMUM_LEVEL_COUNT=analysis.maximum_level_count,
-        SELECTED_HASH_MASK=selected_hash_positions.shape[0] - 1,
         BLOCK=block,
         num_warps=4,
     )

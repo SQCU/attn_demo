@@ -80,8 +80,7 @@ from .haar import (
     synthesize_packed_haar_coefficients_,
 )
 from .selected_haar_rectangle_accumulation import (
-    accumulate_selected_haar_rectangle_hashed_event_tl,
-    selected_haar_address_hash_table,
+    accumulate_selected_dyadic_haar_rectangle_event_tl,
 )
 from .haar_task_basis import (
     haar_coefficient_row_boundary,
@@ -666,8 +665,7 @@ __all__ = [
     "plane_morton_order",
     "restore_finite_product_requested_source_blocks",
     "accumulate_packed_haar_coefficients_",
-    "accumulate_selected_haar_rectangle_hashed_event_tl",
-    "selected_haar_address_hash_table",
+    "accumulate_selected_dyadic_haar_rectangle_event_tl",
     "requested_haar_rectangle_weights",
     "synthesize_packed_haar_coefficients_",
     "critical_epsilon_field",
