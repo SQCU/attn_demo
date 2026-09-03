@@ -229,13 +229,6 @@ def _requested_haar_rectangle_weights_kernel(
     tl.store(output + position, weight, mask=live)
 
 
-class HaarPopulationBandStatistics(NamedTuple):
-    """Complete scalar count and squared mass by coarse-to-fine band."""
-
-    sum_squares: torch.Tensor
-    scalar_counts: torch.Tensor
-
-
 class PackedHaarAnalysisSchedule(NamedTuple):
     """Source-neutral packed low/low layers for heterogeneous Haar depths."""
 
@@ -1010,124 +1003,6 @@ def synthesize_packed_haar_coefficients_(
         )
 
 
-def haar_population_band_statistics(
-    sampled_fields: PackedSampledFields,
-    schedule: PackedHaarAnalysisSchedule,
-) -> HaarPopulationBandStatistics:
-    """Measure every complete Haar band by unitary packed energy telescoping."""
-
-    values = sampled_fields.values.contiguous()
-    geometry = sampled_fields.geometry
-    levels = schedule.level_counts
-    maximum_level_count = schedule.maximum_level_count
-    sum_squares = torch.zeros(
-        maximum_level_count + 1,
-        dtype=torch.float64,
-        device=values.device,
-    )
-    scalar_counts = torch.zeros(
-        maximum_level_count + 1,
-        dtype=torch.int64,
-        device=values.device,
-    )
-    runtime_scalar_counts = geometry.runtime_scalar_counts.to(
-        dtype=torch.int64,
-        device=values.device,
-    )
-    document_count = levels.shape[0]
-    document_positions = torch.arange(
-        document_count,
-        dtype=torch.int64,
-        device=values.device,
-    )
-    pyramid_values = _packed_haar_approximation_pyramid(
-        values,
-        schedule,
-    )
-
-    native_offsets = schedule.layer_document_offsets[0]
-    native_documents = torch.repeat_interleave(
-        document_positions,
-        native_offsets.diff(),
-        output_size=schedule.layer_value_counts[0],
-    )
-    native_energy = sum_squares.new_zeros(document_count).index_add(
-        0,
-        native_documents,
-        values.to(torch.float64).square().sum(1),
-    )
-    native_counts = native_offsets.diff() * runtime_scalar_counts
-    native_roots = levels.eq(0)
-    sum_squares[0] = native_energy[native_roots].sum()
-    scalar_counts[0] = native_counts[native_roots].sum()
-
-    for analysis_step in range(maximum_level_count):
-        active = levels.gt(analysis_step)
-        before_offsets = schedule.layer_document_offsets[analysis_step]
-        before_value_count = schedule.layer_value_counts[analysis_step]
-        if analysis_step == 0:
-            before_values = values
-            before_energy = native_energy
-            before_counts = native_counts
-        else:
-            before_value_origin = sum(
-                schedule.layer_value_counts[1:analysis_step]
-            )
-            before_values = pyramid_values.narrow(
-                0,
-                before_value_origin,
-                before_value_count,
-            )
-            before_documents = torch.repeat_interleave(
-                document_positions,
-                before_offsets.diff(),
-                output_size=before_value_count,
-            )
-            before_energy = sum_squares.new_zeros(document_count).index_add(
-                0,
-                before_documents,
-                before_values.to(torch.float64).square().sum(1),
-            )
-            before_counts = before_offsets.diff() * runtime_scalar_counts
-
-        after_offsets = schedule.layer_document_offsets[analysis_step + 1]
-        after_value_count = schedule.layer_value_counts[analysis_step + 1]
-        after_value_origin = sum(
-            schedule.layer_value_counts[1:analysis_step + 1]
-        )
-        after_values = pyramid_values.narrow(
-            0,
-            after_value_origin,
-            after_value_count,
-        )
-        after_documents = torch.repeat_interleave(
-            document_positions,
-            after_offsets.diff(),
-            output_size=after_value_count,
-        )
-        after_energy = sum_squares.new_zeros(document_count).index_add(
-            0,
-            after_documents,
-            after_values.to(torch.float64).square().sum(1),
-        )
-        after_counts = after_offsets.diff() * runtime_scalar_counts
-        bands = levels[active] - analysis_step
-        sum_squares.index_add_(
-            0,
-            bands,
-            (before_energy - after_energy)[active],
-        )
-        scalar_counts.index_add_(
-            0,
-            bands,
-            (before_counts - after_counts)[active],
-        )
-        terminal = levels.eq(analysis_step + 1)
-        sum_squares[0] += after_energy[terminal].sum()
-        scalar_counts[0] += after_counts[terminal].sum()
-    return HaarPopulationBandStatistics(sum_squares, scalar_counts)
-
-
 def requested_haar_rectangle_weights(
     addresses: torch.Tensor,
     row_starts: torch.Tensor,
@@ -1190,8 +1065,6 @@ __all__ = [
     "INVERSE_SQRT2",
     "accumulate_packed_haar_coefficients_",
     "analyze_requested_haar_sampled_fields",
-    "haar_population_band_statistics",
-    "HaarPopulationBandStatistics",
     "packed_haar_analysis_schedule",
     "PackedHaarAnalysisSchedule",
     "butterfly_fold",
