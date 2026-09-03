@@ -8,6 +8,7 @@ import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
 from src.data.sources.dragonviews import (
+    DRAGON_FIELD_RASTER_BLOCK,
     DRAGON_ICOSAHEDRON_INRADIUS,
     DRAGON_ROLL_INNER_RADIUS,
     DRAGON_ROLL_OUTER_RADIUS,
@@ -15,6 +16,7 @@ from src.data.sources.dragonviews import (
     DRAGON_SHELL_HALF_THICKNESS,
     DRAGON_SHELL_SOFTNESS,
     DragonExecutionGeometry,
+    PackedDragonLatticeExecution,
     PARAM_NAMES,
 )
 from src.data.ragged_search_triton import find_ragged_segment
@@ -32,7 +34,11 @@ _COLORS = PARAM_NAMES.index("c0")
 _PHASE = PARAM_NAMES.index("gphase")
 
 
-@triton.jit(do_not_specialize=["document_count"])
+@triton.jit(do_not_specialize=[
+    "block_origin",
+    "document_origin",
+    "document_count",
+])
 def _dragon_field_packed_lattice_kernel(
     lattice_block_offsets,
     lattice_document_offsets,
@@ -42,6 +48,8 @@ def _dragon_field_packed_lattice_kernel(
     crinkle,
     planes,
     output,
+    block_origin,
+    document_origin,
     document_count,
     parameter_stride: tl.constexpr,
     turns_position: tl.constexpr,
@@ -67,16 +75,21 @@ def _dragon_field_packed_lattice_kernel(
 ):
     lane = tl.arange(0, block)
     program = tl.program_id(0)
+    source_program = program + block_origin
     document = find_ragged_segment(
         lattice_block_offsets,
         document_count,
-        program + tl.zeros((1,), tl.int64),
+        source_program + tl.zeros((1,), tl.int64),
         tl.full((1,), True, tl.int1),
     )
     document_block_start = tl.load(lattice_block_offsets + document)
-    local_point = (program - document_block_start) * block + lane
-    document_start = tl.load(lattice_document_offsets + document)
-    document_stop = tl.load(lattice_document_offsets + document + 1)
+    local_point = (source_program - document_block_start) * block + lane
+    document_start = (
+        tl.load(lattice_document_offsets + document) - document_origin
+    )
+    document_stop = (
+        tl.load(lattice_document_offsets + document + 1) - document_origin
+    )
     point = document_start + local_point
     live_point = point < document_stop
     height = tl.load(lattice_heights + document).to(tl.float32)
@@ -232,43 +245,38 @@ def _dragon_field_packed_lattice_kernel(
 def sample_packed_lattices(
     geometry: DragonExecutionGeometry,
     parameters: torch.Tensor,
-    shapes: tuple[tuple[int, int], ...],
+    execution: PackedDragonLatticeExecution,
 ) -> torch.Tensor:
     """Evaluate ragged rectangular fields in one coordinate-native launch."""
 
-    block = 256
-    block_offsets = [0]
-    document_offsets = [0]
-    for height, width in shapes:
-        count = height * width
-        block_offsets.append(
-            block_offsets[-1] + triton.cdiv(count, block)
-        )
-        document_offsets.append(document_offsets[-1] + count)
     device = parameters.device
+    block_origin = execution.block_offset_values[execution.document_begin]
+    block_limit = execution.block_offset_values[execution.document_limit]
+    document_origin = execution.document_offset_values[
+        execution.document_begin
+    ]
+    document_limit = execution.document_offset_values[
+        execution.document_limit
+    ]
     output = torch.empty(
-        (document_offsets[-1], 3),
+        (document_limit - document_origin, 3),
         dtype=parameters.dtype,
         device=device,
     )
-    _dragon_field_packed_lattice_kernel[(block_offsets[-1],)](
-        torch.tensor(block_offsets, dtype=torch.int64, device=device),
-        torch.tensor(document_offsets, dtype=torch.int64, device=device),
-        torch.tensor(
-            tuple(height for height, _ in shapes),
-            dtype=torch.int32,
-            device=device,
-        ),
-        torch.tensor(
-            tuple(width for _, width in shapes),
-            dtype=torch.int32,
-            device=device,
-        ),
+    _dragon_field_packed_lattice_kernel[(
+        block_limit - block_origin,
+    )](
+        execution.block_offsets,
+        execution.document_offsets,
+        execution.heights,
+        execution.widths,
         parameters,
         geometry.crinkle_grid,
         geometry.planes,
         output,
-        document_count=len(shapes),
+        block_origin=block_origin,
+        document_origin=document_origin,
+        document_count=execution.heights.shape[0],
         parameter_stride=parameters.shape[1],
         turns_position=_TURNS,
         amplitude_position=_AMPLITUDE,
@@ -289,7 +297,7 @@ def sample_packed_lattices(
         crinkle_resolution=geometry.crinkle_grid.shape[0],
         winding_count=geometry.winding_count,
         plane_count=geometry.planes.shape[0],
-        block=block,
+        block=DRAGON_FIELD_RASTER_BLOCK,
         num_warps=8,
     )
     return output

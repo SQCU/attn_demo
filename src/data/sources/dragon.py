@@ -86,6 +86,8 @@ class DragonHaarSourcePlan(NamedTuple):
     documents: tuple[DragonHaarDocumentAuthority, ...]
     source_shapes: torch.Tensor
     analysis_schedule: PackedHaarAnalysisSchedule
+    render_execution: dragonviews.PackedDragonLatticeExecution
+    parameters: torch.Tensor
 
 
 def dragon_source_configuration_from_mapping(
@@ -323,10 +325,8 @@ def plan_dragon_haar_source(
         _dragon_haar_document_authority(source, source_identity, levels)
         for source_identity in source_identities
     )
-    shapes = torch.tensor(
-        tuple(document.shape for document in documents),
-        dtype=torch.int64,
-    )
+    shape_values = tuple(document.shape for document in documents)
+    shapes = torch.tensor(shape_values, dtype=torch.int64)
     return DragonHaarSourcePlan(
         documents=documents,
         source_shapes=shapes,
@@ -339,6 +339,11 @@ def plan_dragon_haar_source(
             ),
             source.execution.device,
         ),
+        render_execution=dragonviews.packed_dragon_lattice_execution(
+            shape_values,
+            source.execution.device,
+        ),
+        parameters=_dragon_documents_parameters(source, documents),
     )
 
 
@@ -401,8 +406,8 @@ def materialize_dragon_evaluation_sampled_fields(
 
     values = sample_packed_lattices(
         source.execution.geometry,
-        _dragon_documents_parameters(source, plan.documents),
-        tuple(document.shape for document in plan.documents),
+        plan.parameters,
+        plan.render_execution,
     )
     return PackedSampledFields(
         values.to(
@@ -421,6 +426,36 @@ def materialize_dragon_evaluation_sampled_fields(
     )
 
 
+def _select_dragon_haar_source_plan_interval(
+    plan: DragonHaarSourcePlan,
+    document_interval: tuple[int, int],
+) -> DragonHaarSourcePlan:
+    """Project retained acquisition operands through one contiguous span."""
+
+    begin, limit = document_interval
+    match begin, limit:
+        case 0, full_limit if full_limit == len(plan.documents):
+            return plan
+        case _:
+            positions = tuple(range(begin, limit))
+            return plan._replace(
+                documents=plan.documents[begin:limit],
+                source_shapes=plan.source_shapes[begin:limit],
+                analysis_schedule=select_packed_haar_analysis_schedule_documents(
+                    plan.analysis_schedule,
+                    positions,
+                ),
+                render_execution=(
+                    dragonviews.select_packed_dragon_lattice_execution_interval(
+                        plan.render_execution,
+                        begin,
+                        limit,
+                    )
+                ),
+                parameters=plan.parameters[begin:limit],
+            )
+
+
 def materialize_requested_dragon_haar_values(
     source: DragonSource,
     plan: DragonHaarSourcePlan,
@@ -429,20 +464,11 @@ def materialize_requested_dragon_haar_values(
 ) -> torch.Tensor:
     """Analyze the caller-declared contiguous planned-document interval."""
 
-    begin, limit = document_interval
-    match begin, limit:
-        case 0, full_limit if full_limit == len(plan.documents):
-            acquisition_plan = plan
-        case _:
-            positions = tuple(range(begin, limit))
-            acquisition_plan = plan._replace(
-                documents=plan.documents[begin:limit],
-                source_shapes=plan.source_shapes[begin:limit],
-                analysis_schedule=select_packed_haar_analysis_schedule_documents(
-                    plan.analysis_schedule,
-                    positions,
-                ),
-            )
+    begin, _ = document_interval
+    acquisition_plan = _select_dragon_haar_source_plan_interval(
+        plan,
+        document_interval,
+    )
     sampled_fields = materialize_dragon_evaluation_sampled_fields(
         source,
         acquisition_plan,

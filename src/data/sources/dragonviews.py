@@ -15,6 +15,7 @@ DRAGON_ROLL_OUTER_RADIUS = 0.99
 DRAGON_SHEET_HEIGHT = 1.70
 DRAGON_ICOSAHEDRON_INRADIUS = 0.7946544722917661
 DRAGON_CRINKLE_DISTANCE_SCALE = 0.045
+DRAGON_FIELD_RASTER_BLOCK = 256
 
 
 class UniformDragonParameterInterval(NamedTuple):
@@ -37,6 +38,88 @@ class DragonExecutionGeometry(NamedTuple):
     crinkle_grid: torch.Tensor
     planes: torch.Tensor
     winding_count: int
+
+
+class PackedDragonLatticeExecution(NamedTuple):
+    """Immutable device operands for one packed ragged raster invocation."""
+
+    block_offsets: torch.Tensor
+    document_offsets: torch.Tensor
+    heights: torch.Tensor
+    widths: torch.Tensor
+    block_offset_values: tuple[int, ...]
+    document_offset_values: tuple[int, ...]
+    document_begin: int
+    document_limit: int
+
+
+def packed_dragon_lattice_execution(
+    shapes: tuple[tuple[int, int], ...],
+    device: torch.device,
+) -> PackedDragonLatticeExecution:
+    """Compile the O(document) renderer relation once from planned shapes."""
+
+    block_offsets = [0]
+    document_offsets = [0]
+    for height, width in shapes:
+        count = height * width
+        block_offsets.append(
+            block_offsets[-1]
+            + (count + DRAGON_FIELD_RASTER_BLOCK - 1)
+            // DRAGON_FIELD_RASTER_BLOCK
+        )
+        document_offsets.append(document_offsets[-1] + count)
+    return PackedDragonLatticeExecution(
+        block_offsets=torch.tensor(
+            block_offsets,
+            dtype=torch.int64,
+            device=device,
+        ),
+        document_offsets=torch.tensor(
+            document_offsets,
+            dtype=torch.int64,
+            device=device,
+        ),
+        heights=torch.tensor(
+            tuple(height for height, _ in shapes),
+            dtype=torch.int32,
+            device=device,
+        ),
+        widths=torch.tensor(
+            tuple(width for _, width in shapes),
+            dtype=torch.int32,
+            device=device,
+        ),
+        block_offset_values=tuple(block_offsets),
+        document_offset_values=tuple(document_offsets),
+        document_begin=0,
+        document_limit=len(shapes),
+    )
+
+
+def select_packed_dragon_lattice_execution_interval(
+    execution: PackedDragonLatticeExecution,
+    begin: int,
+    limit: int,
+) -> PackedDragonLatticeExecution:
+    """Slice and rebase a contiguous document interval without replanning."""
+
+    document_count = execution.heights.shape[0]
+    match begin, limit:
+        case 0, full_limit if full_limit == document_count:
+            return execution
+        case _:
+            pass
+    absolute_begin = execution.document_begin + begin
+    absolute_limit = execution.document_begin + limit
+    return execution._replace(
+        block_offsets=execution.block_offsets[begin:limit + 1],
+        document_offsets=execution.document_offsets[begin:limit + 1],
+        heights=execution.heights[begin:limit],
+        widths=execution.widths[begin:limit],
+        document_begin=absolute_begin,
+        document_limit=absolute_limit,
+    )
 
 
 PARAM_NAMES = (
@@ -197,15 +280,19 @@ def draw_params(
 
 __all__ = [
     "DRAGON_ICOSAHEDRON_INRADIUS",
+    "DRAGON_FIELD_RASTER_BLOCK",
     "DRAGON_ROLL_INNER_RADIUS",
     "DRAGON_ROLL_OUTER_RADIUS",
     "DRAGON_SHEET_HEIGHT",
     "DRAGON_SHELL_HALF_THICKNESS",
     "DRAGON_SHELL_SOFTNESS",
     "DragonExecutionGeometry",
+    "PackedDragonLatticeExecution",
     "DragonSheetParameterLaw",
     "PARAM_NAMES",
     "UniformDragonParameterInterval",
     "dragon_execution_geometry",
     "draw_params",
+    "packed_dragon_lattice_execution",
+    "select_packed_dragon_lattice_execution_interval",
 ]
