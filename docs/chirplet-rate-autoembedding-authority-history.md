@@ -1841,6 +1841,12 @@ the ledger above:
   source-group tensor additions and iterative offsets pack are deleted, while
   the packet boundary retains its one shared packed stage-to-affine-family
   projection.
+- Revision `c118d7d0` closes **DRAGON-02**. One packed renderer maps its program
+  ordinal through compact document block offsets and computes local raster
+  ordinal, row, column, aspect-normalized coordinates, and the parametric field
+  in-kernel. Python point chunks, raster-area-sized coordinate/owner tensors,
+  and the unused generic point-rendering fallback are deleted. The remaining
+  planning-time retention work is the separately open **DRAGON-01**.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
