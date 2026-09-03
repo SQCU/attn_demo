@@ -676,9 +676,16 @@ def _compact_haar_insert_activation_tl(
         & table_mask.to(tl.uint64)
     ).to(tl.int64)
     pending = tl.full(key.shape, True, tl.int1)
+    empty_key = tl.full(key.shape, -1, tl.int64)
     while tl.sum(pending.to(tl.int32), axis=0) > 0:
-        previous = tl.atomic_cas(table_keys + slot, -1, key)
-        matched = pending & ((previous == -1) | (previous == key))
+        previous = tl.atomic_cas(
+            table_keys + slot,
+            empty_key,
+            key.to(tl.int64),
+        )
+        matched = pending & (
+            (previous == empty_key) | (previous == key)
+        )
         tl.atomic_min(
             table_activation_ranks + slot,
             activation_rank,
