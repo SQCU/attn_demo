@@ -17,6 +17,7 @@ from dc_attention.sparse_keyed_segmented_reduce import (
 )
 from triton.language.extra.cuda import libdevice
 
+from .ragged_search_triton import find_inclusive_prefix, find_ragged_segment
 from .sparse_renderers.text import AuthoredTextScene
 from .text_scene_artifact import TextSceneArtifact
 
@@ -32,36 +33,6 @@ class TextNativeCellDensityRelation(NamedTuple):
     native_rows: torch.Tensor
     native_columns: torch.Tensor
     channel_densities: torch.Tensor
-
-
-@triton.jit
-def _find_segment(offsets, segment_count, index, active):
-    low = tl.zeros(index.shape, tl.int64)
-    high = segment_count.to(tl.int64) + tl.zeros(index.shape, tl.int64)
-    searching = active & (low < high)
-    while tl.sum(searching.to(tl.int32), axis=0) > 0:
-        middle = (low + high) // 2
-        stop = tl.load(offsets + middle + 1, mask=searching, other=0)
-        before_stop = index < stop
-        low = tl.where(searching & ~before_stop, middle + 1, low)
-        high = tl.where(searching & before_stop, middle, high)
-        searching = active & (low < high)
-    return low
-
-
-@triton.jit
-def _find_inclusive_prefix(prefix, segment_count, index, active):
-    low = tl.zeros(index.shape, tl.int64)
-    high = segment_count.to(tl.int64) + tl.zeros(index.shape, tl.int64)
-    searching = active & (low < high)
-    while tl.sum(searching.to(tl.int32), axis=0) > 0:
-        middle = (low + high) // 2
-        stop = tl.load(prefix + middle, mask=searching, other=0)
-        before_stop = index < stop
-        low = tl.where(searching & ~before_stop, middle + 1, low)
-        high = tl.where(searching & before_stop, middle, high)
-        searching = active & (low < high)
-    return low
 
 
 @triton.jit(
@@ -80,7 +51,7 @@ def _count_glyph_coverage_kernel(
 ):
     glyph = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = glyph < glyphs
-    document = _find_segment(glyph_offsets, documents, glyph, live)
+    document = find_ragged_segment(glyph_offsets, documents, glyph, live)
     local_glyph = glyph - tl.load(
         glyph_offsets + document,
         mask=live,
@@ -135,7 +106,7 @@ def _emit_native_cell_density_kernel(
 ):
     candidate = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = candidate < candidates
-    glyph = _find_inclusive_prefix(
+    glyph = find_inclusive_prefix(
         glyph_candidate_prefix,
         glyphs,
         candidate,
@@ -147,7 +118,7 @@ def _emit_native_cell_density_kernel(
         other=0,
     )
     local_coverage = candidate - glyph_begin
-    document = _find_segment(glyph_offsets, documents, glyph, live)
+    document = find_ragged_segment(glyph_offsets, documents, glyph, live)
     local_glyph = glyph - tl.load(
         glyph_offsets + document,
         mask=live,

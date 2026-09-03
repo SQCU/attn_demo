@@ -1124,9 +1124,11 @@ Haar source. Uniform selection occurs from that compact geometry before corpus
 record acquisition, scene authoring, glyph alpha reads, or coefficient value
 evaluation. Selected values are evaluated by linearity from half-open sparse
 native-cell rectangles and the existing exact odd-tail Haar rectangle
-functional; candidate incidences are accumulated into the bounded selected
-row result and discarded shard by shard. No text-owned coefficient catalog,
-graph, persistent incidence relation, or dense raster exists.
+functional. Counted accelerator emission reduces overlapping glyph coverage
+into native cells with channels as value lanes, then a second parallel
+count/emit pass retains only rectangle incidences that binary-match an
+already-selected row. No text-owned coefficient catalog, graph, persistent
+incidence relation, Python shard loop, or dense raster exists.
 
 For a uniform PDF, equal-rate exponential race order is a permutation. The
 compact selector therefore maps only each document's first `E + 1` counters

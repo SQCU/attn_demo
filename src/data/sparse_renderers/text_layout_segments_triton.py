@@ -3,20 +3,7 @@
 import triton
 import triton.language as tl
 
-
-@triton.jit
-def _find_segment(offsets, segment_count, index, live):
-    low = tl.zeros(index.shape, tl.int64)
-    high = segment_count.to(tl.int64) + tl.zeros(index.shape, tl.int64)
-    searching = live & (low < high)
-    while tl.sum(searching.to(tl.int32), axis=0) > 0:
-        middle = (low + high) // 2
-        stop = tl.load(offsets + middle + 1, mask=searching, other=0)
-        before_stop = index < stop
-        low = tl.where(searching & ~before_stop, middle + 1, low)
-        high = tl.where(searching & before_stop, middle, high)
-        searching = live & (low < high)
-    return low
+from ..ragged_search_triton import find_ragged_segment
 
 
 @triton.jit(
@@ -43,7 +30,7 @@ def measure_text_characters_out(
     physical = byte < record_capacity
     logical_stop = tl.load(source_offsets + documents)
     live = physical & (byte < logical_stop)
-    document = _find_segment(source_offsets, documents, byte, live)
+    document = find_ragged_segment(source_offsets, documents, byte, live)
     active = live & (
         tl.load(active_documents + document, mask=live, other=0) != 0
     )
@@ -114,7 +101,7 @@ def publish_text_word_starts_out(
     physical = byte < record_capacity
     logical_stop = tl.load(source_offsets + documents)
     live = physical & (byte < logical_stop)
-    document = _find_segment(source_offsets, documents, byte, live)
+    document = find_ragged_segment(source_offsets, documents, byte, live)
     active = live & (
         tl.load(active_documents + document, mask=live, other=0) != 0
     )
@@ -156,7 +143,7 @@ def publish_text_word_stops_out(
     physical = byte < record_capacity
     logical_stop = tl.load(source_offsets + documents)
     live = physical & (byte < logical_stop)
-    document = _find_segment(source_offsets, documents, byte, live)
+    document = find_ragged_segment(source_offsets, documents, byte, live)
     active = live & (
         tl.load(active_documents + document, mask=live, other=0) != 0
     )
@@ -246,7 +233,7 @@ def measure_text_glyphs_out(
     physical = byte < record_capacity
     logical_stop = tl.load(source_offsets + documents)
     live = physical & (byte < logical_stop)
-    document = _find_segment(source_offsets, documents, byte, live)
+    document = find_ragged_segment(source_offsets, documents, byte, live)
     active = live & (
         tl.load(active_documents + document, mask=live, other=0) != 0
     )
@@ -309,7 +296,7 @@ def publish_text_glyphs_out(
     physical = byte < record_capacity
     logical_stop = tl.load(source_offsets + documents)
     live = physical & (byte < logical_stop)
-    document = _find_segment(source_offsets, documents, byte, live)
+    document = find_ragged_segment(source_offsets, documents, byte, live)
     active = live & (
         tl.load(active_documents + document, mask=live, other=0) != 0
     )
