@@ -30,6 +30,7 @@ from .text_requested_haar import (
     compile_text_haar_analysis_plan,
     materialize_requested_text_haar_values,
 )
+from .text_native_coverage_triton import TextNativeCoverageArena
 from .sparse_renderers.text import (
     AuthoredTextScene,
     PackedTextRecords,
@@ -115,6 +116,7 @@ class TinyStoriesSource(NamedTuple):
     dataset: DatasetClient
     corpus: TinyStoriesCorpusArtifact
     scene_artifact: TextSceneArtifact
+    coverage_arena: TextNativeCoverageArena
 
 
 class TinyStoriesAuthoredSceneSchedule(NamedTuple):
@@ -398,7 +400,13 @@ def open_tinystories_source(
             chromatic_contrast=configuration.chromatic.contrast,
         ),
     )
-    return TinyStoriesSource(configuration, dataset, corpus, scene_artifact)
+    return TinyStoriesSource(
+        configuration,
+        dataset,
+        corpus,
+        scene_artifact,
+        TextNativeCoverageArena(),
+    )
 
 
 def _unsigned_less_than(values: torch.Tensor, threshold: int) -> torch.Tensor:
@@ -663,10 +671,11 @@ def materialize_requested_tinystories_haar_values(
             device=device,
             non_blocking=device.type == "cuda",
         ),
+        source.coverage_arena,
+        maximum_level_count=int(query.query_depths.max()),
     )
     return materialize_requested_text_haar_values(
         scene,
-        source.scene_artifact,
         analysis,
         request,
         tinystories_solid_background_rgb(

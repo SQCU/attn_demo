@@ -2,11 +2,11 @@
 
 Sparse native glyph cells are reduced by document and authored lattice
 coordinate before any query geometry is applied. Chromatic channels remain
-value lanes through that reduction. Each reduced cell is
-then mapped to the exact half-open interval of query-grid pixel centers that
-the historical inverse sampler assigns to it. Candidate addresses and selected
-values use rectangle/address incidences, so neither path enumerates those
-pixels or expands the area of a coarse Haar support.
+value lanes through that reduction. Each reduced cell is mapped on demand to
+the exact half-open interval of query-grid pixel centers that the historical
+inverse sampler assigns to it. One accelerator pass binary-matches those
+rectangles to already-selected Haar rows and accumulates exact interval
+weights; it never materializes an incidence relation or expands rectangle area.
 """
 
 from __future__ import annotations
@@ -14,18 +14,21 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
+from triton.language.extra.cuda import libdevice
 
 from .header import (
+    accumulate_selected_haar_rectangle_event_tl,
     HaarTaskBasisValueRequest,
+    INVERSE_SQRT2,
     requested_haar_rectangle_weights,
-)
-from .selected_haar_rectangle_accumulation import (
-    selected_haar_rectangle_incidences,
 )
 from .sparse_renderers.text import AuthoredTextScene
 from .text_native_coverage_triton import (
     reduce_authored_text_native_cell_densities,
     TextNativeCellDensityRelation,
+    TextNativeCoverageArena,
 )
 from .text_scene_artifact import TextSceneArtifact
 
@@ -33,118 +36,187 @@ from .text_scene_artifact import TextSceneArtifact
 _TEXT_OPTICAL_DENSITY_SCALE = 4096.0
 
 
-class TextNativeCellRectangles(NamedTuple):
-    """Reduced native cells mapped to exact query-center preimages."""
-
-    document_ids: torch.Tensor
-    channels: torch.Tensor
-    row_starts: torch.Tensor
-    row_stops: torch.Tensor
-    column_starts: torch.Tensor
-    column_stops: torch.Tensor
-
-
 class TextHaarAnalysisPlan(NamedTuple):
     """Sparse authored cells retained behind the common Haar tensor."""
 
-    rectangles: TextNativeCellRectangles
-    cell_densities: torch.Tensor
+    native_cells: TextNativeCellDensityRelation
     query_grid_sizes: torch.Tensor
     level_counts: torch.Tensor
+    maximum_level_count: int
 
 
-def _query_center_preimage_rectangles(
-    scene: AuthoredTextScene,
-    native_cells: TextNativeCellDensityRelation,
-    query_grid_sizes: torch.Tensor,
-) -> TextNativeCellRectangles:
-    """Map native cells through the exact historical center-sampling law."""
-
-    channels = torch.arange(
-        3,
-        dtype=torch.int64,
-        device=native_cells.document_ids.device,
-    ).repeat(native_cells.document_ids.shape[0])
-    documents = torch.repeat_interleave(native_cells.document_ids, 3)
-    native_rows = torch.repeat_interleave(
-        native_cells.native_rows, 3
-    ).to(torch.float32)
-    native_columns = torch.repeat_interleave(
-        native_cells.native_columns, 3
-    ).to(torch.float32)
-    bases = scene.integer_offsets.index_select(0, documents)
-    scene_heights = scene.integer_values.index_select(
-        0, bases + 7
-    ).to(torch.float32)
-    scene_widths = scene.integer_values.index_select(
-        0, bases + 8
-    ).to(torch.float32)
-    scales = scene.integer_values.index_select(
-        0, bases + 12
-    ).to(torch.float32) * (1.0 / 65536.0)
-    offsets_x = scene.integer_values.index_select(
-        0, bases + 13
-    ).to(torch.float32) * (1.0 / 65536.0)
-    offsets_y = scene.integer_values.index_select(
-        0, bases + 14
-    ).to(torch.float32) * (1.0 / 65536.0)
-    shifts_x = scene.integer_values.index_select(
-        0, bases + 3
-    ).to(torch.float32) * (1.0 / 65536.0)
-    shifts_y = scene.integer_values.index_select(
-        0, bases + 4
-    ).to(torch.float32) * (1.0 / 65536.0)
-    channel_offsets = channels.to(torch.float32) - 1.0
-    scene_row_starts = torch.ceil(
-        offsets_y + scales * (native_rows + channel_offsets * shifts_y)
-    )
-    scene_row_stops = torch.ceil(
-        offsets_y + scales * (native_rows + 1.0 + channel_offsets * shifts_y)
-    )
-    scene_column_starts = torch.ceil(
-        offsets_x + scales * (native_columns + channel_offsets * shifts_x)
-    )
-    scene_column_stops = torch.ceil(
-        offsets_x + scales * (native_columns + 1.0 + channel_offsets * shifts_x)
-    )
-    sizes = query_grid_sizes.to(
-        device=native_cells.document_ids.device, dtype=torch.int64
-    )
-    query_heights = sizes[:, 0].index_select(0, documents)
-    query_widths = sizes[:, 1].index_select(0, documents)
-    row_starts = torch.ceil(
-        scene_row_starts * query_heights.to(torch.float32) / scene_heights
-        - 0.5
-    ).to(torch.int64).clamp_min(0)
-    row_stops = torch.ceil(
-        scene_row_stops * query_heights.to(torch.float32) / scene_heights
-        - 0.5
-    ).to(torch.int64).clamp_min(0)
-    column_starts = torch.ceil(
-        scene_column_starts * query_widths.to(torch.float32) / scene_widths
-        - 0.5
-    ).to(torch.int64).clamp_min(0)
-    column_stops = torch.ceil(
-        scene_column_stops * query_widths.to(torch.float32) / scene_widths
-        - 0.5
-    ).to(torch.int64).clamp_min(0)
-    return TextNativeCellRectangles(
-        document_ids=documents,
-        channels=channels,
-        row_starts=torch.minimum(row_starts, query_heights),
-        row_stops=torch.minimum(row_stops, query_heights),
-        column_starts=torch.minimum(column_starts, query_widths),
-        column_stops=torch.minimum(column_stops, query_widths),
-    )
-
-
-def _document_rectangles(
-    rectangles: TextNativeCellRectangles,
-    positions: torch.Tensor,
-) -> TextNativeCellRectangles:
-    return TextNativeCellRectangles(*(
-        field.index_select(0, positions) for field in rectangles
-    ))
+@triton.jit(
+    do_not_specialize=["selected_count", "documents"],
+    do_not_specialize_on_alignment=["selected_count"],
+)
+def _accumulate_selected_text_native_cells_kernel(
+    selected_keys,
+    selected_count,
+    native_cell_count,
+    native_cell_documents,
+    native_cell_rows,
+    native_cell_columns,
+    native_cell_densities,
+    scene_integer_values,
+    scene_integer_offsets,
+    solid_rgb_uint8,
+    query_grid_sizes,
+    level_counts,
+    output_values,
+    documents,
+    OPTICAL_DENSITY_MASK: tl.constexpr,
+    OPTICAL_DENSITY_SCALE: tl.constexpr,
+    INVERSE_SQRT2_TL: tl.constexpr,
+    MAXIMUM_LEVEL_COUNT: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    cell = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    event = tl.program_id(1).to(tl.int64) + tl.zeros((BLOCK,), tl.int64)
+    channel = tl.program_id(2).to(tl.int64) + tl.zeros((BLOCK,), tl.int64)
+    cell_count = tl.load(native_cell_count)
+    stride = tl.num_programs(0) * BLOCK
+    visiting = cell < cell_count
+    while tl.sum(visiting.to(tl.int32), axis=0) > 0:
+        document = tl.load(
+            native_cell_documents + cell, mask=visiting, other=documents
+        ).to(tl.int64)
+        live_document = visiting & (document < documents)
+        level_count = tl.load(
+            level_counts + document, mask=live_document, other=0
+        ).to(tl.int64)
+        live = live_document & (event < 1 + 3 * level_count)
+        native_row = tl.load(
+            native_cell_rows + cell, mask=live, other=0
+        ).to(tl.float32)
+        native_column = tl.load(
+            native_cell_columns + cell, mask=live, other=0
+        ).to(tl.float32)
+        scene_base = tl.load(
+            scene_integer_offsets + document, mask=live, other=0
+        ).to(tl.int64)
+        scene_height = tl.load(
+            scene_integer_values + scene_base + 7, mask=live, other=1
+        ).to(tl.float32)
+        scene_width = tl.load(
+            scene_integer_values + scene_base + 8, mask=live, other=1
+        ).to(tl.float32)
+        scale = tl.load(
+            scene_integer_values + scene_base + 12, mask=live, other=65536
+        ).to(tl.float32) * (1.0 / 65536.0)
+        offset_x = tl.load(
+            scene_integer_values + scene_base + 13, mask=live, other=0
+        ).to(tl.float32) * (1.0 / 65536.0)
+        offset_y = tl.load(
+            scene_integer_values + scene_base + 14, mask=live, other=0
+        ).to(tl.float32) * (1.0 / 65536.0)
+        shift_x = tl.load(
+            scene_integer_values + scene_base + 3, mask=live, other=0
+        ).to(tl.float32) * (1.0 / 65536.0)
+        shift_y = tl.load(
+            scene_integer_values + scene_base + 4, mask=live, other=0
+        ).to(tl.float32) * (1.0 / 65536.0)
+        channel_offset = channel.to(tl.float32) - 1.0
+        scene_row_start = tl.ceil(
+            offset_y + scale * (native_row + channel_offset * shift_y)
+        )
+        scene_row_stop = tl.ceil(
+            offset_y + scale * (native_row + 1.0 + channel_offset * shift_y)
+        )
+        scene_column_start = tl.ceil(
+            offset_x + scale * (native_column + channel_offset * shift_x)
+        )
+        scene_column_stop = tl.ceil(
+            offset_x
+            + scale * (native_column + 1.0 + channel_offset * shift_x)
+        )
+        height = tl.load(
+            query_grid_sizes + document * 2, mask=live, other=1
+        ).to(tl.int64)
+        width = tl.load(
+            query_grid_sizes + document * 2 + 1, mask=live, other=1
+        ).to(tl.int64)
+        row_start = tl.minimum(
+            tl.maximum(
+                tl.ceil(
+                    scene_row_start * height.to(tl.float32) / scene_height
+                    - 0.5
+                ).to(tl.int64),
+                0,
+            ),
+            height,
+        )
+        row_stop = tl.minimum(
+            tl.maximum(
+                tl.ceil(
+                    scene_row_stop * height.to(tl.float32) / scene_height
+                    - 0.5
+                ).to(tl.int64),
+                0,
+            ),
+            height,
+        )
+        column_start = tl.minimum(
+            tl.maximum(
+                tl.ceil(
+                    scene_column_start * width.to(tl.float32) / scene_width
+                    - 0.5
+                ).to(tl.int64),
+                0,
+            ),
+            width,
+        )
+        column_stop = tl.minimum(
+            tl.maximum(
+                tl.ceil(
+                    scene_column_stop * width.to(tl.float32) / scene_width
+                    - 0.5
+                ).to(tl.int64),
+                0,
+            ),
+            width,
+        )
+        density = tl.load(
+            native_cell_densities + cell * 3 + channel,
+            mask=live,
+            other=0,
+        ).to(tl.float32)
+        density = tl.minimum(density, OPTICAL_DENSITY_MASK)
+        alpha = tl.where(
+            density == OPTICAL_DENSITY_MASK,
+            1.0,
+            1.0 - libdevice.exp(-density / OPTICAL_DENSITY_SCALE),
+        )
+        foreground = tl.load(
+            scene_integer_values + scene_base + 1, mask=live, other=0
+        ).to(tl.int64)
+        foreground_channel = ((foreground >> (channel * 8)) & 255).to(
+            tl.float32
+        ) * (1.0 / 255.0)
+        background_channel = tl.load(
+            solid_rgb_uint8 + document * 3 + channel, mask=live, other=0
+        ).to(tl.float32) * (1.0 / 255.0)
+        delta = alpha * (foreground_channel - background_channel)
+        accumulate_selected_haar_rectangle_event_tl(
+            selected_keys,
+            selected_count,
+            document,
+            channel,
+            row_start,
+            row_stop,
+            column_start,
+            column_stop,
+            delta,
+            height,
+            width,
+            level_count,
+            event,
+            output_values,
+            live,
+            INVERSE_SQRT2_TL,
+            MAXIMUM_LEVEL_COUNT,
+        )
+        cell += stride
+        visiting = cell < cell_count
 
 
 def compile_text_haar_analysis_plan(
@@ -152,12 +224,14 @@ def compile_text_haar_analysis_plan(
     artifact: TextSceneArtifact,
     query_grid_sizes: torch.Tensor,
     levels: torch.Tensor,
+    coverage_arena: TextNativeCoverageArena,
+    *,
+    maximum_level_count: int,
 ) -> TextHaarAnalysisPlan:
     """Lower glyph coverage to cells without enumerating coefficients."""
 
-    native_cells = reduce_authored_text_native_cell_densities(scene, artifact)
-    rectangles = _query_center_preimage_rectangles(
-        scene, native_cells, query_grid_sizes
+    native_cells = reduce_authored_text_native_cell_densities(
+        scene, artifact, coverage_arena
     )
     sizes = query_grid_sizes.to(
         device=scene.integer_values.device, dtype=torch.int64
@@ -166,16 +240,15 @@ def compile_text_haar_analysis_plan(
         device=scene.integer_values.device, dtype=torch.int64
     )
     return TextHaarAnalysisPlan(
-        rectangles,
-        native_cells.channel_densities.flatten(),
+        native_cells,
         sizes,
         level_values,
+        maximum_level_count,
     )
 
 
 def materialize_requested_text_haar_values(
     scene: AuthoredTextScene,
-    artifact: TextSceneArtifact,
     analysis: TextHaarAnalysisPlan,
     request: HaarTaskBasisValueRequest,
     solid_rgb_uint8: torch.Tensor,
@@ -203,74 +276,39 @@ def materialize_requested_text_haar_values(
         raster_height=request_sizes[:, 0],
         raster_width=request_sizes[:, 1],
         levels=analysis.level_counts.index_select(0, request.document_ids),
+        maximum_level_count=analysis.maximum_level_count,
     )
 
-    rectangles = analysis.rectangles
-    scalar_densities = analysis.cell_densities.to(torch.float32)
-    cell_alpha = torch.where(
-        analysis.cell_densities.eq((1 << 21) - 1),
-        torch.ones_like(scalar_densities),
-        1.0 - torch.exp(-scalar_densities / _TEXT_OPTICAL_DENSITY_SCALE),
+    unique_deltas = request_rgb.new_zeros((unique_keys.shape[0], 3))
+    native_cells = analysis.native_cells
+    block = 64
+    cell_programs = min(
+        128,
+        max(1, triton.cdiv(native_cells.document_ids.shape[0], block)),
     )
-    foreground_bases = scene.integer_offsets.index_select(
-        0, rectangles.document_ids
-    )
-    foreground = scene.integer_values.index_select(0, foreground_bases + 1)
-    foreground_rgb = torch.stack((
-        torch.bitwise_and(foreground, 255),
-        torch.bitwise_and(torch.bitwise_right_shift(foreground, 8), 255),
-        torch.bitwise_and(torch.bitwise_right_shift(foreground, 16), 255),
-    ), dim=1).to(torch.float32) * (1.0 / 255.0)
-    foreground_channels = foreground_rgb.gather(
-        1, rectangles.channels[:, None]
-    ).flatten()
-    background_channels = (
-        solid_rgb_uint8.index_select(0, rectangles.document_ids)
-        .gather(1, rectangles.channels[:, None])
-        .flatten()
-        .to(torch.float32)
-        * (1.0 / 255.0)
-    )
-    cell_deltas = cell_alpha * (foreground_channels - background_channels)
-    unique_deltas = foreground_rgb.new_zeros((unique_keys.shape[0], 3))
-    incidences = selected_haar_rectangle_incidences(
+    _accumulate_selected_text_native_cells_kernel[
+        (cell_programs, 1 + 3 * analysis.maximum_level_count, 3)
+    ](
         unique_keys,
-        rectangles.document_ids,
-        rectangles.row_starts,
-        rectangles.row_stops,
-        rectangles.column_starts,
-        rectangles.column_stops,
+        unique_keys.shape[0],
+        native_cells.logical_count,
+        native_cells.document_ids,
+        native_cells.native_rows,
+        native_cells.native_columns,
+        native_cells.channel_densities,
+        scene.integer_values,
+        scene.integer_offsets,
+        solid_rgb_uint8,
         analysis.query_grid_sizes,
         analysis.level_counts,
-    )
-    selected_positions, selected_cells = incidences
-    selected_documents = unique_keys[:, 0].index_select(
-        0, selected_positions
-    )
-    selected_addresses = unique_keys[:, 1:].index_select(
-        0, selected_positions
-    )
-    selected_rectangles = _document_rectangles(rectangles, selected_cells)
-    selected_sizes = analysis.query_grid_sizes.index_select(
-        0, selected_documents
-    )
-    weights = requested_haar_rectangle_weights(
-        selected_addresses,
-        selected_rectangles.row_starts,
-        selected_rectangles.row_stops,
-        selected_rectangles.column_starts,
-        selected_rectangles.column_stops,
-        raster_height=selected_sizes[:, 0],
-        raster_width=selected_sizes[:, 1],
-        levels=analysis.level_counts.index_select(0, selected_documents),
-    )
-    flat_positions = (
-        selected_positions * 3 + selected_rectangles.channels
-    )
-    unique_deltas.view(-1).index_add_(
-        0,
-        flat_positions,
-        cell_deltas.index_select(0, selected_cells) * weights,
+        unique_deltas,
+        analysis.query_grid_sizes.shape[0],
+        OPTICAL_DENSITY_MASK=(1 << 21) - 1,
+        OPTICAL_DENSITY_SCALE=_TEXT_OPTICAL_DENSITY_SCALE,
+        INVERSE_SQRT2_TL=INVERSE_SQRT2,
+        MAXIMUM_LEVEL_COUNT=analysis.maximum_level_count,
+        BLOCK=block,
+        num_warps=4,
     )
     return background_scales[:, None] * request_rgb + unique_deltas.index_select(
         0, request_to_unique
@@ -281,5 +319,4 @@ __all__ = [
     "compile_text_haar_analysis_plan",
     "materialize_requested_text_haar_values",
     "TextHaarAnalysisPlan",
-    "TextNativeCellRectangles",
 ]

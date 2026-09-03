@@ -27,17 +27,82 @@ _TEXT_OPTICAL_DENSITY_SCALE = 4096.0
 
 
 class TextNativeCellDensityRelation(NamedTuple):
-    """Unique authored lattice cells with three chromatic value lanes."""
+    """Counted unique authored cells in a source-owned physical arena."""
 
     document_ids: torch.Tensor
     native_rows: torch.Tensor
     native_columns: torch.Tensor
     channel_densities: torch.Tensor
+    logical_count: torch.Tensor
+
+
+class TextNativeCoverageArena:
+    """Reusable physical storage, independent of coefficient-row policy."""
+
+    def __init__(self) -> None:
+        self.glyph_capacity = 0
+        self.candidate_capacity = 0
+
+    def ensure_glyph_capacity(
+        self,
+        reference: torch.Tensor,
+        *,
+        glyph_capacity: int,
+    ) -> None:
+        if glyph_capacity <= self.glyph_capacity:
+            return
+        self.glyph_capacity = glyph_capacity
+        self.glyph_candidate_counts = torch.empty(
+            self.glyph_capacity,
+            dtype=torch.int64,
+            device=reference.device,
+        )
+        self.glyph_candidate_prefix = torch.empty_like(
+            self.glyph_candidate_counts
+        )
+
+    def ensure_candidate_capacity(
+        self,
+        reference: torch.Tensor,
+        *,
+        required_capacity: int,
+        maximum_capacity: int,
+    ) -> None:
+        if required_capacity <= self.candidate_capacity:
+            return
+        self.candidate_capacity = min(
+            max(required_capacity, max(1, self.candidate_capacity * 2)),
+            maximum_capacity,
+        )
+        integers = torch.empty(
+            self.candidate_capacity,
+            dtype=torch.int64,
+            device=reference.device,
+        )
+        self.candidate_documents = integers
+        self.candidate_rows = torch.empty_like(integers)
+        self.candidate_columns = torch.empty_like(integers)
+        self.candidate_densities = torch.empty(
+            (self.candidate_capacity, 3),
+            dtype=torch.int64,
+            device=reference.device,
+        )
+        self.reduced_documents = torch.empty_like(integers)
+        self.reduced_rows = torch.empty_like(integers)
+        self.reduced_columns = torch.empty_like(integers)
+        self.reduced_densities = torch.empty_like(self.candidate_densities)
+        self.reduced_count = torch.empty(
+            (), dtype=torch.int64, device=reference.device
+        )
+        self.reduction_workspace = sparse_keyed_segmented_reduction_workspace(
+            self.candidate_documents,
+            self.candidate_densities,
+        )
 
 
 @triton.jit(
-    do_not_specialize=["documents", "glyphs"],
-    do_not_specialize_on_alignment=["glyphs"],
+    do_not_specialize=["documents", "glyph_capacity"],
+    do_not_specialize_on_alignment=["glyph_capacity"],
 )
 def _count_glyph_coverage_kernel(
     scene_integer_values,
@@ -46,11 +111,14 @@ def _count_glyph_coverage_kernel(
     glyph_phase_coverage_offsets,
     candidate_counts,
     documents,
-    glyphs,
+    glyph_count,
+    glyph_capacity,
     BLOCK: tl.constexpr,
 ):
     glyph = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = glyph < glyphs
+    glyphs = tl.load(glyph_count)
+    physical = glyph < glyph_capacity
+    live = physical & (glyph < glyphs)
     document = find_ragged_segment(glyph_offsets, documents, glyph, live)
     local_glyph = glyph - tl.load(
         glyph_offsets + document,
@@ -76,14 +144,13 @@ def _count_glyph_coverage_kernel(
     )
     tl.store(
         candidate_counts + glyph,
-        coverage_end - coverage_begin,
-        mask=live,
+        tl.where(live, coverage_end - coverage_begin, 0),
+        mask=physical,
     )
 
 
 @triton.jit(
-    do_not_specialize=["documents", "glyphs", "candidates"],
-    do_not_specialize_on_alignment=["glyphs", "candidates"],
+    do_not_specialize=["documents"],
 )
 def _emit_native_cell_density_kernel(
     scene_integer_values,
@@ -100,13 +167,15 @@ def _emit_native_cell_density_kernel(
     output_columns,
     output_densities,
     documents,
-    glyphs,
-    candidates,
+    glyph_count,
+    candidate_count,
     OPTICAL_DENSITY_MASK: tl.constexpr,
     OPTICAL_DENSITY_SCALE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     candidate = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    candidates = tl.load(candidate_count)
+    glyphs = tl.load(glyph_count)
     live = candidate < candidates
     glyph = find_inclusive_prefix(
         glyph_candidate_prefix,
@@ -176,59 +245,73 @@ def _emit_native_cell_density_kernel(
         )
 
 
-def _empty_native_cell_density_relation(
-    device: torch.device,
-) -> TextNativeCellDensityRelation:
-    integers = torch.empty(0, dtype=torch.int64, device=device)
-    return TextNativeCellDensityRelation(
-        integers,
-        integers,
-        integers,
-        torch.empty((0, 3), dtype=torch.int64, device=device),
-    )
-
-
 def reduce_authored_text_native_cell_densities(
     scene: AuthoredTextScene,
     artifact: TextSceneArtifact,
+    arena: TextNativeCoverageArena,
 ) -> TextNativeCellDensityRelation:
-    """Emit and exactly reduce authored sparse coverage by native cell."""
+    """Reduce coverage in reusable counted storage without host-sized reads."""
 
-    device = scene.integer_values.device
     documents = scene.integer_offsets.shape[0] - 1
     scene_bases = scene.integer_offsets[:documents]
     glyph_counts = scene.integer_values.index_select(0, scene_bases + 2)
     glyph_offsets = torch.cat((glyph_counts.new_zeros(1), glyph_counts.cumsum(0)))
-    glyphs = int(glyph_offsets[-1])
-    if glyphs == 0:
-        return _empty_native_cell_density_relation(device)
-
-    candidate_counts = torch.empty(glyphs, dtype=torch.int64, device=device)
-    _count_glyph_coverage_kernel[(triton.cdiv(glyphs, 128),)](
+    # Authored scene allocation reserves ``15 + 3G + 8P`` integers per
+    # document with ``P >= G``.  The tensor's physical extent therefore gives
+    # a host-known upper bound on glyph rows without reading the authored
+    # device count.  Artifact construction similarly retains the maximum
+    # sparse coverage extent of one glyph.
+    glyph_capacity = max(
+        (scene.integer_values.shape[0] - 15 * documents) // 11,
+        1,
+    )
+    maximum_candidate_capacity = max(
+        glyph_capacity * artifact.maximum_glyph_coverage_count, 1
+    )
+    arena.ensure_glyph_capacity(
+        scene.integer_values,
+        glyph_capacity=glyph_capacity,
+    )
+    candidate_counts = arena.glyph_candidate_counts
+    candidate_prefix = arena.glyph_candidate_prefix
+    _count_glyph_coverage_kernel[(triton.cdiv(arena.glyph_capacity, 128),)](
         scene.integer_values,
         scene.integer_offsets,
         glyph_offsets,
         artifact.glyph_phase_coverage_offsets,
         candidate_counts,
         documents,
-        glyphs,
+        glyph_offsets[-1],
+        arena.glyph_capacity,
         BLOCK=128,
         num_warps=4,
     )
-    candidate_prefix = candidate_counts.cumsum(0)
-    candidates = int(candidate_prefix[-1])
-    if candidates == 0:
-        return _empty_native_cell_density_relation(device)
-
-    candidate_documents = torch.empty(candidates, dtype=torch.int64, device=device)
-    candidate_rows = torch.empty_like(candidate_documents)
-    candidate_columns = torch.empty_like(candidate_documents)
-    candidate_densities = torch.empty(
-        (candidates, 3),
-        dtype=torch.int64,
-        device=device,
+    torch.cumsum(candidate_counts, dim=0, out=candidate_prefix)
+    # One scalar synchronization determines the live radix relation.  Storage
+    # remains source-owned and grows geometrically; radix work is proportional
+    # to logical coverage, never to the artifact's physical worst-case bound.
+    candidate_count = int(candidate_prefix[-1].to(device="cpu"))
+    if candidate_count == 0:
+        empty = scene.integer_values.new_empty((0,))
+        return TextNativeCellDensityRelation(
+            empty,
+            empty,
+            empty,
+            scene.integer_values.new_empty((0, 3)),
+            scene.integer_values.new_zeros(()),
+        )
+    arena.ensure_candidate_capacity(
+        scene.integer_values,
+        required_capacity=candidate_count,
+        maximum_capacity=maximum_candidate_capacity,
     )
-    _emit_native_cell_density_kernel[(triton.cdiv(candidates, 256),)](
+    candidate_documents = arena.candidate_documents[:candidate_count]
+    candidate_rows = arena.candidate_rows[:candidate_count]
+    candidate_columns = arena.candidate_columns[:candidate_count]
+    candidate_densities = arena.candidate_densities[:candidate_count]
+    _emit_native_cell_density_kernel[
+        (triton.cdiv(candidate_count, 256),)
+    ](
         scene.integer_values,
         scene.integer_offsets,
         glyph_offsets,
@@ -243,23 +326,18 @@ def reduce_authored_text_native_cell_densities(
         candidate_columns,
         candidate_densities,
         documents,
-        glyphs,
-        candidates,
+        glyph_offsets[-1],
+        candidate_prefix[-1],
         OPTICAL_DENSITY_MASK=_TEXT_OPTICAL_DENSITY_MASK,
         OPTICAL_DENSITY_SCALE=_TEXT_OPTICAL_DENSITY_SCALE,
         BLOCK=256,
         num_warps=8,
     )
 
-    reduced_documents = torch.empty_like(candidate_documents)
-    reduced_rows = torch.empty_like(candidate_rows)
-    reduced_columns = torch.empty_like(candidate_columns)
-    reduced_densities = torch.empty_like(candidate_densities)
-    reduced_count = torch.empty((), dtype=torch.int64, device=device)
-    workspace = sparse_keyed_segmented_reduction_workspace(
-        candidate_documents,
-        candidate_densities,
-    )
+    reduced_documents = arena.reduced_documents[:candidate_count]
+    reduced_rows = arena.reduced_rows[:candidate_count]
+    reduced_columns = arena.reduced_columns[:candidate_count]
+    reduced_densities = arena.reduced_densities[:candidate_count]
     sparse_keyed_segmented_reduce(
         candidate_documents,
         candidate_rows,
@@ -269,19 +347,20 @@ def reduce_authored_text_native_cell_densities(
         reduced_rows,
         reduced_columns,
         reduced_densities,
-        reduced_count,
-        workspace,
+        arena.reduced_count,
+        arena.reduction_workspace,
     )
-    count = int(reduced_count)
     return TextNativeCellDensityRelation(
-        reduced_documents[:count],
-        reduced_rows[:count],
-        reduced_columns[:count],
-        reduced_densities[:count].clamp_max(_TEXT_OPTICAL_DENSITY_MASK),
+        reduced_documents,
+        reduced_rows,
+        reduced_columns,
+        reduced_densities,
+        arena.reduced_count,
     )
 
 
 __all__ = [
     "reduce_authored_text_native_cell_densities",
     "TextNativeCellDensityRelation",
+    "TextNativeCoverageArena",
 ]

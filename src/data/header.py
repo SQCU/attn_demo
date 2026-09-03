@@ -75,11 +75,15 @@ from .haar import (
     butterfly_unfold,
     haar_population_band_statistics,
     HaarPopulationBandStatistics,
+    INVERSE_SQRT2,
     PackedRequestedHaarRasterSupport,
     requested_packed_haar_raster_support,
     requested_haar_point_weights,
     requested_haar_rectangle_weights,
     requested_haar_raster_support,
+)
+from .selected_haar_rectangle_accumulation import (
+    accumulate_selected_haar_rectangle_event_tl,
 )
 from .haar_task_basis import (
     compile_requested_haar_task_basis_values,
@@ -435,6 +439,7 @@ __all__ = [
     "HaarTaskBasisSourcePlan",
     "HaarTaskBasisValueRequest",
     "HaarPopulationBandStatistics",
+    "INVERSE_SQRT2",
     "haar_synthesis_geometry",
     "concatenate_offsets",
     "butterfly_unfold",
@@ -644,6 +649,7 @@ __all__ = [
     "plane_morton_order",
     "restore_finite_product_requested_source_blocks",
     "requested_haar_raster_support",
+    "accumulate_selected_haar_rectangle_event_tl",
     "requested_packed_haar_raster_support",
     "requested_haar_point_weights",
     "requested_haar_rectangle_weights",

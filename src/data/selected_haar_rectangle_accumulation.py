@@ -1,26 +1,20 @@
-"""Selected-only rectangle incidences for explicit two-dimensional Haar rows.
+"""One-pass selected-row accumulation of sparse Haar rectangles.
 
-The relation is counted and emitted in parallel over rectangle/refinement
-events.  Its storage is proportional to incidences with already-selected
-coefficient rows, rather than the complete rectangle-by-scale candidate
-relation.  Haar weights remain owned by :mod:`src.data.haar`; this module only
-joins exact explicit addresses to the rectangles that can affect them.
+The shared event functional binary-matches an already-selected address
+relation and atomically adds one rectangle's exact Haar interval weights.
+Source-owned launchers supply rectangle geometry without creating a source-
+specific coefficient carrier. No incidence relation is counted, allocated, or
+replayed. Floating-point addition order follows accelerator scheduling, as it
+did for the former CUDA ``index_add_`` reduction; address matching and every
+individual odd-tail Haar weight remain exact.
 """
 
 from __future__ import annotations
 
-from typing import NamedTuple
-
-import torch
 import triton
 import triton.language as tl
 
-
-class SelectedHaarRectangleIncidences(NamedTuple):
-    """Positions in one selected-address relation and one rectangle relation."""
-
-    selected_positions: torch.Tensor
-    rectangle_positions: torch.Tensor
+from .haar import haar_rectangle_interval_weight_tl
 
 
 @triton.jit
@@ -168,81 +162,42 @@ def _selected_address_position(
     return low, found
 
 
-@triton.jit(
-    do_not_specialize=["rectangle_count", "selected_count"],
-    do_not_specialize_on_alignment=["rectangle_count", "selected_count"],
-)
-def _selected_rectangle_incidences_out(
+@triton.jit
+def accumulate_selected_haar_rectangle_event_tl(
     selected_keys,
     selected_count,
-    rectangle_document_ids,
-    row_starts,
-    row_stops,
-    column_starts,
-    column_stops,
-    query_grid_sizes,
-    level_counts,
-    incidence_offsets,
-    selected_positions,
-    rectangle_positions,
-    incidence_counts,
-    rectangle_count,
-    EMIT: tl.constexpr,
-    BLOCK: tl.constexpr,
+    document,
+    channel,
+    row_start,
+    row_stop,
+    column_start,
+    column_stop,
+    delta,
+    height,
+    width,
+    level_count,
+    event,
+    output_values,
+    live,
+    INVERSE_SQRT2_TL: tl.constexpr,
+    MAXIMUM_LEVEL_COUNT: tl.constexpr,
 ):
-    rectangle = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    event = tl.program_id(1).to(tl.int64) + tl.zeros((BLOCK,), tl.int64)
-    physical = rectangle < rectangle_count
-    document = tl.load(
-        rectangle_document_ids + rectangle,
-        mask=physical,
-        other=0,
-    ).to(tl.int64)
-    level_count = tl.load(
-        level_counts + document,
-        mask=physical,
-        other=0,
-    ).to(tl.int64)
-    live = physical & (event < 1 + 3 * level_count)
+    """Match and accumulate one parallel rectangle/refinement event."""
+
     root = event == 0
     basis_round = tl.where(root, 0, (event - 1) // 3 + 1)
     orientation = tl.where(root, 0, (event - 1) % 3 + 1)
     depth = tl.where(root, level_count, level_count - basis_round + 1)
     span = 1 << tl.maximum(depth, 0)
-    height = tl.load(
-        query_grid_sizes + document * 2,
-        mask=live,
-        other=1,
-    ).to(tl.int64)
-    width = tl.load(
-        query_grid_sizes + document * 2 + 1,
-        mask=live,
-        other=1,
-    ).to(tl.int64)
-    row_start = tl.load(row_starts + rectangle, mask=live, other=0)
-    row_stop = tl.load(row_stops + rectangle, mask=live, other=0)
-    column_start = tl.load(column_starts + rectangle, mask=live, other=0)
-    column_stop = tl.load(column_stops + rectangle, mask=live, other=0)
     row_detail = (orientation & 2) != 0
     column_detail = (orientation & 1) != 0
     row_count = _axis_candidate_count(
-        row_start,
-        row_stop,
-        span,
-        height,
-        row_detail,
-        live,
+        row_start, row_stop, span, height, row_detail, live
     )
     column_count = _axis_candidate_count(
-        column_start,
-        column_stop,
-        span,
-        width,
-        column_detail,
-        live,
+        column_start, column_stop, span, width, column_detail, live
     )
     candidate_count = row_count * column_count
-
     preceding_stride = tl.maximum(span >> 1, 1)
     preceding_height = (height + preceding_stride - 1) // preceding_stride
     preceding_width = (width + preceding_stride - 1) // preceding_stride
@@ -250,39 +205,24 @@ def _selected_rectangle_incidences_out(
     low_width = (preceding_width + 1) // 2
     high_height = preceding_height // 2
     high_width = preceding_width // 2
-    root_height = (height + span - 1) // span
-    root_width = (width + span - 1) // span
     plane_height = tl.where(
         root,
-        root_height,
+        (height + span - 1) // span,
         tl.where(row_detail, high_height, low_height),
     )
     plane_width = tl.where(
         root,
-        root_width,
+        (width + span - 1) // span,
         tl.where(column_detail, high_width, low_width),
     )
-
-    relation_position = event * rectangle_count + rectangle
-    write_position = tl.load(
-        incidence_offsets + relation_position,
-        mask=physical & EMIT,
-        other=0,
-    )
-    emitted = tl.zeros((BLOCK,), tl.int64)
-    ordinal = tl.zeros((BLOCK,), tl.int64)
+    ordinal = tl.zeros(document.shape, tl.int64)
     visiting = live & (ordinal < candidate_count)
     while tl.sum(visiting.to(tl.int32), axis=0) > 0:
         safe_column_count = tl.maximum(column_count, 1)
         row_ordinal = ordinal // safe_column_count
         column_ordinal = ordinal - row_ordinal * safe_column_count
         row = _axis_candidate(
-            row_start,
-            row_stop,
-            span,
-            height,
-            row_detail,
-            row_ordinal,
+            row_start, row_stop, span, height, row_detail, row_ordinal
         )
         column = _axis_candidate(
             column_start,
@@ -303,97 +243,30 @@ def _selected_rectangle_incidences_out(
             orientation,
             valid,
         )
-        if EMIT:
-            tl.store(
-                selected_positions + write_position + emitted,
-                selected_position,
-                mask=present,
-            )
-            tl.store(
-                rectangle_positions + write_position + emitted,
-                rectangle,
-                mask=present,
-            )
-        emitted += present.to(tl.int64)
+        weight = haar_rectangle_interval_weight_tl(
+            basis_round,
+            row,
+            column,
+            orientation,
+            row_start,
+            row_stop,
+            column_start,
+            column_stop,
+            height,
+            width,
+            level_count,
+            INVERSE_SQRT2_TL,
+            MAXIMUM_LEVEL_COUNT,
+        )
+        tl.atomic_add(
+            output_values + selected_position * 3 + channel,
+            delta * weight,
+            mask=present,
+        )
         ordinal += visiting.to(tl.int64)
         visiting = live & (ordinal < candidate_count)
-    if not EMIT:
-        tl.store(
-            incidence_counts + relation_position,
-            emitted,
-            mask=physical,
-        )
-
-
-def selected_haar_rectangle_incidences(
-    selected_keys: torch.Tensor,
-    rectangle_document_ids: torch.Tensor,
-    row_starts: torch.Tensor,
-    row_stops: torch.Tensor,
-    column_starts: torch.Tensor,
-    column_stops: torch.Tensor,
-    query_grid_sizes: torch.Tensor,
-    level_counts: torch.Tensor,
-) -> SelectedHaarRectangleIncidences:
-    """Join sorted selected Haar keys to only their contributing rectangles."""
-
-    rectangle_count = rectangle_document_ids.shape[0]
-    selected_count = selected_keys.shape[0]
-    if rectangle_count == 0 or selected_count == 0:
-        empty = rectangle_document_ids.new_empty((0,))
-        return SelectedHaarRectangleIncidences(empty, empty)
-
-    maximum_level_count = int(level_counts.max().to(device="cpu"))
-    event_count = 1 + 3 * maximum_level_count
-    relation_count = rectangle_count * event_count
-    incidence_counts = rectangle_document_ids.new_empty((relation_count,))
-    block = 64
-    grid = (triton.cdiv(rectangle_count, block), event_count)
-    operands = (
-        selected_keys,
-        selected_count,
-        rectangle_document_ids,
-        row_starts,
-        row_stops,
-        column_starts,
-        column_stops,
-        query_grid_sizes,
-        level_counts,
-    )
-    _selected_rectangle_incidences_out[grid](
-        *operands,
-        incidence_counts,
-        incidence_counts,
-        incidence_counts,
-        incidence_counts,
-        rectangle_count,
-        EMIT=False,
-        BLOCK=block,
-    )
-    incidence_offsets = torch.cat((
-        incidence_counts.new_zeros(1),
-        incidence_counts.cumsum(0),
-    ))
-    incidence_count = int(incidence_offsets[-1].to(device="cpu"))
-    selected_positions = rectangle_document_ids.new_empty((incidence_count,))
-    rectangle_positions = rectangle_document_ids.new_empty((incidence_count,))
-    _selected_rectangle_incidences_out[grid](
-        *operands,
-        incidence_offsets,
-        selected_positions,
-        rectangle_positions,
-        incidence_counts,
-        rectangle_count,
-        EMIT=True,
-        BLOCK=block,
-    )
-    return SelectedHaarRectangleIncidences(
-        selected_positions,
-        rectangle_positions,
-    )
 
 
 __all__ = [
-    "selected_haar_rectangle_incidences",
-    "SelectedHaarRectangleIncidences",
+    "accumulate_selected_haar_rectangle_event_tl",
 ]

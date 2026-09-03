@@ -3,12 +3,230 @@
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from .sampled_fields import PackedSampledFields
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
 INVERSE_SQRT2 = 2.0 ** -0.5
+
+
+@triton.jit
+def _haar_approximation_prefix_weight_sum_tl(
+    depth,
+    leaf_count,
+    prefix_count,
+    INVERSE_SQRT2_TL: tl.constexpr,
+    MAXIMUM_LEVEL_COUNT: tl.constexpr,
+):
+    """Unary-tail approximation prefix sum shared by rectangle consumers."""
+
+    remaining_depth = depth
+    remaining_leaves = leaf_count
+    remaining_prefix = prefix_count
+    multiplier = tl.full(depth.shape, 1.0, tl.float32)
+    accumulated = tl.zeros(depth.shape, tl.float32)
+    for _ in range(MAXIMUM_LEVEL_COUNT):
+        active = remaining_depth > 0
+        half_extent = 1 << tl.maximum(remaining_depth - 1, 0)
+        paired = remaining_leaves > half_extent
+        right = active & paired & (remaining_prefix > half_extent)
+        accumulated += tl.where(
+            right,
+            multiplier
+            * INVERSE_SQRT2_TL
+            * tl.sqrt(half_extent.to(tl.float32)),
+            0.0,
+        )
+        remaining_prefix = tl.where(
+            right, remaining_prefix - half_extent, remaining_prefix
+        )
+        remaining_leaves = tl.where(
+            right, remaining_leaves - half_extent, remaining_leaves
+        )
+        remaining_leaves = tl.where(
+            active & paired & ~right, half_extent, remaining_leaves
+        )
+        multiplier = tl.where(
+            active & paired,
+            multiplier * INVERSE_SQRT2_TL,
+            multiplier,
+        )
+        remaining_depth = tl.where(
+            active, remaining_depth - 1, remaining_depth
+        )
+    return accumulated + multiplier * remaining_prefix.to(tl.float32)
+
+
+@triton.jit
+def _haar_detail_prefix_weight_sum_tl(
+    depth,
+    leaf_count,
+    prefix_count,
+    INVERSE_SQRT2_TL: tl.constexpr,
+    MAXIMUM_LEVEL_COUNT: tl.constexpr,
+):
+    half_extent = 1 << tl.maximum(depth - 1, 0)
+    left_count = tl.minimum(prefix_count, half_extent)
+    right_count = tl.maximum(prefix_count - half_extent, 0)
+    right_leaf_count = tl.maximum(leaf_count - half_extent, 0)
+    right_sum = _haar_approximation_prefix_weight_sum_tl(
+        tl.maximum(depth - 1, 0),
+        right_leaf_count,
+        right_count,
+        INVERSE_SQRT2_TL,
+        MAXIMUM_LEVEL_COUNT,
+    )
+    return INVERSE_SQRT2_TL * (
+        left_count.to(tl.float32) * tl.rsqrt(half_extent.to(tl.float32))
+        - right_sum
+    )
+
+
+@triton.jit
+def _haar_axis_interval_weight_sum_tl(
+    basis_round,
+    node_coordinate,
+    detail,
+    interval_start,
+    interval_stop,
+    axis_extent,
+    level_count,
+    INVERSE_SQRT2_TL: tl.constexpr,
+    MAXIMUM_LEVEL_COUNT: tl.constexpr,
+):
+    """Exact odd-tail Haar interval weight for one address axis."""
+
+    depth = tl.where(
+        basis_round == 0,
+        level_count,
+        level_count - basis_round + 1,
+    )
+    depth = tl.maximum(depth, 0)
+    span = 1 << depth
+    node_start = node_coordinate * span
+    leaf_count = tl.minimum(tl.maximum(axis_extent - node_start, 0), span)
+    local_start = tl.minimum(
+        tl.maximum(interval_start - node_start, 0), leaf_count
+    )
+    local_stop = tl.minimum(
+        tl.maximum(interval_stop - node_start, 0), leaf_count
+    )
+    approximation_start = _haar_approximation_prefix_weight_sum_tl(
+        depth,
+        leaf_count,
+        local_start,
+        INVERSE_SQRT2_TL,
+        MAXIMUM_LEVEL_COUNT,
+    )
+    approximation_stop = _haar_approximation_prefix_weight_sum_tl(
+        depth,
+        leaf_count,
+        local_stop,
+        INVERSE_SQRT2_TL,
+        MAXIMUM_LEVEL_COUNT,
+    )
+    detail_start = _haar_detail_prefix_weight_sum_tl(
+        depth,
+        leaf_count,
+        local_start,
+        INVERSE_SQRT2_TL,
+        MAXIMUM_LEVEL_COUNT,
+    )
+    detail_stop = _haar_detail_prefix_weight_sum_tl(
+        depth,
+        leaf_count,
+        local_stop,
+        INVERSE_SQRT2_TL,
+        MAXIMUM_LEVEL_COUNT,
+    )
+    return tl.where(
+        detail,
+        detail_stop - detail_start,
+        approximation_stop - approximation_start,
+    )
+
+
+@triton.jit
+def haar_rectangle_interval_weight_tl(
+    basis_round,
+    row,
+    column,
+    orientation,
+    row_start,
+    row_stop,
+    column_start,
+    column_stop,
+    raster_height,
+    raster_width,
+    level_count,
+    INVERSE_SQRT2_TL: tl.constexpr,
+    MAXIMUM_LEVEL_COUNT: tl.constexpr,
+):
+    """Exact separable Haar weight shared by all rectangle evaluations."""
+
+    row_weight = _haar_axis_interval_weight_sum_tl(
+        basis_round,
+        row,
+        (orientation & 2) != 0,
+        row_start,
+        row_stop,
+        raster_height,
+        level_count,
+        INVERSE_SQRT2_TL,
+        MAXIMUM_LEVEL_COUNT,
+    )
+    column_weight = _haar_axis_interval_weight_sum_tl(
+        basis_round,
+        column,
+        (orientation & 1) != 0,
+        column_start,
+        column_stop,
+        raster_width,
+        level_count,
+        INVERSE_SQRT2_TL,
+        MAXIMUM_LEVEL_COUNT,
+    )
+    return row_weight * column_weight
+
+
+@triton.jit
+def _requested_haar_rectangle_weights_kernel(
+    addresses,
+    row_starts,
+    row_stops,
+    column_starts,
+    column_stops,
+    raster_heights,
+    raster_widths,
+    level_counts,
+    output,
+    count,
+    INVERSE_SQRT2_TL: tl.constexpr,
+    MAXIMUM_LEVEL_COUNT: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    position = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = position < count
+    address = addresses + position * 4
+    weight = haar_rectangle_interval_weight_tl(
+        tl.load(address, mask=live, other=0).to(tl.int64),
+        tl.load(address + 1, mask=live, other=0).to(tl.int64),
+        tl.load(address + 2, mask=live, other=0).to(tl.int64),
+        tl.load(address + 3, mask=live, other=0).to(tl.int64),
+        tl.load(row_starts + position, mask=live, other=0).to(tl.int64),
+        tl.load(row_stops + position, mask=live, other=0).to(tl.int64),
+        tl.load(column_starts + position, mask=live, other=0).to(tl.int64),
+        tl.load(column_stops + position, mask=live, other=0).to(tl.int64),
+        tl.load(raster_heights + position, mask=live, other=1).to(tl.int64),
+        tl.load(raster_widths + position, mask=live, other=1).to(tl.int64),
+        tl.load(level_counts + position, mask=live, other=0).to(tl.int64),
+        INVERSE_SQRT2_TL,
+        MAXIMUM_LEVEL_COUNT,
+    )
+    tl.store(output + position, weight, mask=live)
 
 
 class HaarPopulationBandStatistics(NamedTuple):
@@ -697,142 +915,6 @@ def requested_haar_point_weights(
     )
 
 
-def _haar_approximation_prefix_weight_sums(
-    depths: torch.Tensor,
-    leaf_counts: torch.Tensor,
-    prefix_counts: torch.Tensor,
-    levels: int,
-) -> torch.Tensor:
-    """Prefix sums of unary-tail approximation nodes without leaf expansion."""
-
-    remaining_depths = depths.to(torch.int64).clone()
-    remaining_leaves = leaf_counts.to(torch.int64).clone()
-    remaining_prefix = prefix_counts.to(torch.int64).clone()
-    multiplier = torch.ones_like(remaining_prefix, dtype=torch.float32)
-    accumulated = torch.zeros_like(multiplier)
-    for _ in range(levels):
-        active = remaining_depths.gt(0)
-        half_extents = torch.bitwise_left_shift(
-            torch.ones_like(remaining_depths),
-            (remaining_depths - 1).clamp_min(0),
-        )
-        paired = remaining_leaves.gt(half_extents)
-        enters_right = remaining_prefix.gt(half_extents)
-        right = active & paired & enters_right
-        accumulated = accumulated + torch.where(
-            right,
-            multiplier
-            * INVERSE_SQRT2
-            * torch.sqrt(half_extents.to(torch.float32)),
-            torch.zeros_like(accumulated),
-        )
-        remaining_prefix = torch.where(
-            right, remaining_prefix - half_extents, remaining_prefix
-        )
-        remaining_leaves = torch.where(
-            right, remaining_leaves - half_extents, remaining_leaves
-        )
-        remaining_leaves = torch.where(
-            active & paired & ~right, half_extents, remaining_leaves
-        )
-        multiplier = torch.where(
-            active & paired,
-            multiplier * INVERSE_SQRT2,
-            multiplier,
-        )
-        remaining_depths = torch.where(
-            active, remaining_depths - 1, remaining_depths
-        )
-    return accumulated + multiplier * remaining_prefix.to(torch.float32)
-
-
-def _haar_detail_prefix_weight_sums(
-    depths: torch.Tensor,
-    leaf_counts: torch.Tensor,
-    prefix_counts: torch.Tensor,
-    levels: int,
-) -> torch.Tensor:
-    half_extents = torch.bitwise_left_shift(
-        torch.ones_like(depths), (depths - 1).clamp_min(0)
-    )
-    left_counts = torch.minimum(prefix_counts, half_extents)
-    right_counts = (prefix_counts - half_extents).clamp_min(0)
-    right_leaf_counts = (leaf_counts - half_extents).clamp_min(0)
-    right_sums = _haar_approximation_prefix_weight_sums(
-        (depths - 1).clamp_min(0),
-        right_leaf_counts,
-        right_counts,
-        levels,
-    )
-    return INVERSE_SQRT2 * (
-        left_counts.to(torch.float32)
-        * torch.rsqrt(half_extents.to(torch.float32))
-        - right_sums
-    )
-
-
-def _requested_haar_axis_interval_weight_sums(
-    addresses: torch.Tensor,
-    interval_starts: torch.Tensor,
-    interval_stops: torch.Tensor,
-    *,
-    address_column: int,
-    detail_mask: int,
-    axis_extent: int | torch.Tensor,
-    levels: int | torch.Tensor,
-) -> torch.Tensor:
-    basis_rounds = addresses[:, 0].to(torch.int64)
-    extent_values = torch.as_tensor(
-        axis_extent,
-        dtype=torch.int64,
-        device=addresses.device,
-    ).expand_as(basis_rounds)
-    level_values = torch.as_tensor(
-        levels,
-        dtype=torch.int64,
-        device=addresses.device,
-    ).expand_as(basis_rounds)
-    depths = torch.where(
-        basis_rounds.eq(0),
-        level_values,
-        level_values - basis_rounds + 1,
-    )
-    spans = torch.bitwise_left_shift(torch.ones_like(depths), depths)
-    node_starts = addresses[:, address_column].to(torch.int64) * spans
-    leaf_counts = (extent_values - node_starts).clamp_min(0)
-    leaf_counts = torch.minimum(leaf_counts, spans)
-    local_starts = (interval_starts.to(torch.int64) - node_starts).clamp_min(0)
-    local_stops = (interval_stops.to(torch.int64) - node_starts).clamp_min(0)
-    local_starts = torch.minimum(local_starts, leaf_counts)
-    local_stops = torch.minimum(local_stops, leaf_counts)
-    maximum_level_count = (
-        int(level_values.max().to(device="cpu"))
-        if level_values.shape[0]
-        else 0
-    )
-    approximation_starts = _haar_approximation_prefix_weight_sums(
-        depths, leaf_counts, local_starts, maximum_level_count
-    )
-    approximation_stops = _haar_approximation_prefix_weight_sums(
-        depths, leaf_counts, local_stops, maximum_level_count
-    )
-
-    detail_starts = _haar_detail_prefix_weight_sums(
-        depths, leaf_counts, local_starts, maximum_level_count
-    )
-    detail_stops = _haar_detail_prefix_weight_sums(
-        depths, leaf_counts, local_stops, maximum_level_count
-    )
-    detail = torch.bitwise_and(
-        addresses[:, 3].to(torch.int64), detail_mask
-    ).ne(0)
-    return torch.where(
-        detail,
-        detail_stops - detail_starts,
-        approximation_stops - approximation_starts,
-    )
-
-
 def requested_haar_rectangle_weights(
     addresses: torch.Tensor,
     row_starts: torch.Tensor,
@@ -843,6 +925,7 @@ def requested_haar_rectangle_weights(
     raster_height: int | torch.Tensor,
     raster_width: int | torch.Tensor,
     levels: int | torch.Tensor,
+    maximum_level_count: int,
 ) -> torch.Tensor:
     """Sum exact Haar weights over aligned half-open raster rectangles.
 
@@ -851,25 +934,43 @@ def requested_haar_rectangle_weights(
     incidence; rectangles outside that address's support contribute zero.
     """
 
-    row_sums = _requested_haar_axis_interval_weight_sums(
-        addresses,
-        row_starts,
-        row_stops,
-        address_column=1,
-        detail_mask=2,
-        axis_extent=raster_height,
-        levels=levels,
+    count = addresses.shape[0]
+    output = torch.empty(count, dtype=torch.float32, device=addresses.device)
+    if count == 0:
+        return output
+    address_values = addresses.to(torch.int64).contiguous()
+    row_start_values = row_starts.to(torch.int64).contiguous()
+    row_stop_values = row_stops.to(torch.int64).contiguous()
+    column_start_values = column_starts.to(torch.int64).contiguous()
+    column_stop_values = column_stops.to(torch.int64).contiguous()
+    basis_rounds = address_values[:, 0]
+    heights = torch.as_tensor(
+        raster_height, dtype=torch.int64, device=addresses.device
+    ).expand_as(basis_rounds).contiguous()
+    widths = torch.as_tensor(
+        raster_width, dtype=torch.int64, device=addresses.device
+    ).expand_as(basis_rounds).contiguous()
+    level_values = torch.as_tensor(
+        levels, dtype=torch.int64, device=addresses.device
+    ).expand_as(basis_rounds).contiguous()
+    block = 256
+    _requested_haar_rectangle_weights_kernel[(triton.cdiv(count, block),)](
+        address_values,
+        row_start_values,
+        row_stop_values,
+        column_start_values,
+        column_stop_values,
+        heights,
+        widths,
+        level_values,
+        output,
+        count,
+        INVERSE_SQRT2_TL=INVERSE_SQRT2,
+        MAXIMUM_LEVEL_COUNT=maximum_level_count,
+        BLOCK=block,
+        num_warps=8,
     )
-    column_sums = _requested_haar_axis_interval_weight_sums(
-        addresses,
-        column_starts,
-        column_stops,
-        address_column=2,
-        detail_mask=1,
-        axis_extent=raster_width,
-        levels=levels,
-    )
-    return row_sums * column_sums
+    return output
 
 
 def _requested_haar_axis_weights(
