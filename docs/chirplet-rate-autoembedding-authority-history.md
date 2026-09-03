@@ -1731,6 +1731,18 @@ layout was connected and is frozen here before intervention:
     functional is still live shared algebra; the unconsumed allocation and
     launch surface is not.  Delete the dead launcher, kernel, and exports
     without deleting the interval functional used by genuine odd-tail paths.
+53. **CHIRP-ANCESTRY-02 — stage coordinates shifted as full-width
+    coordinates.**  `FiniteProductPyramidEmission` coordinates are already
+    coordinates in their emission-stage lattice.  Compact closure nevertheless
+    constructs both node and ancestor keys with
+    `coordinate >> (declared_axis_width - requested_stage)`, as if every
+    coordinate still occupied the finest declared lattice.  For an owner at
+    stage `s` and ancestor stage `a`, the required prefix reduction is
+    `coordinate >> (min(s,width) - min(a,width))`.  The old reduction
+    over-shifts coarse emissions, aliases distinct prefixes, and can select the
+    wrong ancestor relation.  The factored-emission repair must use the
+    stage-relative shift before resolving bounded coordinates in the declared
+    emission axes.
 
 ### 2026-09-02 second-wave closure record
 
