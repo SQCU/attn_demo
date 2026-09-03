@@ -1847,6 +1847,12 @@ the ledger above:
   in-kernel. Python point chunks, raster-area-sized coordinate/owner tensors,
   and the unused generic point-rendering fallback are deleted. The remaining
   planning-time retention work is the separately open **DRAGON-01**.
+- Revision `f3a4e44f` closes **CHIRP-BLOCK-01**. One rank-generic packed
+  operation lowers requested fixed blocks to a C-order source ordinal and
+  terminal-boundary bit per block cell. The rank-wide candidate-coordinate
+  relation and per-document zero/scatter/concatenate restoration are deleted;
+  zero extension is applied once before the shared packed analysis. Pulse
+  receiver coordinates now lower directly from the same C-order ordinal.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
