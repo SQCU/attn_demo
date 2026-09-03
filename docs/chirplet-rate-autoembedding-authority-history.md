@@ -1853,6 +1853,16 @@ the ledger above:
   relation and per-document zero/scatter/concatenate restoration are deleted;
   zero extension is applied once before the shared packed analysis. Pulse
   receiver coordinates now lower directly from the same C-order ordinal.
+- Revision `a1e529eb` closes **BUDGET-01**, **CLOSURE-01**, **ORDER-01**, and
+  **HAAR-ANCESTRY-02**. Compact Haar geometry owns row intervals of constant
+  effective present-graph stage and the exact mandatory source-root relation.
+  A bounded proposal expands only through its actual present ancestors; tuple
+  ordering coalesces complete-row identity and leaves the causal relation in
+  document/stage/source-root/Morton order before the scalar budget cut. The
+  open-address table, capacity-wide postprocessing, host cardinality/maxima,
+  word-sized causal key, and post-cut sort are deleted. Odd-tail detail rows
+  whose shifted predecessor is absent begin a new source root instead of
+  aliasing an insertion point in another plane.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
