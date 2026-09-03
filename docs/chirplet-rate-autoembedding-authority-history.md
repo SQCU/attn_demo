@@ -3642,6 +3642,20 @@ denominator.  These corrections do not excuse the preparation errors above;
 they locate them without attributing their time to negligible affine,
 backward, or optimizer kernels.
 
+### 2026-09-03 shared-runtime static receipt
+
+Revision `50199501` was committed and pushed to `origin/main` and to ws-2 as
+`runtime/50199501-static-import` before execution. Whole-tree bytecode
+compilation succeeded locally and in a clean detached ws-2 worktree. The ws-2
+Torch/Triton environment imported the shared header, source integration,
+checkpoint evaluator and policy authority, training runtime, both policy
+trainers, unified runner, and remote controller. The complete-autoencoder and
+production-autoembedding joint configurations loaded through the literal
+configuration algebra and resolved respectively to their declared checkpoint
+policies and telemetry schemas. The disposable worktree remained clean and
+was removed after collection. This is import and configuration evidence only;
+it is not a training, throughput, metric, or reconstruction-quality claim.
+
 ### 2026-09-03 finite-product runtime receipt before third-wave intervention
 
 Revision `d1929c26` was committed locally and pushed before execution in a
