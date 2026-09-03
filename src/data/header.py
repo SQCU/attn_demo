@@ -86,7 +86,6 @@ from .selected_haar_rectangle_accumulation import (
     accumulate_selected_haar_rectangle_event_tl,
 )
 from .haar_task_basis import (
-    compile_requested_haar_task_basis_values,
     haar_coefficient_row_boundary,
     haar_task_basis_config_from_mapping,
     HaarTaskBasisConfig,
@@ -435,7 +434,6 @@ __all__ = [
     "float_range",
     "analyze_requested_haar_support",
     "analyze_requested_haar_sampled_fields",
-    "compile_requested_haar_task_basis_values",
     "haar_population_band_statistics",
     "haar_coefficient_row_boundary",
     "haar_task_basis_config_from_mapping",

@@ -116,101 +116,11 @@ def haar_task_basis_config_from_mapping(
             )
 
 
-def compile_requested_haar_task_basis_values(
-    plan: HaarTaskBasisSourcePlan,
-    complete_row_storage_positions: torch.Tensor,
-) -> HaarTaskBasisValueRequest:
-    """Project stable complete storage positions to one pure source request."""
-
-    match plan.coefficient_layout:
-        case CompleteTaskBasisDocumentLayout() as complete:
-            rows = complete.prepared.rows
-            positions = complete_row_storage_positions.to(
-                dtype=torch.int64,
-                device=rows.addresses.device,
-            )
-            return HaarTaskBasisValueRequest(
-                addresses=rows.addresses.index_select(0, positions),
-                document_ids=rows.document_ids.index_select(0, positions),
-            )
-        case PackedCompactHaarTaskBasisLayout() as compact:
-            positions = complete_row_storage_positions.to(
-                dtype=torch.int64,
-                device=compact.document_row_offsets.device,
-            )
-            total_rows = compact.document_row_offsets[-1]
-            positions_in_range = positions.ge(0) & positions.lt(total_rows)
-            documents = torch.searchsorted(
-                compact.document_row_offsets[1:], positions, right=True
-            )
-            documents_in_range = documents.lt(
-                compact.document_row_offsets.shape[0] - 1
-            )
-            safe_documents = documents.clamp_max(
-                compact.document_row_offsets.shape[0] - 2
-            )
-            local_positions = positions - (
-                compact.document_row_offsets.index_select(0, safe_documents)
-            )
-            plane_global_origins = (
-                compact.document_row_offsets.index_select(
-                    0, compact.plane_document_ids
-                ) + compact.plane_complete_row_origins
-            )
-            planes = torch.searchsorted(
-                plane_global_origins, positions, right=True
-            ) - 1
-            if plane_global_origins.shape[0] == 0:
-                raise ValueError(
-                    "a compact Haar layout must contain coefficient planes"
-                )
-            planes_in_range = planes.ge(0) & planes.lt(
-                plane_global_origins.shape[0]
-            )
-            safe_planes = planes.clamp(
-                min=0,
-                max=plane_global_origins.shape[0] - 1,
-            )
-            plane_global_limits = torch.cat((
-                plane_global_origins[1:],
-                total_rows.reshape(1),
-            ))
-            exact_plane_intervals = (
-                positions_in_range
-                & documents_in_range
-                & planes_in_range
-                & positions.ge(
-                    plane_global_origins.index_select(0, safe_planes)
-                )
-                & positions.lt(
-                    plane_global_limits.index_select(0, safe_planes)
-                )
-            )
-            if not bool(exact_plane_intervals.all().to(device="cpu")):
-                raise ValueError(
-                    "requested Haar rows do not map to compact coefficient planes"
-                )
-            plane_local = local_positions - (
-                compact.plane_complete_row_origins.index_select(0, safe_planes)
-            )
-            widths = compact.plane_widths.index_select(0, safe_planes)
-            return HaarTaskBasisValueRequest(
-                addresses=torch.stack((
-                    compact.plane_basis_rounds.index_select(0, safe_planes),
-                    torch.div(plane_local, widths, rounding_mode="floor"),
-                    torch.remainder(plane_local, widths),
-                    compact.plane_orientations.index_select(0, safe_planes),
-                ), dim=1),
-                document_ids=safe_documents,
-            )
-
-
 __all__ = [
     "HaarTaskBasisConfig",
     "HaarPopulationClassLaw",
     "HaarTaskBasisSourcePlan",
     "HaarTaskBasisValueRequest",
-    "compile_requested_haar_task_basis_values",
     "haar_task_basis_config_from_mapping",
     "haar_coefficient_row_boundary",
 ]

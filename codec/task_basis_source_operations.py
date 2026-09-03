@@ -67,7 +67,6 @@ from src.data.header import (
     analyze_requested_haar_sampled_fields,
     accumulate_haar_raster_synthesis_span_,
     allocate_haar_raster_synthesis_accumulator,
-    compile_requested_haar_task_basis_values,
     compile_finite_product_task_basis_source_blocks,
     compile_finite_product_task_basis_value_request,
     compile_compact_haar_task_basis_layout,
@@ -125,6 +124,7 @@ from src.data.header import (
     HaarSynthesisGeometry,
     HaarTaskBasisConfig,
     HaarTaskBasisSourcePlan,
+    HaarTaskBasisValueRequest,
     live_row_energy,
     materialize_selected_task_basis_documents,
     materialize_basis_complete_row_value_overlay_,
@@ -133,6 +133,7 @@ from src.data.header import (
     pack_basis_encoder_packets,
     prepare_basis_complete_row_value_overlay,
     select_basis_layout_positions,
+    select_basis_row_layout_positions,
     select_coefficient_row_pdf_budget,
     task_basis_encoder_packet,
     task_basis_autoembedding_packet,
@@ -458,6 +459,24 @@ def prepare_task_basis_autoembedding_microbatch(
     for group_position, prepared in enumerate(prepared_groups):
         rows = prepared.selection.rows
         document_count = rows.document_offsets.shape[0] - 1
+        if document_count <= maximum_documents_per_value_acquisition:
+            selected_values = materialize_planned_task_basis_source_values(
+                prepared.member.source_case,
+                sources[prepared.member.name],
+                prepared.planned,
+                prepared.selection,
+                device,
+            )
+            destination = slice(
+                allocation.group_row_offsets[group_position],
+                allocation.group_row_offsets[group_position + 1],
+            )
+            allocation.packet.values[
+                destination,
+                : selected_values.shape[1],
+            ].copy_(selected_values)
+            del selected_values
+            continue
         for begin in range(
             0,
             document_count,
@@ -470,14 +489,20 @@ def prepare_task_basis_autoembedding_microbatch(
             row_positions = torch.nonzero(
                 rows.document_ids.ge(begin) & rows.document_ids.lt(limit)
             ).flatten()
+            chunk_selection = _TaskBasisLayoutSelection(
+                rows=select_basis_row_layout_positions(rows, row_positions),
+                complete_row_storage_positions=(
+                    prepared.selection.complete_row_storage_positions.index_select(
+                        0,
+                        row_positions,
+                    )
+                ),
+            )
             selected_values = materialize_planned_task_basis_source_values(
                 prepared.member.source_case,
                 sources[prepared.member.name],
                 prepared.planned,
-                prepared.selection.complete_row_storage_positions.index_select(
-                    0,
-                    row_positions,
-                ),
+                chunk_selection,
                 device,
             )
             allocation.packet.values[
@@ -1115,14 +1140,29 @@ def _estimator_epsilon_ztc_complete_coefficient_row_pdfs(
     )
 
 
+def _planned_haar_task_basis_value_request(
+    selection: _TaskBasisLayoutSelection,
+) -> HaarTaskBasisValueRequest:
+    """Project one selected relation without re-lowering its row identities."""
+
+    return HaarTaskBasisValueRequest(
+        addresses=selection.rows.addresses,
+        document_ids=selection.rows.document_ids,
+    )
+
+
 def materialize_planned_task_basis_source_values(
     source_case: TaskBasisSourceCase,
     source: object,
     planned: object,
-    complete_row_storage_positions: torch.Tensor,
+    selection: _TaskBasisLayoutSelection,
     device: torch.device,
 ) -> torch.Tensor:
-    """Acquire arbitrary complete rows at the sole source-case boundary."""
+    """Acquire one immutable selected-row product at the source boundary."""
+
+    complete_row_storage_positions = (
+        selection.complete_row_storage_positions
+    )
 
     match source_case, planned:
         case (
@@ -1149,9 +1189,8 @@ def materialize_planned_task_basis_source_values(
                     return materialize_requested_dragon_haar_values(
                         dragon,
                         dragon_plan,
-                        compile_requested_haar_task_basis_values(
-                            plan,
-                            complete_row_storage_positions,
+                        _planned_haar_task_basis_value_request(
+                            selection,
                         ),
                     )
                 case unsupported:
@@ -1170,9 +1209,8 @@ def materialize_planned_task_basis_source_values(
                     return materialize_requested_tinystories_haar_values(
                         text,
                         text_plan,
-                        compile_requested_haar_task_basis_values(
-                            plan,
-                            complete_row_storage_positions,
+                        _planned_haar_task_basis_value_request(
+                            selection,
                         ),
                         device,
                     )
@@ -1195,9 +1233,8 @@ def materialize_planned_task_basis_source_values(
                         "raster Haar plan is paired with another source "
                         f"{unsupported!r}"
                     )
-            request = compile_requested_haar_task_basis_values(
-                plan,
-                complete_row_storage_positions,
+            request = _planned_haar_task_basis_value_request(
+                selection,
             )
             documents = torch.unique(request.document_ids, sorted=True)
             sampled = materialize_raster_catalog_sampled_fields(
@@ -1297,7 +1334,10 @@ def _fold_task_basis_source_complete_values(
             source_case,
             source,
             planned,
-            positions,
+            _TaskBasisLayoutSelection(
+                rows=select_basis_row_layout_positions(rows, positions),
+                complete_row_storage_positions=positions,
+            ),
             device,
         )
         row_energy.index_copy_(
@@ -1710,12 +1750,34 @@ def materialize_task_basis_values(
                         source_plan,
                     ):
                         pass
+                member_complete_positions = (
+                    absent_positions.index_select(0, member_positions)
+                    - source_complete_row_offsets[source_position]
+                )
+                match _task_basis_source_layout_authority(
+                    source_case,
+                    source_plan,
+                ):
+                    case CompleteTaskBasisDocumentLayout() as complete_layout:
+                        source_rows = complete_layout.prepared.rows
+                    case unsupported:
+                        raise TypeError(
+                            "complete-row value overlays require an explicit "
+                            f"source layout, got {unsupported!r}"
+                        )
                 member_values = materialize_planned_task_basis_source_values(
                     source_case,
                     source,
                     source_plan,
-                    absent_positions.index_select(0, member_positions)
-                    - source_complete_row_offsets[source_position],
+                    _TaskBasisLayoutSelection(
+                        rows=select_basis_row_layout_positions(
+                            source_rows,
+                            member_complete_positions,
+                        ),
+                        complete_row_storage_positions=(
+                            member_complete_positions
+                        ),
+                    ),
                     device,
                 )
                 absent_values[
@@ -1953,7 +2015,12 @@ def _materialize_haar_source_form_target(
                 source_case,
                 source,
                 plan,
-                complete_layout.complete_row_storage_positions,
+                _TaskBasisLayoutSelection(
+                    rows=complete_layout.rows,
+                    complete_row_storage_positions=(
+                        complete_layout.complete_row_storage_positions
+                    ),
+                ),
                 device,
             )
             accumulate_haar_raster_synthesis_span_(
