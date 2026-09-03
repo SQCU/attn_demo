@@ -1818,6 +1818,18 @@ layout was connected and is frozen here before intervention:
     audio-terminal overlap-add exactly once at finalization. Replaying the
     complete synthesis plan per transport span couples compute to arbitrary
     publication chunking and can cost `Theta(span count * complete inverse)`.
+61. **HAAR-ANCESTRY-03 — explicit Haar lowering retains the superseded
+    rectangular parent fiction.** `compile_explicit_haar_task_basis_layout`
+    still calls `_ancestor_closed_packed_haar_support`, which inserts every
+    shifted same-orientation row at every earlier basis round without proving
+    that the odd-tail plane exists. It then assigns stages as
+    `basis_round - 1` and roots as `root_count * 3 + orientation`, independently
+    of the present-parent relation now owned by compact Haar geometry. Thus
+    CurrentFullFrontier and other explicit-layout consumers can reintroduce
+    precisely the absent-parent alias/fictitious ancestry removed from bounded
+    selection by **HAAR-ANCESTRY-02**. Explicit rows must project stages and
+    source-root identities from the same present-plane/block authority, and
+    the duplicate unconditional closure implementation must be deleted.
 
 ### 2026-09-02 second-wave closure record
 
@@ -1928,6 +1940,22 @@ the ledger above:
   consumes both intact; chunk projection slices tensor/parameter views and
   rebases absolute block/value origins inside the renderer without redrawing,
   retransferring, or rebuilding shapes and schedules.
+- Revision `5f240582` closes **MOTION-01**, **MOTION-KERNEL-01**, and
+  **MOTION-DEPTH-01**, and removes the motion-scene component of
+  **JIT-CARDINALITY-01**. One immutable packed scene product crosses planning
+  into acquisition. A single document-aware kernel maps requested field
+  ordinals to four spatial supports, evaluates configuration-bounded depth
+  lanes in parallel, reduces depth, and applies bilinear weights. The CPU
+  document dispatch, support uniqueness, support-by-depth expansion, malformed
+  duplicate kernel operand, sampled-cardinality specialization, and scalar
+  device depth loop are absent.
+- Revision `1d6ce7a7` closes **AUDIO-SYNTH-01** and **AUDIO-SYNTH-02**. Audio
+  synthesis and generic finite-product synthesis now invoke one shared packed
+  pyramid-inverse plan. Decoder spans add to one retained coefficient-slot
+  arena; finalization executes the inverse once, after which only the
+  audio-terminal inverse FFT, fixed dual modulation/window, and overlap-add
+  remain in the audio module. No per-span complete inverse replay or
+  audio-local pyramid inverse survives.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18

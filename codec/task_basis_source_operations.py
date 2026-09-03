@@ -72,8 +72,9 @@ from src.data.header import (
     compile_finite_product_task_basis_source_blocks,
     compile_finite_product_task_basis_value_request,
     compile_compact_haar_task_basis_layout,
-    compact_coefficient_row_race_prefix,
-    compile_haar_task_basis_layout,
+    compact_coefficient_row_pdf_race_prefix,
+    compile_explicit_haar_task_basis_layout,
+    complete_haar_document_support,
     fine_to_coarse_log_linear_compact_coefficient_row_pdf,
     PackedCompactHaarTaskBasisLayout,
     select_compact_haar_task_basis_layout,
@@ -146,7 +147,6 @@ from src.data.header import (
     task_basis_microbatch_source_groups,
     uniform_complete_coefficient_row_pdf,
     uniform_compact_coefficient_row_pdf,
-    uniform_compact_coefficient_row_race_prefix,
     UniformCompleteCoefficientRowPDFProducer,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
@@ -374,6 +374,7 @@ def _selected_only_layout_preparation(
         case (
             UniformCompleteCoefficientRowPDFProducer()
             | FineToCoarseLogLinearCompleteCoefficientRowPDFProducer()
+            | SourceOwnedCompleteCoefficientRowPDFProducer()
         ):
             return BoundedTaskBasisLayoutPreparation()
         case _:
@@ -615,14 +616,28 @@ def _compile_haar_task_basis_source_layout(
     """Compile the explicitly requested complete or bounded Haar authority."""
 
     match preparation, layout_template_cache:
-        case CompleteTaskBasisLayoutPreparation(), complete_templates:
-            return compile_haar_task_basis_layout(
-                source_shapes,
+        case CompleteTaskBasisLayoutPreparation(), _:
+            document_levels = torch.as_tensor(
                 level_counts,
+                dtype=torch.int64,
+                device=device,
+            )
+            match document_levels.ndim:
+                case 0:
+                    document_levels = document_levels.expand(
+                        source_shapes.shape[0]
+                    )
+                case 1:
+                    pass
+            return compile_explicit_haar_task_basis_layout(
+                complete_haar_document_support(
+                    source_shapes,
+                    document_levels,
+                    device,
+                ),
                 runtime_scalar_counts,
                 descriptor_width,
                 device,
-                template_cache=complete_templates,
             )
         case (
             BoundedTaskBasisLayoutPreparation(),
@@ -889,14 +904,6 @@ def _select_planned_task_basis_source_layout(
                     compact_pdf = uniform_compact_coefficient_row_pdf(
                         compact_layout.blocks
                     )
-                    race_prefix = uniform_compact_coefficient_row_race_prefix(
-                        compact_layout.blocks,
-                        compact_pdf,
-                        source_identities,
-                        budgets,
-                        compact_layout.mandatory_row_counts,
-                        replay_seed=replay_seed,
-                    )
                 case FineToCoarseLogLinearCompleteCoefficientRowPDFProducer():
                     compact_pdf = (
                         fine_to_coarse_log_linear_compact_coefficient_row_pdf(
@@ -905,19 +912,19 @@ def _select_planned_task_basis_source_layout(
                             replay_seed=replay_seed,
                         )
                     )
-                    race_prefix = compact_coefficient_row_race_prefix(
-                        compact_layout.blocks,
-                        compact_pdf,
-                        source_identities,
-                        budgets,
-                        compact_layout.mandatory_row_counts,
-                        replay_seed=replay_seed,
-                    )
                 case unsupported:
                     raise TypeError(
-                        "compact coefficient selection requires a block-PDF "
+                        "compact Haar selection requires a realized PDF "
                         f"producer, got {unsupported!r}"
                     )
+            race_prefix = compact_coefficient_row_pdf_race_prefix(
+                compact_layout.blocks,
+                compact_pdf,
+                source_identities,
+                budgets,
+                compact_layout.mandatory_row_counts,
+                replay_seed=replay_seed,
+            )
             compact_selection = select_compact_haar_task_basis_layout(
                 compact_layout,
                 race_prefix,
@@ -931,38 +938,53 @@ def _select_planned_task_basis_source_layout(
                 replay_seed=replay_seed,
                 device=compact_layout.blocks.row_counts.device,
             )
-            match selection.complete_coefficient_pdf_producer:
-                case UniformCompleteCoefficientRowPDFProducer():
+            match (
+                selection.complete_coefficient_pdf_producer,
+                source_case,
+                source,
+                planned,
+            ):
+                case UniformCompleteCoefficientRowPDFProducer(), _, _, _:
                     compact_pdf = uniform_compact_coefficient_row_pdf(
                         compact_layout.blocks
                     )
-                    race_prefix = uniform_compact_coefficient_row_race_prefix(
-                        compact_layout.blocks,
-                        compact_pdf,
-                        source_identities,
-                        budgets,
-                        compact_layout.mandatory_row_counts,
-                        replay_seed=replay_seed,
-                    )
-                case FineToCoarseLogLinearCompleteCoefficientRowPDFProducer():
+                case (
+                    FineToCoarseLogLinearCompleteCoefficientRowPDFProducer(),
+                    _,
+                    _,
+                    _,
+                ):
                     compact_pdf = fine_to_coarse_log_linear_compact_coefficient_row_pdf(
                         compact_layout.blocks,
                         source_identities,
                         replay_seed=replay_seed,
                     )
-                    race_prefix = compact_coefficient_row_race_prefix(
-                        compact_layout.blocks,
-                        compact_pdf,
-                        source_identities,
-                        budgets,
-                        compact_layout.mandatory_row_counts,
-                        replay_seed=replay_seed,
+                case (
+                    SourceOwnedCompleteCoefficientRowPDFProducer(),
+                    AudioChirpletConfig() as chirplet,
+                    AudioChirpletRateAuthorityPopulation() as population,
+                    FiniteProductSourceDocumentPlan() as audio,
+                ):
+                    compact_pdf = realize_audio_chirplet_complete_coefficient_pdf(
+                        population,
+                        audio,
+                        chirplet,
+                        device,
+                        maximum_rows_per_cover,
                     )
                 case unsupported:
                     raise TypeError(
-                        "compact coefficient selection requires a block-PDF "
-                        f"producer, got {unsupported!r}"
+                        "compact coefficient selection requires one realized "
+                        f"PDF producer, got {unsupported!r}"
                     )
+            race_prefix = compact_coefficient_row_pdf_race_prefix(
+                compact_layout.blocks,
+                compact_pdf,
+                source_identities,
+                budgets,
+                compact_layout.mandatory_row_counts,
+                replay_seed=replay_seed,
+            )
             return select_compact_finite_product_task_basis_layout(
                 compact_layout, race_prefix, budgets
             )
@@ -1945,7 +1967,7 @@ def _allocate_conditioned_task_basis_metric_accumulator(
                 source_authority=AudioChirpletRateAuthoritySelection() as selection,
             ),
         ):
-            source_identities = selection.source_schedule.sample_ids
+            source_identities = selection.donor_source.schedule.sample_ids
             source_evaluation = allocate_audio_chirplet_synthesis_accumulator(
                 decoded_geometry,
             )

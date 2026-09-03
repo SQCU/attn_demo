@@ -39,7 +39,6 @@ from .task_basis_types import (
 
 
 _EPSILON_ZTC_PAIR_COVER_CAPACITY = 1 << 18
-_SWAP_OR_NOT_BLOCK = 256
 _RAGGED_RACE_BLOCK = 256
 
 
@@ -504,178 +503,7 @@ def _ragged_lexicographic_order(
     return source_positions
 
 
-@triton.jit
-def _swap_or_not_mix_uint64(values):
-    additive = tl.full(
-        values.shape, -7046029254386353131, tl.int64
-    ).to(tl.uint64)
-    multiplier_a = tl.full(
-        values.shape, -4658895280553007687, tl.int64
-    ).to(tl.uint64)
-    multiplier_b = tl.full(
-        values.shape, -7723592293110705685, tl.int64
-    ).to(tl.uint64)
-    values += additive
-    values = (values ^ (values >> 30)) * multiplier_a
-    values = (values ^ (values >> 27)) * multiplier_b
-    return values ^ (values >> 31)
-
-
-@triton.jit(do_not_specialize=["position_count"])
-def _arbitrary_domain_swap_or_not_permutation_kernel(
-    positions,
-    cardinalities,
-    document_keys,
-    output,
-    position_count,
-    BLOCK: tl.constexpr,
-):
-    offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = offsets < position_count
-    values = tl.load(positions + offsets, mask=live, other=0).to(tl.uint64)
-    cardinality = tl.load(
-        cardinalities + offsets, mask=live, other=1
-    ).to(tl.uint64)
-    document_key = tl.load(
-        document_keys + offsets, mask=live, other=0
-    ).to(tl.uint64)
-    round_salt = tl.full(values.shape, 0x535741500000, tl.uint64)
-    pair_salt = tl.full(values.shape, 0x5041495253574150, tl.uint64)
-
-    for round_ordinal in tl.static_range(0, 16):
-        round_key = _swap_or_not_mix_uint64(
-            document_key ^ (round_salt + round_ordinal)
-        )
-        pivot = round_key % cardinality
-        partner = tl.where(
-            pivot >= values,
-            pivot - values,
-            cardinality - (values - pivot),
-        )
-        pair_key = tl.minimum(values, partner)
-        swap = (
-            _swap_or_not_mix_uint64(
-                round_key ^ _swap_or_not_mix_uint64(pair_key) ^ pair_salt
-            )
-            & 1
-        ) != 0
-        values = tl.where(swap & (values != partner), partner, values)
-
-    shift_salt = tl.full(values.shape, 0x53484946545F5052, tl.uint64)
-    shift = _swap_or_not_mix_uint64(document_key ^ shift_salt) % cardinality
-    wrap_threshold = cardinality - shift
-    values = tl.where(
-        values >= wrap_threshold,
-        values - wrap_threshold,
-        values + shift,
-    )
-    tl.store(output + offsets, values, mask=live)
-
-
-def _arbitrary_domain_swap_or_not_permutation(
-    positions: torch.Tensor,
-    cardinalities: torch.Tensor,
-    document_keys: torch.Tensor,
-) -> torch.Tensor:
-    """Apply a fixed counter-keyed bijection to arbitrary finite domains."""
-
-    result = torch.empty_like(positions)
-    position_count = positions.numel()
-    if position_count == 0:
-        return result
-    _arbitrary_domain_swap_or_not_permutation_kernel[
-        (triton.cdiv(position_count, _SWAP_OR_NOT_BLOCK),)
-    ](
-        positions,
-        cardinalities,
-        document_keys,
-        result,
-        position_count,
-        BLOCK=_SWAP_OR_NOT_BLOCK,
-    )
-    return result
-
-
-def uniform_compact_coefficient_row_race_prefix(
-    blocks: PackedCompactCoefficientRowBlocks,
-    pdf: PackedCompactCoefficientRowPDF,
-    source_identities: torch.Tensor,
-    coefficient_row_budgets: torch.Tensor,
-    mandatory_row_counts: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> PackedCompactCoefficientRacePrefix:
-    """Realize an equal-weight race in storage linear in its needed prefix.
-
-    Equal row weights make race order a random permutation. A fixed-depth
-    swap-or-not composition maps the first ``E + 1`` counters directly into
-    each arbitrary document domain. Every round is an involution because both
-    members of the pair ``(x, pivot - x mod N)`` obtain the same keyed bit;
-    their composition is therefore collision-free without domain
-    materialization, cycle walking, or collision repair. Replay equivalence is
-    the repository's finite counter-random abstraction, as for the compact
-    dyadic permutation used by the nonuniform block race.
-    """
-
-    identities = source_identities
-    budgets = coefficient_row_budgets
-    floors = mandatory_row_counts
-    prefix_counts = torch.minimum(
-        blocks.document_row_counts,
-        torch.maximum(budgets, floors) + 1,
-    )
-    prefix_offsets = exclusive_prefix_offsets(prefix_counts)
-    prefix_documents = packed_owner_ids(prefix_offsets)
-    prefix_positions = torch.arange(
-        prefix_documents.shape[0],
-        dtype=torch.int64,
-        device=pdf.block_weights.device,
-    )
-    race_ranks = prefix_positions - prefix_offsets.index_select(
-        0, prefix_documents
-    )
-    row_cardinalities = blocks.document_row_counts.index_select(
-        0, prefix_documents
-    )
-    identity_keys = mix_uint64(
-        mix_uint64(identities)
-        ^ identities.new_tensor(replay_seed)
-        ^ identities.new_tensor(0x554E49464F524D)
-    ).index_select(0, prefix_documents)
-    complete_row_positions = _arbitrary_domain_swap_or_not_permutation(
-        race_ranks,
-        row_cardinalities,
-        identity_keys,
-    )
-    document_row_offsets = exclusive_prefix_offsets(
-        blocks.document_row_counts
-    )
-    global_positions = (
-        document_row_offsets.index_select(0, prefix_documents)
-        + complete_row_positions
-    )
-    block_ends = (
-        document_row_offsets.index_select(0, blocks.document_ids)
-        + blocks.complete_row_origins
-        + blocks.row_counts
-    )
-    block_positions = torch.searchsorted(
-        block_ends, global_positions, right=True
-    )
-    return PackedCompactCoefficientRacePrefix(
-        document_offsets=prefix_offsets,
-        document_ids=prefix_documents,
-        block_positions=block_positions,
-        block_local_positions=(
-            complete_row_positions
-            - blocks.complete_row_origins.index_select(0, block_positions)
-        ),
-        complete_row_positions=complete_row_positions,
-        race_ranks=race_ranks,
-    )
-
-
-def compact_coefficient_row_race_prefix(
+def _compact_coefficient_row_race_prefix(
     blocks: PackedCompactCoefficientRowBlocks,
     pdf: PackedCompactCoefficientRowPDF,
     source_identities: torch.Tensor,
@@ -801,6 +629,312 @@ def compact_coefficient_row_race_prefix(
         ),
         race_ranks=race_ranks,
     )
+
+
+def _bounded_dense_ragged_lexicographic_order(
+    arrivals: torch.Tensor,
+    local_positions: torch.Tensor,
+    document_ids: torch.Tensor,
+    document_offsets: torch.Tensor,
+    positive_support: torch.Tensor,
+    prefix_counts: torch.Tensor,
+) -> torch.Tensor:
+    """Select and order an exact bounded prefix from opaque dense row keys.
+
+    Eight fixed byte-radix selection passes identify each document's retained
+    arrival threshold while inspecting every positive key. Only rows below
+    that threshold, plus the document-local tie prefix at the threshold, enter
+    the bounded ragged ordering. No complete ordering, maximum document length,
+    or per-document host dispatch is introduced.
+    """
+
+    device = arrivals.device
+    document_count = document_offsets.shape[0] - 1
+    live_documents = prefix_counts.gt(0)
+    active = positive_support & live_documents.index_select(0, document_ids)
+    remaining_ranks = (prefix_counts - 1).clamp_min(0)
+
+    arrival_bits = arrivals.contiguous().view(torch.int64)
+    signed_floor = arrival_bits.new_tensor(torch.iinfo(torch.int64).min)
+    signed_order_keys = torch.where(
+        arrival_bits < 0,
+        torch.bitwise_xor(torch.bitwise_not(arrival_bits), signed_floor),
+        arrival_bits,
+    )
+    unsigned_order_bits = torch.bitwise_xor(
+        signed_order_keys, signed_floor
+    )
+    radix_width = 256
+    radix_positions = torch.arange(
+        radix_width,
+        dtype=torch.int64,
+        device=device,
+    )
+    for shift in range(56, -1, -8):
+        digits = torch.bitwise_and(
+            torch.bitwise_right_shift(unsigned_order_bits, shift),
+            radix_width - 1,
+        )
+        histogram = torch.zeros(
+            document_count * radix_width,
+            dtype=torch.int64,
+            device=device,
+        ).index_add(
+            0,
+            document_ids * radix_width + digits,
+            active.to(torch.int64),
+        ).reshape(document_count, radix_width)
+        cumulative = torch.cumsum(histogram, dim=1)
+        selected_digits = torch.sum(
+            remaining_ranks[:, None] >= cumulative,
+            dim=1,
+        ).clamp_max(radix_width - 1)
+        preceding_counts = torch.sum(
+            histogram
+            * (radix_positions[None] < selected_digits[:, None]),
+            dim=1,
+        )
+        remaining_ranks = remaining_ranks - preceding_counts
+        active = active & digits.eq(
+            selected_digits.index_select(0, document_ids)
+        )
+
+    maximum_key = torch.iinfo(torch.int64).max
+    threshold_keys = torch.full(
+        (document_count,),
+        maximum_key,
+        dtype=torch.int64,
+        device=device,
+    ).scatter_reduce(
+        0,
+        document_ids,
+        torch.where(active, signed_order_keys, maximum_key),
+        reduce="amin",
+        include_self=True,
+    )
+    document_thresholds = threshold_keys.index_select(0, document_ids)
+    below_threshold = (
+        positive_support
+        & live_documents.index_select(0, document_ids)
+        & signed_order_keys.lt(document_thresholds)
+    )
+    below_counts = torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=device,
+    ).index_add(0, document_ids, below_threshold.to(torch.int64))
+    threshold_counts = prefix_counts - below_counts
+
+    threshold_prefix = torch.cat(
+        (
+            prefix_counts.new_zeros(1),
+            torch.cumsum(active.to(torch.int64), dim=0),
+        )
+    )
+    threshold_origins = threshold_prefix.index_select(
+        0, document_offsets[:-1]
+    )
+    threshold_ranks = (
+        threshold_prefix[1:]
+        - threshold_origins.index_select(0, document_ids)
+        - 1
+    )
+    retained = below_threshold | (
+        active
+        & threshold_ranks.lt(
+            threshold_counts.index_select(0, document_ids)
+        )
+    )
+    prefix_offsets = exclusive_prefix_offsets(prefix_counts)
+    prefix_documents = packed_owner_ids(prefix_offsets)
+    retained_prefix = torch.cat(
+        (
+            prefix_counts.new_zeros(1),
+            torch.cumsum(retained.to(torch.int64), dim=0),
+        )
+    )
+    retained_origins = retained_prefix.index_select(0, document_offsets[:-1])
+    retained_storage_ranks = (
+        retained_prefix[1:]
+        - retained_origins.index_select(0, document_ids)
+        - 1
+    )
+    bounded_count = prefix_documents.shape[0]
+    discarded_destination = prefix_counts.new_tensor(bounded_count)
+    destinations = torch.where(
+        retained,
+        prefix_offsets.index_select(0, document_ids)
+        + retained_storage_ranks,
+        discarded_destination,
+    )
+    complete_positions = torch.arange(
+        arrivals.shape[0],
+        dtype=torch.int64,
+        device=device,
+    )
+    retained_positions = torch.full(
+        (bounded_count + 1,),
+        torch.iinfo(torch.int64).max,
+        dtype=torch.int64,
+        device=device,
+    ).scatter_reduce(
+        0,
+        destinations,
+        complete_positions,
+        reduce="amin",
+        include_self=True,
+    )[:-1]
+    retained_order = _ragged_lexicographic_order(
+        arrivals.index_select(0, retained_positions),
+        local_positions.index_select(0, retained_positions),
+        document_ids.index_select(0, retained_positions),
+        prefix_offsets,
+    )
+    return retained_positions.index_select(0, retained_order)
+
+
+def _dense_complete_coefficient_row_pdf_race_prefix(
+    blocks: PackedCompactCoefficientRowBlocks,
+    complete_coefficient_pdf: torch.Tensor,
+    source_identities: torch.Tensor,
+    coefficient_row_budgets: torch.Tensor,
+    mandatory_row_counts: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> PackedCompactCoefficientRacePrefix:
+    """Join an opaque complete-row PDF to an implicit layout and bound its race.
+
+    An arbitrary dense PDF necessarily exposes every complete-row mass.  This
+    reduction inspects those masses against implicit document-local ordinals,
+    but constructs no coefficient address, topology, value, or complete row
+    layout.  Only the first ``max(budget, floor) + 1`` positive-mass arrivals
+    per document survive the ragged merge into the compact ancestor-closure
+    boundary.  Structured PDFs use their direct compact race producers and do
+    not enter this dense inspection path.
+    """
+
+    device = blocks.row_counts.device
+    document_count = blocks.document_row_counts.shape[0]
+    document_row_offsets = exclusive_prefix_offsets(
+        blocks.document_row_counts
+    )
+    complete_documents = torch.repeat_interleave(
+        torch.arange(document_count, dtype=torch.int64, device=device),
+        blocks.document_row_counts,
+        output_size=complete_coefficient_pdf.shape[0],
+    )
+    complete_positions = torch.arange(
+        complete_documents.shape[0],
+        dtype=torch.int64,
+        device=device,
+    )
+    complete_local_positions = (
+        complete_positions
+        - document_row_offsets.index_select(0, complete_documents)
+    )
+    weights = complete_coefficient_pdf.to(dtype=torch.float64, device=device)
+    identities = source_identities.to(
+        dtype=torch.int64,
+        device=device,
+    ).index_select(0, complete_documents)
+    uniforms = right_closed_counter_uniforms(
+        0,
+        replay_seed,
+        0,
+        mix_uint64(identities) ^ complete_local_positions,
+    )
+    arrivals = _weighted_row_race_keys(weights, uniforms)
+
+    positive_counts = torch.zeros(
+        document_count,
+        dtype=torch.int64,
+        device=device,
+    ).index_add(
+        0,
+        complete_documents,
+        weights.gt(0).to(torch.int64),
+    )
+    ceilings = torch.maximum(
+        coefficient_row_budgets.to(dtype=torch.int64, device=device),
+        mandatory_row_counts.to(dtype=torch.int64, device=device),
+    )
+    prefix_counts = torch.minimum(positive_counts, ceilings + 1)
+    prefix_offsets = exclusive_prefix_offsets(prefix_counts)
+    prefix_documents = packed_owner_ids(prefix_offsets)
+    prefix_positions = torch.arange(
+        prefix_documents.shape[0],
+        dtype=torch.int64,
+        device=device,
+    )
+    race_ranks = prefix_positions - prefix_offsets.index_select(
+        0,
+        prefix_documents,
+    )
+    retained_complete_positions = _bounded_dense_ragged_lexicographic_order(
+        arrivals,
+        complete_local_positions,
+        complete_documents,
+        document_row_offsets,
+        weights.gt(0),
+        prefix_counts,
+    )
+    retained_local_positions = (
+        retained_complete_positions
+        - document_row_offsets.index_select(0, prefix_documents)
+    )
+    block_global_ends = (
+        document_row_offsets.index_select(0, blocks.document_ids)
+        + blocks.complete_row_origins
+        + blocks.row_counts
+    )
+    block_positions = torch.searchsorted(
+        block_global_ends,
+        retained_complete_positions,
+        right=True,
+    )
+    return PackedCompactCoefficientRacePrefix(
+        document_offsets=prefix_offsets,
+        document_ids=prefix_documents,
+        block_positions=block_positions,
+        block_local_positions=(
+            retained_local_positions
+            - blocks.complete_row_origins.index_select(0, block_positions)
+        ),
+        complete_row_positions=retained_local_positions,
+        race_ranks=race_ranks,
+    )
+
+
+def compact_coefficient_row_pdf_race_prefix(
+    blocks: PackedCompactCoefficientRowBlocks,
+    pdf: PackedCompactCoefficientRowPDF | torch.Tensor,
+    source_identities: torch.Tensor,
+    coefficient_row_budgets: torch.Tensor,
+    mandatory_row_counts: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> PackedCompactCoefficientRacePrefix:
+    """Realize one PDF relation against implicit complete-row identity."""
+
+    match pdf:
+        case PackedCompactCoefficientRowPDF():
+            return _compact_coefficient_row_race_prefix(
+                blocks,
+                pdf,
+                source_identities,
+                coefficient_row_budgets,
+                mandatory_row_counts,
+                replay_seed=replay_seed,
+            )
+        case torch.Tensor():
+            return _dense_complete_coefficient_row_pdf_race_prefix(
+                blocks,
+                pdf,
+                source_identities,
+                coefficient_row_budgets,
+                mandatory_row_counts,
+                replay_seed=replay_seed,
+            )
 
 
 def _document_normalized_row_pdf(
@@ -1603,7 +1737,7 @@ __all__ = [
     "PackedCompactCoefficientRowBlocks",
     "PackedCompactCoefficientRowPDF",
     "PackedDocumentLogEpsilonProbabilityMeasure",
-    "compact_coefficient_row_race_prefix",
+    "compact_coefficient_row_pdf_race_prefix",
     "coefficient_row_budget_distribution_log_epsilon_probability_measure",
     "coefficient_row_replay_uniforms",
     "complete_coefficient_row_selection_layout",
@@ -1616,5 +1750,4 @@ __all__ = [
     "select_bounded_coefficient_row_race_prefix_budget",
     "uniform_complete_coefficient_row_pdf",
     "uniform_compact_coefficient_row_pdf",
-    "uniform_compact_coefficient_row_race_prefix",
 ]
