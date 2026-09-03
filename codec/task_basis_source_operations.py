@@ -166,7 +166,6 @@ from src.data.task_basis_source_case import (
 from src.data.sources.dragon import (
     DragonHaarSourcePlan,
     DragonSource,
-    analyze_requested_dragon_haar_rows,
     dragon_haar_document_authorities,
     dragon_source_configuration_from_mapping,
     materialize_dragon_evaluation_sampled_fields,
