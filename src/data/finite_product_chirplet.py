@@ -250,10 +250,11 @@ class FiniteProductChirpletRequestedValuePlan(NamedTuple):
 class PackedFiniteProductRequestedSourceBlockRelation(NamedTuple):
     """Packed rank-generic lowering from requested blocks to source positions.
 
-    Every inverse is document-local and framed by its corresponding offsets.
-    Source acquisition consumes the packed unique-domain coordinates directly;
-    ``document_positions`` projects those offsets back into the complete
-    source plan; no document-named sampled-value carrier is introduced.
+    Requested fixed blocks are already unique, sorted, and disjoint within each
+    document. Source acquisition consumes their packed live coordinates in that
+    same block-major order; ``document_positions`` projects those offsets back
+    into the complete source plan. No inverse relation or document-named
+    sampled-value carrier is introduced.
     """
 
     document_positions: torch.Tensor
@@ -261,11 +262,7 @@ class PackedFiniteProductRequestedSourceBlockRelation(NamedTuple):
     unique_domain_coordinates: torch.Tensor
     unique_domain_ordinals: torch.Tensor
     live_relation_positions: torch.Tensor
-    live_relation_offsets: torch.Tensor
-    live_to_unique_domain_positions: torch.Tensor
-    request_to_unique_block_positions: torch.Tensor
     request_block_offsets: torch.Tensor
-    unique_block_counts: torch.Tensor
     block_extents: tuple[int, ...]
 
 
@@ -933,15 +930,10 @@ def finite_product_requested_source_block_relation(
         ),
         extents,
     )
-    unique_coordinate_parts = []
-    unique_ordinal_parts = []
+    coordinate_parts = []
+    ordinal_parts = []
     live_position_parts = []
-    live_inverse_parts = []
-    request_inverse_parts = []
-    unique_counts = []
     live_counts = []
-    request_counts = []
-    unique_block_counts = []
     projected_document_positions = document_positions.to(
         dtype=torch.int64,
         device=extents.device,
@@ -956,18 +948,14 @@ def finite_product_requested_source_block_relation(
                 document + 1
             ]
         ]
-        unique_blocks, request_inverse = torch.unique(
-            requests.to(dtype=torch.int64, device=extents.device),
-            sorted=True,
-            return_inverse=True,
-        )
+        requested_blocks = requests.to(dtype=torch.int64, device=extents.device)
         grid_extents = torch.div(
             domain + extents - 1,
             extents,
             rounding_mode="floor",
         )
         block_coordinates = mixed_radix_coordinates(
-            unique_blocks,
+            requested_blocks,
             grid_extents,
         )
         candidate_coordinates = (
@@ -980,40 +968,19 @@ def finite_product_requested_source_block_relation(
             -1,
             domain.shape[0],
         ).index_select(0, live_positions)
-        unique_coordinates, live_inverse = torch.unique(
-            live_coordinates,
-            sorted=True,
-            return_inverse=True,
-            dim=0,
-        )
-        unique_coordinate_parts.append(unique_coordinates)
-        unique_ordinal_parts.append(
-            mixed_radix_ordinals(unique_coordinates, domain)
+        coordinate_parts.append(live_coordinates)
+        ordinal_parts.append(
+            mixed_radix_ordinals(live_coordinates, domain)
         )
         live_position_parts.append(live_positions)
-        live_inverse_parts.append(live_inverse)
-        request_inverse_parts.append(request_inverse)
-        unique_counts.append(unique_coordinates.shape[0])
         live_counts.append(live_positions.shape[0])
-        request_counts.append(request_inverse.shape[0])
-        unique_block_counts.append(unique_blocks.shape[0])
     count_device = extents.device
-    unique_count_tensor = torch.tensor(
-        unique_counts,
-        dtype=torch.int64,
-        device=count_device,
-    )
     live_count_tensor = torch.tensor(
         live_counts,
         dtype=torch.int64,
         device=count_device,
     )
-    request_count_tensor = torch.tensor(
-        request_counts,
-        dtype=torch.int64,
-        device=count_device,
-    )
-    unique_domain_offsets = exclusive_prefix_offsets(unique_count_tensor)
+    unique_domain_offsets = exclusive_prefix_offsets(live_count_tensor)
     return PackedFiniteProductRequestedSourceBlockRelation(
         document_positions=projected_document_positions,
         geometry=source_geometry._replace(
@@ -1026,15 +993,10 @@ def finite_product_requested_source_block_relation(
                 )
             ),
         ),
-        unique_domain_coordinates=torch.cat(unique_coordinate_parts),
-        unique_domain_ordinals=torch.cat(unique_ordinal_parts),
+        unique_domain_coordinates=torch.cat(coordinate_parts),
+        unique_domain_ordinals=torch.cat(ordinal_parts),
         live_relation_positions=torch.cat(live_position_parts),
-        live_relation_offsets=exclusive_prefix_offsets(live_count_tensor),
-        live_to_unique_domain_positions=torch.cat(live_inverse_parts),
-        request_to_unique_block_positions=torch.cat(request_inverse_parts),
-        request_block_offsets=exclusive_prefix_offsets(request_count_tensor),
-        unique_block_counts=torch.tensor(
-            unique_block_counts,
+        request_block_offsets=requested_block_offsets.to(
             dtype=torch.int64,
             device=count_device,
         ),
@@ -1054,40 +1016,29 @@ def restore_finite_product_requested_source_blocks(
     for document in range(document_count):
         unique_start = unique_domain_values.geometry.document_offsets[document]
         unique_stop = unique_domain_values.geometry.document_offsets[document + 1]
-        live_start = relation.live_relation_offsets[document]
-        live_stop = relation.live_relation_offsets[document + 1]
         request_start = relation.request_block_offsets[document]
         request_stop = relation.request_block_offsets[document + 1]
-        live_values = unique_domain_values.values[
-            unique_start:unique_stop
-        ].index_select(
-            0,
-            relation.live_to_unique_domain_positions[live_start:live_stop],
-        )
-        unique_blocks = live_values.new_zeros(
-            int(relation.unique_block_counts[document]) * block_value_count,
-            live_values.shape[1],
-        ).index_copy(
-            0,
-            relation.live_relation_positions[live_start:live_stop],
-            live_values,
-        ).reshape(
-            int(relation.unique_block_counts[document]),
-            *relation.block_extents,
-            live_values.shape[1],
-        )
+        block_count = int(request_stop - request_start)
+        live_values = unique_domain_values.values[unique_start:unique_stop]
         document_blocks.append(
-            unique_blocks.index_select(
+            live_values.new_zeros(
+                block_count * block_value_count,
+                live_values.shape[1],
+            )
+            .index_copy(
                 0,
-                relation.request_to_unique_block_positions[
-                    request_start:request_stop
-                ],
+                relation.live_relation_positions[unique_start:unique_stop],
+                live_values,
+            )
+            .reshape(
+                block_count,
+                *relation.block_extents,
+                live_values.shape[1],
             )
         )
-    block_counts = relation.request_block_offsets.diff()
     return (
         torch.cat(document_blocks),
-        exclusive_prefix_offsets(block_counts),
+        relation.request_block_offsets,
     )
 
 
