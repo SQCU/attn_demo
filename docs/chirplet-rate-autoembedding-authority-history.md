@@ -1922,6 +1922,68 @@ layout was connected and is frozen here before intervention:
     scalar or row capacity, with one unavoidable oversized document admitted as
     its own interval. This is a physical lifetime only and must not shape-
     bucket, pad, or alter the heterogeneous ragged batch relation.
+71. **HAAR-EVAL-UNBOUNDED-01 — the first cross-span reuse attempt retains one
+    full-group transform.** The initial intervention for
+    **HAAR-OVERLAY-REACQUIRE-01** reacquires every Haar document during metric
+    accumulator allocation and retains the complete native fields and
+    approximation pyramids across all decoder spans. It both duplicates
+    realization acquisition and directly violates
+    **HAAR-BOUNDED-ACQUISITION-CAPACITY-01**. Cross-span reuse must either
+    consume the target acquired during realization or use a monotone bounded
+    document lifetime; it may not turn an arbitrary heterogeneous source group
+    into one resident transform. This attempted shape is rejected before
+    commit.
+72. **PREPARED-TARGET-REPACK-01 — packet composition unloads and narrows the
+    prepared target product.** `pack_prepared_task_basis_autoencodings`
+    reconstructs `PreparedTaskBasisTarget` from only
+    `prepared.target.geometry` and `prepared.target.rows.values.shape[1]`.
+    This discards the natural location for the already-acquired terminal
+    source form and repeats a product projection merely to cross the evaluation
+    boundary. The prepared target must be retained intact or extended once by
+    its owner and passed intact through packet composition.
+73. **TERMINAL-TARGET-REACQUIRE-01 — late interpretation reacquires source
+    targets for every basis family.** Haar makes the duplication most visible,
+    but audio resamples donor clips and motion or pulse evaluation rematerializes
+    source fields after coefficient metric accumulation. Terminal source forms
+    are outputs of the same source acquisition that supplied target
+    coefficients; interpretation must consume that retained source-neutral
+    product rather than invoke a second source operation. The Haar repair may
+    land first, but it must not encode a Haar-only ownership contract that
+    prevents the other source cases from deleting their duplicate acquisition.
+74. **HAAR-OVERLAY-EVICTION-01 — document cache eviction assumes a complete
+    frontier in selected-only evaluation.** The second attempted
+    **HAAR-OVERLAY-REACQUIRE-01** repair lazily caches one transform per touched
+    document and evicts it only when a decoder span contains that document's
+    terminal complete-layout row. Production autoembedding iterates only the
+    selected packet rows, so the terminal complete row need not be present and
+    the cache can grow to the whole source group. A comment about complete-row
+    continuation cannot establish an invariant contradicted by the selected-
+    only caller. This attempted cache is rejected before commit; target
+    acquisition belongs to realization and must be transported explicitly.
+75. **HAAR-ACQUISITION-FOOTPRINT-01 — the common plan has no source-authored
+    physical acquisition measure.** `HaarTaskBasisSourcePlan` retains sampled
+    shape and only a group-wide maximum value-lane count. A central
+    `prod(source_shape)` estimate describes dense Dragon or raster samples but
+    is false for coefficient-native TinyStories, whose acquisition storage is
+    record bytes, authored glyph rows, and sparse native-coverage work rather
+    than query-grid pixels. It also loses raster documents' distinct lane
+    counts. Each source must author one aligned int64 per-document acquisition
+    storage count under its native law; one source-neutral partitioner then
+    emits maximal contiguous intervals within an explicit storage capacity,
+    admitting one oversized document as a singleton. Neither the 320-document
+    batch relation nor the 65,536 coefficient-row attention capacity may be
+    silently reinterpreted as that source-acquisition measure.
+76. **HAAR-TARGET-AS-ANALYSIS-CACHE-01 — a terminal sampled field is mistaken
+    for retained coefficient analysis.** Keeping `PackedSampledFields` avoids a
+    second source read or render, but arbitrary Haar row projection above the
+    native butterflies still requires the low/low approximation pyramid.
+    Rebuilding that pyramid per decoder span repeats analysis, while direct
+    support summation resurrects the deleted coefficient-by-raster-area path.
+    TinyStories makes the distinction explicit: its terminal sampled field is
+    downstream of inverse synthesis and cannot replace its analytic
+    `TextHaarTransform` without an inverse-then-forward detour. Terminal target
+    retention closes interpretation transport only; overlay coefficients must
+    consume a separately retained or correctly bounded analysis lifetime.
 
 ### 2026-09-02 second-wave closure record
 
