@@ -220,6 +220,7 @@ from .rate_distortion_prior import (
 from .coefficient_population_preconditioning import (
     CoefficientPopulationPreconditioning,
     CoefficientPopulationScaleFunctionEntry,
+    PackedCoefficientPreconditioning,
     PackedCoefficientPopulationSigma,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
@@ -521,6 +522,7 @@ __all__ = [
     "PackedCoefficientRowBoundary",
     "PackedCoefficientRowStatisticalCoordinates",
     "PackedCoefficientPopulationSigma",
+    "PackedCoefficientPreconditioning",
     "SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW",
     "PackedFiniteProductBlockCoordinates",
     "PackedFiniteProductWindowPyramidStructure",
