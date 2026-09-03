@@ -451,7 +451,10 @@ def prepare_task_basis_autoembedding_microbatch(
         tuple(group.selection.rows for group in prepared_groups),
         tuple(group.preconditioning for group in prepared_groups),
         value_scalar_capacity=max(
-            int(group.selection.rows.valid_counts.max().item())
+            _task_basis_source_value_scalar_capacity(
+                group.member.source_case,
+                group.planned,
+            )
             for group in prepared_groups
         ),
         value_dtype=torch.float32,
@@ -768,6 +771,30 @@ def _task_basis_source_layout_authority(
             return plan.task_basis.complete_layout
         case unsupported:
             raise TypeError(f"unsupported planned task-basis source {unsupported!r}")
+
+
+def _task_basis_source_value_scalar_capacity(
+    source_case: TaskBasisSourceCase,
+    planned: object,
+) -> int:
+    """Return the planning-owned physical coefficient value width once."""
+
+    match _task_basis_source_layout_authority(source_case, planned):
+        case PackedCompactHaarTaskBasisLayout(
+            runtime_scalar_capacity=runtime_scalar_capacity,
+        ):
+            return runtime_scalar_capacity
+        case CompleteTaskBasisDocumentLayout() as complete_layout:
+            return int(
+                complete_layout.prepared.runtime_scalar_counts.max().to(
+                    device="cpu"
+                )
+            )
+        case unsupported:
+            raise TypeError(
+                "coefficient value capacity requires one planned layout, got "
+                f"{unsupported!r}"
+            )
 
 
 def _select_planned_task_basis_source_layout(

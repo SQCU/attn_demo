@@ -63,6 +63,8 @@ class PackedCompactHaarTaskBasisLayout(NamedTuple):
     source_shapes: torch.Tensor
     level_counts: torch.Tensor
     runtime_scalar_counts: torch.Tensor
+    maximum_level_count: int
+    runtime_scalar_capacity: int
     descriptor_width: int
     document_row_offsets: torch.Tensor
     mandatory_row_counts: torch.Tensor
@@ -402,16 +404,30 @@ def compile_compact_haar_task_basis_layout(
     """Compile dense Haar planes without enumerating their coefficient rows."""
 
     target_device = torch.device(device)
-    shapes = source_shapes.to(dtype=torch.int64, device=target_device)
-    levels = _haar_document_level_counts(shapes, level_counts, target_device)
-    scalar_counts = _haar_runtime_scalar_counts(
-        runtime_scalar_count, shapes.shape[0], target_device
+    declared_shapes = torch.as_tensor(source_shapes, dtype=torch.int64)
+    declared_levels = _haar_document_level_counts(
+        declared_shapes,
+        level_counts,
+        declared_shapes.device,
+    )
+    declared_scalar_counts = _haar_runtime_scalar_counts(
+        runtime_scalar_count,
+        declared_shapes.shape[0],
+        declared_shapes.device,
     )
     if bool(
-        levels.gt(HAAR_MAXIMUM_COMPACT_LEVEL_COUNT).any().to(device="cpu")
+        declared_levels.gt(HAAR_MAXIMUM_COMPACT_LEVEL_COUNT).any().to(
+            device="cpu"
+        )
     ):
         raise ValueError("compact Haar depth must fit exact int64 dyadic extents")
-    maximum_level = int(levels.max().to(device="cpu"))
+    maximum_level = int(declared_levels.max().to(device="cpu"))
+    runtime_scalar_capacity = int(
+        declared_scalar_counts.max().to(device="cpu")
+    )
+    shapes = declared_shapes.to(device=target_device)
+    levels = declared_levels.to(device=target_device)
+    scalar_counts = declared_scalar_counts.to(device=target_device)
     basis_rounds = torch.cat((
         levels.new_zeros(1),
         torch.arange(
@@ -536,6 +552,8 @@ def compile_compact_haar_task_basis_layout(
         source_shapes=shapes,
         level_counts=levels,
         runtime_scalar_counts=scalar_counts,
+        maximum_level_count=maximum_level,
+        runtime_scalar_capacity=runtime_scalar_capacity,
         descriptor_width=descriptor_width,
         document_row_offsets=document_row_offsets,
         mandatory_row_counts=mandatory_row_counts,
@@ -974,7 +992,7 @@ def select_compact_haar_task_basis_layout(
         table_activation_ranks,
         table_capacity - 1,
         PLANE_KEY_STRIDE=4 * (HAAR_MAXIMUM_COMPACT_LEVEL_COUNT + 1),
-        MAXIMUM_LEVEL_COUNT=int(layout.level_counts.max().to(device="cpu")),
+        MAXIMUM_LEVEL_COUNT=layout.maximum_level_count,
         BLOCK=block,
         num_warps=4,
     )
