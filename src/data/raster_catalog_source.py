@@ -674,26 +674,28 @@ def materialize_raster_catalog_sampled_fields(
             )
         case _:
             scalar_capacity = max(value.shape[1] for value in decoded)
-            values = torch.zeros(
-                sum(value.shape[0] for value in decoded),
+            row_bounds = [0]
+            for document_values in decoded:
+                row_bounds.append(row_bounds[-1] + document_values.shape[0])
+            packed_values = torch.zeros(
+                row_bounds[-1],
                 scalar_capacity,
-                dtype=torch.float32,
-                device=target_device,
+                dtype=torch.uint8,
+                pin_memory=target_device.type == "cuda",
             )
-            row_bounds = geometry.document_offsets.to(device="cpu").tolist()
             for begin, limit, document_values in zip(
                 row_bounds[:-1],
                 row_bounds[1:],
                 decoded,
                 strict=True,
             ):
-                values[begin:limit, : document_values.shape[1]].copy_(
-                    document_values.to(
-                        device=target_device,
-                        dtype=torch.float32,
-                        non_blocking=target_device.type == "cuda",
-                    ).mul_(1.0 / 255.0)
+                packed_values[begin:limit, : document_values.shape[1]].copy_(
+                    document_values
                 )
+            values = packed_values.to(
+                device=target_device,
+                non_blocking=target_device.type == "cuda",
+            ).to(dtype=torch.float32).mul_(1.0 / 255.0)
     return PackedSampledFields(values, geometry)
 
 
