@@ -65,6 +65,7 @@ from src.data.header import (
     FiniteProductChirpletSynthesisAccumulator,
     FiniteProductSourceDocumentPlan,
     analyze_requested_haar_sampled_fields,
+    packed_haar_analysis_schedule,
     accumulate_haar_raster_synthesis_span_,
     allocate_haar_raster_synthesis_accumulator,
     compile_finite_product_task_basis_source_blocks,
@@ -1279,10 +1280,17 @@ def materialize_planned_task_basis_source_values(
                 sampled,
                 request.addresses,
                 local_document_ids,
-                raster_schedule.query_depths.index_select(
-                    0,
-                    cpu_documents,
-                ).to(device=device),
+                packed_haar_analysis_schedule(
+                    raster_schedule.native_shapes.index_select(
+                        0,
+                        cpu_documents,
+                    ),
+                    raster_schedule.query_depths.index_select(
+                        0,
+                        cpu_documents,
+                    ),
+                    device,
+                ),
             )
         case (
             MotionChirpletConfig() | PulseEchoConfig(),

@@ -7,7 +7,7 @@ import triton
 import triton.language as tl
 
 from .sampled_fields import PackedSampledFields
-from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .source_sampling import exclusive_prefix_offsets
 
 
 INVERSE_SQRT2 = 2.0 ** -0.5
@@ -236,6 +236,86 @@ class HaarPopulationBandStatistics(NamedTuple):
     scalar_counts: torch.Tensor
 
 
+class PackedHaarAnalysisSchedule(NamedTuple):
+    """Source-neutral packed low/low layers for heterogeneous Haar depths."""
+
+    level_counts: torch.Tensor
+    layer_document_offsets: torch.Tensor
+    layer_shapes: torch.Tensor
+    layer_value_offsets: torch.Tensor
+    layer_value_counts: tuple[int, ...]
+    maximum_level_count: int
+    arena_value_count: int
+
+
+def packed_haar_analysis_schedule(
+    source_shapes: torch.Tensor,
+    level_counts: torch.Tensor,
+    device: torch.device | str,
+) -> PackedHaarAnalysisSchedule:
+    """Compile exact packed approximation layers from CPU planning operands.
+
+    A document occurs through its terminal approximation layer and nowhere
+    afterward. Consequently the arena stores each necessary low/low value
+    once and never repeats shorter-depth roots merely to match another
+    document's depth. Physical arena capacity is derived entirely from the
+    source-authored CPU geometry, never from a device scalar.
+    """
+
+    shapes = source_shapes.to(dtype=torch.int64, device="cpu")
+    levels = level_counts.to(dtype=torch.int64, device="cpu")
+    maximum_level_count = (
+        0 if levels.shape[0] == 0 else int(levels.max())
+    )
+    layer_shapes = []
+    layer_document_offsets = []
+    layer_value_counts = []
+    current_shapes = shapes
+    for analysis_step in range(maximum_level_count + 1):
+        live = levels.ge(analysis_step)
+        counts = torch.where(
+            live,
+            current_shapes.prod(1),
+            torch.zeros_like(levels),
+        )
+        offsets = torch.empty(
+            counts.shape[0] + 1,
+            dtype=torch.int64,
+        )
+        offsets[0] = 0
+        torch.cumsum(counts, dim=0, out=offsets[1:])
+        layer_shapes.append(current_shapes)
+        layer_document_offsets.append(offsets)
+        layer_value_counts.append(int(offsets[-1]))
+        current_shapes = torch.div(
+            current_shapes + 1,
+            2,
+            rounding_mode="floor",
+        )
+
+    arena_offsets = [0]
+    arena_value_count = 0
+    for count in layer_value_counts[1:]:
+        arena_offsets.append(arena_value_count)
+        arena_value_count += count
+    target_device = torch.device(device)
+    return PackedHaarAnalysisSchedule(
+        level_counts=levels.to(device=target_device),
+        layer_document_offsets=torch.stack(
+            layer_document_offsets
+        ).to(device=target_device),
+        layer_shapes=torch.stack(layer_shapes).to(device=target_device),
+        layer_value_offsets=torch.tensor(
+            arena_offsets,
+            dtype=torch.int64,
+            device=target_device,
+        ),
+        layer_value_counts=tuple(layer_value_counts),
+        maximum_level_count=maximum_level_count,
+        arena_value_count=arena_value_count,
+    )
+
+
 def butterfly_fold(
     even: torch.Tensor,
     odd: torch.Tensor,
@@ -361,174 +441,323 @@ def requested_haar_raster_support(
     )
 
 
-def _selected_packed_haar_detail_values(
-    approximation_values: torch.Tensor,
-    approximation_offsets: torch.Tensor,
-    approximation_shapes: torch.Tensor,
-    document_ids: torch.Tensor,
-    addresses: torch.Tensor,
-) -> torch.Tensor:
-    """Evaluate selected detail nodes across one ragged approximation pack."""
+@triton.jit
+def _packed_haar_offset_owner_tl(
+    positions,
+    document_offsets,
+    DOCUMENT_COUNT: tl.constexpr,
+    DOCUMENT_SEARCH_STEPS: tl.constexpr,
+):
+    lower = tl.zeros(positions.shape, tl.int64)
+    upper = tl.full(positions.shape, DOCUMENT_COUNT, tl.int64)
+    for _ in range(DOCUMENT_SEARCH_STEPS):
+        middle = (lower + upper) // 2
+        safe_middle = tl.minimum(middle, DOCUMENT_COUNT - 1)
+        ends = tl.load(document_offsets + safe_middle + 1)
+        advances = positions >= ends
+        lower = tl.where(advances, middle + 1, lower)
+        upper = tl.where(advances, upper, middle)
+    return tl.minimum(lower, DOCUMENT_COUNT - 1)
 
-    rows = addresses[:, 1].to(torch.int64)
-    columns = addresses[:, 2].to(torch.int64)
-    orientations = addresses[:, 3].to(torch.int64)
-    shapes = approximation_shapes.index_select(0, document_ids)
-    heights = shapes[:, 0]
-    widths = shapes[:, 1]
-    document_bases = approximation_offsets.index_select(0, document_ids)
-    row_detail = torch.bitwise_and(orientations, 2).ne(0)
-    column_detail = torch.bitwise_and(orientations, 1).ne(0)
+
+@triton.jit
+def _packed_haar_low_low_kernel(
+    native_values,
+    pyramid_values,
+    layer_document_offsets,
+    layer_shapes,
+    output_value_count,
+    current_document_offset,
+    next_document_offset,
+    current_shape_offset,
+    next_shape_offset,
+    current_layer_value_offset,
+    next_layer_value_offset,
+    INVERSE_SQRT2_TL: tl.constexpr,
+    INPUT_IS_NATIVE: tl.constexpr,
+    DOCUMENT_COUNT: tl.constexpr,
+    DOCUMENT_SEARCH_STEPS: tl.constexpr,
+    SCALAR_CAPACITY: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_SCALARS: tl.constexpr,
+):
+    output_positions = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    scalar_positions = tl.arange(0, BLOCK_SCALARS)
+    live_rows = output_positions < output_value_count
+    live_scalars = scalar_positions < SCALAR_CAPACITY
+    next_offsets = layer_document_offsets + next_document_offset
+    documents = _packed_haar_offset_owner_tl(
+        output_positions,
+        next_offsets,
+        DOCUMENT_COUNT,
+        DOCUMENT_SEARCH_STEPS,
+    )
+    next_origins = tl.load(next_offsets + documents)
+    local_positions = output_positions - next_origins
+    next_shape_positions = next_shape_offset + 2 * documents
+    next_widths = tl.load(layer_shapes + next_shape_positions + 1)
+    output_rows = local_positions // next_widths
+    output_columns = local_positions - output_rows * next_widths
+
+    current_offsets = layer_document_offsets + current_document_offset
+    current_origins = tl.load(current_offsets + documents)
+    current_shape_positions = current_shape_offset + 2 * documents
+    current_heights = tl.load(layer_shapes + current_shape_positions)
+    current_widths = tl.load(layer_shapes + current_shape_positions + 1)
+    row_bases = output_rows * 2
+    column_bases = output_columns * 2
+    row_paired = row_bases + 1 < current_heights
+    column_paired = column_bases + 1 < current_widths
+    accumulated = tl.zeros((BLOCK_ROWS, BLOCK_SCALARS), tl.float32)
+    for row_child in range(2):
+        source_rows = row_bases + row_child
+        row_live = source_rows < current_heights
+        row_weights = tl.where(row_paired, INVERSE_SQRT2_TL, 1.0)
+        for column_child in range(2):
+            source_columns = column_bases + column_child
+            child_live = row_live & (source_columns < current_widths)
+            column_weights = tl.where(
+                column_paired,
+                INVERSE_SQRT2_TL,
+                1.0,
+            )
+            source_positions = (
+                current_origins
+                + source_rows * current_widths
+                + source_columns
+            )
+            source_offsets = (
+                source_positions[:, None] * SCALAR_CAPACITY
+                + scalar_positions[None, :]
+            )
+            load_mask = (
+                live_rows[:, None]
+                & child_live[:, None]
+                & live_scalars[None, :]
+            )
+            if INPUT_IS_NATIVE:
+                child_values = tl.load(
+                    native_values + source_offsets,
+                    mask=load_mask,
+                    other=0.0,
+                )
+            else:
+                child_values = tl.load(
+                    pyramid_values
+                    + current_layer_value_offset * SCALAR_CAPACITY
+                    + source_offsets,
+                    mask=load_mask,
+                    other=0.0,
+                )
+            accumulated += child_values * (
+                row_weights * column_weights
+            )[:, None]
+    output_offsets = (
+        (next_layer_value_offset + output_positions)[:, None]
+        * SCALAR_CAPACITY
+        + scalar_positions[None, :]
+    )
+    tl.store(
+        pyramid_values + output_offsets,
+        accumulated,
+        mask=live_rows[:, None] & live_scalars[None, :],
+    )
+
+
+@triton.jit
+def _selected_packed_haar_values_kernel(
+    native_values,
+    pyramid_values,
+    addresses,
+    document_ids,
+    level_counts,
+    layer_document_offsets,
+    layer_shapes,
+    layer_value_offsets,
+    output,
+    request_count,
+    INVERSE_SQRT2_TL: tl.constexpr,
+    DOCUMENT_COUNT: tl.constexpr,
+    SCALAR_CAPACITY: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_SCALARS: tl.constexpr,
+):
+    request_positions = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    scalar_positions = tl.arange(0, BLOCK_SCALARS)
+    live_rows = request_positions < request_count
+    live_scalars = scalar_positions < SCALAR_CAPACITY
+    documents = tl.load(document_ids + request_positions, mask=live_rows, other=0)
+    address_offsets = request_positions * 4
+    basis_rounds = tl.load(addresses + address_offsets, mask=live_rows, other=0)
+    rows = tl.load(addresses + address_offsets + 1, mask=live_rows, other=0)
+    columns = tl.load(addresses + address_offsets + 2, mask=live_rows, other=0)
+    orientations = tl.load(addresses + address_offsets + 3, mask=live_rows, other=0)
+    document_levels = tl.load(level_counts + documents, mask=live_rows, other=0)
+    roots = basis_rounds == 0
+    analysis_steps = tl.where(
+        roots,
+        document_levels,
+        document_levels - basis_rounds,
+    )
+    document_offset_positions = (
+        analysis_steps * (DOCUMENT_COUNT + 1) + documents
+    )
+    document_origins = tl.load(
+        layer_document_offsets + document_offset_positions,
+        mask=live_rows,
+        other=0,
+    )
+    shape_positions = 2 * (
+        analysis_steps * DOCUMENT_COUNT + documents
+    )
+    heights = tl.load(layer_shapes + shape_positions, mask=live_rows, other=1)
+    widths = tl.load(layer_shapes + shape_positions + 1, mask=live_rows, other=1)
+    layer_origins = tl.load(
+        layer_value_offsets + analysis_steps,
+        mask=live_rows,
+        other=0,
+    )
+    accumulated = tl.zeros((BLOCK_ROWS, BLOCK_SCALARS), tl.float32)
+
+    root_positions = document_origins + rows * widths + columns
+    root_offsets = (
+        root_positions[:, None] * SCALAR_CAPACITY
+        + scalar_positions[None, :]
+    )
+    root_mask = live_rows[:, None] & roots[:, None] & live_scalars[None, :]
+    native_roots = tl.load(
+        native_values + root_offsets,
+        mask=root_mask & (analysis_steps[:, None] == 0),
+        other=0.0,
+    )
+    pyramid_roots = tl.load(
+        pyramid_values
+        + layer_origins[:, None] * SCALAR_CAPACITY
+        + root_offsets,
+        mask=root_mask & (analysis_steps[:, None] > 0),
+        other=0.0,
+    )
+    accumulated += native_roots + pyramid_roots
+
     row_bases = rows * 2
     column_bases = columns * 2
     row_paired = row_bases + 1 < heights
     column_paired = column_bases + 1 < widths
-    values = approximation_values.new_zeros(
-        (addresses.shape[0], approximation_values.shape[1])
-    )
-    for row_child in range(2):
-        raster_rows = row_bases + row_child
-        live_rows = raster_rows.lt(heights)
-        row_weights = torch.where(
-            row_paired,
-            approximation_values.new_full(rows.shape, INVERSE_SQRT2),
-            approximation_values.new_ones(rows.shape),
-        )
-        if row_child:
-            row_weights = torch.where(
-                row_detail,
-                -row_weights,
-                row_weights,
-            )
-        for column_child in range(2):
-            raster_columns = column_bases + column_child
-            live = live_rows & raster_columns.lt(widths)
-            column_weights = torch.where(
-                column_paired,
-                approximation_values.new_full(columns.shape, INVERSE_SQRT2),
-                approximation_values.new_ones(columns.shape),
-            )
-            if column_child:
-                column_weights = torch.where(
-                    column_detail,
-                    -column_weights,
-                    column_weights,
-                )
-            positions = torch.nonzero(live).flatten()
-            values.index_add_(
-                0,
-                positions,
-                approximation_values.index_select(
-                    0,
-                    (
-                        document_bases
-                        + raster_rows * widths
-                        + raster_columns
-                    ).index_select(0, positions),
-                )
-                * (
-                    row_weights.index_select(0, positions)
-                    * column_weights.index_select(0, positions)
-                )[:, None],
-            )
-    return values
-
-
-def _packed_haar_low_low(
-    approximation_values: torch.Tensor,
-    approximation_offsets: torch.Tensor,
-    approximation_shapes: torch.Tensor,
-    active_documents: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Advance every active ragged document by one low/low Haar fold."""
-
-    next_shapes = torch.where(
-        active_documents[:, None],
-        torch.div(
-            approximation_shapes + 1,
-            2,
-            rounding_mode="floor",
-        ),
-        approximation_shapes,
-    )
-    next_offsets = exclusive_prefix_offsets(next_shapes.prod(1))
-    next_documents = packed_owner_ids(next_offsets)
-    next_local_positions = (
-        torch.arange(
-            next_offsets[-1],
-            dtype=torch.int64,
-            device=next_offsets.device,
-        )
-        - next_offsets.index_select(0, next_documents)
-    )
-    next_widths = next_shapes[:, 1].index_select(0, next_documents)
-    next_rows = torch.div(
-        next_local_positions,
-        next_widths,
-        rounding_mode="floor",
-    )
-    next_columns = next_local_positions.remainder(next_widths)
-    active = active_documents.index_select(0, next_documents)
-    shapes = approximation_shapes.index_select(0, next_documents)
-    heights = shapes[:, 0]
-    widths = shapes[:, 1]
-    document_bases = approximation_offsets.index_select(0, next_documents)
-    row_bases = torch.where(active, next_rows * 2, next_rows)
-    column_bases = torch.where(active, next_columns * 2, next_columns)
-    row_paired = row_bases + 1 < heights
-    column_paired = column_bases + 1 < widths
-    next_values = approximation_values.new_zeros(
-        (next_local_positions.shape[0], approximation_values.shape[1])
-    )
+    row_detail = (orientations & 2) != 0
+    column_detail = (orientations & 1) != 0
     for row_child in range(2):
         source_rows = row_bases + row_child
-        row_live = source_rows.lt(heights)
-        if row_child:
-            row_live &= active
-        row_weights = torch.where(
-            active & row_paired,
-            approximation_values.new_full(source_rows.shape, INVERSE_SQRT2),
-            approximation_values.new_ones(source_rows.shape),
+        row_live = source_rows < heights
+        row_signs = tl.full(row_detail.shape, 1.0, tl.float32)
+        if row_child == 1:
+            row_signs = tl.where(row_detail, -1.0, 1.0)
+        row_weights = row_signs * tl.where(
+            row_paired,
+            INVERSE_SQRT2_TL,
+            1.0,
         )
         for column_child in range(2):
             source_columns = column_bases + column_child
-            column_live = source_columns.lt(widths)
-            if column_child:
-                column_live &= active
-            live = row_live & column_live
-            positions = torch.nonzero(live).flatten()
-            column_weights = torch.where(
-                active & column_paired,
-                approximation_values.new_full(
-                    source_columns.shape,
-                    INVERSE_SQRT2,
-                ),
-                approximation_values.new_ones(source_columns.shape),
+            child_live = row_live & (source_columns < widths)
+            column_signs = tl.full(column_detail.shape, 1.0, tl.float32)
+            if column_child == 1:
+                column_signs = tl.where(column_detail, -1.0, 1.0)
+            column_weights = column_signs * tl.where(
+                column_paired,
+                INVERSE_SQRT2_TL,
+                1.0,
             )
-            next_values.index_add_(
-                0,
-                positions,
-                approximation_values.index_select(
-                    0,
-                    (
-                        document_bases
-                        + source_rows * widths
-                        + source_columns
-                    ).index_select(0, positions),
-                )
-                * (
-                    row_weights.index_select(0, positions)
-                    * column_weights.index_select(0, positions)
-                )[:, None],
+            source_positions = (
+                document_origins
+                + source_rows * widths
+                + source_columns
             )
-    return next_values, next_offsets, next_shapes
+            source_offsets = (
+                source_positions[:, None] * SCALAR_CAPACITY
+                + scalar_positions[None, :]
+            )
+            detail_mask = (
+                live_rows[:, None]
+                & ~roots[:, None]
+                & child_live[:, None]
+                & live_scalars[None, :]
+            )
+            native_children = tl.load(
+                native_values + source_offsets,
+                mask=detail_mask & (analysis_steps[:, None] == 0),
+                other=0.0,
+            )
+            pyramid_children = tl.load(
+                pyramid_values
+                + layer_origins[:, None] * SCALAR_CAPACITY
+                + source_offsets,
+                mask=detail_mask & (analysis_steps[:, None] > 0),
+                other=0.0,
+            )
+            accumulated += (native_children + pyramid_children) * (
+                row_weights * column_weights
+            )[:, None]
+    output_offsets = (
+        request_positions[:, None] * SCALAR_CAPACITY
+        + scalar_positions[None, :]
+    )
+    tl.store(
+        output + output_offsets,
+        accumulated,
+        mask=live_rows[:, None] & live_scalars[None, :],
+    )
+
+
+def _packed_haar_approximation_pyramid(
+    values: torch.Tensor,
+    schedule: PackedHaarAnalysisSchedule,
+) -> torch.Tensor:
+    """Materialize every necessary low/low layer into one bounded arena."""
+
+    scalar_capacity = values.shape[1]
+    block_rows = 64
+    block_scalars = triton.next_power_of_2(scalar_capacity)
+    document_count = schedule.level_counts.shape[0]
+    document_search_steps = max(1, document_count.bit_length())
+    pyramid_values = values.new_empty(
+        (max(1, schedule.arena_value_count), scalar_capacity)
+    )
+    document_stride = document_count + 1
+    for analysis_step in range(schedule.maximum_level_count):
+        output_value_count = schedule.layer_value_counts[analysis_step + 1]
+        _packed_haar_low_low_kernel[
+            (triton.cdiv(output_value_count, block_rows),)
+        ](
+            values,
+            pyramid_values,
+            schedule.layer_document_offsets,
+            schedule.layer_shapes,
+            output_value_count,
+            analysis_step * document_stride,
+            (analysis_step + 1) * document_stride,
+            analysis_step * document_count * 2,
+            (analysis_step + 1) * document_count * 2,
+            0 if analysis_step == 0 else sum(
+                schedule.layer_value_counts[1:analysis_step]
+            ),
+            sum(schedule.layer_value_counts[1:analysis_step + 1]),
+            INVERSE_SQRT2_TL=INVERSE_SQRT2,
+            INPUT_IS_NATIVE=analysis_step == 0,
+            DOCUMENT_COUNT=document_count,
+            DOCUMENT_SEARCH_STEPS=document_search_steps,
+            SCALAR_CAPACITY=scalar_capacity,
+            BLOCK_ROWS=block_rows,
+            BLOCK_SCALARS=block_scalars,
+            num_warps=4,
+        )
+    return pyramid_values
 
 
 def analyze_requested_haar_sampled_fields(
     sampled_fields: PackedSampledFields,
     addresses: torch.Tensor,
     document_ids: torch.Tensor,
-    level_counts: torch.Tensor,
+    schedule: PackedHaarAnalysisSchedule,
 ) -> torch.Tensor:
     """Analyze a selected row relation over one ragged sampled-field pack.
 
@@ -538,97 +767,61 @@ def analyze_requested_haar_sampled_fields(
     carrier into singleton transforms, or materializes rejected detail rows.
     """
 
-    geometry = sampled_fields.geometry
     device = sampled_fields.values.device
-    request_documents = document_ids.to(dtype=torch.int64, device=device)
-    requested = addresses.to(dtype=torch.int64, device=device)
+    request_documents = document_ids.to(
+        dtype=torch.int64,
+        device=device,
+    ).contiguous()
+    requested = addresses.to(
+        dtype=torch.int64,
+        device=device,
+    ).contiguous()
     match requested.shape[0]:
         case 0:
             return sampled_fields.values.new_zeros(
                 (0, sampled_fields.values.shape[1])
             )
-    requested_keys = torch.cat((request_documents[:, None], requested), dim=1)
-    unique_keys, request_inverse = torch.unique(
-        requested_keys,
-        dim=0,
-        sorted=True,
-        return_inverse=True,
+    values = sampled_fields.values.contiguous()
+    pyramid_values = _packed_haar_approximation_pyramid(
+        values,
+        schedule,
     )
-    unique_documents = unique_keys[:, 0]
-    unique_addresses = unique_keys[:, 1:]
-    levels = level_counts.to(dtype=torch.int64, device=device)
-    unique_values = sampled_fields.values.new_zeros(
-        (unique_addresses.shape[0], sampled_fields.values.shape[1])
+    output = values.new_empty((requested.shape[0], values.shape[1]))
+    block_rows = 64
+    block_scalars = triton.next_power_of_2(values.shape[1])
+    _selected_packed_haar_values_kernel[
+        (triton.cdiv(requested.shape[0], block_rows),)
+    ](
+        values,
+        pyramid_values,
+        requested,
+        request_documents,
+        schedule.level_counts,
+        schedule.layer_document_offsets,
+        schedule.layer_shapes,
+        schedule.layer_value_offsets,
+        output,
+        requested.shape[0],
+        INVERSE_SQRT2_TL=INVERSE_SQRT2,
+        DOCUMENT_COUNT=schedule.level_counts.shape[0],
+        SCALAR_CAPACITY=values.shape[1],
+        BLOCK_ROWS=block_rows,
+        BLOCK_SCALARS=block_scalars,
+        num_warps=4,
     )
-    approximation_values = sampled_fields.values
-    approximation_offsets = geometry.document_offsets
-    approximation_shapes = geometry.domain_extents
-    maximum_level_count = int(levels.max().to(device="cpu"))
-    for analysis_step in range(maximum_level_count):
-        document_levels = levels.index_select(0, unique_documents)
-        basis_rounds = document_levels - analysis_step
-        positions = torch.nonzero(
-            unique_addresses[:, 0].eq(basis_rounds)
-            & basis_rounds.gt(0)
-        ).flatten()
-        match positions.shape[0]:
-            case 0:
-                pass
-            case _:
-                unique_values.index_copy_(
-                    0,
-                    positions,
-                    _selected_packed_haar_detail_values(
-                        approximation_values,
-                        approximation_offsets,
-                        approximation_shapes,
-                        unique_documents.index_select(0, positions),
-                        unique_addresses.index_select(0, positions),
-                    ),
-                )
-        (
-            approximation_values,
-            approximation_offsets,
-            approximation_shapes,
-        ) = _packed_haar_low_low(
-            approximation_values,
-            approximation_offsets,
-            approximation_shapes,
-            levels.gt(analysis_step),
-        )
-    root_positions = torch.nonzero(unique_addresses[:, 0].eq(0)).flatten()
-    match root_positions.shape[0]:
-        case 0:
-            pass
-        case _:
-            roots = unique_addresses.index_select(0, root_positions)
-            root_documents = unique_documents.index_select(0, root_positions)
-            root_widths = approximation_shapes[:, 1].index_select(
-                0, root_documents
-            )
-            unique_values.index_copy_(
-                0,
-                root_positions,
-                approximation_values.index_select(
-                    0,
-                    approximation_offsets.index_select(0, root_documents)
-                    + roots[:, 1] * root_widths
-                    + roots[:, 2],
-                ),
-            )
-    return unique_values.index_select(0, request_inverse)
+    return output
 
 
 def haar_population_band_statistics(
     sampled_fields: PackedSampledFields,
-    level_counts: torch.Tensor,
+    schedule: PackedHaarAnalysisSchedule,
 ) -> HaarPopulationBandStatistics:
     """Measure every complete Haar band by unitary packed energy telescoping."""
 
-    values = sampled_fields.values
+    values = sampled_fields.values.contiguous()
     geometry = sampled_fields.geometry
-    levels = level_counts.to(dtype=torch.int64, device=values.device)
-    maximum_level_count = int(levels.max().to(device="cpu"))
+    levels = schedule.level_counts
+    maximum_level_count = schedule.maximum_level_count
     sum_squares = torch.zeros(
         maximum_level_count + 1,
         dtype=torch.float64,
@@ -639,39 +832,87 @@ def haar_population_band_statistics(
         dtype=torch.int64,
         device=values.device,
     )
-    approximation_values = values
-    approximation_offsets = geometry.document_offsets
-    approximation_shapes = geometry.domain_extents
     runtime_scalar_counts = geometry.runtime_scalar_counts.to(
         dtype=torch.int64,
         device=values.device,
     )
+    document_count = levels.shape[0]
+    document_positions = torch.arange(
+        document_count,
+        dtype=torch.int64,
+        device=values.device,
+    )
+    pyramid_values = _packed_haar_approximation_pyramid(
+        values,
+        schedule,
+    )
+
+    native_offsets = schedule.layer_document_offsets[0]
+    native_documents = torch.repeat_interleave(
+        document_positions,
+        native_offsets.diff(),
+        output_size=schedule.layer_value_counts[0],
+    )
+    native_energy = sum_squares.new_zeros(document_count).index_add(
+        0,
+        native_documents,
+        values.to(torch.float64).square().sum(1),
+    )
+    native_counts = native_offsets.diff() * runtime_scalar_counts
+    native_roots = levels.eq(0)
+    sum_squares[0] = native_energy[native_roots].sum()
+    scalar_counts[0] = native_counts[native_roots].sum()
+
     for analysis_step in range(maximum_level_count):
         active = levels.gt(analysis_step)
-        before_documents = packed_owner_ids(approximation_offsets)
-        before_energy = sum_squares.new_zeros(levels.shape[0]).index_add(
+        before_offsets = schedule.layer_document_offsets[analysis_step]
+        before_value_count = schedule.layer_value_counts[analysis_step]
+        if analysis_step == 0:
+            before_values = values
+            before_energy = native_energy
+            before_counts = native_counts
+        else:
+            before_value_origin = sum(
+                schedule.layer_value_counts[1:analysis_step]
+            )
+            before_values = pyramid_values.narrow(
+                0,
+                before_value_origin,
+                before_value_count,
+            )
+            before_documents = torch.repeat_interleave(
+                document_positions,
+                before_offsets.diff(),
+                output_size=before_value_count,
+            )
+            before_energy = sum_squares.new_zeros(document_count).index_add(
+                0,
+                before_documents,
+                before_values.to(torch.float64).square().sum(1),
+            )
+            before_counts = before_offsets.diff() * runtime_scalar_counts
+
+        after_offsets = schedule.layer_document_offsets[analysis_step + 1]
+        after_value_count = schedule.layer_value_counts[analysis_step + 1]
+        after_value_origin = sum(
+            schedule.layer_value_counts[1:analysis_step + 1]
+        )
+        after_values = pyramid_values.narrow(
             0,
-            before_documents,
-            approximation_values.to(torch.float64).square().sum(1),
+            after_value_origin,
+            after_value_count,
         )
-        before_counts = approximation_offsets.diff() * runtime_scalar_counts
-        (
-            next_values,
-            next_offsets,
-            next_shapes,
-        ) = _packed_haar_low_low(
-            approximation_values,
-            approximation_offsets,
-            approximation_shapes,
-            active,
+        after_documents = torch.repeat_interleave(
+            document_positions,
+            after_offsets.diff(),
+            output_size=after_value_count,
         )
-        after_documents = packed_owner_ids(next_offsets)
-        after_energy = sum_squares.new_zeros(levels.shape[0]).index_add(
+        after_energy = sum_squares.new_zeros(document_count).index_add(
             0,
             after_documents,
-            next_values.to(torch.float64).square().sum(1),
+            after_values.to(torch.float64).square().sum(1),
         )
-        after_counts = next_offsets.diff() * runtime_scalar_counts
+        after_counts = after_offsets.diff() * runtime_scalar_counts
         bands = levels[active] - analysis_step
         sum_squares.index_add_(
             0,
@@ -683,18 +924,9 @@ def haar_population_band_statistics(
             bands,
             (before_counts - after_counts)[active],
         )
-        approximation_values = next_values
-        approximation_offsets = next_offsets
-        approximation_shapes = next_shapes
-    root_documents = packed_owner_ids(approximation_offsets)
-    sum_squares[0] = sum_squares.new_zeros(levels.shape[0]).index_add(
-        0,
-        root_documents,
-        approximation_values.to(torch.float64).square().sum(1),
-    ).sum()
-    scalar_counts[0] = (
-        approximation_offsets.diff() * runtime_scalar_counts
-    ).sum()
+        terminal = levels.eq(analysis_step + 1)
+        sum_squares[0] += after_energy[terminal].sum()
+        scalar_counts[0] += after_counts[terminal].sum()
     return HaarPopulationBandStatistics(sum_squares, scalar_counts)
 
 
@@ -900,6 +1132,8 @@ __all__ = [
     "analyze_requested_haar_sampled_fields",
     "haar_population_band_statistics",
     "HaarPopulationBandStatistics",
+    "packed_haar_analysis_schedule",
+    "PackedHaarAnalysisSchedule",
     "butterfly_fold",
     "butterfly_unfold",
     "requested_haar_point_weights",

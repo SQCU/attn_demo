@@ -12,6 +12,7 @@ from src.data.header import (
     analyze_requested_haar_sampled_fields,
     HaarTaskBasisValueRequest,
     PackedSampledFields,
+    packed_haar_analysis_schedule,
     packed_sampled_field_geometry,
 )
 
@@ -525,10 +526,13 @@ def materialize_requested_dragon_haar_values(
         plan.documents[position]
         for position in active_document_ids.to(device="cpu").tolist()
     )
+    shapes = torch.tensor(
+        tuple(document.shape for document in active_documents),
+        dtype=torch.int64,
+    )
     levels = torch.tensor(
         tuple(document.levels for document in active_documents),
         dtype=torch.int64,
-        device=source.execution.device,
     )
     sampled_fields = materialize_dragon_evaluation_sampled_fields(
         source,
@@ -539,7 +543,11 @@ def materialize_requested_dragon_haar_values(
         sampled_fields,
         request.addresses,
         local_document_ids,
-        levels,
+        packed_haar_analysis_schedule(
+            shapes,
+            levels,
+            source.execution.device,
+        ),
     )
 
 
