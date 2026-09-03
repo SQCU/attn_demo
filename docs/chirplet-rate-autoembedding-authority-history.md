@@ -1863,6 +1863,11 @@ the ledger above:
   word-sized causal key, and post-cut sort are deleted. Odd-tail detail rows
   whose shifted predecessor is absent begin a new source root instead of
   aliasing an insertion point in another plane.
+- Revision `ac0addd4` closes **DRAGON-01**. The source plan retains its one
+  parameter draw and compact lattice execution schedule. Full acquisition
+  consumes both intact; chunk projection slices tensor/parameter views and
+  rebases absolute block/value origins inside the renderer without redrawing,
+  retransferring, or rebuilding shapes and schedules.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
